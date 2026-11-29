@@ -4,7 +4,8 @@ import {
   VENDORED_SRT_WIN_EXE,
   WindowsSandboxError,
 } from '@anthropic-ai/sandbox-runtime'
-import { join } from 'node:path'
+import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
+import { resolve } from 'node:path'
 
 import { snapshotGitPaths } from './ignore-snapshot'
 
@@ -27,9 +28,12 @@ function requireMxcStdio() {
 export async function workspaceProbePolicy(
   root: string,
   vendor: string,
+  dataDir = resolve(process.env.CHAT_DATA_DIR || '.data'),
 ): Promise<SandboxRuntimeConfig> {
   const { hidden, readOnly } = await snapshotGitPaths(root)
-  const directory = join(vendor, 'linux-' + process.arch)
+  const linux = process.platform === 'linux'
+  const helpers = linux ? linuxSandboxHelpers(vendor, dataDir) : undefined
+  if (linux && !helpers) throw new Error('Missing Linux sandbox helpers')
   return {
     network: { allowedDomains: [], deniedDomains: [] },
     filesystem: {
@@ -38,10 +42,10 @@ export async function workspaceProbePolicy(
       denyRead: hidden.map(literal),
       denyWrite: [...hidden, ...readOnly].map(literal),
     },
-    ...(process.platform === 'linux' && {
-      bwrapPath: join(directory, 'bwrap'),
-      socatPath: join(directory, 'socat'),
-      ripgrep: { command: join(directory, 'rg') },
+    ...(helpers && {
+      bwrapPath: helpers.bwrap,
+      socatPath: helpers.socat,
+      ripgrep: { command: helpers.ripgrep },
     }),
   }
 }

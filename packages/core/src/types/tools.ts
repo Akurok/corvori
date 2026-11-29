@@ -24,6 +24,7 @@ export type ShellJobStatus =
   'running' | 'done' | 'killed' | 'timeout' | 'background' | 'lost'
 
 export type ShellToolOutput = {
+  sandboxed?: true
   sandboxDenials?: ShellDenial[]
   /** Original directory for an agent-requested, one-time sandbox retry. */
   retryCwd?: string

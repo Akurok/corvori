@@ -14,6 +14,7 @@ import { prepareProbeCommand } from './diagnostic-command'
 import { sandboxReady } from './readiness'
 
 const vendor = resolve(process.argv[2])
+const dataDir = resolve(process.env.CHAT_DATA_DIR || '.data')
 process.env.PATH =
   dirname(process.execPath) + delimiter + (process.env.PATH ?? '')
 const mxcOnly = process.argv.includes('--mxc-only')
@@ -38,7 +39,7 @@ try {
       "catch (error) { if (!['EACCES', 'EPERM', 'ENOENT'].includes(error.code)) throw error }",
     ].join('\n'),
   )
-  const policy = await workspaceProbePolicy(cwd, vendor)
+  const policy = await workspaceProbePolicy(cwd, vendor, dataDir)
   const backend = await initializeBackend(policy, mxcOnly)
   const launch = await prepareProbeCommand({
     command: 'node check.cjs',

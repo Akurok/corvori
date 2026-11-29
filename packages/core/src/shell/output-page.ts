@@ -49,11 +49,18 @@ export function plainOutputPage(
 export function formatOutputPage(output: ShellToolOutput): string {
   const range = output.range
   const jobId = String(output.jobNumber ?? output.jobId)
+  const failed =
+    output.status === 'done' &&
+    output.exitCode !== null &&
+    output.exitCode !== 0
+  const sandboxNote =
+    output.sandboxed && failed && 'This command ran in the sandbox.'
   const denials = output.sandboxDenials?.map(describeShellDenial).join(', ')
   const retry =
     output.retryCwd &&
-    `Job ${jobId} ran in ${output.retryCwd}. ${denials ? 'The sandbox recorded ' + denials + '. ' : ''}If additional access is needed, request a one-time retry with this cwd and explain why.`
-  if (!range) return retry ? output.text + '\n' + retry : output.text
+    `Job ${jobId} ran in ${output.retryCwd}. ${denials ? 'The sandbox recorded ' + denials + '. ' : ''}If additional access is needed, request a one-time retry outside the sandbox with this cwd and explain why.`
+  if (!range)
+    return [sandboxNote, output.text, retry].filter(Boolean).join('\n')
 
   const status = output.status === 'background' ? 'running' : output.status
   const exit = output.exitCode === null ? '' : `; exit code ${output.exitCode}`
@@ -62,6 +69,7 @@ export function formatOutputPage(output: ShellToolOutput): string {
     `Job ${jobId}: ${status}${exit}.`,
     `Output offsets ${range.startOffset}–${range.nextOffset}; next offset ${range.nextOffset}.`,
   ]
+  if (sandboxNote) lines.push(sandboxNote)
 
   for (const gap of range.unavailable)
     lines.push(`Output offsets ${gap.start}–${gap.end} are no longer retained.`)

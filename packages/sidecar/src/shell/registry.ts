@@ -71,10 +71,11 @@ export async function startShellJob(
     )
   }
 
-  const access = input.retry && checkShellRetry(input).consume(input)
-  const preview = input.sandbox
-    ? await preparePreview(input, [...new Set(roots)], access)
-    : undefined
+  if (input.retry) checkShellRetry(input).consume(input)
+  const preview =
+    input.sandbox && !input.retry
+      ? await preparePreview(input, [...new Set(roots)])
+      : undefined
   const proc = await spawnJob({
     prepared: preview?.prepared,
     command: input.boundSessionDir
@@ -92,8 +93,10 @@ export async function startShellJob(
 
   const job: ShellJob = {
     jobId: nextJobId(),
-    retryAuthorization:
-      preview && !input.retry ? new ShellRetryAuthorization(input) : undefined,
+    sandboxed: preview !== undefined,
+    retryAuthorization: preview
+      ? new ShellRetryAuthorization(input)
+      : undefined,
     retryOf: input.retry?.jobId,
     agentId: input.agentId,
     homeId: input.homeId,
@@ -174,7 +177,7 @@ export function checkShellRetry(input: StartShellJobInput) {
   const job = requireJob(input.retry.jobId, input.sessionId)
   if (job.status !== 'done' || job.exitCode === null || job.exitCode === 0)
     throw new Error(
-      'Only a failed shell job can be retried with additional access',
+      'Only a failed shell job can be retried outside the sandbox',
     )
   if (!job.retryAuthorization)
     throw new Error('This job has no sandbox retry available')
@@ -209,6 +212,7 @@ export function pollShellJob(
     background: job.background,
     waiting: job.waiting,
     bufferEnd,
+    ...(job.sandboxed && { sandboxed: true }),
     ...(job.status === 'done' &&
     job.exitCode &&
     job.retryAuthorization?.available

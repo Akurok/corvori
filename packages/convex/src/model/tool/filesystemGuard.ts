@@ -49,10 +49,11 @@ export function guardFilesystemTool(
         if (
           live.workspace?.folderId !== bound?.folderId ||
           live.workspace?.revision !== bound?.revision
-        )
+        ) {
           throw new ToolError(
             'The workspace changed while the retry was pending',
           )
+        }
       }
     }
     if (!workspace?.workspace)

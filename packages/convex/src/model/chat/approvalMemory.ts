@@ -3,7 +3,6 @@ import {
   MCP_PROTOCOL_TOOL_NAME,
   SHELL_TOOL_NAME,
 } from '@cv/core/const'
-import { shellRetry } from '@cv/core/shell/retry'
 import { mcpApprovalKey } from '@cv/core/types/mcp-catalog'
 import { mcpProtocolApprovalKey } from '@cv/core/types/mcp-protocol'
 import type { RememberScope } from '@cv/core/types/tools'
@@ -33,7 +32,10 @@ export async function rememberApproval(
   matched: ApprovedTool,
   scope: RememberScope,
 ) {
-  if (matched.toolName === SHELL_TOOL_NAME && shellRetry(matched.input)) return
+  if (matched.toolName === SHELL_TOOL_NAME) {
+    const input = matched.input as { retry?: unknown } | null
+    if (input?.retry !== undefined) return
+  }
   if (scope === 'paths') {
     await rememberPaths(ctx, session, matched)
     return

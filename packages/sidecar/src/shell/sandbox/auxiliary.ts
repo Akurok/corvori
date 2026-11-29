@@ -9,5 +9,5 @@ export async function prepareAuxiliaryShell(
   directArgv?: string[],
 ) {
   if (!(await sandboxReady())) return
-  return preparePreview(input, [...new Set(roots)], undefined, directArgv)
+  return preparePreview(input, [...new Set(roots)], directArgv)
 }

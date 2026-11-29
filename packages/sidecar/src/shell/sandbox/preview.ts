@@ -1,4 +1,3 @@
-import type { ShellRetryAccess } from '@cv/core/shell/retry'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
@@ -8,12 +7,16 @@ import { promisify } from 'node:util'
 import { isOutside } from '../../mcp/workspace/access'
 import type { StartShellJobInput } from '../job-protocol'
 import { type PreparedShell, shellWord } from '../launch'
-import { shellInvocation, withBoundSessionDir } from '../system-shell'
+import { withBoundSessionDir } from '../system-shell'
 import { prepareGitQuery } from './git'
 import { githubEnvironment, githubInvocation } from './github'
 import { snapshotGitPaths } from './ignore-snapshot'
-import { previewAvailable, wrapPreview } from './preview-platform'
-import { privateShellPaths, shellJobDirectory } from './private-paths'
+import { linuxPaths, previewAvailable, wrapPreview } from './preview-platform'
+import {
+  ensureSystemScratchRoot,
+  privateShellPaths,
+  shellJobDirectory,
+} from './private-paths'
 import { sandboxRoots } from './roots'
 import { systemTools } from './system-tools'
 import { windowsRequest } from './windows-request'
@@ -21,24 +24,31 @@ import { windowsRequest } from './windows-request'
 const execute = promisify(execFile)
 
 async function filesystemPolicy(
-  roots: string[],
+  scope: Awaited<ReturnType<typeof sandboxRoots>> & {
+    runtime: string
+    temporary: string
+  },
   scratch: string,
   readOnly: boolean,
   privatePaths: string[],
   grants: string[],
 ) {
-  const emptyRepo = join(dirname(scratch), 'empty.git')
+  const { roots, personal, runtime, runtimeReadOnly, temporary } = scope
+  const emptyRepo = join(temporary, 'empty.git')
   const { git: executable } = await systemTools()
   await execute(executable, ['init', '--bare', '--quiet', emptyRepo])
+  const workspaceRoots = [...new Set([...roots, ...personal])]
   const directories = await Promise.all(
-    roots.map(async (root) =>
+    workspaceRoots.map(async (root) =>
       (await stat(root)).isDirectory() ? root : undefined,
     ),
   )
   const snapshots = await Promise.all(
     directories
       .filter((root): root is string => !!root)
-      .map((root) => snapshotGitPaths(root, emptyRepo)),
+      .map((root) =>
+        snapshotGitPaths(root, emptyRepo, personal.includes(root)),
+      ),
   )
   const granted = (path: string) =>
     grants.some((grant) => !isOutside(grant, path))
@@ -50,35 +60,60 @@ async function filesystemPolicy(
   for (const entry of hidden) {
     for (
       let parent = dirname(entry);
-      roots.some((root) => !isOutside(root, parent));
+      workspaceRoots.some((root) => !isOutside(root, parent));
       parent = dirname(parent)
     ) {
       rules.add(join(parent, '.gitignore'))
     }
   }
+  const blockedReads = [...hidden, ...privatePaths]
+  const writableExceptions = [scratch, ...personal]
+  // Linux mounts hidden storage over its host contents, leaving only explicit grants.
+  const directoryMasks =
+    process.platform === 'linux'
+      ? blockedReads.filter((mask) =>
+          writableExceptions.some(
+            (path) => path !== mask && !isOutside(mask, path),
+          ),
+        )
+      : []
+  const privateWrites = privatePaths.filter((path) =>
+    roots.some((root) => !isOutside(root, path)),
+  )
+  const protectedWrites = [...hidden, ...privateWrites].filter(
+    (path) => !directoryMasks.includes(path),
+  )
+  const linux = process.platform === 'linux' ? linuxPaths() : undefined
+  const executables = [runtime, ...(linux ? [linux.seccomp, linux.socat] : [])]
   return {
     readConfig: {
       denyOnly: [],
-      literalDenyOnly: [...hidden, ...privatePaths],
-      literalAllowWithinDeny: [...roots, scratch],
+      literalDenyOnly: blockedReads,
+      literalAllowWithinDeny: [
+        ...workspaceRoots,
+        scratch,
+        ...executables.filter((path) =>
+          blockedReads.some((parent) => !isOutside(parent, path)),
+        ),
+      ],
     },
     writeConfig: {
       allowOnly: [],
       literalAllowOnly: [
         ...(process.platform === 'win32' ? [] : ['/dev/null']),
         scratch,
-        ...(readOnly ? [] : roots),
+        ...(readOnly
+          ? []
+          : workspaceRoots.filter((root) => !runtimeReadOnly.includes(root))),
       ],
       denyWithinAllow:
         process.platform === 'darwin'
           ? ['**/.gitignore', '**/.git', '**/node_modules', '**/.venv']
           : [],
       literalDenyWithinAllow: [
-        ...hidden,
+        ...runtimeReadOnly,
+        ...protectedWrites,
         ...rules,
-        ...privatePaths.filter((path) =>
-          roots.some((root) => !isOutside(root, path)),
-        ),
         ...snapshots
           .flatMap((snapshot) => snapshot.readOnly)
           .filter(
@@ -113,19 +148,17 @@ function runtimeEnvironment(runtime: string, path: string, scratch: string) {
   }
 }
 
-/** Prepare a sandboxed job or a single authorized replay with its selected access. */
+/** Prepare a job for the native sandbox backend. */
 export async function preparePreview(
   input: StartShellJobInput,
   roots: string[],
-  access?: ShellRetryAccess,
   directArgv?: string[],
 ): Promise<{
   prepared: PreparedShell
   tag?: string
   cleanup: () => Promise<void>
 }> {
-  const outside = access === 'both'
-  if (!outside && !previewAvailable())
+  if (!previewAvailable())
     throw new Error('Shell sandbox preview is unavailable')
   const runtime = await realpath(
     (process.versions.bun && process.env.NODE_BINARY) || process.execPath,
@@ -140,9 +173,8 @@ export async function preparePreview(
     )
   const grants = input.grantedPaths ?? []
   const authorizedRoots = [...new Set([...roots, ...grants])]
-  const writable = outside
-    ? authorizedRoots
-    : await sandboxRoots(authorizedRoots)
+  const scope = await sandboxRoots(authorizedRoots, input.environment)
+  const { roots: workspaceRoots } = scope
   const windows = process.platform === 'win32'
   const shell = input.shell || '/bin/bash'
   if (
@@ -154,16 +186,31 @@ export async function preparePreview(
   const jobs = shellJobDirectory()
   await mkdir(jobs, { recursive: true, mode: 0o700 })
   const temporary = await realpath(await mkdtemp(join(jobs, 'job-')))
-  const cleanup = () => rm(temporary, { recursive: true, force: true })
+  let detachedScratch: string | undefined
+  const cleanup = async () => {
+    const paths = detachedScratch ? [temporary, detachedScratch] : [temporary]
+    await Promise.all(
+      paths.map((path) => rm(path, { recursive: true, force: true })),
+    )
+  }
   try {
-    const scratch = join(temporary, 'tmp')
-    await mkdir(scratch)
+    const jobsOverlapWorkspace = workspaceRoots.some(
+      (root) => !isOutside(root, jobs),
+    )
+    if (process.platform !== 'linux' && jobsOverlapWorkspace) {
+      detachedScratch = await mkdtemp(
+        join(await ensureSystemScratchRoot(), 'job-'),
+      )
+    }
+    const scratch = detachedScratch ?? join(temporary, 'tmp')
+    if (!detachedScratch) await mkdir(scratch)
     const tools = await systemTools()
     const github = input.githubQuery
-      ? await githubInvocation(input.command, writable)
+      ? await githubInvocation(input.command, workspaceRoots)
       : undefined
     const env = {
-      ...(github && (await githubEnvironment(github.file, scratch, writable))),
+      ...(github &&
+        (await githubEnvironment(github.file, scratch, workspaceRoots))),
       ...input.environment,
       HOME: scratch,
       TMPDIR: scratch,
@@ -178,25 +225,20 @@ export async function preparePreview(
     const original = input.boundSessionDir
       ? withBoundSessionDir(input.command, input.boundSessionDir)
       : input.command
-    if (outside) {
-      const invocation = github
-        ? { file: github.file, args: github.args }
-        : windows
-          ? shellInvocation(original, input.shell)
-          : { file: binShell, args: ['-c', original] }
-      return { prepared: { ...invocation, env }, cleanup }
-    }
     const git = prepareGitQuery(input.command, tools.git)
     const permissions = await filesystemPolicy(
-      writable,
+      { ...scope, runtime, temporary },
       scratch,
       !!input.readOnlyWorkspace || (!windows && !!git),
-      await privateShellPaths(writable, input.environment),
+      await privateShellPaths(
+        [...workspaceRoots, ...scope.personal],
+        input.environment,
+      ),
       grants,
     )
     if (windows) {
       const prepared = await windowsRequest({
-        roots: writable,
+        roots: workspaceRoots,
         runtime,
         env,
         temporary,
@@ -212,7 +254,7 @@ export async function preparePreview(
           ...permissions.writeConfig.literalDenyWithinAllow,
         ],
         writable: permissions.writeConfig.literalAllowOnly,
-        online: !!github || access === 'network',
+        online: !!github,
       })
       return { prepared, cleanup }
     }
@@ -226,7 +268,7 @@ export async function preparePreview(
       command: 'export TMPDIR="$HOME"\n' + command,
       commandId: randomUUID(),
       binShell,
-      needsNetworkRestriction: !github && access !== 'network',
+      needsNetworkRestriction: !github,
       ...permissions,
     }
     const prepared = await wrapPreview(policy, temporary, runtime, env)

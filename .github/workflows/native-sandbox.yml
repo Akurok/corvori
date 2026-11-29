@@ -5,6 +5,8 @@ on:
     paths:
       - 'tests/features/shell/native-sandbox/**'
       - 'scripts/sandbox/**'
+      - 'scripts/runner/sandbox-helpers.ts'
+      - 'packages/core/src/shell/linux-helpers.ts'
       - 'packages/sidecar/src/shell/sandbox/**'
       - '.github/workflows/linux-sandbox-helpers.yml'
       - '.github/workflows/native-sandbox.yml'

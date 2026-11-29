@@ -261,8 +261,9 @@ test('approval paths use cwd, include cwd itself, and preserve the original gran
   expect(personal.resolved[0]?.path).toBe('agent://note')
 })
 
-test('shell start rejects stale scope, unavailable roots and unapproved external directories', async () => {
+test('host shell start rejects sandbox-only fields, stale scope, and invalid directories', async () => {
   for (const extra of [
+    { readOnlyWorkspace: true },
     { scope: 'agent' },
     { cwd: outside },
     { cwd: 'workspace://note' },

@@ -3,7 +3,6 @@ import {
   SHELL_PAGE_CHARS,
   SHELL_TERM_TAIL_CHARS,
 } from '@cv/core/shell/output-page'
-import { shellRetryAccess } from '@cv/core/shell/retry'
 import type { Context, Handler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { ZodError, z } from 'zod'
@@ -53,16 +52,6 @@ const startSchema = z.strictObject({
   workspaceId: z.string(),
   workspace: workspaceContextSchema,
   command: z.string().min(1),
-  sandbox: z.literal(true).optional(),
-  scopedGrants: z.literal(true).optional(),
-  githubQuery: z.literal(true).optional(),
-  readOnlyWorkspace: z.literal(true).optional(),
-  retry: z
-    .strictObject({
-      jobId: z.string().min(1),
-      access: z.enum(shellRetryAccess),
-    })
-    .optional(),
   bindSessionDir: z.literal(true).optional(),
   cwd: z.string().optional(),
   allowedPaths: z.array(z.string()).optional(),
@@ -71,6 +60,12 @@ const startSchema = z.strictObject({
   rows: z.number().int().min(5).max(300).optional(),
   shell: z.string().optional(),
   allowInteractiveShells: z.boolean().optional(),
+})
+
+const sandboxStartSchema = startSchema.extend({
+  githubQuery: z.literal(true).optional(),
+  readOnlyWorkspace: z.literal(true).optional(),
+  retry: z.strictObject({ jobId: z.string().min(1) }).optional(),
 })
 
 const pollSchema = z.object({
@@ -122,8 +117,6 @@ export const shellInfo: Handler = async (c) => {
       shell,
       label: shellLabel(shell),
       sandbox: {
-        version: 2,
-        retryPreview: ready,
         automaticShellExecution: ready,
         platform: process.platform,
         detail: ready ? undefined : sandboxSetupDetail(),
@@ -134,9 +127,9 @@ export const shellInfo: Handler = async (c) => {
   }
 }
 
-type StartRequest = z.infer<typeof startSchema>
+type StartRequest = z.infer<typeof sandboxStartSchema>
 
-async function resolveLaunch(input: StartRequest, scopedGrants: boolean) {
+async function resolveLaunch(input: StartRequest, sandbox: boolean) {
   const directory = await resolveShellDirectory(input)
   const roots = [
     ...new Set([
@@ -145,12 +138,13 @@ async function resolveLaunch(input: StartRequest, scopedGrants: boolean) {
       directory.cwd,
     ]),
   ]
-  const grants = scopedGrants
+  const grants = sandbox
     ? await resolvePathGrants(directory.grantRoot, input.allowedPaths ?? [])
     : []
   const launch = {
-    grantedPaths: grants.map((grant) => grant.absolutePath),
     ...input,
+    sandbox: sandbox ? (true as const) : undefined,
+    grantedPaths: grants.map((grant) => grant.absolutePath),
     agentId: input.workspace.agentHome?.agentId,
     homeId: input.workspace.agentHome?.homeId,
     revision: input.workspace.revision,
@@ -174,24 +168,19 @@ async function resolveLaunch(input: StartRequest, scopedGrants: boolean) {
   return { launch, roots }
 }
 
-async function shellLaunch(
-  c: Context,
-  inspect: boolean,
-  requireSandbox = false,
-) {
+type LaunchMode = 'host' | 'sandbox' | 'retry-check'
+
+async function shellLaunch(c: Context, mode: LaunchMode) {
   try {
-    const input = startSchema.parse(await c.req.json())
-    if (requireSandbox && !input.sandbox)
-      throw new Error('A sandbox policy is required')
+    const sandbox = mode !== 'host'
+    const schema = sandbox ? sandboxStartSchema : startSchema
+    const input = schema.parse(await c.req.json())
     const result = await withAgentFiles(
       input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId,
       () =>
         withWorkspaceOperation(input.sessionId, async () => {
-          const { launch, roots } = await resolveLaunch(
-            input,
-            requireSandbox || (inspect && input.scopedGrants === true),
-          )
-          if (inspect) {
+          const { launch, roots } = await resolveLaunch(input, sandbox)
+          if (mode === 'retry-check') {
             if (!previewAvailable())
               throw new Error('Shell sandbox preview is unavailable')
             if (input.cwd !== launch.cwd)
@@ -219,14 +208,20 @@ async function shellLaunch(
   }
 }
 
-export const startShell: Handler = (c) => shellLaunch(c, false)
+export const startShell: Handler = (c) => shellLaunch(c, 'host')
 export const checkSandboxLaunch: Handler = async (c) => {
   try {
     const input = startSchema.parse(await c.req.json())
     if (!(await sandboxReady())) return c.json({ ready: false })
     const { launch, roots } = await resolveLaunch(input, true)
-    const writable = await sandboxRoots([...roots, ...launch.grantedPaths])
-    await privateShellPaths(writable, launch.environment)
+    const scope = await sandboxRoots(
+      [...roots, ...launch.grantedPaths],
+      launch.environment,
+    )
+    await privateShellPaths(
+      [...scope.roots, ...scope.personal],
+      launch.environment,
+    )
     return c.json({ ready: true })
   } catch {
     return c.json({ ready: false })
@@ -242,9 +237,9 @@ export const startSandboxShell: Handler = async (c) => {
       },
       409,
     )
-  return shellLaunch(c, false, true)
+  return shellLaunch(c, 'sandbox')
 }
-export const inspectShellRetry: Handler = (c) => shellLaunch(c, true)
+export const inspectShellRetry: Handler = (c) => shellLaunch(c, 'retry-check')
 
 export const pollShell: Handler = async (c) => {
   try {

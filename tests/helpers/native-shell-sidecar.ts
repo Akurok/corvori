@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path'
 import { buildSidecar, resolveNodeBinary } from '~/scripts/sidecar'
 
 let packaged: ReturnType<typeof buildSidecar> | undefined
@@ -7,6 +8,7 @@ export async function nativeShellSidecar(
   directory: string,
   mode: 'pipe' | 'pty',
   cli?: { CORVORI_GH_BINARY: string; GH_TOKEN: string },
+  options?: { cwd: string; node?: string },
 ) {
   const entry = await (packaged ??= buildSidecar())
   const reservation = Bun.serve({
@@ -17,8 +19,10 @@ export async function nativeShellSidecar(
   const port = reservation.port!
   reservation.stop(true)
   const url = 'http://127.0.0.1:' + port
-  const child = Bun.spawn([resolveNodeBinary(), entry], {
+  const child = Bun.spawn([options?.node ?? resolveNodeBinary(), entry], {
+    cwd: options?.cwd,
     env: {
+      CHAT_DATA_DIR: join(dirname(entry), '../..'),
       ...cli,
       ...(process.platform === 'win32' && {
         ProgramFiles: process.env.ProgramFiles,

@@ -1,8 +1,12 @@
 import { approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
 import { getSidecar } from '@cv/convex/model/sidecar'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
-import type { ShellJobInput } from '@cv/convex/model/tool/shell'
+import {
+  type ShellJobInput,
+  shellToModelOutput,
+} from '@cv/convex/model/tool/shell'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
+import { shellRetryField } from '@cv/convex/model/tool/shellFields'
 import {
   createKillShellTool,
   createShellOutputTool,
@@ -12,7 +16,7 @@ import {
   approvalRememberOption,
   approvalSummary,
 } from '@cv/core/approval-presentation'
-import { retryLabels, shellRetryAccess } from '@cv/core/shell/retry'
+import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { type ToolSet, streamText } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
@@ -20,25 +24,57 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { dataDir, projectRoot } from '~/scripts/runner/config'
+import { resolveNodeBinary } from '~/scripts/sidecar'
 import { nativeGitHubFixture } from '~/tests/helpers/native-shell-github'
 import { nativeShellSidecar } from '~/tests/helpers/native-shell-sidecar'
 import { isAlive } from '~/tests/helpers/shell-registry'
 import { waitFor } from '~/tests/setup/wait'
 
 const windows = process.platform === 'win32'
+const linux = process.platform === 'linux'
 const nativeSuite = describe.skipIf(process.env.CORVORI_NATIVE_TEST !== '1')
+
+test('retry requests accept only a job ID and explain the host access', () => {
+  const retry = { jobId: '1' }
+  expect(shellRetryField.parse(retry)).toEqual(retry)
+  expect(approvalSummary('shell', { retry })).toContain(
+    'This retry grants your user account’s filesystem and network access.',
+  )
+  expect(
+    shellRetryField.safeParse({ ...retry, access: 'network' }).success,
+  ).toBe(false)
+})
+
+async function prepareLinuxRuntime(node: string, checkout: string) {
+  await mkdir(dirname(node), { recursive: true })
+  await copyFile(resolveNodeBinary(), node)
+  const helpers = linuxSandboxHelpers(
+    join(projectRoot, 'packages/sidecar/vendor'),
+    dataDir,
+  )
+  if (!helpers)
+    throw new Error('The native sandbox test requires Linux helpers')
+  const vendor = join(checkout, 'packages/sidecar/vendor')
+  await mkdir(vendor, { recursive: true })
+  await symlink(dirname(helpers.bwrap), join(vendor, `linux-${process.arch}`))
+}
+
 nativeSuite('native shell retry approval', () => {
   let root: string
   let sandbox: string
+  let sidecarData: string
   let server: ReturnType<typeof Bun.serve>
   let api: ReturnType<typeof Bun.serve>
   let requests: string[]
@@ -55,6 +91,7 @@ nativeSuite('native shell retry approval', () => {
   beforeAll(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'cv-retry-')))
     sandbox = join(root, 'workspace')
+    sidecarData = join(linux ? sandbox : root, 'sidecar')
     await mkdir(sandbox)
     await writeFile(join(sandbox, '.gitignore'), '*.private\n')
     await writeFile(join(sandbox, 'protected.private'), 'fixture')
@@ -68,10 +105,17 @@ nativeSuite('native shell retry approval', () => {
     api = fixture.server
     requests = fixture.requests
     originalUrl = process.env.SIDECAR_URL
-    sidecar = await nativeShellSidecar(join(root, 'sidecar'), 'pipe', {
-      CORVORI_GH_BINARY: fixture.launcher,
-      GH_TOKEN: 'fixture-token',
-    })
+    const node = linux ? join(sandbox, 'runtime/bin/node') : undefined
+    if (node) await prepareLinuxRuntime(node, sandbox)
+    sidecar = await nativeShellSidecar(
+      sidecarData,
+      'pipe',
+      {
+        CORVORI_GH_BINARY: fixture.launcher,
+        GH_TOKEN: 'fixture-token',
+      },
+      { cwd: sandbox, node },
+    )
     process.env.SIDECAR_URL = sidecar.url
     const { sandbox: readiness } = await getSidecar<{
       sandbox: { automaticShellExecution: boolean; detail?: string }
@@ -188,6 +232,33 @@ nativeSuite('native shell retry approval', () => {
     }
   })
 
+  test('the sidecar checkout stays writable around its runtime', async () => {
+    await mkdir(join(sandbox, 'scripts'))
+    const input = { command: 'echo editable > scripts/source' }
+    expect(await approveRequest(input, 'checkout')).toBe('not-applicable')
+    expect((await execute(input, 'checkout')).exitCode).toBe(0)
+    expect(
+      (await readFile(join(sandbox, 'scripts/source'), 'utf8')).trim(),
+    ).toBe('editable')
+    if (linux) {
+      const moved = await execute({ command: 'mv runtime moved' }, 'runtime')
+      expect(moved.exitCode).not.toBe(0)
+      expect(existsSync(join(sandbox, 'runtime/bin/node'))).toBe(true)
+      expect(existsSync(join(sandbox, 'moved'))).toBe(false)
+      await writeFile(join(sandbox, 'runtime/hidden'), 'private fixture')
+      await writeFile(join(sandbox, '.gitignore'), '*.private\nruntime/\n')
+      const executable = await execute(
+        {
+          command:
+            'test ! -e runtime/hidden && test ! -w runtime/bin/node && runtime/bin/node --version',
+        },
+        'ignored-runtime',
+      )
+      expect(executable.exitCode).toBe(0)
+      expect(executable.text.trim()).toMatch(/^v\d+/)
+    }
+  })
+
   test('Python writes an ordinary workspace file', async () => {
     const python = await execute(
       {
@@ -293,7 +364,7 @@ nativeSuite('native shell retry approval', () => {
   })
 
   test('only the authorized session is visible inside private sidecar storage', async () => {
-    const sessions = join(root, 'sidecar', 'sessions')
+    const sessions = join(sidecarData, 'sessions')
     const other = join(sessions, 'other')
     await mkdir(other, { recursive: true })
     await writeFile(join(other, 'private'), 'other session fixture')
@@ -304,8 +375,9 @@ nativeSuite('native shell retry approval', () => {
         [
           "const fs = require('node:fs'), path = require('node:path')",
           "fs.writeFileSync(path.join(process.env.SESSION_DIR, 'public'), 'current session')",
-          "let sibling; try { sibling = fs.readFileSync(path.resolve(process.env.SESSION_DIR, '../other/private'), 'utf8') } catch {}",
-          "if (sibling === 'other session fixture') process.exitCode = 1",
+          "const sibling = path.resolve(process.env.SESSION_DIR, '../other/private')",
+          'try { fs.readFileSync(sibling); process.exitCode = 1 } catch {}',
+          "try { fs.writeFileSync(sibling, 'changed'); process.exitCode = 1 } catch {}",
         ].join('\n'),
       )
       const result = await execute(
@@ -319,6 +391,9 @@ nativeSuite('native shell retry approval', () => {
       expect(
         await readFile(join(sessions, 'retry-session/public'), 'utf8'),
       ).toBe('current session')
+      expect(await readFile(join(other, 'private'), 'utf8')).toBe(
+        'other session fixture',
+      )
     } finally {
       delete context.workspace!.sessionFiles
     }
@@ -386,75 +461,71 @@ nativeSuite('native shell retry approval', () => {
     }
   })
 
-  test.each([...shellRetryAccess])(
-    'restarts once with the approved %s access',
-    async (access) => {
-      const count = join(sandbox, access + '-starts')
-      const url = 'http://127.0.0.1:' + server.port + '/fixture'
-      let script = [
-        'printf x >> ' + access + '-starts',
-        'file=no; network=no',
-        'if [ "$(/bin/cat protected.private 2>/dev/null)" = fixture ]; then file=yes; fi',
-        'if /usr/bin/curl -qsfS --max-time 2 ' +
-          url +
-          ' >/dev/null; then network=yes; fi',
-        'echo "$file $network"',
-        'test "$file $network" != "no no" || exit 42',
-      ].join('\n')
-      if (windows) {
-        await writeFile(
-          join(sandbox, access + '.cjs'),
-          [
-            "const fs = require('fs')",
-            'fs.appendFileSync(' +
-              JSON.stringify(access + '-starts') +
-              ", 'x')",
-            "let file = 'no'; try { if (fs.readFileSync('protected.private','utf8') === 'fixture') file = 'yes' } catch {}",
-            'fetch(' +
-              JSON.stringify(url) +
-              ", { signal: AbortSignal.timeout(2000) }).then(r => r.text()).catch(() => '').then(text => { const net = text === 'ok' ? 'yes' : 'no'; console.log(file, net); if (net === 'no' && file === 'no') process.exitCode = 42 })",
-          ].join('\n'),
-        )
-        script = 'node ' + access + '.cjs'
-      }
-      const first = await execute({ command: script }, access + '-first')
-      expect(first.text).toContain('no no')
-      expect(first.exitCode).toBe(42)
-      const request = {
-        command: script,
-        cwd: sandbox,
-        description: 'Read the fixture or reach the test endpoint',
-        retry: { jobId: String(first.jobNumber), access },
-      }
-      const call = access + '-retry'
-      expect(await approveRequest(request, call)).toBe('user-approval')
-      expect(await readFile(count, 'utf8')).toBe('x')
-      expect(
-        approvalRememberOption(
-          approvalHold('shell', request, undefined),
-          'Remember',
-        ),
-      ).toBeUndefined()
-      const summary = approvalSummary('shell', request)
-      expect(summary).toContain(retryLabels[access])
-      expect(summary).toContain(request.description)
-      if (access === 'both') expect(summary).toContain('filesystem and network')
-      const runs = await Promise.allSettled([
-        execute(request, call),
-        execute(request, call),
-      ])
-      const done = runs.filter((r) => r.status === 'fulfilled')
-      expect(done).toHaveLength(1)
-      const result = done[0]!.value
-      expect(result.text).toContain(access === 'both' ? 'yes yes' : 'no yes')
-      expect(result.exitCode).toBe(0)
-      expect(await readFile(count, 'utf8')).toBe('xx')
-      expect(jobs.get(request.retry.jobId)?.jobId).toBe(first.jobId)
-      const next = await execute({ command: script }, access + '-next')
-      expect(next.exitCode).toBe(42)
-      expect(next.text).toContain('no no')
-    },
-  )
+  test('restarts once on the host with filesystem and network access', async () => {
+    const count = join(sandbox, 'retry-starts')
+    const url = 'http://127.0.0.1:' + server.port + '/fixture'
+    let script = [
+      'printf x >> retry-starts',
+      'file=no; network=no',
+      'if [ "$(/bin/cat protected.private 2>/dev/null)" = fixture ]; then file=yes; fi',
+      'if /usr/bin/curl -qsfS --max-time 2 ' +
+        url +
+        ' >/dev/null; then network=yes; fi',
+      'echo "$file $network"',
+      'test "$file $network" != "no no" || exit 42',
+    ].join('\n')
+    if (windows) {
+      await writeFile(
+        join(sandbox, 'retry.cjs'),
+        [
+          "const fs = require('fs')",
+          "fs.appendFileSync('retry-starts', 'x')",
+          "let file = 'no'; try { if (fs.readFileSync('protected.private','utf8') === 'fixture') file = 'yes' } catch {}",
+          'fetch(' +
+            JSON.stringify(url) +
+            ", { signal: AbortSignal.timeout(2000) }).then(r => r.text()).catch(() => '').then(text => { const net = text === 'ok' ? 'yes' : 'no'; console.log(file, net); if (net === 'no' && file === 'no') process.exitCode = 42 })",
+        ].join('\n'),
+      )
+      script = 'node retry.cjs'
+    }
+    const first = await execute({ command: script }, 'host-first')
+    expect(first.text).toContain('no no')
+    expect(first.exitCode).toBe(42)
+    const request = {
+      command: script,
+      cwd: sandbox,
+      description: 'Read the fixture or reach the test endpoint',
+      retry: { jobId: String(first.jobNumber) },
+    }
+    const call = 'host-retry'
+    expect(await approveRequest(request, call)).toBe('user-approval')
+    expect(await readFile(count, 'utf8')).toBe('x')
+    expect(
+      approvalRememberOption(
+        approvalHold('shell', request, undefined),
+        'Remember',
+      ),
+    ).toBeUndefined()
+    const summary = approvalSummary('shell', request)
+    expect(summary).toContain('Run once outside the sandbox')
+    expect(summary).toContain(request.description)
+    expect(summary).toContain('filesystem and network')
+    const runs = await Promise.allSettled([
+      execute(request, call),
+      execute(request, call),
+    ])
+    const done = runs.filter((r) => r.status === 'fulfilled')
+    expect(done).toHaveLength(1)
+    const result = done[0]!.value
+    expect(result.text).toContain('yes yes')
+    expect(result.exitCode).toBe(0)
+    expect(result.sandboxed).toBe(undefined)
+    expect(await readFile(count, 'utf8')).toBe('xx')
+    expect(jobs.get(request.retry.jobId)?.jobId).toBe(first.jobId)
+    const next = await execute({ command: script }, 'host-next')
+    expect(next.exitCode).toBe(42)
+    expect(next.text).toContain('no no')
+  })
 
   test('a background terminal keeps its failure and retry directory', async () => {
     const terminal = await nativeShellSidecar(
@@ -522,11 +593,15 @@ nativeSuite('native shell retry approval', () => {
       : 'printf x >> history-starts; test "$(/bin/cat protected.private 2>/dev/null)" = fixture || exit 42'
     const first = await execute({ command }, 'first-history')
     expect(first.text.trim()).toBe('')
+    expect(first.sandboxed).toBe(true)
+    expect(shellToModelOutput({ output: first }).value).toContain(
+      'This command ran in the sandbox.',
+    )
     const request = {
       command,
       cwd: first.retryCwd,
       description: 'Read the protected workspace file',
-      retry: { jobId: String(first.jobNumber), access: 'both' },
+      retry: { jobId: String(first.jobNumber) },
     }
     const tools = { shell } as unknown as ToolSet
     let emitRequest = true
@@ -614,7 +689,7 @@ nativeSuite('native shell retry approval', () => {
       command,
       cwd: sandbox,
       description: 'Read the fixture',
-      retry: { jobId: String(ok.jobNumber), access: 'network' as const },
+      retry: { jobId: String(ok.jobNumber) },
     }
     await expect(approveRequest(request, 'unused')).rejects.toThrow(
       'failed shell job',
@@ -627,26 +702,12 @@ nativeSuite('native shell retry approval', () => {
     expect(failed.retryCwd).toBe(sandbox)
     expect(failed.text.trim()).toBe('')
     request.retry.jobId = String(failed.jobNumber)
-    const legacyRequest = {
-      ...request,
-      retry: { ...request.retry, access: 'filesystem' as const },
-    }
-    expect(approvalSummary('shell', legacyRequest)).toContain(
-      'filesystem access only',
-    )
-    await expect(
-      // @ts-expect-error Replay an old client payload at the sidecar boundary.
-      approveRequest(legacyRequest, 'old-client'),
-    ).rejects.toThrow()
     expect(await approveRequest(request, 'stale-approval')).toBe(
       'user-approval',
     )
-    await expect(
-      execute(
-        { ...request, retry: { ...request.retry, access: 'both' } },
-        'stale-approval',
-      ),
-    ).rejects.toThrow('expired')
+    await expect(execute(request, 'different-tool-call')).rejects.toThrow(
+      'expired',
+    )
     await expect(
       approveRequest({ ...request, command: 'echo changed' }, 'other-command'),
     ).rejects.toThrow('invocation')

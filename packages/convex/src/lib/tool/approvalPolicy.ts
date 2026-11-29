@@ -38,11 +38,11 @@ export function alwaysLabel(
 
 // prettier-ignore
 export const HOLD_HINTS: Record<NonNullable<ApprovalHold>, string> = {
-  retry: 'Approval restarts the original command. Work it already performed can happen again.',
-  forbidden: 'This accesses a forbidden path and always requires approval.',
-  plan: 'This command is not recognized as read-only. Plan mode requires approval each time, even if it is allowed for this session.',
+  retry: 'If approved, this command will re-run outside the sandbox.',
+  forbidden: 'This command is trying to access a forbidden path.',
+  plan: 'Plan mode is enabled and this command is not recognized as read-only.',
   paths: 'This accesses git-ignored files or paths outside the workspace.',
-  analysis: 'This command’s file paths cannot be verified. Approval is required each time, even if the command is allowed for this session.',
+  analysis: 'This command\'s file paths cannot be automatically verified.',
 }
 
 export function approvalHold(

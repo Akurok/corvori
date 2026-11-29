@@ -45,10 +45,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   const capability =
     context.workspace && context.findShell ? await shellCapability() : undefined
-  const automatic =
-    capability?.version === 2 && capability.automaticShellExecution === true
-  const preview =
-    automatic || (capability?.version === 1 && capability.retryPreview)
+  const automatic = capability?.automaticShellExecution === true
   const fallbackRequests = new Map<string, string>()
 
   async function needsLaunchApproval(
@@ -64,8 +61,10 @@ export async function createShellTool(context: WorkspaceToolContext) {
       !automatic ||
       !supportsSandboxShell(current.shell, capability?.platform) ||
       (await current.isPlanMode?.())
-    )
+    ) {
       return shellNeedsApproval(input.command, current, input.cwd)
+    }
+
     const probe = await postSidecar<{ ready: boolean }>(
       '/shell/sandbox/check',
       {
@@ -74,14 +73,17 @@ export async function createShellTool(context: WorkspaceToolContext) {
         allowedPaths: approvals?.paths,
       },
     ).catch(() => undefined)
+
     if (!probe?.ready) {
       fallbackRequests.set(toolCallId, stableStringify(input))
       return true
     }
     if (!input.cwd) return false
+
     const result = await checkToolPaths([], current, approvals?.paths, {
       cwd: input.cwd,
     })
+
     return !result?.complete || result.uncovered.length > 0
   }
 
@@ -92,7 +94,9 @@ export async function createShellTool(context: WorkspaceToolContext) {
   ) {
     const planMode = await context.isPlanMode?.()
     const requestedFallback = fallbackRequests.get(toolCallId)
+
     fallbackRequests.delete(toolCallId)
+
     if (requestedFallback !== undefined) {
       const approved =
         requestedFallback === stableStringify(input) &&
@@ -106,19 +110,17 @@ export async function createShellTool(context: WorkspaceToolContext) {
           'Running the command without the sandbox requires a fresh approval.',
         )
     }
-    const enforced =
-      automatic &&
-      supportsSandboxShell(context.shell, capability?.platform) &&
-      requestedFallback === undefined
+
     const sandbox =
-      !isUnrestrictedAccess(approvals) &&
-      (enforced || (preview && !automatic && !planMode))
+      automatic &&
+      requestedFallback === undefined &&
+      supportsSandboxShell(context.shell, capability?.platform) &&
+      !isUnrestrictedAccess(approvals)
     if (input.retry && (!sandbox || planMode))
       throw new ToolError('Sandbox retry is unavailable in this mode')
+
     const cwdGrant =
-      input.cwd &&
-      (!enforced || isUnrestrictedAccess(approvals)) &&
-      !parseScopedPath(input.cwd).explicit
+      input.cwd && !sandbox && !parseScopedPath(input.cwd).explicit
         ? [input.cwd]
         : []
     const job = {
@@ -126,18 +128,24 @@ export async function createShellTool(context: WorkspaceToolContext) {
       ...jobRef(context, toolCallId),
       allowedPaths: [...(approvals?.paths ?? []), ...cwdGrant],
     }
+
+    const retryRequest = shellRetryField.safeParse(input.retry)
+    if (!retryRequest.success) {
+      throw new ToolError('Invalid shell retry request')
+    }
+
     const ref =
-      input.retry && (await requireShellReference(context, input.retry.jobId))
-    const retry = input.retry && ref && { ...input.retry, jobId: ref.jobId }
+      retryRequest.data &&
+      (await requireShellReference(context, retryRequest.data.jobId))
+    const retry = ref && { jobId: ref.jobId }
+
     return {
       job,
       options: {
         sandbox: sandbox ? (true as const) : undefined,
-        requireSandbox: sandbox && enforced ? (true as const) : undefined,
         readOnlyWorkspace: sandbox && planMode ? (true as const) : undefined,
         githubQuery:
           sandbox &&
-          enforced &&
           !planMode &&
           hasGitHubQueryGrant(input.command, approvals?.shell)
             ? (true as const)
@@ -154,26 +162,32 @@ export async function createShellTool(context: WorkspaceToolContext) {
       context.hasAgentHome ?? !!context.workspace?.agentHome,
     ),
     inputSchema: z.strictObject(
-      preview ? { ...shellFields, retry: shellRetryField } : shellFields,
+      automatic ? { ...shellFields, retry: shellRetryField } : shellFields,
     ),
     needsApproval: async (input, execution) => {
-      if (!input.retry)
+      if (!input.retry) {
         return automatic
           ? needsLaunchApproval(input, context, execution.toolCallId)
           : shellNeedsApproval(input.command, context, input.cwd)
+      }
+
       const { job, options } = await launch(
         input,
         execution.toolCallId,
         await context.approvals?.(),
       )
-      if (!input.cwd || !input.description?.trim())
+
+      if (!input.cwd || !input.description?.trim()) {
         throw new ToolError(
-          'A sandbox retry requires the original working directory and a reason for the requested access',
+          'A retry requires the original working directory and a reason for running outside the sandbox',
         )
+      }
+
       await postSidecar(
         '/shell/retry/check',
         shellLaunchRequest(job, input, options),
       )
+
       return true
     },
     toModelOutput: shellToModelOutput,
@@ -184,6 +198,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
         (current) => needsLaunchApproval(input, current, toolCallId),
       )
       const { job, options } = await launch(input, toolCallId, approvals)
+
       yield* trackJob(
         executeShellJob(
           job,
@@ -210,10 +225,8 @@ export async function createShellTool(context: WorkspaceToolContext) {
 async function shellCapability() {
   const info = await getSidecar<{
     sandbox?: {
-      version: number
-      platform?: string
-      retryPreview?: boolean
-      automaticShellExecution?: boolean
+      platform: string
+      automaticShellExecution: boolean
     }
   }>('/shell/info').catch(() => undefined)
   return info?.sandbox

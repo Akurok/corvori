@@ -8,6 +8,7 @@ import { type ShellJobSubscriber } from './subscriber'
 
 export type ShellJob = {
   collectingDenials?: Promise<void>
+  sandboxed: boolean
   sandboxDenials?: ShellDenial[]
   retryAuthorization?: ShellRetryAuthorization
   retryOf?: string

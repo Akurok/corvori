@@ -1,4 +1,3 @@
-import { shellRetryAccess } from '@cv/core/shell/retry'
 import { z } from 'zod'
 
 const JOB_NUMBER = /^[1-9][0-9]*$/
@@ -31,14 +30,9 @@ export const shellFields = {
 export const shellRetryField = z
   .strictObject({
     jobId: shellJobIdField,
-    access: z
-      .enum(shellRetryAccess)
-      .describe(
-        'Use network for network access inside the filesystem sandbox. Use both to run once outside the sandbox with filesystem and network access.',
-      ),
   })
   .describe(
-    'Request one retry of a failed sandboxed job. Repeat its exact command and cwd. Explain why this access is needed in description. The user must approve before the command starts again.',
+    'Request one retry of a failed sandboxed job outside the sandbox. Repeat its exact command and absolute cwd. Explain why the retry is needed in description. The user must approve before the command starts again.',
   )
   .optional()
 

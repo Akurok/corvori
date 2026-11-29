@@ -1,5 +1,3 @@
-import type { ShellRetry } from '@cv/core/shell/retry'
-
 import type { StartShellJobInput } from '../job-protocol'
 
 function identity(job: StartShellJobInput) {
@@ -26,7 +24,7 @@ export class ShellRetryAuthorization {
   readonly cwd: string
   private readonly original: string
   private spent = false
-  private pending?: { toolCallId: string; access: ShellRetry['access'] }
+  private requestedToolCallId?: string
 
   constructor(input: StartShellJobInput) {
     this.cwd = input.cwd
@@ -43,21 +41,17 @@ export class ShellRetryAuthorization {
       throw new Error('The original shell invocation or workspace has changed')
     if (!input.toolCallId || !input.retry)
       throw new Error('Missing retry request')
-    return { toolCallId: input.toolCallId, access: input.retry.access }
+    return input.toolCallId
   }
 
   request(input: StartShellJobInput) {
-    this.pending = this.check(input)
+    this.requestedToolCallId = this.check(input)
   }
 
   consume(input: StartShellJobInput) {
-    const request = this.check(input)
-    if (
-      this.pending?.toolCallId !== request.toolCallId ||
-      this.pending.access !== request.access
-    )
+    const toolCallId = this.check(input)
+    if (this.requestedToolCallId !== toolCallId)
       throw new Error('This retry request has expired')
     this.spent = true
-    return request.access
   }
 }

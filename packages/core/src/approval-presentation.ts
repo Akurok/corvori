@@ -4,7 +4,7 @@ import {
   EXIT_PLAN_MODE_TOOL_NAME,
   SHELL_TOOL_NAME,
 } from './const'
-import { retryLabels, retryScope, shellRetry } from './shell/retry'
+import { shellRetry } from './shell/retry'
 import type { RememberScope } from './types/tools'
 
 /** Explains why an otherwise remembered call still needs approval. */
@@ -78,9 +78,8 @@ export function approvalSummary(toolName: string, input: unknown): string {
   const plan = PLAN_APPROVALS[toolName]
   if (plan) return plan.heading
   const retry = toolName === SHELL_TOOL_NAME ? shellRetry(input) : undefined
-  if (retry) {
-    return `${retryLabels[retry.access]} · Job ${retry.jobId}. ${retryScope[retry.access]} Agent’s reason: ${getDescription(input) ?? ''}`
-  }
+  if (retry)
+    return `${retry.label} · Job ${retry.jobId}. ${retry.scope} Agent’s reason: ${getDescription(input) ?? ''}`
   if (toolName === SHELL_TOOL_NAME)
     return getDescription(input) ?? 'Run a shell command'
   return `${toolDisplayName(toolName, input)}: ${summarizeInput(input)}`

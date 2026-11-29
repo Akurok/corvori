@@ -74,6 +74,7 @@ export const shellOutputRangeValidator = v.object({
 
 /** Mirrors `ShellToolOutput` from `@cv/core/types/tools`. */
 export const shellToolOutputValidator = v.object({
+  sandboxed: v.optional(v.literal(true)),
   sandboxDenials: v.optional(
     v.array(
       v.object({

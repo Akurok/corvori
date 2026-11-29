@@ -97,6 +97,7 @@ async function withApprovalPreview(
   if ((part as { state?: string }).state !== 'approval-requested') {
     return part
   }
+
   const retry =
     part.type === SHELL_TOOL_PART_TYPE &&
     shellRetry((part as { input?: unknown }).input)
@@ -116,12 +117,14 @@ async function withApprovalPreview(
       ? { ...part, sandboxDenials: status.sandboxDenials }
       : part
   }
+
   if (isFileTool(part.type.replace(/^tool-/, ''))) {
     const checked = await withFileApprovalPaths(context, part)
     return FILE_MUTATION_TOOL_TYPES.has(part.type)
       ? withPreviewDiff(context, checked)
       : checked
   }
+
   return part.type === SHELL_TOOL_PART_TYPE
     ? withApprovalPaths(context, part)
     : part

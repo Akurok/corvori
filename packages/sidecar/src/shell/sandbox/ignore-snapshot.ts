@@ -9,7 +9,11 @@ const execute = promisify(execFile)
 const dependencies = new Set(['node_modules', '.venv'])
 
 /** Resolve Git's effective exclusions immediately before preparing a job. */
-export async function snapshotGitPaths(directory: string, emptyRepo?: string) {
+export async function snapshotGitPaths(
+  directory: string,
+  emptyRepo?: string,
+  personal = false,
+) {
   const root = await realpath(directory)
   const hidden = new Set<string>()
   const readOnly = new Set<string>()
@@ -17,11 +21,13 @@ export async function snapshotGitPaths(directory: string, emptyRepo?: string) {
   if (emptyRepo) {
     const { git } = await systemTools()
     try {
-      await execute(git, ['rev-parse', '--git-dir'], {
+      const { stdout } = await execute(git, ['rev-parse', '--show-toplevel'], {
         cwd: root,
         env: { ...process.env, LC_ALL: 'C' },
         timeout: 10000,
       })
+      if (personal && stdout.replace(/\r?\n$/, '') !== root)
+        gitArgs = ['--git-dir', emptyRepo, '--work-tree', root]
     } catch (error) {
       if (
         !(error as { stderr?: string }).stderr?.includes('not a git repository')

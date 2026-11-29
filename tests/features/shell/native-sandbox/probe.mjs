@@ -1,5 +1,5 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
-import { preparePreview } from '@cv/sidecar/shell/sandbox/preview'
+import { prepareShellLaunch } from '@cv/sidecar/shell/launch'
 import { ShellRetryAuthorization } from '@cv/sidecar/shell/sandbox/retry'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -150,26 +150,18 @@ async function checkOutsideRetry() {
     const replay = {
       ...job,
       toolCallId: randomUUID(),
-      retry: { jobId, access: 'both' },
+      retry: { jobId },
     }
     approval.request(replay)
     assert.equal(await readFile('retry-starts', 'utf8'), 'x')
-    const launch = await preparePreview(
-      replay,
-      [workspace],
-      approval.consume(replay),
-    )
-    try {
-      const { file, args, env } = launch.prepared
-      const { stdout } = await execute(file, args, {
-        cwd: workspace,
-        env,
-        timeout: 10000,
-      })
-      assert.equal(stdout.trim(), 'file=true network=true')
-    } finally {
-      await launch.cleanup()
-    }
+    approval.consume(replay)
+    const { file, args, cwd, env } = prepareShellLaunch(replay)
+    const { stdout } = await execute(file, args, {
+      cwd,
+      env,
+      timeout: 10000,
+    })
+    assert.equal(stdout.trim(), 'file=true network=true')
     assert.throws(() => approval.consume(replay), /already used/)
     assert.equal(await readFile('retry-starts', 'utf8'), 'xx')
   } finally {

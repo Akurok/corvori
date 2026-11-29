@@ -1,9 +1,10 @@
-import { realpath } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { realpath, stat } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { dataRoot } from '../../agent-files/storage'
 import { isOutside } from '../../mcp/workspace/access'
+import { ensurePlainDirectory } from '../../session-files/storage'
 import type { ShellEnvironment } from '../launch'
 import { githubConfigDirectory } from './github'
 
@@ -13,6 +14,26 @@ function installationData() {
 
 export function shellJobDirectory() {
   return join(installationData(), 'shell-jobs')
+}
+
+async function systemScratchRoot() {
+  const uid = process.getuid?.()
+  const name =
+    uid === undefined ? 'corvori-shell-scratch' : `corvori-shell-scratch-${uid}`
+  return join(await realpath(tmpdir()), name)
+}
+
+/** Place scratch outside writable workspace roots when storage needs a write deny. */
+export async function ensureSystemScratchRoot() {
+  const root = await systemScratchRoot()
+  await ensurePlainDirectory(root)
+  const uid = process.getuid?.()
+  if (uid !== undefined) {
+    const directory = await stat(root)
+    if (directory.uid !== uid || (directory.mode & 0o077) !== 0)
+      throw new Error('Shell temporary storage must be private')
+  }
+  return root
 }
 
 /** Keep service state, other jobs and on-disk credentials private even with broad reads. */
@@ -26,6 +47,7 @@ export async function privateShellPaths(
     : join(data, 'sidecar')
   const storage = [data, sidecar]
   const credentials = [
+    ...(process.platform === 'linux' ? [] : [await systemScratchRoot()]),
     resolve('.env'),
     resolve('.env.local'),
     githubConfigDirectory(),

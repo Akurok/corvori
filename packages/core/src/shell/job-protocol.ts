@@ -57,6 +57,7 @@ export type ShellJobSummary = {
 }
 
 export type PollResult = {
+  sandboxed?: true
   sandboxDenials?: ShellDenial[]
   retryCwd?: string
   chunk: string
