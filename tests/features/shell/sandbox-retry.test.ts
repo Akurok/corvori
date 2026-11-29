@@ -314,6 +314,11 @@ nativeSuite('native shell retry approval', () => {
   test('Plan mode can find the Git worktree and report status', async () => {
     execFileSync('git', ['init', '-q'], { cwd: sandbox })
     await writeFile(join(sandbox, 'plan-status-marker'), 'fixture')
+    const tracked = join(sandbox, 'plan-tracked')
+    await writeFile(tracked, 'staged')
+    execFileSync('git', ['add', 'plan-tracked'], { cwd: sandbox })
+    const originalIndex = await readFile(join(sandbox, '.git/index'))
+    await writeFile(tracked, 'edited')
     context.isPlanMode = async () => true
     try {
       const location = await execute(
@@ -325,6 +330,8 @@ nativeSuite('native shell retry approval', () => {
       )
       const plan = await execute({ command: 'git status --short' }, 'plan-git')
       expect(plan.text).toContain('?? plan-status-marker')
+      expect(plan.text).toContain('AM plan-tracked')
+      expect(await readFile(join(sandbox, '.git/index'))).toEqual(originalIndex)
       expect(plan.exitCode).toBe(0)
     } finally {
       delete context.isPlanMode

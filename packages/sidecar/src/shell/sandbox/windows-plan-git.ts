@@ -15,24 +15,32 @@ export async function stageWindowsGitStatus(
   roots: string[],
   hidden: string[],
 ) {
-  const { stdout } = await execute(
+  const result = await execute(
     argv[0]!,
     ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir'],
     { cwd, timeout: 10000, env: { SystemRoot: process.env.SystemRoot } },
-  )
-  const [top, metadata] = stdout.trimEnd().split(/\r?\n/)
+  ).catch((error: unknown) => {
+    if (
+      !(error as { stderr?: string }).stderr?.includes('not a git repository')
+    )
+      throw error
+  })
+  if (!result) return
+  const [top, metadata] = result.stdout.trimEnd().split(/\r?\n/)
   if (!top || !metadata) throw new Error('Could not locate the Git worktree')
   const root = await realpath(top)
-  if (!roots.some((allowed) => !isOutside(allowed, root))) {
-    throw new Error('Git worktree is outside the authorized workspace')
-  }
-  const view = await projectDockerWorkspace(scratch, {
-    roots: [root],
-    readExceptions: [],
-    hidden: [...hidden, await realpath(metadata)],
-    writable: [],
-    readonly: [],
-  })
+  if (!roots.some((allowed) => !isOutside(allowed, root))) return
+  const view = await projectDockerWorkspace(
+    scratch,
+    {
+      roots: [root],
+      readExceptions: [],
+      hidden: [...hidden, await realpath(metadata)],
+      writable: [],
+      readonly: [],
+    },
+    true,
+  )
   return {
     cwd: view.staged(cwd),
     argv: [

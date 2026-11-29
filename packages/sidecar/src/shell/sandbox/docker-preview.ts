@@ -145,7 +145,11 @@ export async function prepareDockerPreview(
     ...engine,
     env: { ...engine.env, DOCKER_CONFIG: launch.temporary },
   }
-  const view = await projectDockerWorkspace(launch.temporary, launch.policy)
+  const view = await projectDockerWorkspace(
+    launch.temporary,
+    launch.policy,
+    launch.readOnly,
+  )
   const mounts = await mountArgs(launch, view.staged)
   const name = `corvori-job-${randomUUID()}`
   const remove = () => docker(engine, ['container', 'rm', '--force', name])

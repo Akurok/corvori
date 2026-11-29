@@ -1,5 +1,7 @@
-import { lstat, mkdir, readdir } from 'node:fs/promises'
+import { type Stats, constants, createWriteStream } from 'node:fs'
+import { lstat, mkdir, open, readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
 
 import { assertPlainPath, isMissing } from '../../agent-files/storage'
 import { installFile } from '../../checkpoints/install'
@@ -19,11 +21,7 @@ export type ProjectionPolicy = {
 type Entry = { target: string; state: FileState }
 type Manifest = Map<string, Entry>
 type Change = { target: string; before?: FileState; after?: FileState }
-type Visitor = (
-  source: string,
-  target: string,
-  directory: boolean,
-) => Promise<void>
+type Visitor = (source: string, target: string, info: Stats) => Promise<void>
 export type TrackDockerEdit = (target: string) => Promise<void>
 
 const MAX_ENTRIES = 50_000
@@ -97,7 +95,7 @@ async function walk(
     })
     if (!info) continue
     if (info.isFile() && info.nlink === 1) {
-      await visit(item.source, item.target, false)
+      await visit(item.source, item.target, info)
       continue
     }
     if (!info.isDirectory()) {
@@ -105,7 +103,7 @@ async function walk(
         throw new Error('Docker sandbox cannot publish links or special files')
       continue
     }
-    await visit(item.source, item.target, true)
+    await visit(item.source, item.target, info)
     await assertPlainPath(item.source)
     for (const name of await readdir(item.source)) {
       checkName(name)
@@ -190,14 +188,48 @@ async function publishChanges(
   }
 }
 
-/** Give Docker copies of authorized, regular files. Host paths are never mounted. */
+/** Copy a read-only input without the checkpoint store's per-file limit. */
+async function copyInput(source: string, target: string, info: Stats) {
+  const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  const file = await open(source, flags)
+  try {
+    const before = await file.stat()
+    if (
+      !before.isFile() ||
+      before.nlink !== 1 ||
+      before.ino !== info.ino ||
+      before.dev !== info.dev ||
+      before.size !== info.size
+    )
+      throw new Error('Workspace file changed during capture')
+    await mkdir(path.dirname(target), { recursive: true })
+    const stream = file.createReadStream({ end: before.size, autoClose: false })
+    await pipeline(
+      stream,
+      createWriteStream(target, { flags: 'wx', mode: before.mode & 0o777 }),
+    )
+    const after = await file.stat()
+    if (
+      stream.bytesRead !== before.size ||
+      after.mtimeMs !== before.mtimeMs ||
+      after.ctimeMs !== before.ctimeMs
+    )
+      throw new Error('Workspace file changed during capture')
+  } finally {
+    await file.close()
+  }
+}
+
+/** Give a sandbox copies of authorized, regular files without mounting their host paths. */
 export async function projectDockerWorkspace(
   temporary: string,
   policy: ProjectionPolicy,
+  discardChanges = false,
 ) {
   const view = path.join(temporary, 'workspace')
   const storage = new CheckpointStorage(path.join(temporary, 'contents'))
   const original: Manifest = new Map()
+  const copied = new Set<string>()
   const staged = (target: string) =>
     path.join(view, ...dockerGuestPath(target).split('/').slice(2))
   const include = (target: string) =>
@@ -211,17 +243,25 @@ export async function projectDockerWorkspace(
       root,
       root,
       include,
-      async (source, target, directory) => {
+      async (source, target, info) => {
         const copy = staged(target)
-        if (directory) {
+        if (info.isDirectory()) {
           await mkdir(copy, { recursive: true })
           return
         }
-        if (original.has(hostPathKey(target))) return
-        const state = await capture(storage, source, target, original)
-        bytes += state.size
+        const key = hostPathKey(target)
+        if (original.has(key) || copied.has(key)) return
+        bytes += info.size
         if (bytes > MAX_BYTES)
           throw new Error('Docker workspace exceeds the byte limit')
+        if (discardChanges) {
+          await copyInput(source, copy, info)
+          copied.add(key)
+          return
+        }
+        const state = await capture(storage, source, target, original)
+        if (state.size !== info.size)
+          throw new Error('Workspace file changed during capture')
         await installFile(storage, copy, state)
       },
       false,
@@ -231,6 +271,8 @@ export async function projectDockerWorkspace(
   return {
     staged,
     async publish(track?: TrackDockerEdit) {
+      if (discardChanges)
+        throw new Error('This workspace copy cannot publish changes')
       const final: Manifest = new Map()
       let bytes = 0
       for (const root of roots) {
@@ -238,8 +280,8 @@ export async function projectDockerWorkspace(
           staged(root),
           root,
           () => true,
-          async (source, target, directory) => {
-            if (directory || final.has(hostPathKey(target))) return
+          async (source, target, info) => {
+            if (info.isDirectory() || final.has(hostPathKey(target))) return
             const state = await capture(storage, source, target, final)
             bytes += state.size
             if (bytes > MAX_BYTES)
