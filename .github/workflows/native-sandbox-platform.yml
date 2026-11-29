@@ -106,7 +106,6 @@ jobs:
         working-directory: .
         env:
           CORVORI_DOCKER_TEST_IMAGE: docker.io/library/node:24.22.3-bookworm
-          CORVORI_SHELL_SANDBOX_PREVIEW: '1'
         run: |
           $docker = (Get-Command docker.exe).Source
           $desktop = Join-Path $env:ProgramFiles 'Docker/Docker/resources/bin'

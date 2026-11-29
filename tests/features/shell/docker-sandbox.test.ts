@@ -1,13 +1,9 @@
+import type { PollResult } from '@cv/core/shell/job-protocol'
 import {
   type DockerEngine,
   prepareDockerPreview,
-  windowsDockerFallback,
 } from '@cv/sidecar/shell/sandbox/docker-preview'
 import { projectDockerWorkspace } from '@cv/sidecar/shell/sandbox/docker-projection'
-import {
-  sandboxReady,
-  sandboxSetupDetail,
-} from '@cv/sidecar/shell/sandbox/readiness'
 import { expect, test } from 'bun:test'
 import { execFile } from 'node:child_process'
 import {
@@ -21,6 +17,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { nativeShellSidecar } from '~/tests/helpers/native-shell-sidecar'
 
 async function fixture() {
   const directory = await realpath(
@@ -91,32 +88,43 @@ test('Docker publication preserves a host change made after the job started', as
   }
 })
 
-test.skipIf(!process.env.CORVORI_DOCKER_TEST_IMAGE)(
+const dockerEnabled = !!process.env.CORVORI_DOCKER_TEST_IMAGE
+const windows = process.platform === 'win32'
+const execute = promisify(execFile)
+
+function initializeGit(cwd: string) {
+  return execute('git', ['init', '--quiet'], {
+    cwd,
+    env: {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: windows ? 'NUL' : '/dev/null',
+    },
+  })
+}
+
+function dockerCommand(readOnly: boolean) {
+  return (
+    'set -e; test ! -e private.txt; test ! -e PRIVATE.TXT; test ! -e ../sibling.txt; ' +
+    (readOnly
+      ? 'git --no-optional-locks status --short --untracked-files=no; if (echo changed > file.txt) 2>/dev/null; then exit 1; fi; '
+      : 'printf updated > file.txt; ') +
+    'cat file.txt'
+  )
+}
+
+test.skipIf(!dockerEnabled || windows)(
   'the Docker launcher streams output, hides host files, and enforces Plan mode',
   async () => {
     const { directory, temporary, source, root, policy } = await fixture()
-    const execute = promisify(execFile)
     try {
-      let engine: DockerEngine = {
+      const engine: DockerEngine = {
         file: 'docker',
         host: 'unix:///var/run/docker.sock',
         image: process.env.CORVORI_DOCKER_TEST_IMAGE!,
         env: { PATH: process.env.PATH },
       }
-      if (process.platform === 'win32') {
-        if (!(await sandboxReady())) throw new Error(sandboxSetupDetail())
-        const selected = windowsDockerFallback()
-        if (!selected) throw new Error('The sidecar did not select Docker')
-        engine = selected
-      }
-      await execute('git', ['init', '--quiet'], {
-        cwd: root,
-        env: {
-          ...process.env,
-          GIT_CONFIG_NOSYSTEM: '1',
-          GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
-        },
-      })
+      await initializeGit(root)
       policy.readonly.push(join(root, '.git'))
       for (const readOnly of [false, true]) {
         const jobDir = join(temporary, readOnly ? 'read-only' : 'writable')
@@ -126,12 +134,7 @@ test.skipIf(!process.env.CORVORI_DOCKER_TEST_IMAGE)(
           cwd: root,
           policy,
           readOnly,
-          command:
-            'set -e; test ! -e private.txt; test ! -e PRIVATE.TXT; test ! -e ../sibling.txt; ' +
-            (readOnly
-              ? 'git --no-optional-locks status --short --untracked-files=no; if echo changed > file.txt; then exit 1; fi; '
-              : 'printf updated > file.txt; ') +
-            'cat file.txt',
+          command: dockerCommand(readOnly),
         })
         try {
           const { file, args, cwd, env } = job.prepared
@@ -156,4 +159,84 @@ test.skipIf(!process.env.CORVORI_DOCKER_TEST_IMAGE)(
     }
   },
   60000,
+)
+
+async function sidecarRequest<T>(url: string, endpoint: string, body?: object) {
+  const response = await fetch(url + endpoint, {
+    headers: {
+      Authorization: 'Bearer corvori-test-sidecar-credential',
+      'Content-Type': 'application/json',
+    },
+    ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(30000),
+  })
+  if (!response.ok) throw new Error(await response.text())
+  return (await response.json()) as T
+}
+
+async function runDockerShellJob(url: string, root: string, readOnly: boolean) {
+  const sessionId = 'windows-docker-test'
+  const workspaceId = 'workspace'
+  const start = await sidecarRequest<{ jobId: string }>(
+    url,
+    '/shell/sandbox/start',
+    {
+      sessionId,
+      workspaceId,
+      workspace: { workspaceId, path: root, label: 'fixture' },
+      cwd: root,
+      command: dockerCommand(readOnly),
+      readOnlyWorkspace: readOnly || undefined,
+    },
+  )
+  const deadline = Date.now() + 15000
+  do {
+    const job = await sidecarRequest<PollResult>(url, '/shell/poll', {
+      sessionId,
+      jobId: start.jobId,
+      offset: 0,
+    })
+    if (job.status === 'done') return job
+    await Bun.sleep(100)
+  } while (Date.now() < deadline)
+  throw new Error('Docker shell job did not finish')
+}
+
+test.skipIf(!windows || !dockerEnabled)(
+  'the packaged Windows sidecar falls back to Docker and isolates shell jobs',
+  async () => {
+    const { directory, root, source } = await fixture()
+    let sidecar: Awaited<ReturnType<typeof nativeShellSidecar>> | undefined
+    try {
+      await initializeGit(root)
+      sidecar = await nativeShellSidecar(
+        join(directory, 'sidecar'),
+        'pipe',
+        undefined,
+        { cwd: root },
+      )
+      const { sandbox } = await sidecarRequest<{
+        sandbox: {
+          automaticShellExecution: boolean
+          backend?: string
+          detail?: string
+        }
+      }>(sidecar.url, '/shell/info')
+      expect(sandbox.automaticShellExecution, sandbox.detail).toBe(true)
+      expect(sandbox.backend).toBe('docker')
+      for (const readOnly of [false, true]) {
+        const job = await runDockerShellJob(sidecar.url, root, readOnly)
+        expect({ exitCode: job.exitCode, text: job.chunk.trim() }).toEqual({
+          exitCode: 0,
+          text: 'updated',
+        })
+        expect(job.sandboxed).toBe(true)
+        expect(await readFile(source, 'utf8')).toBe('updated')
+      }
+    } finally {
+      await sidecar?.close()
+      await rm(directory, { force: true, recursive: true })
+    }
+  },
+  90000,
 )
