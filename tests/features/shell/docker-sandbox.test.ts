@@ -183,7 +183,13 @@ async function runDockerShellJob(url: string, root: string, readOnly: boolean) {
     {
       sessionId,
       workspaceId,
-      workspace: { workspaceId, path: root, label: 'fixture' },
+      workspace: {
+        workspaceId,
+        revision: 1,
+        path: root,
+        label: 'fixture',
+        sources: [{ id: 'source', path: root, label: 'fixture' }],
+      },
       cwd: root,
       command: dockerCommand(readOnly),
       readOnlyWorkspace: readOnly || undefined,
