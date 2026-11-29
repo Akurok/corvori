@@ -30,6 +30,7 @@ export function prepareGitQuery(command: string, git: string) {
     ...args,
   ]
   return {
+    subcommand,
     argv,
     command: 'exec ' + argv.map(shellWord).join(' '),
   }

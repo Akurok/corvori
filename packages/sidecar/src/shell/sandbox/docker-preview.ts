@@ -163,6 +163,9 @@ export async function prepareDockerPreview(
       '--cap-drop=ALL',
       '--security-opt=no-new-privileges',
       '--init',
+      ...(process.platform === 'linux'
+        ? ['--user', `${process.getuid!()}:${process.getgid!()}`]
+        : []),
       '--tmpfs',
       '/tmp:nosuid,nodev',
       '--workdir',

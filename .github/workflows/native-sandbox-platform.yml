@@ -52,7 +52,7 @@ jobs:
           mkdir -p "$directory"
           tar -xzf "$RUNNER_TEMP/helpers/linux-$arch.tar.gz" -C "$directory"
           cd "$directory" && sha256sum --check SHA256SUMS
-      - name: Probe MXC before provisioning the legacy helper
+      - name: Probe MXC before selecting the Windows CI backend
         id: mxc
         if: runner.os == 'Windows'
         working-directory: .
@@ -63,11 +63,8 @@ jobs:
             exit 0
           }
           exit $LASTEXITCODE
-      - name: Install the sandbox helper on the disposable Windows runner
-        if: steps.mxc.outputs.setup == 'true'
-        working-directory: .
-        run: node node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js windows-install --skip-profile-grant
       - name: Verify packaged sandbox startup
+        if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
         working-directory: .
         run: node .data/build/sidecar/sandbox-check.js packages/sidecar/vendor
       - name: Qualify workspace isolation on Windows BaseContainer
@@ -83,6 +80,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Verify workspace execution and denial attribution
+        if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
         run: node ../../../../.data/native/probe.js
       - name: Verify the agent-requested retry through the shell tool and sidecar
         if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
@@ -113,7 +111,8 @@ jobs:
           $docker = (Get-Command docker.exe).Source
           $desktop = Join-Path $env:ProgramFiles 'Docker/Docker/resources/bin'
           New-Item -ItemType Directory -Force $desktop | Out-Null
-          Copy-Item $docker (Join-Path $desktop 'docker.exe')
+          $dockerDesktopCLI = Join-Path $desktop 'docker.exe'
+          if ($docker -ne $dockerDesktopCLI) { Copy-Item $docker $dockerDesktopCLI }
           Remove-Item Env:DOCKER_CONTEXT -ErrorAction SilentlyContinue
           & $docker --host npipe:////./pipe/docker_engine pull $env:CORVORI_DOCKER_TEST_IMAGE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

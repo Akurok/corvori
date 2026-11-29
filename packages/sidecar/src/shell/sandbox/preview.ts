@@ -25,6 +25,7 @@ import {
 } from './private-paths'
 import { sandboxRoots } from './roots'
 import { systemTools } from './system-tools'
+import { stageWindowsGitStatus } from './windows-plan-git'
 import { windowsRequest } from './windows-request'
 
 const execute = promisify(execFile)
@@ -282,16 +283,29 @@ export async function preparePreview(
       }
     }
     if (windows) {
+      const status =
+        input.readOnlyWorkspace && git?.subcommand === 'status'
+          ? await stageWindowsGitStatus(
+              input.cwd,
+              git.argv,
+              scratch,
+              workspaceRoots,
+              permissions.readConfig.literalDenyOnly,
+            )
+          : undefined
       const prepared = await windowsRequest({
         roots: workspaceRoots,
         runtime,
         env,
         temporary,
-        cwd: input.cwd,
+        cwd: status?.cwd ?? input.cwd,
         shell: input.shell,
         command: original,
         argv:
-          git?.argv ?? (github && [github.file, ...github.args]) ?? directArgv,
+          status?.argv ??
+          git?.argv ??
+          (github && [github.file, ...github.args]) ??
+          directArgv,
         hidden: permissions.readConfig.literalDenyOnly,
         exceptions: permissions.readConfig.literalAllowWithinDeny,
         readonly: [
