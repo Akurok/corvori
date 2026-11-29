@@ -18,6 +18,7 @@ export type ShellEnvironment = {
 export type PreparedShell = ShellInvocation & {
   /** A backend that owns the job's terminal directly. */
   terminal?: (columns: number, rows: number) => Promise<ShellJobProcess>
+  pipeOnly?: true
   env: NodeJS.ProcessEnv
   cwd?: string
 }

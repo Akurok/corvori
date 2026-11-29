@@ -8,6 +8,12 @@ import { isOutside } from '../../mcp/workspace/access'
 import type { StartShellJobInput } from '../job-protocol'
 import { type PreparedShell, shellWord } from '../launch'
 import { withBoundSessionDir } from '../system-shell'
+import {
+  type DockerEngine,
+  prepareDockerPreview,
+  windowsDockerFallback,
+} from './docker-preview'
+import type { TrackDockerEdit } from './docker-projection'
 import { prepareGitQuery } from './git'
 import { githubEnvironment, githubInvocation } from './github'
 import { snapshotGitPaths } from './ignore-snapshot'
@@ -148,16 +154,22 @@ function runtimeEnvironment(runtime: string, path: string, scratch: string) {
   }
 }
 
-/** Prepare a job for the native sandbox backend. */
+export type SandboxPreview = {
+  prepared: PreparedShell
+  backend?: 'docker'
+  tag?: string
+  cleanup: () => Promise<void>
+  publish?: (track?: TrackDockerEdit) => Promise<void>
+}
+
+/** Prepare a job for the qualified sandbox backend. */
 export async function preparePreview(
   input: StartShellJobInput,
   roots: string[],
   directArgv?: string[],
-): Promise<{
-  prepared: PreparedShell
-  tag?: string
-  cleanup: () => Promise<void>
-}> {
+  docker?: DockerEngine,
+): Promise<SandboxPreview> {
+  docker ??= windowsDockerFallback()
   if (!previewAvailable())
     throw new Error('Shell sandbox preview is unavailable')
   const runtime = await realpath(
@@ -205,9 +217,10 @@ export async function preparePreview(
     const scratch = detachedScratch ?? join(temporary, 'tmp')
     if (!detachedScratch) await mkdir(scratch)
     const tools = await systemTools()
-    const github = input.githubQuery
-      ? await githubInvocation(input.command, workspaceRoots)
-      : undefined
+    const github =
+      input.githubQuery && !docker
+        ? await githubInvocation(input.command, workspaceRoots)
+        : undefined
     const env = {
       ...(github &&
         (await githubEnvironment(github.file, scratch, workspaceRoots))),
@@ -225,7 +238,10 @@ export async function preparePreview(
     const original = input.boundSessionDir
       ? withBoundSessionDir(input.command, input.boundSessionDir)
       : input.command
-    const git = prepareGitQuery(input.command, tools.git)
+    const git = prepareGitQuery(
+      input.command,
+      docker ? '/usr/bin/git' : tools.git,
+    )
     const permissions = await filesystemPolicy(
       { ...scope, runtime, temporary },
       scratch,
@@ -236,6 +252,35 @@ export async function preparePreview(
       ),
       grants,
     )
+    if (docker) {
+      const command = directArgv
+        ? 'exec ' + directArgv.map(shellWord).join(' ')
+        : (git?.command ?? original)
+      const job = await prepareDockerPreview(docker, {
+        command,
+        cwd: input.cwd,
+        environment: input.environment,
+        temporary,
+        readOnly: !!input.readOnlyWorkspace,
+        policy: {
+          roots: workspaceRoots,
+          readExceptions: scope.personal,
+          hidden: permissions.readConfig.literalDenyOnly,
+          writable: permissions.writeConfig.literalAllowOnly.filter(
+            (target) => target !== scratch,
+          ),
+          readonly: permissions.writeConfig.literalDenyWithinAllow,
+        },
+      })
+      return {
+        ...job,
+        backend: 'docker',
+        cleanup: async () => {
+          await job.cleanup()
+          await cleanup()
+        },
+      }
+    }
     if (windows) {
       const prepared = await windowsRequest({
         roots: workspaceRoots,

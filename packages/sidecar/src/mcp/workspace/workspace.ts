@@ -304,22 +304,26 @@ async function runWorkspaceCommandImpl(input: {
   return checkpoints().write(
     input.sessionId,
     [...roots, directory.cwd],
-    async () => {
+    async (writer) => {
       const job = await prepareAuxiliaryShell(
         { ...input, cwd: directory.cwd, environment: directory.environment },
         roots,
       )
       try {
-        return await runCommand(
+        const result = await runCommand(
           input.command,
           directory.cwd,
           input.timeout ?? 30,
           input.signal,
           directory.environment,
-          job?.prepared,
+          job.prepared,
         )
+        if (result.exitCode === 0 && !input.signal?.aborted) {
+          await job.publish?.(writer.trackFile)
+        }
+        return result
       } finally {
-        await job?.cleanup()
+        await job.cleanup()
       }
     },
   )

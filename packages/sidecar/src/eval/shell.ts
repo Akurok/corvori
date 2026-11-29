@@ -121,10 +121,20 @@ async function launch(
   const kill = () => killProcessTree(child.pid, () => child.kill())
 
   signal.addEventListener('abort', kill, { once: true })
-  const output = collectOutput(child, kill, kind).finally(async () => {
-    signal.removeEventListener('abort', kill)
-    await job?.cleanup()
-  })
+  const publish = job?.publish
+  const onSuccess =
+    publish &&
+    (() =>
+      checkpoints().write(input.sessionId, roots, async (writer) => {
+        signal.throwIfAborted()
+        await publish(writer.trackFile)
+      }))
+  const output = collectOutput(child, kill, kind, onSuccess).finally(
+    async () => {
+      signal.removeEventListener('abort', kill)
+      await job?.cleanup()
+    },
+  )
 
   return { pid: child.pid, kill, output }
 }
@@ -133,8 +143,9 @@ function collectOutput(
   child: ChildProcess,
   kill: () => void,
   kind: EvaluationRequest['kind'],
+  onSuccess?: () => Promise<void>,
 ) {
-  return new Promise<string>((resolve) => {
+  return new Promise<string>((resolve, reject) => {
     let output = ''
     let size = 0
     const limit = kind === 'message' ? MAX_MESSAGE_PART_BYTES : MAX_PROMPT_CONTENT_CHARS // prettier-ignore
@@ -168,7 +179,8 @@ function collectOutput(
       } else if (failed) {
         resolve('Error: could not launch shell command')
       } else if (code === 0) {
-        resolve(output)
+        if (onSuccess) void onSuccess().then(() => resolve(output), reject)
+        else resolve(output)
       } else {
         const status = signal
           ? `terminated by ${signal}`

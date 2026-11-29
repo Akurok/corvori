@@ -1,4 +1,4 @@
-import { finishCheckpointJob } from '../checkpoints/manager'
+import { checkpoints, finishCheckpointJob } from '../checkpoints/manager'
 import { isOutside } from '../mcp/workspace/access'
 import { startWaitProbe } from './job-interaction'
 import { trackAltScreen } from './job-interaction'
@@ -94,9 +94,10 @@ export async function startShellJob(
   const job: ShellJob = {
     jobId: nextJobId(),
     sandboxed: preview !== undefined,
-    retryAuthorization: preview
-      ? new ShellRetryAuthorization(input)
-      : undefined,
+    retryAuthorization:
+      preview && preview.backend !== 'docker'
+        ? new ShellRetryAuthorization(input)
+        : undefined,
     retryOf: input.retry?.jobId,
     agentId: input.agentId,
     homeId: input.homeId,
@@ -138,29 +139,51 @@ export async function startShellJob(
         job.sandboxDenials = events
       })
     }
-    void preview
-      ?.cleanup()
-      .catch(() =>
-        console.error('Failed to remove shell job temporary directory'),
-      )
-    // Grace period after exit for the final output
     clearInterval(job.waitProbe)
-    setTimeout(() => {
-      job.exitCode = exitCode
-      job.exitedAt = Date.now()
-      job.waiting = false
-      if (job.status === 'running') job.status = job.endReason ?? 'done'
-      for (const sub of job.subscribers) sub.onEnd(job.status, job.exitCode)
-      job.subscribers.clear()
-      void finishCheckpointJob(job.sessionId, job.proc.pid).catch(() => {
-        console.error('Failed to retire a completed checkpoint shell process')
-      })
-    }, EXIT_FLUSH_MS)
+    const publish = preview?.publish
+    const finish = async () => {
+      try {
+        if (publish && exitCode === 0 && !job.endReason) {
+          await checkpoints().write(
+            input.sessionId,
+            [...roots, ...(input.grantedPaths ?? [])],
+            async (writer) => {
+              if (!job.endReason) await publish(writer.trackFile)
+            },
+          )
+        }
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'Unknown error'
+        job.ring.append(
+          `\r\nCould not publish Docker workspace edits: ${detail}\r\n`,
+        )
+        exitCode = 1
+      } finally {
+        await preview
+          ?.cleanup()
+          .catch(() => console.error('Failed to clean up sandbox job'))
+      }
+      // Grace period after exit for the final output.
+      setTimeout(() => completeShellJob(job, exitCode), EXIT_FLUSH_MS)
+    }
+    void finish()
   })
 
   jobs.set(job.jobId, job)
   ensureSweeper()
   return { jobId: job.jobId, mode: proc.mode }
+}
+
+function completeShellJob(job: ShellJob, exitCode: number | null) {
+  job.exitCode = exitCode
+  job.exitedAt = Date.now()
+  job.waiting = false
+  if (job.status === 'running') job.status = job.endReason ?? 'done'
+  for (const sub of job.subscribers) sub.onEnd(job.status, job.exitCode)
+  job.subscribers.clear()
+  void finishCheckpointJob(job.sessionId, job.proc.pid).catch(() => {
+    console.error('Failed to retire a completed checkpoint shell process')
+  })
 }
 
 function requireJob(jobId: string, sessionId: string): ShellJob {

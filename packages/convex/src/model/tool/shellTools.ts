@@ -43,9 +43,12 @@ import { shellWaitSeconds, waitForShell } from './shellTimedWait'
 
 export async function createShellTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
-  const capability =
-    context.workspace && context.findShell ? await shellCapability() : undefined
-  const automatic = capability?.automaticShellExecution === true
+  const workspaceShell = !!(context.workspace && context.findShell)
+  const capability = workspaceShell ? await shellCapability() : undefined
+  const docker = capability?.backend === 'docker'
+  const sandboxAvailable =
+    capability?.automaticShellExecution === true &&
+    (docker || supportsSandboxShell(context.shell, capability.platform))
   const fallbackRequests = new Map<string, string>()
 
   async function needsLaunchApproval(
@@ -57,11 +60,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
     if (input.retry) return true
     const approvals = await current.approvals?.()
     if (isUnrestrictedAccess(approvals)) return false
-    if (
-      !automatic ||
-      !supportsSandboxShell(current.shell, capability?.platform) ||
-      (await current.isPlanMode?.())
-    ) {
+    if (!sandboxAvailable || (await current.isPlanMode?.())) {
       return shellNeedsApproval(input.command, current, input.cwd)
     }
 
@@ -94,10 +93,18 @@ export async function createShellTool(context: WorkspaceToolContext) {
   ) {
     const planMode = await context.isPlanMode?.()
     const requestedFallback = fallbackRequests.get(toolCallId)
+    const unrestricted = isUnrestrictedAccess(approvals)
 
     fallbackRequests.delete(toolCallId)
 
+    if (context.workspace && !unrestricted && !sandboxAvailable) {
+      throw new ToolError('The workspace filesystem sandbox is unavailable')
+    }
+
     if (requestedFallback !== undefined) {
+      if (planMode) {
+        throw new ToolError('Plan mode requires a read-only workspace sandbox')
+      }
       const approved =
         requestedFallback === stableStringify(input) &&
         (await context.manuallyApproved?.({
@@ -112,11 +119,8 @@ export async function createShellTool(context: WorkspaceToolContext) {
     }
 
     const sandbox =
-      automatic &&
-      requestedFallback === undefined &&
-      supportsSandboxShell(context.shell, capability?.platform) &&
-      !isUnrestrictedAccess(approvals)
-    if (input.retry && (!sandbox || planMode))
+      sandboxAvailable && requestedFallback === undefined && !unrestricted
+    if (input.retry && (!sandbox || planMode || docker))
       throw new ToolError('Sandbox retry is unavailable in this mode')
 
     const cwdGrant =
@@ -146,6 +150,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
         readOnlyWorkspace: sandbox && planMode ? (true as const) : undefined,
         githubQuery:
           sandbox &&
+          !docker &&
           !planMode &&
           hasGitHubQueryGrant(input.command, approvals?.shell)
             ? (true as const)
@@ -156,17 +161,23 @@ export async function createShellTool(context: WorkspaceToolContext) {
     }
   }
 
+  const description = shellToolDescription(
+    docker ? '/bin/bash' : context.shell,
+    context.hasAgentHome ?? !!context.workspace?.agentHome,
+  )
+  const dockerDescription =
+    ' Commands run in a Linux container. Use $WORKSPACE_DIR for the projected checkout. The cwd argument uses the host path.'
   return tool<ShellJobInput, ShellToolOutput, never>({
-    description: shellToolDescription(
-      context.shell,
-      context.hasAgentHome ?? !!context.workspace?.agentHome,
-    ),
+    description: docker ? description + dockerDescription : description,
     inputSchema: z.strictObject(
-      automatic ? { ...shellFields, retry: shellRetryField } : shellFields,
+      sandboxAvailable && !docker
+        ? { ...shellFields, retry: shellRetryField }
+        : shellFields,
     ),
     needsApproval: async (input, execution) => {
       if (!input.retry) {
-        return automatic
+        if (workspaceShell && !sandboxAvailable) return false
+        return sandboxAvailable
           ? needsLaunchApproval(input, context, execution.toolCallId)
           : shellNeedsApproval(input.command, context, input.cwd)
       }
@@ -226,6 +237,7 @@ async function shellCapability() {
   const info = await getSidecar<{
     sandbox?: {
       platform: string
+      backend?: string
       automaticShellExecution: boolean
     }
   }>('/shell/info').catch(() => undefined)

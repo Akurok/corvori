@@ -142,7 +142,7 @@ async function spawnForMode(
   mode: PtyMode | undefined,
   input: SpawnShellJobInput,
 ): Promise<ShellJobProcess> {
-  if (mode === 'pipe') return spawnPipe(input)
+  if (mode === 'pipe' || input.prepared?.pipeOnly) return spawnPipe(input)
   if (mode === 'script')
     return hasScript(input) ? spawnScriptPty(input) : spawnPipe(input)
 
@@ -232,6 +232,9 @@ function wrapChildProcess(child: ChildProcess, mode: PtyMode): ShellJobProcess {
 
   child.stdout?.on('data', emit)
   child.stderr?.on('data', emit)
+  child.once('error', (error) =>
+    emit(Buffer.from(`Failed to launch shell job: ${error.message}\n`)),
+  )
 
   return {
     mode,

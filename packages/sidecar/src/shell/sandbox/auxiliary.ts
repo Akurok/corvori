@@ -8,6 +8,8 @@ export async function prepareAuxiliaryShell(
   roots: string[],
   directArgv?: string[],
 ) {
-  if (!(await sandboxReady())) return
-  return preparePreview(input, [...new Set(roots)], directArgv)
+  if (!(await sandboxReady())) {
+    throw new Error('The workspace filesystem sandbox is unavailable')
+  }
+  return preparePreview(input, [...new Set([...roots, input.cwd])], directArgv)
 }

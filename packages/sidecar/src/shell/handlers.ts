@@ -31,6 +31,7 @@ import {
   terminalShellEvidence,
   writeStdin,
 } from './registry'
+import { windowsDockerFallback } from './sandbox/docker-preview'
 import { previewAvailable } from './sandbox/preview-platform'
 import { privateShellPaths } from './sandbox/private-paths'
 import { sandboxReady, sandboxSetupDetail } from './sandbox/readiness'
@@ -111,14 +112,16 @@ const killSessionSchema = z.object({
 /** What an unconfigured shell resolves to on this host. */
 export const shellInfo: Handler = async (c) => {
   try {
-    const shell = shellPath()
     const ready = await sandboxReady()
+    const docker = !!windowsDockerFallback()
+    const shell = shellPath()
     return c.json({
       shell,
       label: shellLabel(shell),
       sandbox: {
         automaticShellExecution: ready,
         platform: process.platform,
+        ...(docker && { backend: 'docker' }),
         detail: ready ? undefined : sandboxSetupDetail(),
       },
     })
