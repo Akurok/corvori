@@ -150,6 +150,7 @@ export async function startShellJob(
             async (writer) => {
               if (!job.endReason) await publish(writer.trackFile)
             },
+            { completingShellJobId: job.jobId },
           )
         }
       } catch (error) {
@@ -400,10 +401,12 @@ export function killAllShellJobs() {
 export function hasRunningWorkspaceJobs(
   roots: string[],
   ownerSessions: string[],
+  completingShellJobId?: string,
 ) {
   return [...jobs.values()].some((job) => {
-    if (job.status !== 'running' || ownerSessions.includes(job.sessionId))
+    if (job.status !== 'running' || job.jobId === completingShellJobId)
       return false
+    if (ownerSessions.includes(job.sessionId)) return false
     return roots.some((root) =>
       job.roots?.some(
         (other) => !isOutside(root, other) || !isOutside(other, root),

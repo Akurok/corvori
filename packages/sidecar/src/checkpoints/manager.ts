@@ -39,6 +39,12 @@ type CheckpointWriter = {
   trackJob: (pid?: number) => Promise<void>
 }
 
+type WorkspaceReservation = {
+  groupId?: string
+  journalId?: string
+  completingShellJobId?: string
+}
+
 /** Coordinates capture groups and restoration across canonical workspace roots. */
 export class CheckpointManager {
   private groups = new Map<string, CaptureGroup>()
@@ -93,7 +99,7 @@ export class CheckpointManager {
     const earlier = this.waiters
       .slice(0, turn < 0 ? undefined : turn)
       .some((waiter) => overlaps(waiter.roots, roots))
-    const busy = await this.blocked(roots, existing?.id)
+    const busy = await this.blocked(roots, { groupId: existing?.id })
     if (busy && existing) {
       throw new Error(
         'Cannot extend a capture reservation into another active workspace',
@@ -200,6 +206,7 @@ export class CheckpointManager {
     sessionId: string,
     roots: string[],
     fn: (writer: CheckpointWriter) => Promise<T>,
+    options?: Pick<WorkspaceReservation, 'completingShellJobId'>,
   ) {
     await this.ready()
     return this.operations.run(
@@ -209,7 +216,8 @@ export class CheckpointManager {
       }),
       async () => {
         const group = this.forSession(sessionId)
-        if (await this.blocked(roots, group?.id))
+        const reservation = { ...options, groupId: group?.id }
+        if (await this.blocked(roots, reservation))
           throw new Error('Workspace is reserved by another agent turn')
         if (group?.interrupted)
           throw new Error(
@@ -308,7 +316,7 @@ export class CheckpointManager {
     if (!checkpoint || checkpoint.sessionId !== input.sessionId)
       throw new Error('Checkpoint not found')
 
-    if (await this.blocked(checkpoint.roots, undefined, checkpoint.id))
+    if (await this.blocked(checkpoint.roots, { journalId: checkpoint.id }))
       throw new Error(
         'Wait for workspace writers to finish before restoring changes',
       )
@@ -443,17 +451,19 @@ export class CheckpointManager {
     this.groups = recovered.groups
   }
 
-  private async blocked(roots: string[], except?: string, journalId?: string) {
+  private async blocked(roots: string[], reservation: WorkspaceReservation) {
+    const { groupId, journalId, completingShellJobId } = reservation
     const { hasRunningWorkspaceJobs } = await import('../shell/registry')
 
-    const ownerSessions = except
-      ? (this.groups.get(except)?.participants.map((item) => item.sessionId) ?? []) // prettier-ignore
+    const ownerSessions = groupId
+      ? (this.groups.get(groupId)?.participants.map((item) => item.sessionId) ?? []) // prettier-ignore
       : []
-    if (hasRunningWorkspaceJobs(roots, ownerSessions)) return true
+    if (hasRunningWorkspaceJobs(roots, ownerSessions, completingShellJobId))
+      return true
 
     const busy = [...this.groups.values()].some(
       (group) =>
-        !group.released && group.id !== except && overlaps(group.roots, roots),
+        !group.released && group.id !== groupId && overlaps(group.roots, roots),
     )
     if (busy) return true
 
