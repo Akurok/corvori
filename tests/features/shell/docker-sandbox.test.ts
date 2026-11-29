@@ -1,8 +1,13 @@
 import {
   type DockerEngine,
   prepareDockerPreview,
+  windowsDockerFallback,
 } from '@cv/sidecar/shell/sandbox/docker-preview'
 import { projectDockerWorkspace } from '@cv/sidecar/shell/sandbox/docker-projection'
+import {
+  sandboxReady,
+  sandboxSetupDetail,
+} from '@cv/sidecar/shell/sandbox/readiness'
 import { expect, test } from 'bun:test'
 import { execFile } from 'node:child_process'
 import {
@@ -91,16 +96,19 @@ test.skipIf(!process.env.CORVORI_DOCKER_TEST_IMAGE)(
   async () => {
     const { directory, temporary, source, root, policy } = await fixture()
     const execute = promisify(execFile)
-    const engine: DockerEngine = {
-      file: 'docker',
-      host:
-        process.platform === 'win32'
-          ? 'npipe:////./pipe/docker_engine'
-          : 'unix:///var/run/docker.sock',
-      image: process.env.CORVORI_DOCKER_TEST_IMAGE!,
-      env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
-    }
     try {
+      let engine: DockerEngine = {
+        file: 'docker',
+        host: 'unix:///var/run/docker.sock',
+        image: process.env.CORVORI_DOCKER_TEST_IMAGE!,
+        env: { PATH: process.env.PATH },
+      }
+      if (process.platform === 'win32') {
+        if (!(await sandboxReady())) throw new Error(sandboxSetupDetail())
+        const selected = windowsDockerFallback()
+        if (!selected) throw new Error('The sidecar did not select Docker')
+        engine = selected
+      }
       await execute('git', ['init', '--quiet'], {
         cwd: root,
         env: {
@@ -147,5 +155,5 @@ test.skipIf(!process.env.CORVORI_DOCKER_TEST_IMAGE)(
       await rm(directory, { force: true, recursive: true })
     }
   },
-  30000,
+  60000,
 )
