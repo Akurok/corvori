@@ -57,7 +57,7 @@ export async function _claim(
     (stream.command.kind === 'compact' || stream.command.kind === 'invoke') &&
     stream.command.preserveContextBoundary
 
-  if (fresh && !preserveContextBoundary && !stream.deferInterjections) {
+  if (fresh && !preserveContextBoundary) {
     // Only compute the context boundary for a fresh segment to preserve tool approvals
     if (!(await latestAttachmentSend(ctx, stream.sessionId))) {
       const boundary = await latestClaimAnchor(ctx, stream)

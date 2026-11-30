@@ -144,7 +144,7 @@ export async function reserveOrDebounceTurn(
 function canDebounceInvoke(
   stream: Doc<'streams'> | null,
 ): stream is Doc<'streams'> {
-  if (!stream) return false
+  if (!stream || stream.state.processingMessageId) return false
   return (
     (stream.state.phase === 'pending' ||
       stream.state.phase === 'awaiting_attachments') &&

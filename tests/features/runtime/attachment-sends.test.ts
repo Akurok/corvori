@@ -7,7 +7,7 @@ import {
   sweepAttachmentSends,
 } from '@cv/convex/model/chat/attachmentSends'
 import { invokeAgent, sendMessage } from '@cv/convex/model/chat/send'
-import { _claim } from '@cv/convex/model/stream/lifecycleClaims'
+import { _claim, _handoff } from '@cv/convex/model/stream/lifecycleClaims'
 import { _continue } from '@cv/convex/model/stream/lifecycleProgress'
 import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
 import { _getProviderHistory } from '@cv/convex/model/stream/reads'
@@ -82,7 +82,18 @@ function fixture() {
     const stream = (await ctx.db.get(streamId))!
     return { streamId, generation: stream.generation }
   }
-  return { ...state, teammate, begin, stage, execution, deleted }
+
+  async function startTurn() {
+    const initial = await sendMessage(ctx, { sessionId, content: 'Start' })
+    const run = await execution()
+    const active = (await _claim(ctx, run))!
+    await ctx.db.patch(active.state.processingContentId!, {
+      parts: [{ type: 'text', text: 'Working' }],
+    })
+    return { initial, run, output: active.state.processingMessageId }
+  }
+
+  return { ...state, teammate, begin, stage, execution, startTurn, deleted }
 }
 
 test('delivers later text while holding the already queued agent for every pending send', async () => {
@@ -150,39 +161,65 @@ test('delivers later text while holding the already queued agent for every pendi
   ])
 })
 
-test.each([false, true])(
-  'an in-flight turn keeps its context if the upload settles before completion: %s',
-  async (settleEarly) => {
+test.each(['delivered', 'canceled'] as const)(
+  'the next step reads waiting messages once the last upload is %s',
+  async (outcome) => {
     const f = fixture()
-    const initial = await sendMessage(f.ctx, { sessionId, content: 'Start' })
-    const execution = await f.execution()
-    const active = (await _claim(f.ctx, execution))!
-    const id = await f.begin()
+    const { initial, run, output } = await f.startTurn()
+    const first = await f.begin()
+    const last = await f.begin(secondKey)
+    await _handoff(f.ctx, run)
+    const next = await f.execution()
     const later = await sendMessage(f.teammate, {
       sessionId,
       content: 'Later text',
     })
-    await f.ctx.db.patch(active.state.processingContentId!, {
-      parts: [{ type: 'text', text: 'Original answer' }],
-    })
 
-    if (settleEarly) await discardAttachmentSend(f.ctx, { id })
-    await _continue(f.ctx, execution)
-    expect(await f.ctx.db.get(execution.streamId)).toMatchObject({
+    await discardAttachmentSend(f.ctx, { id: first })
+    expect(await _claim(f.ctx, next)).toMatchObject({
       contextBoundaryMessageId: initial,
-      state: { processingMessageId: active.state.processingMessageId },
+      state: { processingMessageId: output },
     })
-    await _complete(f.ctx, execution)
-    if (!settleEarly) {
-      expect(f.rows('streams')[0]).toMatchObject({
-        state: { phase: 'awaiting_attachments' },
+    await _continue(f.ctx, next)
+    const historyIds = async () =>
+      (await _getProviderHistory(f.ctx, next)).map(({ _id }) => _id)
+    expect(await historyIds()).toEqual([initial, output])
+
+    const expected = [initial, output, later]
+    if (outcome === 'delivered') {
+      const attachment = await f.stage(last)
+      const message = await sendMessage(f.ctx, {
+        sessionId,
+        clientSendId: secondKey,
+        attachmentSendId: last,
+        content: '',
+        attachments: [{ id: attachment }],
       })
-      await discardAttachmentSend(f.ctx, { id })
+      expected.push(message)
+    } else {
+      await discardAttachmentSend(f.ctx, { id: last })
     }
-    const followUp = await _claim(f.ctx, await f.execution())
-    expect(followUp?.contextBoundaryMessageId).toBe(later)
+    expect(await historyIds()).toEqual([initial, output])
+    await _continue(f.ctx, next)
+    expect(await historyIds()).toEqual(expected)
+    await _complete(f.ctx, next)
+    expect(f.rows('streams')).toHaveLength(0)
   },
 )
+
+test('a turn that finishes during an upload leaves waiting messages for its follow-up', async () => {
+  const f = fixture()
+  const { run } = await f.startTurn()
+  const id = await f.begin()
+  const later = await sendMessage(f.teammate, { sessionId, content: 'Later' })
+  await _complete(f.ctx, run)
+  expect(f.rows('streams')[0]).toMatchObject({
+    state: { phase: 'awaiting_attachments' },
+  })
+  await discardAttachmentSend(f.ctx, { id })
+  const followUp = await _claim(f.ctx, await f.execution())
+  expect(followUp?.contextBoundaryMessageId).toBe(later)
+})
 
 test('an attachment send uses one slow-mode slot at registration', async () => {
   const f = fixture()

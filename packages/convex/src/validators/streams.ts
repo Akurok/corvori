@@ -241,8 +241,6 @@ export const streamSchema = v.object({
   state: streamStateValidator,
   contextBoundaryMessageId: v.optional(v.id('messages')),
   contextBoundaryCreationTime: v.optional(v.number()),
-  /** A pending attachment send arrived after this turn took its input. */
-  deferInterjections: v.optional(v.boolean()),
   attempt: v.number(),
   leaseExpiresAt: v.number(),
   /** A stop to honor after the current provider step. */

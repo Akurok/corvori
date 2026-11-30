@@ -71,29 +71,26 @@ export async function beginAttachmentSend(
   })
 
   await ctx.db.patch(membership._id, { lastSendAt: now })
-  await keepClaimedTurnBoundary(ctx, sessionId)
+  await pinEmptyTurnBoundary(ctx, sessionId)
 
   return { pendingId }
 }
 
-async function keepClaimedTurnBoundary(
+/** Keeps an initially empty history from expanding while a send is pending. */
+async function pinEmptyTurnBoundary(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
 ) {
   const stream = await Memberships.getActiveStream(ctx, sessionId)
-  if (!stream) return
+  if (!stream?.state.processingMessageId) return
+  if (stream.contextBoundaryCreationTime !== undefined) return
 
   const { command } = stream
   const readsLiveHistory =
     command.kind === 'impersonate' ||
     (command.kind === 'invoke' && !command.preserveContextBoundary)
   if (!readsLiveHistory) return
-  if (!stream.state.processingMessageId || stream.deferInterjections) return
-
-  await ctx.db.patch(stream._id, {
-    deferInterjections: true,
-    contextBoundaryCreationTime: stream.contextBoundaryCreationTime ?? 0,
-  })
+  await ctx.db.patch(stream._id, { contextBoundaryCreationTime: 0 })
 }
 
 function assertSendIdentifiers(clientSendId: string, occurrenceIds: string[]) {

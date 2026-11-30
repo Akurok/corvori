@@ -70,7 +70,6 @@ export async function consumeInterjections(
 ) {
   const command = stream.command
   if (command.kind === 'compact' || isHistoricalTurn(command)) return false
-  if (stream.deferInterjections) return false
   if (!stream.state.processingMessageId) return false
 
   const current = await ctx.db.get(stream.state.processingMessageId)
