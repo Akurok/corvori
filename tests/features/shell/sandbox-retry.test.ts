@@ -443,7 +443,9 @@ nativeSuite('native shell retry approval', () => {
     try {
       await expect(execute(input, 'capability')).rejects.toThrow()
       expect(await approveRequest(input, 'fallback')).toBe('user-approval')
-      await expect(execute(input, 'fallback')).rejects.toThrow('fresh approval')
+      await expect(execute(input, 'fallback')).rejects.toThrow(
+        'requires re-approval',
+      )
       expect(calls).toEqual(['/shell/sandbox/start', '/shell/sandbox/check'])
     } finally {
       process.env.SIDECAR_URL = sidecar.url
