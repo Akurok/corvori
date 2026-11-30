@@ -1,0 +1,21 @@
+{
+  "lineWidth": 80,
+  "indentWidth": 2,
+  "typescript": {
+    "semicolons": "asi",
+    "quoteStyle": "preferSingle",
+    "arguments.preferHanging": "always",
+    "arguments.preferSingleLine": false,
+    "arguments.linePerArgument": true,
+    "parameters.preferHanging": "never",
+    "typeParameters.preferSingleLine": true,
+    "memberExpression.preferSingleLine": false,
+    "memberExpression.linePerExpression": false,
+    "importDeclaration.forceSingleLine": true,
+    "jsx.sortClassNames": {
+      "kind": "tailwind",
+      "functions": ["cn", "cva"]
+    }
+  },
+  "plugins": ["npm:@dprint/typescript@0.101.0"]
+}

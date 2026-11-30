@@ -20,7 +20,7 @@
     "test": "bun --no-env-file test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
-    "format": "prettier --write",
+    "format": "bun --no-env-file scripts/format.ts",
     "gen:icons": "node scripts/misc/generate-icons-data.mjs",
     "gen:theme": "bun --no-env-file scripts/generate-theme.ts",
     "server": "bun scripts/sidecar.ts",
@@ -38,6 +38,7 @@
     "@ai-sdk/openai": "^4.0.122",
     "@ai-sdk/provider": "^4.0.39",
     "@ai-sdk/provider-utils": "^5.0.83",
+    "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@base-ui/react": "^1.9.0",
     "@convex-dev/better-auth": "^0.12.7",
     "@convex-dev/migrations": "^0.3.9",
@@ -164,6 +165,7 @@
     "@types/yauzl": "^3.4.0",
     "@vitejs/plugin-react": "^6.3.0",
     "bun-types": "^1.4.5",
+    "dprint": "0.65.0",
     "eslint": "^10.15.0",
     "eslint-plugin-better-tailwindcss": "^4.11.0",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -179,6 +181,7 @@
     "vite": "^8.3.8"
   },
   "optionalDependencies": {
-    "node-pty": "^1.1.0"
+    "node-pty": "^1.1.0",
+    "@microsoft/mxc-sdk": "1.0.1"
   }
 }

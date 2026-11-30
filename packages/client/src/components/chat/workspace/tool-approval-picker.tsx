@@ -1,15 +1,12 @@
-import {
-  type PendingToolApproval,
-  useToolApprovalPicker,
-} from '@/hooks/chat/tool-approval'
+import { type PendingToolApproval, useToolApprovalPicker } from '@/hooks/chat/tool-approval'
 import { useApprovalInteraction } from '@/hooks/chat/tool-approval-interaction'
 import { cn } from '@/lib/utils'
 import { type api } from '@cv/convex/_generated/api'
-import { HOLD_HINTS } from '@cv/convex/lib/tool/approvalPolicy'
-import { summarizeInput, toolDisplayName } from '@cv/core/approval-presentation'
+import { HOLD_HINTS, summarizeInput, toolDisplayName } from '@cv/core/approval-presentation'
 import { SHELL_TOOL_NAME } from '@cv/core/const'
+import { describeShellDenial } from '@cv/core/shell/retry'
 import type { FunctionReturnType } from 'convex/server'
-import { type RefObject, Suspense, lazy, useRef } from 'react'
+import { lazy, type RefObject, Suspense, useRef } from 'react'
 
 import { Button, Code, T } from '../../ui'
 import { Command } from '../../ui/command'
@@ -17,7 +14,7 @@ import { Command } from '../../ui/command'
 const ComposerEditor = lazy(() =>
   import('../composer/composer-editor').then((module) => ({
     default: module.ComposerEditor,
-  })),
+  }))
 )
 
 export type SubagentApproval = FunctionReturnType<
@@ -38,6 +35,7 @@ export function ToolApprovalPicker({
 
   const {
     planApproval,
+    retry,
     toolName,
     description,
     hold,
@@ -62,38 +60,41 @@ export function ToolApprovalPicker({
 
   return (
     <div
-      data-slot="tool-approval-picker"
+      data-slot='tool-approval-picker'
       ref={rootRef}
       className={cn(
         'bg-m3-surface-container-low w-full overflow-hidden rounded-xl border shadow-lg outline-none',
         className,
       )}
     >
-      <div className="space-y-2 p-3">
+      <div className='space-y-2 p-3'>
         {childApproval && (
-          <div className="text-muted-foreground text-xs">
+          <div className='text-muted-foreground text-xs'>
             Sub-agent:{' '}
-            <span className="text-foreground font-medium">
+            <span className='text-foreground font-medium'>
               {childApproval.agentName}
             </span>
             {childApproval.title && ` · ${childApproval.title}`}
           </div>
         )}
-        <div className="flex min-h-8 items-center justify-between gap-2">
-          {planApproval ? (
-            <div className="text-foreground text-sm font-medium">
-              {planApproval.heading}
-            </div>
-          ) : (
-            <div className="text-sm">
-              <span className="text-muted-foreground ml-1">Approve:</span>{' '}
-              <span className="text-foreground font-medium">
-                {toolDisplayName(toolName, part.input, part.title)}
-              </span>
-            </div>
-          )}
+        <div className='flex min-h-8 items-center justify-between gap-2'>
+          {planApproval
+            ? (
+              <div className='text-foreground text-sm font-medium'>
+                {planApproval.heading}
+              </div>
+            )
+            : (
+              <div className='text-sm'>
+                <span className='text-muted-foreground ml-1'>Approve:</span>
+                {' '}
+                <span className='text-foreground font-medium'>
+                  {toolDisplayName(toolName, part.input, part.title)}
+                </span>
+              </div>
+            )}
           {onHide && (
-            <Button size="sm" variant="stealth" onClick={onHide}>
+            <Button size='sm' variant='stealth' onClick={onHide}>
               Hide
             </Button>
           )}
@@ -103,29 +104,41 @@ export function ToolApprovalPicker({
             <Code
               text={summarizeInput(part.input)}
               language={toolName === SHELL_TOOL_NAME ? 'shell' : undefined}
-              className="mx-auto w-full"
-              innerClassName="max-h-40 border-0 py-0"
+              className='mx-auto w-full'
+              innerClassName='max-h-40 py-0 border-0'
               noLoadingIndicator
               wordWrap
             />
+            {retry
+              && part.sandboxDenials?.map((denial) => (
+                <div
+                  key={describeShellDenial(denial)}
+                  className='text-muted-foreground ml-6 text-xs break-all'
+                >
+                  Sandbox blocked {describeShellDenial(denial)}
+                </div>
+              ))}
+            <div className='text-muted-foreground -mt-2 ml-6 text-xs break-all'>
+              cwd: {(part.input as { cwd: string }).cwd}
+            </div>
             {description && (
-              <div className="text-muted-foreground -mt-2 ml-6 text-xs">
+              <div className='text-muted-foreground -mt-1 mr-2.5 ml-6 text-xs font-semibold'>
                 {description}
               </div>
             )}
           </>
         )}
-        <T.hr className="mx-auto w-[calc(100%-(var(--spacing)*2.5))]" />
+        <T.hr className='mx-auto w-[calc(100%-(var(--spacing)*2.5))]' />
         {hold && (
-          <div className="text-muted-foreground ml-2 text-xs">
+          <div className='text-muted-foreground ml-2 text-xs'>
             {HOLD_HINTS[hold]}
           </div>
         )}
         <Command
           ref={actionsRef}
           tabIndex={0}
-          role="group"
-          aria-label="Approval actions"
+          role='group'
+          aria-label='Approval actions'
           loop
           shouldFilter={false}
           value={selectedAction}
@@ -133,14 +146,13 @@ export function ToolApprovalPicker({
           onKeyDownCapture={handleActionKey}
           onPointerMoveCapture={(event) => {
             // Keep the keyboard choice stable while the note is focused.
-            const noteFocused = noteRef.current?.contains(
-              document.activeElement,
-            )
+            const noteFocused = noteRef.current
+              ?.contains(document.activeElement)
             if (noteFocused || event.pointerType === 'touch') {
               event.stopPropagation()
             }
           }}
-          className="outline-none"
+          className='outline-none'
         >
           <Command.CommandList>
             {actions.map((action) => (
@@ -148,14 +160,14 @@ export function ToolApprovalPicker({
                 key={action.id}
                 value={action.id}
                 onSelect={() => selectAction(action)}
-                className="data-[selected=false]:hover:bg-m3-surface-container flex items-center gap-2 rounded-lg px-3 py-2.5"
+                className='data-[selected=false]:hover:bg-m3-surface-container flex items-center gap-2 rounded-lg px-3 py-2.5'
               >
-                <span className="min-w-0 flex-1 truncate text-sm font-medium whitespace-nowrap">
+                <span className='min-w-0 flex-1 truncate text-sm font-medium whitespace-nowrap'>
                   {action.label}
                 </span>
                 <kbd
-                  data-slot="command-shortcut"
-                  className="text-muted-foreground bg-muted ml-auto shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] uppercase"
+                  data-slot='command-shortcut'
+                  className='text-muted-foreground bg-muted rounded ml-auto shrink-0 px-1.5 py-0.5 font-mono text-[11px] uppercase'
                 >
                   {action.shortcut}
                 </kbd>
@@ -164,20 +176,20 @@ export function ToolApprovalPicker({
           </Command.CommandList>
         </Command>
         <div
-          data-slot="approval-note"
+          data-slot='approval-note'
           ref={noteRef}
           onKeyDownCapture={handleNoteKey}
-          className="bg-background/60 max-h-32 overflow-y-auto rounded-lg border px-3 py-1.5"
+          className='bg-background/60 max-h-32 overflow-y-auto rounded-lg border px-3 py-1.5'
           style={{
             fontFamily: 'var(--chat-font-family)',
             fontSize: 'var(--chat-font-size)',
           }}
         >
-          <Suspense fallback={<div aria-hidden className="h-8" />}>
+          <Suspense fallback={<div aria-hidden className='h-8' />}>
             <ComposerEditor
-              placeholder="Add a note (optional)…"
+              placeholder='Add a note (optional)…'
               autoFocus={false}
-              editorClassName="min-h-8! [&_p]:mt-0!"
+              editorClassName='min-h-8! [&_p]:mt-0!'
               onReady={handleNoteReady}
             />
           </Suspense>

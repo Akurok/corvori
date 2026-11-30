@@ -3,19 +3,14 @@ import { useAccountId } from '@/hooks/account-scope'
 import type { RememberScope } from '@/lib/chat'
 import { optimisticallyRespondApproval } from '@/lib/chat/approval-optimistic'
 import { createTextDraftStore } from '@/lib/chat/text-draft-store'
-import {
-  type ApprovalAction,
-  buildApprovalActions,
-} from '@/lib/chat/tool-approval-policy'
+import { type ApprovalAction, buildApprovalActions } from '@/lib/chat/tool-approval-policy'
 import { toastError } from '@/lib/notifications'
-import {
-  serializeBlocksToMarkdown,
-  setEditorMarkdown,
-} from '@/lib/tiptap/serialize'
+import { serializeBlocksToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
 import { api } from '@cv/convex/_generated/api'
 import { alwaysLabel, approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
-import { PLAN_APPROVALS, getDescription } from '@cv/core/approval-presentation'
-import { APP_ID } from '@cv/core/const'
+import { getDescription, PLAN_APPROVALS } from '@cv/core/approval-presentation'
+import { APP_ID, SHELL_TOOL_NAME } from '@cv/core/const'
+import { type ShellDenial, shellRetry } from '@cv/core/shell/retry'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 import type { Editor } from '@tiptap/react'
@@ -31,7 +26,10 @@ const accountNotes = createTextDraftStore(`${APP_ID}-approval-note-drafts`)
 
 export type PendingToolApproval = {
   key: string
-  part: ToolUIPart & { approvalPathStatus?: PathApprovalStatus }
+  part: ToolUIPart & {
+    approvalPathStatus?: PathApprovalStatus
+    sandboxDenials?: ShellDenial[]
+  }
 }
 
 type PendingApprovalOptions = {
@@ -47,15 +45,14 @@ export function usePendingToolApproval({
 }: PendingApprovalOptions): PendingToolApproval | undefined {
   const session = useActiveSession()
   const processingMessageId = useStreamProcessingMessageId()
-  const { message } = useChatMessage(
-    canApproveTools && awaitingApproval ? (processingMessageId ?? '') : '',
-  )
+  const { message } = useChatMessage(canApproveTools && awaitingApproval
+    ? (processingMessageId ?? '')
+    : '')
 
   if (!canApproveTools || !session) return
 
-  const part = (childApproval?.parts ?? message?.parts)?.find(
-    isPendingToolApproval,
-  ) as PendingToolApproval['part'] | undefined
+  const part = (childApproval?.parts ?? message?.parts)
+    ?.find(isPendingToolApproval) as PendingToolApproval['part'] | undefined
   if (!part) return
 
   const sessionId = childApproval?.sessionId ?? session._id
@@ -74,37 +71,38 @@ export function useToolApprovalPicker({
   const state = useActiveSessionState()
   const { part, key } = request
   const approvals = childApproval?.toolApprovals ?? state?.toolApprovals
-  const approveTool = useMutation(api.chat.approveTool).withOptimisticUpdate(
-    optimisticallyRespondApproval,
-  )
+  const approveTool = useMutation(api.chat.approveTool)
+    .withOptimisticUpdate(optimisticallyRespondApproval)
   const noteEditorRef = useRef<Editor | null>(null)
   const responding = useRef(false)
 
   const toolName = part.type.replace('tool-', '')
   const planApproval = PLAN_APPROVALS[toolName]
+  const retry = toolName === SHELL_TOOL_NAME
+    ? shellRetry(part.input)
+    : undefined
   const description = getDescription(part.input)
-  const hold =
-    session && !planApproval
-      ? approvalHold(
-          toolName,
-          part.input,
-          childApproval ? childApproval.mode : session.mode,
-          part.approvalPathStatus,
-        )
-      : null
-  const rememberLabel =
-    session && !planApproval && hold !== 'forbidden'
-      ? alwaysLabel(toolName, part.input, approvals)
-      : null
+  const hold = session && !planApproval
+    ? approvalHold(
+      toolName,
+      part.input,
+      childApproval ? childApproval.mode : session.mode,
+      part.approvalPathStatus,
+    )
+    : null
+  const rememberLabel = session && !planApproval && hold !== 'forbidden'
+    ? alwaysLabel(toolName, part.input, approvals)
+    : null
 
   async function respond(approved: boolean, remember?: RememberScope) {
     if (!session || responding.current) return
     responding.current = true
     try {
       const editor = noteEditorRef.current
-      const note = (editor ? serializeBlocksToMarkdown(editor) : notes.read(key)).trim() // prettier-ignore
-      const childSessionId =
-        childApproval?.sessionId ?? (session.parent ? session._id : undefined)
+      const note =
+        (editor ? serializeBlocksToMarkdown(editor) : notes.read(key)).trim()
+      const childSessionId = childApproval?.sessionId
+        ?? (session.parent ? session._id : undefined)
       await approveTool({
         sessionId: session.parent?.sessionId ?? session._id,
         ...(childSessionId ? { childSessionId } : {}),
@@ -142,6 +140,7 @@ export function useToolApprovalPicker({
 
   return {
     planApproval,
+    retry,
     toolName,
     description,
     hold,
@@ -150,6 +149,7 @@ export function useToolApprovalPicker({
       rememberLabel,
       hold,
       planApproval,
+      retry?.label,
     ),
     selectAction,
     handleNoteReady,

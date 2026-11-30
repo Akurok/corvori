@@ -1,5 +1,6 @@
 import type { ShellAnsiState, ShellToolOutput } from '../types/tools'
 import { stripTerminalCodes } from './ansi'
+import { describeShellDenial } from './retry'
 
 export const SHELL_PAGE_CHARS = 24_000
 export const SHELL_TERM_TAIL_CHARS = 48_000
@@ -48,7 +49,20 @@ export function plainOutputPage(
 export function formatOutputPage(output: ShellToolOutput): string {
   const range = output.range
   const jobId = String(output.jobNumber ?? output.jobId)
-  if (!range) return output.text
+  const failed = output.status === 'done'
+    && output.exitCode !== null
+    && output.exitCode !== 0
+  const sandboxNote = output.sandboxed && failed
+    && 'This command ran in the sandbox.'
+  const denials = output.sandboxDenials?.map(describeShellDenial).join(', ')
+  const retry = output.retryCwd
+    && `Job ${jobId} ran in ${output.retryCwd}. ${
+      denials ? 'The sandbox recorded ' + denials + '. ' : ''
+    }If additional access is needed, request a one-time retry outside the sandbox with this cwd and explain why.`
+
+  if (!range) {
+    return [sandboxNote, output.text, retry].filter(Boolean).join('\n')
+  }
 
   const status = output.status === 'background' ? 'running' : output.status
   const exit = output.exitCode === null ? '' : `; exit code ${output.exitCode}`
@@ -57,21 +71,22 @@ export function formatOutputPage(output: ShellToolOutput): string {
     `Job ${jobId}: ${status}${exit}.`,
     `Output offsets ${range.startOffset}–${range.nextOffset}; next offset ${range.nextOffset}.`,
   ]
+  if (sandboxNote) lines.push(sandboxNote)
 
-  for (const gap of range.unavailable)
+  for (const gap of range.unavailable) {
     lines.push(`Output offsets ${gap.start}–${gap.end} are no longer retained.`)
+  }
   if (range.skipped) {
-    lines.push(
-      `Earlier unread output offsets ${range.skipped.start}–${range.skipped.end} were skipped for this snapshot.`,
-    )
+    lines
+      .push(`Earlier unread output offsets ${range.skipped.start}–${range.skipped.end} were skipped for this snapshot.`)
   }
   lines.push(output.text || '(No new output.)')
+  if (retry) lines.push(retry)
 
   if (range.hasMore) {
     const offset = range.replay ? `, offset: ${range.nextOffset}` : ''
-    lines.push(
-      `More unread output is available. Continue with shell_output({jobId: "${jobId}"${offset}, wait_seconds: 0}).`,
-    )
+    lines
+      .push(`More unread output is available. Continue with shell_output({jobId: "${jobId}"${offset}, wait_seconds: 0}).`)
   }
 
   return lines.join('\n')

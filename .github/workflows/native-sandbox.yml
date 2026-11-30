@@ -1,0 +1,122 @@
+name: Native shell sandbox
+
+on:
+  pull_request:
+    paths:
+      - '.gitattributes'
+      - '.github/workflows/linux-sandbox-helpers.yml'
+      - '.github/workflows/native-sandbox-platform.yml'
+      - '.github/workflows/native-sandbox.yml'
+      - '.github/workflows/release.yml'
+      - 'bun.lock'
+      - 'bunfig.toml'
+      - 'package.json'
+      - 'packages/*/package.json'
+      - 'packages/convex/src/lib/tool/approvalPolicy.ts'
+      - 'packages/convex/src/model/chat/approvalMemory.ts'
+      - 'packages/convex/src/model/notifications/approvals.ts'
+      - 'packages/convex/src/model/promptEvaluation/**'
+      - 'packages/convex/src/model/sidecar.ts'
+      - 'packages/convex/src/model/sidecarTransport.ts'
+      - 'packages/convex/src/model/stream/engineApproval.ts'
+      - 'packages/convex/src/model/tool/**'
+      - 'packages/convex/src/validators/shell.ts'
+      - 'packages/core/src/approval-presentation.ts'
+      - 'packages/core/src/const.ts'
+      - 'packages/core/src/interpreter/**'
+      - 'packages/core/src/shell/**'
+      - 'packages/core/src/types/tools.ts'
+      - 'packages/core/src/update/**'
+      - 'packages/sidecar/**'
+      - 'scripts/package.ts'
+      - 'scripts/runner/**'
+      - 'scripts/runner.ts'
+      - 'scripts/sandbox/**'
+      - 'scripts/sidecar.ts'
+      - 'scripts/test.ts'
+      - 'scripts/tsconfig.json'
+      - 'tests/features/editor/evaluation-worker.test.ts'
+      - 'tests/features/shell/**'
+      - 'tests/helpers/**'
+      - 'tests/setup/**'
+      - 'tests/smoke/shell.test.ts'
+      - 'tsconfig.json'
+      - 'versions.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  helpers:
+    uses: ./.github/workflows/linux-sandbox-helpers.yml
+
+  shell-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Read the pinned Node and Bun versions
+        id: pins
+        working-directory: .
+        shell: bash
+        run: jq -r '"node=\(.node)", "bun=\(.bun)"' versions.json >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.pins.outputs.node }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+      - run: bun install --frozen-lockfile
+      - run: bun run tests shell
+      - name: Verify the Docker fallback with a projected workspace
+        env:
+          CORVORI_DOCKER_TEST_IMAGE: docker.io/library/node:24.22.3-bookworm
+        run: |
+          docker pull "$CORVORI_DOCKER_TEST_IMAGE"
+          bun --no-env-file test --path-ignore-patterns '**/browser/**' tests/features/shell/docker-sandbox.test.ts
+      - run: bun --no-env-file test --path-ignore-patterns '**/browser/**' ./tests/features/editor/evaluation-worker.test.ts
+
+  release-packaging:
+    needs: helpers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Read the pinned Bun version
+        id: pins
+        run: echo "bun=$(jq -r .bun versions.json)" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sandbox-helpers-*
+          merge-multiple: true
+          path: .data/sandbox-helpers
+      - name: Build the release archives
+        run: bun scripts/package.ts
+      - name: Verify the release checksums
+        working-directory: .data/release
+        run: sha256sum --check checksums.txt
+
+  linux:
+    needs: helpers
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    uses: ./.github/workflows/native-sandbox-platform.yml
+    with:
+      os: ${{ matrix.os }}
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, windows-11-arm]
+    uses: ./.github/workflows/native-sandbox-platform.yml
+    with:
+      os: ${{ matrix.os }}

@@ -25,6 +25,7 @@ import {
   ProcessManager,
   finishesWithin,
 } from './processes'
+import { ensureSandboxHelpers } from './sandbox-helpers'
 import { startSidecar } from './sidecar'
 import { applyUpdateIfRequested, rollbackUpdate } from './update'
 
@@ -107,6 +108,7 @@ async function launch(
   if (update === 'relaunch') return
 
   await ensureDependencies(manager, config, { enabled: options.install })
+  await ensureSandboxHelpers(config, { enabled: options.install })
   await ensureConvexBinaries(config)
   await prepareEnvironment(config)
   if (options.mode === 'start') {

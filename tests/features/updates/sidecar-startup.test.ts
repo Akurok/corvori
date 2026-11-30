@@ -47,7 +47,14 @@ async function createFixture() {
     await copyFile(join(projectRoot, file), target)
   }
 
-  for (const file of ['eval/worker.ts', 'mcp/external/stdio-supervisor.ts']) {
+  const workers = [
+    'eval/worker.ts',
+    'mcp/external/stdio-supervisor.ts',
+    'shell/sandbox/sandbox-check.ts',
+    'shell/sandbox/linux-preview.ts',
+    'shell/sandbox/windows-preview.ts',
+  ]
+  for (const file of workers) {
     const target = join(root, 'packages/sidecar/src', file)
     await mkdir(join(target, '..'), { recursive: true })
     await writeFile(target, 'export const fixture = true')
@@ -74,6 +81,7 @@ import { join } from 'node:path'
 import { value } from 'corvori-startup-fixture-dependency'
 writeFileSync(join(process.env.CHAT_SIDECAR_DATA_DIR, 'started.json'), JSON.stringify({
   value,
+  dataDir: process.env.CHAT_DATA_DIR,
   node: !process.versions.bun,
   authenticated: process.env.SIDECAR_SECRET === 'startup-fixture',
 }))`,
@@ -104,6 +112,7 @@ writeFileSync(join(process.env.CHAT_SIDECAR_DATA_DIR, 'started.json'), JSON.stri
     JSON.parse(await readFile(join(root, 'started.json'), 'utf8')),
   ).toEqual({
     value: 42,
+    dataDir: config().dataDir,
     node: true,
     authenticated: true,
   })

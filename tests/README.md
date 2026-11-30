@@ -249,6 +249,13 @@ PRs run smoke, lint, typecheck, and build. Manual CI dispatch selects a Bun suit
 Only browser runs install Chromium/WebKit dependencies. Tagged releases run
 `test:all` before publishing.
 
+The **Native shell sandbox** workflow runs on PRs that change the sandbox, its
+tests, or its build and release inputs. It checks the native backends and Docker
+fallback and uses the Linux x64 and arm64 helper bundles to build and verify the
+release archives. To run these checks before tagging a release, use
+**Run workflow** under **Native shell sandbox** in GitHub Actions. Publishing
+still starts when a version tag is pushed.
+
 On CachyOS and other Arch-based systems, run `bun run test:browser <feature>`
 with a local Docker daemon accessible to your user. For headless runs that
 include WebKit, the runner uses the Docker image matching the installed

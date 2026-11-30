@@ -18,6 +18,7 @@ export async function startSidecar(
   const entry = sidecarBuildEntry(config.dataDir)
   const sidecar = await manager.spawn('sidecar', [config.nodeBinary, entry], {
     env: {
+      CHAT_DATA_DIR: config.dataDir,
       CHAT_SIDECAR_DATA_DIR: config.sidecarDataDir,
       SIDECAR_SECRET: config.sidecarSecret,
       MCP_PORT: String(config.sidecarPort),

@@ -1,18 +1,10 @@
-import {
-  CALL_MCP_TOOL_NAME,
-  MCP_PROTOCOL_TOOL_NAME,
-  SHELL_TOOL_NAME,
-} from '@cv/core/const'
+import { CALL_MCP_TOOL_NAME, MCP_PROTOCOL_TOOL_NAME, SHELL_TOOL_NAME } from '@cv/core/const'
 import { mcpApprovalKey } from '@cv/core/types/mcp-catalog'
 import { mcpProtocolApprovalKey } from '@cv/core/types/mcp-protocol'
 import type { RememberScope } from '@cv/core/types/tools'
 
 import type { AuthMutationCtx } from '../../functions'
-import {
-  analyzeShellCommand,
-  isFileTool,
-  toolNamesForApproval,
-} from '../../lib/tool/approval'
+import { analyzeShellCommand, isFileTool, toolNamesForApproval } from '../../lib/tool/approval'
 import { approvalTarget, findName } from '../mcp/brokerNames'
 import { allowToolPaths } from '../session/sessionWorkspace'
 import { appendApprovals, getApprovals } from '../session/state'
@@ -32,6 +24,10 @@ export async function rememberApproval(
   matched: ApprovedTool,
   scope: RememberScope,
 ) {
+  if (matched.toolName === SHELL_TOOL_NAME) {
+    const input = matched.input as { retry?: unknown } | null
+    if (input?.retry !== undefined) return
+  }
   if (scope === 'paths') {
     await rememberPaths(ctx, session, matched)
     return
@@ -51,12 +47,11 @@ export async function rememberApproval(
   }
 
   const tools = approvals.tools ?? []
-  const targetKey =
-    matched.toolName === CALL_MCP_TOOL_NAME
-      ? mcpApprovalKey(await approvalTarget(ctx, session._id, matched.input))
-      : matched.toolName === MCP_PROTOCOL_TOOL_NAME
-        ? await protocolApproval(ctx, session, matched.input)
-        : undefined
+  const targetKey = matched.toolName === CALL_MCP_TOOL_NAME
+    ? mcpApprovalKey(await approvalTarget(ctx, session._id, matched.input))
+    : matched.toolName === MCP_PROTOCOL_TOOL_NAME
+    ? await protocolApproval(ctx, session, matched.input)
+    : undefined
   if (matched.toolName === CALL_MCP_TOOL_NAME && !targetKey) return
 
   if (matched.toolName === MCP_PROTOCOL_TOOL_NAME && !targetKey) return
@@ -85,8 +80,8 @@ async function rememberPaths(
   session: Session,
   matched: ApprovedTool,
 ) {
-  const supportsPathGrants =
-    matched.toolName === SHELL_TOOL_NAME || isFileTool(matched.toolName)
+  const supportsPathGrants = matched.toolName === SHELL_TOOL_NAME
+    || isFileTool(matched.toolName)
   if (!supportsPathGrants || !matched.paths?.length) return
 
   await allowToolPaths(ctx, {

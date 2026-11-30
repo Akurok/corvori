@@ -182,7 +182,10 @@ describe.skipIf(process.platform === 'win32')(
         BASH_ENV: process.env.BASH_ENV,
         CHAT_JOB_MODE: process.env.CHAT_JOB_MODE,
       }
-      const tool = await createShellTool(context)
+      const tool = await createShellTool({
+        ...context,
+        approvals: async () => ({ mode: 'unrestricted' }),
+      })
       process.env.BASH_ENV = startup
       try {
         const modes =

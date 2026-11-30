@@ -86,6 +86,9 @@ describe('executeShellJob', () => {
 
     expect(outputs.at(-1)?.text).toBe('boom\n(exit code 3)')
     expect(outputs.at(-1)?.exitCode).toBe(3)
+    expect(shellToModelOutput({ output: outputs.at(-1)! }).value).toBe(
+      'boom\n(exit code 3)',
+    )
   })
 
   test('zero wait starts a background job and returns its number immediately', async () => {
@@ -373,6 +376,13 @@ describe('model output mapping', () => {
       type: 'text',
       value: 'plain output',
     })
+  })
+
+  test('identifies a sandboxed failure when no retry is available', () => {
+    const result = shellToModelOutput({
+      output: { ...output, sandboxed: true, exitCode: 1, text: 'failed' },
+    })
+    expect(result.value).toBe('This command ran in the sandbox.\nfailed')
   })
 
   test('summarizes preliminary running outputs', () => {
