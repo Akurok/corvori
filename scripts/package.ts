@@ -1,5 +1,6 @@
+import { linuxHelperAsset, linuxHelperNames } from '@cv/core/shell/linux-helpers'
 import { releaseName } from '@cv/core/update/source'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { projectRoot } from './runner/config'
@@ -16,6 +17,7 @@ async function main() {
   await mkdir(staging, { recursive: true })
 
   await exportTree(staging)
+  const helperAssets = await includeSandboxHelpers(staging, outDir)
   await assertNoSymlinks(staging)
   await writeReleaseFile(staging, version)
 
@@ -23,8 +25,40 @@ async function main() {
   await writeZip(outDir, name)
   await rm(staging, { force: true, recursive: true })
 
-  await writeChecksums(outDir, [`${name}.tar.gz`, `${name}.zip`])
+  await writeChecksums(outDir, [
+    `${name}.tar.gz`,
+    `${name}.zip`,
+    ...helperAssets,
+  ])
   console.log(`Packaged ${name} into ${outDir}`)
+}
+
+/** Add the native helper sets built by the release workflow. */
+async function includeSandboxHelpers(staging: string, outDir: string) {
+  const assets = []
+  for (const arch of ['x64', 'arm64']) {
+    const name = `linux-${arch}`
+    const archive = join(projectRoot, '.data/sandbox-helpers', name + '.tar.gz')
+    const destination = join(staging, 'packages/sidecar/vendor', name)
+    await mkdir(destination, { recursive: true })
+    await output(['tar', '-xzf', archive, '-C', destination], { cwd: staging })
+    // Nix store directories ship read-only. Let the owner replace them on update.
+    await chmod(destination, 0o755)
+    await chmod(join(destination, 'sources'), 0o755)
+    const manifest = await readFile(join(destination, 'SHA256SUMS'), 'utf8')
+    for (const file of linuxHelperNames) {
+      const hash = new Bun.CryptoHasher('sha256')
+        .update(await readFile(join(destination, file)))
+        .digest('hex')
+      if (!manifest.split('\n').includes(`${hash}  ${file}`)) {
+        throw new Error(`Invalid sandbox helper checksum for ${name}/${file}`)
+      }
+    }
+    const asset = linuxHelperAsset(arch)
+    await copyFile(archive, join(outDir, asset))
+    assets.push(asset)
+  }
+  return assets
 }
 
 async function readVersion() {
@@ -78,8 +112,8 @@ async function assertNoSymlinks(staging: string) {
   })
   if (found) {
     throw new Error(
-      `Release archives must not contain symlinks, found:\n${found}\n` +
-        'Add an `export-ignore` attribute for them in .gitattributes.',
+      `Release archives must not contain symlinks, found:\n${found}\n`
+        + 'Add an `export-ignore` attribute for them in .gitattributes.',
     )
   }
 }
@@ -91,7 +125,10 @@ async function writeReleaseFile(staging: string, version: string) {
 
   await writeFile(
     join(staging, 'release.json'),
-    `${JSON.stringify({ commit, publishedAt: new Date().toISOString(), version }, null, 2)}\n`,
+    `${
+      JSON.stringify({ commit, publishedAt: new Date().toISOString(), version },
+        null, 2)
+    }\n`,
   )
 }
 

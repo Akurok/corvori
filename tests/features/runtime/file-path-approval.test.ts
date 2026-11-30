@@ -487,6 +487,18 @@ async function sessionApprovalFixture(scope: 'project' | 'personal') {
   }
 }
 
+test('a retry request cannot grant persistent shell or path approval', async () => {
+  const fixture = await sessionApprovalFixture('project')
+  const matched = {
+    toolName: 'shell',
+    input: { command: 'touch report', retry: { jobId: '1', unexpected: true } },
+    paths: [outside],
+  }
+  await rememberApproval(fixture.ctx, fixture.session, matched, 'patterns')
+  await rememberApproval(fixture.ctx, fixture.session, matched, 'paths')
+  expect(await fixture.liveApprovals()).toEqual({})
+})
+
 test.each([
   ['read_file', 'project'],
   ['write_file', 'project'],

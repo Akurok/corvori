@@ -1,0 +1,119 @@
+name: Native sandbox platform check
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tests/features/shell/native-sandbox
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Read the pinned Node and Bun versions
+        id: pins
+        working-directory: .
+        shell: bash
+        run: jq -r '"node=\(.node)", "bun=\(.bun)"' versions.json >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.pins.outputs.node }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - name: Build packaged diagnostic and native fixtures
+        working-directory: .
+        run: |
+          bun scripts/sidecar.ts --build-only
+          bun build tests/features/shell/native-sandbox/probe.mjs --target=node --external @anthropic-ai/sandbox-runtime --outdir .data/native
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: sandbox-helpers-${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+          path: ${{ runner.temp }}/helpers
+      - name: Use release-packaged helpers on Linux
+        if: runner.os == 'Linux'
+        run: |
+          arch="${RUNNER_ARCH,,}"
+          directory="$GITHUB_WORKSPACE/packages/sidecar/vendor/linux-$arch"
+          mkdir -p "$directory"
+          tar -xzf "$RUNNER_TEMP/helpers/linux-$arch.tar.gz" -C "$directory"
+          cd "$directory" && sha256sum --check SHA256SUMS
+      - name: Probe MXC before selecting the Windows CI backend
+        id: mxc
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: |
+          node .data/build/sidecar/sandbox-check.js packages/sidecar/vendor --mxc-only
+          if ($LASTEXITCODE -eq 78 -and '${{ inputs.os }}' -ne 'windows-11-arm') {
+            "setup=true" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          exit $LASTEXITCODE
+      - name: Verify packaged sandbox startup
+        if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
+        working-directory: .
+        run: node .data/build/sidecar/sandbox-check.js packages/sidecar/vendor
+      - name: Qualify workspace isolation on Windows BaseContainer
+        if: runner.os == 'Windows' && steps.mxc.outputs.setup != 'true'
+        run: node windows-workspace.mjs
+      - name: Build the Windows loopback launcher for the installed GitHub CLI
+        if: runner.os == 'Windows' && steps.mxc.outputs.setup != 'true'
+        working-directory: .
+        run: go build -o .data/native/gh-fixture.exe ./tests/features/shell/native-sandbox/gh-fixture.go
+      - name: Select a native Python runtime for Windows qualification
+        if: runner.os == 'Windows' && steps.mxc.outputs.setup != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify workspace execution and denial attribution
+        if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
+        run: node ../../../../.data/native/probe.js
+      - name: Verify the agent-requested retry through the shell tool and sidecar
+        if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
+        working-directory: .
+        env:
+          CORVORI_NATIVE_TEST: '1'
+        shell: bash
+        run: NODE_BINARY="$(node -p 'process.execPath')" bun --no-env-file test --timeout 30000 --path-ignore-patterns '**/browser/**' ./tests/features/shell/sandbox-retry.test.ts
+      - name: Verify the projected workspace on Windows
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: bun --no-env-file test --path-ignore-patterns '**/browser/**' tests/features/shell/docker-sandbox.test.ts
+      - name: Release the Windows Docker engine named pipe
+        if: inputs.os == 'windows-latest' && steps.mxc.outputs.setup == 'true'
+        run: Stop-Service docker
+      - name: Start a Linux Docker engine on Windows
+        if: inputs.os == 'windows-latest' && steps.mxc.outputs.setup == 'true'
+        uses: wslkit/setup-skrog@cd2cba80924975b0c77217947c228da8aac17b1f # v2
+        with:
+          version: 0.12.0
+      - name: Verify automatic Docker fallback on Windows
+        if: inputs.os == 'windows-latest' && steps.mxc.outputs.setup == 'true'
+        working-directory: .
+        env:
+          CORVORI_DOCKER_TEST_IMAGE: docker.io/library/node:24.22.3-bookworm
+        run: |
+          $docker = (Get-Command docker.exe).Source
+          $desktop = Join-Path $env:ProgramFiles 'Docker/Docker/resources/bin'
+          New-Item -ItemType Directory -Force $desktop | Out-Null
+          $dockerDesktopCLI = Join-Path $desktop 'docker.exe'
+          if ($docker -ne $dockerDesktopCLI) { Copy-Item $docker $dockerDesktopCLI }
+          Remove-Item Env:DOCKER_CONTEXT -ErrorAction SilentlyContinue
+          & $docker --host npipe:////./pipe/docker_engine pull $env:CORVORI_DOCKER_TEST_IMAGE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:NODE_BINARY = (Get-Command node.exe).Source
+          bun --no-env-file test --path-ignore-patterns '**/browser/**' tests/features/shell/docker-sandbox.test.ts

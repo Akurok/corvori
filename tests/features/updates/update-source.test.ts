@@ -1,4 +1,5 @@
 /// <reference types="bun-types" />
+import { linuxHelperAsset } from '@cv/core/shell/linux-helpers'
 import {
   type ReleaseInfo,
   parseChecksums,
@@ -65,6 +66,17 @@ describe('asset selection', () => {
     expect(selectArchiveAsset(release, 'win32')?.name).toBe(`${stem}.zip`) // prettier-ignore
     expect(selectArchiveAsset(release, 'linux')?.name).toBe(`${stem}.tar.gz`) // prettier-ignore
     expect(selectArchiveAsset(release, 'darwin')?.name).toBe(`${stem}.tar.gz`) // prettier-ignore
+  })
+
+  test('skips a sandbox helper bundle when choosing an app archive', () => {
+    const helper = {
+      name: linuxHelperAsset('x64'),
+      url: 'https://example.test/helpers',
+    }
+    const withHelpers = { ...release, assets: [helper, ...release.assets] }
+    expect(selectArchiveAsset(withHelpers, 'linux')?.name).toBe(
+      `${stem}.tar.gz`,
+    )
   })
 
   test('finds the checksum listing', () => {

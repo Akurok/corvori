@@ -29,6 +29,7 @@ async function startFixtureSidecar() {
       SIDECAR_SECRET: secret,
       MCP_PORT: String(port),
       CHAT_SIDECAR_DATA_DIR: root,
+      CORVORI_SHELL_SANDBOX_PREVIEW: '0',
     },
     stdout: 'ignore',
     stderr: 'pipe',
@@ -192,6 +193,7 @@ function operation<T>(name: string, body: Record<string, unknown> = {}) {
 async function authored(
   texts: string[],
   kind: 'prompt' | 'message' = 'prompt',
+  unrestricted = true,
 ) {
   const { bootId } = await operation<{ bootId: string }>('instance')
   const ref = { id: crypto.randomUUID(), bootId }
@@ -200,6 +202,7 @@ async function authored(
     context: {},
     kind,
     shell: {
+      ...(unrestricted && { unrestricted: true }),
       sessionId: 'session',
       workspaceId: 'workspace',
       workspace: {
@@ -241,6 +244,21 @@ function nodeShell(script: string, ...args: string[]) {
 }
 
 describe('authored prompt shell operations', () => {
+  test('an approved workspace command requires a working filesystem sandbox', async () => {
+    const { ref } = await authored(
+      [nodeShell('process.stdout.write("host process ran")')],
+      'prompt',
+      false,
+    )
+    const waiting = await poll(ref, (status) => status.call !== undefined)
+    const done = await poll(ref, (status) => status.state !== 'running', {
+      call: waiting.call!,
+      allowed: true,
+    })
+    expect(done.result?.texts).toEqual(['Error: could not run shell command'])
+    await operation('acknowledge', ref)
+  })
+
   test('renders a workspace error for a user send without opening a shell', async () => {
     const { bootId } = await operation<{ bootId: string }>('instance')
     const ref = { id: crypto.randomUUID(), bootId }
