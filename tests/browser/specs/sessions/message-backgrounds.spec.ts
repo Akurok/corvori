@@ -389,7 +389,7 @@ test('leaves notes on the canvas and adds space when backgrounds are off', async
   await expect.poll(() => trailingGap(continuation)).toBeGreaterThan(after)
 })
 
-test('uses the chat theme for summaries and leaves out their footer', async ({
+test('lays out and highlights summaries at their full width', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1200, height: 820 })
@@ -415,4 +415,20 @@ test('uses the chat theme for summaries and leaves out their footer', async ({
   const summaryBox = (await summary.boundingBox())!
   expect(summaryBox.x).toBeCloseTo(card.x, 0)
   expect(summaryBox.width).toBeCloseTo(card.width, 0)
+
+  await summary
+    .getByRole('button', { name: 'Summary' })
+    .click({ button: 'right' })
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  const divider = page.getByText('Compacted', { exact: true }).locator('..')
+  await expect(highlight).toBeVisible()
+  const dividerBox = (await divider.boundingBox())!
+  const highlightBox = (await highlight.boundingBox())!
+  expect(highlightBox.x).toBeLessThanOrEqual(summaryBox.x)
+  expect(highlightBox.x + highlightBox.width).toBeGreaterThanOrEqual(
+    summaryBox.x + summaryBox.width,
+  )
+  expect(highlightBox.y + highlightBox.height).toBeGreaterThanOrEqual(
+    dividerBox.y + dividerBox.height,
+  )
 })

@@ -125,7 +125,7 @@ function PresentedPlan({
     <div
       ref={blockRef}
       data-slot="plan-block"
-      className="bg-m3-surface-container-low w-full rounded-xl border p-4"
+      className="bg-m3-surface-container-low w-full rounded-xl border p-4 select-text"
     >
       <MarkdownRenderer mathMode={mathMode}>{content}</MarkdownRenderer>
     </div>

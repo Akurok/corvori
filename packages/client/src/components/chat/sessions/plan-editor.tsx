@@ -94,7 +94,7 @@ export function PlanEditor({
     editorProps: {
       attributes: {
         'data-slot': 'editor',
-        class: 'min-h-full p-4',
+        class: 'min-h-full',
       },
       handleKeyDown: (_view, event) => {
         const save =
@@ -138,8 +138,12 @@ export function PlanEditor({
           fullscreenFill,
         )}
       >
-        <FullscreenEditor.Toolbar>{toolbar}</FullscreenEditor.Toolbar>
-        <EditorScrollArea editor={editor} />
+        <EditorScrollArea
+          editor={editor}
+          toolbar={
+            <FullscreenEditor.Toolbar>{toolbar}</FullscreenEditor.Toolbar>
+          }
+        />
       </div>
     </FullscreenEditor>
   )

@@ -203,24 +203,56 @@ test('copies the browser selection inside and outside the message', async ({
   await copySelection.click()
   expect(await readClipboard()).toBe('ture text')
 
-  const editButton = page.getByRole('button', { name: 'Start editing' })
-  await editButton.evaluate((button) => {
-    document.getSelection()!.selectAllChildren(button)
+  const outsideText = page.getByText('Outside message', { exact: true })
+  await outsideText.evaluate((text) => {
+    document.getSelection()!.selectAllChildren(text)
   })
   await openMenu()
   await copySelection.click()
-  expect(await readClipboard()).toBe('Start editing')
+  expect(await readClipboard()).toBe('Outside message')
 
-  const spanningText = await editButton.evaluate((button) => {
+  const spanningText = await outsideText.evaluate((text) => {
     const start = document.querySelector('[data-testid="message"] strong')!
     const selection = document.getSelection()!
-    selection.setBaseAndExtent(start.firstChild!, 0, button.firstChild!, 5)
+    selection.setBaseAndExtent(start.firstChild!, 0, text.firstChild!, 7)
     return selection.toString()
   })
-  expect(spanningText).toMatch(/^text here\s+Start$/)
+  expect(spanningText).toMatch(/^text here\s+Outside$/)
   await openMenu()
   await copySelection.click()
   expect(await readClipboard()).toBe(spanningText)
+})
+
+test('app text selection and element dragging are opt-in', async ({ page }) => {
+  await page.goto(
+    '/?fixture=script-menus&message=%5BExample%5D(https%3A%2F%2Fexample.com)',
+  )
+  const button = page.getByRole('button', { name: 'Start editing' })
+  const outsideText = page.getByText('Outside message', { exact: true })
+
+  for (const [element, expected] of [
+    [button, ''],
+    [outsideText, 'Outside message'],
+  ] as const) {
+    const { x, y, width, height } = (await element.boundingBox())!
+    await page.mouse.move(x + 1, y + height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x + width - 1, y + height / 2, { steps: 10 })
+    await page.mouse.up()
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe(expected)
+  }
+
+  const link = page.getByRole('link', { name: 'Example', exact: true })
+  const dragAllowed = await link.evaluate((element) => {
+    const dragStart = () =>
+      element.dispatchEvent(
+        new DragEvent('dragstart', { bubbles: true, cancelable: true }),
+      )
+    const implicit = dragStart()
+    element.setAttribute('draggable', 'true')
+    return { implicit, explicit: dragStart() }
+  })
+  expect(dragAllowed).toEqual({ implicit: false, explicit: true })
 })
 
 test('pasting external text into a message keeps its editable blank lines on save', async ({

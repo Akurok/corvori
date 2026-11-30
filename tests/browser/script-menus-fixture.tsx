@@ -110,6 +110,7 @@ function Menus() {
       <output aria-label="Editing message">
         {edit?.editingMessageId ?? 'none'}
       </output>
+      <p className="select-text">Outside message</p>
       <output aria-label="Script actions">{actions}</output>
       <ScriptToolbarContent
         onScript={() => setActions((count) => count + 1)}

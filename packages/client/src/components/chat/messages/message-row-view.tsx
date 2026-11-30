@@ -22,7 +22,7 @@ import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
 import { cn, formatDuration, isTouchDevice } from '@/lib/utils'
 import { toDisplayName } from '@cv/core/utils/names'
-import { type UIMessage, isReasoningUIPart } from 'ai'
+import { type UIMessage, isReasoningUIPart, isTextUIPart } from 'ai'
 import { memo, useContext, useMemo, useRef } from 'react'
 
 import { ChangesSummary } from './changes/changes-summary'
@@ -363,6 +363,8 @@ function GroupRow({
   if (!group) return null
 
   const inWorkGroup = Boolean(row.workId && !row.promotedToolCallIds)
+  const isFullWidth =
+    row.summary && group.type === 'single' && isTextUIPart(group.part)
 
   return (
     <div
@@ -375,7 +377,10 @@ function GroupRow({
       <div
         ref={highlightRef}
         data-slot="message-highlight-target"
-        className="w-full min-w-0 has-data-full-width:w-full"
+        className={cn(
+          'min-w-0',
+          isFullWidth ? 'chat-transcript-full-width' : 'w-full',
+        )}
       >
         <RenderGroup
           message={message}

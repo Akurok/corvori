@@ -1,18 +1,24 @@
 import { cn } from '@/lib/utils'
 import { EditorContent } from '@tiptap/react'
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
-export type EditorScrollAreaProps = ComponentProps<typeof EditorContent>
+export type EditorScrollAreaProps = ComponentProps<typeof EditorContent> & {
+  toolbar: ReactNode
+}
 
-/** Bounded TipTap content that scrolls within its editor surface. */
+/** Shares the native scroll viewport between the sticky toolbar and TipTap. */
 export function EditorScrollArea({
   className,
+  toolbar,
   ...props
 }: EditorScrollAreaProps) {
   return (
-    <EditorContent
-      className={cn('min-h-0 flex-1 overflow-auto', className)}
-      {...props}
-    />
+    <div
+      data-slot="editor-scroll-area"
+      className="flex min-h-0 flex-1 flex-col overflow-auto"
+    >
+      {toolbar}
+      <EditorContent className={cn('grow', className)} {...props} />
+    </div>
   )
 }

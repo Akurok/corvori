@@ -14,10 +14,15 @@
   }
   body {
     min-height: 100%;
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground select-none;
   }
   button {
-    @apply cursor-pointer;
+    @apply cursor-pointer select-none;
+  }
+  /* Editable controls and copyable content opt in to text selection. */
+  :where(input, textarea, [contenteditable]:not([contenteditable='false'])),
+  :where(.chat-markdown, pre):not(:where(.select-none *)) {
+    @apply select-text;
   }
   input[type='number'] {
     appearance: textfield;

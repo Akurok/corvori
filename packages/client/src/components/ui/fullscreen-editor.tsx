@@ -142,8 +142,8 @@ function FullscreenToolbar({ children, className }: FullscreenToolbarProps) {
     <div
       data-slot="fullscreen-toolbar"
       className={cn(
-        'pointer-events-none sticky top-0 z-10 h-0',
-        'group-data-fullscreen/fullscreen:h-auto group-data-fullscreen/fullscreen:p-2',
+        'pointer-events-none sticky top-0 z-10 mr-2 h-0 shrink-0',
+        'group-data-fullscreen/fullscreen:mr-0 group-data-fullscreen/fullscreen:h-auto group-data-fullscreen/fullscreen:p-2',
         className,
       )}
     >

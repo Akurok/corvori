@@ -1,5 +1,6 @@
 import { AccountScope } from '@/hooks/account-scope'
 import { usePromptPreviews } from '@/hooks/chat/prompt-previews'
+import { preventImplicitDrag } from '@/lib/implicit-drag'
 import { Suspense, lazy, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -263,6 +264,7 @@ const fixture =
     <PreviewFixture />
   )
 const userId = fixtureName === 'session-folders' ? 'fixture-owner' : 'owner'
+document.addEventListener('dragstart', preventImplicitDrag, true)
 createRoot(document.getElementById('root')!).render(
   <AccountScope userId={userId}>{fixture}</AccountScope>,
 )

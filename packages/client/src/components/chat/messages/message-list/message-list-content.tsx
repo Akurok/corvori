@@ -14,6 +14,7 @@ import {
   type ReactElement,
   type ReactNode,
   type RefObject,
+  type PointerEvent,
   createContext,
   useContext,
   useEffect,
@@ -69,6 +70,16 @@ export function MessageListContent({
     )
   }
 
+  function handleSelection(event: PointerEvent<HTMLDivElement>): void {
+    const isSelectionGesture = event.pointerType === 'mouse' &&
+      event.button === 0 &&
+      !event.ctrlKey
+    event.currentTarget.toggleAttribute(
+      'data-transcript-selection',
+      isSelectionGesture
+    )
+  }
+
   return (
     <>
       <AnimatePresence>
@@ -83,6 +94,7 @@ export function MessageListContent({
       <motion.div
         // Query container for the avatar gutter
         className="@container w-full"
+        onPointerDownCapture={handleSelection}
         initial={{ opacity: 0 }}
         animate={{ opacity: revealed ? 1 : 0 }}
         transition={CONTENT_FADE_TRANSITION}

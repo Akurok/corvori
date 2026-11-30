@@ -128,7 +128,7 @@ function PlanDialog({
             />
           </Suspense>
         ) : (
-          <div className="bg-m3-surface-container-low min-h-0 overflow-y-auto rounded-lg p-4">
+          <div className="bg-m3-surface-container-low min-h-0 overflow-y-auto rounded-lg p-4 select-text">
             <MarkdownRenderer mathMode={mathMode}>{content}</MarkdownRenderer>
           </div>
         )}

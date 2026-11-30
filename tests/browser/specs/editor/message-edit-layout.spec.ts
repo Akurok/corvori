@@ -180,3 +180,60 @@ test('messages show editable link destinations and disable navigation during edi
     ),
   ).toBe(false)
 })
+
+test('dragging across the transcript gutters selects the same message lines', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 850 })
+  await page.goto('/?fixture=notes&id=notes&keyboardEdit')
+  const paragraph = page
+    .locator('[data-slot="text-block"] .chat-markdown p')
+    .filter({ hasText: 'Message paragraph 34' })
+  await paragraph.scrollIntoViewIfNeeded()
+
+  const { inside, start, end, gap, text } = await paragraph.evaluate(
+    (element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const rects = [...range.getClientRects()]
+      const first = rects[0]!
+      const last = rects.at(-1)!
+      const pane = element
+        .closest('[data-slot="chat-layout"]')!
+        .getBoundingClientRect()
+      const { bottom } = element.getBoundingClientRect()
+      const { top } = element.nextElementSibling!.getBoundingClientRect()
+      return {
+        gap: { x: pane.right - 20, y: (bottom + top) / 2 },
+        inside: { x: first.left + 1, y: first.top + first.height / 2 },
+        start: { x: pane.left + 20, y: first.top + first.height / 2 },
+        end: { x: pane.right - 20, y: last.top + last.height / 2 },
+        text: element.textContent!.trim(),
+      }
+    },
+  )
+
+  for (const [anchor, ...stops] of [
+    [inside, end, gap, end],
+    [start, end],
+    [end, start],
+  ]) {
+    await page.mouse.move(anchor.x, anchor.y)
+    await page.mouse.down()
+    for (const focus of stops) {
+      await page.mouse.move(focus.x, focus.y, { steps: 12 })
+      expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe(
+        text,
+      )
+    }
+    await page.mouse.up()
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.getSelection()?.toString().trim()),
+      )
+      .toBe(text)
+  }
+
+  await page.mouse.click(end.x, end.y, { button: 'right' })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+})

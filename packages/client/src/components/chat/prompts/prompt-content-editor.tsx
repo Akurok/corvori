@@ -99,7 +99,7 @@ export function PromptContentEditor({
         'aria-multiline': 'true',
         ...(labelledBy && { 'aria-labelledby': labelledBy }),
         ...(required && { 'aria-required': 'true' }),
-        class: cn('min-h-full p-4', className),
+        class: cn('min-h-full', className),
       },
       handleKeyDown: handleSelectAllDelete,
       handlePaste: (_view, event) =>
@@ -144,8 +144,10 @@ export function PromptContentEditor({
           fullscreenFill,
         )}
       >
-        <FullscreenEditor.Toolbar />
-        <EditorScrollArea className="pr-6!" editor={editor} />
+        <EditorScrollArea
+          editor={editor}
+          toolbar={<FullscreenEditor.Toolbar />}
+        />
         {completionPopup}
       </div>
     </FullscreenEditor>

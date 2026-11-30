@@ -24,7 +24,7 @@ export function ErrorBlock({
         <AlertCircleIcon className="text-destructive size-3.5 shrink-0" />
       }
     >
-      <div className="text-destructive text-sm wrap-break-word whitespace-pre-wrap">
+      <div className="text-destructive text-sm wrap-break-word whitespace-pre-wrap select-text">
         {error}
       </div>
     </CollapsibleBlock>

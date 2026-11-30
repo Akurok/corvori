@@ -14,6 +14,64 @@
   overflow-wrap: anywhere;
 }
 
+/* Extend text hit areas into the gutters while keeping line wrapping. */
+:where(
+    .chat-transcript-column .chat-markdown,
+    :is([data-slot='editor-scroll-area'], [data-slot='chat-box'])
+      .ProseMirror[data-slot='editor']
+  )
+  :where(p, h1, h2, h3, h4, h5, h6):not(:where(.is-editor-empty, td *, th *)) {
+  --selection-gutter-end: var(
+    --markdown-selection-gutter-end,
+    var(--markdown-selection-gutter)
+  );
+  margin-inline: calc(-1 * var(--markdown-selection-gutter))
+    calc(-1 * var(--selection-gutter-end));
+  padding-inline: var(--markdown-selection-gutter) var(--selection-gutter-end);
+}
+
+.chat-transcript-column .chat-markdown {
+  --markdown-selection-gutter: min(
+    var(--message-column-margin, 0px),
+    --spacing(8)
+  );
+}
+
+.chat-transcript-column[data-message-backgrounds] .chat-markdown {
+  --markdown-selection-gutter: var(--message-surface-outset);
+}
+
+/* Use the full chat gutter only while the primary mouse button is held. */
+[data-transcript-selection]:active .chat-transcript-column .chat-markdown {
+  --markdown-selection-gutter: var(--message-column-margin, 0px);
+}
+
+/* Let the browser find the closest line when the pointer crosses a block gap. */
+[data-transcript-selection]:active
+  .chat-transcript-column
+  .chat-markdown:not(.ProseMirror) {
+  margin-inline: calc(-1 * var(--markdown-selection-gutter));
+  padding-inline: var(--markdown-selection-gutter);
+}
+
+[data-slot='editor-scroll-area'] .ProseMirror[data-slot='editor'] {
+  --markdown-selection-gutter: --spacing(4);
+  --markdown-selection-gutter-end: --spacing(10);
+  padding: var(--markdown-selection-gutter);
+  padding-inline-end: var(--markdown-selection-gutter-end);
+}
+
+[data-slot='chat-box'] .ProseMirror[data-slot='editor'] {
+  --markdown-selection-gutter: --spacing(5);
+  --markdown-selection-gutter-end: --spacing(11);
+}
+
+[data-fullscreen]
+  :is([data-slot='editor-scroll-area'], [data-slot='chat-box'])
+  .ProseMirror[data-slot='editor'] {
+  --markdown-selection-gutter-end: var(--markdown-selection-gutter);
+}
+
 .ProseMirror p.is-editor-empty:first-child {
   position: relative;
 }
@@ -269,15 +327,6 @@
 /* Line indentation `remarkPreserveIndent` puts back. */
 .md-indent {
   white-space: pre;
-}
-
-/* On touch devices the message rows disable text selection,
-   but the editor must stay selectable. */
-@media (hover: none) and (pointer: coarse) {
-  [data-slot='message-row'] [data-slot='editor'] {
-    -webkit-user-select: text;
-    user-select: text;
-  }
 }
 
 /* Delimiters remain document text; revealing them never changes the document. */

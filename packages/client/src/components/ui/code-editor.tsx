@@ -170,8 +170,11 @@ export function CodeEditor({
         )}
         onMouseDown={focusEditor}
       >
-        <FullscreenEditor.Toolbar />
-        <EditorScrollArea className="flex" editor={editor} />
+        <EditorScrollArea
+          className="flex"
+          editor={editor}
+          toolbar={<FullscreenEditor.Toolbar />}
+        />
         {completionPopup}
       </div>
     </FullscreenEditor>
