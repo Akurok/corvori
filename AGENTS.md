@@ -12,7 +12,7 @@ ask the user instead.
 
 - `bun` for package management and running scripts
 - `eslint` for linting
-- `prettier` for formatting
+- `dprint` for formatting (slowly replacing `prettier`)
 
 The `package.json` contains most scripts you will need, including running tests.
 
@@ -20,7 +20,7 @@ The `package.json` contains most scripts you will need, including running tests.
 
 - `bun lint` - ESLint linting
 - `bun typecheck` - TypeScript type checking
-- `bun format <paths>` - Prettier formatting (requires args)
+- `bun format <paths>` - dprint formatting (requires args)
 - `bun test` - Run the small smoke suite
 - `bun run tests <feature>` - Run a feature's Bun tests (see `tests/README.md`)
 - `bun run test:all` - Run all Bun tests; browser tests remain separate
@@ -54,14 +54,12 @@ The `package.json` contains most scripts you will need, including running tests.
 
 ### Code Style
 
-- Wrap multiline expressions/statements in curly braces
-- If a single line is slightly longer than 80 columns, use `// prettier-ignore`
+- If a line is slightly longer than 80 columns, use `// dprint-ignore` on the previous line
 - Group together logically similar lines of code with proper newline spacing
 - Always add proper spacing between functions, classes, etc
-- Extract long destructured fuction signatures into dedicated types instead of inlining
+- Extract long destructured fuction signatures into dedicated types
 - Extract long inline types into top-level types
-- Avoid multiline expressions in conditional statements/loops and assign them to
-  variables first
+- Avoid multiline expressions in conditional statements/loops and assign them to variables first
 - Try to keep the code human readable by using common code conventions
 
 ### Conditions and lifecycle checks
