@@ -312,8 +312,7 @@ export function canMutateMessage(
   session: Doc<'sessions'> | null,
   profile: Doc<'users'> | null,
 ): boolean {
-  if (!session || !profile || isMessageProcessing(message)) return false
-  if (isOptimisticMessageId(message.id)) return false
+  if (!session || !profile || isPendingMessage(message)) return false
 
   const isSessionOwner = session.ownerId === profile._id
   if (session.settings?.disabled && !isSessionOwner) return false
@@ -326,8 +325,12 @@ export function canMutateMessage(
   return record?.sender.type !== 'user' || record.sender.id === profile._id
 }
 
-function isMessageProcessing(message: UIMessage): boolean {
-  return (message as { status?: string }).status === 'processing'
+/** Pending messages cannot participate in an edit or deletion. */
+export function isPendingMessage(message: UIMessage): boolean {
+  return (
+    isOptimisticMessageId(message.id) ||
+    (message as { status?: string }).status === 'processing'
+  )
 }
 
 /** Returns the id of the most recent user message only if it's editable. */

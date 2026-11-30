@@ -753,10 +753,25 @@ async function collapseWorkAtPhase(
   }, phase)
 }
 
-test('the gap above the next work summary shrinks with the closing details', async ({
+test('one summary expands both adjacent assistant messages', async ({
   page,
 }) => {
   await page.goto('/?fixture=notes&id=notes&groupedWork')
+  const work = page.locator('[data-slot="work-block"]')
+  await expect(work).toHaveAccessibleName('Expand work: Read 1 file')
+  await work.click()
+  const details = page.locator('[data-work-id]')
+  await expect(details).toHaveCount(2)
+  await expect(details.nth(0)).toHaveAttribute('data-message-id', 'first')
+  await expect(details.nth(1)).toHaveAttribute('data-message-id', 'second')
+  await work.click()
+  await expect(details).toHaveCount(0)
+})
+
+test('the gap above the next work summary shrinks with the closing details', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=notes&id=notes&groupedWork=separated')
   const first = page.locator('[data-slot="work-block"]').first()
   const detail = page.locator('[data-work-id]')
   const closing = detail.locator('[data-state="closing"]')

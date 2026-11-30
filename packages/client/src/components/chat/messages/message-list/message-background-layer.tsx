@@ -173,9 +173,12 @@ function workSelectionRange(
   )
   if (first < 0) return
   let last = first
-  for (const row of rows.slice(first + 1)) {
+  for (let index = first + 1; index < rows.length; index++) {
+    const row = rows[index]!
+    // Empty footer anchors can sit between details from consecutive messages.
+    if (row.kind === 'footer') continue
     if (row.kind !== 'group' || row.workId !== workId) break
-    last++
+    last = index
   }
   const background = backgrounds.find(
     (range) => range.first <= first && last <= range.last,

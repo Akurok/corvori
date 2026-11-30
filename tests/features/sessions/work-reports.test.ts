@@ -226,7 +226,12 @@ test('matching only the selected version never mutates rows from an earlier buil
     [message([tool('shell', 'new')], source.id), report],
     { source: { ...agent, selectedVersion: 2 } },
   )
-  expect(changed).toHaveLength(2)
+  expect(changed).toHaveLength(1)
+  expect(changed[0].work.reports).toBeUndefined()
+  expect(changed[0].combined?.summary).toEqual({
+    label: 'Ran 2 commands',
+    running: true,
+  })
 })
 
 test('source commentary remains a grouped continuation after inserting late output', () => {

@@ -2,6 +2,7 @@ import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { openToolBlock } from '@/components/chat/messages/tools/tool-shell'
 import type { useMessageStore } from '@/hooks/chat'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
+import { workForMessage } from '@/lib/chat/adjacent-work'
 import type { WindowAnchor } from '@/lib/chat/message-store'
 import { revealNote } from '@/lib/chat/note-state'
 import type { PartAddress } from '@/lib/chat/parts'
@@ -55,7 +56,9 @@ function isReasoningHeaderForMessage(row: MessageRow, id: string): boolean {
 
 function findVisibleMessageRowIndex(rows: MessageRow[], id: string): number {
   const index = rows.findIndex(
-    (row) => row.messageId === id && row.kind !== 'note-group',
+    (row) =>
+      (row.messageId === id && row.kind !== 'note-group') ||
+      (row.kind === 'work' && Boolean(workForMessage(row, id))),
   )
   if (index >= 0 && rows[index].kind !== 'footer') return index
 
@@ -99,13 +102,13 @@ function findAlignElement(
   target: AlignTarget,
   toolCallId: string | undefined,
 ): HTMLElement | null {
-  if (toolCallId !== undefined) {
-    const block = document.querySelector<HTMLElement>(
+  const row = document.querySelector<HTMLElement>(target.selector)
+  if (!toolCallId || !row) return row
+  return (
+    row.querySelector<HTMLElement>(
       `[data-tool-call-id="${CSS.escape(toolCallId)}"]`,
-    )
-    if (block) return block
-  }
-  return document.querySelector<HTMLElement>(target.selector)
+    ) ?? row
+  )
 }
 
 /** How long to wait for an anchored window to surface the target before giving up. */
@@ -283,14 +286,18 @@ export function useSeek(
       if (!options.toolCallId && !options.part) return undefined
       const message = messageStore.getMessage(messageId)
       if (!message) return undefined
-      const rows = messageStore.getRows()
       const record = messageStore.getMessageMetadata(messageId)
+      const storedRows = messageStore.getRows()
       if (options.toolCallId) {
-        return findToolRow(rows, message, record, options.toolCallId)
+        const visible = findToolRow(rows, message, record, options.toolCallId)
+        if (visible?.kind === 'work' && visible.combined) return visible
+        return findToolRow(storedRows, message, record, options.toolCallId)
       }
-      if (options.part) return findPartRow(rows, message, record, options.part)
+      if (options.part) {
+        return findPartRow(storedRows, message, record, options.part)
+      }
     },
-    [messageStore],
+    [messageStore, rows],
   )
 
   // Resolve a pending scroll target, anchoring the window around it if needed
@@ -333,6 +340,7 @@ export function useSeek(
       const hasVisibleBody = rows.some(
         (row) =>
           (row.messageId === target.id && row.kind !== 'footer') ||
+          (row.kind === 'work' && Boolean(workForMessage(row, target.id))) ||
           isReasoningHeaderForMessage(row, target.id),
       )
       const hiddenMessageRow = hasVisibleBody
@@ -351,7 +359,9 @@ export function useSeek(
         return
       }
 
-      if (target.toolCallId) openToolBlock(target.id, target.toolCallId)
+      if (target.toolCallId && blockRow?.kind === 'group') {
+        openToolBlock(target.id, target.toolCallId)
+      }
       pendingTargetRef.current = null
       target.onLocated?.(blockRow ?? noteRow ?? null)
 

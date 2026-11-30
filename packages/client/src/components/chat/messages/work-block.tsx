@@ -1,6 +1,7 @@
 import { Accordion, Button } from '@/components/ui'
-import { useIsMessageStreaming } from '@/hooks/chat/stream'
+import { useStreamProcessingMessageId } from '@/hooks/chat/stream'
 import type { MessageRecord } from '@/lib/chat'
+import { workForMessage } from '@/lib/chat/adjacent-work'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { workExpansion } from '@/lib/chat/work-state'
 import { summarizeWork } from '@/lib/chat/work-summary'
@@ -31,13 +32,15 @@ export function WorkBlock({
     workExpansion.getSnapshot().has(workId),
   )
   const list = useMessageList()
-  const isStreaming = useIsMessageStreaming(message.id)
+  const processingId = useStreamProcessingMessageId()
+  const isStreaming = processingId && workForMessage(row, processingId)
   const highlightRef = useMessageHighlightRef(message.id)
 
   const summary = useMemo(
     () =>
+      row.combined?.summary ??
       summarizeWork(row.work, segmentGroupsFor(message, record), toolErrors),
-    [row.work, message, record, toolErrors],
+    [row, message, record, toolErrors],
   )
 
   const toggle = () => {

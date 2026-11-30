@@ -451,12 +451,12 @@ describe('work visibility and identity', () => {
     })
     expect(projected).toMatchObject([
       { kind: 'header', messageId: 'a' },
-      { kind: 'group', messageId: 'a', groupIndex: 0 },
-      { kind: 'group', messageId: 'b', groupIndex: 1, grouped: true },
+      { kind: 'work', messageId: 'a' },
+      { kind: 'group', messageId: 'b', groupIndex: 1 },
     ])
     const address = { kind: 'group', segmentIndex: 0, groupIndex: 0 } as const
     expect(findScrollContentRow(grouped, 'b', address)?.kind).toBe('group')
-    expect(findScrollContentRow(projected, 'b', address)).toBe(projected[0])
+    expect(findScrollContentRow(projected, 'b', address)).toBe(projected[1])
     const changed = message([thinking('first'), text(), thinking('last')])
     expect(rows(changed)[0].key).toBe(
       rows(message([thinking('first'), text()]))[0].key,

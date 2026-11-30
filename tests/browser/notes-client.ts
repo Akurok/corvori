@@ -175,9 +175,10 @@ function deletionMessages(): ReturnType<typeof message>[] {
   const earlier = message('earlier', 1)
   const work = message('work', 2)
   const sibling = { ...message('sibling', 3), role: 'assistant' }
-  const read = (name: string) => ({
-    ...work.segments[0].parts[0],
-    toolCallId: name,
+  const readPart = work.segments[0].parts[0]
+  const read = (name: string, toolCallId = name) => ({
+    ...readPart,
+    toolCallId,
     input: { path: name },
   })
   work.segments = [
@@ -210,6 +211,11 @@ function deletionMessages(): ReturnType<typeof message>[] {
       input: { command: 'bun lint' },
       output: { jobId: 'work-job', status: 'background' },
     })
+    const final = detail.parts.pop()!
+    sibling.segments[0].parts.unshift(
+      read('continued.md', 'first.md'),
+      final,
+    )
     const report = message('work-report', 4)
     report.segments[0].parts = [
       {
@@ -221,6 +227,10 @@ function deletionMessages(): ReturnType<typeof message>[] {
         text: 'Bundled command output',
       } as unknown as UIMessage['parts'][number],
     ]
+    if (params.has('workAtTail')) {
+      sibling.segments[0].parts.splice(1)
+      return [earlier, work, sibling, report]
+    }
     return [earlier, work, sibling, report, message('next-sender', 5)]
   }
   if (params.has('avatarReasoning')) {
@@ -312,7 +322,17 @@ function initialMessages() {
   if (params.has('fileChanges')) return fileChangeMessages()
   if (params.has('shellReports')) return shellMessages()
   if (params.has('tailWork') || backgrounds) return tailWorkMessages()
-  if (params.has('groupedWork')) return groupedWorkMessages()
+  if (params.has('groupedWork')) {
+    const [first, second] = groupedWorkMessages()
+    if (params.get('groupedWork') === 'separated') {
+      return [
+        first,
+        { ...message('progress', 1), role: 'assistant' },
+        { ...second, _creationTime: 2 },
+      ]
+    }
+    return [first, second]
+  }
   return [
     ...Array.from({ length: 35 }, (_, i) => message(`before${i}`, i)),
     message('mcp', 40, 'mcp'),

@@ -15,11 +15,7 @@ import { type ToolUIPart, isReasoningUIPart } from 'ai'
 import { type PartGroup, getToolStatus } from './parts'
 import type { SegmentGroups } from './rows'
 import { parseOutputValue } from './tool-output'
-import {
-  type WorkGroup,
-  type WorkShellReport,
-  toolsInGroup,
-} from './work-layout'
+import { type WorkGroup, toolsInGroup } from './work-layout'
 
 /** Summarizes the loaded activity; file categories count distinct paths. */
 export function summarizeWork(
@@ -27,22 +23,51 @@ export function summarizeWork(
   slices: SegmentGroups[],
   toolErrors?: string[],
 ) {
-  const groups = work.groups.flatMap((address) => {
-    const group = slices.find(
-      (slice) => slice.segmentIndex === address.segmentIndex,
-    )?.groups[address.groupIndex]
+  return summarizeWorkSources([{ work, slices, toolErrors }])
+}
+
+type WorkSource = {
+  work: WorkGroup
+  slices: SegmentGroups[]
+  toolErrors?: string[]
+}
+
+function sourceGroups({ work, slices }: WorkSource): PartGroup[] {
+  return work.groups.flatMap(({ segmentIndex, groupIndex }) => {
+    const group = slices.find((slice) => slice.segmentIndex === segmentIndex)
+      ?.groups[groupIndex]
     return group ? [group] : []
   })
-  const tools = [
-    ...new Map(
-      groups.flatMap(toolsInGroup).map((part) => [part.toolCallId, part]),
-    ).values(),
-  ]
-  const { running, reportCommands } = summarizeToolActivity(
-    tools,
-    work.reports,
-    toolErrors,
+}
+
+/** Combines file paths and jobs across messages while keeping tool IDs local. */
+export function summarizeWorkSources(sources: WorkSource[]) {
+  const reports = new Set(
+    sources.flatMap(
+      ({ work }) => work.reports?.map((report) => report.jobId) ?? [],
+    ),
   )
+  const matchedJobs = new Set<string>()
+  const tools: ToolUIPart[] = []
+  const groups: PartGroup[] = []
+  let running = false
+  for (const source of sources) {
+    const localGroups = sourceGroups(source)
+    groups.push(...localGroups)
+    const calls = new Map(
+      localGroups.flatMap(toolsInGroup).map((part) => [part.toolCallId, part]),
+    )
+    for (const part of calls.values()) {
+      tools.push(part)
+      const jobId = shellJobId(part)
+      if (jobId && reports.has(jobId)) matchedJobs.add(jobId)
+      else if (!source.toolErrors?.includes(part.toolCallId)) {
+        const status = getToolStatus(part)
+        running ||= status === 'running' || status === 'pending'
+      }
+    }
+  }
+  const reportCommands = reports.size - matchedJobs.size
   const activity =
     tools.length || reportCommands ? activityLabel(tools, reportCommands) : ''
   const label =
@@ -69,31 +94,6 @@ function thinkingLabel(groups: PartGroup[]): string {
     0,
   )
   return duration > 0 ? `thought for ${formatDuration(duration)}` : 'thought'
-}
-
-/** Counts commands whose reports have no loaded tool call and tracks active tools. */
-function summarizeToolActivity(
-  tools: ToolUIPart[],
-  reports: WorkShellReport[] = [],
-  toolErrors?: string[],
-) {
-  const reportedJobs = new Set(reports.map((report) => report.jobId))
-  const matchedJobs = new Set<string>()
-  let running = false
-
-  for (const part of tools) {
-    const jobId = shellJobId(part)
-    if (jobId && reportedJobs.has(jobId)) {
-      matchedJobs.add(jobId)
-      continue
-    }
-    if (toolErrors?.includes(part.toolCallId)) continue
-
-    const status = getToolStatus(part)
-    running ||= status === 'running' || status === 'pending'
-  }
-
-  return { running, reportCommands: reportedJobs.size - matchedJobs.size }
 }
 
 function isThinking(group: PartGroup): boolean {

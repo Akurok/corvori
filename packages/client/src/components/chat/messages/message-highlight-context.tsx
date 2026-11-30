@@ -45,7 +45,11 @@ export function highlightTargetForRow(
   row: MessageRow | null | undefined,
 ): HighlightTarget {
   if (row?.kind !== 'group') {
-    return { messageId, segmentIndex: null, groupIndex: null }
+    return {
+      messageId: row?.kind === 'work' ? row.messageId : messageId,
+      segmentIndex: null,
+      groupIndex: null,
+    }
   }
   return {
     messageId,

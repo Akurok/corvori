@@ -1,3 +1,4 @@
+import { workForMessage } from './adjacent-work'
 import type { MessageRow } from './rows'
 
 type RowAnchor = { row: MessageRow; top: number }
@@ -46,6 +47,13 @@ export function resolveWindowScrollAnchor(
 }
 
 function sameContent(before: MessageRow, after: MessageRow): boolean {
+  if (before.kind === 'work' && after.kind === 'work') {
+    const source = workForMessage(after, before.messageId)
+    if (!before.work.toolCallIds.length) return before.work.id === after.work.id
+    return before.work.toolCallIds.some((id) =>
+      source?.toolCallIds.includes(id),
+    )
+  }
   if (before.messageId !== after.messageId || before.kind !== after.kind) {
     return false
   }
@@ -53,12 +61,6 @@ function sameContent(before: MessageRow, after: MessageRow): boolean {
     return (
       before.segmentIndex === after.segmentIndex &&
       before.groupIndex === after.groupIndex
-    )
-  }
-  if (before.kind === 'work' && after.kind === 'work') {
-    if (!before.work.toolCallIds.length) return before.work.id === after.work.id
-    return before.work.toolCallIds.some((id) =>
-      after.work.toolCallIds.includes(id),
     )
   }
   return before.key === after.key

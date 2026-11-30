@@ -1,3 +1,4 @@
+import { workForMessage } from './adjacent-work'
 import type { MessageStore } from './message-store'
 import { groupHasToolCall } from './parts'
 import { type MessageRow, segmentGroupsFor } from './rows'
@@ -49,7 +50,7 @@ export function findScrollContentRow(
   messageId: string,
   address: ScrollRowAddress,
 ): MessageRow | undefined {
-  let reportWork: MessageRow | undefined
+  let enclosingWork: MessageRow | undefined
   let reasoningHeader: MessageRow | undefined
 
   for (const row of rows) {
@@ -63,17 +64,24 @@ export function findScrollContentRow(
         reasoningHeader = row
       }
     }
-    if (row.messageId !== messageId) continue
-
-    if (address.kind === 'group') {
-      if (row.kind === 'work' && !row.work.toolCallIds.length) {
-        const containsReport = row.work.groups.some(
+    if (row.kind === 'work') {
+      const source = workForMessage(row, messageId)
+      if (!source) continue
+      if (address.kind === 'work') {
+        if (source.toolCallIds.includes(address.toolCallId)) return row
+      } else {
+        const containsGroup = source.groups.some(
           (group) =>
             group.segmentIndex === address.segmentIndex &&
             group.groupIndex === address.groupIndex,
         )
-        if (containsReport) reportWork = row
+        if (containsGroup) enclosingWork = row
       }
+      continue
+    }
+    if (row.messageId !== messageId) continue
+
+    if (address.kind === 'group') {
       const matchesGroup =
         row.kind === 'group' &&
         row.segmentIndex === address.segmentIndex &&
@@ -81,11 +89,7 @@ export function findScrollContentRow(
       if (matchesGroup) return row
       continue
     }
-
-    const matchesWork =
-      row.kind === 'work' && row.work.toolCallIds.includes(address.toolCallId)
-    if (matchesWork) return row
   }
 
-  return reportWork ?? reasoningHeader
+  return enclosingWork ?? reasoningHeader
 }

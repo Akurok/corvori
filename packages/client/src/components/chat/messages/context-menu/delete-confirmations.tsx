@@ -42,6 +42,8 @@ function DeleteConfirmation({
   const deleteWorkGroup = useDeleteWorkGroup()
   const lastId = target.kind === 'group'
     ? target.messageIds.at(-1)!
+    : target.kind === 'work'
+    ? target.args.selections.at(-1)!.messageId
     : target.messageId
   const hasNewer = useHasNewerMessages(lastId)
   const [pending, setPending] = useState(false)

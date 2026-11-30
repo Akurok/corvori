@@ -40,17 +40,22 @@ export type ResolveWorkId = (
   scope: string,
   activityKeys: string[],
   claimed?: ReadonlySet<string>,
+  initialId?: string,
 ) => string
 
 /** Keeps a run's identity as thinking, tool calls, or older segments arrive. */
 export function createWorkIdentity(): ResolveWorkId {
   const ids = new Map<string, string>()
-  return (scope, activityKeys, claimed) => {
+  return (scope, activityKeys, claimed, initialId) => {
     const keys = activityKeys.map((key) => JSON.stringify([scope, key]))
-    const id =
+    let id =
       keys
         .map((key) => ids.get(key))
-        .find((id) => id !== undefined && !claimed?.has(id)) ?? keys[0]
+        .find((id) => id !== undefined && !claimed?.has(id)) ??
+      initialId ??
+      keys[0]
+    // Prepending older work can give an earlier stretch the later one's ID.
+    while (claimed?.has(id)) id = JSON.stringify([id])
     for (const key of keys) ids.set(key, id)
     return id
   }

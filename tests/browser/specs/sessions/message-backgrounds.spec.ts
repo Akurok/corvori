@@ -688,7 +688,7 @@ test('the highlight animates between a work summary and a text block', async ({
   }
 })
 
-test('a work summary deletes its folded steps across segments and the linked report', async ({
+test('a folded summary deletes work across messages and segments, including the linked report', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
@@ -696,9 +696,11 @@ test('a work summary deletes its folded steps across segments and the linked rep
     '/?fixture=notes&id=notes&backgrounds&deleteSteps&workSummaryDelete',
   )
   const summary = page.getByRole('button', {
-    name: /Expand work: Read 2 files/,
+    name: /Expand work: Read 3 files/,
   })
-  const detail = page.locator('[data-work-id]').filter({ hasText: 'second.md' })
+  const detail = page
+    .locator('[data-work-id]')
+    .filter({ hasText: 'continued.md' })
   const final = page.getByText('Final step', { exact: true })
   const highlight = page.locator('[data-slot="message-highlight"]').first()
 
@@ -708,7 +710,7 @@ test('a work summary deletes its folded steps across segments and the linked rep
     detail.locator('[data-slot="virtualized-row-transition"]'),
   ).not.toHaveAttribute('data-state')
   await page
-    .getByRole('button', { name: /Collapse work: Read 2 files/ })
+    .getByRole('button', { name: /Collapse work: Read 3 files/ })
     .click({ button: 'right' })
   const groupAction = page.getByRole('menuitem', {
     name: 'Delete Group',
@@ -735,7 +737,7 @@ test('a work summary deletes its folded steps across segments and the linked rep
 
   await page.keyboard.press('Escape')
   await page
-    .getByRole('button', { name: /Collapse work: Read 2 files/ })
+    .getByRole('button', { name: /Collapse work: Read 3 files/ })
     .click()
   await expect(detail).toHaveCount(0)
   await summary.click({ button: 'right' })
@@ -768,7 +770,7 @@ test('Delete all on a work summary starts at the earliest grouped step', async (
     '/?fixture=notes&id=notes&backgrounds&deleteSteps&workSummaryDelete',
   )
   await page
-    .getByRole('button', { name: /Expand work: Read 2 files/ })
+    .getByRole('button', { name: /Expand work: Read 3 files/ })
     .click({ button: 'right' })
   await page
     .getByRole('menuitem', { name: 'Delete Group', exact: true })
@@ -785,6 +787,39 @@ test('Delete all on a work summary starts at the earliest grouped step', async (
     page.getByText('Content for sibling', { exact: true }),
   ).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Expand work/ })).toHaveCount(0)
+})
+
+test('a folded summary at the session tail offers only the group deletion', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&deleteSteps&workSummaryDelete&workAtTail',
+  )
+  const summary = page.getByRole('button', {
+    name: /Expand work: Read 3 files/,
+  })
+  await summary.click({ button: 'right' })
+  await page
+    .getByRole('menuitem', { name: 'Delete Group', exact: true })
+    .click()
+  const dialog = page.getByRole('alertdialog', {
+    name: 'Delete this work group?',
+  })
+  await expect(
+    dialog.getByRole('button', { name: 'Delete all' }),
+  ).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('Keep prefix', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Expand work/ })).toHaveCount(0)
+  const survivors = await page.evaluate(() => {
+    const saved: { _id: string }[] = JSON.parse(
+      sessionStorage.getItem('delete-steps-transcript')!,
+    )
+    return saved.map(({ _id }) => _id)
+  })
+  expect(survivors).toEqual(['earlier', 'work'])
 })
 
 test('Delete all on the final block reaches a later message outside the window', async ({

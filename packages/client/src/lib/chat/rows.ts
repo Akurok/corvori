@@ -1,6 +1,8 @@
 import type { UIMessage } from 'ai'
 import { dequal } from 'dequal'
 
+import { foldAdjacentWork, workForMessage } from './adjacent-work'
+import type { CombinedWork } from './adjacent-work'
 import { messageExtra } from './messages'
 import { groupNoteRows } from './note-rows'
 import {
@@ -59,6 +61,7 @@ type MessageRowKind =
       key: string
       messageId: string
       work: WorkGroup
+      combined?: CombinedWork
       grouped?: boolean
     }
   | {
@@ -172,18 +175,17 @@ export type BuildRowsOptions = {
   resolveWorkId?: ResolveWorkId
 }
 
-/** Whether a footer row would render anything. */
-function hasFooterContent(
-  message: UIMessage,
+/** Whether a message footer has controls, an error, or timing to display. */
+export function hasFooterContent(
   meta: MessageRecord | undefined,
   duration: number | undefined,
 ): boolean {
-  // A processing turn can surface the waiting indicator at any moment
-  if ((message as { status?: string }).status === 'processing') return true
-  if (meta?.hasChanges) return true
-  if (meta?.metadata?.error) return true
-  if ((meta?.versionCount ?? 1) > 1) return true
-  return duration !== undefined
+  return Boolean(
+    meta?.hasChanges ||
+    meta?.metadata?.error ||
+    (meta?.versionCount ?? 1) > 1 ||
+    duration !== undefined,
+  )
 }
 
 /** The full-width row for a context reset or a join/leave notice. */
@@ -281,11 +283,7 @@ export function buildRows(
       clientSendId === undefined || meta?.hasNewerSegments
         ? undefined
         : lastTextGroup(layout.groups)
-    const summarizedWork = new Map(
-      layout.work
-        .filter((work) => work.groups.length > 1 || work.toolCallIds.length > 0)
-        .map((work) => [work.id, work]),
-    )
+    const summarizedWork = new Map(layout.work.map((work) => [work.id, work]))
     if (!grouped) senderHeader = undefined
     if (grouped && senderHeader && reasoning) senderHeader.reasoning = reasoning
     const senderGroup =
@@ -369,7 +367,11 @@ export function buildRows(
 
     // Keep an anchor for empty messages, including compactions before they stream.
     const duration = summary ? undefined : durations.get(id)
-    if (first || (!summary && hasFooterContent(message, meta, duration))) {
+    const processing = (message as { status?: string }).status === 'processing'
+    if (
+      first ||
+      (!summary && (processing || hasFooterContent(meta, duration)))
+    ) {
       rows.push({
         kind: 'footer',
         key: firstKey(`f:${renderId}`),
@@ -382,14 +384,21 @@ export function buildRows(
     }
   }
 
+  const reported = groupShellReportRows(rows, {
+    getMessage,
+    getMetadata: getMessageMetadata,
+    getSegments: segmentGroupsFor,
+    groupBySender,
+    resolveWorkId,
+  })
+  const folded = foldAdjacentWork(reported, {
+    getMessage,
+    getMetadata: getMessageMetadata,
+    getPartMetadata,
+    resolveWorkId,
+  })
   return groupNoteRows(
-    groupShellReportRows(rows, {
-      getMessage,
-      getMetadata: getMessageMetadata,
-      getSegments: segmentGroupsFor,
-      groupBySender,
-      resolveWorkId,
-    }),
+    folded,
     (id) =>
       messageExtra(getMessageMetadata(id), 'command')?.source ===
       'contextWindow',
@@ -418,13 +427,14 @@ export function findToolRow(
           row.kind === 'group' &&
           row.messageId === message.id &&
           row.segmentIndex === slice.segmentIndex &&
-          row.groupIndex === groupIndex,
+          row.groupIndex === groupIndex &&
+          (!row.promotedToolCallIds ||
+            row.promotedToolCallIds.includes(toolCallId)),
       ) ??
       rows.find(
         (row) =>
           row.kind === 'work' &&
-          row.messageId === message.id &&
-          row.work.toolCallIds.includes(toolCallId),
+          workForMessage(row, message.id)?.toolCallIds.includes(toolCallId),
       )
     )
   }
