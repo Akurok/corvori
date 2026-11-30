@@ -30,7 +30,6 @@ export const initialWindowMeta: MessageWindowMetadata = {
   isLoadingOlder: false,
   isLoadingNewer: false,
   isAtLiveTail: false,
-  isSliding: false,
   canLoadOlder: true,
   canLoadNewer: true,
 }
@@ -41,12 +40,10 @@ export function syncPage(
   meta: Partial<MessageWindowMetadata> = {},
 ) {
   store.sync({
-    sessionId: 'session',
     results: entries.map((e) => e.message),
     messageMetaByMessage: new Map(entries.map((e) => [e.message.id, e.record])),
     partMetaByMessage: new Map(),
     groupBySender: false,
-    resetKey: 0,
     meta: { ...initialWindowMeta, ...meta },
     controls: {
       extendOlder: () => false,

@@ -1,7 +1,6 @@
 import { useOlderMessagePages } from '@/hooks/chat/message-list/older-pages'
 import {
   type MessageWindowMetadata,
-  type WindowBoundary,
   createMessageStore,
 } from '@/lib/chat/message-store'
 import { projectWorkRows } from '@/lib/chat/work-rows'
@@ -20,7 +19,7 @@ let coordinator = new ScrollCoordinator()
 let sessionId = 'session'
 let revision = 0
 let view: ReturnType<typeof useOlderMessagePages>
-const request = mock((_before?: WindowBoundary) => false)
+const request = mock(() => true)
 const cancelled = mock(() => {})
 
 afterEach(() => {
@@ -108,23 +107,10 @@ test('one action continues across collapsed pages and stops at new visible conte
   expect(request).toHaveBeenCalledTimes(3)
 })
 
-test('retries a stalled boundary strictly, and stops if the strict request also stalls', async () => {
+test('stops if the requested edge cannot advance', async () => {
   await start()
   await resolve([entry(5, [text('existing text')])])
-  expect(request.mock.calls[1]?.[0]).toMatchObject({
-    _id: 'm5',
-    segmentIndex: 0,
-  })
-  await resolve([entry(5, [text('existing text')])])
-  expect(request).toHaveBeenCalledTimes(2)
-  expect(view.isLoadingOlder).toBe(false)
-})
-
-test('a boundary shifted by live updates cannot move the strict cutoff forward', async () => {
-  await start()
-  await resolve([entry(6, [tool('shell', 'a')])])
-  expect(request.mock.calls[1]?.[0]?._id).toBe('m5')
-  await resolve([entry(4, [text('older content')])])
+  expect(request).toHaveBeenCalledTimes(1)
   expect(view.isLoadingOlder).toBe(false)
 })
 

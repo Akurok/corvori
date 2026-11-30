@@ -1,11 +1,6 @@
-import {
-  MESSAGE_WINDOW_BUDGET_BYTES,
-  MESSAGE_WINDOW_MAX_ROWS,
-} from '@cv/core/const'
 import type { UIMessage } from 'ai'
 import { dequal } from 'dequal'
 
-import { limitRetained, mergeRetained } from './message-merge'
 import { type MessageRow, buildRows, omitReplyRow, rowKeysEqual } from './rows'
 import type { MessageRecord, PartMetadata } from './types'
 import { createWorkIdentity } from './work-layout'
@@ -29,8 +24,6 @@ export type MessageWindowMetadata = {
   isAtLiveTail: boolean
   isLoadingOlder: boolean
   isLoadingNewer: boolean
-  /** True for a load that swaps the window's content rather than growing it. */
-  isSliding: boolean
 }
 
 export type WindowAnchor = {
@@ -40,9 +33,9 @@ export type WindowAnchor = {
 }
 
 export type WindowControls = {
-  /** @returns true if the content was swapped. */
-  extendOlder: (before?: WindowBoundary) => boolean
-  /** @returns true if the content was swapped. */
+  /** Returns true if a page request started. */
+  extendOlder: () => boolean
+  /** Returns true if a page request started. */
   extendNewer: () => boolean
   returnToLatest: () => void
   returnToOldest: () => void
@@ -74,16 +67,12 @@ const INITIAL_WINDOW_META: MessageWindowMetadata = {
   isAtLiveTail: true,
   isLoadingOlder: false,
   isLoadingNewer: false,
-  isSliding: false,
 }
 
 export type MessageStoreInput = {
-  sessionId: string | null
   results: UIMessage[]
   controls: WindowControls
   meta: MessageWindowMetadata
-  /** Drops retained messages when changed. */
-  resetKey: number
   messageMetaByMessage: Map<string, MessageRecord>
   partMetaByMessage: Map<string, PartMetadata>
   /** Whether consecutive messages by the same sender are collapsed into a single one. */
@@ -101,9 +90,6 @@ export function createMessageStore() {
   let rows: MessageRow[] = []
   let windowMeta: MessageWindowMetadata = INITIAL_WINDOW_META
   let controls: WindowControls = NOOP_CONTROLS
-  let lastSessionId: string | null = null
-  let lastWasLive = false
-  let lastResetKey = 0
   let groupBySender = false
   const resolveWorkId = createWorkIdentity()
 
@@ -131,11 +117,7 @@ export function createMessageStore() {
     return true
   }
 
-  /**
-   * Drops a deleted message from the retained state. Required because
-   * reactive queries can't see messages that slid out of the live
-   * window and thus deletions stay out of sync.
-   */
+  /** Drops an optimistically deleted message. */
   const evict = (messageId: string) => {
     if (!messagesById.has(messageId)) return
     ids = ids.filter((id) => id !== messageId)
@@ -169,36 +151,10 @@ export function createMessageStore() {
   const sync = (input: MessageStoreInput) => {
     let changed = false
 
-    const isLive = input.meta.isAtLiveTail
-    const reset = input.resetKey !== lastResetKey
-    const merge =
-      isLive && lastWasLive && lastSessionId === input.sessionId && !reset
-    lastWasLive = isLive
-    lastSessionId = input.sessionId
-    lastResetKey = input.resetKey
-
-    const merged = merge
-      ? limitRetained(
-          mergeRetained(
-            {
-              ids,
-              messagesById,
-              messageMetaByMessage,
-              partMetaByMessage,
-            },
-            input,
-          ),
-          {
-            maxBytes: MESSAGE_WINDOW_BUDGET_BYTES,
-            maxMessages: MESSAGE_WINDOW_MAX_ROWS,
-          },
-        )
-      : input
-
     const nextMap = new Map<string, UIMessage>()
     const nextIds: string[] = []
 
-    for (const message of merged.results) {
+    for (const message of input.results) {
       const previous = messagesById.get(message.id)
       const kept =
         previous && messagesEqual(previous, message) ? previous : message
@@ -217,13 +173,13 @@ export function createMessageStore() {
 
     const nextMessageMeta = stableMap(
       messageMetaByMessage,
-      merged.messageMetaByMessage,
+      input.messageMetaByMessage,
     )
     if (nextMessageMeta !== messageMetaByMessage) {
       messageMetaByMessage = nextMessageMeta
       changed = true
     }
-    const nextPartMeta = stableMap(partMetaByMessage, merged.partMetaByMessage)
+    const nextPartMeta = stableMap(partMetaByMessage, input.partMetaByMessage)
     if (nextPartMeta !== partMetaByMessage) {
       partMetaByMessage = nextPartMeta
       changed = true

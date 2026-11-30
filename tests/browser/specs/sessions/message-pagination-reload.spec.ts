@@ -86,7 +86,7 @@ test('loads older pages after refreshing a saved collapsed-work position without
   const saved = await page.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent('pagehide'))
     const key = Object.keys(localStorage).find((key) =>
-      key.endsWith('-scroll-positions'),
+      key.endsWith('-scroll-positions:owner'),
     )!
     return JSON.parse(localStorage.getItem(key)!).pagination
   })

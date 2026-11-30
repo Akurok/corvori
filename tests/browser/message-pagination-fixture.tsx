@@ -29,7 +29,10 @@ import { workExpansion } from '@/lib/chat/work-state'
 import { trackHeightSettle } from '@/lib/scroll-settle'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
-import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
+import {
+  MESSAGE_PAGE_MAX_ROWS,
+  MESSAGE_SPLIT_BUDGET_BYTES,
+} from '@cv/core/const'
 import { ConvexProvider } from 'convex/react'
 import {
   useCallback,
@@ -41,12 +44,16 @@ import {
   useSyncExternalStore,
 } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
-import { messageWindowClient } from '~/tests/helpers/message-window-client'
+import {
+  messageWindowClient,
+  readMessageWindow,
+} from '~/tests/helpers/message-window-client'
 
 import { clampedWindow } from './message-pagination-clamp-history'
 
 const unit = MESSAGE_SPLIT_BUDGET_BYTES
 const long = new URLSearchParams(location.search).has('long')
+const pagingNewer = new URLSearchParams(location.search).has('pagingNewer')
 const withText = new URLSearchParams(location.search).has('text')
 const grouped = new URLSearchParams(location.search).has('grouped')
 const persist = new URLSearchParams(location.search).has('persist')
@@ -97,12 +104,11 @@ function message(time: number, segments = 1): WindowMessage {
 }
 
 const history = Array.from({ length: 14 }, (_, time) => message(time))
-const readClampedWindow = clampedWindow(
+const clampedHistory = clampedWindow(
   message,
   new URLSearchParams(location.search).has('full'),
 )
 const short = message(1, middle ? 60 : persist ? 20 : 6)
-const lastSegment = short.segments.length - 1
 if (replies) {
   for (const segmentIndex of [1, 4]) {
     short.segments[segmentIndex].parts = [
@@ -120,80 +126,39 @@ if (withText) {
 if (middle) {
   short.segments[45].parts = [{ type: 'text', text: 'Tall retained message' }]
 }
-const source = messageWindowClient((args) => {
-  if (clamped) return readClampedWindow(args)
-  const count = Math.floor(args.budgetBytes! / unit)
-  if (grouped) {
-    const page = [message(0), message(1)].map((message) => ({
-      ...message,
-      sender: { type: 'agent' as const, id: 'same-agent' as Id<'agents'> },
+const groupedHistory = [message(0), message(1)].map((message) => ({
+  ...message,
+  sender: { type: 'agent' as const, id: 'same-agent' as Id<'agents'> },
+  sizeBytes: 2 * unit,
+  segments: [
+    {
+      segmentIndex: 0,
       sizeBytes: 2 * unit,
-      segments: [
+      parts: [
         {
-          segmentIndex: 0,
-          sizeBytes: 2 * unit,
-          parts: [
-            {
-              type: 'text' as const,
-              text:
-                message._creationTime === 0
-                  ? 'Older visible message'
-                  : 'Original visible text before loading',
-            },
-          ],
+          type: 'text',
+          text:
+            message._creationTime === 0
+              ? 'Older visible message'
+              : 'Original visible text before loading',
         },
       ],
-    }))
-    return {
-      page: count > 2 ? page : page.slice(1),
-      hasOlder: count <= 2,
-      hasNewer: false,
-      atTail: true,
-    }
-  }
-  if (long) {
-    const { anchor } = args
-    const anchorRow = history.find(
-      (row) =>
-        anchor &&
-        ('position' in anchor
-          ? row.position === anchor.position
-          : row._id === anchor.messageId),
-    )
-    const end =
-      (anchorRow?._creationTime ?? 13) -
-      (args.anchorInclusive === false ? 1 : 0)
-    const start = Math.max(0, end - count + 1)
-    return {
-      page: history.slice(start, end + 1),
-      hasOlder: start > 0,
-      hasNewer: end < 13,
-      atTail: end === 13,
-    }
-  }
-  const forward = args.direction === 'newer'
-  const end = forward
-    ? Math.min(lastSegment, (args.anchorSegment ?? 0) + count - 1)
-    : (args.anchorSegment ?? lastSegment)
-  const start = forward
-    ? (args.anchorSegment ?? 0)
-    : Math.max(0, end - count + 1)
-  const segments = short.segments.slice(start, end + 1)
-  return {
-    page: [
-      {
-        ...short,
-        segments,
-        sizeBytes: segments.length * unit,
-        hasOlderSegments: start > 0,
-        hasNewerSegments: end < lastSegment,
-      },
-    ],
-    hasOlder: true,
-    hasNewer: end < lastSegment,
-    atTail: end === lastSegment,
-  }
-})
+    },
+  ],
+}))
+
+const source = messageWindowClient((args) =>
+  readMessageWindow(
+    clamped
+      ? clampedHistory
+      : grouped
+        ? groupedHistory
+        : long
+          ? history
+          : [short],
+    args,
+  ),
+)
 
 function Row({ row, store }: { row: MessageRow; store: MessageStore }) {
   const message = store.getMessage(row.messageId)!
@@ -282,7 +247,6 @@ function Transcript({
   }
   const slide = useWindowSlide(deps, {
     ...window.controls,
-    isSliding: window.meta.isSliding,
     older: { sessionId: 'pagination', rows, store, meta: window.meta },
   })
   const { scrollByPage } = usePageScroll(deps, slide)
@@ -342,11 +306,15 @@ function Transcript({
         data-pagination-loading={slide.isLoadingOlder}
         data-window-positioning={slide.isPositioning}
         data-position-ready={revealed}
-        data-window-requests={source.calls.length}
+        data-window-requests={
+          source.calls.filter(
+            (args) => !args.range || args.limit === MESSAGE_PAGE_MAX_ROWS,
+          ).length
+        }
         onKeyDown={(event) => {
-          if (event.key === 'PageUp') {
+          if (event.key === 'PageUp' || event.key === 'PageDown') {
             event.preventDefault()
-            scrollByPage(-1)
+            scrollByPage(event.key === 'PageUp' ? -1 : 1)
           }
         }}
       >
@@ -363,6 +331,7 @@ function Transcript({
             hasNewer: window.meta.canLoadNewer,
             isLoadingOlder: slide.isLoadingOlder,
             shiftItems: false,
+            scrollAnchors: slide.anchors,
             onLoadMore: slide.loadOlder,
             onLoadNewer: slide.loadNewer,
             virtuaRef,
@@ -371,7 +340,7 @@ function Transcript({
         />
         <div
           ref={sentinelRef}
-          className={middle || clamped ? 'h-20' : 'h-screen'}
+          className={middle || clamped || pagingNewer ? 'h-20' : 'h-screen'}
         />
       </main>
       {replies && (
@@ -423,8 +392,8 @@ function WindowFixture() {
   useEffect(() => {
     const anchor = () =>
       window.controls.anchorAround({
-        _id: 'm1',
-        segmentIndex: 4,
+        _id: pagingNewer ? 'm2' : 'm1',
+        segmentIndex: pagingNewer ? 0 : 4,
       })
     globalThis.addEventListener('anchor-pagination', anchor)
     return () => {
@@ -433,13 +402,11 @@ function WindowFixture() {
   }, [window.controls])
   useLayoutEffect(() => {
     store.sync({
-      sessionId: 'pagination',
       results: converted.messages,
       messageMetaByMessage: converted.byId,
       partMetaByMessage: converted.partMetaById,
       controls: window.controls,
       meta: window.meta,
-      resetKey: window.resetKey,
       groupBySender: grouped || clamped,
     })
   }, [window, store, converted])

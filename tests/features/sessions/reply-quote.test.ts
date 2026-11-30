@@ -30,7 +30,7 @@ const file = {
   url: '/image.png',
 }
 
-test('reconciles an optimistic quote removal when the message leaves the live query', () => {
+test('reconciles an optimistic quote removal while newer messages arrive', () => {
   const store = createMessageStore()
   const reply = entry(1, [text('Reply body')])
   const id = reply.message.id
@@ -47,7 +47,7 @@ test('reconciles an optimistic quote removal when the message leaves the live qu
   expect(replyRow()?.messageId).toBe(id)
 
   const rejectRemoval = store.beginReplyQuoteRemoval(id)
-  syncPage(store, [overlap, entry(3, [text('New message')])], live)
+  syncPage(store, [reply, overlap, entry(3, [text('New message')])], live)
   expect(store.getMessage(id)).toEqual(reply.message)
   expect(replyRow()).toBeUndefined()
 

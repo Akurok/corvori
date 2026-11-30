@@ -47,6 +47,8 @@ export type WindowMessage = Doc<'messages'> & {
   hasNewerSegments: boolean
 }
 
+export type MessageWindowRange = NonNullable<MessageWindowArgs['range']>
+
 export type MessagesWindowResult = {
   /** Messages in ascending (oldest-first) order, joined with selected parts. */
   page: WindowMessage[]
@@ -56,6 +58,8 @@ export type MessagesWindowResult = {
   hasNewer: boolean
   /** Whether the window is pinned to the newest message (live mode). */
   atTail: boolean
+  /** A ranged request hit a limit before reaching the end of its range. */
+  hasMoreInRange?: boolean
 }
 
 export type ProcessingMessageSegment = {
@@ -118,12 +122,16 @@ export async function messagesWindow(
     budgetBytes,
     anchorSegment,
     anchorInclusive = true,
+    range,
   }: MessageWindowArgs,
 ): Promise<MessagesWindowResult> {
   const member = await Memberships.getMember(ctx, sessionId, ctx.userId)
   if (!member) {
     return { page: [], hasOlder: false, hasNewer: false, atTail: true }
   }
+
+  if (range)
+    return readWindowRange(ctx, sessionId, range, direction, limit, budgetBytes)
 
   const position = await resolveWindowPosition(ctx, sessionId, anchor)
   if (anchor && position === undefined) {
@@ -226,6 +234,86 @@ export async function messagesWindow(
   }
 }
 
+async function readWindowRange(
+  ctx: AuthQueryCtx,
+  sessionId: Id<'sessions'>,
+  range: MessageWindowRange,
+  direction: MessageWindowArgs['direction'],
+  limit: number,
+  budgetBytes: number | undefined,
+): Promise<MessagesWindowResult> {
+  const prefix: IndexKey = [sessionId]
+  const { lower, upper } = range
+  const lowerKey = lower ? [...prefix, lower.position] : prefix
+  const upperKey = upper ? [...prefix, upper.position] : prefix
+  const includeUpperRow = upper === undefined || upper.segmentIndex > 0
+  const older = direction === 'older'
+  const maxRows = Math.min(limit, MESSAGE_WINDOW_MAX_ROWS)
+
+  // A partial edge can have no segments in this version. Allow each
+  // segmented edge to be skipped without consuming a returned row.
+  const boundaryRows =
+    Number((lower?.segmentIndex ?? 0) > 0) +
+    Number((upper?.segmentIndex ?? 0) > 0)
+
+  const result = await getPage(ctx, {
+    table: 'messages',
+    index: 'by_sessionId_position',
+    schema,
+    order: older ? 'desc' : 'asc',
+    startIndexKey: older ? upperKey : lowerKey,
+    startInclusive: !older || includeUpperRow,
+    endIndexKey: older ? lowerKey : upperKey,
+    endInclusive: older || includeUpperRow,
+    absoluteMaxRows: maxRows + boundaryRows,
+  })
+
+  const budget = Math.min(
+    budgetBytes ?? MESSAGE_WINDOW_BUDGET_BYTES,
+    MESSAGE_WINDOW_BUDGET_BYTES,
+  )
+
+  const { messages, trimmed } = await joinSegmentsWithinBudget(
+    ctx,
+    result.page,
+    budget,
+    { direction, range, maxRows },
+  )
+
+  const page = older ? messages.reverse() : messages
+  const first = page[0]
+  const last = page.at(-1)
+  const hasMoreInRange = result.hasMore || trimmed
+
+  const hasOlder =
+    (older && hasMoreInRange) ||
+    (first?.hasOlderSegments ?? false) ||
+    ((first || lower) &&
+      (await messagesExistBeyond(
+        ctx,
+        prefix,
+        first ? [...prefix, first.position] : lowerKey,
+        'older',
+        !first && (lower?.segmentIndex ?? 0) > 0,
+      ))) ||
+    false
+
+  const hasNewer =
+    (!older && hasMoreInRange) ||
+    (last?.hasNewerSegments ?? false) ||
+    ((last || upper) &&
+      (await messagesExistBeyond(
+        ctx,
+        prefix,
+        last ? [...prefix, last.position] : upperKey,
+        'newer',
+        !last,
+      ))) ||
+    false
+
+  return { page, hasOlder, hasNewer, atTail: !hasNewer, hasMoreInRange }
+}
+
 async function resolveWindowPosition(
   ctx: AuthQueryCtx,
   sessionId: Id<'sessions'>,
@@ -238,9 +326,25 @@ async function resolveWindowPosition(
   return message?.sessionId === sessionId ? message.position : undefined
 }
 
+function segmentBoundary(
+  edge: MessageWindowRange['lower'],
+  row: Doc<'messages'>,
+): number | undefined {
+  if (!edge || edge.position !== row.position) return undefined
+  // A segment cursor within a previous version becomes a message boundary.
+  if (
+    edge.selectedVersion !== undefined &&
+    edge.selectedVersion !== row.selectedVersion
+  )
+    return 0
+  return edge.segmentIndex
+}
+
 type SegmentJoinOptions = {
   direction: 'older' | 'newer'
   anchorSegment?: number
+  range?: MessageWindowRange
+  maxRows?: number
 }
 
 /**
@@ -251,7 +355,7 @@ export async function joinSegmentsWithinBudget(
   ctx: AuthQueryCtx,
   rows: Doc<'messages'>[],
   budget: number | undefined,
-  { direction, anchorSegment }: SegmentJoinOptions,
+  { direction, anchorSegment, range, maxRows }: SegmentJoinOptions,
 ): Promise<{ messages: WindowMessage[]; trimmed: boolean }> {
   const messages: WindowMessage[] = []
   let total = 0
@@ -284,14 +388,29 @@ export async function joinSegmentsWithinBudget(
           ]
 
     // The anchor message may enter the page mid message
-    const sliced =
-      index === 0 && anchorSegment !== undefined
-        ? allSegments.filter((segment) =>
-            direction === 'older'
-              ? segment.segmentIndex <= anchorSegment
-              : segment.segmentIndex >= anchorSegment,
-          )
-        : allSegments
+    const lower = segmentBoundary(range?.lower, row)
+    const upper = segmentBoundary(range?.upper, row)
+    const anchor = index === 0 ? anchorSegment : undefined
+    const sliced = allSegments.filter(({ segmentIndex }) => {
+      if (lower !== undefined && segmentIndex < lower) return false
+      if (upper !== undefined && segmentIndex >= upper) return false
+      if (anchor === undefined) return true
+      return direction === 'older'
+        ? segmentIndex <= anchor
+        : segmentIndex >= anchor
+    })
+
+    // A version change may leave a segment boundary outside the current version.
+    if (sliced.length === 0 && (lower !== undefined || upper !== undefined)) {
+      const includesEmptyMessage =
+        allSegments.length === 0 &&
+        (lower === undefined || lower === 0) &&
+        (upper === undefined || upper > 0)
+      if (!includesEmptyMessage) continue
+    }
+
+    if (maxRows !== undefined && messages.length >= maxRows)
+      return { messages, trimmed: true }
 
     const ordered = direction === 'older' ? [...sliced].reverse() : sliced
 

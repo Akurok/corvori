@@ -6,15 +6,16 @@ import { noteExpansion } from '@/lib/chat/note-state'
 import type { RowTransition } from '@/lib/chat/row-expansion-state'
 import type { MessageRow } from '@/lib/chat/rows'
 import { isTranscriptDividerRow } from '@/lib/chat/sender-groups'
+import type { WindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   type CSSProperties,
+  type PointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
-  type PointerEvent,
   createContext,
   useContext,
   useEffect,
@@ -71,12 +72,11 @@ export function MessageListContent({
   }
 
   function handleSelection(event: PointerEvent<HTMLDivElement>): void {
-    const isSelectionGesture = event.pointerType === 'mouse' &&
-      event.button === 0 &&
-      !event.ctrlKey
+    const isSelectionGesture =
+      event.pointerType === 'mouse' && event.button === 0 && !event.ctrlKey
     event.currentTarget.toggleAttribute(
       'data-transcript-selection',
-      isSelectionGesture
+      isSelectionGesture,
     )
   }
 
@@ -187,6 +187,7 @@ type MessageRowsProps = {
   hasNewer: boolean
   /** Whether virtua should shift to preserve position. */
   shiftItems: boolean
+  scrollAnchors?: WindowScrollAnchor
   onLoadMore: () => void
   onLoadNewer: () => void
   renderRow: (row: MessageRow) => ReactElement
@@ -206,6 +207,7 @@ function MessageRows({
   isLoadingOlder,
   hasNewer,
   shiftItems,
+  scrollAnchors,
   onLoadMore,
   onLoadNewer,
   renderRow,
@@ -274,6 +276,7 @@ function MessageRows({
               transitions={transitions}
               item={VirtualizedItem}
               shift={shiftItems || layout.shift}
+              scrollAnchors={scrollAnchors}
               onResize={layout.onResize}
               renderRow={renderRow}
             />

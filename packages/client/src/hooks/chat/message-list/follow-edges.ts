@@ -109,26 +109,25 @@ export function useFollowEdges(
     [coordinator],
   )
 
-  const followToBottom = useCallback(
-    ({ preserveHistory = false } = {}) => {
-      beginNavigation(true)
-      scrollToBottom(true)
-      setFollowOverride(isOngoingStream(status))
-      const atLiveTail = metaRef.current.isAtLiveTail
-      if (!atLiveTail) pendingBottomRef.current = true
-      if (!atLiveTail || !preserveHistory) returnToLatest()
-      settleToBottom()
-    },
-    [
-      settleToBottom,
-      status,
-      returnToLatest,
-      setFollowOverride,
-      metaRef,
-      beginNavigation,
-      scrollToBottom,
-    ],
-  )
+  const followToBottom = useCallback(() => {
+    beginNavigation(true)
+    scrollToBottom(true)
+    setFollowOverride(isOngoingStream(status))
+    const atLiveTail = metaRef.current.isAtLiveTail
+    if (!atLiveTail) {
+      pendingBottomRef.current = true
+      returnToLatest()
+    }
+    settleToBottom()
+  }, [
+    settleToBottom,
+    status,
+    returnToLatest,
+    setFollowOverride,
+    metaRef,
+    beginNavigation,
+    scrollToBottom,
+  ])
 
   // Ensure the list is at the very bottom when the live tail reloads
   useEffect(() => {

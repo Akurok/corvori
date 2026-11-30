@@ -160,36 +160,53 @@ test('one click skips collapsed pages and retains the original work position', a
     .toBe(top)
 })
 
-test('slides across collapsed groups and positions the first retained row when the original is evicted', async ({
+test('loads across collapsed groups and keeps the original reading position and tail', async ({
   page,
 }) => {
   await page.goto('/?fixture=message-pagination&long')
-  await expect(page.locator('[data-row-key="h:m12"]')).toBeVisible()
-  const stopRecording = await recordPaginationFrames(page)
+  const anchor = page.locator('[data-work-anchor="call12:0"]')
+  await expect(anchor).toBeVisible()
+  const top = await anchor.evaluate((el) => el.getBoundingClientRect().top)
+  const stopRecording = await recordPaginationFrames(
+    page,
+    '[data-work-anchor="call12:0"]',
+  )
   await page
     .getByRole('button', { name: 'Load older messages', exact: true })
     .click()
-  await expect(
-    page.getByText('Older visible message', { exact: true }),
-  ).toBeVisible()
   await expect(page.locator('main')).toHaveAttribute(
     'data-pagination-loading',
     'false',
   )
-  await expect(page.locator('[data-row-key="h:m12"]')).toHaveCount(0)
-  await expect
-    .poll(() =>
-      page
-        .locator('[data-row-key="h:m0"]')
-        .evaluate((el) => Math.round(el.getBoundingClientRect().top)),
-    )
-    .toBe(64)
+  const frames = await stopRecording()
+  expect(frames.length).toBeGreaterThan(0)
+  expect(
+    frames.every(
+      (frame) =>
+        frame.visibleRows > 0 &&
+        frame.top !== null &&
+        Math.abs(frame.top - top) <= 1,
+    ),
+  ).toBe(true)
+  await expect(
+    page.getByRole('button', { name: 'Load newer messages' }),
+  ).toHaveCount(0)
   expect(
     Number(await page.locator('main').getAttribute('data-window-requests')),
   ).toBeGreaterThan(4)
-  const frames = await stopRecording()
-  expect(frames.length).toBeGreaterThan(0)
-  expect(frames.every((frame) => frame.visibleRows > 0)).toBe(true)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(
+    page.getByText('Older visible message', { exact: true }),
+  ).toBeInViewport()
+  await page.evaluate(() =>
+    window.scrollTo(
+      0,
+      document.documentElement.scrollHeight - innerHeight * 1.5,
+    ),
+  )
+  await expect(
+    page.getByText('Existing visible message', { exact: true }),
+  ).toBeInViewport()
 })
 
 test('cancels viewport compensation when the user interrupts a pending page', async ({
@@ -224,20 +241,53 @@ test('Page Up at the older edge continues across collapsed pages', async ({
     exact: true,
   })
   await load.press('PageUp')
-  await expect(
-    page.getByText('Older visible message', { exact: true }),
-  ).toBeVisible()
   await expect(page.locator('main')).toHaveAttribute(
     'data-pagination-loading',
     'false',
   )
+  expect(
+    Number(await page.locator('main').getAttribute('data-window-requests')),
+  ).toBeGreaterThan(4)
+  await expect(
+    page.getByRole('button', { name: 'Load newer messages' }),
+  ).toHaveCount(0)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(
+    page.getByText('Older visible message', { exact: true }),
+  ).toBeInViewport()
+})
+
+test('Page Down extends a historical window and keeps its older rows reachable', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=message-pagination&long&pagingNewer')
+  await expect(page.locator('main')).toHaveAttribute(
+    'data-position-ready',
+    'true',
+  )
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('anchor-pagination')),
+  )
+  const loadNewer = page.getByRole('button', {
+    name: 'Load newer messages',
+    exact: true,
+  })
+  await expect(loadNewer).toBeAttached()
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  )
+  await expect(loadNewer).toBeInViewport()
+  const before = await page.evaluate(() => window.scrollY)
+  await loadNewer.press('PageDown')
   await expect
-    .poll(() =>
-      page
-        .locator('[data-row-key="h:m0"]')
-        .evaluate((el) => Math.round(el.getBoundingClientRect().top)),
-    )
-    .toBe(64)
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(before)
+  await expect(page.locator('main')).toHaveAttribute(
+    'data-window-positioning',
+    'false',
+  )
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(page.locator('[data-row-key="h:m2"]')).toBeInViewport()
 })
 
 test('keeps the older button busy until deferred loading and continuation finish', async ({
@@ -257,6 +307,5 @@ test('keeps the older button busy until deferred loading and continuation finish
   await expect(
     page.getByText('Older visible message', { exact: true }),
   ).toBeVisible()
-  await expect(load).toBeEnabled()
-  await expect(load).toHaveAttribute('aria-busy', 'false')
+  await expect(load).toHaveCount(0)
 })

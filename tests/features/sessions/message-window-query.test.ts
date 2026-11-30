@@ -150,3 +150,100 @@ test('keeps tied messages and multiple notes in deterministic transcript order',
     'unrelated',
   ])
 })
+
+test('reads adjoining exclusive ranges through a segmented message', async () => {
+  const { ctx, db, sessionId, ids } = await fixture()
+  const position = messagePosition({ _id: ids[1], _creationTime: 2 })
+  const between = { position, segmentIndex: 1 }
+  const options = { sessionId, anchor: null, limit: 10 } as const
+  const older = await messagesWindow(ctx, {
+    ...options,
+    direction: 'older',
+    range: { upper: between },
+  })
+  const newer = await messagesWindow(ctx, {
+    ...options,
+    direction: 'newer',
+    range: { lower: between },
+  })
+  expect(older.page.map((row) => row._id)).toEqual(ids.slice(0, 2))
+  expect(newer.page.map((row) => row._id)).toEqual(ids.slice(1))
+  expect(
+    older.page.at(-1)?.segments.map(({ segmentIndex }) => segmentIndex),
+  ).toEqual([0])
+  expect(
+    newer.page[0].segments.map(({ segmentIndex }) => segmentIndex),
+  ).toEqual([1])
+  expect(older.hasNewer).toBe(true)
+  expect(newer.hasOlder).toBe(true)
+  expect(newer.atTail).toBe(true)
+
+  await db.patch(ids[1], { selectedVersion: 2 })
+  await db.insert('messageContents', {
+    sessionId,
+    messageId: ids[1],
+    version: 2,
+    segmentIndex: 0,
+    parts: [{ type: 'text', text: 'Retry' }],
+  })
+  const updated = await messagesWindow(ctx, {
+    ...options,
+    direction: 'newer',
+    range: { lower: between },
+  })
+  expect(updated.page.map((row) => row._id)).toEqual(ids.slice(2))
+
+  const previousVersion = { ...between, selectedVersion: 1 }
+  const pages = await Promise.all([
+    messagesWindow(ctx, {
+      ...options,
+      direction: 'older',
+      range: { upper: previousVersion },
+    }),
+    messagesWindow(ctx, {
+      ...options,
+      direction: 'newer',
+      range: { lower: previousVersion },
+    }),
+  ])
+  expect(pages[0].page.map((row) => row._id)).toEqual(ids.slice(0, 1))
+  expect(pages[1].page.map((row) => row._id)).toEqual(ids.slice(1))
+  expect(
+    pages[1].page[0].segments.map(({ segmentIndex }) => segmentIndex),
+  ).toEqual([0])
+  expect(pages[1].page[0].selectedVersion).toBe(2)
+})
+
+test('reports when a ranged response needs splitting and excludes the upper message at segment zero', async () => {
+  const { ctx, sessionId, ids } = await fixture()
+  const upper = {
+    position: messagePosition({ _id: ids[2], _creationTime: 3 }),
+    segmentIndex: 0,
+  }
+  const bounded = await messagesWindow(ctx, {
+    sessionId,
+    direction: 'newer',
+    anchor: null,
+    limit: 1,
+    range: { upper },
+  })
+  expect(bounded.page.map((row) => row._id)).toEqual([ids[0]])
+  expect(bounded.hasMoreInRange).toBe(true)
+
+  const next = await messagesWindow(ctx, {
+    sessionId,
+    direction: 'newer',
+    anchor: null,
+    limit: 1,
+    range: {
+      lower: {
+        position: bounded.page[0].position,
+        segmentIndex: 2,
+      },
+      upper,
+    },
+  })
+  expect(next.page.map((row) => row._id)).toEqual([ids[1]])
+  expect(next.hasMoreInRange).toBe(false)
+  expect(next.hasNewer).toBe(true)
+})

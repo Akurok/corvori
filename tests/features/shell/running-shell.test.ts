@@ -40,7 +40,6 @@ const textMessage = (id: string): UIMessage => ({
 function input(messages: UIMessage[], senderId = 'user_1'): MessageStoreInput {
   const ids = messages.map((message) => message.id)
   return {
-    sessionId: 'session_1',
     results: messages,
     controls: {
       extendOlder: () => false,
@@ -58,9 +57,7 @@ function input(messages: UIMessage[], senderId = 'user_1'): MessageStoreInput {
       isAtLiveTail: true,
       isLoadingOlder: false,
       isLoadingNewer: false,
-      isSliding: false,
     },
-    resetKey: 0,
     messageMetaByMessage: new Map(
       ids.map((id) => [
         id,

@@ -56,7 +56,10 @@ export function useWindowPosition({
   const pageShiftRef = useRef(0)
   const slidePendingRef = useRef(false)
   const pendingPageRef = useRef<1 | -1 | null>(null)
-  const [direction, setDirection] = useState<'older' | 'newer' | null>(null)
+  const [position, setPosition] = useState<{
+    direction: 'older' | 'newer'
+    anchors: WindowScrollAnchor
+  } | null>(null)
 
   const stop = useCallback(() => {
     watchRef.current?.()
@@ -69,7 +72,7 @@ export function useWindowPosition({
 
   const cancel = useCallback(() => {
     stop()
-    setDirection(null)
+    setPosition(null)
   }, [stop])
 
   const compensate = useCallback((): number | null => {
@@ -78,14 +81,12 @@ export function useWindowPosition({
     if (!currentRef.current()) return 0
 
     const retained = resolveWindowScrollAnchor(anchors, rowsRef.current)
-    const index = retained?.index ?? 0
-
+    if (!retained) return anchors.length ? null : 0
+    const { index } = retained
     const row = rowsRef.current[index]
     if (!row) return null
 
-    const top = retained
-      ? retained.top - pageShiftRef.current
-      : getNavPaddingPx(topPadding)
+    const top = retained.top - pageShiftRef.current
 
     const item = document.querySelector<HTMLElement>(
       `[data-row-key="${CSS.escape(row.key)}"]`,
@@ -95,7 +96,7 @@ export function useWindowPosition({
       return null
     }
 
-    const node = retained ? scrollAnchorElement(item) : item
+    const node = scrollAnchorElement(item)
     const requestedY = window.scrollY + node.getBoundingClientRect().top - top
     const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight) // prettier-ignore
     const targetY = Math.max(0, Math.min(requestedY, maxY))
@@ -103,7 +104,7 @@ export function useWindowPosition({
     if (Math.abs(delta) > 1) window.scrollTo({ top: targetY })
 
     return targetY - window.scrollY
-  }, [rowsRef, topPadding, virtuaRef])
+  }, [rowsRef, virtuaRef])
 
   const start = useCallback(
     (direction: 'older' | 'newer') => {
@@ -111,12 +112,13 @@ export function useWindowPosition({
       const container = docScrollRef.current
       if (!container) return
       currentRef.current = coordinator.checkpoint()
-      anchorRef.current = captureWindowScrollAnchor(
+      const anchors = captureWindowScrollAnchor(
         container,
         rowsRef.current,
         getNavPaddingPx(topPadding),
         window.innerHeight,
       )
+      anchorRef.current = anchors
       pageShiftRef.current = 0
       scrollDebug('position.start', () => ({
         direction,
@@ -127,7 +129,7 @@ export function useWindowPosition({
         })),
       }))
       slidePendingRef.current = true
-      setDirection(direction)
+      setPosition({ direction, anchors })
       setShiftInProgress(true)
       watchRef.current = watchLayout(container, compensate)
     },
@@ -165,7 +167,7 @@ export function useWindowPosition({
         watchRef.current?.()
         watchRef.current = null
         anchorRef.current = null
-        setDirection(null)
+        setPosition(null)
       },
     })
   }, [compensate, rowsRef])
@@ -182,7 +184,8 @@ export function useWindowPosition({
     cancel,
     slidePendingRef,
     pendingPageRef,
-    isPositioning: direction !== null,
-    isPositioningOlder: direction === 'older',
+    anchors: position?.anchors,
+    isPositioning: position !== null,
+    isPositioningOlder: position?.direction === 'older',
   }
 }

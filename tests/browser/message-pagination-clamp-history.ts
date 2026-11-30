@@ -1,68 +1,13 @@
-import type { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
-import type { FunctionArgs } from 'convex/server'
 
-type MessageWindowArgs = FunctionArgs<typeof api.chat.messagesWindow>
 type MessageFactory = (time: number, segments?: number) => WindowMessage
 
 /** Models a small restored window and older history with large rendered text. */
 export function clampedWindow(message: MessageFactory, full = false) {
-  const history = Array.from({ length: 22 }, (_, time) =>
+  return Array.from({ length: 22 }, (_, time) =>
     clampedMessage(message, time, full),
   )
-  const segments = history.flatMap((row) =>
-    row.segments.map((segment) => ({ row, segment })),
-  )
-  return (args: MessageWindowArgs) => {
-    const forward = args.direction === 'newer'
-    const cursor = args.anchor
-    const anchorRow = history.find(
-      (row) =>
-        cursor &&
-        ('position' in cursor
-          ? row.position === cursor.position
-          : row._id === cursor.messageId),
-    )
-    const anchor = anchorRow?._creationTime ?? (forward ? 0 : 21)
-    const candidates = segments.filter(({ row, segment }) => {
-      if (row._creationTime !== anchor) {
-        return forward ? row._creationTime > anchor : row._creationTime < anchor
-      }
-      if (args.anchorInclusive === false) return false
-      if (args.anchorSegment === undefined) return true
-      return forward
-        ? segment.segmentIndex >= args.anchorSegment
-        : segment.segmentIndex <= args.anchorSegment
-    })
-    if (!forward) candidates.reverse()
-    const page: WindowMessage[] = []
-    let bytes = 0
-    for (const { row, segment } of candidates) {
-      if (bytes > 0 && bytes + segment.sizeBytes > args.budgetBytes!) break
-      bytes += segment.sizeBytes
-      let kept = page.find((item) => item._id === row._id)
-      if (!kept) {
-        if (page.length >= args.limit) break
-        kept = { ...row, segments: [], sizeBytes: 0 }
-        page.push(kept)
-      }
-      kept.segments.push(segment)
-      kept.sizeBytes += segment.sizeBytes
-    }
-    page.sort((a, b) => a._creationTime - b._creationTime)
-    for (const row of page) {
-      row.segments.sort((a, b) => a.segmentIndex - b.segmentIndex)
-      row.hasOlderSegments = row.segments[0].segmentIndex > 0
-      row.hasNewerSegments =
-        row._creationTime === 8 && row.segments.at(-1)!.segmentIndex < 2
-    }
-    const first = page[0]
-    const last = page.at(-1)!
-    const hasOlder = first._creationTime > 0 || first.hasOlderSegments
-    const hasNewer = last._creationTime < 21 || last.hasNewerSegments
-    return { page, hasOlder, hasNewer, atTail: !hasNewer }
-  }
 }
 
 function clampedMessage(message: MessageFactory, time: number, full: boolean) {

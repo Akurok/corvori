@@ -52,9 +52,7 @@ export function ChatMessagesProvider({ children }: { children: ReactNode }) {
   const settings = useSettings()
   const [store] = useState(createMessageStore)
 
-  const { messages, meta, controls, resetKey } = useMessageWindow(
-    session?._id ?? null,
-  )
+  const { messages, meta, controls } = useMessageWindow(session?._id ?? null)
 
   const converted = useMemo(() => {
     const conversion = convertMessages(messages)
@@ -69,16 +67,14 @@ export function ChatMessagesProvider({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     store.sync({
-      sessionId: session?._id ?? null,
       results: converted.messages,
       controls,
       meta,
-      resetKey,
       messageMetaByMessage: converted.byId,
       partMetaByMessage: converted.partMetaById,
       groupBySender,
     })
-  }, [store, session?._id, converted, controls, meta, resetKey, groupBySender])
+  }, [store, converted, controls, meta, groupBySender])
 
   return (
     <MessageStoreContext.Provider value={store}>

@@ -212,6 +212,12 @@ export const sendMessageArgsValidator = v.object({
 
 export type SendMessageArgs = Infer<typeof sendMessageArgsValidator>
 
+const messageWindowEdge = v.object({
+  position: v.string(),
+  segmentIndex: v.number(),
+  selectedVersion: v.optional(v.number()),
+})
+
 export const messagesWindowArgsValidator = v.object({
   sessionId: v.id('sessions'),
   /** A page boundary, a message to locate, or the session edge. */
@@ -231,6 +237,13 @@ export const messagesWindowArgsValidator = v.object({
    * it, newer pages from it. Absent means the whole message.
    */
   anchorSegment: v.optional(v.number()),
+  /** Transcript range, inclusive at lower and exclusive at upper. */
+  range: v.optional(
+    v.object({
+      lower: v.optional(messageWindowEdge),
+      upper: v.optional(messageWindowEdge),
+    }),
+  ),
 })
 
 export type MessageWindowArgs = Infer<typeof messagesWindowArgsValidator>

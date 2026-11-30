@@ -131,7 +131,6 @@ export function MessageList({
     canLoadNewer,
     isAtLiveTail,
     isLoadingNewer,
-    isSliding: slidingPage,
   } = windowMeta // prettier-ignore
 
   const {
@@ -275,7 +274,6 @@ export function MessageList({
   const slide = useWindowSlide(deps, {
     extendOlder,
     extendNewer,
-    isSliding: slidingPage,
     older: { sessionId, rows, store: messageStore, meta: windowMeta },
   })
   const { loadOlder, loadNewer, isLoadingOlder } = slide
@@ -305,7 +303,7 @@ export function MessageList({
 
   const handleSentMessage = useCallback<MessageListHandle['revealSentMessage']>(
     (id, { intoView = false } = {}) => {
-      if (autoScroll && !intoView) followToBottom({ preserveHistory: true })
+      if (autoScroll && !intoView) followToBottom()
       else revealSentMessage(id)
     },
     [autoScroll, followToBottom, revealSentMessage],
@@ -492,6 +490,7 @@ export function MessageList({
               hasNewer: canLoadNewer,
               isLoadingOlder,
               shiftItems: false,
+              scrollAnchors: slide.anchors,
               onLoadMore: loadOlder,
               onLoadNewer: loadNewer,
               renderRow,

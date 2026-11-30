@@ -5,6 +5,10 @@ import {
   describeTranscriptRows,
 } from '@/lib/chat/transcript-virtualizer'
 import {
+  type WindowScrollAnchor,
+  resolveWindowScrollAnchor,
+} from '@/lib/chat/window-scroll-anchor'
+import {
   type ComponentType,
   type ReactElement,
   type RefObject,
@@ -35,6 +39,7 @@ type TranscriptWindowProps = {
   showBackgrounds: boolean
   transitions: ReadonlyMap<string, RowTransition>
   shift: boolean
+  scrollAnchors?: WindowScrollAnchor
   item: ItemComponent
   renderRow: (row: MessageRow) => ReactElement
   onResize: () => void
@@ -48,6 +53,7 @@ export function TranscriptWindow({
   showBackgrounds,
   transitions,
   shift,
+  scrollAnchors,
   item,
   renderRow,
   onResize,
@@ -132,11 +138,22 @@ export function TranscriptWindow({
     if (editingRowKey) revealEditor()
   }, [editingRowKey])
 
-  // Keep the editor DOM and its selection alive at its normal transcript offset.
-  const renderedIndices =
+  // Keep visible content mounted while pagination corrects estimated offsets.
+  const anchoredIndices = useMemo(
+    () =>
+      scrollAnchors?.flatMap((anchor) => {
+        const retained = resolveWindowScrollAnchor([anchor], rows)
+        return retained ? [retained.index] : []
+      }) ?? [],
+    [scrollAnchors, rows],
+  )
+  const pinnedIndices =
     editOutsideRange && keepEditorMounted
-      ? [...visibleIndices, editingRowIndex].sort((a, b) => a - b)
-      : visibleIndices
+      ? [...anchoredIndices, editingRowIndex]
+      : anchoredIndices
+  const renderedIndices = pinnedIndices.length
+    ? [...new Set([...visibleIndices, ...pinnedIndices])].sort((a, b) => a - b)
+    : visibleIndices
 
   return (
     <div

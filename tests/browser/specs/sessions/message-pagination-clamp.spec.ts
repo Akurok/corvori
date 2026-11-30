@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
 import { APP_ID } from '@cv/core/const'
+import { expect, test } from '@playwright/test'
 import { recordPaginationFrames } from '~/tests/browser/pagination-frames'
 
 for (const full of [false, true]) {
@@ -15,7 +15,7 @@ for (const full of [false, true]) {
     await page.addInitScript(
       (appId) =>
         localStorage.setItem(
-          `${appId}-scroll-positions`,
+          `${appId}-scroll-positions:owner`,
           JSON.stringify({
             pagination: {
               anchorId: 'm8',
@@ -59,7 +59,9 @@ for (const full of [false, true]) {
     expect(frames.length).toBeGreaterThan(0)
     expect(frames.every(({ visibleRows }) => visibleRows > 0)).toBe(true)
     expect(
-      frames.every(({ top }) => top !== null && top > 64 && top < 1343),
+      frames.every(
+        ({ top }) => top !== null && Math.abs(top - originalTop) <= 1,
+      ),
     ).toBe(true)
     await expect
       .poll(() => work.evaluate((el) => el.getBoundingClientRect().top))
@@ -71,42 +73,18 @@ for (const full of [false, true]) {
     await expect(
       page.getByRole('button', { name: 'Load newer messages', exact: true }),
     ).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: 'Load older messages', exact: true }),
+    ).toHaveCount(0)
     if (full) {
-      const stopEviction = await recordPaginationFrames(
-        page,
-        '[data-work-anchor="call8:0"]',
+      const requests = Number(await main.getAttribute('data-window-requests'))
+      expect(requests).toBeGreaterThan(4)
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight),
       )
-      await page
-        .getByRole('button', { name: 'Load older messages', exact: true })
-        .evaluate((el) => (el as HTMLButtonElement).click())
-      await expect(main).toHaveAttribute('data-pagination-loading', 'false')
-      await expect(main).toHaveAttribute('data-window-positioning', 'false')
-      const evictionFrames = await stopEviction()
-      expect(evictionFrames.length).toBeGreaterThan(0)
-      expect(evictionFrames.every(({ visibleRows }) => visibleRows > 0)).toBe(
-        true,
-      )
-      // Eviction may remove visible content; the viewport must stay in the real transcript.
       await expect(
-        page.getByRole('button', { name: 'Load newer messages', exact: true }),
-      ).toBeVisible()
-      const end = await work.evaluate((el) => el.getBoundingClientRect().bottom)
-      expect(end).toBeGreaterThan(64)
-      expect(end).toBeLessThan(1343)
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              document.documentElement.scrollHeight -
-              window.innerHeight -
-              window.scrollY,
-          ),
-        )
-        .toBeLessThanOrEqual(1)
-    } else {
-      await expect(
-        page.getByRole('button', { name: 'Load older messages', exact: true }),
-      ).toHaveCount(0)
+        page.getByText('History 21', { exact: true }),
+      ).toBeInViewport()
     }
   })
 }

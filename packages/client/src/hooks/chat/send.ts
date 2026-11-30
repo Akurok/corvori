@@ -391,11 +391,14 @@ function optimisticallyInsertMessage(
   doc: WindowMessage,
 ) {
   for (const query of store.getAllQueries(api.chat.messagesWindow)) {
-    if (query.args.sessionId !== doc.sessionId || query.args.anchor !== null) {
-      continue
-    }
+    const { sessionId, anchor, direction, range } = query.args
+    if (sessionId !== doc.sessionId) continue
+    const liveQuery = range
+      ? !range.upper && direction === 'newer'
+      : anchor === null && direction === 'older'
     const value = query.value
-    if (!value || hasMessageSend(value.page, doc)) continue
+    if (!liveQuery || !value?.atTail || hasMessageSend(value.page, doc))
+      continue
     store.setQuery(api.chat.messagesWindow, query.args, {
       ...value,
       page: [...value.page, doc],

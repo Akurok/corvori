@@ -30,7 +30,6 @@ type PendingOlderPages = {
   before: WindowBoundary
   revision: number
   navigation: number
-  strict: boolean
   versions: Map<string, number>
   isCurrent: () => boolean
 }
@@ -63,7 +62,6 @@ export function useOlderMessagePages({
 }: OlderPagesOptions) {
   const pending = useRef<PendingOlderPages | null>(null)
   const [active, setActive] = useState(false)
-  const [sliding, setSliding] = useState(false)
 
   const finish = useCallback(() => {
     scrollDebug('older.done', () => ({
@@ -72,7 +70,6 @@ export function useOlderMessagePages({
     }))
     pending.current = null
     setActive(false)
-    setSliding(false)
   }, [])
   const cancel = useCallback(() => {
     if (!pending.current) return
@@ -88,17 +85,16 @@ export function useOlderMessagePages({
       before,
       revision: meta.pageRevision,
     }))
+    if (!extendOlder()) return false
     pending.current = {
       sessionId,
       before,
       revision: meta.pageRevision,
       navigation: meta.navigationRevision,
-      strict: false,
       versions: loadedVersions(store),
       isCurrent: coordinator.checkpoint(),
     }
     setActive(true)
-    setSliding(extendOlder())
     return true
   }, [meta, store, sessionId, coordinator, extendOlder])
 
@@ -133,7 +129,6 @@ export function useOlderMessagePages({
       before: request.before,
       oldest: oldestLoadedBoundary(store.getMessageMetaMap()),
       visible,
-      strict: request.strict,
       revision: meta.pageRevision,
       hasOlder: meta.canLoadOlder,
     }))
@@ -143,16 +138,13 @@ export function useOlderMessagePages({
     }
     const before = oldestLoadedBoundary(store.getMessageMetaMap())
     const advanced = before && compareBoundaries(before, request.before) < 0
-    if (!meta.canLoadOlder || !before || (request.strict && !advanced)) {
+    if (!meta.canLoadOlder || !advanced || !extendOlder()) {
       finish()
       return
     }
-    request.strict = !advanced
-    if (advanced) request.before = before
+    request.before = before
     request.revision = meta.pageRevision
     request.versions = loadedVersions(store)
-    if (extendOlder(request.strict ? request.before : undefined))
-      setSliding(true)
   }, [rows, store, meta, extendOlder, finish])
 
   useEffect(() => {
@@ -181,5 +173,5 @@ export function useOlderMessagePages({
     [],
   )
 
-  return { loadOlder, cancel, isLoadingOlder: active, isSliding: sliding }
+  return { loadOlder, cancel, isLoadingOlder: active }
 }
