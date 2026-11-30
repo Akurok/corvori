@@ -31,19 +31,29 @@ export function guardFilesystemTool(
 ): ToolSet[string] {
   if (!FILESYSTEM_TOOLS.has(name)) return tool
 
-  const assertAccess = async (input: unknown) => {
+  const assertAccess = async (input: unknown, toolCallId?: string) => {
     if (options?.ctx && options.execution) {
       const live = await options.ctx.runQuery(
         internal.streams._getFilesystemContext,
         options.execution,
       )
-      if (name === C.SHELL_TOOL_NAME && shellRetry(input)) {
-        const bound = workspace?.workspace
-        if (
-          live.workspace?.folderId !== bound?.folderId
-          || live.workspace?.revision !== bound?.revision
-        ) {
-          throw new ToolError('The workspace changed while the retry was pending')
+      const pathApproved = toolCallId && workspace?.pathApprovedCalls?.has(toolCallId)
+      const retry = name === C.SHELL_TOOL_NAME && shellRetry(input)
+      const bound = workspace?.workspace
+
+      if (pathApproved && bound?.agentHome) {
+        const home = bound.agentHome
+        const homeChanged = home.path !== live.agent.home?.path
+          || home.revision !== live.agent.home?.revision
+        if (homeChanged) throw new ToolError('The personal folder changed after path approval')
+      }
+      if (pathApproved || retry) {
+        const projectChanged = live.workspace?.folderId !== bound?.folderId
+          || ((retry || bound?.folderId) && live.workspace?.revision !== bound?.revision)
+        if (projectChanged) {
+          throw new ToolError(retry
+            ? 'The workspace changed while the retry was pending'
+            : 'The workspace changed after path approval')
         }
       }
     }
@@ -61,7 +71,7 @@ export function guardFilesystemTool(
       input: unknown,
       execution: ToolExecutionOptions<unknown>,
     ) => {
-      await assertAccess(input)
+      await assertAccess(input, execution?.toolCallId)
       return typeof needsApproval === 'function'
         ? needsApproval(input, execution)
         : !!needsApproval
@@ -70,11 +80,11 @@ export function guardFilesystemTool(
       ? undefined
       : name === C.SHELL_TOOL_NAME || name === C.SHELL_OUTPUT_TOOL_NAME
       ? async function*(input, execution) {
-        await assertAccess(input)
+        await assertAccess(input, execution?.toolCallId)
         yield* execute(input, execution) as AsyncIterable<unknown>
       }
       : async (input, execution) => {
-        await assertAccess(input)
+        await assertAccess(input, execution?.toolCallId)
         return execute(input, execution)
       },
   }

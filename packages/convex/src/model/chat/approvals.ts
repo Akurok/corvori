@@ -18,6 +18,7 @@ import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolNames } from '../tool/selection'
 import { type ApprovedTool, rememberApproval } from './approvalMemory'
+import { recheckChatPaths } from './pendingPathApprovals'
 
 type ApprovalResponse = Pick<
   ApproveToolArgs,
@@ -28,6 +29,7 @@ type ApprovalPart = {
   type?: string
   input?: unknown
   state?: string
+  approvalRecheck?: string
   approvalPaths?: string[]
   approval?: { id?: string; reason?: string; approved?: boolean; note?: string }
 }
@@ -71,7 +73,11 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     await applyPlanModeTransition(ctx, stream, matched.toolName)
   }
   if (approvedEnabledTool && args.remember) {
-    await rememberApproval(ctx, session, matched, args.remember)
+    const paths = await rememberApproval(ctx, session, matched, args.remember)
+    if (paths?.length) {
+      await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id,
+        paths)
+    }
   }
 
   if (hasPendingApprovals) {
@@ -96,10 +102,11 @@ export async function applyPlanModeTransition(
   toolName: string,
 ) {
   if (
-    toolName !== ENTER_PLAN_MODE_TOOL_NAME &&
-    toolName !== EXIT_PLAN_MODE_TOOL_NAME
-  )
+    toolName !== ENTER_PLAN_MODE_TOOL_NAME
+    && toolName !== EXIT_PLAN_MODE_TOOL_NAME
+  ) {
     return
+  }
   await applyModeTransition(ctx, stream.sessionId, toolName, stream._id)
 }
 
@@ -115,6 +122,9 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
 
     if (typed.state !== 'approval-requested') return part
     if (!typed.approval?.id) return part
+    if (typed.approvalRecheck && args.approved) {
+      error('Approval is being rechecked', 409)
+    }
 
     matched = {
       toolName: typed.type?.replace(/^tool-/, '') ?? '',
@@ -122,8 +132,9 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
       paths: typed.approvalPaths,
     }
     const note = args.note?.trim()
+    const { approvalRecheck: _checking, ...answered } = typed
     return {
-      ...typed,
+      ...answered,
       state: args.approved ? 'approval-responded' : 'output-denied',
       approval: {
         id: typed.approval.id,

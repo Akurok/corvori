@@ -140,6 +140,7 @@ export async function resolveToolPath(
       'Path escapes the configured workspace, add an explicit path approval to access it',
     )
   return {
+    allowed: target.allowed,
     absolutePath: target.absolutePath,
     relativePath: target.path,
     external: isOutside(root, target.absolutePath),

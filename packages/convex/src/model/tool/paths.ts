@@ -1,4 +1,5 @@
 import { CHECK_PATHS_TOOL_NAME, READ_FILE_TOOL_NAME } from '@cv/core/const'
+import type { ToolApprovals } from '@cv/core/types/tools'
 import type { PathCheckResult } from '@cv/core/workspace/path-policy'
 import { defaultShellDirectory } from '@cv/core/workspace/personal'
 
@@ -73,6 +74,12 @@ export async function fileNeedsApproval(
   const result = await checkToolPaths([path], context, approvals?.paths, {
     literal: true,
   })
+  return fileApprovalRequired(name, result, approvals)
+}
+
+export function fileApprovalRequired(
+  name: string, result: PathCheckResult | null, approvals?: ToolApprovals,
+) {
   const target = result?.resolved[0]
   if (!result?.complete || !target) return true
   if (target.allowed) return false

@@ -1,7 +1,4 @@
-import {
-  hasPendingToolApprovals,
-  isPendingToolApproval,
-} from '@cv/core/utils/tool-parts'
+import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 
 import type { Id } from '../../_generated/dataModel'
 import type { AuthQueryCtx } from '../../functions'
@@ -26,7 +23,7 @@ export async function pendingApprovals(
       if (stream?.state.phase !== 'awaiting_approval') return null
       const row = await getProcessingSegmentRow(ctx, stream)
       if (!row) return null
-      if (!hasPendingToolApprovals(row.parts)) return null
+      if (!row.parts.some(isReviewableToolApproval)) return null
       const agent = await ctx.db.get(stream.agentId)
       return {
         sessionId: child._id,
@@ -34,7 +31,7 @@ export async function pendingApprovals(
         agentName: agent?.name ?? 'Sub-agent',
         mode: child.mode,
         toolApprovals: await getApprovals(ctx, child._id),
-        parts: row.parts.filter(isPendingToolApproval),
+        parts: row.parts.filter(isReviewableToolApproval),
       }
     }),
   )

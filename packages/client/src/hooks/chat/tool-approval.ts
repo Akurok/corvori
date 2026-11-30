@@ -11,7 +11,7 @@ import { alwaysLabel, approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
 import { getDescription, PLAN_APPROVALS } from '@cv/core/approval-presentation'
 import { APP_ID, SHELL_TOOL_NAME } from '@cv/core/const'
 import { type ShellDenial, shellRetry } from '@cv/core/shell/retry'
-import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
+import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 import type { Editor } from '@tiptap/react'
 import type { ToolUIPart } from 'ai'
@@ -27,6 +27,8 @@ const accountNotes = createTextDraftStore(`${APP_ID}-approval-note-drafts`)
 export type PendingToolApproval = {
   key: string
   part: ToolUIPart & {
+    approvalRecheckHold?: 'sandbox' | 'plan'
+    approvalPaths?: string[]
     approvalPathStatus?: PathApprovalStatus
     sandboxDenials?: ShellDenial[]
   }
@@ -52,7 +54,7 @@ export function usePendingToolApproval({
   if (!canApproveTools || !session) return
 
   const part = (childApproval?.parts ?? message?.parts)
-    ?.find(isPendingToolApproval) as PendingToolApproval['part'] | undefined
+    ?.find(isReviewableToolApproval) as PendingToolApproval['part'] | undefined
   if (!part) return
 
   const sessionId = childApproval?.sessionId ?? session._id
@@ -83,7 +85,7 @@ export function useToolApprovalPicker({
     : undefined
   const description = getDescription(part.input)
   const hold = session && !planApproval
-    ? approvalHold(
+    ? part.approvalRecheckHold ?? approvalHold(
       toolName,
       part.input,
       childApproval ? childApproval.mode : session.mode,

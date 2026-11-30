@@ -132,6 +132,10 @@ export function ToolApprovalPicker({
         {hold && (
           <div className='text-muted-foreground ml-2 text-xs'>
             {HOLD_HINTS[hold]}
+            {hold === 'paths'
+              && part.approvalPaths?.map((path) => (
+                <div key={path} className='break-all'>{path}</div>
+              ))}
           </div>
         )}
         <Command

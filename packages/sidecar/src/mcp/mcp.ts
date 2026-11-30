@@ -106,6 +106,7 @@ function buildMcpServer(): McpServer {
       byteOffset,
       allowedPaths,
       allowOutsideWorkspace,
+      requirePathGrant,
     }) => {
       const result = await readWorkspaceFile({
         sessionId,
@@ -114,6 +115,7 @@ function buildMcpServer(): McpServer {
         filePath: path,
         allowedPaths,
         allowOutsideWorkspace,
+        requirePathGrant,
         offset,
         limit,
         byteOffset,
@@ -149,6 +151,7 @@ function buildMcpServer(): McpServer {
       content,
       allowedPaths,
       allowOutsideWorkspace,
+      requirePathGrant,
     }) => {
       const result = await writeWorkspaceFile({
         sessionId,
@@ -157,6 +160,7 @@ function buildMcpServer(): McpServer {
         filePath: path,
         allowedPaths,
         allowOutsideWorkspace,
+        requirePathGrant,
         content,
       })
       return { content: [{ type: 'text' as const, text: formatJson(result) }] }
@@ -177,6 +181,7 @@ function buildMcpServer(): McpServer {
       edits,
       allowedPaths,
       allowOutsideWorkspace,
+      requirePathGrant,
     }) => {
       const result = await editWorkspaceFile({
         sessionId,
@@ -185,6 +190,7 @@ function buildMcpServer(): McpServer {
         filePath: path,
         allowedPaths,
         allowOutsideWorkspace,
+        requirePathGrant,
         edits,
       })
       return { content: [{ type: 'text' as const, text: formatJson(result) }] }

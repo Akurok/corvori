@@ -8,6 +8,7 @@ import {
   restoreLineEndings,
   stripBom,
 } from '@cv/core/workspace/edit'
+import { isCanonicalPathAllowed } from '@cv/core/workspace/path-policy'
 import { assertPersonalScope } from '@cv/core/workspace/personal'
 import type { FileImageOutput } from '@cv/core/workspace/read-image'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
@@ -46,6 +47,22 @@ type WorkspaceRead =
   | ({ path: string } & Awaited<ReturnType<typeof readTextPage>>)
   | (FileImageOutput & { content?: never })
 
+/** Checks the canonical target used for I/O when a remembered grant authorized the call. */
+function assertRequiredGrant(
+  input: { requirePathGrant?: true; allowedPaths?: string[] },
+  target: { allowed: boolean; absolutePath: string },
+) {
+  if (!input.requirePathGrant) {
+    return
+  }
+  if (
+    !target.allowed
+    || !isCanonicalPathAllowed(target.absolutePath, input.allowedPaths ?? [])
+  ) {
+    throw new Error('The path changed and requires fresh approval.')
+  }
+}
+
 async function readWorkspaceFileImpl(input: {
   sessionId: string
   workspaceId: string
@@ -53,6 +70,7 @@ async function readWorkspaceFileImpl(input: {
   filePath: string
   allowedPaths?: string[]
   allowOutsideWorkspace?: boolean
+  requirePathGrant?: true
   offset?: number
   limit?: number
   byteOffset?: number
@@ -70,6 +88,7 @@ async function readWorkspaceFileImpl(input: {
     workspace.grantRoot,
     input.allowOutsideWorkspace,
   )
+  assertRequiredGrant(input, target)
   assertPersonalScope(input.workspace, target.absolutePath)
 
   const image = await readImagePreview(target.absolutePath, input)
@@ -88,6 +107,7 @@ async function writeWorkspaceFileImpl(input: {
   filePath: string
   allowedPaths?: string[]
   allowOutsideWorkspace?: boolean
+  requirePathGrant?: true
   content: string
 }) {
   const workspace = await requireWorkspace(
@@ -103,6 +123,7 @@ async function writeWorkspaceFileImpl(input: {
     workspace.grantRoot,
     input.allowOutsideWorkspace,
   )
+  assertRequiredGrant(input, target)
 
   return checkpoints().write(
     input.sessionId,
@@ -159,6 +180,7 @@ async function editWorkspaceFileImpl(input: {
   filePath: string
   allowedPaths?: string[]
   allowOutsideWorkspace?: boolean
+  requirePathGrant?: true
   edits: Array<{ oldText: string; newText: string }>
 }) {
   const workspace = await requireWorkspace(
@@ -174,6 +196,7 @@ async function editWorkspaceFileImpl(input: {
     workspace.grantRoot,
     input.allowOutsideWorkspace,
   )
+  assertRequiredGrant(input, target)
 
   return checkpoints().write(
     input.sessionId,

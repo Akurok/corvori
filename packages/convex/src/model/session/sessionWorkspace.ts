@@ -56,8 +56,10 @@ export async function allowToolPaths(
   const approvals = await getApprovals(ctx, args.sessionId)
   const existing = approvals.paths ?? []
   const additions = args.paths.filter((path) => !isPathAllowed(path, existing))
-  if (additions.length === 0) return
+  if (additions.length === 0) return args.paths
 
   const paths = foldPaths([...existing, ...additions])
   await setApprovals(ctx, args.sessionId, 'paths', paths)
+  const saved = (await getApprovals(ctx, args.sessionId)).paths ?? []
+  return args.paths.filter((path) => isPathAllowed(path, saved))
 }

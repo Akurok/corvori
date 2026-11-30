@@ -22,3 +22,31 @@ export const rememberScopeValidator = v.union(
   v.literal('patterns'),
   v.literal('paths'),
 )
+
+export const pathRecheckValidator = v.object({
+  streamId: v.id('streams'),
+  generation: v.number(),
+  messageId: v.id('messages'),
+  contentId: v.id('messageContents'),
+  token: v.string(),
+})
+export type PathRecheck = Infer<typeof pathRecheckValidator>
+
+export const pathDecisionValidator = v.object({
+  id: v.string(),
+  approvalId: v.string(),
+  inputKey: v.string(),
+  approved: v.boolean(),
+  status: v.union(v.null(), v.literal('analysis'), v.literal('paths'),
+    v.literal('forbidden')),
+  paths: v.array(v.string()),
+  hold: v.optional(v.union(v.literal('plan'), v.literal('sandbox'))),
+})
+export type PathDecision = Infer<typeof pathDecisionValidator>
+
+export const finishPathRecheckValidator = v.object({
+  ...pathRecheckValidator.fields,
+  policyKey: v.optional(v.string()),
+  decisions: v.optional(v.array(pathDecisionValidator)),
+})
+export type FinishPathRecheck = Infer<typeof finishPathRecheckValidator>

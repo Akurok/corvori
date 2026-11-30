@@ -417,3 +417,13 @@ test('dispatched shell approvals display target arguments and submit the origina
   })
   await resolveApproval(page)
 })
+
+test('remembering a path skips the overlapping pending prompt', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=child&pathOverlap')
+  await picker(page).getByRole('option', { name: /Allow access and edits/ })
+    .click()
+  await expect(picker(page)).toContainText('git push origin first')
+  await resolveApproval(page)
+  await expect(picker(page)).toHaveCount(0)
+  expect((await mutations(page))[0].args.remember).toBe('paths')
+})

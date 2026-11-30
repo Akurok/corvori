@@ -25,7 +25,7 @@ export type PreparedSkillCatalog = SkillCatalogPage & {
 
 /** Resolves only an explicitly assigned, available personal folder. */
 export async function resolvePersonalWorkspace(
-  agent: AgentWithHome,
+  agent: Pick<AgentWithHome, '_id' | 'ownerId' | 'homeId' | 'home'>,
   project?: Session['workspace'],
 ): Promise<Session['workspace']> {
   if (!agent.home?.path) return project

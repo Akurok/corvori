@@ -1,0 +1,94 @@
+import { SHELL_TOOL_NAME } from '@cv/core/const'
+import type { ToolApprovals } from '@cv/core/types/tools'
+import { isReadOnlyShellCommand, isToolAutoApproved, isUnrestrictedAccess } from '../../lib/tool/approval'
+import { getSidecar, postSidecar } from '../sidecar'
+import { workspaceArgs, type WorkspaceToolContext } from './context'
+import { checkShellToolPaths, checkToolPaths } from './paths'
+import type { ShellJobInput } from './shell'
+
+export async function workspaceSandbox(shell?: string) {
+  const info = await getSidecar<{
+    sandbox?: {
+      platform: string
+      backend?: string
+      automaticShellExecution: boolean
+    }
+  }>('/shell/info').catch(() => undefined)
+
+  const capability = info?.sandbox
+  const docker = capability?.backend === 'docker'
+  const available = capability?.automaticShellExecution === true
+    && (docker || supportsSandboxShell(shell, capability.platform))
+
+  return { available, docker }
+}
+
+/** Evaluates a fresh launch without spending or recording a manual approval. */
+export async function shellLaunchPolicy(
+  input: ShellJobInput,
+  current: WorkspaceToolContext,
+  sandboxAvailable: boolean,
+  approvals?: ToolApprovals,
+) {
+  if (!sandboxAvailable || (await current.isPlanMode?.())) {
+    return await shellNeedsApproval(input.command, current, input.cwd)
+      ? 'approval'
+      : 'allow'
+  }
+
+  const probe = await postSidecar<{ ready: boolean }>(
+    '/shell/sandbox/check',
+    {
+      ...workspaceArgs(current),
+      command: input.command,
+      allowedPaths: approvals?.paths,
+    },
+  ).catch(() => undefined)
+
+  if (!probe?.ready) {
+    return 'fallback'
+  }
+  if (!input.cwd) return 'allow'
+
+  const result = await checkToolPaths([], current, approvals?.paths, {
+    cwd: input.cwd,
+  })
+
+  return !result?.complete || result.uncovered.length > 0 ? 'approval' : 'allow'
+}
+
+function supportsSandboxShell(shell?: string, platform?: string) {
+  if (platform === 'win32') {
+    return (
+      !shell || /^(?:.*[\\/])?(?:cmd|powershell|pwsh)(?:\.exe)?$/i.test(shell)
+    )
+  }
+  return !shell || /^(?:\/bin\/)?(?:sh|bash|zsh)$/.test(shell)
+}
+
+export async function shellNeedsApproval(
+  command: string,
+  context: WorkspaceToolContext,
+  cwd?: string,
+): Promise<boolean> {
+  const approvals = await context.approvals?.()
+
+  if (isUnrestrictedAccess(approvals)) {
+    return false
+  }
+  if (!isReadOnlyShellCommand(command) && (await context.isPlanMode?.())) {
+    return true
+  }
+  if (!isToolAutoApproved(SHELL_TOOL_NAME, { command }, approvals)) {
+    return true
+  }
+
+  const result = await checkShellToolPaths(
+    command,
+    context,
+    approvals?.paths,
+    cwd,
+  )
+
+  return !result?.complete || result.uncovered.length > 0
+}

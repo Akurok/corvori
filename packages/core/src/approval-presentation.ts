@@ -8,13 +8,15 @@ export type ApprovalHold =
   | 'plan'
   | 'paths'
   | 'analysis'
+  | 'sandbox'
   | 'retry'
   | null
 
 export const HOLD_HINTS: Record<NonNullable<ApprovalHold>, string> = {
+  sandbox: 'The sandbox could not verify this launch.',
   retry: 'This command requires broader system access in order to run.',
   forbidden: 'This command is trying to access a forbidden path.',
-  plan: 'Plan mode is enabled and this command is not recognized as read-only.',
+  plan: 'Plan mode requires read-only operations.',
   paths: 'This accesses git-ignored files or paths outside the workspace.',
   analysis: "This command's file paths cannot be automatically verified.",
 }

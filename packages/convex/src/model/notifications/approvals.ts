@@ -25,6 +25,8 @@ type ApprovalPart = {
   input?: unknown
   toolCallId: string
   approval: { id: string }
+  approvalRecheck?: string
+  approvalRecheckHold?: 'sandbox' | 'plan'
   approvalPathStatus?: PathApprovalStatus
 }
 
@@ -84,7 +86,7 @@ async function requestOptions(
   let remember: 'paths' | 'patterns' | undefined
 
   if (!plan) {
-    const hold = approvalHold(
+    const hold = part.approvalRecheckHold ?? approvalHold(
       toolName,
       part.input,
       session.mode,
@@ -116,10 +118,15 @@ export async function withApprovalActions(
   notification: Doc<'notifications'>,
 ) {
   const request = await pendingRequest(ctx, notification)
-  const approvalActions = request && minRole(ctx.role, 'admin')
+  const reviewable = request && !request.part.approvalRecheck
+  const approvalActions = reviewable && minRole(ctx.role, 'admin')
     ? (await requestOptions(ctx, request)).options
     : []
-  return { ...notification, approvalPending: Boolean(request), approvalActions }
+  return {
+    ...notification,
+    approvalPending: Boolean(reviewable),
+    approvalActions,
+  }
 }
 
 /** Applies one authorized response, safely ignoring duplicate or stale clicks. */
@@ -131,6 +138,9 @@ export async function respondApproval(
   requireRole(ctx.role, 'admin')
   const request = await pendingRequest(ctx, notification)
   if (!request) return 'stale' as const
+  if (request.part.approvalRecheck && action !== 'deny') {
+    error('Approval is being rechecked', 409)
+  }
 
   const { options, remember, plan } = await requestOptions(ctx, request)
   if (!options.some((option) => option.action === action)) {

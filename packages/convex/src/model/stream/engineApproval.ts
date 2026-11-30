@@ -189,9 +189,15 @@ function withPathApprovalResult(
   part: UIMessage['parts'][number],
   result: PathCheckResult | null,
 ) {
+  // Ordinary workspace edits can also be covered by a shell directory grant.
+  const candidates = result?.complete
+    ? result.resolved.filter((item, index) => index === 0 || item.allowed)
+      .map((item) => item.absolutePath)
+    : []
   return {
     ...part,
     approvalPathStatus: pathApprovalStatus(result),
+    ...(candidates.length && { approvalCheckPaths: [...new Set(candidates)] }),
     ...(result?.complete && result.uncovered.length
       ? { approvalPaths: result.uncovered }
       : {}),

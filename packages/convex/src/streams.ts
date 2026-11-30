@@ -1,4 +1,6 @@
 import { v } from 'convex/values'
+import { finishPathRecheck, pathRecheckSnapshot } from './model/chat/pathRecheck'
+import { finishPathRecheckValidator, pathRecheckValidator } from './validators/approvals'
 
 import { internalMutation, internalQuery } from './_generated/server'
 import { authQuery } from './functions'
@@ -222,4 +224,14 @@ export const _clearProviderContinuity = internalMutation({
 export const _recordCacheDiagnostic = internalMutation({
   args: V.recordCacheDiagnosticArgsValidator.fields,
   handler: ProviderRequests.recordCacheDiagnostic,
+})
+
+export const _getPathRecheck = internalQuery({
+  args: pathRecheckValidator.fields,
+  handler: pathRecheckSnapshot,
+})
+
+export const _finishPathRecheck = internalMutation({
+  args: finishPathRecheckValidator.fields,
+  handler: finishPathRecheck,
 })

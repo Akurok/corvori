@@ -3,7 +3,7 @@ import { getEnabledTools } from '@cv/convex/model/tool/build'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
 import { withPlanModeReminders } from '@cv/convex/model/tool/plan'
 import { PLAN_TOOL_TOGGLE } from '@cv/core/const'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { shellOutput } from '~/tests/helpers/plan-mode'
 
 describe('read-only shell commands', () => {
@@ -146,16 +146,23 @@ describe('frozen tool manifest', () => {
   })
 
   test('plan mode gates non-read-only shell commands behind approval', async () => {
-    const tools = await getEnabledTools(manifestFor(), session, null, {
-      ctx: planCtx,
-    })
-    const needsApproval = tools.shell.needsApproval as (
-      input: unknown,
-    ) => Promise<boolean>
-
-    // Short-circuits before the sidecar path check
-    expect(await needsApproval({ command: 'rm -rf src' })).toBe(true)
-    expect(await needsApproval({ command: 'find . -delete' })).toBe(true)
+    const fetch = spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('Unexpected sidecar request'))
+      .mockResolvedValueOnce(Response.json({
+        sandbox: { platform: 'darwin', automaticShellExecution: true },
+      }))
+    try {
+      const tools = await getEnabledTools(manifestFor(), session, null, {
+        ctx: planCtx,
+      })
+      const needsApproval = tools.shell.needsApproval
+      if (typeof needsApproval !== 'function') throw new Error('Missing shell gate')
+      const execution = { toolCallId: 'shell', messages: [], context: undefined as never }
+      expect(await needsApproval({ command: 'rm -rf src' }, execution)).toBe(true)
+      expect(await needsApproval({ command: 'find . -delete' }, execution)).toBe(true)
+    } finally {
+      fetch.mockRestore()
+    }
   })
 
   test('the real shell execute stays synchronously iterable', async () => {

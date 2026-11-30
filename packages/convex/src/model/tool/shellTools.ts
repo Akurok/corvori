@@ -6,23 +6,22 @@ import type { ShellToolOutput, ToolApprovals } from '@cv/core/types/tools'
 import { parseScopedPath } from '@cv/core/workspace/scoped-path'
 
 import { ToolError } from '../../errors'
-import { analyzeShellPathCandidates, isReadOnlyShellCommand, isToolAutoApproved, isUnrestrictedAccess } from '../../lib/tool/approval'
-import { getSidecar, postSidecar } from '../sidecar'
+import { analyzeShellPathCandidates, isUnrestrictedAccess } from '../../lib/tool/approval'
+import { postSidecar } from '../sidecar'
 import { type WatchedJobRef, workspaceArgs, type WorkspaceToolContext } from './context'
 import { approvalsForFilesystemCall } from './filesystemApprovals'
-import { checkShellToolPaths, checkToolPaths } from './paths'
 import { executeShellJob, executeShellOutput, killShell, type ShellJobInput, shellLaunchRequest, type ShellOutputInput, shellToModelOutput } from './shell'
 import { killShellFields, shellFields, shellOutputFields, shellRetryField } from './shellFields'
+import { shellLaunchPolicy, shellNeedsApproval, workspaceSandbox } from './shellLaunchPolicy'
 import { shellWaitSeconds, waitForShell } from './shellTimedWait'
 
 export async function createShellTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
   const workspaceShell = !!(context.workspace && context.findShell)
-  const capability = workspaceShell ? await shellCapability() : undefined
-  const docker = capability?.backend === 'docker'
-  const sandboxAvailable = capability?.automaticShellExecution === true
-    && (docker || supportsSandboxShell(context.shell, capability.platform))
+  const { available: sandboxAvailable, docker } = workspaceShell
+    ? await workspaceSandbox(context.shell)
+    : { available: false, docker: false }
   const fallbackRequests = new Map<string, string>()
 
   async function needsLaunchApproval(
@@ -34,30 +33,12 @@ export async function createShellTool(context: WorkspaceToolContext) {
     if (input.retry) return true
     const approvals = await current.approvals?.()
     if (isUnrestrictedAccess(approvals)) return false
-    if (!sandboxAvailable || (await current.isPlanMode?.())) {
-      return shellNeedsApproval(input.command, current, input.cwd)
-    }
-
-    const probe = await postSidecar<{ ready: boolean }>(
-      '/shell/sandbox/check',
-      {
-        ...workspaceArgs(current),
-        command: input.command,
-        allowedPaths: approvals?.paths,
-      },
-    ).catch(() => undefined)
-
-    if (!probe?.ready) {
+    const decision = await shellLaunchPolicy(input, current, sandboxAvailable,
+      approvals)
+    if (decision === 'fallback') {
       fallbackRequests.set(toolCallId, stableStringify(input))
-      return true
     }
-    if (!input.cwd) return false
-
-    const result = await checkToolPaths([], current, approvals?.paths, {
-      cwd: input.cwd,
-    })
-
-    return !result?.complete || result.uncovered.length > 0
+    return decision !== 'allow'
   }
 
   const dockerDescription =
@@ -71,7 +52,8 @@ export async function createShellTool(context: WorkspaceToolContext) {
   ) {
     const planMode = await context.isPlanMode?.()
     const requestedFallback = fallbackRequests.get(toolCallId)
-    const unrestricted = isUnrestrictedAccess(approvals)
+    const pathApproved = context.pathApprovedCalls?.has(toolCallId)
+    const unrestricted = isUnrestrictedAccess(approvals) && !pathApproved
 
     fallbackRequests.delete(toolCallId)
 
@@ -98,6 +80,10 @@ export async function createShellTool(context: WorkspaceToolContext) {
       && !unrestricted
     if (input.retry && (!sandbox || planMode || docker)) {
       throw new ToolError('Sandbox retry is unavailable in this mode')
+    }
+
+    if (!sandbox && pathApproved) {
+      throw new ToolError('A remembered path requires a sandboxed command')
     }
 
     const cwdGrant =
@@ -201,27 +187,6 @@ export async function createShellTool(context: WorkspaceToolContext) {
       )
     },
   })
-}
-
-async function shellCapability() {
-  const info = await getSidecar<{
-    sandbox?: {
-      platform: string
-      backend?: string
-      automaticShellExecution: boolean
-    }
-  }>('/shell/info').catch(() => undefined)
-
-  return info?.sandbox
-}
-
-function supportsSandboxShell(shell?: string, platform?: string) {
-  if (platform === 'win32') {
-    return (
-      !shell || /^(?:.*[\\/])?(?:cmd|powershell|pwsh)(?:\.exe)?$/i.test(shell)
-    )
-  }
-  return !shell || /^(?:\/bin\/)?(?:sh|bash|zsh)$/.test(shell)
 }
 
 function shouldBindSessionDir(
@@ -342,26 +307,6 @@ function jobRef(context: WorkspaceToolContext, toolCallId: string) {
     messageCreatedAt: context.messageCreatedAt,
     toolCallId,
   }
-}
-
-async function shellNeedsApproval(
-  command: string,
-  context: WorkspaceToolContext,
-  cwd?: string,
-): Promise<boolean> {
-  const approvals = await context.approvals?.()
-  if (isUnrestrictedAccess(approvals)) return false
-  if (!isReadOnlyShellCommand(command) && (await context.isPlanMode?.())) {
-    return true
-  }
-  if (!isToolAutoApproved(SHELL_TOOL_NAME, { command }, approvals)) return true
-  const result = await checkShellToolPaths(
-    command,
-    context,
-    approvals?.paths,
-    cwd,
-  )
-  return !result?.complete || result.uncovered.length > 0
 }
 
 async function* withJobNumber(

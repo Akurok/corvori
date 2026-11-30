@@ -5,7 +5,7 @@ import {
 } from '@cv/core/limits'
 import type { AskToolInput } from '@cv/core/types'
 import { isPendingAskPart } from '@cv/core/utils/ask'
-import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
+import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -134,7 +134,7 @@ export async function notifyToolApprovals(
   if (!row || !messageId) return
 
   for (const part of row.parts) {
-    if (!isPendingToolApproval(part)) continue
+    if (!isReviewableToolApproval(part)) continue
     const call = part as typeof part & {
       toolCallId?: string
       input?: unknown

@@ -16,6 +16,7 @@ import {
 } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
+import { queuePathRecheck } from '../chat/pendingPathApprovals'
 import {
   getProcessingSegmentRow,
   insertMessage,
@@ -28,6 +29,7 @@ import { withModelParts } from '../promptEvaluation/messageParts'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { getActiveStream } from '../session/memberships'
 import { reserveTaskDirectory } from '../session/sessionFiles'
+import { getApprovals } from '../session/state'
 import type { Session } from '../session/types'
 import { assertAgentAvailable } from '../skills/access'
 import {
@@ -158,6 +160,9 @@ async function park(
 
   const session = await getSessionWithWorkspace(ctx, stream.sessionId)
   const sessionId = session?.parent?.sessionId ?? stream.sessionId
+  // A grant can commit between the approval gate and this stream parking.
+  const { paths } = await getApprovals(ctx, sessionId)
+  if (paths?.length) await queuePathRecheck(ctx, stream, paths)
   if (status === 'awaiting_approval') {
     await notifyToolApprovals(ctx, stream, sessionId)
     return

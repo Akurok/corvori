@@ -29,8 +29,7 @@ export async function rememberApproval(
     if (input?.retry !== undefined) return
   }
   if (scope === 'paths') {
-    await rememberPaths(ctx, session, matched)
-    return
+    return rememberPaths(ctx, session, matched)
   }
 
   const approvals = await getApprovals(ctx, session._id)
@@ -84,7 +83,7 @@ async function rememberPaths(
     || isFileTool(matched.toolName)
   if (!supportsPathGrants || !matched.paths?.length) return
 
-  await allowToolPaths(ctx, {
+  return allowToolPaths(ctx, {
     sessionId: session._id,
     paths: matched.paths,
   })

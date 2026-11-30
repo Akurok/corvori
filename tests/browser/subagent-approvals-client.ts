@@ -5,7 +5,11 @@ import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
+const pathOverlap = new URLSearchParams(location.search).has('pathOverlap')
+
 type Part = {
+  approvalPathStatus?: 'paths'
+  approvalRecheck?: string
   type: 'tool-shell'
   wireCall?: { name: string; input: unknown }
   toolCallId: string
@@ -28,6 +32,7 @@ const part = (id: string): Part => ({
         },
       }
     : {}),
+  ...(pathOverlap && { approvalPathStatus: 'paths' }),
   input: { command: `git push origin ${id}` },
   state: 'approval-requested',
   approval: { id },
@@ -277,7 +282,7 @@ function query(name: string, args: Record<string, unknown>) {
       .map((request) => ({
         ...request,
         toolApprovals: {},
-        parts: pendingParts(request.sessionId),
+        parts: pendingParts(request.sessionId).filter((part) => !part.approvalRecheck),
       }))
       .filter((request) => request.parts.length)
   if (name.endsWith(':list') || name === 'streams:activeSessionIdsForSessions')
@@ -388,7 +393,9 @@ async function respond(
                     note: args.note as string | undefined,
                   },
                 }
-              : part,
+              : args.remember === 'paths'
+                ? { ...part, approvalRecheck: 'checking' }
+                : part,
           ),
         }
       : request,

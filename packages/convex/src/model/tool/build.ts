@@ -57,6 +57,7 @@ export type ToolBuildOptions = {
   agentId?: Id<'agents'>
   invokedBy?: Id<'users'>
   execution?: StreamExecutionArgs
+  pathApprovedCalls?: ReadonlySet<string>
   taskInvocation?: boolean
   shellWindowDeadline?: number
 }
@@ -74,13 +75,15 @@ export async function getEnabledTools(
   const ctx = options?.ctx
   const sessionId = session ? sharedSessionId(session) : undefined
   const execution = options?.execution
-  const taskApprovals = options?.taskInvocation && ctx && execution
+  const executionApprovals = ctx && execution
     ? (call?: FilesystemCall) =>
       ctx.runQuery(internal.streams._getExecutionApprovals, {
         ...execution,
         call,
       })
     : undefined
+
+  const taskApprovals = options?.taskInvocation ? executionApprovals : undefined
 
   // Approvals can be remembered mid-turn
   const approvals = taskApprovals
@@ -105,14 +108,11 @@ export async function getEnabledTools(
         ?? false,
       approvals,
       taskApprovals,
-      manuallyApproved: ctx && execution
-        ? async (call) => {
-          const current = await ctx.runQuery(
-            internal.streams._getExecutionApprovals,
-            { ...execution, call },
-          )
-          return current.manuallyApproved === true
-        }
+      pathApprovedCalls: options?.pathApprovedCalls,
+      pathPolicy: executionApprovals,
+      manuallyApproved: executionApprovals
+        ? async (call) =>
+          (await executionApprovals(call)).manuallyApproved === true
         : undefined,
       // Plan mode can be entered or approved mid-turn
       isPlanMode: ctx ? () => isPlanMode(ctx, sessionId) : undefined,

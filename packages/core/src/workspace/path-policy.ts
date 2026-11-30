@@ -125,3 +125,11 @@ export function pathApprovalStatus(
   }
   return result.uncovered.length ? 'paths' : null
 }
+
+function portablePath(path: string) {
+  return /^(?:[a-z]:\\|\\\\)/i.test(path) ? path.replaceAll('\\', '/') : path
+}
+
+export function isCanonicalPathAllowed(path: string, paths: string[]) {
+  return isPathAllowed(portablePath(path), paths.map(portablePath))
+}

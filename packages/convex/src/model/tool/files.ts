@@ -75,7 +75,9 @@ async function approvedFileArgs(
   return {
     ...fileWorkspaceArgs(context),
     allowedPaths: approvals?.paths,
-    allowOutsideWorkspace: true,
+    ...(context.pathApprovedCalls?.has(call.id)
+      ? { requirePathGrant: true }
+      : { allowOutsideWorkspace: true }),
   }
 }
 

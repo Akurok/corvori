@@ -13,6 +13,7 @@ import { getApprovals } from '../session/state'
 import { ownsExecution } from '../stream/execution'
 
 export type ExecutionApprovals = {
+  sessionPaths?: string[]
   approvals?: ToolApprovals
   taskApprovalRevision?: number
   manuallyApproved?: boolean
@@ -83,14 +84,15 @@ async function hasManualApproval(
         input?: unknown
         toolCallId?: string
         state?: string
-        approval?: { approved?: boolean }
+        approval?: { approved?: boolean; source?: string }
       }
       return (
-        saved?.toolCallId === call.id &&
-        saved.type === `tool-${call.name}` &&
-        saved.state === 'approval-responded' &&
-        saved.approval?.approved === true &&
-        stableStringify(saved.input) === stableStringify(call.input)
+        saved?.toolCallId === call.id
+        && saved.type === `tool-${call.name}`
+        && saved.state === 'approval-responded'
+        && saved.approval?.approved === true
+        && saved.approval.source !== 'path'
+        && stableStringify(saved.input) === stableStringify(call.input)
       )
     }) ?? false
   )
@@ -102,9 +104,23 @@ export async function executionApprovals(
   args: StreamExecutionArgs & { call?: FilesystemCall },
 ): Promise<ExecutionApprovals> {
   const stream = await ctx.db.get(args.streamId)
-  if (!ownsExecution(stream, args))
+  if (!ownsExecution(stream, args)) {
     error('Tool invocation is no longer active', 409)
+  }
 
+  return {
+    ...await streamApprovalPolicy(ctx, stream),
+    manuallyApproved: args.call
+      ? await hasManualApproval(ctx, stream, args.call)
+      : undefined,
+  }
+}
+
+/** Reads the same effective grants for parked and executing calls. */
+export async function streamApprovalPolicy(
+  ctx: QueryCtx,
+  stream: Doc<'streams'>,
+) {
   const [session, agent, task] = await Promise.all([
     getApprovals(ctx, stream.sessionId),
     ctx.db.get(stream.agentId),
@@ -117,9 +133,7 @@ export async function executionApprovals(
       mergeToolApprovals(session, agent?.autoApprove),
       policy?.grants,
     ),
+    sessionPaths: session.paths ?? [],
     taskApprovalRevision: policy?.revision,
-    manuallyApproved: args.call
-      ? await hasManualApproval(ctx, stream, args.call)
-      : undefined,
   }
 }

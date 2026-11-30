@@ -20,6 +20,8 @@ export function optimisticallyRespondApproval(
   store: OptimisticLocalStore,
   args: ApproveToolArgs,
 ) {
+  // Wait for the shared path decision before advancing to another request.
+  if (args.remember === 'paths') return
   if (args.childSessionId) {
     optimisticallyRespondChildApproval(store, args)
   }

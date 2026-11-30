@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { workspaceContextSchema } from './workspace/context'
 
 const fileAccessFields = {
+  requirePathGrant: z.literal(true).optional(),
   allowedPaths: z.array(z.string()).optional(),
   allowOutsideWorkspace: z.boolean().optional(),
 }

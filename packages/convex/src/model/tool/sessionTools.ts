@@ -119,6 +119,24 @@ export async function prepareSessionTools(
   }
 }
 
+function pathApprovedCallIds(parts: unknown[]) {
+  const ids = new Set<string>()
+  for (const part of parts) {
+    const saved = part as {
+      state?: string
+      approval?: { source?: string }
+      toolCallId?: string
+    }
+    if (
+      saved?.state === 'approval-responded' && saved.approval?.source === 'path'
+      && saved.toolCallId
+    ) {
+      ids.add(saved.toolCallId)
+    }
+  }
+  return ids
+}
+
 async function currentTools({
   ctx,
   data,
@@ -141,6 +159,7 @@ async function currentTools({
       messageCreatedAt: data.output._creationTime,
       agentId: data.agent._id,
       invokedBy: data.stream.invokedBy,
+      pathApprovedCalls: pathApprovedCallIds(data.output.parts),
       taskInvocation: !!data.stream.taskRunId,
       execution: {
         streamId: data.stream._id,

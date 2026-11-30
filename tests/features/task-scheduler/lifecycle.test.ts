@@ -644,7 +644,7 @@ test('a grant revoked during a queued call is blocked while a recorded one-time 
         return false
       },
     ),
-  ).rejects.toThrow('requires fresh approval')
+  ).rejects.toThrow('still needs approval')
   expect((await context.taskApprovals()).taskApprovalRevision).toBeUndefined()
   rows('messageContents').push({
     _id: 'content',
@@ -667,7 +667,13 @@ test('a grant revoked during a queued call is blocked while a recorded one-time 
       { ...approved, input: { command: 'git diff' } },
       async () => true,
     ),
-  ).rejects.toThrow('requires fresh approval')
+  ).rejects.toThrow('still needs approval')
+  const row = rows('messageContents').find((row) => row._id === 'content')!
+  row.parts = [{
+    type: 'tool-shell', toolCallId: approved.id, input: approved.input,
+    state: 'approval-responded', approval: { approved: true, source: 'path' },
+  }]
+  expect((await context.taskApprovals(approved)).manuallyApproved).toBe(false)
 })
 
 test('unavailable or changed task workspaces settle without launching and notify the owner', async () => {

@@ -32,6 +32,13 @@ export function isPendingToolApproval(
   return 'state' in part && part.state === 'approval-requested'
 }
 
+/** Returns requests that are ready for a human decision. */
+export function isReviewableToolApproval(
+  part: unknown,
+): part is { type: `tool-${string}`; state: 'approval-requested' } {
+  return isPendingToolApproval(part) && !('approvalRecheck' in part)
+}
+
 /** Reports whether any tool call still awaits approval. */
 export function hasPendingToolApprovals(parts: readonly unknown[]): boolean {
   return parts.some(isPendingToolApproval)
