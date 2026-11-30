@@ -34,3 +34,4 @@ jobs:
         with:
           name: sandbox-helpers-${{ matrix.arch }}
           path: ${{ runner.temp }}/linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error

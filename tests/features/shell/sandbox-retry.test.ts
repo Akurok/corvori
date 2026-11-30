@@ -13,6 +13,7 @@ import {
   createShellTool,
 } from '@cv/convex/model/tool/shellTools'
 import {
+  HOLD_HINTS,
   approvalRememberOption,
   approvalSummary,
 } from '@cv/core/approval-presentation'
@@ -46,12 +47,10 @@ const windows = process.platform === 'win32'
 const linux = process.platform === 'linux'
 const nativeSuite = describe.skipIf(process.env.CORVORI_NATIVE_TEST !== '1')
 
-test('retry requests accept only a job ID and explain the host access', () => {
+test('retry requests accept only a job ID and use the retry hold hint', () => {
   const retry = { jobId: '1' }
   expect(shellRetryField.parse(retry)).toEqual(retry)
-  expect(approvalSummary('shell', { retry })).toContain(
-    'This retry grants your user account’s filesystem and network access.',
-  )
+  expect(approvalSummary('shell', { retry })).toContain(HOLD_HINTS.retry)
   expect(
     shellRetryField.safeParse({ ...retry, access: 'network' }).success,
   ).toBe(false)
@@ -514,9 +513,9 @@ nativeSuite('native shell retry approval', () => {
       ),
     ).toBeUndefined()
     const summary = approvalSummary('shell', request)
-    expect(summary).toContain('Run once outside the sandbox')
+    expect(summary).toContain('Run outside the sandbox')
     expect(summary).toContain(request.description)
-    expect(summary).toContain('filesystem and network')
+    expect(summary).toContain(HOLD_HINTS.retry)
     const runs = await Promise.allSettled([
       execute(request, call),
       execute(request, call),

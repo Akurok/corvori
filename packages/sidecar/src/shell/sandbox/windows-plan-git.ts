@@ -22,14 +22,18 @@ export async function stageWindowsGitStatus(
   ).catch((error: unknown) => {
     if (
       !(error as { stderr?: string }).stderr?.includes('not a git repository')
-    )
+    ) {
       throw error
+    }
   })
   if (!result) return
+
   const [top, metadata] = result.stdout.trimEnd().split(/\r?\n/)
   if (!top || !metadata) throw new Error('Could not locate the Git worktree')
+
   const root = await realpath(top)
   if (!roots.some((allowed) => !isOutside(allowed, root))) return
+
   const view = await projectDockerWorkspace(
     scratch,
     {
@@ -41,6 +45,7 @@ export async function stageWindowsGitStatus(
     },
     true,
   )
+
   return {
     cwd: view.staged(cwd),
     argv: [

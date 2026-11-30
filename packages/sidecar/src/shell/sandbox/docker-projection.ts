@@ -1,4 +1,4 @@
-import { type Stats, constants, createWriteStream } from 'node:fs'
+import { constants, createWriteStream, type Stats } from 'node:fs'
 import { lstat, mkdir, open, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -22,19 +22,26 @@ type Entry = { target: string; state: FileState }
 type Manifest = Map<string, Entry>
 type Change = { target: string; before?: FileState; after?: FileState }
 type Visitor = (source: string, target: string, info: Stats) => Promise<void>
+
 export type TrackDockerEdit = (target: string) => Promise<void>
 
 const MAX_ENTRIES = 50_000
 const MAX_BYTES = 512 * 1024 * 1024
+
 const hostPathKey = (target: string) =>
   process.platform === 'win32' ? target.toLowerCase() : target
 
 /** Keep projected roots in a separate tree from the content store and host workspace. */
 export function dockerGuestPath(target: string) {
-  if (process.platform !== 'win32') return `/mnt/host${target}`
-  if (!/^[a-z]:\\/i.test(target))
+  if (process.platform !== 'win32') {
+    return `/mnt/host${target}`
+  }
+  if (!/^[a-z]:\\/i.test(target)) {
     throw new Error('Docker sandbox requires a local Windows drive')
-  return `/mnt/${target[0]!.toLowerCase()}${target.slice(2).replaceAll('\\', '/')}`
+  }
+  return `/mnt/${target[0]!.toLowerCase()}${
+    target.slice(2).replaceAll('\\', '/')
+  }`
 }
 
 function contained(roots: string[], target: string) {
@@ -46,9 +53,9 @@ function readable(policy: ProjectionPolicy, target: string) {
     if (isOutside(deny, target)) return true
     return policy.readExceptions.some(
       (root) =>
-        isOutside(root, deny) &&
-        !isOutside(deny, root) &&
-        !isOutside(root, target),
+        isOutside(root, deny)
+        && !isOutside(deny, root)
+        && !isOutside(root, target),
     )
   })
 }
@@ -57,21 +64,18 @@ function writable(policy: ProjectionPolicy, target: string) {
   const protectedName =
     /(^|[\\/])(?:\.git|\.gitignore|node_modules|\.venv)([\\/]|$)/i
   return (
-    !protectedName.test(target) &&
-    contained(policy.writable, target) &&
-    !contained(policy.readonly, target) &&
-    readable(policy, target)
+    !protectedName.test(target)
+    && contained(policy.writable, target)
+    && !contained(policy.readonly, target)
+    && readable(policy, target)
   )
 }
 
 function checkName(name: string) {
-  const invalid = /[<>:"/\\|?*\p{Cc}]|[. ]$/u
-  const reserved =
-    /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9¹²³]|LPT[0-9¹²³])$/i
-  if (invalid.test(name) || reserved.test(name.split('.')[0]!.trimEnd())) {
-    throw new Error(
-      'Docker sandbox encountered an unsupported Windows filename',
-    )
+  const invalid = /[<>:"/\\|?*\p{Cc}]|[. ]$/u // dprint-ignore
+  const reserved = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9¹²³]|LPT[0-9¹²³])$/i
+  if (invalid.test(name) || reserved.test(name.split('.')[0]!.trimEnd())) { // dprint-ignore
+    throw new Error('Docker sandbox encountered an unsupported Windows filename')
   }
 }
 
@@ -85,8 +89,9 @@ async function walk(
   const pending = [{ source, target }]
   let visited = 0
   while (pending.length) {
-    if (++visited > MAX_ENTRIES)
+    if (++visited > MAX_ENTRIES) {
       throw new Error('Docker workspace exceeds the entry limit')
+    }
     const item = pending.pop()!
     if (!include(item.target)) continue
     await assertPlainPath(path.dirname(item.source))
@@ -99,8 +104,9 @@ async function walk(
       continue
     }
     if (!info.isDirectory()) {
-      if (publishing)
+      if (publishing) {
         throw new Error('Docker sandbox cannot publish links or special files')
+      }
       continue
     }
     await visit(item.source, item.target, info)
@@ -122,8 +128,9 @@ async function capture(
   files: Manifest,
 ) {
   const state = await captureFile(storage, source)
-  if (!state || state.symlink)
+  if (!state || state.symlink) {
     throw new Error('Docker workspace file changed during capture')
+  }
   files.set(hostPathKey(target), { target, state })
   return state
 }
@@ -134,15 +141,18 @@ function changes(before: Manifest, after: Manifest, policy: ProjectionPolicy) {
     const original = before.get(key)
     const next = after.get(key)
     if (
-      original?.state.hash === next?.state.hash &&
-      original?.target === next?.target
-    )
+      original?.state.hash === next?.state.hash
+      && original?.target === next?.target
+    ) {
       continue
+    }
     const target = original?.target ?? next!.target
-    if (original && next && original.target !== next.target)
+    if (original && next && original.target !== next.target) {
       throw new Error('Docker sandbox cannot publish a case-only rename')
-    if (!writable(policy, target))
+    }
+    if (!writable(policy, target)) {
       throw new Error('Docker sandbox changed a protected workspace file')
+    }
     result.push({ target, before: original?.state, after: next?.state })
   }
   return result
@@ -181,8 +191,9 @@ async function publishChanges(
   } catch (error) {
     for (const edit of started.reverse()) {
       const current = await captureFile(storage, edit.target)
-      if (sameFile(current, edit.after))
+      if (sameFile(current, edit.after)) {
         await installFile(storage, edit.target, edit.before)
+      }
     }
     throw error
   }
@@ -195,13 +206,14 @@ async function copyInput(source: string, target: string, info: Stats) {
   try {
     const before = await file.stat()
     if (
-      !before.isFile() ||
-      before.nlink !== 1 ||
-      before.ino !== info.ino ||
-      before.dev !== info.dev ||
-      before.size !== info.size
-    )
+      !before.isFile()
+      || before.nlink !== 1
+      || before.ino !== info.ino
+      || before.dev !== info.dev
+      || before.size !== info.size
+    ) {
       throw new Error('Workspace file changed during capture')
+    }
     await mkdir(path.dirname(target), { recursive: true })
     const stream = file.createReadStream({ end: before.size, autoClose: false })
     await pipeline(
@@ -210,11 +222,12 @@ async function copyInput(source: string, target: string, info: Stats) {
     )
     const after = await file.stat()
     if (
-      stream.bytesRead !== before.size ||
-      after.mtimeMs !== before.mtimeMs ||
-      after.ctimeMs !== before.ctimeMs
-    )
+      stream.bytesRead !== before.size
+      || after.mtimeMs !== before.mtimeMs
+      || after.ctimeMs !== before.ctimeMs
+    ) {
       throw new Error('Workspace file changed during capture')
+    }
   } finally {
     await file.close()
   }
@@ -230,13 +243,16 @@ export async function projectDockerWorkspace(
   const storage = new CheckpointStorage(path.join(temporary, 'contents'))
   const original: Manifest = new Map()
   const copied = new Set<string>()
+  const roots = [...new Set([...policy.roots, ...policy.readExceptions])]
+
   const staged = (target: string) =>
     path.join(view, ...dockerGuestPath(target).split('/').slice(2))
+
   const include = (target: string) =>
-    isOutside(temporary, target) &&
-    readable(policy, target) &&
-    !/(^|[\\/])(?:node_modules|\.venv)([\\/]|$)/i.test(target)
-  const roots = [...new Set([...policy.roots, ...policy.readExceptions])]
+    isOutside(temporary, target)
+    && readable(policy, target)
+    && !/(^|[\\/])(?:node_modules|\.venv)([\\/]|$)/i.test(target)
+
   let bytes = 0
   for (const root of roots) {
     await walk(
@@ -252,16 +268,18 @@ export async function projectDockerWorkspace(
         const key = hostPathKey(target)
         if (original.has(key) || copied.has(key)) return
         bytes += info.size
-        if (bytes > MAX_BYTES)
+        if (bytes > MAX_BYTES) {
           throw new Error('Docker workspace exceeds the byte limit')
+        }
         if (discardChanges) {
           await copyInput(source, copy, info)
           copied.add(key)
           return
         }
         const state = await capture(storage, source, target, original)
-        if (state.size !== info.size)
+        if (state.size !== info.size) {
           throw new Error('Workspace file changed during capture')
+        }
         await installFile(storage, copy, state)
       },
       false,
@@ -271,8 +289,9 @@ export async function projectDockerWorkspace(
   return {
     staged,
     async publish(track?: TrackDockerEdit) {
-      if (discardChanges)
+      if (discardChanges) {
         throw new Error('This workspace copy cannot publish changes')
+      }
       const final: Manifest = new Map()
       let bytes = 0
       for (const root of roots) {
@@ -284,8 +303,9 @@ export async function projectDockerWorkspace(
             if (info.isDirectory() || final.has(hostPathKey(target))) return
             const state = await capture(storage, source, target, final)
             bytes += state.size
-            if (bytes > MAX_BYTES)
+            if (bytes > MAX_BYTES) {
               throw new Error('Docker workspace exceeds the byte limit')
+            }
           },
           true,
         )

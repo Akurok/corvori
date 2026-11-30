@@ -13,37 +13,44 @@ const execute = promisify(execFile)
 export async function githubInvocation(command: string, roots: string[]) {
   const words = directGitHubQuery(command)
   if (!words) throw new Error('This command cannot use the GitHub CLI grant')
+
   const configured = process.env.CORVORI_GH_BINARY
   const candidates = configured
     ? [configured]
     : process.platform === 'win32'
-      ? [
-          join(
-            process.env.ProgramFiles ?? 'C:\\Program Files',
-            'GitHub CLI',
-            'gh.exe',
-          ),
-        ]
-      : ['/usr/bin/gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
+    ? [
+      join(
+        process.env.ProgramFiles ?? 'C:\\Program Files',
+        'GitHub CLI',
+        'gh.exe',
+      ),
+    ]
+    : ['/usr/bin/gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
+
   for (const path of candidates) {
-    if (!isAbsolute(path))
+    if (!isAbsolute(path)) {
       throw new Error('Configure an absolute GitHub CLI path')
+    }
     const file = await realpath(path).catch(() => undefined)
     if (!file) continue
-    if (roots.some((root) => !isOutside(root, file) || !isOutside(root, path)))
+    if (
+      roots.some((root) => !isOutside(root, file) || !isOutside(root, path))
+    ) {
       throw new Error('The granted GitHub CLI must be outside the workspace')
+    }
     return { file, args: words.slice(1) }
   }
+
   throw new Error('Install the GitHub CLI to use the saved gh grant')
 }
 
 export function githubConfigDirectory() {
   return resolve(
-    process.env.GH_CONFIG_DIR ||
-      (process.platform === 'win32' &&
-        process.env.APPDATA &&
-        join(process.env.APPDATA, 'GitHub CLI')) ||
-      resolve(
+    process.env.GH_CONFIG_DIR
+      || (process.platform === 'win32'
+        && process.env.APPDATA
+        && join(process.env.APPDATA, 'GitHub CLI'))
+      || resolve(
         process.env.XDG_CONFIG_HOME || resolve(homedir(), '.config'),
         'gh',
       ),
@@ -70,9 +77,9 @@ export async function githubEnvironment(
             HOME: homedir(),
             ...(process.platform === 'win32'
               ? {
-                  SystemRoot: process.env.SystemRoot,
-                  LOCALAPPDATA: process.env.LOCALAPPDATA,
-                }
+                SystemRoot: process.env.SystemRoot,
+                LOCALAPPDATA: process.env.LOCALAPPDATA,
+              }
               : { PATH: '/usr/bin:/bin' }),
             GH_CONFIG_DIR: trusted,
             GH_PROMPT_DISABLED: '1',

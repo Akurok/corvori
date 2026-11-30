@@ -1,21 +1,10 @@
 import { execFile } from 'node:child_process'
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-import {
-  type DockerEngine,
-  probeWindowsDocker,
-  selectWindowsDockerFallback,
-} from './docker-preview'
+import { type DockerEngine, probeWindowsDocker, selectWindowsDockerFallback } from './docker-preview'
 import { preparePreview } from './preview'
 import { previewAvailable } from './preview-platform'
 
@@ -37,6 +26,7 @@ async function probe(docker?: DockerEngine) {
     await writeFile(join(cwd, '.gitignore'), 'protected\n')
     await writeFile(join(cwd, 'protected'), 'hidden')
     const windows = process.platform === 'win32' && !docker
+
     await writeFile(
       join(cwd, 'probe.cjs'),
       [
@@ -51,6 +41,7 @@ async function probe(docker?: DockerEngine) {
         "process.stdout.write(fs.readFileSync('probe'))",
       ].join('\n'),
     )
+
     const job = await preparePreview(
       {
         sessionId: 'probe',
@@ -63,6 +54,7 @@ async function probe(docker?: DockerEngine) {
       undefined,
       docker,
     )
+
     try {
       const { file, args, env } = job.prepared
       const { stdout } = await execute(file, args, {
@@ -70,12 +62,14 @@ async function probe(docker?: DockerEngine) {
         env,
         timeout: 15000,
       })
-      if (stdout !== 'ready')
+      if (stdout !== 'ready') {
         throw new Error('Workspace probe did not return its expected output')
+      }
       if (job.publish) {
         await job.publish()
-        if ((await readFile(join(cwd, 'probe'), 'utf8')) !== 'ready')
+        if ((await readFile(join(cwd, 'probe'), 'utf8')) !== 'ready') {
           throw new Error('Docker sandbox could not publish its workspace edit')
+        }
       }
       return true
     } finally {
@@ -111,10 +105,9 @@ export function sandboxReady() {
   }
   return (readiness ??= qualifySandbox().catch((error: unknown) => {
     // Only this fixed, credential-free startup probe can supply diagnostic output.
-    detail =
-      error instanceof Error
-        ? error.message.slice(0, 1800)
-        : 'Sandbox startup check failed'
+    detail = error instanceof Error
+      ? error.message.slice(0, 1800)
+      : 'Sandbox startup check failed'
     return false
   }))
 }

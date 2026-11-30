@@ -36,11 +36,15 @@ export class ShellRetryAuthorization {
   }
 
   private check(input: StartShellJobInput) {
-    if (this.spent) throw new Error('This job already used its one-time retry')
-    if (identity(input) !== this.original)
+    if (this.spent) {
+      throw new Error('This job already used its one-time retry')
+    }
+    if (identity(input) !== this.original) {
       throw new Error('The original shell invocation or workspace has changed')
-    if (!input.toolCallId || !input.retry)
+    }
+    if (!input.toolCallId || !input.retry) {
       throw new Error('Missing retry request')
+    }
     return input.toolCallId
   }
 
@@ -50,8 +54,9 @@ export class ShellRetryAuthorization {
 
   consume(input: StartShellJobInput) {
     const toolCallId = this.check(input)
-    if (this.requestedToolCallId !== toolCallId)
+    if (this.requestedToolCallId !== toolCallId) {
       throw new Error('This retry request has expired')
+    }
     this.spent = true
   }
 }

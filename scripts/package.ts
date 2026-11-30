@@ -1,16 +1,6 @@
-import {
-  linuxHelperAsset,
-  linuxHelperNames,
-} from '@cv/core/shell/linux-helpers'
+import { linuxHelperAsset, linuxHelperNames } from '@cv/core/shell/linux-helpers'
 import { releaseName } from '@cv/core/update/source'
-import {
-  chmod,
-  copyFile,
-  mkdir,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { projectRoot } from './runner/config'
@@ -122,8 +112,8 @@ async function assertNoSymlinks(staging: string) {
   })
   if (found) {
     throw new Error(
-      `Release archives must not contain symlinks, found:\n${found}\n` +
-        'Add an `export-ignore` attribute for them in .gitattributes.',
+      `Release archives must not contain symlinks, found:\n${found}\n`
+        + 'Add an `export-ignore` attribute for them in .gitattributes.',
     )
   }
 }
@@ -135,7 +125,10 @@ async function writeReleaseFile(staging: string, version: string) {
 
   await writeFile(
     join(staging, 'release.json'),
-    `${JSON.stringify({ commit, publishedAt: new Date().toISOString(), version }, null, 2)}\n`,
+    `${
+      JSON.stringify({ commit, publishedAt: new Date().toISOString(), version },
+        null, 2)
+    }\n`,
   )
 }
 

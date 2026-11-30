@@ -7,7 +7,7 @@ import { type ShellOutputInput } from './shellContracts'
 import { type PostSidecar } from './shellContracts'
 import { type ShellJobOptions } from './shellContracts'
 import { type ShellJobResume } from './shellContracts'
-import { TermOutputAccumulator, lostOutput } from './shellOutput'
+import { lostOutput, TermOutputAccumulator } from './shellOutput'
 import { readShellPage } from './shellPage'
 import { shellWaitSeconds, waitForShell } from './shellTimedWait'
 import { isJobNotFound, watchJob } from './shellWatch'
@@ -60,10 +60,9 @@ export async function* executeShellJob(
   options: ShellJobOptions = {},
 ): AsyncGenerator<ShellToolOutput> {
   const post = options.post ?? postSidecar
-  const wait =
-    input.wait_seconds === undefined
-      ? undefined
-      : shellWaitSeconds(input.wait_seconds)
+  const wait = input.wait_seconds === undefined
+    ? undefined
+    : shellWaitSeconds(input.wait_seconds)
   const background = wait === 0
 
   const { jobId } = await post<StartResponse>(
@@ -79,17 +78,18 @@ export async function* executeShellJob(
       ...(jobNumber != null && { jobNumber }),
       status: 'background',
       exitCode: null,
-      text: `Started background job ${jobNumber ?? jobId}. The job reports back on exit. Use shell_output to inspect progress or kill_shell to stop it.`,
+      text: `Started background job ${
+        jobNumber ?? jobId
+      }. The job reports back on exit. Use shell_output to inspect progress or kill_shell to stop it.`,
       term: '',
       termOffset: 0,
     }
     return
   }
 
-  const outputs =
-    wait !== undefined
-      ? waitForShell(context, jobId, Date.now() + wait * 1000, options, true)
-      : watchJob(context, jobId, { ...options, post, detachOnBackground: true })
+  const outputs = wait !== undefined
+    ? waitForShell(context, jobId, Date.now() + wait * 1000, options, true)
+    : watchJob(context, jobId, { ...options, post, detachOnBackground: true })
 
   for await (const output of outputs) {
     yield jobNumber == null ? output : { ...output, jobNumber }

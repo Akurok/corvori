@@ -1,8 +1,4 @@
-import {
-  type LinuxSandboxParams,
-  cleanupBwrapMountPoints,
-  wrapCommandWithSandboxLinux,
-} from '@anthropic-ai/sandbox-runtime/dist/sandbox/linux-sandbox-utils.js'
+import { cleanupBwrapMountPoints, type LinuxSandboxParams, wrapCommandWithSandboxLinux } from '@anthropic-ai/sandbox-runtime/dist/sandbox/linux-sandbox-utils.js'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 
@@ -10,14 +6,18 @@ import { readFile } from 'node:fs/promises'
 const policy: LinuxSandboxParams = JSON.parse(
   await readFile(process.argv[2]!, 'utf8'),
 )
+
 let child: ChildProcess | undefined
 let cancelled = false
+
 function cancel(signal: NodeJS.Signals) {
   cancelled = true
   child?.kill(signal)
 }
+
 process.on('SIGINT', cancel)
 process.on('SIGTERM', cancel)
+
 try {
   const command = await wrapCommandWithSandboxLinux(policy)
   if (cancelled) {

@@ -1,7 +1,4 @@
-import {
-  buildShellCommandLine,
-  joinWindowsCommandLine,
-} from '@anthropic-ai/sandbox-runtime/dist/sandbox/mxc-sandbox-utils.js'
+import { buildShellCommandLine, joinWindowsCommandLine } from '@anthropic-ai/sandbox-runtime/dist/sandbox/mxc-sandbox-utils.js'
 import type { ContainerRequest } from '@microsoft/mxc-sdk/v1'
 import { realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, parse, resolve } from 'node:path'
@@ -62,27 +59,31 @@ export async function windowsRequest(
     ...input.roots.map((root) => parse(root).root),
     ...input.readonly,
   ]
+
   if (shell) {
-    if (!['cmd.exe', 'powershell.exe', 'pwsh.exe'].includes(name))
+    if (!['cmd.exe', 'powershell.exe', 'pwsh.exe'].includes(name)) {
       throw new Error('Unsupported Windows sandbox shell')
+    }
     const shellHome = dirname(executable)
     if (
       input.roots.some(
         (root) => !isOutside(root, shellHome) || !isOutside(shellHome, root),
       )
-    )
+    ) {
       throw new Error('The Windows shell installation overlaps the workspace')
+    }
   }
-  const command =
-    shell && name === 'cmd.exe'
-      ? buildShellCommandLine(
-          { exe: executable, args: shell.args.slice(0, -1) },
-          input.command,
-        )
-      : joinWindowsCommandLine([
-          executable,
-          ...(shell?.args ?? input.argv!.slice(1)),
-        ])
+
+  const command = shell && name === 'cmd.exe'
+    ? buildShellCommandLine(
+      { exe: executable, args: shell.args.slice(0, -1) },
+      input.command,
+    )
+    : joinWindowsCommandLine([
+      executable,
+      ...(shell?.args ?? input.argv!.slice(1)),
+    ])
+
   const request: ContainerRequest = {
     command,
     workingDirectory: input.cwd,
@@ -105,21 +106,24 @@ export async function windowsRequest(
     inheritDefaultEnvironment: false,
     ui: { disable: false, clipboard: 'none', allowInputInjection: false },
   }
+
   const { probe } = await import('@microsoft/mxc-sdk/v1')
   const facts = probe(request)
   if (
-    facts.error ||
-    facts.tier !== 'base-container' ||
-    facts.needsDaclAugmentation ||
-    !facts.probes.baseContainerSupportsDenyPaths
-  )
+    facts.error
+    || facts.tier !== 'base-container'
+    || facts.needsDaclAugmentation
+    || !facts.probes.baseContainerSupportsDenyPaths
+  ) {
     throw new Error(
       'Windows BaseContainer cannot enforce this workspace policy. Request the command again for approval.',
     )
+  }
 
   const policy = join(input.temporary, 'policy.json')
   await writeFile(policy, JSON.stringify(request), { flag: 'wx', mode: 0o600 })
   const worker = windowsWorker()
+
   return {
     file: input.runtime,
     args: [worker, policy],

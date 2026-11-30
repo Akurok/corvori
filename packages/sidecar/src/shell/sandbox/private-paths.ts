@@ -2,6 +2,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+import { APP_ID } from '@cv/core/const'
 import { dataRoot } from '../../agent-files/storage'
 import { isOutside } from '../../mcp/workspace/access'
 import { ensurePlainDirectory } from '../../session-files/storage'
@@ -18,8 +19,9 @@ export function shellJobDirectory() {
 
 async function systemScratchRoot() {
   const uid = process.getuid?.()
-  const name =
-    uid === undefined ? 'corvori-shell-scratch' : `corvori-shell-scratch-${uid}`
+  const name = uid === undefined
+    ? `${APP_ID}-shell-scratch`
+    : `${APP_ID}-shell-scratch-${uid}`
   return join(await realpath(tmpdir()), name)
 }
 
@@ -30,8 +32,9 @@ export async function ensureSystemScratchRoot() {
   const uid = process.getuid?.()
   if (uid !== undefined) {
     const directory = await stat(root)
-    if (directory.uid !== uid || (directory.mode & 0o077) !== 0)
+    if (directory.uid !== uid || (directory.mode & 0o077) !== 0) {
       throw new Error('Shell temporary storage must be private')
+    }
   }
   return root
 }
@@ -46,17 +49,19 @@ export async function privateShellPaths(
     ? dataRoot()
     : join(data, 'sidecar')
   const storage = [data, sidecar]
+  const personal = [env?.SESSION_DIR, env?.AGENT_DIR]
+  const hidden = new Set<string>()
+
   const credentials = [
     ...(process.platform === 'linux' ? [] : [await systemScratchRoot()]),
     resolve('.env'),
     resolve('.env.local'),
     githubConfigDirectory(),
     ...['.ssh', '.aws', '.git-credentials'].map((name) =>
-      join(homedir(), name),
+      join(homedir(), name)
     ),
   ]
-  const personal = [env?.SESSION_DIR, env?.AGENT_DIR]
-  const hidden = new Set<string>()
+
   for (const path of [...storage, ...credentials]) {
     const canonical = await realpath(path).catch(
       (error: NodeJS.ErrnoException) => {

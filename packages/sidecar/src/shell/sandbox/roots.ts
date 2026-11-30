@@ -15,6 +15,7 @@ async function validateHostPaths(roots: string[]) {
   const helpers: string[] = []
   const cli = process.env.CORVORI_GH_BINARY
   if (cli) helpers.push(cli, await realpath(cli).catch(() => cli))
+
   for (const path of [
     '/usr/bin',
     '/bin',
@@ -27,20 +28,22 @@ async function validateHostPaths(roots: string[]) {
   ]) {
     helpers.push(path, await realpath(path).catch(() => path))
   }
+
   for (const root of roots) {
     const overlapsHelper = helpers.some(
       (path) => !isOutside(root, path) || !isOutside(path, root),
     )
-    if (!isOutside(root, temporary) || overlapsHelper)
+    if (!isOutside(root, temporary) || overlapsHelper) {
       throw new Error(
         'A sandbox workspace overlaps a host tool or temporary directory',
       )
+    }
   }
 }
 
 function runtimePaths() {
-  const runtime =
-    (process.versions.bun && process.env.NODE_BINARY) || process.execPath
+  const runtime = (process.versions.bun && process.env.NODE_BINARY)
+    || process.execPath
   const linux = process.platform === 'linux' ? linuxPaths() : undefined
   const moduleDirectories = createRequire(import.meta.url).resolve.paths(
     '@anthropic-ai/sandbox-runtime',

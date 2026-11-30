@@ -11,17 +11,20 @@ export function seatbeltDenial(record: {
   eventMessage?: string
 }) {
   if (
-    record.processID !== 0 &&
-    record.processImagePath !== '/usr/libexec/sandboxd'
-  )
+    record.processID !== 0
+    && record.processImagePath !== '/usr/libexec/sandboxd'
+  ) {
     return
+  }
+
   const message = record.eventMessage
   if (typeof message !== 'string' || message.length > 8192) return
+
   const match =
-    /^Sandbox: [^\n]+? deny(?:\(\d+\))? (file-read-data|file-write-[\w-]+|network-outbound)(?: ([^\r\n]*))?\n(CMD64_[\w+/=]+_END_\w+_SBX)$/.exec(
-      message.trim(),
-    )
+    /^Sandbox: [^\n]+? deny(?:\(\d+\))? (file-read-data|file-write-[\w-]+|network-outbound)(?: ([^\r\n]*))?\n(CMD64_[\w+/=]+_END_\w+_SBX)$/
+      .exec(message.trim())
   if (!match) return
+
   const [, operation, target, tag] = match
   const access = operation === 'network-outbound' ? 'network' : 'filesystem'
   const denial: ShellDenial = {
@@ -29,6 +32,7 @@ export function seatbeltDenial(record: {
     operation,
     ...(target && { target: target.slice(0, 512) }),
   }
+
   return { tag, denial }
 }
 
@@ -37,11 +41,13 @@ export async function readSeatbeltDenials(
   started: number,
 ): Promise<ShellDenial[]> {
   if (!/^CMD64_[\w+/=]+_END_\w+_SBX$/.test(tag)) return []
+
   const seconds = Math.ceil((Date.now() - started) / 1000) + 2
   const predicate =
-    '(processID == 0 OR processImagePath == "/usr/libexec/sandboxd") AND eventMessage ENDSWITH "' +
-    tag +
-    '"'
+    '(processID == 0 OR processImagePath == "/usr/libexec/sandboxd") AND eventMessage ENDSWITH "'
+    + tag
+    + '"'
+
   const result = await execute(
     '/usr/bin/log',
     [
@@ -55,6 +61,7 @@ export async function readSeatbeltDenials(
     ],
     { timeout: 2500, maxBuffer: 256 * 1024 },
   ).catch(() => undefined)
+
   const denials: ShellDenial[] = []
   for (const line of result?.stdout.split('\n') ?? []) {
     if (!line.startsWith('{')) continue
@@ -70,9 +77,11 @@ export async function readSeatbeltDenials(
       !denials.some(
         (d) => d.operation === denial.operation && d.target === denial.target,
       )
-    )
+    ) {
       denials.push(denial)
+    }
     if (denials.length >= 4) break
   }
+
   return denials
 }

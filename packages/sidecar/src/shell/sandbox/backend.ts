@@ -1,9 +1,4 @@
-import {
-  SandboxManager,
-  type SandboxRuntimeConfig,
-  VENDORED_SRT_WIN_EXE,
-  WindowsSandboxError,
-} from '@anthropic-ai/sandbox-runtime'
+import { SandboxManager, type SandboxRuntimeConfig, VENDORED_SRT_WIN_EXE, WindowsSandboxError } from '@anthropic-ai/sandbox-runtime'
 import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
 import { resolve } from 'node:path'
 
@@ -70,10 +65,11 @@ export async function initializeBackend(
   } catch (error) {
     if (mxcOnly) throw error
     if (
-      !(error instanceof WindowsSandboxError) ||
-      error.code !== 'backend_unsupported'
-    )
+      !(error instanceof WindowsSandboxError)
+      || error.code !== 'backend_unsupported'
+    ) {
       throw error
+    }
     await SandboxManager.reset()
   }
   // Provisioning needs a separate, user-initiated administrator action.

@@ -6,16 +6,13 @@ import { promisify } from 'node:util'
 
 import { isOutside } from '../../mcp/workspace/access'
 import type { PreparedShell, ShellEnvironment } from '../launch'
-import {
-  type ProjectionPolicy,
-  type TrackDockerEdit,
-  dockerGuestPath,
-  projectDockerWorkspace,
-} from './docker-projection'
+import { dockerGuestPath, projectDockerWorkspace, type ProjectionPolicy, type TrackDockerEdit } from './docker-projection'
 
 const execute = promisify(execFile)
 const imageTag = 'docker.io/library/node:24.22.3-bookworm'
+
 type Connection = { file: string; host: string; env: NodeJS.ProcessEnv }
+
 export type DockerEngine = Connection & { image: string }
 
 export type DockerLaunch = {
@@ -59,6 +56,7 @@ export async function probeWindowsDocker(
 ): Promise<DockerEngine> {
   const programFiles = process.env.ProgramFiles
   if (!programFiles) throw new Error('Cannot locate Docker Desktop on Windows')
+
   const file = await realpath(
     path.join(programFiles, 'Docker/Docker/resources/bin/docker.exe'),
   )
@@ -69,11 +67,11 @@ export async function probeWindowsDocker(
       SystemRoot: process.env.SystemRoot,
       DOCKER_CONFIG: temporary,
     },
-  }
-  if (
-    (await docker(connection, ['info', '--format', '{{.OSType}}'])) !== 'linux'
-  )
+  } // dprint-ignore
+  if ((await docker(connection, ['info', '--format', '{{.OSType}}'])) !== 'linux') {
     throw new Error('Docker Desktop must be running Linux containers')
+  }
+
   const image = await docker(connection, [
     'image',
     'inspect',
@@ -81,11 +79,13 @@ export async function probeWindowsDocker(
     '--format',
     '{{.Id}}',
   ]).catch(() => '')
+
   if (!/^sha256:[a-f0-9]{64}$/.test(image)) {
     throw new Error(
       `Docker sandbox image is missing. Pull ${imageTag} in Docker Desktop.`,
     )
   }
+
   return { ...connection, image }
 }
 
@@ -107,9 +107,8 @@ async function mountArgs(
   const args: string[] = []
   for (const root of launch.policy.roots) {
     await lstat(staged(root))
-    const readOnly =
-      !!launch.readOnly ||
-      !launch.policy.writable.some((target) => !isOutside(root, target))
+    const readOnly = !!launch.readOnly
+      || !launch.policy.writable.some((target) => !isOutside(root, target))
     args.push(
       '--mount',
       bindMount(staged(root), dockerGuestPath(root), readOnly),
@@ -210,17 +209,18 @@ export async function prepareDockerPreview(
     publish: launch.readOnly
       ? undefined
       : async (track?: TrackDockerEdit) => {
-          const status = await docker(engine, [
-            'container',
-            'inspect',
-            name,
-            '--format',
-            '{{.State.Status}} {{.State.ExitCode}}',
-          ])
-          if (status !== 'exited 0')
-            throw new Error('Docker sandbox did not exit successfully')
-          await cleanup()
-          await view.publish(track)
-        },
+        const status = await docker(engine, [
+          'container',
+          'inspect',
+          name,
+          '--format',
+          '{{.State.Status}} {{.State.ExitCode}}',
+        ])
+        if (status !== 'exited 0') {
+          throw new Error('Docker sandbox did not exit successfully')
+        }
+        await cleanup()
+        await view.publish(track)
+      },
   }
 }

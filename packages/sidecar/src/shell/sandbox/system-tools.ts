@@ -4,15 +4,18 @@ import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
+
 let tools: ReturnType<typeof findSystemTools> | undefined
 
 /** Locate a full Python installation on the sidecar's startup PATH. */
 async function windowsPython(windows: string) {
   const system = join(windows, 'System32')
+
   const found = await execute(join(system, 'where.exe'), ['python.exe'], {
     cwd: system,
     timeout: 3000,
   }).catch(() => undefined)
+
   for (const candidate of found?.stdout.trim().split(/\r?\n/) ?? []) {
     if (!isAbsolute(candidate)) continue
     const root = dirname(candidate)
@@ -21,8 +24,9 @@ async function windowsPython(windows: string) {
         (file) => file.isFile(),
         () => false,
       )
-    )
+    ) {
       return realpath(root)
+    }
   }
 }
 
@@ -47,20 +51,27 @@ async function findSystemTools() {
       reads: python ? [gitHome, python] : [gitHome],
     }
   }
-  if (process.platform !== 'darwin') return fallback
+  if (process.platform !== 'darwin') {
+    return fallback
+  }
+
   const selected = await execute('/usr/bin/xcode-select', ['-p'], {
     cwd: '/',
     env: { PATH: '/usr/bin:/bin' },
     timeout: 3000,
   }).catch(() => undefined)
+
   const developer = selected?.stdout.trim()
   if (!developer || !isAbsolute(developer)) return fallback
+
   const bin = join(developer, 'usr/bin')
   const git = await realpath(join(bin, 'git'))
   const python = await realpath(join(bin, 'python3')).catch(() => undefined)
   const reads = [git]
-  if (python)
+  if (python) {
     reads.push(python, join(developer, 'Library/Frameworks/Python3.framework'))
+  }
+
   return {
     git,
     path: [python && dirname(python), dirname(git), fallback.path]

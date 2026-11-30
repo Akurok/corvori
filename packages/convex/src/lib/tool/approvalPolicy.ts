@@ -5,21 +5,16 @@ import { shellRetry } from '@cv/core/shell/retry'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
-import {
-  analyzeShellCommand,
-  isFileTool,
-  isPathForbidden,
-  isReadOnlyShellCommand,
-  toolNamesForApproval,
-} from './approval'
+import { analyzeShellCommand, isFileTool, isPathForbidden, isReadOnlyShellCommand, toolNamesForApproval } from './approval'
 
 export function alwaysLabel(
   toolName: string,
   input: unknown,
   approvals: ToolApprovals | undefined,
 ): string | null {
-  if (toolName === CALL_MCP_TOOL_NAME)
+  if (toolName === CALL_MCP_TOOL_NAME) {
     return 'Always allow this MCP target for this session'
+  }
   if (toolName !== SHELL_TOOL_NAME) {
     return toolNamesForApproval(toolName).length > 1
       ? 'Allow edits for this session'
@@ -34,15 +29,6 @@ export function alwaysLabel(
   if (unapproved.length === 0) return null
 
   return formatAlwaysAllowLabel(unapproved)
-}
-
-// prettier-ignore
-export const HOLD_HINTS: Record<NonNullable<ApprovalHold>, string> = {
-  retry: 'If approved, this command will re-run outside the sandbox.',
-  forbidden: 'This command is trying to access a forbidden path.',
-  plan: 'Plan mode is enabled and this command is not recognized as read-only.',
-  paths: 'This accesses git-ignored files or paths outside the workspace.',
-  analysis: 'This command\'s file paths cannot be automatically verified.',
 }
 
 export function approvalHold(

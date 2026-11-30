@@ -1,8 +1,5 @@
 import type { EvaluationRequest } from '@cv/core/interpreter/request'
-import {
-  MAX_MESSAGE_PART_BYTES,
-  MAX_PROMPT_CONTENT_CHARS,
-} from '@cv/core/limits'
+import { MAX_MESSAGE_PART_BYTES, MAX_PROMPT_CONTENT_CHARS } from '@cv/core/limits'
 import type { ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import type { z } from 'zod'
@@ -27,7 +24,7 @@ export async function runEvaluationShell(
 ): Promise<string> {
   try {
     const home = input.workspace.agentHome
-    return await withAgentFiles(home?.homeId ?? home?.agentId, () =>
+    return await withAgentFiles(home?.homeId ?? home?.agentId, () => (
       withWorkspaceOperation(input.sessionId, async () => {
         const directory = await resolveShellDirectory(input)
         const roots = [
@@ -62,8 +59,8 @@ export async function runEvaluationShell(
         } finally {
           await finishCheckpointJob(input.sessionId, command.pid)
         }
-      }),
-    )
+      })
+    ))
   } catch {
     return 'Error: could not run shell command'
   }
@@ -81,23 +78,25 @@ async function launch(
 ) {
   signal.throwIfAborted()
 
-  const command =
-    args.length === 1 ? args[0] : { file: args[0], args: args.slice(1) }
+  const command = args.length === 1
+    ? args[0]
+    : { file: args[0], args: args.slice(1) }
+
   const job = input.unrestricted
     ? undefined
     : await prepareAuxiliaryShell(
-        {
-          ...input,
-          cwd: directory.cwd,
-          environment: directory.environment,
-          command:
-            typeof command === 'string'
-              ? command
-              : 'exec ' + args.map(shellWord).join(' '),
-        },
-        roots,
-        typeof command === 'string' ? undefined : args,
-      )
+      {
+        ...input,
+        cwd: directory.cwd,
+        environment: directory.environment,
+        command: typeof command === 'string'
+          ? command
+          : 'exec ' + args.map(shellWord).join(' '),
+      },
+      roots,
+      typeof command === 'string' ? undefined : args,
+    )
+
   const start = () =>
     spawnShellPipes(
       {
@@ -122,9 +121,8 @@ async function launch(
 
   signal.addEventListener('abort', kill, { once: true })
   const publish = job?.publish
-  const onSuccess =
-    publish &&
-    (() =>
+  const onSuccess = publish
+    && (() =>
       checkpoints().write(input.sessionId, roots, async (writer) => {
         signal.throwIfAborted()
         await publish(writer.trackFile)
@@ -148,7 +146,9 @@ function collectOutput(
   return new Promise<string>((resolve, reject) => {
     let output = ''
     let size = 0
-    const limit = kind === 'message' ? MAX_MESSAGE_PART_BYTES : MAX_PROMPT_CONTENT_CHARS // prettier-ignore
+    const limit = kind === 'message'
+      ? MAX_MESSAGE_PART_BYTES
+      : MAX_PROMPT_CONTENT_CHARS // prettier-ignore
     let oversized = false
     let failed = false
 
@@ -186,7 +186,9 @@ function collectOutput(
           ? `terminated by ${signal}`
           : `exited with status ${code}`
         resolve(
-          `${output}${output && !output.endsWith('\n') ? '\n' : ''}Error: shell command ${status}`,
+          `${output}${
+            output && !output.endsWith('\n') ? '\n' : ''
+          }Error: shell command ${status}`,
         )
       }
     })

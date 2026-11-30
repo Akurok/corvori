@@ -86,8 +86,8 @@ export async function runPromptEvaluation(
   } catch (error) {
     // A transient transport failure must reconnect using the same reservation.
     if (
-      error instanceof TypeError ||
-      (error instanceof Error && error.name === 'TimeoutError')
+      error instanceof TypeError
+      || (error instanceof Error && error.name === 'TimeoutError')
     ) {
       await sleep(pollMs)
       return 'waiting'
@@ -132,13 +132,12 @@ async function watch(
     const state = await ctx.runQuery(api._get, { id })
     if (state?.evaluation.state !== 'pending') break
 
-    const grant =
-      status.call === undefined
-        ? undefined
-        : {
-            call: status.call,
-            allowed: state.allowed,
-          }
+    const grant = status.call === undefined
+      ? undefined
+      : {
+        call: status.call,
+        allowed: state.allowed,
+      }
     if (!grant) await sleep(pollMs)
 
     status = await request<Status>('status', { ...ref, grant })
@@ -176,26 +175,26 @@ async function sidecarInput(
   options: Options,
 ) {
   const { session, agent, evaluation } = data
-  const userSend =
-    evaluation.target.kind === 'message' &&
-    evaluation.target.origin === 'userSend'
+  const userSend = evaluation.target.kind === 'message'
+    && evaluation.target.origin === 'userSend'
   const sessionWorkspace = session.workspace
 
-  if (agent && data.invoker.role === 'admin')
+  if (agent && data.invoker.role === 'admin') {
     session.workspace = await resolvePersonalWorkspace(agent, session.workspace)
+  }
 
-  const toolNames =
-    options.toolNames ??
-    (agent
+  const toolNames = options.toolNames
+    ?? (agent
       ? resolveToolManifest({
-          ...data,
-          agent,
-          resources: {
-            settings: data.ownerSettings,
-            mcpServers: data.mcpServers,
-          },
-          spawnableAgents: [],
-        }).names
+        ...data,
+        agent,
+        resources: {
+          settings: data.ownerSettings,
+          mcpServers: data.mcpServers,
+        },
+        spawnableAgents: [],
+      })
+        .names
       : [])
 
   const context = buildEvalContext({
@@ -204,8 +203,8 @@ async function sidecarInput(
     model: options.model ?? data.model,
   })
 
-  const canReadFiles =
-    context.isAdmin && toolNames.includes(READ_FILE_TOOL_NAME)
+  const canReadFiles = context.isAdmin
+    && toolNames.includes(READ_FILE_TOOL_NAME)
 
   return {
     texts: inputTexts(data),
@@ -231,9 +230,9 @@ function shellInput(
   if (userSend && !sessionWorkspace) return { shellWorkspaceRequired: true }
 
   const { session, agent, invokerSettings, ownerSettings } = data
-  const workspace = filesystemWorkspace(
-    userSend ? { ...session, workspace: sessionWorkspace } : session,
-  )
+  const workspace = filesystemWorkspace(userSend
+    ? { ...session, workspace: sessionWorkspace }
+    : session)
 
   return {
     shell: {
@@ -251,12 +250,12 @@ function shellInput(
 
 function inputTexts(data: NonNullable<EvaluationInput>): string[] {
   if (data.evaluation.inputParts) {
-    return data.evaluation.inputParts
-      .filter(isUnevaluatedTextPart)
-      .map((part) => part.text)
+    return data.evaluation.inputParts.filter(isUnevaluatedTextPart).map((
+      part,
+    ) => part.text)
   }
   return data.items.flatMap(({ item }) =>
-    'content' in item && item.enabled ? [item.content] : [],
+    'content' in item && item.enabled ? [item.content] : []
   )
 }
 
@@ -278,7 +277,7 @@ async function publish(
     const parts = data.evaluation.inputParts?.map((part) =>
       isUnevaluatedTextPart(part)
         ? { ...part, text: texts[index++], evaluationRendered: true }
-        : part,
+        : part
     )
     if (!parts) await stageItems(ctx, id, data.items, texts)
     await ctx.runMutation(api._finish, { id, parts, writes })

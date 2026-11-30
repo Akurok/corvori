@@ -8,21 +8,13 @@ import { isOutside } from '../../mcp/workspace/access'
 import type { StartShellJobInput } from '../job-protocol'
 import { type PreparedShell, shellWord } from '../launch'
 import { withBoundSessionDir } from '../system-shell'
-import {
-  type DockerEngine,
-  prepareDockerPreview,
-  windowsDockerFallback,
-} from './docker-preview'
+import { type DockerEngine, prepareDockerPreview, windowsDockerFallback } from './docker-preview'
 import type { TrackDockerEdit } from './docker-projection'
 import { prepareGitQuery } from './git'
 import { githubEnvironment, githubInvocation } from './github'
 import { snapshotGitPaths } from './ignore-snapshot'
 import { linuxPaths, previewAvailable, wrapPreview } from './preview-platform'
-import {
-  ensureSystemScratchRoot,
-  privateShellPaths,
-  shellJobDirectory,
-} from './private-paths'
+import { ensureSystemScratchRoot, privateShellPaths, shellJobDirectory } from './private-paths'
 import { sandboxRoots } from './roots'
 import { systemTools } from './system-tools'
 import { stageWindowsGitStatus } from './windows-plan-git'
@@ -45,23 +37,28 @@ async function filesystemPolicy(
   const { git: executable } = await systemTools()
   await execute(executable, ['init', '--bare', '--quiet', emptyRepo])
   const workspaceRoots = [...new Set([...roots, ...personal])]
+
   const directories = await Promise.all(
     workspaceRoots.map(async (root) =>
-      (await stat(root)).isDirectory() ? root : undefined,
+      (await stat(root)).isDirectory() ? root : undefined
     ),
   )
+
   const snapshots = await Promise.all(
     directories
       .filter((root): root is string => !!root)
       .map((root) =>
-        snapshotGitPaths(root, emptyRepo, personal.includes(root)),
+        snapshotGitPaths(root, emptyRepo, personal.includes(root))
       ),
   )
+
   const granted = (path: string) =>
     grants.some((grant) => !isOutside(grant, path))
+
   const hidden = snapshots
     .flatMap((snapshot) => snapshot.hidden)
     .filter((path) => !granted(path))
+
   // Pin rules in ancestors of protected entries, even where no nested rule exists at launch.
   const rules = new Set<string>()
   for (const entry of hidden) {
@@ -73,25 +70,26 @@ async function filesystemPolicy(
       rules.add(join(parent, '.gitignore'))
     }
   }
+
   const blockedReads = [...hidden, ...privatePaths]
   const writableExceptions = [scratch, ...personal]
   // Linux mounts hidden storage over its host contents, leaving only explicit grants.
-  const directoryMasks =
-    process.platform === 'linux'
-      ? blockedReads.filter((mask) =>
-          writableExceptions.some(
-            (path) => path !== mask && !isOutside(mask, path),
-          ),
-        )
-      : []
+  const directoryMasks = process.platform === 'linux'
+    ? blockedReads.filter((mask) =>
+      writableExceptions.some(
+        (path) => path !== mask && !isOutside(mask, path),
+      )
+    )
+    : []
   const privateWrites = privatePaths.filter((path) =>
-    roots.some((root) => !isOutside(root, path)),
+    roots.some((root) => !isOutside(root, path))
   )
   const protectedWrites = [...hidden, ...privateWrites].filter(
     (path) => !directoryMasks.includes(path),
   )
   const linux = process.platform === 'linux' ? linuxPaths() : undefined
   const executables = [runtime, ...(linux ? [linux.seccomp, linux.socat] : [])]
+
   return {
     readConfig: {
       denyOnly: [],
@@ -100,7 +98,7 @@ async function filesystemPolicy(
         ...workspaceRoots,
         scratch,
         ...executables.filter((path) =>
-          blockedReads.some((parent) => !isOutside(parent, path)),
+          blockedReads.some((parent) => !isOutside(parent, path))
         ),
       ],
     },
@@ -113,10 +111,9 @@ async function filesystemPolicy(
           ? []
           : workspaceRoots.filter((root) => !runtimeReadOnly.includes(root))),
       ],
-      denyWithinAllow:
-        process.platform === 'darwin'
-          ? ['**/.gitignore', '**/.git', '**/node_modules', '**/.venv']
-          : [],
+      denyWithinAllow: process.platform === 'darwin'
+        ? ['**/.gitignore', '**/.git', '**/node_modules', '**/.venv']
+        : [],
       literalDenyWithinAllow: [
         ...runtimeReadOnly,
         ...protectedWrites,
@@ -125,8 +122,8 @@ async function filesystemPolicy(
           .flatMap((snapshot) => snapshot.readOnly)
           .filter(
             (path) =>
-              !['node_modules', '.venv'].includes(basename(path)) ||
-              !granted(path),
+              !['node_modules', '.venv'].includes(basename(path))
+              || !granted(path),
           ),
       ],
     },
@@ -134,10 +131,13 @@ async function filesystemPolicy(
 }
 
 function runtimeEnvironment(runtime: string, path: string, scratch: string) {
-  if (process.platform !== 'win32')
+  if (process.platform !== 'win32') {
     return { PATH: path + ':/usr/sbin:/sbin:' + dirname(runtime) }
+  }
+
   const systemRoot = process.env.SystemRoot
   if (!systemRoot) throw new Error('Missing Windows system directory')
+
   return {
     PATH: [dirname(runtime), path, join(systemRoot, 'System32')].join(
       delimiter,
@@ -171,41 +171,53 @@ export async function preparePreview(
   docker?: DockerEngine,
 ): Promise<SandboxPreview> {
   docker ??= windowsDockerFallback()
-  if (!previewAvailable())
+  if (!previewAvailable()) {
     throw new Error('Shell sandbox preview is unavailable')
+  }
+
   const runtime = await realpath(
     (process.versions.bun && process.env.NODE_BINARY) || process.execPath,
   )
+
   if (
-    process.platform === 'linux' &&
-    process.versions.bun &&
-    !process.env.NODE_BINARY
-  )
+    process.platform === 'linux'
+    && process.versions.bun
+    && !process.env.NODE_BINARY
+  ) {
     throw new Error(
       'The Linux sandbox worker requires the packaged Node runtime',
     )
+  }
+
   const grants = input.grantedPaths ?? []
   const authorizedRoots = [...new Set([...roots, ...grants])]
   const scope = await sandboxRoots(authorizedRoots, input.environment)
   const { roots: workspaceRoots } = scope
   const windows = process.platform === 'win32'
   const shell = input.shell || '/bin/bash'
+
   if (
-    !windows &&
-    !['/bin/sh', '/bin/bash', '/bin/zsh', 'bash', 'zsh', 'sh'].includes(shell)
-  )
+    !windows
+    && !['/bin/sh', '/bin/bash', '/bin/zsh', 'bash', 'zsh', 'sh'].includes(
+      shell,
+    )
+  ) {
     throw new Error('The sandbox preview requires a system shell')
+  }
+
   const binShell = shell.startsWith('/') ? shell : '/bin/' + shell
   const jobs = shellJobDirectory()
   await mkdir(jobs, { recursive: true, mode: 0o700 })
   const temporary = await realpath(await mkdtemp(join(jobs, 'job-')))
   let detachedScratch: string | undefined
+
   const cleanup = async () => {
     const paths = detachedScratch ? [temporary, detachedScratch] : [temporary]
     await Promise.all(
       paths.map((path) => rm(path, { recursive: true, force: true })),
     )
   }
+
   try {
     const jobsOverlapWorkspace = workspaceRoots.some(
       (root) => !isOutside(root, jobs),
@@ -218,13 +230,12 @@ export async function preparePreview(
     const scratch = detachedScratch ?? join(temporary, 'tmp')
     if (!detachedScratch) await mkdir(scratch)
     const tools = await systemTools()
-    const github =
-      input.githubQuery && !docker
-        ? await githubInvocation(input.command, workspaceRoots)
-        : undefined
+    const github = input.githubQuery && !docker
+      ? await githubInvocation(input.command, workspaceRoots)
+      : undefined
     const env = {
-      ...(github &&
-        (await githubEnvironment(github.file, scratch, workspaceRoots))),
+      ...(github
+        && (await githubEnvironment(github.file, scratch, workspaceRoots))),
       ...input.environment,
       HOME: scratch,
       TMPDIR: scratch,
@@ -283,16 +294,15 @@ export async function preparePreview(
       }
     }
     if (windows) {
-      const status =
-        input.readOnlyWorkspace && git?.subcommand === 'status'
-          ? await stageWindowsGitStatus(
-              input.cwd,
-              git.argv,
-              scratch,
-              workspaceRoots,
-              permissions.readConfig.literalDenyOnly,
-            )
-          : undefined
+      const status = input.readOnlyWorkspace && git?.subcommand === 'status'
+        ? await stageWindowsGitStatus(
+          input.cwd,
+          git.argv,
+          scratch,
+          workspaceRoots,
+          permissions.readConfig.literalDenyOnly,
+        )
+        : undefined
       const prepared = await windowsRequest({
         roots: workspaceRoots,
         runtime,
@@ -301,11 +311,10 @@ export async function preparePreview(
         cwd: status?.cwd ?? input.cwd,
         shell: input.shell,
         command: original,
-        argv:
-          status?.argv ??
-          git?.argv ??
-          (github && [github.file, ...github.args]) ??
-          directArgv,
+        argv: status?.argv
+          ?? git?.argv
+          ?? (github && [github.file, ...github.args])
+          ?? directArgv,
         hidden: permissions.readConfig.literalDenyOnly,
         exceptions: permissions.readConfig.literalAllowWithinDeny,
         readonly: [
@@ -317,9 +326,8 @@ export async function preparePreview(
       })
       return { prepared, cleanup }
     }
-    const command =
-      git?.command ??
-      (github
+    const command = git?.command
+      ?? (github
         ? 'exec ' + [github.file, ...github.args].map(shellWord).join(' ')
         : original)
     const policy = {
@@ -331,15 +339,14 @@ export async function preparePreview(
       ...permissions,
     }
     const prepared = await wrapPreview(policy, temporary, runtime, env)
-    const tag =
-      process.platform === 'darwin'
-        ? prepared.args
-            .at(-1)
-            ?.match(/; LogTag: (CMD64_[\w+/=]+_END_\w+_SBX)/)?.[1]
-        : undefined
+    const tag = process.platform === 'darwin'
+      ? prepared.args
+        .at(-1)
+        ?.match(/; LogTag: (CMD64_[\w+/=]+_END_\w+_SBX)/)?.[1]
+      : undefined
     const trustedTag = tag?.startsWith(
-      'CMD64_' + Buffer.from(policy.commandId).toString('base64') + '_END_',
-    )
+        'CMD64_' + Buffer.from(policy.commandId).toString('base64') + '_END_',
+      )
       ? tag
       : undefined
     return {

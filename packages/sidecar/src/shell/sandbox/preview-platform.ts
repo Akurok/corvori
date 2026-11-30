@@ -38,13 +38,15 @@ function findLinuxPaths() {
 /** Check the launch dependencies before running the packaged isolation probe. */
 export function previewAvailable() {
   const override = process.env.CORVORI_SHELL_SANDBOX_PREVIEW
-  if (override === '0' || (process.versions.bun && override !== '1'))
-    return false
+  // dprint-ignore
+  if (override === '0' || (process.versions.bun && override !== '1')) return false
   if (process.platform === 'darwin') return existsSync('/usr/bin/sandbox-exec')
   if (process.platform === 'win32') return existsSync(windowsWorker())
   if (process.platform !== 'linux') return false
+
   const paths = linuxPaths()
   if (!paths || !existsSync(paths.worker)) return false
+
   try {
     accessSync(paths.seccomp, constants.X_OK)
     return true
@@ -60,8 +62,9 @@ export async function wrapPreview(
   env: NodeJS.ProcessEnv,
 ): Promise<PreparedShell> {
   if (process.platform === 'darwin') {
-    const { wrapCommandWithSandboxMacOS } =
-      await import('@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js')
+    const { wrapCommandWithSandboxMacOS } = await import(
+      '@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js'
+    )
     const command = wrapCommandWithSandboxMacOS({
       ...policy,
       readConfig: policy.readConfig,

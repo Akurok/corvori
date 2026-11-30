@@ -2,12 +2,7 @@ import { spawn } from 'node:child_process'
 import { basename } from 'node:path'
 
 import type { ShellJobProcess } from './pty'
-import {
-  type ShellInvocation,
-  jobEnv,
-  shellInvocation,
-  shellPath,
-} from './system-shell'
+import { jobEnv, type ShellInvocation, shellInvocation, shellPath } from './system-shell'
 
 export type ShellEnvironment = {
   AGENT_DIR?: string
@@ -41,11 +36,15 @@ export function shellWord(word: string) {
 export function prepareShellLaunch(input: LaunchInput, terminal?: Terminal) {
   if (input.prepared) {
     const { file, args, env } = input.prepared
-    if (!terminal || terminal === 'pty')
+    if (!terminal || terminal === 'pty') {
       return { file, args, env, cwd: input.prepared.cwd ?? input.cwd }
+    }
     // util-linux script takes a shell string. Quote each word of the already prepared native invocation.
     const words = [file, ...args].map(shellWord)
-    const sized = `stty cols ${terminal.cols} rows ${terminal.rows} 2>/dev/null; exec ${words.join(' ')}`
+    const sized =
+      `stty cols ${terminal.cols} rows ${terminal.rows} 2>/dev/null; exec ${
+        words.join(' ')
+      }`
     return {
       file: '/usr/bin/script',
       args: ['-qefc', sized, '/dev/null'],
@@ -53,16 +52,17 @@ export function prepareShellLaunch(input: LaunchInput, terminal?: Terminal) {
       cwd: input.cwd,
     }
   }
-  const { command, cwd, environment, shell } = input
-  const extra: Record<string, string> = terminal
-    ? { TERM: 'xterm-256color' }
-    : {}
+
+  const { command, cwd, environment, shell } = input // dprint-ignore
+  const extra: Record<string, string> = terminal ? { TERM: 'xterm-256color' } : {}
   let invocation: ShellInvocation
+
   if (typeof command !== 'string') {
     invocation = command
   } else if (terminal && terminal !== 'pty') {
     extra.SHELL = shellPath(shell)
-    const sized = `stty cols ${terminal.cols} rows ${terminal.rows} 2>/dev/null; ${command}`
+    const sized =
+      `stty cols ${terminal.cols} rows ${terminal.rows} 2>/dev/null; ${command}`
     invocation = { file: 'script', args: ['-qefc', sized, '/dev/null'] }
   } else {
     invocation = shellInvocation(command, shell)
@@ -74,11 +74,12 @@ export function prepareShellLaunch(input: LaunchInput, terminal?: Terminal) {
 /** cmd /s /c strips one outer quote pair and parses the payload verbatim. */
 export function cmdArguments(file: string, args: string[]) {
   if (
-    process.platform !== 'win32' ||
-    basename(file).toLowerCase() !== 'cmd.exe' ||
-    args.at(-2) !== '/c'
-  )
+    process.platform !== 'win32'
+    || basename(file).toLowerCase() !== 'cmd.exe'
+    || args.at(-2) !== '/c'
+  ) {
     return
+  }
   return [...args.slice(0, -1), '"' + args.at(-1) + '"']
 }
 

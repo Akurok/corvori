@@ -1,15 +1,23 @@
-import {
-  CALL_MCP_TOOL_NAME,
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-  SHELL_TOOL_NAME,
-} from './const'
+import { CALL_MCP_TOOL_NAME, ENTER_PLAN_MODE_TOOL_NAME, EXIT_PLAN_MODE_TOOL_NAME, SHELL_TOOL_NAME } from './const'
 import { shellRetry } from './shell/retry'
 import type { RememberScope } from './types/tools'
 
 /** Explains why an otherwise remembered call still needs approval. */
 export type ApprovalHold =
-  'forbidden' | 'plan' | 'paths' | 'analysis' | 'retry' | null
+  | 'forbidden'
+  | 'plan'
+  | 'paths'
+  | 'analysis'
+  | 'retry'
+  | null
+
+export const HOLD_HINTS: Record<NonNullable<ApprovalHold>, string> = {
+  retry: 'This command requires broader system access in order to run.',
+  forbidden: 'This command is trying to access a forbidden path.',
+  plan: 'Plan mode is enabled and this command is not recognized as read-only.',
+  paths: 'This accesses git-ignored files or paths outside the workspace.',
+  analysis: "This command's file paths cannot be automatically verified.",
+}
 
 type RememberOption = { remember: RememberScope; label: string }
 
@@ -78,10 +86,14 @@ export function approvalSummary(toolName: string, input: unknown): string {
   const plan = PLAN_APPROVALS[toolName]
   if (plan) return plan.heading
   const retry = toolName === SHELL_TOOL_NAME ? shellRetry(input) : undefined
-  if (retry)
-    return `${retry.label} · Job ${retry.jobId}. ${retry.scope} Agent’s reason: ${getDescription(input) ?? ''}`
-  if (toolName === SHELL_TOOL_NAME)
+  if (retry) {
+    return `${retry.label} · Job ${retry.jobId}. ${HOLD_HINTS.retry} Agent’s reason: ${
+      getDescription(input) ?? ''
+    }`
+  }
+  if (toolName === SHELL_TOOL_NAME) {
     return getDescription(input) ?? 'Run a shell command'
+  }
   return `${toolDisplayName(toolName, input)}: ${summarizeInput(input)}`
 }
 
@@ -92,9 +104,8 @@ export function toolDisplayName(
   title?: string,
 ) {
   if (toolName !== CALL_MCP_TOOL_NAME) return title || toolName
-  const tool =
-    input && typeof input === 'object'
-      ? (input as { tool?: unknown }).tool
-      : undefined
+  const tool = input && typeof input === 'object'
+    ? (input as { tool?: unknown }).tool
+    : undefined
   return typeof tool === 'string' ? tool : title || toolName
 }

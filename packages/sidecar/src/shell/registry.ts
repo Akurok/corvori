@@ -20,10 +20,10 @@ export type { ShellJobStatus } from './job-protocol'
 export type { StartShellJobInput } from './job-protocol'
 export type { ShellJobSummary } from './job-protocol'
 export type { PollResult } from './job-protocol'
+export type { ShellStreamEvent } from './job-protocol'
 export type { RingSnapshot } from './output-ring'
 export type { RingSubscription } from './output-ring'
 export { OutputRing } from './output-ring'
-export type { ShellStreamEvent } from './job-protocol'
 export { ShellJobSubscriber } from './subscriber'
 
 const MAX_RUNNING_PER_SESSION = 8
@@ -72,10 +72,11 @@ export async function startShellJob(
   }
 
   if (input.retry) checkShellRetry(input).consume(input)
-  const preview =
-    input.sandbox && !input.retry
-      ? await preparePreview(input, [...new Set(roots)])
-      : undefined
+
+  const preview = input.sandbox && !input.retry
+    ? await preparePreview(input, [...new Set(roots)])
+    : undefined
+
   const proc = await spawnJob({
     prepared: preview?.prepared,
     command: input.boundSessionDir
@@ -94,10 +95,9 @@ export async function startShellJob(
   const job: ShellJob = {
     jobId: nextJobId(),
     sandboxed: preview !== undefined,
-    retryAuthorization:
-      preview && preview.backend !== 'docker'
-        ? new ShellRetryAuthorization(input)
-        : undefined,
+    retryAuthorization: preview && preview.backend !== 'docker'
+      ? new ShellRetryAuthorization(input)
+      : undefined,
     retryOf: input.retry?.jobId,
     agentId: input.agentId,
     homeId: input.homeId,
@@ -196,15 +196,18 @@ function requireJob(jobId: string, sessionId: string): ShellJob {
 }
 
 export function checkShellRetry(input: StartShellJobInput) {
-  if (!input.sandbox || !input.retry)
+  if (!input.sandbox || !input.retry) {
     throw new Error('Sandbox retry unavailable')
+  }
   const job = requireJob(input.retry.jobId, input.sessionId)
-  if (job.status !== 'done' || job.exitCode === null || job.exitCode === 0)
+  if (job.status !== 'done' || job.exitCode === null || job.exitCode === 0) {
     throw new Error(
       'Only a failed shell job can be retried outside the sandbox',
     )
-  if (!job.retryAuthorization)
+  }
+  if (!job.retryAuthorization) {
     throw new Error('This job has no sandbox retry available')
+  }
   return job.retryAuthorization
 }
 
@@ -223,10 +226,9 @@ export function pollShellJob(
   const job = requireJob(jobId, sessionId)
   const { text, start, end } = job.ring.read(offset, options.limit)
   const bufferEnd = job.ring.endOffset
-  const tail =
-    options.tailChars === undefined
-      ? undefined
-      : job.ring.read(Math.max(0, bufferEnd - options.tailChars))
+  const tail = options.tailChars === undefined
+    ? undefined
+    : job.ring.read(Math.max(0, bufferEnd - options.tailChars))
   return {
     chunk: text,
     nextOffset: end,
@@ -237,15 +239,15 @@ export function pollShellJob(
     waiting: job.waiting,
     bufferEnd,
     ...(job.sandboxed && { sandboxed: true }),
-    ...(job.status === 'done' &&
-    job.exitCode &&
-    job.retryAuthorization?.available
+    ...(job.status === 'done'
+        && job.exitCode
+        && job.retryAuthorization?.available
       ? {
-          retryCwd: job.retryAuthorization.cwd,
-          ...(job.sandboxDenials?.length && {
-            sandboxDenials: job.sandboxDenials,
-          }),
-        }
+        retryCwd: job.retryAuthorization.cwd,
+        ...(job.sandboxDenials?.length && {
+          sandboxDenials: job.sandboxDenials,
+        }),
+      }
       : {}),
     ...(tail && { term: tail.text, termOffset: tail.start }),
   }
@@ -364,8 +366,8 @@ export function killSessionShellJobs(
 ): number {
   const targets = runningSessionJobs(sessionId).filter(
     (job) =>
-      (includeBackground || !job.background) &&
-      (owner === undefined || job.owner === owner),
+      (includeBackground || !job.background)
+      && (owner === undefined || job.owner === owner),
   )
   for (const job of targets) {
     job.endReason = 'killed'
@@ -378,8 +380,8 @@ export function killSessionShellJobs(
 export function hasRunningAgentJobs(agentId: string): boolean {
   return [...jobs.values()].some(
     (job) =>
-      (job.homeId === agentId || job.agentId === agentId) &&
-      job.status === 'running',
+      (job.homeId === agentId || job.agentId === agentId)
+      && job.status === 'running',
   )
 }
 
@@ -404,13 +406,14 @@ export function hasRunningWorkspaceJobs(
   completingShellJobId?: string,
 ) {
   return [...jobs.values()].some((job) => {
-    if (job.status !== 'running' || job.jobId === completingShellJobId)
+    if (job.status !== 'running' || job.jobId === completingShellJobId) {
       return false
+    }
     if (ownerSessions.includes(job.sessionId)) return false
     return roots.some((root) =>
       job.roots?.some(
         (other) => !isOutside(root, other) || !isOutside(other, root),
-      ),
+      )
     )
   })
 }

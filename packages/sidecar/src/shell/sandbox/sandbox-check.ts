@@ -1,7 +1,4 @@
-import {
-  SandboxManager,
-  WindowsSandboxError,
-} from '@anthropic-ai/sandbox-runtime'
+import { SandboxManager, WindowsSandboxError } from '@anthropic-ai/sandbox-runtime'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -15,16 +12,19 @@ import { sandboxReady } from './readiness'
 
 const vendor = resolve(process.argv[2])
 const dataDir = resolve(process.env.CHAT_DATA_DIR || '.data')
-process.env.PATH =
-  dirname(process.execPath) + delimiter + (process.env.PATH ?? '')
 const mxcOnly = process.argv.includes('--mxc-only')
+const automaticShellExecution = await sandboxReady()
+const original = process.cwd()
+
+// dprint-ignore
+process.env.PATH = dirname(process.execPath) + delimiter + (process.env.PATH ?? '')
+
 const cwd = await realpath(
   await mkdtemp(
     join(process.env.RUNNER_TEMP || tmpdir(), 'corvori-native-check-'),
   ),
 )
-const automaticShellExecution = await sandboxReady()
-const original = process.cwd()
+
 try {
   process.chdir(cwd)
   await promisify(execFile)('git', ['init', '--quiet'], { cwd })
@@ -39,6 +39,7 @@ try {
       "catch (error) { if (!['EACCES', 'EPERM', 'ENOENT'].includes(error.code)) throw error }",
     ].join('\n'),
   )
+
   const policy = await workspaceProbePolicy(cwd, vendor, dataDir)
   const backend = await initializeBackend(policy, mxcOnly)
   const launch = await prepareProbeCommand({
@@ -49,11 +50,13 @@ try {
     filesystem: policy.filesystem,
   })
   const result = await launch()
+
   if (result.status || (await readFile('output', 'utf8')) !== 'ready') {
     throw new Error(
       'The native workspace write and protected read check failed',
     )
   }
+
   console.log(
     JSON.stringify({
       version: 1,
@@ -63,8 +66,8 @@ try {
     }),
   )
 } catch (error) {
-  const unsupported =
-    error instanceof WindowsSandboxError && error.code === 'backend_unsupported'
+  const unsupported = error instanceof WindowsSandboxError
+    && error.code === 'backend_unsupported'
   console.error(error instanceof Error ? error.message : 'Sandbox check failed')
   process.exitCode = mxcOnly && unsupported ? 78 : 1
 } finally {

@@ -1,12 +1,10 @@
-import {
-  SandboxManager,
-  type SandboxRuntimeConfig,
-} from '@anthropic-ai/sandbox-runtime'
+import { SandboxManager, type SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import { execFile } from 'node:child_process'
 import { text } from 'node:stream/consumers'
 import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
+
 type ProbeInvocation = {
   command: string
   commandId: string
@@ -20,16 +18,15 @@ export async function prepareProbeCommand(input: ProbeInvocation) {
   const { command, commandId, cwd, shell, filesystem } = input
   const backend = SandboxManager.getWindowsBackend?.()?.backend
   // srt-win grants are session ACLs. Its per-command API accepts additional denies only.
-  const customConfig =
-    backend === 'srt-win'
-      ? {
-          filesystem: {
-            denyRead: filesystem.denyRead,
-            denyWrite: filesystem.denyWrite,
-            allowWrite: [],
-          },
-        }
-      : { filesystem }
+  const customConfig = backend === 'srt-win'
+    ? {
+      filesystem: {
+        denyRead: filesystem.denyRead,
+        denyWrite: filesystem.denyWrite,
+        allowWrite: [],
+      },
+    }
+    : { filesystem }
   const timeout = 30_000
   if (backend === 'mxc') {
     return async () => {
@@ -81,7 +78,9 @@ export async function prepareProbeCommand(input: ProbeInvocation) {
       if (typeof failure.code !== 'number') {
         // eslint-disable-next-line preserve-caught-error -- execFile's error contains the proxy credentials in argv.
         throw new Error(
-          `Native diagnostic failed to start or timed out (${failure.code ?? 'signal'})`,
+          `Native diagnostic failed to start or timed out (${
+            failure.code ?? 'signal'
+          })`,
         )
       }
       return {

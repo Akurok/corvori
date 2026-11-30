@@ -1,7 +1,4 @@
-import {
-  PLAN_APPROVALS,
-  approvalRememberOption,
-} from '@cv/core/approval-presentation'
+import { approvalRememberOption, PLAN_APPROVALS } from '@cv/core/approval-presentation'
 import { SHELL_TOOL_NAME } from '@cv/core/const'
 import type { NotificationApprovalOption } from '@cv/core/notification-actions'
 import { shellRetry } from '@cv/core/shell/retry'
@@ -10,11 +7,7 @@ import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
 import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
-import {
-  type AuthMutationCtx,
-  type AuthQueryCtx,
-  requireRole,
-} from '../../functions'
+import { type AuthMutationCtx, type AuthQueryCtx, requireRole } from '../../functions'
 import { minRole } from '../../lib/roles'
 import { alwaysLabel, approvalHold } from '../../lib/tool/approvalPolicy'
 import type { NotificationApprovalAction } from '../../validators/notifications'
@@ -55,8 +48,8 @@ async function pendingRequest(
     if (!isPendingToolApproval(part)) return false
     const candidate = part as ApprovalPart
     return (
-      candidate.toolCallId === target.toolCallId &&
-      candidate.approval?.id === target.approvalId
+      candidate.toolCallId === target.toolCallId
+      && candidate.approval?.id === target.approvalId
     )
   }) as ApprovalPart | undefined
 
@@ -81,13 +74,13 @@ async function requestOptions(
 ) {
   const toolName = part.type.slice(5)
   const plan = PLAN_APPROVALS[toolName]
-  const retry = toolName === SHELL_TOOL_NAME ? shellRetry(part.input) : undefined // prettier-ignore
-  const options: NotificationApprovalOption[] = [
-    {
-      action: 'allow',
-      label: retry?.label ?? plan?.approveLabel ?? 'Allow',
-    },
-  ]
+  const retry = toolName === SHELL_TOOL_NAME
+    ? shellRetry(part.input)
+    : undefined
+  const options: NotificationApprovalOption[] = [{
+    action: 'allow',
+    label: retry?.label ?? plan?.approveLabel ?? 'Allow',
+  }]
   let remember: 'paths' | 'patterns' | undefined
 
   if (!plan) {
@@ -123,10 +116,9 @@ export async function withApprovalActions(
   notification: Doc<'notifications'>,
 ) {
   const request = await pendingRequest(ctx, notification)
-  const approvalActions =
-    request && minRole(ctx.role, 'admin')
-      ? (await requestOptions(ctx, request)).options
-      : []
+  const approvalActions = request && minRole(ctx.role, 'admin')
+    ? (await requestOptions(ctx, request)).options
+    : []
   return { ...notification, approvalPending: Boolean(request), approvalActions }
 }
 

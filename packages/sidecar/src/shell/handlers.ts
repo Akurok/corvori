@@ -1,36 +1,16 @@
 import { shellLabel } from '@cv/core/shell/name'
-import {
-  SHELL_PAGE_CHARS,
-  SHELL_TERM_TAIL_CHARS,
-} from '@cv/core/shell/output-page'
+import { SHELL_PAGE_CHARS, SHELL_TERM_TAIL_CHARS } from '@cv/core/shell/output-page'
 import type { Context, Handler } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import { ZodError, z } from 'zod'
+import { z, ZodError } from 'zod'
 
 import { withAgentFiles } from '../agent-files/access'
 import { workspaceRoots } from '../checkpoints/group'
 import { checkpoints } from '../checkpoints/manager'
 import { resolvePathGrants } from '../mcp/workspace/access'
-import {
-  withWorkspaceOperation,
-  workspaceContextSchema,
-} from '../mcp/workspace/context'
+import { withWorkspaceOperation, workspaceContextSchema } from '../mcp/workspace/context'
 import { resolveShellDirectory } from './directory'
-import {
-  type ShellJobStream,
-  backgroundShellJob,
-  checkShellRetry,
-  killSessionShellJobs,
-  killShellJob,
-  listShellJobs,
-  pollShellJob,
-  resizeShellJob,
-  shellJobPid,
-  startShellJob,
-  subscribeShellJob,
-  terminalShellEvidence,
-  writeStdin,
-} from './registry'
+import { backgroundShellJob, checkShellRetry, killSessionShellJobs, killShellJob, listShellJobs, pollShellJob, resizeShellJob, shellJobPid, type ShellJobStream, startShellJob, subscribeShellJob, terminalShellEvidence, writeStdin } from './registry'
 import { windowsDockerFallback } from './sandbox/docker-preview'
 import { previewAvailable } from './sandbox/preview-platform'
 import { privateShellPaths } from './sandbox/private-paths'
@@ -134,6 +114,7 @@ type StartRequest = z.infer<typeof sandboxStartSchema>
 
 async function resolveLaunch(input: StartRequest, sandbox: boolean) {
   const directory = await resolveShellDirectory(input)
+
   const roots = [
     ...new Set([
       ...(await workspaceRoots(input.sessionId, input.workspace)),
@@ -141,9 +122,11 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
       directory.cwd,
     ]),
   ]
+
   const grants = sandbox
     ? await resolvePathGrants(directory.grantRoot, input.allowedPaths ?? [])
     : []
+
   const launch = {
     ...input,
     sandbox: sandbox ? (true as const) : undefined,
@@ -163,11 +146,11 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
     ]),
     cwd: directory.cwd,
     environment: directory.environment,
-    boundSessionDir:
-      input.bindSessionDir && canBindSessionDir(input.shell)
-        ? directory.environment.SESSION_DIR
-        : undefined,
+    boundSessionDir: input.bindSessionDir && canBindSessionDir(input.shell)
+      ? directory.environment.SESSION_DIR
+      : undefined,
   }
+
   return { launch, roots }
 }
 
@@ -178,18 +161,20 @@ async function shellLaunch(c: Context, mode: LaunchMode) {
     const sandbox = mode !== 'host'
     const schema = sandbox ? sandboxStartSchema : startSchema
     const input = schema.parse(await c.req.json())
+
     const result = await withAgentFiles(
-      input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId,
-      () =>
+      input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId, () =>
         withWorkspaceOperation(input.sessionId, async () => {
           const { launch, roots } = await resolveLaunch(input, sandbox)
           if (mode === 'retry-check') {
-            if (!previewAvailable())
+            if (!previewAvailable()) {
               throw new Error('Shell sandbox preview is unavailable')
-            if (input.cwd !== launch.cwd)
+            }
+            if (input.cwd !== launch.cwd) {
               throw new Error(
                 'Use the absolute working directory of the failed job',
               )
+            }
             checkShellRetry(launch).request(launch)
             return { cwd: launch.cwd }
           }
@@ -205,6 +190,7 @@ async function shellLaunch(c: Context, mode: LaunchMode) {
           })
         }),
     )
+
     return c.json(result)
   } catch (err: unknown) {
     return jobError(c, err)
@@ -232,14 +218,12 @@ export const checkSandboxLaunch: Handler = async (c) => {
 }
 
 export const startSandboxShell: Handler = async (c) => {
-  if (!(await sandboxReady()))
+  if (!(await sandboxReady())) {
     return c.json(
-      {
-        error:
-          'Shell sandbox unavailable. Request the command again for approval.',
-      },
+      { error: 'Shell sandbox unavailable. Request the command again for approval.' },
       409,
     )
+  }
   return shellLaunch(c, 'sandbox')
 }
 export const inspectShellRetry: Handler = (c) => shellLaunch(c, 'retry-check')
@@ -339,7 +323,10 @@ export const killSessionShell: Handler = async (c) => {
 
 function jobError(c: Context, err: unknown) {
   const message = err instanceof Error ? err.message : String(err)
-  const status =
-    err instanceof ZodError ? 400 : message.includes('not found') ? 404 : 500
+  const status = err instanceof ZodError
+    ? 400
+    : message.includes('not found')
+    ? 404
+    : 500
   return c.json({ error: message }, status)
 }

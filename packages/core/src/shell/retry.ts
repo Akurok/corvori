@@ -17,8 +17,6 @@ export function shellRetry(input: unknown) {
     return
   return {
     jobId: retry.jobId,
-    label: 'Run once outside the sandbox',
-    scope:
-      'This retry grants your user account’s filesystem and network access.',
+    label: 'Run outside the sandbox',
   }
 }

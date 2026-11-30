@@ -1,15 +1,5 @@
-import {
-  linuxHelperAsset,
-  linuxHelperCache,
-  linuxHelpersIn,
-  linuxSandboxHelpers,
-} from '@cv/core/shell/linux-helpers'
-import {
-  DEFAULT_UPDATE_FEED_URL,
-  parseChecksums,
-  parseRelease,
-  selectChecksumAsset,
-} from '@cv/core/update/source'
+import { linuxHelperAsset, linuxHelperCache, linuxHelpersIn, linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
+import { DEFAULT_UPDATE_FEED_URL, parseChecksums, parseRelease, selectChecksumAsset } from '@cv/core/update/source'
 import { createHash } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -23,8 +13,9 @@ export async function ensureSandboxHelpers(
 ) {
   const { arch, platform } = process
   if (platform !== 'linux' || (arch !== 'x64' && arch !== 'arm64')) return
-  if (!options.enabled || process.env.CORVORI_SHELL_SANDBOX_PREVIEW === '0')
+  if (!options.enabled || process.env.CORVORI_SHELL_SANDBOX_PREVIEW === '0') {
     return
+  }
 
   const vendor = join(config.sidecarRoot, 'vendor')
   if (linuxSandboxHelpers(vendor, config.dataDir)) return
@@ -59,8 +50,9 @@ export async function installLinuxSandboxHelpers(
     // Nix archives store these directories with read-only modes.
     await chmod(unpacked, 0o755)
     await chmod(join(unpacked, 'sources'), 0o755)
-    if (!linuxHelpersIn(unpacked))
+    if (!linuxHelpersIn(unpacked)) {
       throw new Error(`${assetName} is missing executable sandbox helpers`)
+    }
     await rename(unpacked, destination).catch((error: unknown) => {
       if (!linuxHelpersIn(destination)) throw error
     })
@@ -77,9 +69,8 @@ async function downloadHelpers(name: string) {
   if (!release || !asset) throw new Error(`The current release has no ${name}`)
 
   const checksums = selectChecksumAsset(release)
-  const expected =
-    checksums &&
-    parseChecksums(await (await fetchAsset(checksums.url)).text()).get(name)
+  const expected = checksums
+    && parseChecksums(await (await fetchAsset(checksums.url)).text()).get(name)
   if (!expected) throw new Error(`The release has no checksum for ${name}`)
 
   console.log(`Downloading ${name}...`)
@@ -93,7 +84,8 @@ async function downloadHelpers(name: string) {
 
 async function fetchAsset(url: string) {
   const response = await fetch(url, { signal: AbortSignal.timeout(15_000) })
-  if (!response.ok)
+  if (!response.ok) {
     throw new Error(`Sandbox helper request failed (HTTP ${response.status})`)
+  }
   return response
 }

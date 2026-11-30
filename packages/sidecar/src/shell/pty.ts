@@ -4,13 +4,7 @@ import type { ChildProcess } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { delimiter, join } from 'node:path'
 
-import {
-  type PreparedShell,
-  type ShellEnvironment,
-  cmdArguments,
-  prepareShellLaunch,
-  spawnShellPipes,
-} from './launch'
+import { cmdArguments, type PreparedShell, prepareShellLaunch, type ShellEnvironment, spawnShellPipes } from './launch'
 import { killProcessTree, shellInvocation } from './system-shell'
 
 export type { PtyMode } from '@cv/core/shell/job-protocol'
@@ -107,8 +101,9 @@ function probeNodePty(): Promise<NodePtyModule | null> {
 }
 
 function hasScript(input: SpawnShellJobInput): boolean {
-  if (input.prepared)
+  if (input.prepared) {
     return process.platform === 'linux' && isExecutable('/usr/bin/script')
+  }
   if (process.platform !== 'linux') return false
   return (process.env.PATH ?? '')
     .split(delimiter)
@@ -142,14 +137,19 @@ async function spawnForMode(
   mode: PtyMode | undefined,
   input: SpawnShellJobInput,
 ): Promise<ShellJobProcess> {
-  if (mode === 'pipe' || input.prepared?.pipeOnly) return spawnPipe(input)
-  if (mode === 'script')
+  if (mode === 'pipe' || input.prepared?.pipeOnly) {
+    return spawnPipe(input)
+  }
+  if (mode === 'script') {
     return hasScript(input) ? spawnScriptPty(input) : spawnPipe(input)
-
-  if (input.prepared?.terminal)
+  }
+  if (input.prepared?.terminal) {
     return input.prepared.terminal(input.cols, input.rows)
+  }
+
   const nodePty = await probeNodePty()
   if (nodePty) return spawnNodePty(nodePty, input)
+
   return hasScript(input) ? spawnScriptPty(input) : spawnPipe(input)
 }
 
@@ -158,6 +158,7 @@ function spawnNodePty(
   input: SpawnShellJobInput,
 ): ShellJobProcess {
   const { file, args, cwd, env } = prepareShellLaunch(input, 'pty')
+
   const pty: IPty = nodePty.spawn(
     file,
     cmdArguments(file, args)?.join(' ') ?? args,
@@ -232,9 +233,9 @@ function wrapChildProcess(child: ChildProcess, mode: PtyMode): ShellJobProcess {
 
   child.stdout?.on('data', emit)
   child.stderr?.on('data', emit)
-  child.once('error', (error) =>
-    emit(Buffer.from(`Failed to launch shell job: ${error.message}\n`)),
-  )
+  child.once('error', (error) => (
+    emit(Buffer.from(`Failed to launch shell job: ${error.message}\n`))
+  ))
 
   return {
     mode,
