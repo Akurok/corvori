@@ -16,15 +16,18 @@ export function groupNoteRows(
       continue
     }
     let end = index + 1
-    while (rows[end]?.kind === 'hidden' && !isStandalone(rows[end].messageId)) {
+    while (
+      rows[end]?.kind === 'hidden'
+      && rows[end].senderGroupId === first.senderGroupId
+      && !isStandalone(rows[end].messageId)
+    ) {
       end++
     }
     const count = end - index
     if (count === 1) {
-      const continuesSenderGroup = first.grouped && rows[end]?.grouped
       result.push({
         ...first,
-        placement: continuesSenderGroup ? 'inline' : 'standalone',
+        placement: first.senderGroupId ? 'inline' : 'standalone',
       })
     } else {
       const key = `notes:${first.messageId}`
@@ -33,6 +36,7 @@ export function groupNoteRows(
         key,
         messageId: first.messageId,
         count,
+        ...(first.senderGroupId && { senderGroupId: first.senderGroupId }),
         ...(first.grouped && { grouped: true }),
       })
       for (const row of rows.slice(index, end)) {

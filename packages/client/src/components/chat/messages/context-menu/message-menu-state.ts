@@ -1,11 +1,6 @@
 import { extractTextFromMessage, isEditableMessage } from '@/lib/chat'
 import type { MessageRecord } from '@/lib/chat'
-import {
-  type PartAddress,
-  fromAddressForGroup,
-  groupPartAddresses,
-  isRenderablePartGroup,
-} from '@/lib/chat/parts'
+import { type PartAddress, isRenderablePartGroup } from '@/lib/chat/parts'
 import type { MessageRow, SegmentGroups } from '@/lib/chat/rows'
 import {
   type UIMessage,
@@ -32,12 +27,6 @@ export type MenuState = {
   copy: {
     blockText?: string
     messageText?: string
-  }
-  delete: {
-    blockAddresses: PartAddress[]
-    blockFrom?: PartAddress
-    message: boolean
-    submenu: boolean
   }
   retry: boolean
 }
@@ -86,15 +75,6 @@ export function resolveMessageMenuScope(
   }
 }
 
-function isLastGroup(slices: SegmentGroups[], scope: GroupScope): boolean {
-  const last = slices[slices.length - 1]
-  return (
-    last !== undefined &&
-    last.segmentIndex === scope.segmentIndex &&
-    scope.groupIndex === last.groups.length - 1
-  )
-}
-
 export function getMessageContextMenuState(
   message: UIMessage,
   slices: SegmentGroups[],
@@ -107,29 +87,13 @@ export function getMessageContextMenuState(
       ? '/new'
       : extractTextFromMessage(message) || undefined
 
-  const {
-    slice,
-    group,
-    blockPart,
-    multiGroup,
-    hasBlockLevelStructure,
-    hasDistinctBlock,
-  } = resolveMessageMenuScope(message.parts, slices, scope)
+  const { group, blockPart, multiGroup, hasBlockLevelStructure } =
+    resolveMessageMenuScope(message.parts, slices, scope)
 
   const blockText = getCopyableBlockText(blockPart)
   // Skip "Copy Block" when it would copy exactly the same text as "Copy Message"
   const canCopyBlock =
     multiGroup && blockText !== undefined && blockText !== messageText
-
-  const blockAddresses =
-    scope && slice && group
-      ? groupPartAddresses(scope.segmentIndex, slice.parts, group)
-      : []
-
-  const blockFrom =
-    scope && group && (!isLastGroup(slices, scope) || record?.hasNewerSegments)
-      ? fromAddressForGroup(scope.segmentIndex, group)
-      : undefined
 
   const editBlock =
     hasBlockLevelStructure &&
@@ -159,16 +123,6 @@ export function getMessageContextMenuState(
     copy: {
       blockText: canCopyBlock ? blockText : undefined,
       messageText,
-    },
-    delete: {
-      blockAddresses: canMutate ? blockAddresses : [],
-      blockFrom: canMutate ? blockFrom : undefined,
-      message: canMutate,
-      submenu:
-        canMutate &&
-        group?.type !== 'files' &&
-        hasDistinctBlock &&
-        blockAddresses.length > 0,
     },
     retry: canMutate && message.role === 'assistant',
   }

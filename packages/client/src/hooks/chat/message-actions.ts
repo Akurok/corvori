@@ -2,10 +2,10 @@ import { useMessageStore } from '@/hooks/chat/messages'
 import { useActiveSession } from '@/hooks/chat/session'
 import { useStreamStore } from '@/hooks/chat/stream'
 import type { PartAddress } from '@/lib/chat/parts'
-import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import type { DeleteMessageAttachmentArgs } from '@cv/convex/validators/messages'
+import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs } from '@cv/convex/validators/messages'
+import { isMessageContent, matchesPartSelection, partRemovalFilter } from '@cv/core/transcript-parts'
 import { linkPreviewUrls } from '@cv/core/utils/markdown-links'
 import { serializedSize } from '@cv/core/utils/size'
 import type { OptimisticLocalStore } from 'convex/browser'
@@ -27,8 +27,8 @@ export function useAbortStream() {
       const args = { sessionId }
       const stream = store.getQuery(api.chat.getActiveStream, args)
       if (
-        stream?._id !== execution.streamId ||
-        stream.generation !== execution.generation
+        stream?._id !== execution.streamId
+        || stream.generation !== execution.generation
       ) {
         return
       }
@@ -55,17 +55,21 @@ export function useDeleteMessage() {
   const messageStore = useMessageStore()
   const deleteMutation = useMutation(
     api.chat.deleteMessage,
-  ).withOptimisticUpdate((store, { messageId }) => {
-    updateMessagePages(store, (page) =>
-      page.filter((message) => message._id !== messageId),
-    )
+  ).withOptimisticUpdate((store, { messageId, groupMembers = [] }) => {
+    const selected = new Set([messageId, ...groupMembers])
+    updateMessagePages(store,
+      (page) => page.filter((message) => !selected.has(message._id)))
   })
 
   return useCallback(
-    (id: string) => {
-      deleteMutation({ messageId: id as Id<'messages'> }).catch(console.error)
-      // Manual deletion needed here (see evict)
-      messageStore.evict(id)
+    async (id: string, groupMembers?: string[]) => {
+      await deleteMutation({
+        messageId: id as Id<'messages'>,
+        groupMembers: groupMembers as Id<'messages'>[] | undefined,
+      })
+      for (const member of [id, ...(groupMembers ?? [])]) {
+        messageStore.evict(member)
+      }
     },
     [deleteMutation, messageStore],
   )
@@ -74,37 +78,60 @@ export function useDeleteMessage() {
 export function useDeleteMessagesFrom() {
   const deleteMutation = useMutation(
     api.chat.deleteMessagesFrom,
-  ).withOptimisticUpdate((store, { messageId }) => {
+  ).withOptimisticUpdate((store, { messageId, from }) => {
     const queries = store.getAllQueries(api.chat.messagesWindow)
-    const owner = queries.find((query) =>
-      query.value?.page.some((message) => message._id === messageId),
+    const owner = queries.find(({ value }) =>
+      value?.page.some(
+        (message) =>
+          message._id === messageId
+          && (!from
+            || matchesPartSelection(
+              message.selectedVersion,
+              message.segments,
+              from.addresses,
+              from.expected,
+            )),
+      )
     )
     const anchor = owner?.value?.page.find(
       (message) => message._id === messageId,
     )
     if (!owner || !anchor) return
+    const start = from?.addresses[0]
+    const remove = partRemovalFilter([], start)
 
     for (const query of queries) {
       if (!query.value || query.args.sessionId !== owner.args.sessionId) {
         continue
       }
-      const page = query.value.page.filter(
-        (message) => message.position < anchor.position,
-      )
-      if (page.length === query.value.page.length) continue
+      const previous = query.value.page
+      const last = previous.at(-1)
+      if (!last || last.position < anchor.position) continue
+      if (
+        start
+        && last._id === anchor._id
+        && last.segments.at(-1)!.segmentIndex < start.segmentIndex
+      ) {
+        continue
+      }
+      const page = previous.flatMap((message) => {
+        if (message.position < anchor.position) return [message]
+        if (message._id !== messageId || !from) return []
+        return retainedMessageParts(message, remove, false)
+      })
       store.setQuery(api.chat.messagesWindow, query.args, {
         ...query.value,
         page,
         hasNewer: false,
         atTail: true,
+        hasMoreInRange: false,
       })
     }
   })
 
   return useCallback(
-    (id: string) => {
-      deleteMutation({ messageId: id as Id<'messages'> }).catch(console.error)
-    },
+    (id: string, from?: DeleteMessagesFromArgs['from']) =>
+      deleteMutation({ messageId: id as Id<'messages'>, from }),
     [deleteMutation],
   )
 }
@@ -123,12 +150,11 @@ export function useEditMessage() {
           )
           const previews = saved.length
             ? linkPreviewUrls(content)
-                .map((url) => saved.find((entry) => entry.url === url))
-                .filter((entry) => entry !== undefined)
+              .map((url) => saved.find((entry) => entry.url === url))
+              .filter((entry) => entry !== undefined)
             : []
-          const sizeBytes =
-            serializedSize(parts) +
-            (previews.length ? serializedSize(previews) : 0)
+          const sizeBytes = serializedSize(parts)
+            + (previews.length ? serializedSize(previews) : 0)
           return {
             ...message,
             segments: [
@@ -143,8 +169,7 @@ export function useEditMessage() {
             hasOlderSegments: false,
             hasNewerSegments: false,
           }
-        }),
-      )
+        }))
     },
   )
 
@@ -164,27 +189,27 @@ export function useEditMessagePart() {
     api.chat.editMessagePart,
   ).withOptimisticUpdate(
     (store, { messageId, segmentIndex, partIndex, text }) => {
-      updateMessagePages(store, (page) =>
-        page.map((message) =>
-          message._id === messageId
-            ? {
+      updateMessagePages(store,
+        (page) =>
+          page.map((message) =>
+            message._id === messageId
+              ? {
                 ...message,
                 segments: message.segments.map((segment) =>
                   segment.segmentIndex === segmentIndex
                     ? {
-                        ...segment,
-                        parts: segment.parts.map((part, i) =>
-                          i === partIndex
-                            ? { ...(part as object), text }
-                            : part,
-                        ),
-                      }
-                    : segment,
+                      ...segment,
+                      parts: segment.parts.map((part, i) =>
+                        i === partIndex
+                          ? { ...(part as object), text }
+                          : part
+                      ),
+                    }
+                    : segment
                 ),
               }
-            : message,
-        ),
-      )
+              : message
+          ))
     },
   )
 
@@ -205,43 +230,29 @@ export function useDeleteMessageParts() {
   const messageStore = useMessageStore()
   const deleteMutation = useMutation(
     api.chat.deleteMessageParts,
-  ).withOptimisticUpdate((store, { messageId, addresses, from }) => {
-    const explicit = new Set(
-      addresses.map(
-        ({ segmentIndex, partIndex }) => `${segmentIndex}:${partIndex}`,
-      ),
-    )
-    const shouldRemove = (segmentIndex: number, partIndex: number) => {
-      if (explicit.has(`${segmentIndex}:${partIndex}`)) return true
-      if (!from) return false
-      return (
-        segmentIndex > from.segmentIndex ||
-        (segmentIndex === from.segmentIndex && partIndex >= from.partIndex)
-      )
-    }
+  ).withOptimisticUpdate((store, { messageId, addresses, from, expected }) => {
+    const remove = partRemovalFilter(addresses, from)
     updateMessagePages(store, (page) =>
       page.flatMap((message) => {
         if (message._id !== messageId) return [message]
-        const segments = message.segments
-          .map((segment) => ({
-            ...segment,
-            parts: segment.parts.filter(
-              (_, i) => !shouldRemove(segment.segmentIndex, i),
-            ),
-          }))
-          .filter((segment) => segment.parts.length > 0)
-        return segments.length === 0 ? [] : [{ ...message, segments }]
-      }),
-    )
+        if (
+          expected
+          && !matchesPartSelection(
+            message.selectedVersion,
+            message.segments,
+            addresses,
+            expected,
+          )
+        ) {
+          return [message]
+        }
+        return retainedMessageParts(message, remove, message.hasNewerSegments)
+      }))
   })
 
   return useCallback(
-    (id: string, addresses: PartAddress[], from?: PartAddress) => {
-      deleteMutation({ messageId: id as Id<'messages'>, addresses, from })
-        .then((deletedMessage) => {
-          if (deletedMessage) messageStore.evict(id)
-        })
-        .catch(console.error)
+    async (args: DeleteMessagePartsArgs) => {
+      if (await deleteMutation(args)) messageStore.evict(args.messageId)
     },
     [deleteMutation, messageStore],
   )
@@ -253,11 +264,19 @@ export function useDeleteMessageAttachment() {
 
   return useCallback(
     async (args: DeleteMessageAttachmentArgs) => {
-      try {
-        if (await remove(args)) messageStore.evict(args.messageId)
-      } catch (error) {
-        toastError(error, 'Could not delete the attachment.')
-      }
+      if (await remove(args)) messageStore.evict(args.messageId)
+    },
+    [messageStore, remove],
+  )
+}
+
+export function useDeleteWorkGroup() {
+  const messageStore = useMessageStore()
+  const remove = useMutation(api.chat.deleteWorkGroup)
+
+  return useCallback(
+    async (args: DeleteWorkGroupArgs) => {
+      for (const id of await remove(args)) messageStore.evict(id)
     },
     [messageStore, remove],
   )
@@ -283,6 +302,43 @@ export function useSelectMessageVersion() {
     },
     [select],
   )
+}
+
+function retainedMessageParts(
+  message: WindowMessage,
+  remove: (segment: number, index: number) => boolean,
+  hasNewerSegments: boolean,
+): WindowMessage[] {
+  const segments = message.segments.flatMap((segment) => {
+    const parts = segment.parts.filter(
+      (_, i) => !remove(segment.segmentIndex, i),
+    )
+    if (!parts.length) return []
+    if (parts.length === segment.parts.length) return [segment]
+    return [
+      {
+        ...segment,
+        parts,
+        sizeBytes: serializedSize(parts) + serializedSize(segment.linkPreviews),
+      },
+    ]
+  })
+  if (!segments.length) return []
+  if (
+    !message.hasOlderSegments
+    && !hasNewerSegments
+    && !segments.some((s) => s.parts.some(isMessageContent))
+  ) {
+    return []
+  }
+  return [
+    {
+      ...message,
+      segments,
+      hasNewerSegments,
+      sizeBytes: segments.reduce((sum, s) => sum + s.sizeBytes, 0),
+    },
+  ]
 }
 
 function updateMessagePages(

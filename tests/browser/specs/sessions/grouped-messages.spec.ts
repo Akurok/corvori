@@ -157,7 +157,7 @@ test('opens a lone thought directly from the sender header', async ({
   await expect(page.getByText('First thinking block.')).toBeVisible()
 })
 
-test('the sender menu highlights the first message in the group', async ({
+test('the avatar menu highlights the full sender group with backgrounds on and off', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
@@ -190,7 +190,9 @@ test('the sender menu highlights the first message in the group', async ({
   expect(outline.width).toBeCloseTo(background.width, 0)
   expect(outline.x).toBeGreaterThanOrEqual(avatarBox.x + avatarBox.width)
   expect(outline.x + outline.width).toBeGreaterThanOrEqual(body.x + body.width)
-  expect(await bottomOf(highlight)).toBeLessThan(await bottomOf(followup))
+  expect(await bottomOf(highlight)).toBeGreaterThanOrEqual(
+    await bottomOf(followup),
+  )
 
   await page.keyboard.press('Escape')
   await expect(highlight).toHaveCount(0)
@@ -204,9 +206,11 @@ test('the sender menu highlights the first message in the group', async ({
     .poll(() => bottomOf(highlight))
     .toBeGreaterThanOrEqual(await bottomOf(answer))
   expect((await highlight.boundingBox())!.x).toBeLessThanOrEqual(
-    (await avatar.boundingBox())!.x,
+    (await avatar.boundingBox())!.x + 1,
   )
-  expect(await bottomOf(highlight)).toBeLessThan(await bottomOf(followup))
+  expect(await bottomOf(highlight)).toBeGreaterThanOrEqual(
+    await bottomOf(followup),
+  )
 })
 
 test('a gap within a sender group opens the nearest message menu', async ({
@@ -297,7 +301,7 @@ test('a gap within a sender group opens the nearest message menu', async ({
   await expect(menu).toHaveCount(0)
 })
 
-test('the avatar highlight spans the message while the thinking menu scopes its block', async ({
+test('the thinking header stays compact until Delete Message is previewed', async ({
   page,
 }) => {
   await page.goto('/?fixture=notes&id=notes&thinkingWork=single')
@@ -313,13 +317,52 @@ test('the avatar highlight spans the message while the thinking menu scopes its 
   await page.keyboard.press('Escape')
   await expect(highlight).toHaveCount(0)
 
-  await header
-    .getByRole('button', { name: 'Toggle latest thinking' })
-    .click({ button: 'right' })
-  await expect(highlight).toBeVisible()
-  expect(await bottomOf(highlight)).toBeLessThan(
-    await bottomOf(page.getByText('Finished thinking.')),
-  )
+  const thought = header.getByRole('button', { name: 'Toggle latest thinking' })
+  const label = thought.locator('..')
+  const labelBox = (await label.boundingBox())!
+  const rowBox = (await header
+    .locator('xpath=ancestor::*[@data-slot="message-row"]')
+    .boundingBox())!
+  async function isCompact() {
+    const box = await highlight.boundingBox()
+    return Boolean(
+      box &&
+      box.x <= labelBox.x &&
+      box.x + box.width >= labelBox.x + labelBox.width &&
+      box.x + box.width < rowBox.x + rowBox.width,
+    )
+  }
+
+  await thought.click({ button: 'right' })
+  const deleteMenu = page.getByRole('menuitem', { name: 'Delete', exact: true })
+  const deleteBlock = page.getByRole('menuitem', {
+    name: 'Delete Block',
+    exact: true,
+  })
+  const deleteMessage = page.getByRole('menuitem', {
+    name: 'Delete Message',
+    exact: true,
+  })
+  await expect(deleteMenu).toHaveAttribute('aria-expanded', 'false')
+  await expect(deleteBlock).toHaveCount(0)
+  await expect(deleteMessage).toHaveCount(0)
+  await expect.poll(isCompact).toBe(true)
+  await deleteMenu.click()
+  await expect(deleteBlock).toBeVisible()
+  await expect.poll(isCompact).toBe(true)
+  await deleteMessage.focus()
+  await expect
+    .poll(() => bottomOf(highlight))
+    .toBeGreaterThanOrEqual(await bottomOf(footer))
+  await deleteBlock.focus()
+  await expect.poll(isCompact).toBe(true)
+  await deleteMessage.focus()
+  await expect
+    .poll(() => bottomOf(highlight))
+    .toBeGreaterThanOrEqual(await bottomOf(footer))
+  await page.getByRole('menuitem', { name: 'Copy', exact: true }).hover()
+  await expect(deleteMenu).toHaveAttribute('aria-expanded', 'false')
+  await expect.poll(isCompact).toBe(true)
 })
 
 async function bottomOf(locator: Locator) {

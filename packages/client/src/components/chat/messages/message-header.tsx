@@ -13,6 +13,7 @@ export type MessageHeaderProps = {
   sender: MessageSender
   role: MessageRole
   avatarRef?: React.Ref<HTMLDivElement>
+  labelRef?: React.Ref<HTMLDivElement>
   /** Content rendered inline after the name. */
   extra?: React.ReactNode
   /** Pulls the avatar into the row's left gutter if there's space. */
@@ -34,6 +35,7 @@ export function MessageHeader({
   sender,
   role,
   avatarRef,
+  labelRef,
   extra,
   gutter,
 }: MessageHeaderProps) {
@@ -66,7 +68,7 @@ export function MessageHeader({
         className={gutter ? GUTTER_AVATAR : undefined}
       />
       {extra ? (
-        <div className="flex min-w-0 items-baseline gap-x-2">
+        <div ref={labelRef} className="flex min-w-0 items-baseline gap-x-2">
           {name}
           {extra}
         </div>

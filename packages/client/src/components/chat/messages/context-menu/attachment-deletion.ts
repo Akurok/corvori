@@ -2,10 +2,8 @@ import type { MessageRecord } from '@/lib/chat'
 import type { SegmentGroups } from '@/lib/chat/rows'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { DeleteMessageAttachmentArgs } from '@cv/convex/validators/messages'
-import {
-  isAttachmentCompanionContent,
-  messageFileKey,
-} from '@cv/core/attachments'
+import { messageFileKey } from '@cv/core/attachments'
+import { isMessageContent } from '@cv/core/transcript-parts'
 import type { UIMessage } from 'ai'
 
 import type { GroupScope } from './message-menu-state'
@@ -36,7 +34,7 @@ export function selectAttachmentDeletion({
   if (!Number.isSafeInteger(index) || index < 0 || !scope || !record)
     return null
 
-  const slice = slices.find((slice) => slice.segmentIndex === scope.segmentIndex) // prettier-ignore
+  const slice = slices.find((slice) => slice.segmentIndex === scope.segmentIndex)
   const group = slice?.groups[scope.groupIndex]
   if (!slice || group?.type !== 'files') return null
 
@@ -53,7 +51,7 @@ export function selectAttachmentDeletion({
       const selected =
         segment.segmentIndex === address.segmentIndex &&
         index === address.partIndex
-      return !selected && isAttachmentCompanionContent(part)
+      return !selected && isMessageContent(part)
     }),
   )
 

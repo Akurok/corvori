@@ -2,10 +2,12 @@
 import {
   deleteMessageAttachment,
   deleteMessageParts,
+  deleteWorkGroup,
   editMessage,
   editMessagePart,
 } from '@cv/convex/model/chat'
 import { messageFileKey } from '@cv/core/attachments'
+import { transcriptPartKey } from '@cv/core/transcript-parts'
 import { describe, expect, test } from 'bun:test'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 
@@ -160,6 +162,18 @@ describe('deleteMessageParts', () => {
     expect(rows[0].parts).toEqual([text('a0')])
   })
 
+  test('an unmatched address preserves a marker-only message', async () => {
+    const data = fixture()
+    data.segments = [{ ...data.segments[0], parts: [{ type: 'step-start' }] }]
+    const { ctx, deletes } = mutationCtx(data)
+    const deleted = await deleteMessageParts(ctx, {
+      messageId: 'm_1' as never,
+      addresses: [{ segmentIndex: 0, partIndex: 1 }],
+    })
+    expect(deleted).toBe(false)
+    expect(deletes).toBeEmpty()
+  })
+
   test('deletes the whole message when nothing remains', async () => {
     const { ctx, deletes } = mutationCtx(fixture())
 
@@ -172,6 +186,51 @@ describe('deleteMessageParts', () => {
     expect(deleted).toBe(true)
     expect(deletes).toContain('m_1')
   })
+})
+
+test('work group deletion rejects a changed report before changing the source', async () => {
+  const { message, segments } = fixture()
+  const report = { ...message, _id: 'm_2' }
+  const reportSegment = {
+    ...segments[0],
+    _id: 'c_2',
+    messageId: report._id,
+    parts: [text('Updated result')],
+  }
+  const { ctx, rows } = lifecycleDatabase({
+    messages: [message, report],
+    messageContents: [...segments, reportSegment],
+    sessions: [{ _id: 'session_1', ownerId: 'user_1' }],
+    userSessions: [
+      {
+        _id: 'member_1',
+        userId: 'user_1',
+        sessionId: 'session_1',
+        role: 'owner',
+      },
+    ],
+  })
+  const ownerCtx = Object.assign(ctx, { userId: 'user_1', role: 'user' })
+  const select = (partIndex: number, partCount: number, value: string) => ({
+    addresses: [{ segmentIndex: 0, partIndex }],
+    expected: { version: 1, partCount, keys: [transcriptPartKey(text(value))] },
+  })
+  await expect(
+    deleteWorkGroup(ownerCtx, {
+      selections: [
+        { messageId: message._id as never, segments: [select(1, 2, 'a1')] },
+        {
+          messageId: report._id as never,
+          segments: [select(0, 1, 'Old result')],
+        },
+      ],
+    }),
+  ).rejects.toThrow('Reopen the menu')
+  expect(rows('messageContents').map(({ parts }) => parts)).toEqual([
+    [text('a0'), text('a1')],
+    [text('b0'), text('b1')],
+    [text('Updated result')],
+  ])
 })
 
 describe('deleteMessageAttachment', () => {

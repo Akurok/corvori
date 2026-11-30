@@ -199,7 +199,6 @@ test('remeasures wrapped attachments after resizing and removal', async ({
   await page.addStyleTag({ content: narrowColumn })
   await expect.poll(() => attachmentLayout(strip)).toEqual(narrow)
   await image.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
   await page.getByRole('menuitem', { name: 'Delete Attachment' }).click()
   await page
     .getByRole('alertdialog')
@@ -348,20 +347,15 @@ for (const filename of ['first.png', 'second.png']) {
     const sibling = page.getByRole('img', {
       name: filename === 'first.png' ? 'second.png' : 'first.png',
     })
-    const deleteMenu = page.getByRole('menuitem', {
-      name: 'Delete',
-      exact: true,
-    })
     const deleteAttachment = page.getByRole('menuitem', {
       name: 'Delete Attachment',
     })
     const dialog = page.getByRole('alertdialog')
 
     await selected.click({ button: 'right' })
-    await deleteMenu.hover()
     await expect(
       page.getByRole('menuitem', { name: 'Delete Message' }),
-    ).toBeVisible()
+    ).toHaveCount(0)
     await deleteAttachment.click()
     await expect(dialog).toContainText('Delete attachment?')
     await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -369,7 +363,6 @@ for (const filename of ['first.png', 'second.png']) {
     await expect(sibling).toBeVisible()
 
     await selected.click({ button: 'right' })
-    await deleteMenu.hover()
     await deleteAttachment.click()
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(selected).toHaveCount(0)
@@ -476,17 +469,8 @@ test('uses the attachment action for a sole file, even without a download URL', 
   await composer.getByRole('button', { name: 'Cancel reply' }).click()
   await expect(composer).toHaveCount(0)
 
-  const deleteMenu = page.getByRole('menuitem', { name: 'Delete', exact: true })
   const dialog = page.getByRole('alertdialog')
   await preview.click({ button: 'right' })
-  await deleteMenu.focus()
-  await page.getByRole('menuitem', { name: 'Delete Message' }).click()
-  await expect(dialog).toContainText('Delete this message?')
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await expect(dialog).toBeHidden()
-
-  await preview.click({ button: 'right' })
-  await deleteMenu.focus()
   await page.getByRole('menuitem', { name: 'Delete Attachment' }).click()
   await expect(dialog).toContainText('Delete attachment?')
   await expect(dialog).toContainText(

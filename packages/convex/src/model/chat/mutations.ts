@@ -1,29 +1,14 @@
-import {
-  isAttachmentCompanionContent,
-  messageFileKey,
-} from '@cv/core/attachments'
+import { messageFileKey } from '@cv/core/attachments'
+import { isMessageContent, matchesPartSelection, partRemovalFilter } from '@cv/core/transcript-parts'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
-import type {
-  DeleteMessageAttachmentArgs,
-  DeleteMessagePartsArgs,
-  EditMessageArgs,
-  EditMessagePartArgs,
-} from '../../validators/messages'
+import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs, EditMessageArgs, EditMessagePartArgs } from '../../validators/messages'
 import * as Attachments from '../attachments/files'
 import { deleteLinkPreviewImages } from '../linkPreviews/records'
-import {
-  allVersionParts,
-  deleteVersions,
-  getSegmentRow,
-  invalidateCompletedHistory,
-  listSelectedSegments,
-  replaceSelectedContent,
-  setSegmentParts,
-} from '../messageContents'
+import { allVersionParts, deleteVersions, getSegmentRow, invalidateCompletedHistory, listSelectedSegments, replaceSelectedContent, setSegmentParts } from '../messageContents'
 import { releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { cancelByMessage } from '../scheduledEvents'
@@ -39,8 +24,9 @@ export async function editMessage(ctx: AuthMutationCtx, args: EditMessageArgs) {
   requireEditable(message)
   if (args.content === undefined) {
     if (!args.removeReplyQuote) error('Message content is required', 400)
-    if (await clearReplyQuote(ctx, message))
+    if (await clearReplyQuote(ctx, message)) {
       await invalidateCompletedHistory(ctx, message)
+    }
     return
   }
 
@@ -113,7 +99,63 @@ export async function deleteMessageParts(
 ): Promise<boolean> {
   const { message } = await requireMessageMutation(ctx, args.messageId)
   const segments = await listSelectedSegments(ctx, message)
-  return deleteSelectedParts(ctx, message, segments, partRemovalFilter(args))
+  if (args.expected) {
+    assertPartSelection(message, segments, args.addresses, args.expected)
+  }
+  return deleteSelectedParts(
+    ctx,
+    message,
+    segments,
+    partRemovalFilter(args.addresses, args.from),
+  )
+}
+
+/** Removes a work summary's selected steps in a single transaction. */
+export async function deleteWorkGroup(
+  ctx: AuthMutationCtx,
+  { selections }: DeleteWorkGroupArgs,
+) {
+  const first = selections[0]
+  if (!first) error('The work group is empty.', 400)
+
+  const anchor = await requireMessageMutation(ctx, first.messageId)
+  const seen = new Set<Id<'messages'>>()
+  const plans = []
+
+  for (const { messageId, segments } of selections) {
+    if (!segments.length || seen.has(messageId)) {
+      error('Invalid work group selection.', 400)
+    }
+    seen.add(messageId)
+    const message = messageId === first.messageId
+      ? anchor.message
+      : await ctx.db.get(messageId)
+    if (!message || message.sessionId !== anchor.session._id) {
+      error('This group has changed. Reopen the menu and try again.', 409)
+    }
+    assertRangeDeletable(ctx, [message], anchor.session)
+    const rows = await listSelectedSegments(ctx, message)
+    for (const { addresses, expected } of segments) {
+      assertPartSelection(message, rows, addresses, expected)
+    }
+    const remove = partRemovalFilter(
+      segments.flatMap(({ addresses }) => addresses),
+    )
+    plans.push({ message, rows, remove })
+  }
+
+  const deleted = []
+  for (const { message, rows, remove } of plans) {
+    if (await deleteSelectedParts(ctx, message, rows, remove, false)) {
+      deleted.push(message)
+    }
+  }
+  if (deleted.length) {
+    await forgetDeletedModeNotes(ctx, anchor.session._id, deleted)
+    await refreshMessagePreviews(ctx, anchor.session._id)
+  }
+
+  return deleted.map(({ _id }) => _id)
 }
 
 /** Removes exactly the file occurrence selected in the transcript. */
@@ -127,49 +169,36 @@ export async function deleteMessageAttachment(
   const segment = segments.find((row) => row.segmentIndex === segmentIndex)
   const fileKey = segment && messageFileKey(segment.parts[partIndex])
 
-  const selectionMatches =
-    message.selectedVersion === args.expectedVersion &&
-    segment?.parts.length === args.expectedSegmentPartCount &&
-    fileKey !== undefined &&
-    fileKey === args.expectedFileKey
-  if (!selectionMatches)
+  const selectionMatches = message.selectedVersion === args.expectedVersion
+    && segment?.parts.length === args.expectedSegmentPartCount
+    && fileKey !== undefined
+    && fileKey === args.expectedFileKey
+  if (!selectionMatches) {
     error('This attachment has changed. Reopen the menu and try again.', 409)
+  }
 
   const selected: PartRemovalFilter = (segment, part) =>
     segment === segmentIndex && part === partIndex
-  const hasOtherContent = segments.some((row) =>
-    row.parts.some(
-      (part, index) =>
-        !selected(row.segmentIndex, index) &&
-        isAttachmentCompanionContent(part),
-    ),
-  )
-  return deleteSelectedParts(
-    ctx,
-    message,
-    segments,
-    hasOtherContent ? selected : () => true,
-  )
+  return deleteSelectedParts(ctx, message, segments, selected)
 }
 
 type PartRemovalFilter = (segmentIndex: number, partIndex: number) => boolean
 
-function partRemovalFilter(args: DeleteMessagePartsArgs): PartRemovalFilter {
-  const explicit = new Map<number, Set<number>>()
-  for (const address of args.addresses) {
-    const indices = explicit.get(address.segmentIndex) ?? new Set<number>()
-    indices.add(address.partIndex)
-    explicit.set(address.segmentIndex, indices)
-  }
-
-  const from = args.from
-  return (segmentIndex, partIndex) => {
-    if (explicit.get(segmentIndex)?.has(partIndex)) return true
-    if (!from) return false
-    return (
-      segmentIndex > from.segmentIndex ||
-      (segmentIndex === from.segmentIndex && partIndex >= from.partIndex)
+function assertPartSelection(
+  message: Doc<'messages'>,
+  segments: Doc<'messageContents'>[],
+  addresses: DeleteMessagePartsArgs['addresses'],
+  expected: NonNullable<DeleteMessagePartsArgs['expected']>,
+) {
+  if (
+    !matchesPartSelection(
+      message.selectedVersion,
+      segments,
+      addresses,
+      expected,
     )
+  ) {
+    error('This selection has changed. Reopen the menu and try again.', 409)
   }
 }
 
@@ -178,6 +207,7 @@ async function deleteSelectedParts(
   message: Doc<'messages'>,
   segments: Doc<'messageContents'>[],
   shouldRemove: PartRemovalFilter,
+  refreshPreview = true,
 ): Promise<boolean> {
   const removed: unknown[] = []
   const plans = segments.map((row) => {
@@ -190,9 +220,12 @@ async function deleteSelectedParts(
     return { row, kept }
   })
 
-  if (plans.every(({ kept }) => kept.length === 0)) {
+  const empty = plans.every(({ kept }) => kept.length === 0)
+  const onlyMarkersRemain = removed.length > 0
+    && plans.every(({ kept }) => !kept.some(isMessageContent))
+  if (empty || onlyMarkersRemain) {
     await deleteMessageDoc(ctx, message)
-    await refreshMessagePreviews(ctx, message.sessionId)
+    if (refreshPreview) await refreshMessagePreviews(ctx, message.sessionId)
     return true
   }
 
@@ -225,19 +258,36 @@ async function deleteSelectedParts(
 
 export async function deleteMessage(
   ctx: AuthMutationCtx,
-  args: { messageId: Id<'messages'> },
+  args: { messageId: Id<'messages'>; groupMembers?: Id<'messages'>[] },
 ) {
-  const { message } = await requireMessageMutation(ctx, args.messageId, {
-    allowResetCancellation: true,
-  })
-  await deleteMessageDoc(ctx, message)
-  await forgetDeletedModeNotes(ctx, message.sessionId, [message])
+  const { message, session } = await requireMessageMutation(
+    ctx,
+    args.messageId,
+    {
+      allowResetCancellation: !args.groupMembers?.length,
+    },
+  )
+  const selected = [message]
+  if (args.groupMembers?.length) {
+    const ids = new Set(args.groupMembers)
+    ids.delete(message._id)
+    for (const id of ids) {
+      const member = await ctx.db.get(id)
+      if (!member || member.sessionId !== message.sessionId) {
+        error('This group has changed. Reopen the menu and try again.', 409)
+      }
+      selected.push(member)
+    }
+    assertRangeDeletable(ctx, selected, session)
+  }
+  for (const member of selected) await deleteMessageDoc(ctx, member)
+  await forgetDeletedModeNotes(ctx, message.sessionId, selected)
   await refreshMessagePreviews(ctx, message.sessionId)
 }
 
 export async function deleteMessagesFrom(
   ctx: AuthMutationCtx,
-  args: { messageId: Id<'messages'> },
+  args: DeleteMessagesFromArgs,
 ) {
   const { message, session } = await requireMessageMutation(ctx, args.messageId)
 
@@ -247,18 +297,36 @@ export async function deleteMessagesFrom(
 
   const range = await ctx.db
     .query('messages')
-    .withIndex('by_sessionId_position', (q) =>
-      q.eq('sessionId', message.sessionId).gte('position', message.position),
-    )
+    .withIndex('by_sessionId_position',
+      (q) =>
+        q.eq('sessionId', message.sessionId).gte('position', message.position))
     .collect()
 
   assertRangeDeletable(ctx, range, session)
 
+  const deleted = []
   for (const doc of range) {
-    await deleteMessageDoc(ctx, doc)
+    if (doc._id === message._id && args.from) {
+      if (await truncateAnchor(ctx, message, args.from)) deleted.push(doc)
+    } else {
+      await deleteMessageDoc(ctx, doc)
+      deleted.push(doc)
+    }
   }
-  await forgetDeletedModeNotes(ctx, message.sessionId, range)
+  await forgetDeletedModeNotes(ctx, message.sessionId, deleted)
   await refreshMessagePreviews(ctx, message.sessionId)
+}
+
+/** Trims the selected version and reports whether the anchor itself was removed. */
+async function truncateAnchor(
+  ctx: AuthMutationCtx,
+  message: Doc<'messages'>,
+  from: NonNullable<DeleteMessagesFromArgs['from']>,
+) {
+  const segments = await listSelectedSegments(ctx, message)
+  assertPartSelection(message, segments, from.addresses, from.expected)
+  const remove = partRemovalFilter([], from.addresses[0])
+  return deleteSelectedParts(ctx, message, segments, remove, false)
 }
 
 async function forgetDeletedModeNotes(
@@ -337,10 +405,10 @@ function isEditablePart(part: unknown): part is {
   evaluationPending?: true
 } {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    'type' in part &&
-    (part.type === 'text' || part.type === 'reasoning')
+    typeof part === 'object'
+    && part !== null
+    && 'type' in part
+    && (part.type === 'text' || part.type === 'reasoning')
   )
 }
 
@@ -377,11 +445,11 @@ async function requireMessageMutation(
 
 function isQueuedContextReset({ type, extra }: Doc<'messages'>) {
   return (
-    type === 'command' &&
-    extra &&
-    'status' in extra &&
-    extra.name === 'new' &&
-    extra.status === 'queued'
+    type === 'command'
+    && extra
+    && 'status' in extra
+    && extra.name === 'new'
+    && extra.status === 'queued'
   )
 }
 
@@ -404,8 +472,8 @@ function requireDeletableSender(
     error('Forbidden', 403)
   }
 
-  const othersMessage =
-    message.sender.type === 'user' && message.sender.id !== ctx.userId
+  const othersMessage = message.sender.type === 'user'
+    && message.sender.id !== ctx.userId
   if (othersMessage) error('Forbidden', 403)
 }
 

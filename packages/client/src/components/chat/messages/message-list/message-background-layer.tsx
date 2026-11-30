@@ -1,41 +1,108 @@
 import { useMessageAppearance } from '@/hooks/chat/appearances'
 import { useMessageStore } from '@/hooks/chat/messages'
-import {
-  type MessageBackgroundRange,
-  messageBackgroundRanges,
-} from '@/lib/chat/message-backgrounds'
+import { type MessageBackgroundRange, messageBackgroundRanges } from '@/lib/chat/message-backgrounds'
+import { isNoteBoundaryRow } from '@/lib/chat/note-rows'
 import type { MessageRow } from '@/lib/chat/rows'
 import { useScopedAppearance } from '@/lib/chat/scoped-appearance'
-import { Fragment, memo, useMemo, useSyncExternalStore } from 'react'
+import { Fragment, memo, type RefObject, useMemo, useRef, useSyncExternalStore } from 'react'
 
-import { useMessageHighlightRef } from '../message-highlight-context'
+import { MessageHighlightLayer, useMessageHighlight, useMessageHighlightRef } from '../message-highlight-context'
 import { getRowSpacing } from './row-spacing'
 
 type MessageBackgroundLayerProps = {
+  root: RefObject<HTMLElement | null>
+  layoutVersion: number
+  showBackgrounds: boolean
   rows: readonly MessageRow[]
   visibleIndices: readonly number[]
   getOffset: (index: number) => number
   getSize: (index: number) => number
 }
 
+type SelectionRange = Pick<MessageBackgroundRange, 'first' | 'last'> & {
+  flatStart?: boolean
+  flatEnd?: boolean
+}
+
 export function MessageBackgroundLayer({
+  root,
+  layoutVersion,
+  showBackgrounds,
   rows,
   visibleIndices,
   getOffset,
   getSize,
 }: MessageBackgroundLayerProps) {
-  const ranges = useMemo(() => messageBackgroundRanges(rows), [rows])
+  const target = useMessageHighlight()?.target
+  const selection = target && 'messageIds' in target
+    ? target.messageIds
+    : undefined
+  const work = target && 'workId' in target ? target : undefined
+  const selectionRanges = useRef<HTMLDivElement>(null)
+  const ranges = useMemo(
+    () => (showBackgrounds ? messageBackgroundRanges(rows) : []),
+    [rows, showBackgrounds],
+  )
+  const { ranges: selectedRanges, detachedHeader } = useMemo(
+    () => messageSelectionSurfaces(rows, selection),
+    [rows, selection],
+  )
+  const workRange = useMemo(
+    () => (work ? workSelectionRange(rows, work.workId, ranges) : undefined),
+    [rows, work, ranges],
+  )
   const firstVisible = visibleIndices[0]
   const lastVisible = visibleIndices.at(-1)
-  if (firstVisible === undefined || lastVisible === undefined) return null
+  const showSurfaces = (showBackgrounds || selection || workRange)
+    && firstVisible !== undefined
+    && lastVisible !== undefined
   const isVisible = ({ first, last }: { first: number; last: number }) =>
-    last >= firstVisible && first <= lastVisible
+    showSurfaces && last >= firstVisible && first <= lastVisible
 
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-0">
-      {ranges.filter(isVisible).map(renderRange)}
-    </div>
+    <>
+      {showSurfaces && (
+        <div aria-hidden className='pointer-events-none absolute inset-0 z-0'>
+          {ranges.filter(isVisible).map(renderRange)}
+          <div ref={selectionRanges} className='invisible contents'>
+            {selectedRanges.filter(isVisible).map(renderSelection)}
+            {workRange && isVisible(workRange) && renderSelection(workRange)}
+          </div>
+        </div>
+      )}
+      <MessageHighlightLayer
+        root={root}
+        rows={rows}
+        layoutVersion={layoutVersion}
+        selectionRanges={selectionRanges}
+        detachedHeader={work?.header ?? detachedHeader}
+      />
+    </>
   )
+
+  function renderSelection({
+    first,
+    last,
+    flatStart = false,
+    flatEnd = false,
+  }: SelectionRange) {
+    return (
+      <div
+        key={`selection:${rows[first]!.key}`}
+        data-flat-start={flatStart || undefined}
+        data-flat-end={flatEnd || undefined}
+        className='chat-message-highlight absolute'
+        style={{
+          ...spanStyle(first, last, flatStart, flatEnd),
+          insetInline: 'calc(-1 * var(--message-surface-outset))',
+          ...(!showBackgrounds
+            && rows[first]?.kind === 'header' && {
+            insetInlineStart: 'calc(-1 * var(--message-gutter))',
+          }),
+        }}
+      />
+    )
+  }
 
   function renderRange({
     first,
@@ -55,8 +122,10 @@ export function MessageBackgroundLayer({
         >
           <SenderTint messageId={paletteMessageId} />
         </BackgroundSurface>
-        {!singleMessage &&
-          messages.filter(isVisible).map((span) => {
+        {!singleMessage
+          && messages.filter(isVisible).map((span) => {
+            // Each note chip registers its own highlight, including in an open stack.
+            if (isNoteBoundaryRow(rows[span.first])) return null
             const flatStart = span.first !== first
             const flatEnd = span.last !== last
             return (
@@ -94,6 +163,51 @@ export function MessageBackgroundLayer({
   }
 }
 
+function workSelectionRange(
+  rows: readonly MessageRow[],
+  workId: string,
+  backgrounds: readonly MessageBackgroundRange[],
+): SelectionRange | undefined {
+  const first = rows.findIndex(
+    (row) => row.kind === 'work' && row.work.id === workId,
+  )
+  if (first < 0) return
+  let last = first
+  for (const row of rows.slice(first + 1)) {
+    if (row.kind !== 'group' || row.workId !== workId) break
+    last++
+  }
+  const background = backgrounds.find(
+    (range) => range.first <= first && last <= range.last,
+  )
+  return {
+    first,
+    last,
+    flatStart: background && first > background.first,
+    flatEnd: background && last < background.last,
+  }
+}
+
+/** A thought shown separately from its message uses the header's own bounds. */
+function messageSelectionSurfaces(
+  rows: readonly MessageRow[],
+  selection?: ReadonlySet<string>,
+) {
+  const ranges = selection ? messageBackgroundRanges(rows, selection) : []
+  if (selection?.size !== 1) return { ranges }
+
+  const isolated = ranges.find(
+    ({ first, last }) => first === last && rows[first]?.kind === 'header',
+  )
+  const header = isolated && rows[isolated.first]
+  if (header?.kind !== 'header' || !header.reasoning) return { ranges }
+
+  return {
+    ranges: ranges.filter((range) => range !== isolated),
+    detachedHeader: { ...header.reasoning, surface: 'header' as const },
+  }
+}
+
 type BackgroundSurfaceProps = {
   paletteMessageId?: string
   messageId?: string
@@ -122,13 +236,13 @@ function BackgroundSurface({
   return (
     <div
       ref={messageId ? highlightRef : undefined}
-      data-slot={
-        paletteMessageId ? 'message-background' : 'message-background-part'
-      }
+      data-slot={paletteMessageId
+        ? 'message-background'
+        : 'message-background-part'}
       data-palette-message-id={paletteMessageId}
       data-flat-start={flatStart || undefined}
       data-flat-end={flatEnd || undefined}
-      className="chat-message-background absolute"
+      className='chat-message-background absolute'
       style={style}
     >
       {children}
@@ -146,11 +260,10 @@ const SenderTint = memo(function SenderTint({
     store.subscribe,
     () => store.getMessage(messageId)?.role,
   )
-  const record = useSyncExternalStore(store.subscribe, () =>
-    store.getMessageMetadata(messageId),
-  )
+  const record = useSyncExternalStore(store.subscribe,
+    () => store.getMessageMetadata(messageId))
   const { look } = useMessageAppearance(role ?? 'system', record)
   const palette = useScopedAppearance({ vars: look.vars, isDark: look.isDark })
 
-  return <div data-slot="message-background-tint" className={palette} />
+  return <div data-slot='message-background-tint' className={palette} />
 })

@@ -1,105 +1,163 @@
-import { ConfirmDialog } from '@/components/ui'
-import {
-  useDeleteMessage,
-  useDeleteMessageAttachment,
-  useDeleteMessageParts,
-  useDeleteMessagesFrom,
-  useHasNewerMessages,
-} from '@/hooks/chat'
+import { AlertDialog } from '@/components/ui'
+import { useDeleteMessage, useDeleteMessageAttachment, useDeleteMessageParts, useDeleteMessagesFrom, useDeleteWorkGroup, useHasNewerMessages } from '@/hooks/chat'
+import { createUsableContext } from '@/hooks/context'
+import { extractErrorMessage } from '@/lib/errors'
+import { useState } from 'react'
 
-import type { AttachmentDeletion } from './attachment-deletion'
-import type { MenuState } from './message-menu-state'
+import type { DeletionTarget } from './deletion-target'
 
-export type DeleteConfirmation = 'part' | 'message' | AttachmentDeletion
+const [ConfirmDeletionContext, useConfirmDeletion] = createUsableContext<
+  (target: DeletionTarget) => void
+>('ConfirmDeletion')
+export { useConfirmDeletion }
 
-type DeleteConfirmationsProps = {
-  open: DeleteConfirmation | null
-  onClose: () => void
-  messageId: string
-  isSpecialMessage: boolean
-  deleteState: MenuState['delete']
+/** Keeps confirmation and failures mounted when an optimistic update removes the row. */
+export function DeleteConfirmationProvider({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  const [target, setTarget] = useState<DeletionTarget | null>(null)
+  return (
+    <ConfirmDeletionContext value={setTarget}>
+      {children}
+      {target && (
+        <DeleteConfirmation target={target} onClose={() => setTarget(null)} />
+      )}
+    </ConfirmDeletionContext>
+  )
 }
 
-export function DeleteConfirmations({
-  open,
+function DeleteConfirmation({
+  target,
   onClose,
-  messageId,
-  isSpecialMessage,
-  deleteState,
-}: DeleteConfirmationsProps) {
+}: {
+  target: DeletionTarget
+  onClose: () => void
+}) {
   const deleteMessage = useDeleteMessage()
+  const deleteParts = useDeleteMessageParts()
   const deleteAttachment = useDeleteMessageAttachment()
-  const deleteMessageParts = useDeleteMessageParts()
-  const deleteMessagesFrom = useDeleteMessagesFrom()
-  const hasNewer = useHasNewerMessages(messageId)
-  const { blockFrom, blockAddresses } = deleteState
-  const attachment = open && typeof open === 'object' ? open : null
+  const deleteFrom = useDeleteMessagesFrom()
+  const deleteWorkGroup = useDeleteWorkGroup()
+  const lastId = target.kind === 'group'
+    ? target.messageIds.at(-1)!
+    : target.messageId
+  const hasNewer = useHasNewerMessages(lastId)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const canDeleteAll = hasNewer || target.hasLaterParts
+  const title = target.kind === 'attachment'
+    ? 'Delete attachment?'
+    : `Delete this ${target.noun}?`
 
-  function handleOpenChange(next: boolean) {
-    if (!next) onClose()
+  async function remove(all: boolean) {
+    setPending(true)
+    try {
+      if (all) {
+        await deleteFrom(target.messageId, rangeStart(target))
+      } else if (target.kind === 'group') {
+        await deleteMessage(target.messageId, target.messageIds.slice(1))
+      } else if (target.kind === 'attachment') {
+        await deleteAttachment(target.args)
+      } else if (target.kind === 'block') {
+        await deleteParts(target.args)
+      } else if (target.kind === 'work') {
+        await deleteWorkGroup(target.args)
+      } else {
+        await deleteMessage(target.messageId)
+      }
+      onClose()
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Could not delete the selection.'))
+      setPending(false)
+    }
   }
 
   return (
-    <>
-      {attachment && (
-        <ConfirmDialog
-          open
-          onOpenChange={handleOpenChange}
-          variant="destructive"
-          title={`Delete attachment?`}
-          description={
-            attachment.isLastContent
-              ? 'This is the only remaining content. Deleting it will also delete the message.'
-              : 'This action cannot be undone.'
-          }
-          confirmText="Delete"
-          onConfirm={() => void deleteAttachment(attachment.args)}
-        />
-      )}
-      <ConfirmDialog
-        open={open === 'part'}
-        onOpenChange={handleOpenChange}
-        variant="destructive"
-        title="Delete this block?"
-        description={
-          blockFrom
-            ? '"Delete all" also removes every later block in this message. This action cannot be undone.'
-            : 'This action cannot be undone.'
-        }
-        confirmText="Delete"
-        extraAction={
-          blockFrom
-            ? {
-                text: 'Delete all',
-                variant: 'destructive',
-                onConfirm: () => deleteMessageParts(messageId, [], blockFrom),
-              }
-            : undefined
-        }
-        onConfirm={() => deleteMessageParts(messageId, blockAddresses)}
-      />
-      <ConfirmDialog
-        open={open === 'message'}
-        onOpenChange={handleOpenChange}
-        variant="destructive"
-        title={isSpecialMessage ? 'Delete this block?' : 'Delete this message?'}
-        description={
-          hasNewer
-            ? '"Delete all" also removes every later message in this session. This action cannot be undone.'
-            : 'This action cannot be undone.'
-        }
-        confirmText="Delete"
-        extraAction={
-          hasNewer
-            ? {
-                text: 'Delete all',
-                variant: 'destructive',
-                onConfirm: () => deleteMessagesFrom(messageId),
-              }
-            : undefined
-        }
-        onConfirm={() => deleteMessage(messageId)}
-      />
-    </>
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !pending) onClose()
+      }}
+    >
+      <AlertDialog.Content
+        className={canDeleteAll ? 'data-[size=default]:sm:max-w-md' : undefined}
+      >
+        <AlertDialog.Header>
+          <AlertDialog.Title>{title}</AlertDialog.Title>
+          <AlertDialog.Description>
+            {target.kind === 'group'
+              && `This group contains ${target.messageIds.length} messages${
+                target.noteCount
+                  ? `, including ${target.noteCount} ${
+                    target.noteCount === 1 ? 'note' : 'notes'
+                  }`
+                  : ''
+              }. `}
+            {target.kind === 'work'
+              && (target.partial
+                ? 'This group includes the loaded steps. Messages left empty will also be deleted. '
+                : 'Messages left empty will also be deleted. ')}
+            {(target.kind === 'attachment' || target.kind === 'block')
+              && target.lastContent
+              && 'This is the only remaining content. Deleting it will also delete the message. '}
+            {canDeleteAll
+              && '"Delete all" removes this selection and everything after it through the end of this session. '}
+            This action cannot be undone.
+          </AlertDialog.Description>
+        </AlertDialog.Header>
+        {error && <p role='alert'>{error}</p>}
+        <AlertDialog.Footer
+          className={canDeleteAll
+            ? 'grid grid-cols-2 sm:grid-cols-3'
+            : 'grid grid-cols-2'}
+        >
+          <AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
+          {canDeleteAll && (
+            <AlertDialog.Action
+              disabled={pending}
+              variant='destructive'
+              onClick={() => void remove(true)}
+            >
+              Delete all
+            </AlertDialog.Action>
+          )}
+          <AlertDialog.Action
+            className={canDeleteAll
+              ? 'col-span-2 w-[calc(50%-0.25rem)] justify-self-center sm:col-span-1 sm:w-auto sm:justify-self-stretch'
+              : undefined}
+            disabled={pending}
+            variant='destructive'
+            onClick={() => void remove(false)}
+          >
+            Delete
+          </AlertDialog.Action>
+        </AlertDialog.Footer>
+      </AlertDialog.Content>
+    </AlertDialog>
   )
+}
+
+function rangeStart(target: DeletionTarget) {
+  if (target.kind === 'message' || target.kind === 'group') return
+  if (target.kind === 'work') return target.from
+  if (target.kind === 'attachment') {
+    const {
+      address,
+      expectedVersion,
+      expectedSegmentPartCount,
+      expectedFileKey,
+    } = target.args
+    return {
+      addresses: [address],
+      expected: {
+        version: expectedVersion,
+        partCount: expectedSegmentPartCount,
+        keys: [expectedFileKey],
+      },
+    }
+  }
+  const { addresses, expected } = target.args
+  return { addresses, expected }
 }

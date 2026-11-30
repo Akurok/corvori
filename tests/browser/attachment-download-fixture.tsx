@@ -1,4 +1,5 @@
 import { ChatComposer } from '@/components/chat/composer/chat-composer'
+import { DeleteConfirmationProvider } from '@/components/chat/messages/context-menu/delete-confirmations'
 import { MessageContextMenu } from '@/components/chat/messages/context-menu/message-context-menu'
 import { FileBlock } from '@/components/chat/messages/file-block'
 import {
@@ -137,10 +138,12 @@ function AttachmentGalleryFixture() {
       <ConvexProvider client={attachmentClient}>
         <ConvexQueryCacheProvider>
           <ChatMessagesProvider>
-            <AttachmentUrlProvider />
-            <MessageHighlightProvider>
-              <AttachmentGalleryMessage />
-            </MessageHighlightProvider>
+            <DeleteConfirmationProvider>
+              <AttachmentUrlProvider />
+              <MessageHighlightProvider>
+                <AttachmentGalleryMessage />
+              </MessageHighlightProvider>
+            </DeleteConfirmationProvider>
           </ChatMessagesProvider>
         </ConvexQueryCacheProvider>
       </ConvexProvider>
@@ -212,24 +215,26 @@ export function AttachmentDownloadFixture() {
     <ConvexProvider client={attachmentClient}>
       <ConvexQueryCacheProvider>
         <ChatMessagesProvider>
-          <AttachmentUrlProvider />
-          {params.has('native') ? (
-            <NativeAttachmentMessages />
-          ) : (
-            <>
-              <AttachmentMessage
-                id="source-image"
-                part={imagePart}
-                attachmentId="image"
-              />
-              <AttachmentMessage
-                id="published"
-                part={publishedPart}
-                attachmentId="published"
-              />
-              <AttachmentShareFixture />
-            </>
-          )}
+          <DeleteConfirmationProvider>
+            <AttachmentUrlProvider />
+            {params.has('native') ? (
+              <NativeAttachmentMessages />
+            ) : (
+              <>
+                <AttachmentMessage
+                  id="source-image"
+                  part={imagePart}
+                  attachmentId="image"
+                />
+                <AttachmentMessage
+                  id="published"
+                  part={publishedPart}
+                  attachmentId="published"
+                />
+                <AttachmentShareFixture />
+              </>
+            )}
+          </DeleteConfirmationProvider>
         </ChatMessagesProvider>
       </ConvexQueryCacheProvider>
     </ConvexProvider>

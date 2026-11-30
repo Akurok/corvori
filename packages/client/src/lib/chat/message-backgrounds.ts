@@ -18,13 +18,18 @@ type MessageBackgroundSpan = {
 /** Finds contiguous surfaces in the projected transcript, including open details. */
 export function messageBackgroundRanges(
   rows: readonly MessageRow[],
+  selected?: ReadonlySet<string>,
 ): MessageBackgroundRange[] {
   const ranges: MessageBackgroundRange[] = []
   let range: MessageBackgroundRange | undefined
 
   for (const [index, row] of rows.entries()) {
     const group = messageBackgroundGroup(row)
-    if (!group) {
+    // A shared header can display a thought from a later message.
+    const owner = row.kind === 'header'
+      ? (row.reasoning?.messageId ?? row.messageId)
+      : row.messageId
+    if (!group || (selected && !selected.has(owner))) {
       range = undefined
       continue
     }
@@ -57,6 +62,31 @@ export function messageBackgroundRanges(
 /** Returns the sender group only for rows that can carry a surface. */
 export function messageBackgroundGroup(row?: MessageRow) {
   if (!row || row.summary) return
-  if (isTranscriptDividerRow(row) || isNoteBoundaryRow(row)) return
+  if (isTranscriptDividerRow(row)) return
+  if (isNoteBoundaryRow(row)) return row.senderGroupId
   return row.senderGroupId ?? row.messageId
+}
+
+/** Snapshots every loaded member, including folded rows, in transcript order. */
+export function avatarGroupSelection(
+  rows: readonly MessageRow[],
+  ids: readonly string[],
+  headerId: string,
+) {
+  const members = new Set<string>()
+  let noteCount = 0
+  for (const row of rows) {
+    if (messageBackgroundGroup(row) !== headerId) continue
+    members.add(row.messageId)
+    if (row.kind === 'hidden') noteCount++
+  }
+  const messageIds = ids.filter((id) => members.has(id))
+  if (messageIds.length < 2) return
+  const first = ids.indexOf(messageIds[0]!)
+  const last = ids.indexOf(messageIds.at(-1)!)
+  return {
+    messageIds,
+    noteCount,
+    includesGap: last - first + 1 > messageIds.length,
+  }
 }

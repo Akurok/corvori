@@ -2,7 +2,9 @@ import { ContextMenu } from '@/components/ui'
 import { writeClipboardText } from '@/lib/clipboard'
 import { toastError } from '@/lib/notifications'
 import { CopyIcon, PencilIcon, Trash2Icon } from 'lucide-react'
+import { useCallback } from 'react'
 
+import type { DeletionTarget } from './deletion-target'
 import type { MenuState } from './message-menu-state'
 
 function copy(text: string) {
@@ -93,55 +95,47 @@ export function CopyMenu({
 }
 
 type DeleteMenuProps = {
-  deleteState: MenuState['delete']
-  contextReset?: boolean
-  onDeleteAttachment?: () => void
-  onDeleteBlock: () => void
-  onDeleteMessage: () => void
+  deletion: DeletionTarget
+  wholeMessage?: DeletionTarget | null
+  onDelete: (target: DeletionTarget) => void
+  onPreviewMessage: (active: boolean) => void
 }
 
 export function DeleteMenu({
-  deleteState,
-  contextReset,
-  onDeleteAttachment,
-  onDeleteBlock,
-  onDeleteMessage,
+  deletion,
+  wholeMessage,
+  onDelete,
+  onPreviewMessage,
 }: DeleteMenuProps) {
-  if (onDeleteAttachment || deleteState.submenu) {
-    return (
-      <ContextMenu.Sub>
-        <ContextMenu.SubTrigger>
-          <Trash2Icon />
-          Delete
-        </ContextMenu.SubTrigger>
-        <ContextMenu.SubContent>
-          {onDeleteAttachment ? (
-            <ContextMenu.Item
-              variant="destructive"
-              onSelect={onDeleteAttachment}
-            >
-              <Trash2Icon />
-              Delete Attachment
-            </ContextMenu.Item>
-          ) : (
-            <ContextMenu.Item variant="destructive" onSelect={onDeleteBlock}>
-              <Trash2Icon />
-              Delete Block
-            </ContextMenu.Item>
-          )}
-          <ContextMenu.Item variant="destructive" onSelect={onDeleteMessage}>
-            <Trash2Icon />
-            Delete Message
-          </ContextMenu.Item>
-        </ContextMenu.SubContent>
-      </ContextMenu.Sub>
-    )
-  }
+  const clearPreview = useCallback(
+    () => onPreviewMessage(false),
+    [onPreviewMessage],
+  )
+  const deleteSelection = (
+    <ContextMenu.Item variant="destructive" onSelect={() => onDelete(deletion)}>
+      <Trash2Icon />
+      {deletion.label}
+    </ContextMenu.Item>
+  )
+  if (!wholeMessage) return deleteSelection
 
   return (
-    <ContextMenu.Item variant="destructive" onSelect={onDeleteMessage}>
-      <Trash2Icon />
-      {contextReset ? 'Delete' : 'Delete Message'}
-    </ContextMenu.Item>
+    <ContextMenu.Sub onClose={clearPreview}>
+      <ContextMenu.SubTrigger>
+        <Trash2Icon />
+        Delete
+      </ContextMenu.SubTrigger>
+      <ContextMenu.SubContent>
+        {deleteSelection}
+        <ContextMenu.Item
+          variant="destructive"
+          onPreviewChange={onPreviewMessage}
+          onSelect={() => onDelete(wholeMessage)}
+        >
+          <Trash2Icon />
+          {wholeMessage.label}
+        </ContextMenu.Item>
+      </ContextMenu.SubContent>
+    </ContextMenu.Sub>
   )
 }

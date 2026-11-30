@@ -1,16 +1,8 @@
 import { createOptionalContext } from '@/hooks/context'
 import type { MessageRow } from '@/lib/chat/rows'
 import { cn } from '@/lib/utils'
-import { AnimatePresence, motion } from 'motion/react'
-import {
-  type RefObject,
-  useCallback,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { type RefObject, useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 export type HighlightTarget = {
   messageId: string
@@ -21,7 +13,12 @@ export type HighlightTarget = {
   surface?: 'header' | 'background'
 }
 
-type HighlightSelection = HighlightTarget | { attachment: HTMLElement }
+type MeasuredSelection = HighlightTarget | { attachment: HTMLElement }
+
+type HighlightSelection =
+  | MeasuredSelection
+  | { messageIds: ReadonlySet<string> }
+  | { workId: string; header?: HighlightTarget }
 
 export type MessageHighlightValue = {
   target: HighlightSelection | null
@@ -120,7 +117,9 @@ export const MESSAGE_HIGHLIGHT_PADDING = 12
 
 function keyForTarget(target: HighlightTarget): string {
   if (target.groupIndex === null) return `${target.messageId}:message`
-  return `${target.messageId}:s${target.segmentIndex ?? 0}:${target.groupIndex}${target.surface ? ':header' : ''}`
+  return `${target.messageId}:s${
+    target.segmentIndex ?? 0
+  }:${target.groupIndex}${target.surface ? ':header' : ''}`
 }
 
 export function MessageHighlightProvider({
@@ -147,9 +146,11 @@ export function MessageHighlightProvider({
   )
 
   useLayoutEffect(() => {
-    if (!target) return
+    if (!target || 'messageIds' in target || 'workId' in target) return
 
     const dismissOnOutsidePress = (event: PointerEvent) => {
+      const hit = event.target
+      if (hit instanceof Element && hit.closest('[data-context-menu]')) return
       const bounds = measureTarget(target, elementsRef.current)
       if (bounds && containsPoint(bounds, event)) return
 
@@ -178,48 +179,64 @@ export function MessageHighlightProvider({
 
 type MessageHighlightLayerProps = {
   root: RefObject<HTMLElement | null>
+  selectionRanges?: RefObject<HTMLDivElement | null>
   rows: readonly MessageRow[]
   layoutVersion: number
+  detachedHeader?: HighlightTarget
 }
 
 /** Anchors the overlay to the same scrolling container as the virtual rows. */
 export function MessageHighlightLayer(props: MessageHighlightLayerProps) {
-  const target = useMessageHighlight()?.target
-  const rect = useHighlightRect(target, props)
-  return <MessageHighlightOverlay rect={target ? rect : null} />
+  const selection = useMessageHighlight()?.target ?? null
+  const rects = useHighlightRects(selection, props)
+  return <MessageHighlightOverlay rects={selection ? rects : []} />
 }
 
-function useHighlightRect(
-  target: HighlightSelection | null | undefined,
-  { root, rows, layoutVersion }: MessageHighlightLayerProps,
+function useHighlightRects(
+  selection: HighlightSelection | null,
+  {
+    root,
+    rows,
+    layoutVersion,
+    selectionRanges,
+    detachedHeader,
+  }: MessageHighlightLayerProps,
 ) {
   const elementsRef = useMessageHighlightElements()
   const registryVersion = useHighlightRegistryVersion()
-  const [rect, setRect] = useState<HighlightRect | null>(null)
+  const [rects, setRects] = useState<HighlightRect[]>([])
+  const usesRowRanges = selection
+    && ('messageIds' in selection || 'workId' in selection)
+  const target = usesRowRanges ? detachedHeader : selection
 
   const measure = useEffectEvent(() => {
     const container = root.current
-    const next =
-      target && elementsRef && container
-        ? measureInTranscript(target, elementsRef.current, container)
-        : null
-    setRect((current) => (sameRect(current, next) ? current : next))
+    const measured = target && elementsRef
+      ? measureTarget(target, elementsRef.current)
+      : null
+    const ranges = usesRowRanges
+      ? selectionRanges?.current?.children
+      : undefined
+    const next = container ? highlightRects(container, ranges, measured) : []
+    setRects((current) => (sameRects(current, next) ? current : next))
   })
 
   useLayoutEffect(() => {
-    if (target) return
+    if (selection) return
     const frame = requestAnimationFrame(() => measure())
     return () => cancelAnimationFrame(frame)
-  }, [target])
+  }, [selection])
 
   useLayoutEffect(() => {
-    if (!target || !elementsRef) return
+    if (!selection) return
 
-    const attachment = 'attachment' in target ? target.attachment : null
+    const attachment = target && 'attachment' in target
+      ? target.attachment
+      : null
     function onScroll(event: Event) {
       if (
-        event.target instanceof Element &&
-        event.target.contains(attachment)
+        event.target instanceof Element
+        && event.target.contains(attachment)
       ) {
         measure()
       }
@@ -228,8 +245,11 @@ function useHighlightRect(
     const observer = new ResizeObserver(() => measure())
     const frame = requestAnimationFrame(() => {
       if (root.current) observer.observe(root.current)
-      const elements = getTargetElements(target, elementsRef.current)
-      for (const element of elements) observer.observe(element)
+      if (target && elementsRef) {
+        for (const element of getTargetElements(target, elementsRef.current)) {
+          observer.observe(element)
+        }
+      }
     })
     if (attachment) window.addEventListener('scroll', onScroll, true)
     return () => {
@@ -237,48 +257,66 @@ function useHighlightRect(
       observer.disconnect()
       if (attachment) window.removeEventListener('scroll', onScroll, true)
     }
-  }, [elementsRef, registryVersion, root, target])
+  }, [elementsRef, registryVersion, root, selection, target])
 
   useLayoutEffect(() => {
-    if (!target) return
+    if (!selection) return
     // A virtual row can change its offset without changing its size.
     const frame = requestAnimationFrame(() => measure())
     return () => cancelAnimationFrame(frame)
-  }, [elementsRef, layoutVersion, registryVersion, root, rows, target])
+  }, [
+    elementsRef,
+    layoutVersion,
+    registryVersion,
+    root,
+    rows,
+    selection,
+    target,
+  ])
 
-  return rect
+  return rects
 }
 
-function measureInTranscript(
-  target: HighlightSelection,
-  elements: Map<HTMLElement, HighlightTarget>,
+function highlightRects(
   container: HTMLElement,
-): HighlightRect | null {
-  const bounds = measureTarget(target, elements)
-  if (!bounds) return null
-
+  ranges: HTMLCollection | undefined,
+  measured: HighlightRect | null,
+) {
+  const rects = []
+  for (const range of Array.from(ranges ?? [])) {
+    const bounds = measureSurface(range)
+    if (bounds) rects.push(bounds)
+  }
+  if (measured) rects.push(measured)
+  if (!rects.length) return rects
   const origin = container.getBoundingClientRect()
-  return {
+  return rects.map((bounds) => ({
     ...bounds,
     top: bounds.top - origin.top,
     left: bounds.left - origin.left,
-  }
+  }))
 }
 
-function sameRect(a: HighlightRect | null, b: HighlightRect | null) {
-  if (!a || !b) return a === b
+function sameRects(current: HighlightRect[], next: HighlightRect[]) {
   return (
-    a.top === b.top &&
-    a.left === b.left &&
-    a.width === b.width &&
-    a.height === b.height &&
-    a.borderRadius === b.borderRadius &&
-    a.ringInset === b.ringInset
+    current.length === next.length
+    && current.every((rect, i) => sameRect(rect, next[i]!))
+  )
+}
+
+function sameRect(a: HighlightRect, b: HighlightRect) {
+  return (
+    a.top === b.top
+    && a.left === b.left
+    && a.width === b.width
+    && a.height === b.height
+    && a.borderRadius === b.borderRadius
+    && a.ringInset === b.ringInset
   )
 }
 
 function getTargetElements(
-  target: HighlightSelection,
+  target: MeasuredSelection,
   elements: Map<HTMLElement, HighlightTarget>,
 ): HTMLElement[] {
   if ('attachment' in target) return [target.attachment]
@@ -302,7 +340,7 @@ function getTargetElements(
 }
 
 function measureTarget(
-  target: HighlightSelection,
+  target: MeasuredSelection,
   elements: Map<HTMLElement, HighlightTarget>,
 ): HighlightRect | null {
   if ('attachment' in target) return measureAttachment(target.attachment)
@@ -310,23 +348,15 @@ function measureTarget(
   const matching = getTargetElements(target, elements)
   const surface = matching[0]
   if (surface?.isConnected && elements.get(surface)?.surface === 'background') {
-    const { top, left, width, height } = surface.getBoundingClientRect()
-    if (!width || !height) return null
-    return {
-      top,
-      left,
-      width,
-      height,
-      borderRadius: getComputedStyle(surface).borderRadius,
-      ringInset: true,
-    }
+    return measureSurface(surface)
   }
 
   const bounds = measureContentBounds(matching)
   if (!bounds) return null
 
   const rect = padHighlightBounds(bounds)
-  if (target.groupIndex === null || !surface?.isConnected) return rect
+  if (target.groupIndex === null || target.surface === 'header') return rect
+  if (!surface?.isConnected) return rect
 
   const centerY = (bounds.top + bounds.bottom) / 2
   const background = measureMessageBackground(
@@ -340,6 +370,19 @@ function measureTarget(
     ...rect,
     left: background.left,
     width: background.width,
+    borderRadius: getComputedStyle(surface).borderRadius,
+    ringInset: true,
+  }
+}
+
+function measureSurface(surface: Element): HighlightRect | null {
+  const { top, left, width, height } = surface.getBoundingClientRect()
+  if (!width || !height) return null
+  return {
+    top,
+    left,
+    width,
+    height,
     borderRadius: getComputedStyle(surface).borderRadius,
     ringInset: true,
   }
@@ -424,20 +467,21 @@ function padHighlightBounds({
 
 function containsPoint(rect: HighlightRect, { clientX, clientY }: MouseEvent) {
   return (
-    clientX >= rect.left &&
-    clientX < rect.left + rect.width &&
-    clientY >= rect.top &&
-    clientY < rect.top + rect.height
+    clientX >= rect.left
+    && clientX < rect.left + rect.width
+    && clientY >= rect.top
+    && clientY < rect.top + rect.height
   )
 }
 
-function MessageHighlightOverlay({ rect }: { rect: HighlightRect | null }) {
+function MessageHighlightOverlay({ rects }: { rects: HighlightRect[] }) {
+  const reducedMotion = useReducedMotion()
   return (
     <AnimatePresence initial={false}>
-      {rect && (
+      {rects.map((rect, index) => (
         <motion.div
-          key="message-highlight"
-          data-slot="message-highlight"
+          key={index}
+          data-slot='message-highlight'
           aria-hidden
           initial={{
             opacity: 0,
@@ -455,13 +499,13 @@ function MessageHighlightOverlay({ rect }: { rect: HighlightRect | null }) {
           }}
           exit={{ opacity: 0 }}
           style={{ borderRadius: rect.borderRadius }}
-          transition={{ duration: 0.12, ease: 'easeOut' }}
+          transition={{ duration: reducedMotion ? 0 : 0.12, ease: 'easeOut' }}
           className={cn(
             'chat-message-highlight bg-m3-surface-container/70 ring-m3-outline-variant/40 pointer-events-none absolute z-0 ring-1',
             rect.ringInset && 'ring-inset',
           )}
         />
-      )}
+      ))}
     </AnimatePresence>
   )
 }

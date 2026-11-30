@@ -26,6 +26,7 @@ import {
 import type { CustomItemComponentProps, WindowVirtualizerHandle } from 'virtua'
 
 import { EmptyMessage } from '../../empty-message'
+import { DeleteConfirmationProvider } from '../context-menu/delete-confirmations'
 import {
   VirtualizedRowTransition,
   useRowTransitions,
@@ -55,7 +56,15 @@ type MessageListContentProps = {
   messages: MessageRowsProps
 }
 
-export function MessageListContent({
+export function MessageListContent(props: MessageListContentProps) {
+  return (
+    <DeleteConfirmationProvider>
+      <TranscriptContent {...props} />
+    </DeleteConfirmationProvider>
+  )
+}
+
+function TranscriptContent({
   revealed,
   isEmpty,
   showLoadingIndicator,

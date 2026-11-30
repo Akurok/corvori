@@ -216,18 +216,26 @@ export const deleteMessageParts = authMutation({
   handler: Chat.deleteMessageParts,
 })
 
+export const deleteWorkGroup = authMutation({
+  args: V.deleteWorkGroupArgsValidator.fields,
+  handler: Chat.deleteWorkGroup,
+})
+
 export const deleteMessageAttachment = authMutation({
   args: V.deleteMessageAttachmentArgsValidator.fields,
   handler: Chat.deleteMessageAttachment,
 })
 
 export const deleteMessage = authMutation({
-  args: { messageId: v.id('messages') },
+  args: {
+    messageId: v.id('messages'),
+    groupMembers: v.optional(v.array(v.id('messages'))),
+  },
   handler: Chat.deleteMessage,
 })
 
 export const deleteMessagesFrom = authMutation({
-  args: { messageId: v.id('messages') },
+  args: V.deleteMessagesFromArgsValidator.fields,
   handler: Chat.deleteMessagesFrom,
 })
 

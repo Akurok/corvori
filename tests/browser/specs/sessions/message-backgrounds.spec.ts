@@ -329,7 +329,7 @@ test('persists the Appearance switch and removes the background layer', async ({
   await expect(toggle).not.toBeChecked()
 })
 
-test('leaves notes on the canvas and adds space when backgrounds are off', async ({
+test('contains collapsed and expanded notes in the sender background', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
@@ -340,20 +340,21 @@ test('leaves notes on the canvas and adds space when backgrounds are off', async
     '[data-row-kind="note-group"], [data-row-kind="hidden"]',
   )
   const lastNote = page.locator(row('skills', 'hidden'))
-  await expect(surfaces).toHaveCount(2)
+  await expect(surfaces).toHaveCount(1)
   const header = page.locator(row('work', 'header'))
   expect((await notes.boundingBox())!.x).toBeCloseTo(
     (await header.boundingBox())!.x,
     0,
   )
 
-  async function expectClearBehindNotes() {
+  async function expectNotesInsideGroup() {
     const first = (await noteRows.first().boundingBox())!
     const last = (await noteRows.last().boundingBox())!
-    const before = (await surfaces.first().boundingBox())!
-    const after = (await surfaces.last().boundingBox())!
-    expect(before.y + before.height).toBeLessThanOrEqual(first.y + 1)
-    expect(after.y).toBeGreaterThanOrEqual(last.y + last.height - 1)
+    const background = (await surfaces.boundingBox())!
+    expect(background.y).toBeLessThan(first.y)
+    expect(background.y + background.height).toBeGreaterThan(
+      last.y + last.height,
+    )
   }
 
   async function leadingGap() {
@@ -368,23 +369,23 @@ test('leaves notes on the canvas and adds space when backgrounds are off', async
     return following.y - last.y - last.height
   }
 
-  await expectClearBehindNotes()
+  await expectNotesInsideGroup()
   await notes.click()
   await expect(lastNote.locator('[data-slot="hidden-chip"]')).toBeVisible()
   await expect(
     lastNote.locator('[data-slot="virtualized-row-transition"]'),
   ).not.toHaveAttribute('data-state')
-  await expectClearBehindNotes()
+  await expectNotesInsideGroup()
 
+  const continuation = page
+    .locator(row('continued', 'group'))
+    .locator('[data-slot="message-row"]')
   const before = await leadingGap()
-  const after = await trailingGap(surfaces.last())
+  const after = await trailingGap(continuation)
   await page.getByText('Appearance', { exact: true }).click()
   await page.getByRole('switch', { name: 'Message backgrounds' }).click()
   await page.getByRole('button', { name: 'Save appearance' }).click()
   await expect(surfaces).toHaveCount(0)
-  const continuation = page
-    .locator(row('continued', 'group'))
-    .locator('[data-slot="message-row"]')
   await expect.poll(leadingGap).toBeGreaterThan(before)
   await expect.poll(() => trailingGap(continuation)).toBeGreaterThan(after)
 })
@@ -431,4 +432,399 @@ test('lays out and highlights summaries at their full width', async ({
   expect(highlightBox.y + highlightBox.height).toBeGreaterThanOrEqual(
     dividerBox.y + dividerBox.height,
   )
+})
+
+test('deleting the only thought explains that the message will also be removed', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&composer&deleteSteps&avatarReasoning&thoughtOnly',
+  )
+  const thought = page.getByRole('button', { name: 'Toggle latest thinking' })
+  await thought.click({ button: 'right' })
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  await expect(highlight).toBeVisible()
+  const headerBox = await highlight.boundingBox()
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
+  await page
+    .getByRole('menuitem', { name: 'Delete Message', exact: true })
+    .hover()
+  await expect(highlight).toHaveCount(1)
+  await expect.poll(() => highlight.boundingBox()).toEqual(headerBox)
+  await page
+    .getByRole('menuitem', { name: 'Delete Block', exact: true })
+    .click()
+  const dialog = page.getByRole('alertdialog', { name: 'Delete this block?' })
+  await expect(dialog).toContainText(
+    'Deleting it will also delete the message.',
+  )
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('Keep prefix', { exact: true })).toBeVisible()
+  await expect(thought).toHaveCount(0)
+  await expect(
+    page.getByText('Content for next-sender', { exact: true }),
+  ).toBeVisible()
+})
+
+for (const block of [true, false]) {
+  test(`thinking header deletes ${block ? 'just the thought' : 'its owning message'} in a shared group`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1200, height: 1000 })
+    await page.goto(
+      '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
+    )
+    const header = page.locator(row('work', 'header'))
+    const thought = header.getByRole('button', {
+      name: 'Toggle latest thinking',
+    })
+    await (
+      block
+        ? header.locator('[data-slot="message-header"] span[title]')
+        : thought
+    ).click({ button: 'right' })
+    const selection = page.locator('[data-slot="message-highlight"]')
+    const owner = page.getByText('Content for sibling', { exact: true })
+    const prefix = page.getByText('Keep prefix', { exact: true })
+    async function highlightWidthAt(text: Locator) {
+      const box = (await text.boundingBox())!
+      return selection.evaluateAll(
+        (nodes, y) =>
+          nodes
+            .map((node) => node.getBoundingClientRect())
+            .find((rect) => rect.top <= y && y <= rect.bottom)?.width ?? 0,
+        box.y + box.height / 2,
+      )
+    }
+    const labelBox = (await thought.locator('..').boundingBox())!
+    const backgroundBox = (await page.locator(surface('work')).boundingBox())!
+    await expect
+      .poll(async () => {
+        const box = await selection.boundingBox()
+        return Boolean(
+          box &&
+          box.x <= labelBox.x &&
+          box.x + box.width >= labelBox.x + labelBox.width &&
+          box.x + box.width < backgroundBox.x + backgroundBox.width,
+        )
+      })
+      .toBe(true)
+    const compactWidth = await highlightWidthAt(thought)
+    expect(compactWidth).toBeGreaterThan(0)
+    expect(await highlightWidthAt(owner)).toBe(0)
+    expect(await highlightWidthAt(prefix)).toBe(0)
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
+    const item = page.getByRole('menuitem', {
+      name: block ? 'Delete Block' : 'Delete Message',
+      exact: true,
+    })
+    await item.hover()
+    await expect(selection).toHaveCount(block ? 1 : 2)
+    await expect.poll(() => highlightWidthAt(thought)).toBeCloseTo(compactWidth)
+    if (block) expect(await highlightWidthAt(owner)).toBe(0)
+    else {
+      await expect
+        .poll(() => highlightWidthAt(owner))
+        .toBeCloseTo(backgroundBox.width)
+    }
+    expect(await highlightWidthAt(prefix)).toBe(0)
+    await item.click()
+    const dialog = page.getByRole('alertdialog', {
+      name: block ? 'Delete this block?' : 'Delete this message?',
+    })
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await page.reload()
+    await expect(prefix).toBeVisible()
+    await expect(thought).toHaveCount(0)
+    if (block) await expect(owner).toBeVisible()
+    else await expect(owner).toHaveCount(0)
+    await expect(
+      page.getByText('Content for next-sender', { exact: true }),
+    ).toBeVisible()
+  })
+}
+
+for (const all of [false, true]) {
+  test(`shared avatar with a later thinking block deletes ${all ? 'the group and tail' : 'only the highlighted group'}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1200, height: 1000 })
+    await page.goto(
+      '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
+    )
+    const noteStack = page.getByRole('button', { name: 'Expand 2 notes' })
+    await expect(noteStack).toBeVisible()
+    const avatar = page
+      .locator(row('work', 'header'))
+      .locator('[data-slot="avatar"]')
+    await avatar.click({ button: 'right' })
+    const selection = page.locator('[data-slot="message-highlight"]')
+    await expect
+      .poll(() => selection.boundingBox())
+      .toEqual(await page.locator(surface('work')).boundingBox())
+    await page
+      .getByRole('menuitem', { name: 'Delete Group', exact: true })
+      .click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog).toContainText('4 messages, including 2 notes')
+    await dialog
+      .getByRole('button', { name: all ? 'Delete all' : 'Delete', exact: true })
+      .click()
+    await expect(dialog).toHaveCount(0)
+    await page.reload()
+    await expect(
+      page.getByText('Content for earlier', { exact: true }),
+    ).toBeVisible()
+    await expect(page.getByText('Keep prefix', { exact: true })).toHaveCount(0)
+    await expect(
+      page.getByText('Content for sibling', { exact: true }),
+    ).toHaveCount(0)
+    await expect(noteStack).toHaveCount(0)
+    await expect(
+      page.locator('[data-row-kind="hidden"], [data-row-kind="note-group"]'),
+    ).toHaveCount(0)
+    const next = page.getByText('Content for next-sender', { exact: true })
+    if (all) await expect(next).toHaveCount(0)
+    else await expect(next).toBeVisible()
+  })
+}
+
+for (const all of [false, true]) {
+  test(`grouped tool selection removes ${all ? 'through the session tail' : 'only the selected calls'}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1200, height: 1000 })
+    await page.goto('/?fixture=notes&id=notes&backgrounds&deleteSteps')
+    await page.getByRole('button', { name: /Expand work/ }).click()
+    const transition = page
+      .locator('[data-work-id] [data-slot="virtualized-row-transition"]')
+      .filter({ hasText: 'second.md' })
+    await expect(transition).toBeVisible()
+    await expect(transition).not.toHaveAttribute('data-state')
+    await page
+      .getByText('second.md', { exact: true })
+      .click({ button: 'right' })
+    const highlight = page.locator('[data-slot="message-highlight"]')
+    await expect(highlight).toBeVisible()
+    const box = (await highlight.boundingBox())!
+    for (const name of ['first.md', 'second.md']) {
+      const file = (await page.getByText(name, { exact: true }).boundingBox())!
+      expect(file.y).toBeGreaterThanOrEqual(box.y)
+      expect(file.y + file.height).toBeLessThanOrEqual(box.y + box.height)
+    }
+    await expect(
+      page.getByRole('menuitem', { name: 'Delete Message' }),
+    ).toHaveCount(0)
+    await page.getByRole('menuitem', { name: 'Delete Block' }).click()
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: all ? 'Delete all' : 'Delete', exact: true })
+      .click()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByText('Keep prefix', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Expand work/ })).toHaveCount(
+      0,
+    )
+    for (const text of ['Final step', 'Content for sibling']) {
+      if (all)
+        await expect(page.getByText(text, { exact: true })).toHaveCount(0)
+      else await expect(page.getByText(text, { exact: true })).toBeVisible()
+    }
+  })
+}
+
+test('the highlight animates between a work summary and a text block', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/?fixture=notes&id=notes&backgrounds&deleteSteps')
+  const text = page.getByText('Final step', { exact: true })
+  const summary = page.getByRole('button', {
+    name: /Expand work: Read 2 files/,
+  })
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  await text.click({ button: 'right' })
+  await expect(highlight).toHaveCSS('opacity', '1')
+  for (const target of [summary, text]) {
+    const trace = await highlight.evaluateHandle((overlay) => {
+      const positions = [overlay.getBoundingClientRect().top]
+      const done = new Promise<void>((resolve) => {
+        document.addEventListener(
+          'contextmenu',
+          async () => {
+            const deadline = performance.now() + 300
+            while (performance.now() < deadline) {
+              await new Promise(requestAnimationFrame)
+              positions.push(overlay.getBoundingClientRect().top)
+            }
+            resolve()
+          },
+          { capture: true, once: true },
+        )
+      })
+      return { overlay, positions, done }
+    })
+    await target.click({
+      button: 'right',
+      position: target === summary ? { x: 8, y: 10 } : undefined,
+    })
+    const { positions, reused } = await trace.evaluate(async (result) => {
+      await result.done
+      return { positions: result.positions, reused: result.overlay.isConnected }
+    })
+    await trace.dispose()
+    expect(reused).toBe(true)
+    const start = positions[0]!
+    const end = positions.at(-1)!
+    expect(Math.abs(end - start)).toBeGreaterThan(8)
+    const low = Math.min(start, end)
+    const high = Math.max(start, end)
+    expect(positions.some((y) => y > low + 2 && y < high - 2)).toBe(true)
+  }
+})
+
+test('a work summary deletes its folded steps across segments and the linked report', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&deleteSteps&workSummaryDelete',
+  )
+  const summary = page.getByRole('button', {
+    name: /Expand work: Read 2 files/,
+  })
+  const detail = page.locator('[data-work-id]').filter({ hasText: 'second.md' })
+  const final = page.getByText('Final step', { exact: true })
+  const highlight = page.locator('[data-slot="message-highlight"]').first()
+
+  await summary.click()
+  await expect(detail).toBeVisible()
+  await expect(
+    detail.locator('[data-slot="virtualized-row-transition"]'),
+  ).not.toHaveAttribute('data-state')
+  await page
+    .getByRole('button', { name: /Collapse work: Read 2 files/ })
+    .click({ button: 'right' })
+  const groupAction = page.getByRole('menuitem', {
+    name: 'Delete Group',
+    exact: true,
+  })
+  await expect(groupAction).toBeVisible()
+  await expect(
+    page.getByRole('menuitem', { name: 'Delete Message', exact: true }),
+  ).toHaveCount(0)
+  await expect
+    .poll(async () => {
+      const box = await highlight.boundingBox()
+      const child = await detail.boundingBox()
+      const next = await final.boundingBox()
+      return Boolean(
+        box &&
+        child &&
+        next &&
+        box.y + box.height >= child.y + child.height - 1 &&
+        box.y + box.height < next.y,
+      )
+    })
+    .toBe(true)
+
+  await page.keyboard.press('Escape')
+  await page
+    .getByRole('button', { name: /Collapse work: Read 2 files/ })
+    .click()
+  await expect(detail).toHaveCount(0)
+  await summary.click({ button: 'right' })
+  await groupAction.click()
+  const dialog = page.getByRole('alertdialog', {
+    name: 'Delete this work group?',
+  })
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('Keep prefix', { exact: true })).toBeVisible()
+  await expect(final).toBeVisible()
+  await expect(
+    page.getByText('Content for sibling', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Content for next-sender', { exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: /Expand work/ })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Toggle latest thinking' }),
+  ).toHaveCount(0)
+})
+
+test('Delete all on a work summary starts at the earliest grouped step', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&deleteSteps&workSummaryDelete',
+  )
+  await page
+    .getByRole('button', { name: /Expand work: Read 2 files/ })
+    .click({ button: 'right' })
+  await page
+    .getByRole('menuitem', { name: 'Delete Group', exact: true })
+    .click()
+  const dialog = page.getByRole('alertdialog', {
+    name: 'Delete this work group?',
+  })
+  await dialog.getByRole('button', { name: 'Delete all', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('Keep prefix', { exact: true })).toBeVisible()
+  await expect(page.getByText('Final step', { exact: true })).toHaveCount(0)
+  await expect(
+    page.getByText('Content for sibling', { exact: true }),
+  ).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Expand work/ })).toHaveCount(0)
+})
+
+test('Delete all on the final block reaches a later message outside the window', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&deleteSteps&unloadedDeleteTail',
+  )
+  await expect(
+    page.getByText('Content for sibling', { exact: true }),
+  ).toHaveCount(0)
+  await page.getByText('Final step', { exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete Block' }).click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Delete all', exact: true })
+    .click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await page.goto('/?fixture=notes&id=notes&backgrounds&deleteSteps')
+  await expect(page.getByText('Keep prefix', { exact: true })).toBeVisible()
+  await expect(page.getByText('Final step', { exact: true })).toHaveCount(0)
+  await expect(
+    page.getByText('Content for sibling', { exact: true }),
+  ).toHaveCount(0)
+})
+
+test('a rejected range leaves the dialog open and preserves the transcript', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.goto('/?fixture=notes&id=notes&backgrounds&deleteSteps&busyDelete')
+  await page.getByText('Final step', { exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete Block' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('button', { name: 'Delete all', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Session is busy')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('Final step', { exact: true })).toBeVisible()
+  await expect(
+    page.getByText('Content for sibling', { exact: true }),
+  ).toBeVisible()
 })

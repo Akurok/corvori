@@ -293,6 +293,17 @@ export function buildRows(
         ? { senderGroupId: senderHeader.messageId }
         : undefined
 
+    // An intervening note belongs to the group once the same sender continues.
+    if (senderGroup) {
+      for (
+        let index = rows.length - 1;
+        rows[index]?.kind === 'hidden';
+        index--
+      ) {
+        rows[index].senderGroupId = senderGroup.senderGroupId
+      }
+    }
+
     // Preserve existing row keys for messages created without a client send ID.
     let first = true
     const firstKey = (key: string) =>

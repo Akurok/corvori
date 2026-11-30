@@ -438,12 +438,14 @@ function ContextMenuPopup({
 function ContextMenuItem({
   children,
   onSelect,
+  onPreviewChange,
   variant = 'default',
   disabled,
   className,
 }: {
   children: React.ReactNode
   onSelect?: () => void
+  onPreviewChange?: (active: boolean) => void
   variant?: 'default' | 'destructive'
   disabled?: boolean
   className?: string
@@ -454,6 +456,10 @@ function ContextMenuItem({
       type="button"
       role="menuitem"
       disabled={disabled}
+      onPointerEnter={() => onPreviewChange?.(true)}
+      onPointerLeave={() => onPreviewChange?.(false)}
+      onFocus={() => onPreviewChange?.(true)}
+      onBlur={() => onPreviewChange?.(false)}
       onClick={() => {
         if (disabled) return
         onSelect?.()
@@ -471,7 +477,13 @@ function ContextMenuItem({
   )
 }
 
-function ContextMenuSub({ children }: { children: React.ReactNode }) {
+function ContextMenuSub({
+  children,
+  onClose,
+}: {
+  children: React.ReactNode
+  onClose?: () => void
+}) {
   const coordinator = useContext(SubCoordinatorContext)
   const [id] = useState(() => ++subIdSeq)
 
@@ -491,7 +503,8 @@ function ContextMenuSub({ children }: { children: React.ReactNode }) {
     clearCloseTimer()
     coordinator?.deactivate(id)
     setOpen(false)
-  }, [clearCloseTimer, coordinator, id])
+    onClose?.()
+  }, [clearCloseTimer, coordinator, id, onClose])
 
   function openNow() {
     clearCloseTimer()

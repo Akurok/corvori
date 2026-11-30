@@ -17,17 +17,6 @@ export function messageFileKey(part: unknown): string | undefined {
     : JSON.stringify([url, mediaType, filename])
 }
 
-/** Whether a part should survive removal of the message's last attachment. */
-export function isAttachmentCompanionContent(part: unknown): boolean {
-  if (typeof part !== 'object' || part === null) return true
-  const { type, text } = part as Record<string, unknown>
-  if (type === 'step-start') return false
-  if (type === 'text' || type === 'reasoning') {
-    return typeof text === 'string' && Boolean(text.trim())
-  }
-  return true
-}
-
 /** Whether a composer paste should be represented as an attachment. */
 export function shouldAttachTextPaste(
   text: string,

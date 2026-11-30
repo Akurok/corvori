@@ -25,7 +25,6 @@ import { flushSync } from 'react-dom'
 import type { CustomItemComponentProps, WindowVirtualizerHandle } from 'virtua'
 import { UPDATE_SIZE_EVENT, UPDATE_VIRTUAL_STATE } from 'virtua/unstable_core'
 
-import { MessageHighlightLayer } from '../message-highlight-context'
 import { MessageBackgroundLayer } from './message-background-layer'
 import { useMessageList } from './message-list-context'
 import { MessageMenuHitArea, useNearbyMessageMenu } from './nearby-message-menu'
@@ -172,15 +171,15 @@ export function TranscriptWindow({
       }}
     >
       <MessageMenuHitArea />
-      {showBackgrounds && (
-        <MessageBackgroundLayer
-          rows={rows}
-          visibleIndices={visibleIndices}
-          getOffset={store.$getItemOffset}
-          getSize={layout.$getItemSize}
-        />
-      )}
-      <MessageHighlightLayer root={root} rows={rows} layoutVersion={version} />
+      <MessageBackgroundLayer
+        root={root}
+        layoutVersion={version}
+        showBackgrounds={showBackgrounds}
+        rows={rows}
+        visibleIndices={visibleIndices}
+        getOffset={store.$getItemOffset}
+        getSize={layout.$getItemSize}
+      />
       {renderedIndices.map((index) => (
         <TranscriptItem
           key={rows[index]!.key}

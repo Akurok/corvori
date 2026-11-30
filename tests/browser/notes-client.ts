@@ -2,13 +2,20 @@ import type { MessageRow } from '@/lib/chat/rows'
 import { exportSchemeCss } from '@/lib/theme'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import {
+  deleteMessage,
   deleteMessageAttachment,
+  deleteMessageParts,
+  deleteMessagesFrom,
+  deleteWorkGroup,
   editMessage,
 } from '@cv/convex/model/chat/mutations'
 import { quoteMessage } from '@cv/convex/model/chat/replies'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type {
   DeleteMessageAttachmentArgs,
+  DeleteMessagePartsArgs,
+  DeleteMessagesFromArgs,
+  DeleteWorkGroupArgs,
   EditMessageArgs,
   PartAddress,
   ReplyQuote,
@@ -162,7 +169,80 @@ if (params.has('liveAuthors')) {
   })
 }
 
+function deletionMessages(): ReturnType<typeof message>[] {
+  const saved = sessionStorage.getItem('delete-steps-transcript')
+  if (saved) return JSON.parse(saved)
+  const earlier = message('earlier', 1)
+  const work = message('work', 2)
+  const sibling = { ...message('sibling', 3), role: 'assistant' }
+  const read = (name: string) => ({
+    ...work.segments[0].parts[0],
+    toolCallId: name,
+    input: { path: name },
+  })
+  work.segments = [
+    {
+      segmentIndex: 0,
+      sizeBytes: 100,
+      parts: [{ type: 'text', text: 'Keep prefix' }],
+    },
+    {
+      segmentIndex: 3,
+      sizeBytes: 200,
+      parts: [
+        read('first.md'),
+        { type: 'step-start' },
+        read('second.md'),
+        { type: 'text', text: 'Final step' },
+      ],
+    },
+  ]
+  if (params.has('workSummaryDelete')) {
+    const detail = work.segments[1]
+    work.segments[0].parts.push({
+      type: 'reasoning',
+      text: 'Investigating the bundled steps.',
+    })
+    detail.parts.splice(3, 0, {
+      type: 'tool-shell',
+      toolCallId: 'background-command',
+      state: 'output-available',
+      input: { command: 'bun lint' },
+      output: { jobId: 'work-job', status: 'background' },
+    })
+    const report = message('work-report', 4)
+    report.segments[0].parts = [
+      {
+        type: 'shell-report',
+        jobId: 'work-job',
+        command: 'bun lint',
+        status: 'done',
+        exitCode: 0,
+        text: 'Bundled command output',
+      } as unknown as UIMessage['parts'][number],
+    ]
+    return [earlier, work, sibling, report, message('next-sender', 5)]
+  }
+  if (params.has('avatarReasoning')) {
+    if (params.has('thoughtOnly')) sibling.segments[0].parts = []
+    sibling.segments[0].parts.unshift({
+      type: 'reasoning',
+      text: 'Thinking from the followup.',
+    })
+    return [
+      earlier,
+      work,
+      message('todo', 2.1, 'todo'),
+      message('skills', 2.2, 'skills'),
+      sibling,
+      message('next-sender', 4),
+    ]
+  }
+  return [earlier, work, sibling]
+}
+
 function initialMessages() {
+  if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
   if (params.has('keyboardEdit')) return [message('keyboard-edit', 1)]
   if (params.has('liveAuthors') || replyQuoteEditing) {
@@ -310,6 +390,16 @@ function messageDb() {
   const userId = attachmentGuest ? 'guest' : 'owner'
   const db = lifecycleDatabase({
     sessions: [{ _id: 'notes', ownerId: 'owner' }],
+    streams: params.has('busyDelete')
+      ? [
+          {
+            _id: 'busy-stream',
+            sessionId: 'notes',
+            command: { kind: 'chat' },
+            leaseExpiresAt: Date.now() + 60000,
+          },
+        ]
+      : [],
     userSessions: [
       {
         _id: 'member',
@@ -318,7 +408,10 @@ function messageDb() {
         role: attachmentGuest ? 'member' : 'owner',
       },
     ],
-    messages: messages.map(({ segments: _segments, ...row }) => ({ ...row })),
+    messages: messages.map(({ segments: _segments, ...row }) => ({
+      ...row,
+      position: String(row._creationTime).padStart(14, '0'),
+    })),
     messageContents: messages.flatMap((row) =>
       row.segments.map((segment) => ({
         ...segment,
@@ -802,6 +895,17 @@ function query(name: string, args: Record<string, unknown>) {
     }
   }
   if (name === 'chat:messagesWindow') {
+    if (
+      params.has('unloadedDeleteTail') &&
+      messages.some((row) => row._id === 'sibling')
+    ) {
+      return {
+        page: messages.filter((row) => row._id !== 'sibling'),
+        hasOlder: false,
+        hasNewer: true,
+        atTail: false,
+      }
+    }
     if (params.has('unloadedReplyTarget') && !args.anchor) {
       const sent = messages.filter((message) => message._id.startsWith('sent-'))
       if (sent.length) {
@@ -881,6 +985,45 @@ export const notesClient = {
     },
   ) {
     const name = getFunctionName(reference)
+    if (
+      params.has('deleteSteps') &&
+      (name === 'chat:deleteMessagesFrom' ||
+        name === 'chat:deleteMessageParts' ||
+        name === 'chat:deleteWorkGroup' ||
+        name === 'chat:deleteMessage')
+    ) {
+      const { ctx, rows } = messageDb()
+      const deleted =
+        name === 'chat:deleteWorkGroup'
+          ? await deleteWorkGroup(ctx, args as unknown as DeleteWorkGroupArgs)
+          : name === 'chat:deleteMessage'
+            ? await deleteMessage(
+                ctx,
+                args as Parameters<typeof deleteMessage>[1],
+              )
+            : name === 'chat:deleteMessageParts'
+              ? await deleteMessageParts(ctx, args as DeleteMessagePartsArgs)
+              : await deleteMessagesFrom(ctx, args as DeleteMessagesFromArgs)
+      const survivors = new Set(rows('messages').map((row) => row._id))
+      messages = deletionMessages()
+        .filter((row) => survivors.has(row._id))
+        .map((row) => ({
+          ...row,
+          segments: rows('messageContents')
+            .filter((s) => s.messageId === row._id)
+            .map((s) => ({
+              segmentIndex: Number(s.segmentIndex),
+              sizeBytes: Number(s.sizeBytes),
+              parts: s.parts as UIMessage['parts'],
+            })),
+        }))
+      sessionStorage.setItem(
+        'delete-steps-transcript',
+        JSON.stringify(messages),
+      )
+      refresh()
+      return deleted
+    }
     if (attachmentActions && name === 'chat:deleteMessageAttachment') {
       const { ctx, rows } = messageDb()
       const deleted = await deleteMessageAttachment(

@@ -1,3 +1,4 @@
+import { DeleteConfirmationProvider } from '@/components/chat/messages/context-menu/delete-confirmations'
 import { MessageContextMenu } from '@/components/chat/messages/context-menu/message-context-menu'
 import { ScriptManager } from '@/components/chat/messages/editor/menu/script-manager'
 import { ScriptToolbarContent } from '@/components/chat/messages/editor/menu/script-toolbar'
@@ -129,12 +130,16 @@ export function ScriptMenusFixture() {
     <ConvexProvider client={client}>
       <ConvexQueryCacheProvider>
         <ChatMessagesProvider>
-          <MessageEditProvider
-            onEdit={({ content }) => setSavedMarkdown(content ?? '')}
-          >
-            <Menus />
-            <output aria-label="Saved message markdown">{savedMarkdown}</output>
-          </MessageEditProvider>
+          <DeleteConfirmationProvider>
+            <MessageEditProvider
+              onEdit={({ content }) => setSavedMarkdown(content ?? '')}
+            >
+              <Menus />
+              <output aria-label="Saved message markdown">
+                {savedMarkdown}
+              </output>
+            </MessageEditProvider>
+          </DeleteConfirmationProvider>
         </ChatMessagesProvider>
       </ConvexQueryCacheProvider>
     </ConvexProvider>

@@ -6,6 +6,7 @@ import {
 } from '@/hooks/chat'
 import { canMutateMessage, messageExtra } from '@/lib/chat'
 import type { MessageRecord } from '@/lib/chat'
+import { toastError } from '@/lib/notifications'
 import { presenceText } from '@cv/core/presence'
 import type { UIMessage } from 'ai'
 import { LogInIcon, LogOutIcon, Trash2Icon } from 'lucide-react'
@@ -67,7 +68,11 @@ export function PresenceNotice({ message, record }: PresenceNoticeProps) {
         title="Delete this notice?"
         description="This action cannot be undone."
         confirmText="Delete"
-        onConfirm={() => deleteMessage(message.id)}
+        onConfirm={() =>
+          void deleteMessage(message.id).catch((e) =>
+            toastError(e, 'Could not delete the message.'),
+          )
+        }
       />
     </>
   )

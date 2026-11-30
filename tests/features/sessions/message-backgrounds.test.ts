@@ -1,21 +1,30 @@
-import { messageBackgroundRanges } from '@/lib/chat/message-backgrounds'
+import {
+  avatarGroupSelection,
+  messageBackgroundRanges,
+} from '@/lib/chat/message-backgrounds'
 import { projectNoteRows } from '@/lib/chat/note-rows'
 import { buildRows } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
 import { expect, test } from 'bun:test'
 
+const ids = [
+  'noteLeading',
+  'first',
+  'note1',
+  'note2',
+  'second',
+  'third',
+  'noteBetweenSenders',
+  'other',
+  'noteBeforeSummary',
+  'summary',
+  'reset',
+  'noteAfterReset',
+  'last',
+  'noteTrailing',
+]
+
 function transcript(groupBySender: boolean) {
-  const ids = [
-    'first',
-    'note1',
-    'note2',
-    'second',
-    'third',
-    'other',
-    'summary',
-    'reset',
-    'last',
-  ]
   return buildRows(
     ids,
     (id) => ({
@@ -41,7 +50,7 @@ function transcript(groupBySender: boolean) {
 }
 
 test.each([false, true])(
-  'breaks at notes without changing the sender palette (expanded=%s)',
+  'keeps intervening notes inside the sender surface (expanded=%s)',
   (expanded) => {
     const rows = projectNoteRows(
       transcript(true),
@@ -49,7 +58,6 @@ test.each([false, true])(
     )
     const ranges = messageBackgroundRanges(rows)
     expect(ranges.map(({ paletteMessageId }) => paletteMessageId)).toEqual([
-      'first',
       'first',
       'other',
       'last',
@@ -59,18 +67,34 @@ test.each([false, true])(
         rows.slice(first, last + 1).map((row) => row.messageId),
       ),
     ).toEqual([
-      ['first', 'first', 'first'],
-      ['second', 'third'],
+      [
+        'first',
+        'first',
+        'first',
+        'note1',
+        ...(expanded ? ['note1', 'note2'] : []),
+        'second',
+        'third',
+      ],
       ['other', 'other'],
       ['last', 'last'],
     ])
-    expect(rows[ranges[0]!.last]!.key).toBe('f:first')
+    const selection = avatarGroupSelection(transcript(true), ids, 'first')
+    expect(selection).toEqual({
+      messageIds: ['first', 'note1', 'note2', 'second', 'third'],
+      includesGap: false,
+      noteCount: 2,
+    })
+    expect(
+      messageBackgroundRanges(rows, new Set(selection!.messageIds)),
+    ).toEqual([ranges[0]])
     expect(rows.some((row) => row.key === 'f:summary')).toBe(false)
   },
 )
 
 test('uses separate surfaces for repeated headers when grouping is off', () => {
   const rows = projectNoteRows(transcript(false), new Set(['notes:note1']))
+  expect(avatarGroupSelection(transcript(false), ids, 'first')).toBeUndefined()
   const ranges = messageBackgroundRanges(rows)
   expect(ranges.map(({ paletteMessageId }) => paletteMessageId)).toEqual([
     'first',

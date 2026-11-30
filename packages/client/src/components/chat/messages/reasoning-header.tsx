@@ -74,10 +74,10 @@ export function ReasoningHeader({
         sender={sender}
         role={role}
         avatarRef={avatarRef}
+        labelRef={showBody ? undefined : highlightRef}
         gutter
         extra={
           <Button
-            ref={showBody ? undefined : highlightRef}
             variant="plain"
             size={null}
             onClick={hasText ? toggle : undefined}

@@ -266,15 +266,47 @@ export const editMessagePartArgsValidator = v.object({
 
 export type EditMessagePartArgs = Infer<typeof editMessagePartArgsValidator>
 
+const partSelectionValidator = v.object({
+  version: v.number(),
+  partCount: v.number(),
+  keys: v.array(v.string()),
+})
+
+const addressedPartSelectionValidator = v.object({
+  addresses: v.array(partAddressValidator),
+  expected: partSelectionValidator,
+})
+
+export const deleteMessagesFromArgsValidator = v.object({
+  messageId: v.id('messages'),
+  from: v.optional(addressedPartSelectionValidator),
+})
+
+export type DeleteMessagesFromArgs = Infer<
+  typeof deleteMessagesFromArgsValidator
+>
+
 export const deleteMessagePartsArgsValidator = v.object({
   messageId: v.id('messages'),
   addresses: v.array(partAddressValidator),
+  expected: v.optional(partSelectionValidator),
   from: v.optional(partAddressValidator),
 })
 
 export type DeleteMessagePartsArgs = Infer<
   typeof deleteMessagePartsArgsValidator
 >
+
+export const deleteWorkGroupArgsValidator = v.object({
+  selections: v.array(
+    v.object({
+      messageId: v.id('messages'),
+      segments: v.array(addressedPartSelectionValidator),
+    }),
+  ),
+})
+
+export type DeleteWorkGroupArgs = Infer<typeof deleteWorkGroupArgsValidator>
 
 export const deleteMessageAttachmentArgsValidator = v.object({
   messageId: v.id('messages'),

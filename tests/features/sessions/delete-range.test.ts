@@ -7,8 +7,13 @@ import {
 } from '@/lib/chat/parts'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { Role } from '@cv/convex/lib/roles'
-import { assertRangeDeletable, deleteMessagesFrom } from '@cv/convex/model/chat'
+import {
+  assertRangeDeletable,
+  deleteMessage,
+  deleteMessagesFrom,
+} from '@cv/convex/model/chat'
 import { messagePosition } from '@cv/core/message-position'
+import { transcriptPartKey } from '@cv/core/transcript-parts'
 import type { UIMessage } from 'ai'
 import { describe, expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -197,3 +202,123 @@ describe('part addresses', () => {
     })
   })
 })
+
+async function multiStepRange() {
+  const { ctx, db, rows } = skillsDatabase()
+  ctx.role = 'user'
+  const sessionId = await db.insert('sessions', { ownerId: 'other-owner' })
+  await db.insert('userSessions', {
+    sessionId,
+    userId: ctx.userId,
+    role: 'member',
+  })
+  const insert = (position: string) =>
+    db.insert('messages', {
+      ...message({}),
+      sessionId,
+      selectedVersion: 1,
+      position,
+    })
+  const earlier = await insert('a')
+  const anchor = (await insert('b')) as Id<'messages'>
+  const later = await insert('c')
+  const segments = []
+  for (const [segmentIndex, parts] of [
+    [0, [step, text('prefix')]],
+    [3, [text('middle'), text('last')]],
+  ] as const) {
+    segments.push(
+      await db.insert('messageContents', {
+        messageId: anchor,
+        version: 1,
+        segmentIndex,
+        parts,
+      }),
+    )
+  }
+  const start = (segmentIndex: number, partIndex: number, value: string) => ({
+    messageId: anchor,
+    from: {
+      addresses: [{ segmentIndex, partIndex }],
+      expected: {
+        version: 1,
+        partCount: 2,
+        keys: [transcriptPartKey(text(value))],
+      },
+    },
+  })
+  return { ctx, db, rows, earlier, anchor, later, sessionId, segments, start }
+}
+
+test.each([0, 1])(
+  'deletes from part %i in a later segment through the session tail',
+  async (index) => {
+    const f = await multiStepRange()
+    await deleteMessagesFrom(
+      f.ctx,
+      f.start(3, index, index === 0 ? 'middle' : 'last'),
+    )
+    expect(f.rows('messages').map((m) => m._id)).toEqual([f.earlier, f.anchor])
+    const parts = f.rows('messageContents').flatMap((s) => s.parts)
+    expect(parts).toEqual([
+      step,
+      text('prefix'),
+      ...(index ? [text('middle')] : []),
+    ])
+  },
+)
+
+test('removes a range anchor when only a step marker would survive', async () => {
+  const f = await multiStepRange()
+  await deleteMessagesFrom(f.ctx, f.start(0, 1, 'prefix'))
+  expect(f.rows('messages').map((m) => m._id)).toEqual([f.earlier])
+  expect(f.rows('messageContents')).toHaveLength(0)
+})
+
+test.each([
+  'changed part',
+  'changed version',
+  'active stream',
+  'protected tail',
+])('rejects %s before trimming the anchor', async (condition) => {
+  const f = await multiStepRange()
+  if (condition === 'changed version')
+    await f.db.patch(f.anchor, { selectedVersion: 2 })
+  if (condition === 'active stream')
+    await f.db.insert('streams', {
+      sessionId: f.sessionId,
+      command: { kind: 'chat' },
+      leaseExpiresAt: Date.now() + 60000,
+    })
+  if (condition === 'protected tail')
+    await f.db.patch(f.later, { sender: { type: 'user', id: 'other' } })
+  const value = condition === 'changed part' ? 'replaced' : 'middle'
+  await expect(
+    deleteMessagesFrom(f.ctx, f.start(3, 0, value)),
+  ).rejects.toThrow()
+  expect(await f.db.get(f.later)).toBeTruthy()
+  expect((await f.db.get(f.segments[1]))?.parts).toEqual([
+    text('middle'),
+    text('last'),
+  ])
+})
+
+test.each(['protected', 'other session', 'missing'])(
+  'group deletion rejects a %s member before removing any messages',
+  async (condition) => {
+    const f = await multiStepRange()
+    if (condition === 'protected')
+      await f.db.patch(f.later, { sender: { type: 'user', id: 'other' } })
+    if (condition === 'other session')
+      await f.db.patch(f.later, { sessionId: 'another-session' })
+    const member = condition === 'missing' ? 'missing' : f.later
+    await expect(
+      deleteMessage(f.ctx, {
+        messageId: f.anchor,
+        groupMembers: [member as Id<'messages'>],
+      }),
+    ).rejects.toThrow()
+    expect(await f.db.get(f.anchor)).toBeTruthy()
+    expect(f.rows('messageContents')).toHaveLength(2)
+  },
+)

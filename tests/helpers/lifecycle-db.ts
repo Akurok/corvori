@@ -49,6 +49,12 @@ export function lifecycleDatabase(seed: Record<string, Row[]> = {}) {
             predicates.push((row) => field(row, key) === value)
             return range
           },
+          gte: (key: string, value: Value) => {
+            predicates.push(
+              (row) => compareValues(field(row, key) as Value, value) >= 0,
+            )
+            return range
+          },
           lt: (key: string, value: Value) => {
             predicates.push(
               (row) => compareValues(field(row, key) as Value, value) < 0,
