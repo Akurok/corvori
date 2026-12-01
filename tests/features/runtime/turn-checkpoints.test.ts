@@ -497,10 +497,10 @@ describe('turn checkpoints', () => {
     const f = await fixture()
     await f.manager.begin(f.begin)
     await f.manager.write('session', [f.root], (writer) =>
-      writer.trackJob(process.pid),
+      writer.trackJob(process.pid, process.ppid),
     )
     expect((await f.manager.finish(f.finish)).released).toBe(false)
-    await f.manager.finishJob('session', process.pid)
+    await f.manager.finishJob('session', process.pid, process.ppid)
     expect((await f.manager.settle('group', 'background')).released).toBe(true)
   })
 })

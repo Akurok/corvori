@@ -1,4 +1,5 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
+import { readJobDenials } from '@cv/sidecar/shell/sandbox/denials'
 import { prepareShellLaunch } from '@cv/sidecar/shell/launch'
 import { ShellRetryAuthorization } from '@cv/sidecar/shell/sandbox/retry'
 import assert from 'node:assert/strict'
@@ -17,7 +18,6 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
-import { clearTimeout, setTimeout } from 'node:timers'
 import { promisify } from 'node:util'
 
 import {
@@ -28,7 +28,7 @@ import {
 
 const execute = promisify(execFile)
 const workspace = await realpath(
-  await mkdtemp(join(process.env.RUNNER_TEMP || tmpdir(), 'corvori-sandbox-')),
+  await mkdtemp(join(process.platform === 'win32' ? tmpdir() : process.env.RUNNER_TEMP || tmpdir(), 'corvori-sandbox-')),
 )
 const originalCwd = process.cwd()
 const windows = process.platform === 'win32'
@@ -46,47 +46,13 @@ async function run(command, commandId) {
     shell,
     filesystem,
   })
+  const started = Date.now()
   const result = await launch()
   return {
     status: result.status,
     output: result.stdout.trim(),
     diagnostic: result.stderr.trim(),
-  }
-}
-
-function fileEvent(id, file) {
-  const store = SandboxManager.getSandboxViolationStore()
-  return store
-    .getViolationsForCommand(id)
-    .some(
-      (event) =>
-        event.line.includes(file) && /deny.*file-read/i.test(event.line),
-    )
-}
-
-async function waitForEvidence(required) {
-  const store = SandboxManager.getSandboxViolationStore()
-  const observed = () =>
-    samples.every((name, index) => fileEvent(ids[index], name + '.private'))
-  let unsubscribe
-  let timer
-  try {
-    return await new Promise((resolve, reject) => {
-      timer = setTimeout(
-        () =>
-          required
-            ? reject(new Error('Missing job-attributed read denial'))
-            : resolve(false),
-        5000,
-      )
-      if (observed()) return resolve(true)
-      unsubscribe = store.subscribe(() => {
-        if (observed()) resolve(true)
-      })
-    })
-  } finally {
-    clearTimeout(timer)
-    unsubscribe?.()
+    denials: result.status && result.tag ? await readJobDenials([result.tag], started) : [],
   }
 }
 
@@ -101,14 +67,15 @@ async function checkChildren() {
     assert.equal(result.status, 42)
   }
   console.log('Protected reads denied in both child processes')
-  const attributed = await waitForEvidence(process.platform === 'darwin')
-  assert.equal(fileEvent(ids[0], 'second.private'), false)
-  assert.equal(fileEvent(ids[1], 'first.private'), false)
-  console.log(
-    attributed
-      ? 'Both read denials attributed to the correct job'
-      : 'Native backend did not identify both denied operations',
-  )
+  if (process.platform === 'darwin') {
+    for (const [index, result] of results.entries()) {
+      const expected = join(workspace, samples[index] + '.private')
+      const other = join(workspace, samples[1 - index] + '.private')
+      assert(result.denials.some(event => event.target === expected), 'Missing job-attributed read denial')
+      assert(!result.denials.some(event => event.target === other))
+    }
+    console.log('Both read denials attributed to the correct job')
+  }
   // A process can also handle an optional denial and exit successfully.
   const tolerated = await run(
     'node workload.mjs optional first.private',

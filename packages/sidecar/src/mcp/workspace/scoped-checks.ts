@@ -80,9 +80,17 @@ async function checkShellPaths(input: CheckInput) {
     ...input,
     allowedPaths: [...(input.allowedPaths ?? []), input.cwd!],
   })
+
+  // The installation's ignore rules can cover the managed session root itself.
+  const isSessionRoot = directory.cwd === directory.root
+    && parseScopedPath(input.cwd!).scope === 'session'
   const cwdResult = await checkPaths(
     directory.root,
-    { paths: [directory.cwd], allowedPaths: input.allowedPaths },
+    {
+      paths: [directory.cwd],
+      allowedPaths: input.allowedPaths,
+      literal: isSessionRoot,
+    },
     directory.roots,
     directory.grantRoot,
   )

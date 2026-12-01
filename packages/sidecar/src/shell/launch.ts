@@ -26,6 +26,11 @@ type LaunchInput = {
   shell?: string
 }
 
+export type ShellLaunch = ShellInvocation & {
+  cwd: string
+  env: NodeJS.ProcessEnv
+}
+
 type Terminal = 'pty' | { cols: number; rows: number }
 
 export function shellWord(word: string) {
@@ -33,7 +38,10 @@ export function shellWord(word: string) {
 }
 
 /** Prepare every agent-controlled shell or direct argv launch before selecting its transport. */
-export function prepareShellLaunch(input: LaunchInput, terminal?: Terminal) {
+export function prepareShellLaunch(
+  input: LaunchInput,
+  terminal?: Terminal,
+): ShellLaunch {
   if (input.prepared) {
     const { file, args, env } = input.prepared
     if (!terminal || terminal === 'pty') {
@@ -89,14 +97,29 @@ export function spawnShellPipes(
   stdin: 'ignore' | 'pipe',
   terminal?: Exclude<Terminal, 'pty'>,
 ) {
-  const { file, args, cwd, env } = prepareShellLaunch(input, terminal)
+  return spawnPreparedShellPipes(prepareShellLaunch(input, terminal), stdin)
+}
+
+export function spawnPreparedShellPipes(
+  { file, args, cwd, env }: ShellLaunch,
+  stdin: 'ignore' | 'pipe',
+) {
   const verbatim = cmdArguments(file, args)
-  return spawn(file, verbatim ?? args, {
+  const options = {
     windowsVerbatimArguments: !!verbatim,
     cwd,
     env,
     detached: process.platform !== 'win32',
-    stdio: [stdin, 'pipe', 'pipe'],
     windowsHide: true,
-  })
+  }
+
+  return stdin === 'pipe'
+    ? spawn(file, verbatim ?? args, {
+      ...options,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    : spawn(file, verbatim ?? args, {
+      ...options,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
 }

@@ -7,7 +7,6 @@ import { dataRoot } from '../../agent-files/storage'
 import { isOutside } from '../../mcp/workspace/access'
 import { ensurePlainDirectory } from '../../session-files/storage'
 import type { ShellEnvironment } from '../launch'
-import { githubConfigDirectory } from './github'
 
 function installationData() {
   return resolve(process.env.CHAT_DATA_DIR || '.data')
@@ -56,7 +55,11 @@ export async function privateShellPaths(
     ...(process.platform === 'linux' ? [] : [await systemScratchRoot()]),
     resolve('.env'),
     resolve('.env.local'),
-    githubConfigDirectory(),
+    resolve(process.env.GH_CONFIG_DIR || (
+      process.platform === 'win32' && process.env.APPDATA
+        ? join(process.env.APPDATA, 'GitHub CLI')
+        : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gh')
+    )),
     ...['.ssh', '.aws', '.git-credentials'].map((name) =>
       join(homedir(), name)
     ),

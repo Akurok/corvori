@@ -408,6 +408,35 @@ describe('shell approval through scoped MCP path checks', () => {
     expect(result.uncovered).toEqual([])
   })
 
+  test('accepts the managed session cwd when its storage is Git-ignored', async () => {
+    const data = path.join(base, 'data')
+    expect(Bun.spawnSync(['git', 'init', '-q', data]).exitCode).toBe(0)
+    await writeFile(path.join(data, '.gitignore'), 'sessions/\n')
+
+    const input = {
+      sessionId: context.sessionId,
+      workspaceId: context.sessionId,
+      workspace: {
+        workspaceId: context.sessionId,
+        path: '.',
+        label: 'Session directory',
+        sessionFiles: true,
+        sessionOnly: true,
+      },
+      cwd: 'session://',
+    }
+    const sessionRoot = path.join(data, 'sessions', context.sessionId)
+    expect(await checkScopedPaths({ ...input, paths: [] })).toMatchObject({
+      complete: true,
+      uncovered: [],
+      resolved: [{ absolutePath: sessionRoot }],
+    })
+
+    const outside = path.join(base, 'external', 'file.txt')
+    const operandCheck = await checkScopedPaths({ ...input, paths: [outside] })
+    expect(operandCheck.uncovered).toEqual([outside])
+  })
+
   test('retains useful protected-path explanations after root checks succeed', async () => {
     expect(await approvalPreview('cat .git/config')).toMatchObject({
       approvalPathStatus: 'forbidden',

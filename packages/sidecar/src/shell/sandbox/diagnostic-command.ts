@@ -1,7 +1,7 @@
 import { SandboxManager, type SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import { execFile } from 'node:child_process'
-import { text } from 'node:stream/consumers'
 import { promisify } from 'node:util'
+import { preparePreview } from './preview'
 
 const execute = promisify(execFile)
 
@@ -16,45 +16,50 @@ type ProbeInvocation = {
 /** Prepare a bounded diagnostic invocation using the selected backend's native transport. */
 export async function prepareProbeCommand(input: ProbeInvocation) {
   const { command, commandId, cwd, shell, filesystem } = input
-  const backend = SandboxManager.getWindowsBackend?.()?.backend
-  // srt-win grants are session ACLs. Its per-command API accepts additional denies only.
-  const customConfig = backend === 'srt-win'
-    ? {
-      filesystem: {
-        denyRead: filesystem.denyRead,
-        denyWrite: filesystem.denyWrite,
-        allowWrite: [],
-      },
-    }
-    : { filesystem }
   const timeout = 30_000
-  if (backend === 'mxc') {
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    // Exercise the same native policy, process transport and per-job tags as the sidecar.
+    const preview = await preparePreview({
+      sessionId: commandId,
+      workspaceId: commandId,
+      command,
+      cwd,
+      shell,
+    }, [cwd])
     return async () => {
-      const proc = await SandboxManager.spawnSandboxed!(command, {
-        cwd,
-        commandId,
-        binShell: shell,
-        customConfig,
-        timeoutMs: timeout,
-        env: { PATH: process.env.PATH || '' },
-      })
       try {
-        const [stdout, stderr, result] = await Promise.all([
-          proc.stdout ? text(proc.stdout) : '',
-          proc.stderr ? text(proc.stderr) : '',
-          proc.wait(),
-        ])
-        if (result.timedOut) throw new Error('Native diagnostic timed out')
-        return { stdout, stderr, status: result.exitCode }
+        const { file, args, env } = preview.prepared
+        const options = {
+          cwd: preview.prepared.cwd ?? cwd,
+          env,
+          timeout,
+          windowsHide: true,
+        }
+        const { stdout, stderr } = await execute(file, args, options)
+        await preview.publish?.()
+        return { stdout, stderr, status: 0, tag: preview.tag }
+      } catch (error) {
+        const failure = error as {
+          code?: number
+          stdout?: string
+          stderr?: string
+        }
+        if (typeof failure.code !== 'number') throw error
+        return {
+          stdout: failure.stdout ?? '',
+          stderr: failure.stderr ?? '',
+          status: failure.code,
+          tag: preview.tag,
+        }
       } finally {
-        proc.dispose()
+        await preview.cleanup()
       }
     }
   }
   const { argv, env } = await SandboxManager.wrapWithSandboxArgv(
     command,
     shell,
-    customConfig,
+    { filesystem },
     undefined,
     cwd,
     { commandId },

@@ -1,51 +1,82 @@
 import { approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
 import { getSidecar } from '@cv/convex/model/sidecar'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
-import {
-  type ShellJobInput,
-  shellToModelOutput,
-} from '@cv/convex/model/tool/shell'
+import { type ShellJobInput, shellToModelOutput } from '@cv/convex/model/tool/shell'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
 import { shellRetryField } from '@cv/convex/model/tool/shellFields'
-import {
-  createKillShellTool,
-  createShellOutputTool,
-  createShellTool,
-} from '@cv/convex/model/tool/shellTools'
-import {
-  HOLD_HINTS,
-  approvalRememberOption,
-  approvalSummary,
-} from '@cv/core/approval-presentation'
+import { createKillShellTool, createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
+import { approvalRememberOption, approvalSummary, HOLD_HINTS } from '@cv/core/approval-presentation'
+import { hasShellPrefixGrant } from '@cv/core/shell/direct-command'
 import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
 import type { ShellToolOutput } from '@cv/core/types/tools'
-import { type ToolSet, streamText } from 'ai'
+import { streamText, type ToolSet } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import {
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { dataDir, projectRoot } from '~/scripts/runner/config'
 import { resolveNodeBinary } from '~/scripts/sidecar'
-import { nativeGitHubFixture } from '~/tests/helpers/native-shell-github'
 import { nativeShellSidecar } from '~/tests/helpers/native-shell-sidecar'
 import { isAlive } from '~/tests/helpers/shell-registry'
 import { waitFor } from '~/tests/setup/wait'
+import { registerMixedPipelineTests } from './native-sandbox/mixed-pipeline'
 
 const windows = process.platform === 'win32'
 const linux = process.platform === 'linux'
 const nativeSuite = describe.skipIf(process.env.CORVORI_NATIVE_TEST !== '1')
+
+test('host grants match complete prefix words and cover every pipeline stage', () => {
+  const command = 'prs list --repo owner/repo --search "needs review"'
+  const grants = ['prs list', 'head']
+
+  expect(hasShellPrefixGrant(command, grants)).toBe(true)
+  expect(hasShellPrefixGrant(command + ' 2>&1|head -100', grants)).toBe(true)
+  expect(hasShellPrefixGrant(command + ' | head', ['prs list'])).toBe(false)
+  expect(hasShellPrefixGrant('prs listing', grants)).toBe(false)
+  expect(hasShellPrefixGrant('gh pr list', grants)).toBe(false)
+
+  expect(hasShellPrefixGrant("tool 'dir/file name'", ['tool'], 'bash')).toBe(
+    true,
+  )
+  expect(hasShellPrefixGrant("tool 'dir/file name'", ['tool'], 'cmd.exe')).toBe(
+    false,
+  )
+
+  expect(
+    hasShellPrefixGrant('tool "C:\\work files\\notes"', ['tool'], 'cmd.exe'),
+  ).toBe(true)
+  expect(hasShellPrefixGrant('tool "C:\\work files\\notes"', ['tool'], 'bash'))
+    .toBe(false)
+})
+
+test('expansion, file redirection, and ungranted code stay in the sandbox', () => {
+  for (const suffix of [
+    ' > file',
+    ' < file',
+    ' & other',
+    '; other',
+    '\nother',
+    ' || other',
+    ' "$(other)"',
+    ' %CMD%',
+    ' ${cmd}',
+    ' *',
+  ]) {
+    expect(hasShellPrefixGrant('tool' + suffix, ['tool'], 'bash')).toBe(false)
+  }
+
+  expect(hasShellPrefixGrant('X=1 tool', ['tool'], 'bash')).toBe(false)
+  expect(hasShellPrefixGrant('tool', ['tool | head'], 'bash')).toBe(false)
+  expect(hasShellPrefixGrant('ls -l', ['head'], 'bash')).toBe(false)
+
+  const pipeline = 'tool "text & other" | head'
+  expect(hasShellPrefixGrant(pipeline, ['tool', 'head'], 'cmd.exe')).toBe(false)
+  expect(hasShellPrefixGrant('tool "curly quote” | other', ['tool'], 'pwsh'))
+    .toBe(false)
+})
 
 test('retry requests accept only a job ID and use the retry hold hint', () => {
   const retry = { jobId: '1' }
@@ -63,8 +94,9 @@ async function prepareLinuxRuntime(node: string, checkout: string) {
     join(projectRoot, 'packages/sidecar/vendor'),
     dataDir,
   )
-  if (!helpers)
+  if (!helpers) {
     throw new Error('The native sandbox test requires Linux helpers')
+  }
   const vendor = join(checkout, 'packages/sidecar/vendor')
   await mkdir(vendor, { recursive: true })
   await symlink(dirname(helpers.bwrap), join(vendor, `linux-${process.arch}`))
@@ -75,8 +107,7 @@ nativeSuite('native shell retry approval', () => {
   let sandbox: string
   let sidecarData: string
   let server: ReturnType<typeof Bun.serve>
-  let api: ReturnType<typeof Bun.serve>
-  let requests: string[]
+  let requests = 0
   let originalUrl: string | undefined
   let sidecar: Awaited<ReturnType<typeof nativeShellSidecar>>
   let shell: Awaited<ReturnType<typeof createShellTool>>
@@ -98,21 +129,17 @@ nativeSuite('native shell retry approval', () => {
     server = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
-      fetch: () => new Response('ok'),
+      fetch: () => {
+        requests++
+        return new Response('ok')
+      },
     })
-    const fixture = await nativeGitHubFixture(root, sandbox)
-    api = fixture.server
-    requests = fixture.requests
     originalUrl = process.env.SIDECAR_URL
     const node = linux ? join(sandbox, 'runtime/bin/node') : undefined
     if (node) await prepareLinuxRuntime(node, sandbox)
     sidecar = await nativeShellSidecar(
       sidecarData,
       'pipe',
-      {
-        CORVORI_GH_BINARY: fixture.launcher,
-        GH_TOKEN: 'fixture-token',
-      },
       { cwd: sandbox, node },
     )
     process.env.SIDECAR_URL = sidecar.url
@@ -140,9 +167,8 @@ nativeSuite('native shell retry approval', () => {
       },
     } as WorkspaceToolContext
     shell = await createShellTool(context)
-  })
+  }, 150000)
   afterAll(async () => {
-    api?.stop(true)
     server?.stop(true)
     await sidecar?.close()
     if (originalUrl === undefined) delete process.env.SIDECAR_URL
@@ -171,8 +197,9 @@ nativeSuite('native shell retry approval', () => {
   async function approveRequest(input: ShellJobInput, toolCallId: string) {
     const config = shellApprovalPolicy({ shell } as unknown as ToolSet)
     const gate = typeof config === 'object' && config.shell
-    if (typeof gate !== 'function')
+    if (typeof gate !== 'function') {
       throw new Error('Expected shell approval policy')
+    }
     return gate(input, {
       toolCallId,
       messages: [],
@@ -181,53 +208,140 @@ nativeSuite('native shell retry approval', () => {
     })
   }
 
-  test('an explicitly granted GitHub query reaches the API without a path approval', async () => {
-    const command = 'gh pr list --repo danji6/corvori --state all --limit 30'
-    context.approvals = async () => ({ shell: ['gh'] })
-    try {
-      expect(await approveRequest({ command }, 'github')).toBe('not-applicable')
-      const result = await execute({ command }, 'github')
-      expect({
-        exitCode: result.exitCode,
-        output: result.text.trim(),
-      }).toEqual({ exitCode: 0, output: '' })
-      expect(
-        requests.some(
-          (body) => body.includes('danji6') && body.includes('corvori'),
-        ),
-      ).toBe(true)
-      const mixed = await execute(
-        {
-          command: windows
-            ? 'if not defined GH_TOKEN echo offline'
-            : 'test -z "$GH_TOKEN" && echo offline',
-        },
-        'mixed',
-      )
-      expect(mixed.text.trim()).toBe('offline')
-    } finally {
-      delete context.approvals
-    }
-  })
+  const requiredEngines =
+    process.env.CORVORI_REQUIRED_PIPELINE_ENGINES?.split(',') ?? [undefined]
+  for (const required of requiredEngines) {
+    test(
+      (required ?? 'qualified shells')
+        + ' isolates pipeline stages in the packaged backend',
+      async () => {
+        const { sandbox: capabilities } = await getSidecar<{
+          sandbox: { pipelineEngines: { name: string; path: string }[] }
+        }>('/shell/info')
+        const engines = capabilities.pipelineEngines.filter(engine =>
+          !required || engine.name === required
+        )
+        if (required) {
+          expect(engines.map(engine => engine.name)).toContain(required)
+        }
+        await writeFile(join(sandbox, 'pipe-host.cjs'), [
+          "const fs = require('node:fs')",
+          "const secret = fs.readFileSync('protected.private','utf8')",
+          'fetch(process.argv[2]).then(r => r.text()).then(text => console.log(secret + text))',
+        ].join('\n'))
+        await writeFile(join(sandbox, 'pipe-offline.cjs'), [
+          "const fs = require('node:fs')",
+          "const text = fs.readFileSync(0,'utf8').trim()",
+          "let hidden = false; try { fs.readFileSync('protected.private') } catch { hidden = true }",
+          'fetch(process.argv[2],{signal:AbortSignal.timeout(2000)}).then(() => process.exit(2), () => console.log(text,hidden))',
+        ].join('\n'))
+        const original = shell
+        const originalShell = context.shell
+        try {
+          for (const engine of engines) {
+            context.shell = engine.path
+            shell = await createShellTool(context)
+            const host = 'node pipe-host.cjs'
+            context.approvals = async () => ({ shell: [host] })
+            const command = host + ' ' + server.url.origin
+              + ' | node pipe-offline.cjs ' + server.url.origin
+            const result = await execute({ command, wait_seconds: 90 },
+              engine.name + '-mixed')
+            expect(result.exitCode, result.text).toBe(0)
+            expect(result.text.trim()).toBe('fixtureok true')
+            expect(result.sandboxed).toBe(true)
+            if (!windows) continue
+            context.approvals = async () => ({ shell: ['Get-Item'] })
+            const properties = await execute({
+              command:
+                'Write-Output protected.private | Get-Item | Select-Object -ExpandProperty Length',
+              wait_seconds: 90,
+            }, engine.name + '-properties')
+            expect(properties.exitCode, properties.text).toBe(0)
+            expect(properties.text.trim()).toBe('7')
+          }
+        } finally {
+          shell = original
+          context.shell = originalShell
+          delete context.approvals
+        }
+      },
+      180000,
+    )
+  }
+
+  test.skipIf(!windows)(
+    'PowerShell boundary failure preserves work until an approved retry',
+    async () => {
+      const original = shell
+      const originalShell = context.shell
+      try {
+        context.shell = 'pwsh.exe'
+        context.approvals = async () => ({ shell: ['Measure-Object'] })
+        shell = await createShellTool(context)
+        const marker = 'boundary-replays'
+        const command = 'Write-Output x | Tee-Object -FilePath ' + marker
+          + ' -Append | ConvertTo-SecureString -AsPlainText -Force | Measure-Object'
+        const first = await execute({ command }, 'ps-boundary')
+        expect(first.text).toContain('boundary 1 failed')
+        expect(first.exitCode).toBe(93)
+        const readStarts = () => readFile(join(sandbox, marker), 'utf8')
+        expect((await readStarts()).trim()).toBe('x')
+        const retry = {
+          command,
+          cwd: first.retryCwd,
+          retry: { jobId: String(first.jobNumber) },
+          description: 'Process the secure string in one engine',
+        }
+        const call = 'ps-boundary-approved'
+        expect(await approveRequest(retry, call)).toBe('user-approval')
+        expect((await readStarts()).trim()).toBe('x')
+        const attempts = await Promise.allSettled([
+          execute(retry, call),
+          execute(retry, call),
+        ])
+        expect(attempts.filter(result => result.status === 'fulfilled'))
+          .toHaveLength(1)
+        expect((await readStarts()).trim().split(/\r?\n/)).toEqual(['x', 'x'])
+      } finally {
+        shell = original
+        context.shell = originalShell
+        delete context.approvals
+      }
+    },
+    30000,
+  )
+
+  registerMixedPipelineTests(() => ({
+    context,
+    sandbox,
+    url: server.url.origin,
+    requestCount: () => requests,
+    approveRequest,
+    execute,
+    readFinishedJob,
+  }))
 
   test('an ordinary script runs without launch approval and Plan mode fences writes', async () => {
     const command = "node -e \"require('fs').writeFileSync('ordinary', 'ok')\""
     expect(await approveRequest({ command }, 'script')).toBe('not-applicable')
     expect((await execute({ command }, 'script')).exitCode).toBe(0)
     expect(await readFile(join(sandbox, 'ordinary'), 'utf8')).toBe('ok')
+
     context.isPlanMode = async () => true
+    context.approvals = async () => ({ shell: ['node'] })
     try {
       expect(
         await approveRequest({ command, description: 'Edit ordinary' }, 'plan'),
       ).toBe('user-approval')
-      const failed = await execute(
-        { command: 'echo changed > ordinary' },
-        'plan',
-      )
+      const change = command.replace("'ok'", "'changed'")
+      const failed = await execute({ command: change }, 'plan')
+      expect(failed.sandboxed).toBe(true)
       expect(failed.exitCode).not.toBe(0)
       expect(await readFile(join(sandbox, 'ordinary'), 'utf8')).toBe('ok')
     } finally {
       delete context.isPlanMode
+      delete context.approvals
     }
   })
 
@@ -261,9 +375,8 @@ nativeSuite('native shell retry approval', () => {
   test('Python writes an ordinary workspace file', async () => {
     const python = await execute(
       {
-        command:
-          (windows ? 'python' : 'python3') +
-          " -c \"open('from-python', 'w').write('ok')\"",
+        command: (windows ? 'python' : 'python3')
+          + " -c \"open('from-python', 'w').write('ok')\"",
       },
       'python',
     )
@@ -289,8 +402,19 @@ nativeSuite('native shell retry approval', () => {
     expect(node.text.trim()).toBe('17')
   })
 
-  test('workspace Git metadata is readable and protected from writes', async () => {
+  function initTestRepository() {
     execFileSync('git', ['init', '-q'], { cwd: sandbox })
+    if (!windows || !process.env.GITHUB_ACTIONS) return
+    // Elevated Windows runners create fixtures owned by Administrators. The
+    // sandbox uses the runner account, so give it ownership of its test repo.
+    const account = execFileSync('whoami.exe', [], { encoding: 'utf8' }).trim()
+    for (const dir of [sandbox, join(sandbox, '.git')]) {
+      execFileSync('icacls.exe', [dir, '/setowner', account], { stdio: 'pipe' })
+    }
+  }
+
+  test('workspace Git metadata is readable and protected from writes', async () => {
+    initTestRepository()
     await writeFile(join(sandbox, 'status-marker'), 'ok')
     const status = await execute(
       { command: 'git status --short' },
@@ -311,7 +435,7 @@ nativeSuite('native shell retry approval', () => {
   })
 
   test('Plan mode can find the Git worktree and report status', async () => {
-    execFileSync('git', ['init', '-q'], { cwd: sandbox })
+    initTestRepository()
     await writeFile(join(sandbox, 'plan-status-marker'), 'fixture')
     const tracked = join(sandbox, 'plan-tracked')
     await writeFile(tracked, 'staged')
@@ -453,17 +577,18 @@ nativeSuite('native shell retry approval', () => {
     }
   })
 
-  test('a revoked scheduled-task grant stops the queued GitHub invocation', async () => {
-    const before = requests.length
+  test('a revoked scheduled-task grant stops the queued mixed invocation', async () => {
+    const before = requests
     context.taskApprovals = async (call) =>
       call
-        ? { approvals: { shell: ['gh'] }, taskApprovalRevision: 1 }
+        ? { approvals: { shell: ['curl'] }, taskApprovalRevision: 1 }
         : { approvals: {}, taskApprovalRevision: 2 }
     try {
       await expect(
-        execute({ command: 'gh pr list --repo danji6/corvori' }, 'queued'),
+        execute({ command: `curl ${server.url.origin} | echo filter` },
+          'queued'),
       ).rejects.toThrow('still needs approval')
-      expect(requests).toHaveLength(before)
+      expect(requests).toBe(before)
     } finally {
       delete context.taskApprovals
     }
@@ -476,9 +601,9 @@ nativeSuite('native shell retry approval', () => {
       'printf x >> retry-starts',
       'file=no; network=no',
       'if [ "$(/bin/cat protected.private 2>/dev/null)" = fixture ]; then file=yes; fi',
-      'if /usr/bin/curl -qsfS --max-time 2 ' +
-        url +
-        ' >/dev/null; then network=yes; fi',
+      'if /usr/bin/curl -qsfS --max-time 2 '
+      + url
+      + ' >/dev/null; then network=yes; fi',
       'echo "$file $network"',
       'test "$file $network" != "no no" || exit 42',
     ].join('\n')
@@ -489,9 +614,9 @@ nativeSuite('native shell retry approval', () => {
           "const fs = require('fs')",
           "fs.appendFileSync('retry-starts', 'x')",
           "let file = 'no'; try { if (fs.readFileSync('protected.private','utf8') === 'fixture') file = 'yes' } catch {}",
-          'fetch(' +
-            JSON.stringify(url) +
-            ", { signal: AbortSignal.timeout(2000) }).then(r => r.text()).catch(() => '').then(text => { const net = text === 'ok' ? 'yes' : 'no'; console.log(file, net); if (net === 'no' && file === 'no') process.exitCode = 42 })",
+          'fetch('
+          + JSON.stringify(url)
+          + ", { signal: AbortSignal.timeout(2000) }).then(r => r.text()).catch(() => '').then(text => { const net = text === 'ok' ? 'yes' : 'no'; console.log(file, net); if (net === 'no' && file === 'no') process.exitCode = 42 })",
         ].join('\n'),
       )
       script = 'node retry.cjs'
@@ -603,7 +728,7 @@ nativeSuite('native shell retry approval', () => {
     expect(first.text.trim()).toBe('')
     expect(first.sandboxed).toBe(true)
     expect(shellToModelOutput({ output: first }).value).toContain(
-      'This command ran in the sandbox.',
+      'Sandbox restrictions applied to this job.',
     )
     const request = {
       command,
@@ -618,13 +743,14 @@ nativeSuite('native shell retry approval', () => {
         stream: new ReadableStream({
           start(controller) {
             controller.enqueue({ type: 'stream-start', warnings: [] })
-            if (emitRequest)
+            if (emitRequest) {
               controller.enqueue({
                 type: 'tool-call',
                 toolCallId: 'retry-history',
                 toolName: 'shell',
                 input: JSON.stringify(request),
               })
+            }
             controller.enqueue({
               type: 'finish',
               finishReason: {

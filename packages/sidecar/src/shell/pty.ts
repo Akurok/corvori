@@ -12,6 +12,7 @@ export type { PtyMode } from '@cv/core/shell/job-protocol'
 export type ShellJobProcess = {
   mode: PtyMode
   pid: number | undefined
+  pids?: readonly number[]
   write(data: string): void
   resize(cols: number, rows: number): void
   kill(): void

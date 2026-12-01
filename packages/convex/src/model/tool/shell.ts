@@ -42,8 +42,10 @@ export function shellLaunchRequest(
     cwd: input.cwd,
     allowedPaths: context.allowedPaths,
     background: shellWaitSeconds(input.wait_seconds) === 0,
-    ...(options.githubQuery && { githubQuery: true }),
     ...(options.readOnlyWorkspace && { readOnlyWorkspace: true }),
+    ...(options.mixedPipelinePrefixes && {
+      mixedPipelinePrefixes: options.mixedPipelinePrefixes,
+    }),
     ...(options.retry && { retry: options.retry }),
     shell: context.shell,
     allowInteractiveShells: context.allowInteractiveShells ?? false,

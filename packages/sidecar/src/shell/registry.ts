@@ -2,6 +2,7 @@ import { checkpoints, finishCheckpointJob } from '../checkpoints/manager'
 import { isOutside } from '../mcp/workspace/access'
 import { startWaitProbe } from './job-interaction'
 import { trackAltScreen } from './job-interaction'
+import { launchShellJob } from './job-launch'
 import { type ShellJobStatus } from './job-protocol'
 import { type StartShellJobInput } from './job-protocol'
 import { type ShellJobSummary } from './job-protocol'
@@ -9,12 +10,10 @@ import { type PollResult } from './job-protocol'
 import { type ShellStreamEvent } from './job-protocol'
 import { type ShellJob } from './job-state'
 import { OutputRing } from './output-ring'
-import { type PtyMode, spawnJob } from './pty'
-import { readSeatbeltDenials } from './sandbox/denials'
-import { preparePreview } from './sandbox/preview'
+import type { PtyMode, ShellJobProcess } from './pty'
+import { readJobDenials } from './sandbox/denials'
 import { ShellRetryAuthorization } from './sandbox/retry'
 import { ShellJobSubscriber } from './subscriber'
-import { withBoundSessionDir } from './system-shell'
 
 export type { ShellJobStatus } from './job-protocol'
 export type { StartShellJobInput } from './job-protocol'
@@ -73,29 +72,12 @@ export async function startShellJob(
 
   if (input.retry) checkShellRetry(input).consume(input)
 
-  const preview = input.sandbox && !input.retry
-    ? await preparePreview(input, [...new Set(roots)])
-    : undefined
-
-  const proc = await spawnJob({
-    prepared: preview?.prepared,
-    command: input.boundSessionDir
-      ? withBoundSessionDir(input.command, input.boundSessionDir)
-      : input.command,
-    cwd: input.cwd,
-    environment: input.environment,
-    cols: input.cols ?? 80,
-    rows: input.rows ?? 24,
-    shell: input.shell,
-  }).catch(async (error) => {
-    await preview?.cleanup()
-    throw error
-  })
+  const { proc, sandbox } = await launchShellJob(input, roots)
 
   const job: ShellJob = {
     jobId: nextJobId(),
-    sandboxed: preview !== undefined,
-    retryAuthorization: preview && preview.backend !== 'docker'
+    sandboxed: sandbox !== undefined,
+    retryAuthorization: sandbox && sandbox.backend !== 'docker'
       ? new ShellRetryAuthorization(input)
       : undefined,
     retryOf: input.retry?.jobId,
@@ -131,16 +113,16 @@ export async function startShellJob(
   startWaitProbe(job)
 
   proc.onExit((exitCode) => {
-    if (exitCode && !job.endReason && preview?.tag) {
-      job.collectingDenials = readSeatbeltDenials(
-        preview.tag,
+    if (exitCode && !job.endReason && sandbox?.tags.length) {
+      job.collectingDenials = readJobDenials(
+        sandbox.tags,
         job.startedAt,
       ).then((events) => {
         job.sandboxDenials = events
       })
     }
     clearInterval(job.waitProbe)
-    const publish = preview?.publish
+    const publish = sandbox?.publish
     const finish = async () => {
       try {
         if (publish && exitCode === 0 && !job.endReason) {
@@ -160,7 +142,7 @@ export async function startShellJob(
         )
         exitCode = 1
       } finally {
-        await preview
+        await sandbox
           ?.cleanup()
           .catch(() => console.error('Failed to clean up sandbox job'))
       }
@@ -182,7 +164,7 @@ function completeShellJob(job: ShellJob, exitCode: number | null) {
   if (job.status === 'running') job.status = job.endReason ?? 'done'
   for (const sub of job.subscribers) sub.onEnd(job.status, job.exitCode)
   job.subscribers.clear()
-  void finishCheckpointJob(job.sessionId, job.proc.pid).catch(() => {
+  void finishCheckpointJob(job.sessionId, ...processIds(job.proc)).catch(() => {
     console.error('Failed to retire a completed checkpoint shell process')
   })
 }
@@ -385,9 +367,13 @@ export function hasRunningAgentJobs(agentId: string): boolean {
   )
 }
 
-/** Returns a started job's process identity for durable capture reservations. */
-export function shellJobPid(jobId: string, sessionId: string) {
-  return requireJob(jobId, sessionId).proc.pid
+function processIds(proc: ShellJobProcess): readonly number[] {
+  return proc.pids ?? (proc.pid ? [proc.pid] : [])
+}
+
+/** Returns the process identities used by durable capture reservations. */
+export function shellJobPids(jobId: string, sessionId: string) {
+  return processIds(requireJob(jobId, sessionId).proc)
 }
 
 /** Stops owned subprocesses before the sidecar exits. */

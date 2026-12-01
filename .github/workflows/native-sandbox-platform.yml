@@ -32,13 +32,23 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ steps.pins.outputs.bun }}
-      - run: bun install --frozen-lockfile
-        working-directory: .
-      - name: Build packaged diagnostic and native fixtures
+      - name: Install the Windows 11 test checkout on NTFS
+        id: project
+        if: inputs.os == 'windows-11-arm'
         working-directory: .
         run: |
+          # Hosted runners can place the checkout on a ReFS Dev Drive, which MXC cannot mount.
+          $root = Join-Path ([IO.Path]::GetTempPath()) 'corvori-native-source'
+          git worktree add --detach "$root" HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "root=$root" >> $env:GITHUB_OUTPUT
+      - run: bun install --frozen-lockfile
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
+      - name: Build packaged diagnostic and native fixtures
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
+        run: |
           bun scripts/sidecar.ts --build-only
-          bun build tests/features/shell/native-sandbox/probe.mjs --target=node --external @anthropic-ai/sandbox-runtime --outdir .data/native
+          bun build tests/features/shell/native-sandbox/probe.mjs --target=node --external @anthropic-ai/sandbox-runtime --external @microsoft/mxc-sdk --outdir .data/native
       - uses: actions/download-artifact@v4
         if: runner.os == 'Linux'
         with:
@@ -55,8 +65,9 @@ jobs:
       - name: Probe MXC before selecting the Windows CI backend
         id: mxc
         if: runner.os == 'Windows'
-        working-directory: .
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
         run: |
+          Get-Volume | Select-Object DriveLetter,DriveType,FileSystemType | Format-Table
           node .data/build/sidecar/sandbox-check.js packages/sidecar/vendor --mxc-only
           if ($LASTEXITCODE -eq 78 -and '${{ inputs.os }}' -ne 'windows-11-arm') {
             "setup=true" >> $env:GITHUB_OUTPUT
@@ -64,34 +75,50 @@ jobs:
           }
           exit $LASTEXITCODE
       - name: Verify packaged sandbox startup
-        if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
-        working-directory: .
+        if: ${{ !cancelled() && (runner.os != 'Windows' || steps.mxc.outputs.setup != 'true') }}
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
         run: node .data/build/sidecar/sandbox-check.js packages/sidecar/vendor
       - name: Qualify workspace isolation on Windows BaseContainer
-        if: runner.os == 'Windows' && steps.mxc.outputs.setup != 'true'
+        working-directory: ${{ format('{0}/tests/features/shell/native-sandbox', steps.project.outputs.root || github.workspace) }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.mxc.outcome != 'skipped' && steps.mxc.outputs.setup != 'true' }}
         run: node windows-workspace.mjs
-      - name: Build the Windows loopback launcher for the installed GitHub CLI
-        if: runner.os == 'Windows' && steps.mxc.outputs.setup != 'true'
-        working-directory: .
-        run: go build -o .data/native/gh-fixture.exe ./tests/features/shell/native-sandbox/gh-fixture.go
       - name: Select a native Python runtime for Windows qualification
-        if: runner.os == 'Windows' && steps.mxc.outputs.setup != 'true'
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.mxc.outcome != 'skipped' && steps.mxc.outputs.setup != 'true' }}
         uses: actions/setup-python@v5
         with:
           python-version: '3.13'
       - name: Verify workspace execution and denial attribution
-        if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
+        working-directory: ${{ format('{0}/tests/features/shell/native-sandbox', steps.project.outputs.root || github.workspace) }}
+        if: ${{ !cancelled() && (runner.os != 'Windows' || steps.mxc.outputs.setup != 'true') }}
         run: node ../../../../.data/native/probe.js
-      - name: Verify the agent-requested retry through the shell tool and sidecar
-        if: runner.os != 'Windows' || steps.mxc.outputs.setup != 'true'
-        working-directory: .
+      - name: Install Unix pipeline engines
+        if: runner.os != 'Windows'
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y dash ksh fish
+          else
+            brew install fish
+          fi
+      - name: Compare PowerShell pipeline values with the selected engine
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
+        run: |
+          $env:NODE_BINARY = (Get-Command node.exe).Source
+          bun --no-env-file test --timeout 30000 --path-ignore-patterns '**/browser/**' ./tests/features/shell/powershell-pipeline.test.ts
+      - name: Verify mixed pipelines and agent-requested retries
+        if: ${{ !cancelled() && (runner.os != 'Windows' || steps.mxc.outputs.setup != 'true') }}
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
         env:
           CORVORI_NATIVE_TEST: '1'
-        shell: bash
-        run: NODE_BINARY="$(node -p 'process.execPath')" bun --no-env-file test --timeout 30000 --path-ignore-patterns '**/browser/**' ./tests/features/shell/sandbox-retry.test.ts
+          CORVORI_REQUIRED_PIPELINE_ENGINES: ${{ runner.os == 'Windows' && 'powershell,pwsh' || 'dash,ksh,fish' }}
+        run: |
+          node -e "require('node:child_process').execFileSync('bun',['--no-env-file','test','--timeout','60000','--path-ignore-patterns','**/browser/**','./tests/features/shell/sandbox-retry.test.ts','./tests/features/shell/mixed-pipeline.test.ts'],{stdio:'inherit',env:{...process.env,NODE_BINARY:process.execPath}})"
       - name: Verify the projected workspace on Windows
         if: runner.os == 'Windows'
-        working-directory: .
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
         run: bun --no-env-file test --path-ignore-patterns '**/browser/**' tests/features/shell/docker-sandbox.test.ts
       - name: Release the Windows Docker engine named pipe
         if: inputs.os == 'windows-latest' && steps.mxc.outputs.setup == 'true'
@@ -103,7 +130,7 @@ jobs:
           version: 0.12.0
       - name: Verify automatic Docker fallback on Windows
         if: inputs.os == 'windows-latest' && steps.mxc.outputs.setup == 'true'
-        working-directory: .
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
         env:
           CORVORI_DOCKER_TEST_IMAGE: docker.io/library/node:24.22.3-bookworm
         run: |

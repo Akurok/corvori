@@ -81,10 +81,14 @@ async function probe(docker?: DockerEngine) {
 }
 
 async function qualifySandbox() {
+  let nativeDetail: string | undefined
   try {
     return await probe()
   } catch (error) {
     if (process.platform !== 'win32') throw error
+    nativeDetail = error instanceof Error
+      ? error.message
+      : 'native startup failed'
   }
   const config = await mkdtemp(join(tmpdir(), 'corvori-docker-'))
   try {
@@ -92,6 +96,12 @@ async function qualifySandbox() {
     await probe(docker)
     selectWindowsDockerFallback(docker)
     return true
+  } catch (error) {
+    throw new Error(
+      'MXC: ' + nativeDetail + '\nDocker: '
+        + (error instanceof Error ? error.message : 'unavailable'),
+      { cause: error },
+    )
   } finally {
     await rm(config, { recursive: true, force: true })
   }

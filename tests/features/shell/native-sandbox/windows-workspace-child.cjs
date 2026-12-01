@@ -45,6 +45,7 @@ async function main() {
     shared: read(join(sibling, 'shared')),
     listSibling: permitted(() => readdirSync(sibling).includes('sample')),
     linked: read('linked/sample'),
+    linkedProtected: read('linked/protected'),
     online,
   }
   process.stdout.write(JSON.stringify(result))

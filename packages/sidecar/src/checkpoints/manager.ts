@@ -15,7 +15,7 @@ import type { BeginCapture, CaptureGroup, CaptureWaiter, Checkpoint, FinishCaptu
 
 type CheckpointWriter = {
   trackFile: (target: string, workspace?: FolderWorkspace) => Promise<void>
-  trackJob: (pid?: number) => Promise<void>
+  trackJob: (...pids: (number | undefined)[]) => Promise<void>
 }
 
 type WorkspaceReservation = {
@@ -210,7 +210,7 @@ export class CheckpointManager {
         return fn({
           trackFile: (target, workspace) =>
             trackFile(this.storage, roots, group, target, workspace),
-          trackJob: (pid) => this.trackJob(group, pid),
+          trackJob: (...pids) => this.trackJob(group, pids),
         })
       },
     )
@@ -357,14 +357,20 @@ export class CheckpointManager {
     )
   }
 
-  private async trackJob(group: CaptureGroup | undefined, pid?: number) {
-    if (!group || !pid) return
-    group.shellPids = [...new Set([...(group.shellPids ?? []), pid])]
+  private async trackJob(
+    group: CaptureGroup | undefined,
+    pids: (number | undefined)[],
+  ) {
+    const processes = pids.filter((pid): pid is number => !!pid)
+    if (!group || !processes.length) return
+
+    group.shellPids = [...new Set([...(group.shellPids ?? []), ...processes])]
     await this.saveGroup(group)
   }
 
-  async finishJob(sessionId: string, pid?: number) {
-    if (!pid) return
+  async finishJob(sessionId: string, ...pids: (number | undefined)[]) {
+    if (!pids.some(Boolean)) return
+
     await this.ready()
     return this.operations.run(
       () => ({
@@ -372,8 +378,8 @@ export class CheckpointManager {
       }),
       async () => {
         for (const group of this.sessionGroups(sessionId)) {
-          if (!group.shellPids?.includes(pid)) continue
-          const shellPids = group.shellPids.filter((item) => item !== pid)
+          if (!group.shellPids?.some((pid) => pids.includes(pid))) continue
+          const shellPids = group.shellPids.filter((pid) => !pids.includes(pid))
           await this.saveGroup({ ...group, shellPids })
           group.shellPids = shellPids
         }
@@ -501,6 +507,9 @@ export function checkpoints() {
   return (manager ??= new CheckpointManager())
 }
 
-export async function finishCheckpointJob(sessionId: string, pid?: number) {
-  await manager?.finishJob(sessionId, pid)
+export async function finishCheckpointJob(
+  sessionId: string,
+  ...pids: (number | undefined)[]
+) {
+  await manager?.finishJob(sessionId, ...pids)
 }

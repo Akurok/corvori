@@ -1,5 +1,5 @@
 import { KILL_SHELL_TOOL_NAME, SHELL_OUTPUT_TOOL_NAME, SHELL_TOOL_NAME } from '@cv/core/const'
-import { hasGitHubQueryGrant } from '@cv/core/shell/direct-command'
+import { hasShellPrefixGrant, literalPowerShellCandidate, mixedShellPipeline } from '@cv/core/shell/direct-command'
 import { stableStringify } from '@cv/core/stable-json'
 import { shellToolDescription, TOOL_DESCRIPTIONS } from '@cv/core/types'
 import type { ShellToolOutput, ToolApprovals } from '@cv/core/types/tools'
@@ -15,14 +15,42 @@ import { killShellFields, shellFields, shellOutputFields, shellRetryField } from
 import { shellLaunchPolicy, shellNeedsApproval, workspaceSandbox } from './shellLaunchPolicy'
 import { shellWaitSeconds, waitForShell } from './shellTimedWait'
 
+const dockerDescription =
+  ' Commands run in a Linux container. Use $WORKSPACE_DIR for the projected'
+  + ' checkout. The cwd argument uses the host path.'
+
 export async function createShellTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
-  const workspaceShell = !!(context.workspace && context.findShell)
-  const { available: sandboxAvailable, docker } = workspaceShell
-    ? await workspaceSandbox(context.shell)
-    : { available: false, docker: false }
   const fallbackRequests = new Map<string, string>()
+
+  const workspaceShell = !!(context.workspace && context.findShell)
+  const {
+    available: sandboxAvailable,
+    docker,
+    mixedPipeline,
+    qualified,
+    shell: hostShell,
+  } = workspaceShell
+    ? await workspaceSandbox(context.shell)
+    : {
+      available: false,
+      docker: false,
+      mixedPipeline: false,
+      qualified: false,
+      shell: context.shell,
+    }
+
+  function hasHostPrefix(input: ShellJobInput, approvals?: ToolApprovals) {
+    // The sidecar validates newly qualified commands with the selected engine.
+    if (
+      qualified && !context.allowInteractiveShells
+      && input.command.includes('|')
+      && literalPowerShellCandidate(input.command)
+    ) return false
+    return workspaceShell && !input.retry
+      && hasShellPrefixGrant(input.command, approvals?.shell, hostShell)
+  }
 
   async function needsLaunchApproval(
     input: ShellJobInput,
@@ -31,19 +59,27 @@ export async function createShellTool(context: WorkspaceToolContext) {
   ) {
     fallbackRequests.delete(toolCallId)
     if (input.retry) return true
+
     const approvals = await current.approvals?.()
     if (isUnrestrictedAccess(approvals)) return false
-    const decision = await shellLaunchPolicy(input, current, sandboxAvailable,
-      approvals)
+
+    if (hasHostPrefix(input, approvals) && !await current.isPlanMode?.()) {
+      return false
+    }
+    if (workspaceShell && !sandboxAvailable) return false
+
+    const decision = await shellLaunchPolicy(
+      input,
+      current,
+      sandboxAvailable,
+      approvals,
+    )
     if (decision === 'fallback') {
       fallbackRequests.set(toolCallId, stableStringify(input))
     }
+
     return decision !== 'allow'
   }
-
-  const dockerDescription =
-    ' Commands run in a Linux container. Use $WORKSPACE_DIR for the projected'
-    + ' checkout. The cwd argument uses the host path.'
 
   async function launch(
     input: ShellJobInput,
@@ -53,11 +89,14 @@ export async function createShellTool(context: WorkspaceToolContext) {
     const planMode = await context.isPlanMode?.()
     const requestedFallback = fallbackRequests.get(toolCallId)
     const pathApproved = context.pathApprovedCalls?.has(toolCallId)
-    const unrestricted = isUnrestrictedAccess(approvals) && !pathApproved
+    const hostApproved = !pathApproved && (
+      isUnrestrictedAccess(approvals)
+      || (!planMode && hasHostPrefix(input, approvals))
+    )
 
     fallbackRequests.delete(toolCallId)
 
-    if (context.workspace && !unrestricted && !sandboxAvailable) {
+    if (context.workspace && !hostApproved && !sandboxAvailable) {
       throw new ToolError('The workspace filesystem sandbox is unavailable')
     }
 
@@ -65,6 +104,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
       if (planMode) {
         throw new ToolError('Plan mode requires a read-only workspace sandbox')
       }
+
       const approved = requestedFallback === stableStringify(input)
         && (await context.manuallyApproved?.({
           id: toolCallId,
@@ -72,12 +112,15 @@ export async function createShellTool(context: WorkspaceToolContext) {
           input,
         }))
       if (!approved) {
-        throw new ToolError('Running the command without the sandbox requires re-approval')
+        throw new ToolError(
+          'Running the command without the sandbox requires re-approval',
+        )
       }
     }
 
     const sandbox = sandboxAvailable && requestedFallback === undefined
-      && !unrestricted
+      && !hostApproved
+
     if (input.retry && (!sandbox || planMode || docker)) {
       throw new ToolError('Sandbox retry is unavailable in this mode')
     }
@@ -104,18 +147,20 @@ export async function createShellTool(context: WorkspaceToolContext) {
     const ref = retryRequest.data
       && (await requireShellReference(context, retryRequest.data.jobId))
     const retry = ref && { jobId: ref.jobId }
+    const canSplit = mixedPipeline && sandbox && !planMode && !retry
+      && !pathApproved && !context.allowInteractiveShells
+    const pipeline = canSplit
+      ? mixedShellPipeline(input.command, approvals?.shell, hostShell)
+      : undefined
 
     return {
       job,
       options: {
         sandbox: sandbox ? (true as const) : undefined,
         readOnlyWorkspace: sandbox && planMode ? (true as const) : undefined,
-        githubQuery: sandbox
-            && !docker
-            && !planMode
-            && hasGitHubQueryGrant(input.command, approvals?.shell)
-          ? (true as const)
-          : undefined,
+        mixedPipelinePrefixes: canSplit && qualified
+          ? approvals?.shell
+          : pipeline?.matchingPrefixes,
         retry,
         bindSessionDir: shouldBindSessionDir(input.command, context),
       },
@@ -134,8 +179,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
       : shellFields),
     needsApproval: async (input, execution) => {
       if (!input.retry) {
-        if (workspaceShell && !sandboxAvailable) return false
-        return sandboxAvailable
+        return workspaceShell
           ? needsLaunchApproval(input, context, execution.toolCallId)
           : shellNeedsApproval(input.command, context, input.cwd)
       }
@@ -147,7 +191,9 @@ export async function createShellTool(context: WorkspaceToolContext) {
       )
 
       if (!input.cwd || !input.description?.trim()) {
-        throw new ToolError('A retry requires the original working directory and a reason for running outside the sandbox')
+        throw new ToolError(
+          'A retry requires the original working directory and a reason for running outside the sandbox',
+        )
       }
 
       await postSidecar(

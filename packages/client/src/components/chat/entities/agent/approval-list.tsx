@@ -24,12 +24,13 @@ export function ShellApprovalList(props: ApprovalFieldProps) {
   return (
     <ApprovalList
       {...props}
-      title="Shell commands"
-      label="Command prefix"
+      title='Shell commands'
+      label='Command prefix'
       description={
         <>
-          Command prefixes the agent may run without approval, such as{' '}
-          <code>find</code> or <code>git checkout</code>.
+          A matching command runs with host filesystem and network access. In a
+          supported pipeline, it can also act on paths or content supplied by
+          earlier commands.
         </>
       }
     />
@@ -49,8 +50,8 @@ export function PathApprovalList({
   return (
     <ApprovalList
       {...props}
-      title="Paths"
-      label="Path"
+      title='Paths'
+      label='Path'
       description={`Files and directories the agent may read or edit without approval. ${pathHint}`}
     />
   )
@@ -85,11 +86,11 @@ function ApprovalList({
       className={className}
       label={title}
       description={<span id={descriptionId}>{description}</span>}
-      orientation="vertical"
+      orientation='vertical'
       unclickable
       unhoverable
     >
-      <div className="flex gap-2">
+      <div className='flex gap-2'>
         <Input
           value={input}
           onChange={(event) => setInput(event.currentTarget.value)}
@@ -102,13 +103,13 @@ function ApprovalList({
           aria-label={label}
           aria-describedby={descriptionId}
           aria-invalid={Boolean(error)}
-          size="sm"
-          className="max-w-70 font-mono"
+          size='sm'
+          className='max-w-70 font-mono'
         />
         <RippleButton
-          type="button"
-          variant="surface"
-          size="icon"
+          type='button'
+          variant='surface'
+          size='icon'
           aria-label={`Add ${label.toLowerCase()}`}
           disabled={disabled}
           onClick={add}
@@ -117,27 +118,26 @@ function ApprovalList({
         </RippleButton>
       </div>
       {error && (
-        <p role="alert" className="text-destructive text-xs">
+        <p role='alert' className='text-destructive text-xs'>
           {error}
         </p>
       )}
       {values.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className='flex flex-wrap gap-2'>
           {values.map((entry) => (
             <span
               key={entry}
-              className="bg-m3-surface-container-high flex max-w-full items-center gap-1.5 rounded-full py-1 pr-2 pl-3 font-mono text-xs"
+              className='bg-m3-surface-container-high flex max-w-full items-center gap-1.5 rounded-full py-1 pr-2 pl-3 font-mono text-xs'
             >
-              <span className="break-all">{entry}</span>
+              <span className='break-all'>{entry}</span>
               <button
-                type="button"
+                type='button'
                 aria-label={`Remove ${entry}`}
-                className="text-muted-foreground hover:text-foreground flex shrink-0 items-center transition-colors"
+                className='text-muted-foreground hover:text-foreground flex shrink-0 items-center transition-colors'
                 onClick={() =>
-                  onChange(values.filter((item) => item !== entry))
-                }
+                  onChange(values.filter((item) => item !== entry))}
               >
-                <XIcon className="size-3.5" />
+                <XIcon className='size-3.5' />
               </button>
             </span>
           ))}
