@@ -3,29 +3,21 @@ import {
   useStreamProcessingMessageId,
   useStreamStore,
 } from '@/hooks/chat'
+import { useToolExpansion } from '@/hooks/chat/tool-expansion'
 import type { SourceMessagePart } from '@/lib/chat/combine'
 import {
   getToolErrorText,
   getToolStatus,
   hasToolFailed,
 } from '@/lib/chat/parts'
+import { toolBlockKey } from '@/lib/chat/tool-expansion'
 import type { ToolUIPart } from 'ai'
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef } from 'react'
 
-import { CollapsibleBlock } from '../collapsible-block'
 import type { CollapsibleBlockProps } from '../collapsible-block'
+import { CollapsibleBlock } from '../collapsible-block'
 import { useMessageList } from '../message-list/message-list-context'
 import { ToolIcon } from './tool-icon'
-
-const openStates = new Map<string, boolean>()
-const openListeners = new Set<() => void>()
-
-const subscribeToOpenStates = (listener: () => void) => {
-  openListeners.add(listener)
-  return () => {
-    openListeners.delete(listener)
-  }
-}
 
 export type ToolShellProps = Omit<
   CollapsibleBlockProps,
@@ -66,7 +58,9 @@ export function ToolShell({
     messageId,
     forceError,
   )
-  const [userOpen, setUserOpen] = usePersistentOpen(messageId, part.toolCallId)
+  const [userOpen, setUserOpen] = useToolExpansion(
+    toolBlockKey(messageId, part.toolCallId),
+  )
 
   const note = (part as { approval?: { note?: string } }).approval?.note?.trim()
   const showErrorText = Boolean(errorText) && !noErrorText
@@ -126,18 +120,6 @@ export function ToolShell({
   )
 }
 
-/** Opens a tool block from outside the message list. */
-export function openToolBlock(
-  messageId: string,
-  toolCallId: string | undefined,
-) {
-  if (!toolCallId) return
-  const key = openStateKey(messageId, toolCallId)
-  if (openStates.get(key) === true) return
-  openStates.set(key, true)
-  openListeners.forEach((listener) => listener())
-}
-
 export type ToolStatus = 'pending' | 'running' | 'complete' | 'error'
 
 export type ToolPartState = {
@@ -181,30 +163,4 @@ export function useToolPart(
     errorText: getToolErrorText(part),
     isAwaitingApproval,
   }
-}
-
-/**
- * Keeps the block open when the user expands it.
- * null follows the block's default expansion behavior.
- */
-function openStateKey(messageId: string, toolCallId: string): string {
-  return `${messageId}\0${toolCallId}`
-}
-
-function usePersistentOpen(messageId: string, toolCallId: string) {
-  const key = openStateKey(messageId, toolCallId)
-  const userOpen = useSyncExternalStore(
-    subscribeToOpenStates,
-    () => openStates.get(key) ?? null,
-    () => null,
-  )
-  const setUserOpen = useCallback(
-    (open: boolean) => {
-      if (openStates.get(key) === open) return
-      openStates.set(key, open)
-      openListeners.forEach((listener) => listener())
-    },
-    [key],
-  )
-  return [userOpen, setUserOpen] as const
 }

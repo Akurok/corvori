@@ -106,6 +106,7 @@ describe('shell jobs store', () => {
     const first = recorder([job({ jobId: 'shell-1' })])
     const stop = retain('session-1', first)
     await settle()
+    expect(getShellJobs('session-2')).toEqual([])
     stop()
 
     const second = recorder([job({ jobId: 'shell-9' })])

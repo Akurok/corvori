@@ -1,5 +1,4 @@
 import { Button } from '@/components/ui'
-import { prefetchTerminal } from '@/components/ui/terminal'
 import { useIsWorkspaceAdmin } from '@/hooks/chat'
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { useJobTail, useLiveShellJob } from '@/hooks/chat/terminals'
@@ -12,13 +11,13 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { SHELL_OUTPUT_TOOL_PART_TYPE } from '@cv/core/const'
-import { needsEmulator } from '@cv/core/shell/ansi'
 import type { ToolUIPart } from 'ai'
 import { useAction, useQuery } from 'convex/react'
 import { ArrowDownFromLineIcon, BanIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useMessageList } from '../message-list/message-list-context'
+import { DeferredShellOutput } from './deferred-shell-output'
 import { HighlightedCommand } from './highlighted-command'
 import { LoadFullOutput } from './load-full-output'
 import { ShellExitFocus } from './shell-exit-focus'
@@ -110,13 +109,14 @@ function ShellCommandBlock({
   )
   const saved = mayHaveSavedTerminal ? reference?.terminal : undefined
 
+  const [terminalMounted, setTerminalMounted] = useState(false)
   const canTail =
     Boolean(jobId) &&
     isAdmin &&
     sessionId !== null &&
     !killed &&
     Boolean(liveJob)
-  const tail = useJobTail(sessionId, jobId ?? '', canTail)
+  const tail = useJobTail(sessionId, jobId ?? '', canTail && terminalMounted)
   const tailing = canTail && tail.status !== undefined
 
   const optimisticBackground = detached && liveJob?.status === 'running'
@@ -142,7 +142,8 @@ function ShellCommandBlock({
     shellGroup?.reportRunning(part.toolCallId, confirmedLive)
   }, [shellGroup, part.toolCallId, confirmedLive])
 
-  const attestedWaiting = tailing ? tail.waiting : liveJob?.waiting
+  const attestedWaiting =
+    tailing && terminalMounted ? tail.waiting : liveJob?.waiting
   const waiting = attestedWaiting ?? output?.waiting
   const interactiveShellAllowed =
     liveJob?.allowInteractiveShells ?? Boolean(waiting)
@@ -155,11 +156,10 @@ function ShellCommandBlock({
   const confirmedWaiting = confirmedLive && attestedWaiting === true
   const focusWhenReady =
     interactive && confirmedWaiting && inputAllowed && !detached
-  const displayTerm =
-    (tailing ? tail.term : undefined) ??
-    saved?.term ??
-    fullOutput?.term ??
-    output?.term
+  const persistedTerminal =
+    saved?.term ? saved : fullOutput?.term ? fullOutput : output
+  const terminalOutput = canTail && tail.term ? tail : persistedTerminal
+  const displayTerm = terminalOutput?.term
   const hasTerminalText =
     typeof displayTerm === 'string' && displayTerm.trim() !== ''
   // A live job always gets a terminal, even before any output was persisted
@@ -169,21 +169,6 @@ function ShellCommandBlock({
     `shell-input:${latchKey}\0${jobId ?? ''}`,
     inputAllowed && isAdmin && sessionId !== null,
   )
-
-  // An interactive PTY can accept input before the wait probe detects a prompt.
-  const cursorAddressed = useMemo(
-    () => needsEmulator(displayTerm ?? ''),
-    [displayTerm],
-  )
-  const emulator = useLatch(
-    `emulator:${latchKey}`,
-    inputAllowed || Boolean(waiting) || cursorAddressed,
-  )
-
-  // A live job may block on input at any moment, so warm the chunk behind it
-  useEffect(() => {
-    if (isLive && isAdmin && !isBackground) prefetchTerminal()
-  }, [isLive, isAdmin, isBackground])
 
   // Live output uses a fixed height for stable virtualization
   const isFixedHeight = useLatch(`live:${latchKey}`, isLive)
@@ -199,11 +184,9 @@ function ShellCommandBlock({
   const showLiveActions = Boolean(jobId) && isLive && !killed
   const hasActions = showLiveActions || (truncated && !fullOutput)
 
-  const hasContent =
-    hasTerminal ||
-    Boolean(fallbackText) ||
-    Boolean(!hasTerminal && fullOutput?.text) ||
-    hasActions
+  const text = hasTerminal ? undefined : fullOutput?.text || fallbackText
+  const hasOutput = hasTerminal || Boolean(text)
+  const hasContent = hasOutput || hasActions
 
   const block = (
     <ToolShell
@@ -231,36 +214,34 @@ function ShellCommandBlock({
     >
       {hasContent && (
         <>
-          {hasTerminal && jobId && (
-            <ShellTerminal
-              key={jobId}
-              jobId={jobId}
-              wrapperRef={terminalRef}
-              focusWhenReady={focusWhenReady}
-              term={displayTerm ?? ''}
-              termOffset={
-                (tailing ? tail.termOffset : undefined) ??
-                saved?.termOffset ??
-                fullOutput?.termOffset ??
-                output?.termOffset ??
-                0
-              }
-              live={isLive}
-              inputAllowed={inputAllowed}
-              showingFull={fullOutput !== undefined}
-              emulator={emulator}
+          {hasOutput && (
+            <DeferredShellOutput
+              priority={focusWhenReady}
               fixedHeight={isFixedHeight}
-            />
-          )}
-          {fallbackText && (
-            <pre className="bg-m3-surface-container-lowest max-h-72 overflow-auto rounded-(--work-surface-inner-radius) border p-2 font-mono text-xs whitespace-pre-wrap">
-              {fallbackText}
-            </pre>
-          )}
-          {!hasTerminal && fullOutput?.text && (
-            <pre className="bg-m3-surface-container-lowest max-h-72 overflow-auto rounded-(--work-surface-inner-radius) border p-2 font-mono text-xs whitespace-pre-wrap">
-              {fullOutput.text}
-            </pre>
+            >
+              {hasTerminal && jobId && (
+                <ShellTerminal
+                  key={jobId}
+                  jobId={jobId}
+                  wrapperRef={terminalRef}
+                  onMountChange={setTerminalMounted}
+                  focusWhenReady={focusWhenReady}
+                  term={displayTerm ?? ''}
+                  termOffset={terminalOutput?.termOffset ?? 0}
+                  live={isLive}
+                  inputAllowed={inputAllowed}
+                  showingFull={fullOutput !== undefined}
+                  latchKey={latchKey}
+                  waiting={Boolean(waiting)}
+                  fixedHeight={isFixedHeight}
+                />
+              )}
+              {text && (
+                <pre className="bg-m3-surface-container-lowest max-h-72 overflow-auto rounded-(--work-surface-inner-radius) border p-2 font-mono text-xs whitespace-pre-wrap">
+                  {text}
+                </pre>
+              )}
+            </DeferredShellOutput>
           )}
           {hasActions && (
             <div className="flex w-full items-center gap-2 [&_button:focus-visible]:ring-inset">

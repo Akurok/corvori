@@ -1,26 +1,18 @@
-import { SHELL_TOOL_PART_TYPE } from '@cv/core/const'
-import type { ShellJobSummary, ShellToolOutput } from '@cv/core/types/tools'
-import type { UIMessage } from 'ai'
-
-import { type MessageRow, segmentGroupsFor } from './rows'
-import { findShellJob } from './shell-jobs-store'
-import { parseOutputValue } from './tool-output'
-import type { MessageRecord } from './types'
-import { type ReasoningAddress, toolsInGroup } from './work-layout'
+import type { MessageRow } from './rows'
+import type { ReasoningAddress } from './work-layout'
+import { type ShellRowSource, waitingShellsByRow } from './work-shells'
 import type { WorkTransition } from './work-state'
 
-type ProjectionOptions = {
+type ProjectionOptions = ShellRowSource & {
   open: ReadonlySet<string>
   transitions?: ReadonlyMap<string, WorkTransition>
-  jobs: ShellJobSummary[]
-  getMessage: (id: string) => UIMessage | null
-  getMetadata: (id: string) => MessageRecord | undefined
 }
 
 /** Folds work children and lets the sender header represent a lone thought. */
 export function projectWorkRows(
   rows: MessageRow[],
   options: ProjectionOptions,
+  waiting = waitingShellsByRow(rows, options),
 ): MessageRow[] {
   const headerThinking = new Map(
     rows.flatMap((row) =>
@@ -41,8 +33,10 @@ export function projectWorkRows(
 
     const transition = options.transitions?.get(row.workId)
     if (options.open.has(row.workId)) return [row]
-    const promotedToolCallIds = waitingTools(row, options)
-    if (promotedToolCallIds.length) return [{ ...row, promotedToolCallIds }]
+    const promotedToolCallIds = waiting
+      .get(row.key)
+      ?.map((shell) => shell.toolCallId)
+    if (promotedToolCallIds?.length) return [{ ...row, promotedToolCallIds }]
     return transition?.phase === 'closing' &&
       transition.mountedRows.has(row.key)
       ? [row]
@@ -61,46 +55,4 @@ function isHeaderOnlyThought(
     reasoning.segmentIndex === row.segmentIndex &&
     reasoning.groupIndex === row.groupIndex
   )
-}
-
-function waitingTools(
-  row: Extract<MessageRow, { kind: 'group' }>,
-  options: ProjectionOptions,
-): string[] {
-  if (!options.jobs.length) return []
-
-  const message = options.getMessage(row.messageId)
-  if (!message) return []
-
-  const slices = segmentGroupsFor(message, options.getMetadata(row.messageId))
-  const group = slices.find((slice) => slice.segmentIndex === row.segmentIndex)
-    ?.groups[row.groupIndex]
-  if (!group) return []
-
-  return toolsInGroup(group)
-    .filter((part) => {
-      if (part.type !== SHELL_TOOL_PART_TYPE) return false
-
-      const output = parseOutputValue<ShellToolOutput>(part.output)
-      // Settled historical tools must not attach to a reused call id
-      if (
-        part.state === 'output-available' &&
-        output?.status !== 'running' &&
-        output?.status !== 'background'
-      ) {
-        return false
-      }
-
-      const input = parseOutputValue<{ jobId?: string }>(part.input)
-      const job = findShellJob(
-        options.jobs,
-        output?.jobId ?? input?.jobId,
-        part.toolCallId,
-      )
-
-      return Boolean(
-        job?.waiting && job.status === 'running' && !job.background,
-      )
-    })
-    .map((part) => part.toolCallId)
 }

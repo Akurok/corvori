@@ -64,6 +64,32 @@ describe('createTextTerminal', () => {
     ])
   })
 
+  test('yields during replay, preserves queued live output, and cancels on reset', async () => {
+    const { terminal, pre, lines } = mount()
+    const history = '\x1b[31mred\x1b[0m\n'.repeat(160)
+    terminal.replay(history)
+    expect(lines()).toEqual([])
+    expect(pre.parentElement?.getAttribute('aria-busy')).toBe('true')
+    terminal.write('live')
+    while (!pre.firstChild) {
+      await new Promise(requestAnimationFrame)
+    }
+    expect(lines()).toEqual([...Array(160).fill('red'), ''])
+    while (pre.lastChild?.textContent !== 'live') {
+      await new Promise(requestAnimationFrame)
+    }
+    expect(lines()).toEqual([...Array(160).fill('red'), 'live'])
+    expect(pre.querySelectorAll('span')).toHaveLength(160)
+    expect(pre.parentElement?.hasAttribute('aria-busy')).toBe(false)
+
+    terminal.replay(history)
+    expect(pre.lastChild?.textContent).toBe('live')
+    terminal.clear()
+    terminal.write('replacement')
+    await new Promise(requestAnimationFrame)
+    expect(lines()).toEqual(['replacement'])
+  })
+
   test('clear() drops the rendered lines and the scanner state', () => {
     const { terminal, pre, lines } = mount()
     terminal.write('\u001b[31mred')

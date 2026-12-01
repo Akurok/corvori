@@ -24,8 +24,14 @@ import { noteExpansion } from '@/lib/chat/note-state'
 import type { MessageRow } from '@/lib/chat/rows'
 import { isTranscriptDivider } from '@/lib/chat/sender-groups'
 import { isOngoingStream } from '@/lib/chat/stream'
+import { openToolBlock } from '@/lib/chat/tool-expansion'
 import type { UIMetadata } from '@/lib/chat/types'
 import { projectWorkRows } from '@/lib/chat/work-rows'
+import {
+  type ShellRowSource,
+  isWaitingForegroundShell,
+  waitingShellsByRow,
+} from '@/lib/chat/work-shells'
 import { workExpansion } from '@/lib/chat/work-state'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type { UIMessage } from 'ai'
@@ -101,25 +107,70 @@ export function useMessageRows(): MessageRow[] {
   )
   const open = useSyncExternalStore(workExpansion.subscribe, workExpansion.getSnapshot) // prettier-ignore
   const transitions = useSyncExternalStore(workExpansion.subscribe, workExpansion.getTransitions) // prettier-ignore
-  const session = useActiveSession()
-  const isAdmin = useIsWorkspaceAdmin()
-  const { jobs } = useSessionJobs(session?._id ?? null, isAdmin)
+  const { source, waiting } = useWaitingShells(rows, store)
 
   return useMemo(
     () =>
       projectNoteRows(
-        projectWorkRows(rows, {
-          open,
-          transitions,
-          jobs,
-          getMessage: store.getMessage,
-          getMetadata: store.getMessageMetadata,
-        }),
+        projectWorkRows(rows, { ...source, open, transitions }, waiting),
         openNotes,
         noteTransitions,
       ),
-    [rows, open, transitions, jobs, store, openNotes, noteTransitions],
+    [rows, open, transitions, source, waiting, openNotes, noteTransitions],
   )
+}
+
+function useWaitingShells(rows: MessageRow[], store: MessageStore) {
+  const session = useActiveSession()
+  const isAdmin = useIsWorkspaceAdmin()
+  const { jobs } = useSessionJobs(session?._id ?? null, isAdmin)
+
+  const source = useMemo(
+    () => ({
+      jobs,
+      getMessage: store.getMessage,
+      getMetadata: store.getMessageMetadata,
+    }),
+    [jobs, store],
+  )
+  // A part can acquire its job ID or settle without changing the row keys.
+  const hasPrompt = jobs.some(isWaitingForegroundShell)
+  const messages = useSyncExternalStore(store.subscribe, () =>
+    hasPrompt ? store.getResults() : undefined,
+  )
+  const waiting = useMemo(
+    () => waitingShellsByRow(messages ? rows : [], source),
+    [messages, rows, source],
+  )
+  useRevealShellPrompts(session?._id, source.jobs, waiting)
+  return { source, waiting }
+}
+
+/** Reveal once per wait, even if its row leaves and re-enters the loaded window. */
+function useRevealShellPrompts(
+  sessionId: string | undefined,
+  jobs: ShellRowSource['jobs'],
+  waiting: ReturnType<typeof waitingShellsByRow>,
+) {
+  const revealed = useRef(new Set<string>())
+  useLayoutEffect(() => {
+    const key = (jobId: string) => JSON.stringify([sessionId, jobId])
+    const current = new Set(
+      jobs.filter(isWaitingForegroundShell).map((job) => key(job.jobId)),
+    )
+    for (const id of revealed.current) {
+      if (!current.has(id)) revealed.current.delete(id)
+    }
+    for (const shells of waiting.values()) {
+      for (const shell of shells) {
+        const id = key(shell.jobId)
+        if (revealed.current.has(id)) continue
+        revealed.current.add(id)
+        if (shell.workId) workExpansion.setOpen(shell.workId, true)
+        openToolBlock(shell.messageId, shell.toolCallId)
+      }
+    }
+  }, [jobs, sessionId, waiting])
 }
 
 export function useWindowMetadata(): MessageWindowMetadata {

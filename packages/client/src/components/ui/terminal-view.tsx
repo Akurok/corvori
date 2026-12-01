@@ -5,13 +5,13 @@ import { FitAddon } from '@xterm/addon-fit'
 import type { ITheme } from '@xterm/xterm'
 import { Terminal as XTerm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { type Ref, useEffect, useImperativeHandle, useRef } from 'react'
+import { type Ref, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 
-import { TERMINAL_BOX } from './terminal'
+import { TERMINAL_BOX, TerminalOutputLoading } from './terminal'
 
 export type TerminalHandle = {
   write: (data: string) => void
-  clear: () => void
+  replay: (data: string) => void
   fit: () => void
   focus?: () => void
 }
@@ -45,6 +45,7 @@ export function TerminalView({
 
   // Output can arrive through the handle before the terminal mounts
   const pendingRef = useRef('')
+  const replayRef = useRef<symbol | null>(null)
 
   const readOnlyRef = useRef(readOnly)
   const onDataRef = useRef(onData)
@@ -58,6 +59,27 @@ export function TerminalView({
     onReadyRef.current = onReady
   })
 
+  const replay = useCallback((data: string) => {
+    const term = termRef.current
+    const container = containerRef.current
+    pendingRef.current = ''
+    if (!term || !container) {
+      pendingRef.current = data
+      return
+    }
+    const run = Symbol()
+    replayRef.current = run
+    container.setAttribute('aria-busy', 'true')
+    // Order the reset after any writes queued by the previous feed.
+    term.write('', () => {
+      if (termRef.current === term) term.reset()
+    })
+    term.write(data, () => {
+      if (replayRef.current !== run || termRef.current !== term) return
+      container.removeAttribute('aria-busy')
+    })
+  }, [])
+
   useImperativeHandle(
     ref,
     () => ({
@@ -65,16 +87,13 @@ export function TerminalView({
         if (termRef.current) termRef.current.write(data)
         else pendingRef.current += data
       },
-      clear: () => {
-        pendingRef.current = ''
-        termRef.current?.clear()
-      },
+      replay,
       fit: () => fitRef.current?.fit(),
       focus: () => {
         if (!readOnlyRef.current) termRef.current?.focus()
       },
     }),
-    [],
+    [replay],
   )
 
   useEffect(() => {
@@ -152,6 +171,7 @@ export function TerminalView({
       term.dispose()
       termRef.current = null
       fitRef.current = null
+      container.removeAttribute('aria-busy')
     }
   }, [])
 
@@ -166,8 +186,14 @@ export function TerminalView({
     <div
       ref={containerRef}
       data-slot="terminal"
-      className={cn(TERMINAL_BOX, className)}
-    />
+      className={cn(
+        TERMINAL_BOX,
+        'group/terminal relative aria-busy:[&>.xterm]:opacity-0',
+        className,
+      )}
+    >
+      <TerminalOutputLoading className="absolute hidden group-aria-busy/terminal:block" />
+    </div>
   )
 }
 

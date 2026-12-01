@@ -26,6 +26,7 @@ export { useDropZone }
 
 export type DropZoneProps = Parameters<typeof _useDropzone>[0] & {
   ref?: React.RefObject<DropZoneHandle | null>
+  /** Omit the focus target entirely, including WebKit pointer focus. */
   noFocus?: boolean
   noInputEvents?: boolean
   className?: string
@@ -165,7 +166,7 @@ export function DropZone({
       <section
         aria-label="File upload drop zone"
         data-slot="file-picker"
-        tabIndex={noFocus || disabled ? -1 : (dropzoneTabIndex ?? 0)}
+        tabIndex={noFocus || disabled ? undefined : (dropzoneTabIndex ?? 0)}
         className={cn(
           'relative isolate flex w-full justify-center outline-none',
           'focus-visible:ring-ring rounded-2xl transition-shadow focus-visible:ring-1 focus-visible:outline-2',

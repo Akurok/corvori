@@ -1,5 +1,4 @@
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
-import { openToolBlock } from '@/components/chat/messages/tools/tool-shell'
 import type { useMessageStore } from '@/hooks/chat'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
 import { workForMessage } from '@/lib/chat/adjacent-work'
@@ -11,6 +10,7 @@ import {
   type ScrollRowAddress,
   findScrollContentRow,
 } from '@/lib/chat/scroll-address'
+import { openToolBlock } from '@/lib/chat/tool-expansion'
 import { scrollAnchorElement } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
 import type { ScrollOperation } from '@/lib/scroll-coordinator'

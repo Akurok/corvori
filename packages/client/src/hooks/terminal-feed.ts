@@ -20,19 +20,16 @@ export function useTerminalFeed(
       const terminal = handle.current
       if (terminal === null || term === undefined) return
 
-      if (reset) {
-        terminal.clear()
-        writtenThroughRef.current = null
-      }
-
+      const writtenThrough = reset ? null : writtenThroughRef.current
       const write = computeTerminalFeed(
-        writtenThroughRef.current,
+        writtenThrough,
         term,
         termOffset ?? 0,
       )
       if (!write) return
 
-      terminal.write(write.data)
+      if (writtenThrough === null) terminal.replay(write.data)
+      else terminal.write(write.data)
       writtenThroughRef.current = write.writtenThrough
     }
     feedRef.current()

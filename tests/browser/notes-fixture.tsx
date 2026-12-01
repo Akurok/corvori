@@ -46,6 +46,7 @@ import type { WindowVirtualizerHandle } from 'virtua'
 import {
   appendNote,
   appendWaitingShellOutput,
+  finishShellInput,
   isNoteRow,
   notesClient,
   publishSubmittedShellOutput,
@@ -151,6 +152,7 @@ function Transcript() {
         {longShell && (
           <>
             <button onClick={waitForShellInput}>Wait for terminal input</button>
+            <button onClick={finishShellInput}>Finish terminal input</button>
             <button onClick={appendWaitingShellOutput}>
               Append terminal output
             </button>

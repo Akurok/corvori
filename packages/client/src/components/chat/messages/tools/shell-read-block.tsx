@@ -9,6 +9,7 @@ import type { ToolUIPart } from 'ai'
 import { useQuery } from 'convex/react'
 
 import { useJumpToShell } from '../shell-seek'
+import { DeferredShellOutput } from './deferred-shell-output'
 import { LoadFullOutput } from './load-full-output'
 import { ToolShell } from './tool-shell'
 
@@ -85,9 +86,11 @@ function SavedShellRead({
       label={label}
     >
       {text && (
-        <pre className="bg-m3-surface-container-lowest max-h-72 overflow-auto rounded-(--work-surface-inner-radius) border p-2 font-mono text-xs whitespace-pre-wrap">
-          {text}
-        </pre>
+        <DeferredShellOutput>
+          <pre className="bg-m3-surface-container-lowest max-h-72 overflow-auto rounded-(--work-surface-inner-radius) border p-2 font-mono text-xs whitespace-pre-wrap">
+            {text}
+          </pre>
+        </DeferredShellOutput>
       )}
       {truncated && <LoadFullOutput onLoad={loadFull} loading={loadingFull} />}
     </ToolShell>

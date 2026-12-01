@@ -1,12 +1,15 @@
-import type { AnsiLine } from '@cv/core/shell/ansi-scanner'
+import type { AnsiLine, AnsiScan } from '@cv/core/shell/ansi-scanner'
 import { createAnsiScanner } from '@cv/core/shell/ansi-scanner'
 
 import { SCROLLBACK_LINES } from './terminal-feed'
 
 const PIN_SLACK_PX = 4
+const CHARS_PER_FRAME = 2048
+const LINES_PER_FRAME = 64
 
 export type TextTerminal = {
   write: (data: string) => void
+  replay: (data: string) => void
   clear: () => void
   fit: () => void
   /** Writes anything buffered before the elements mounted. */
@@ -18,6 +21,13 @@ export type TextTerminalElements = {
   scroll: () => HTMLElement | null
   /** The block the rendered lines are appended to. */
   lines: () => HTMLElement | null
+  trackPendingLayout?: () => () => void
+}
+
+type StagedOutput = {
+  fragment: DocumentFragment
+  line: HTMLElement
+  remaining: string
 }
 
 /** Imperative terminal text renderer. Kept outside React for performance. */
@@ -25,65 +35,123 @@ export function createTextTerminal(
   elements: TextTerminalElements,
 ): TextTerminal {
   const scanner = createAnsiScanner()
-  let pending = ''
+  let pending: string | null = null
+  let frame = 0
+  let endLayout: (() => void) | undefined
+  let staged: StagedOutput | null = null
   let openLine: HTMLElement | null = null
-  let count = 0
+  let replace = false
 
-  const appendLine = (parent: HTMLElement) => {
-    const line = parent.ownerDocument.createElement('div')
-    // Keeps blank lines from collapsing
-    line.style.minHeight = '1lh'
-    parent.appendChild(line)
-    count += 1
-    return line
-  }
-
-  const trim = (parent: HTMLElement) => {
-    while (count > SCROLLBACK_LINES && parent.firstChild) {
-      parent.removeChild(parent.firstChild)
-      count -= 1
-    }
-  }
-
-  const write = (data: string) => {
-    const parent = elements.lines()
-    if (!parent) {
-      pending += data
-      return
-    }
-
+  const commit = (parent: HTMLElement, output: StagedOutput) => {
     const viewport = elements.scroll()
     const pinned = isPinned(viewport)
-    const { completed, current } = scanner.push(data)
-
-    let target = openLine ?? appendLine(parent)
-    for (const ansi of completed) {
-      renderLine(target, ansi)
-      target = appendLine(parent)
+    if (replace || output.fragment.childElementCount >= SCROLLBACK_LINES) {
+      parent.replaceChildren(output.fragment)
+    } else {
+      openLine?.remove()
+      parent.appendChild(output.fragment)
+      trim(parent)
     }
-    renderLine(target, current)
-    openLine = target
-
-    trim(parent)
+    openLine = output.line
     if (pinned && viewport) viewport.scrollTop = viewport.scrollHeight
   }
 
+  const finish = () => {
+    staged = null
+    replace = false
+    elements.scroll()?.removeAttribute('aria-busy')
+    endLayout?.()
+    endLayout = undefined
+  }
+
+  const flush = () => {
+    if (frame) return
+    const parent = elements.lines()
+    if (!parent) return
+
+    if (!staged) {
+      if (pending === null) return
+      const fragment = parent.ownerDocument.createDocumentFragment()
+      staged = { fragment, line: appendLine(fragment), remaining: pending }
+      pending = null
+    }
+    const end = batchEnd(staged.remaining)
+    stageLines(staged, scanner.push(staged.remaining.slice(0, end)))
+    staged.remaining = staged.remaining.slice(end)
+    if (staged.remaining) {
+      if (!parent.firstChild) elements.scroll()?.setAttribute('aria-busy', 'true')
+      endLayout ??= elements.trackPendingLayout?.()
+    } else {
+      commit(parent, staged)
+      finish()
+      // Publish this snapshot even if new live writes arrived during replay.
+      if (pending === null) return
+    }
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      flush()
+    })
+  }
+
+  const reset = () => {
+    if (frame) cancelAnimationFrame(frame)
+    frame = 0
+    pending = null
+    finish()
+    scanner.reset()
+  }
+
   return {
-    write,
-    clear: () => {
-      pending = ''
-      scanner.reset()
+    write(data) {
+      pending = (pending ?? '') + data
+      flush()
+    },
+    replay(data) {
+      reset()
+      replace = true
+      pending = data
+      flush()
+    },
+    clear() {
+      reset()
       openLine = null
-      count = 0
       elements.lines()?.replaceChildren()
     },
     fit: () => {},
-    flush: () => {
-      if (!pending) return
-      const data = pending
-      pending = ''
-      write(data)
-    },
+    flush,
+  }
+}
+
+/** Bounds both parser work and the number of DOM lines built at once. */
+function batchEnd(data: string) {
+  const end = Math.min(data.length, CHARS_PER_FRAME)
+  let newlines = 0
+  for (let i = 0; i < end; i++) {
+    if (data[i] === '\n' && ++newlines === LINES_PER_FRAME) return i + 1
+  }
+  return end
+}
+
+function stageLines(output: StagedOutput, { completed, current }: AnsiScan) {
+  for (const ansi of completed) {
+    renderLine(output.line, ansi)
+    output.line = appendLine(output.fragment)
+  }
+  renderLine(output.line, current)
+  trim(output.fragment)
+}
+
+function appendLine(parent: DocumentFragment): HTMLElement {
+  const line = parent.ownerDocument.createElement('div')
+  // Keeps blank lines from collapsing.
+  line.style.minHeight = '1lh'
+  parent.appendChild(line)
+  return line
+}
+
+function trim(parent: HTMLElement | DocumentFragment) {
+  while (parent.childElementCount > SCROLLBACK_LINES && parent.firstChild) {
+    parent.removeChild(parent.firstChild)
   }
 }
 

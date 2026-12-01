@@ -4,10 +4,12 @@ import {
   findScrollContentRow,
   scrollRowAddress,
 } from '@/lib/chat/scroll-address'
+import { reportBlockKey, toolBlockKey } from '@/lib/chat/tool-expansion'
 import type { MessageRecord } from '@/lib/chat/types'
 import { resolveWindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { createWorkIdentity } from '@/lib/chat/work-layout'
 import { projectWorkRows } from '@/lib/chat/work-rows'
+import { collapsibleShellKeys } from '@/lib/chat/work-shells'
 import { summarizeWork } from '@/lib/chat/work-summary'
 import type { ToolUIPart, UIMessage } from 'ai'
 import { expect, test } from 'bun:test'
@@ -110,6 +112,31 @@ test.each([
     })
   },
 )
+
+test('resets shell children of folded work across messages, including unmounted reports', () => {
+  const read = message([tool('shell_output', 'read')], 'continuation')
+  const other = message([tool('shell', 'other')], 'neighbor')
+  const { rows, works, getMessage, getMetadata } = transcript([
+    source,
+    read,
+    report,
+    message([text()], 'commentary'),
+    other,
+  ])
+  expect(works).toHaveLength(2)
+  const keys = collapsibleShellKeys(works[0].work.id, rows, {
+    getMessage,
+    getMetadata,
+    jobs: [],
+  })
+  expect(new Set(keys)).toEqual(
+    new Set([
+      toolBlockKey('source', 'command'),
+      toolBlockKey('continuation', 'read'),
+      reportBlockKey('report', 'job'),
+    ]),
+  )
+})
 
 test('matches job identity rather than the nearest summary or repeated command text', () => {
   const unrelated = message(

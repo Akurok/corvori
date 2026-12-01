@@ -4,6 +4,7 @@ import { useIsWorkspaceAdmin } from '@/hooks/chat'
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { useSessionJobs } from '@/hooks/chat/terminals'
 import type { ShellJobSummary } from '@/lib/chat'
+import { openToolBlock } from '@/lib/chat/tool-expansion'
 import { toast } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
@@ -17,7 +18,6 @@ import {
   useMessageHighlight,
 } from '../messages/message-highlight-context'
 import { useMessageSeek } from '../messages/message-seek-context'
-import { openToolBlock } from '../messages/tools/tool-shell'
 
 export function TerminalsWidget({ className }: { className?: string }) {
   const sessionId = useActiveSessionId() as Id<'sessions'> | null

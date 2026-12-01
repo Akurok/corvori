@@ -9,6 +9,7 @@ import {
   deleteWorkGroup,
   editMessage,
 } from '@cv/convex/model/chat/mutations'
+import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { quoteMessage } from '@cv/convex/model/chat/replies'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type {
@@ -17,15 +18,18 @@ import type {
   DeleteMessagesFromArgs,
   DeleteWorkGroupArgs,
   EditMessageArgs,
+  MessageWindowArgs,
   PartAddress,
   ReplyQuote,
 } from '@cv/convex/validators/messages'
+import { messagePosition } from '@cv/core/message-position'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
 import { type UIMessage, isFileUIPart } from 'ai'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
+import { readMessageWindow } from '~/tests/helpers/message-window-client'
 
 type NoteType =
   'skills' | 'mcp' | 'workspace' | 'command' | 'todo' | 'contextReset'
@@ -607,6 +611,17 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
     },
     { type: 'text', text: 'File changes finished.' },
   ]
+  if (params.has('shellReplay')) {
+    const output =
+      '\x1b[32mChecks passed.\x1b[0m\r\n'.repeat(2000) + 'Replay complete'
+    work.segments[0].parts = Array.from({ length: 40 }, (_, index) => ({
+      type: 'tool-shell' as const,
+      toolCallId: `replay-${index}`,
+      state: 'output-available' as const,
+      input: { command: `echo ${index}` },
+      output: { status: 'done', jobId: `job-${index}`, term: output },
+    }))
+  }
   if (!longShell) return [work]
   const history = Array.from({ length: 16 }, (_, index) =>
     message(`before${index}`, index - 16),
@@ -944,13 +959,20 @@ function query(name: string, args: Record<string, unknown>) {
         return { page: sent, hasOlder: true, hasNewer: false, atTail: true }
       }
     }
-    if (params.has('unloadedShell') && !args.anchor) {
-      return {
-        page: messages.filter((message) => message._id === 'shell3'),
-        hasOlder: true,
-        hasNewer: false,
-        atTail: true,
-      }
+    if (params.has('unloadedShell')) {
+      const windowArgs = args as MessageWindowArgs
+      const history = messages.map((message) => ({
+        ...message,
+        position: messagePosition(message),
+      })) as WindowMessage[]
+      // Limit the initial tail. A seek and its subsequent range subscription
+      // must both see the original command.
+      const initialTail =
+        !windowArgs.anchor && !windowArgs.range && windowArgs.direction === 'older'
+      return readMessageWindow(
+        history,
+        initialTail ? { ...windowArgs, limit: 1 } : windowArgs,
+      )
     }
     const unloaded =
       new URLSearchParams(location.search).has('unloaded') && !args.anchor
@@ -1219,6 +1241,8 @@ let verifyWaiting = false
 let submittedShellWaiting = false
 
 function terminalJobs() {
+  if (params.has('longShell'))
+    document.body.dataset.verifyWaiting = String(verifyWaiting)
   if (params.has('interactiveShell')) return [interactiveShellJob]
   if (verifyWaiting)
     return [{ ...interactiveShellJob, jobId: 'verify-job', waiting: true }]
@@ -1230,6 +1254,12 @@ function terminalJobs() {
 export function waitForShellInput() {
   verifyWaiting = true
   messages = fileChangeMessages(true)
+  refresh()
+}
+
+export function finishShellInput() {
+  verifyWaiting = false
+  messages = fileChangeMessages()
   refresh()
 }
 

@@ -77,7 +77,7 @@ export function ShellGroupBlock({
               key={isShellReportPart(part) ? part.jobId : part.toolCallId}
             >
               {isShellReportPart(part) ? (
-                <ShellReportBlock part={part} />
+                <ShellReportBlock messageId={messageId} part={part} />
               ) : (
                 <ShellBlock
                   part={part}

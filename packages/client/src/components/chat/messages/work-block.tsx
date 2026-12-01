@@ -1,8 +1,13 @@
 import { Accordion, Button } from '@/components/ui'
+import { useMessageStore } from '@/hooks/chat/messages'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { useStreamProcessingMessageId } from '@/hooks/chat/stream'
 import type { MessageRecord } from '@/lib/chat'
 import { workForMessage } from '@/lib/chat/adjacent-work'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
+import { getShellJobs } from '@/lib/chat/shell-jobs-store'
+import { toolExpansion } from '@/lib/chat/tool-expansion'
+import { collapsibleShellKeys } from '@/lib/chat/work-shells'
 import { workExpansion } from '@/lib/chat/work-state'
 import { summarizeWork } from '@/lib/chat/work-summary'
 import { cn } from '@/lib/utils'
@@ -31,6 +36,8 @@ export function WorkBlock({
   const open = useSyncExternalStore(workExpansion.subscribe, () =>
     workExpansion.getSnapshot().has(workId),
   )
+  const sessionId = useActiveSessionId()
+  const store = useMessageStore()
   const list = useMessageList()
   const processingId = useStreamProcessingMessageId()
   const isStreaming = processingId && workForMessage(row, processingId)
@@ -46,6 +53,14 @@ export function WorkBlock({
   const toggle = () => {
     list?.onLayoutChange()
     const mountedRows = getMountedTransitionRows('data-work-id', workId)
+    if (open) {
+      const keys = collapsibleShellKeys(workId, store.getRows(), {
+        getMessage: store.getMessage,
+        getMetadata: store.getMessageMetadata,
+        jobs: getShellJobs(sessionId),
+      })
+      toolExpansion.set(keys, false)
+    }
     workExpansion.setOpen(workId, !open, mountedRows)
   }
 

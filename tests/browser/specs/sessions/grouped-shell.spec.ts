@@ -18,6 +18,65 @@ test('forwards input for a user shell without a wait signal', async ({
   )
 })
 
+async function mockClosingShellStream(page: Page, output: string) {
+  await page.addInitScript((output) => {
+    const browserWindow: Window = window
+    const fetch = browserWindow.fetch.bind(browserWindow)
+    const frame = (event: string, data: object) =>
+      `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+    let connected = false
+    browserWindow.fetch = async (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : input,
+        location.href,
+      )
+      if (url.pathname === '/api/auth/convex/token') {
+        return new Response(null, { status: 401 })
+      }
+      if (url.pathname !== '/shell/stream') return fetch(input, init)
+      document.body.dataset.shellStreamOffset = url.searchParams.get('offset')
+        ?? ''
+      if (connected) return new Response(null, { status: 404 })
+      connected = true
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            const chunk = frame('chunk', {
+              text: output,
+              nextOffset: output.length,
+            })
+            const meta = frame('meta', { background: false, waiting: false })
+            controller.enqueue(new TextEncoder().encode(chunk + meta))
+            init?.signal?.addEventListener('abort', () => controller.close(), {
+              once: true,
+            })
+          },
+        }),
+      )
+    }
+  }, output)
+}
+
+test('keeps the last live terminal snapshot when a job exits while collapsed', async ({ page }) => {
+  const output = 'Test input: streamed log\r\n'
+  await mockClosingShellStream(page, output)
+  await page.goto('/?fixture=notes&id=notes&shellReports&interactiveShell')
+  const shell = page.locator('[data-tool-call-id="user"]')
+  const trigger = shell.locator('[data-block-trigger]')
+  const rows = shell.locator('.xterm-rows')
+  await expect(rows).toContainText('streamed log')
+
+  await trigger.click()
+  await expect(rows).toHaveCount(0)
+  await trigger.click()
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-shell-stream-offset',
+    String(output.length),
+  )
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(rows).toContainText('streamed log')
+})
+
 async function showShellAtBottom(page: Page, height: number) {
   await page.setViewportSize({ width: 1100, height })
   await page.goto('/?fixture=notes&id=notes&fileChanges&longShell')
@@ -78,13 +137,19 @@ test('a live shell waiting for input opens and can receive focus when in view', 
     await release
     await route.continue()
   })
-  const { shell, trigger } = await showShellAtBottom(page, 760)
+  await page.setViewportSize({ width: 1100, height: 1100 })
+  await page.goto('/?fixture=notes&id=notes&fileChanges&longShell')
+  const work = page.locator('[data-slot="work-block"]')
+  await expect(work).toHaveAttribute('aria-expanded', 'false')
+  const shell = page.locator('[data-tool-call-id="verify"]')
+  const trigger = shell.locator('[data-block-trigger]')
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur())
   try {
     await page
       .getByRole('button', { name: 'Wait for terminal input' })
       .evaluate((button) => (button as HTMLButtonElement).click())
     await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await expect(work).toHaveAttribute('aria-expanded', 'true')
     await request
     await expect(shell.locator('.xterm')).toHaveCount(0)
   } finally {
@@ -105,6 +170,122 @@ test('a live shell waiting for input opens and can receive focus when in view', 
   await otherControl.focus()
   await otherControl.evaluate((button) => (button as HTMLButtonElement).click())
   await expect(otherControl).toBeFocused()
+  await work.click()
+  await expect(work).toHaveAttribute('aria-expanded', 'false')
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await otherControl.click()
+  await expect(work).toHaveAttribute('aria-expanded', 'false')
+  await page.getByRole('button', { name: 'Finish terminal input' }).click()
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-verify-waiting',
+    'false',
+  )
+  await page.getByRole('button', { name: 'Wait for terminal input' }).click()
+  await expect(work).toHaveAttribute('aria-expanded', 'true')
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('loads offscreen shell output on approach and cancels replay on summary collapse', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 500 })
+  await page.goto('/?fixture=notes&id=notes&fileChanges&shellReplay')
+  const work = page.locator('[data-slot="work-block"]')
+  await work.click()
+  const shell = page.locator('[data-tool-call-id="replay-39"]')
+  const trigger = shell.locator('[data-block-trigger]')
+  await expect(
+    page.locator('[data-slot="virtualized-row-transition"][data-state]'),
+  ).toHaveCount(0)
+  await page.mouse.move(10, 250)
+  await page.mouse.wheel(0, -3000)
+  await scrollToTranscriptTop(page, work)
+  await trigger.evaluate((button) => (button as HTMLButtonElement).click())
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(shell.locator('[aria-busy="true"]')).toBeAttached()
+  await expect(shell.locator('[data-slot="terminal-text"]')).toHaveCount(0)
+
+  await page.mouse.wheel(0, 3000)
+  await expect(trigger).toBeInViewport()
+  await expect(
+    shell.locator('[data-slot="terminal-text"] pre > :last-child'),
+  ).toHaveText('Replay complete')
+
+  await page.mouse.wheel(0, -3000)
+  const first = page.locator('[data-tool-call-id="replay-0"]')
+  await scrollToTranscriptTop(page, work)
+  // Collapse as soon as replay starts, while the terminal is still showing its loading state.
+  const interrupted = await first.evaluate(
+    (block) =>
+      new Promise<boolean>((resolve) => {
+        const observer = new MutationObserver(() => {
+          const loading = block.querySelector(
+            '[data-slot="terminal-text"][aria-busy="true"]',
+          )
+          if (!loading) return
+          observer.disconnect()
+          const empty = !loading.querySelector('pre')?.firstChild
+          document
+            .querySelector<HTMLButtonElement>('[data-slot="work-block"]')!
+            .click()
+          resolve(empty)
+        })
+        observer.observe(block, {
+          attributes: true,
+          childList: true,
+          subtree: true,
+        })
+        block.querySelector<HTMLButtonElement>('[data-block-trigger]')!.click()
+      }),
+  )
+  expect(interrupted).toBe(true)
+  await expect(work).toHaveAttribute('aria-expanded', 'false')
+  await work.click()
+  await expect(first.locator('[data-block-trigger]')).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+})
+
+async function scrollToTranscriptTop(page: Page, work: Locator) {
+  await expect
+    .poll(() => page.evaluate(() => {
+      window.scrollTo(0, 0)
+      return scrollY
+    }))
+    .toBe(0)
+  await expect(work).toBeInViewport()
+}
+
+test('rapidly reopening a shell still shows the complete terminal snapshot', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 1500 })
+  await page.goto('/?fixture=notes&id=notes&fileChanges&shellReplay')
+  const work = page.locator('[data-slot="work-block"]')
+  await work.click()
+  const shell = page.locator('[data-tool-call-id="replay-0"]')
+  const trigger = shell.locator('[data-block-trigger]')
+  const output = shell.locator('[data-slot="terminal-text"]')
+  await expect(
+    page.locator('[data-slot="virtualized-row-transition"][data-state]'),
+  ).toHaveCount(0)
+  await expect(trigger).toBeInViewport()
+  await trigger.evaluate((button) => (button as HTMLButtonElement).click())
+  await expect(output).toHaveAttribute('aria-busy', 'true')
+
+  // Reverse the opening transition several times while the output is loading.
+  await trigger.evaluate(async (button: HTMLButtonElement) => {
+    for (let i = 0; i < 6; i += 1) {
+      button.click()
+      await new Promise(requestAnimationFrame)
+    }
+  })
+
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(output.locator('pre > :last-child')).toHaveText(
+    'Replay complete',
+  )
+  await expect(output.locator('pre > *')).toHaveCount(2001)
 })
 
 async function submitShell(page: Page) {
@@ -228,7 +409,8 @@ test('a focused shell can restore a hidden composer when its terminal disappears
   const input = shell.locator('.xterm-helper-textarea')
   await expect(input).toBeFocused()
   await page.mouse.move(120, 320)
-  await page.mouse.wheel(0, -32)
+  // Scroll outside the terminal and past the composer dock’s unstick distance.
+  await page.mouse.wheel(0, -300)
   await expect(composer).not.toBeInViewport()
   await expect(input).toBeFocused()
 
@@ -295,6 +477,7 @@ test('shows shell failures in the command status position', async ({ page }) => 
 for (const grouped of [true, false]) {
   test(`shell commands and reports share shell groups (grouped=${grouped})`, async ({
     page,
+    browserName,
   }) => {
     await page.setViewportSize({ width: 1280, height: 1200 })
     await page.goto(
@@ -327,7 +510,9 @@ for (const grouped of [true, false]) {
     await expect(commandTriggers.first().locator('.shiki .line')).toBeVisible()
     await expect(commandTriggers.first()).toHaveText(/^printf agent1/)
     await commandTriggers.first().focus()
-    await page.keyboard.press('Tab')
+    // macOS WebKit uses Option-Tab to include buttons in keyboard navigation.
+    const macWebKit = browserName === 'webkit' && process.platform === 'darwin'
+    await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab')
     await expect(commandTriggers.nth(1)).toBeFocused()
     const output = page.locator('[data-tool-call-id="poll"]')
     const nextOutput = page.locator('[data-tool-call-id="poll-next"]')
@@ -362,9 +547,13 @@ for (const grouped of [true, false]) {
       await expect(work.first()).toContainText('Ran 2 commands')
       await page.getByRole('button', { name: 'Seek report' }).click()
       await expect(work.first()).toHaveAttribute('aria-expanded', 'true')
-      await expect(
-        report.locator('[data-slot="shell-report-block"]'),
-      ).toBeVisible()
+      const reportBlock = report.locator('[data-slot="shell-report-block"]')
+      await expect(reportBlock).toBeVisible()
+      await expect(reportBlock.getByRole('button')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      )
+      await expect(nextOutput.getByText('Next command output')).toBeVisible()
     }
     await expect(
       page.locator(

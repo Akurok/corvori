@@ -32,14 +32,16 @@ export function useSessionJobs(
   enabled = true,
 ): SessionJobs {
   const list = useAction(api.actions.terminals.list) as ListShellJobs
-  const jobs = useSyncExternalStore(subscribeToShellJobs, getShellJobs)
+  const jobs = useSyncExternalStore(subscribeToShellJobs, () =>
+    enabled ? getShellJobs(sessionId) : NO_JOBS,
+  )
 
   useEffect(
     () => retainShellJobs(enabled ? sessionId : null, list),
     [sessionId, enabled, list],
   )
 
-  return { jobs: sessionId && enabled ? jobs : NO_JOBS, dropJob: dropShellJob }
+  return { jobs, dropJob: dropShellJob }
 }
 
 /**
@@ -118,12 +120,13 @@ export function useJobTail(
     if (!enabled || !sessionId || !jobId) return
 
     const key = `${sessionId}:${jobId}`
+    const cached = tailCache.get(key) ?? EMPTY_TAIL
     let active = true
     let controller: AbortController | null = null
-    let offset = 0
-    let buffer = ''
-    let status: ShellJobStatus | undefined = tailCache.get(key)?.status
-    let waiting = tailCache.get(key)?.waiting ?? false
+    let offset = cached.termOffset + cached.term.length
+    let buffer = cached.term
+    let status = cached.status
+    let waiting = cached.waiting
 
     const update = (next: JobTail) => {
       cacheTail(key, next)
@@ -154,8 +157,9 @@ export function useJobTail(
           text: string
           nextOffset: number
         }
+        const contiguous = nextOffset - text.length === offset
+        buffer = (contiguous ? buffer + text : text).slice(-TERM_TAIL_CHARS)
         offset = nextOffset
-        buffer = (buffer + text).slice(-TERM_TAIL_CHARS)
         emit()
         return true
       }
@@ -184,6 +188,7 @@ export function useJobTail(
         let response: Response
         try {
           const token = await getConvexToken()
+          if (!active) return
           response = await fetch(streamUrl(sessionId, jobId, offset), {
             headers: {
               Accept: 'text/event-stream',

@@ -19,8 +19,8 @@ let listJobs: ListShellJobs | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 
-export function getShellJobs(): ShellJobSummary[] {
-  return jobs
+export function getShellJobs(sessionId = activeSession): ShellJobSummary[] {
+  return sessionId === activeSession ? jobs : NO_JOBS
 }
 
 /** Resolves a part to its own job without accepting a reused tool call id. */
