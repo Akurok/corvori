@@ -64,6 +64,7 @@ export async function windowsRequest(
     ...input.hidden,
   ]
   const volumes = new Set(drives.map(drive => drive.toUpperCase()))
+
   const unsupported = required.map(path => parse(path).root.toUpperCase())
     .find(root => !volumes.has(root))
   if (unsupported) {
@@ -71,6 +72,7 @@ export async function windowsRequest(
       'MXC requires a mounted NTFS volume for this workspace and its sandbox files. Unsupported volume: '
         + unsupported)
   }
+
   const reads = [
     ...drives,
     ...input.roots.map((root) => parse(root).root),

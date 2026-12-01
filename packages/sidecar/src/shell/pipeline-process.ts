@@ -78,6 +78,7 @@ export async function spawnPipeline(
       const child = spawnPreparedShellPipes(stage, previous ? 'pipe' : 'ignore')
       const process = observeChild(child)
       children.push(process)
+
       if (boundaryFailure !== undefined) {
         void process.exit.then(code => {
           if (code !== boundaryFailure) return
@@ -109,6 +110,7 @@ export async function spawnPipeline(
 
   const pids = children.flatMap(({ child }) => child.pid ? [child.pid] : [])
   const exit = Promise.all(children.map((stage) => stage.exit))
+
   return {
     mode: 'pipe',
     pid: pids[0],

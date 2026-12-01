@@ -5,9 +5,8 @@ import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
 
-const SEATBELT_TAG_PATTERN = /^CMD64_[\w+/=]+_END_\w+_SBX$/
-const SEATBELT_EVENT_PATTERN =
-  /^Sandbox: [^\n]+? deny(?:\(\d+\))? (file-read-data|file-write-[\w-]+|network-outbound)(?: ([^\r\n]*))?\n(CMD64_[\w+/=]+_END_\w+_SBX)$/
+const SEATBELT_TAG_PATTERN = /^CMD64_[\w+/=]+_END_\w+_SBX$/ // dprint-ignore
+const SEATBELT_EVENT_PATTERN = /^Sandbox: [^\n]+? deny(?:\(\d+\))? (file-read-data|file-write-[\w-]+|network-outbound)(?: ([^\r\n]*))?\n(CMD64_[\w+/=]+_END_\w+_SBX)$/
 
 /** Accept one complete unified-log event with both the native sender and the job tag. */
 export function seatbeltDenial(record: {

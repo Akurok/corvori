@@ -231,11 +231,8 @@ export const checkSandboxLaunch: Handler = async (c) => {
 
 export const startSandboxShell: Handler = async (c) => {
   if (!(await sandboxReady())) {
-    return c.json(
-      {
-        error:
-          'Shell sandbox unavailable. Request the command again for approval.',
-      },
+    return c.json( // dprint-ignore
+      { error: 'Shell sandbox unavailable. Request the command again for approval.' },
       409,
     )
   }

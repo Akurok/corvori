@@ -204,9 +204,7 @@ export async function preparePreview(
     && !['/bin/sh', '/bin/bash', '/bin/zsh', 'bash', 'zsh', 'sh'].includes(
       shell,
     )
-  ) {
-    throw new Error('The sandbox preview requires a system shell')
-  }
+  ) throw new Error('The sandbox preview requires a system shell')
 
   const binShell = engine
     ? '/bin/sh'
@@ -216,26 +214,27 @@ export async function preparePreview(
   const jobs = shellJobDirectory()
   await mkdir(jobs, { recursive: true, mode: 0o700 })
   const temporary = await realpath(await mkdtemp(join(jobs, 'job-')))
+
   let detachedScratch: string | undefined
   let removeGitAlias: (() => Promise<void>) | undefined
 
-  const cleanup = async () => {
+  async function cleanup() {
     await removeGitAlias?.()
-    const paths = detachedScratch ? [temporary, detachedScratch] : [temporary]
-    await Promise.all(
-      paths.map((path) => rm(path, { recursive: true, force: true })),
-    )
+    const paths = detachedScratch ? [temporary, detachedScratch] : [temporary] // dprint-ignore
+    await Promise.all(paths.map((path) => rm(path, { recursive: true, force: true })))
   }
 
   try {
     const jobsOverlapWorkspace = workspaceRoots.some(
       (root) => !isOutside(root, jobs),
     )
+
     if (process.platform !== 'linux' && jobsOverlapWorkspace) {
       detachedScratch = await mkdtemp(
         join(await ensureSystemScratchRoot(), 'job-'),
       )
     }
+
     const scratch = detachedScratch ?? join(temporary, 'tmp')
     if (!detachedScratch) await mkdir(scratch)
     const tools = await systemTools()
@@ -268,6 +267,7 @@ export async function preparePreview(
       ),
       grants,
     )
+
     if (docker) {
       const command = directArgv
         ? 'exec ' + directArgv.map(shellWord).join(' ')
@@ -288,6 +288,7 @@ export async function preparePreview(
           readonly: permissions.writeConfig.literalDenyWithinAllow,
         },
       })
+
       return {
         ...job,
         backend: 'docker',
@@ -308,6 +309,7 @@ export async function preparePreview(
         )
         : undefined
       removeGitAlias = status?.cleanup
+
       const prepared = await windowsRequest({
         roots: workspaceRoots,
         runtime,
@@ -330,8 +332,10 @@ export async function preparePreview(
           ...(status ? [status.stagedRoot] : []),
         ],
       })
+
       return { prepared, cleanup }
     }
+
     const invocation = engine && shellInvocation(original, engine.path)
     const command = git?.command ?? (invocation
       ? 'exec ' + [invocation.file, ...invocation.args].map(shellWord).join(' ')
@@ -355,6 +359,7 @@ export async function preparePreview(
       )
       ? tag
       : undefined
+
     return {
       tag: trustedTag,
       prepared,

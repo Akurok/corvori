@@ -28,9 +28,8 @@ export function ShellApprovalList(props: ApprovalFieldProps) {
       label='Command prefix'
       description={
         <>
-          A matching command runs with host filesystem and network access. In a
-          supported pipeline, it can also act on paths or content supplied by
-          earlier commands.
+          Command prefixes the agent may run without approval, such as{' '}
+          <code>find</code> or <code>git checkout</code>.
         </>
       }
     />

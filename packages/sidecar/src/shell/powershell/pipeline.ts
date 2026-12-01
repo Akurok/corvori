@@ -2,7 +2,9 @@ import { parsePowerShell, type PowerShellStage } from './parser'
 import { RECORD_CODEC, RECORD_READER, RECORD_WRITER } from './records'
 
 export const BOUNDARY_FAILURE = 93
+
 type Transport = 'records' | 'native-input' | 'bytes'
+
 type Group = {
   stages: PowerShellStage[]
   host: boolean

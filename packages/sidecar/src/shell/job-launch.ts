@@ -31,11 +31,15 @@ async function requestedPipeline(
   roots: string[],
   qualifying?: PipelineEngine,
 ) {
-  if (!input.sandbox || !input.mixedPipelinePrefixes?.length) return
+  if (!input.sandbox || !input.mixedPipelinePrefixes?.length) {
+    return
+  }
   if (input.readOnlyWorkspace || input.retry || input.allowInteractiveShells) {
     return
   }
-  if (windowsDockerFallback()) return
+  if (windowsDockerFallback()) {
+    return
+  }
 
   const selected = input.shell || shellPath()
   const grants = input.mixedPipelinePrefixes
@@ -44,6 +48,7 @@ async function requestedPipeline(
     ...(input.grantedPaths ?? []),
   ])
   if (engine && engine !== qualifying && !qualifiedEngines.has(engine)) return
+
   if (engine && process.platform === 'win32') {
     const runtime = (process.versions.bun && process.env.NODE_BINARY)
       || process.execPath
@@ -54,12 +59,17 @@ async function requestedPipeline(
     }
     return
   }
+
   const shell = engine?.path ?? shellPath(selected)
-  if (!engine && !supportsMixedPipelineShell(shell, process.platform)) return
+  if (!engine && !supportsMixedPipelineShell(shell, process.platform)) {
+    return
+  }
   if (engine && hasShellPrefixGrant(input.command, grants, shell, true)) {
     return { shell, stages: [{ host: true, command: input.command }] }
   }
+
   const pipeline = mixedShellPipeline(input.command, grants, shell)
+
   return pipeline && { stages: pipeline.stages, shell }
 }
 

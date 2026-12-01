@@ -152,7 +152,9 @@ export function jobEnv(
   const env = { ...process.env, ...extra }
   // Service launchers can omit PATHEXT. PowerShell needs it to resolve even
   // a program on PATH, whereas cmd.exe supplies its own built-in extensions.
-  if (isWindows && !process.env.PATHEXT) env.PATHEXT = '.COM;.EXE;.BAT;.CMD'
+  if (isWindows && !process.env.PATHEXT) {
+    env.PATHEXT = '.COM;.EXE;.BAT;.CMD'
+  }
   if (isWindows && !process.env.ComSpec && process.env.SystemRoot) {
     env.ComSpec = join(process.env.SystemRoot, 'System32/cmd.exe')
   }

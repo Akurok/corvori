@@ -8,11 +8,14 @@ import { promisify } from 'node:util'
 import { isOutside } from '../mcp/workspace/access'
 
 const execute = promisify(execFile)
+
 const WINDOWS = process.platform === 'win32'
 const VERSION_PATTERN = /^(?:5\.1\.|7\.)/
 const SPACE_PATTERN = /\s+/
 const VERSION_LINE_PATTERN = /[^\r\n]+/
+
 export const qualifiedEngines = new WeakSet<PipelineEngine>()
+
 const cached = new Map<
   string,
   { identity: string; probe: Promise<PipelineEngine | undefined> }
@@ -93,18 +96,27 @@ export async function pipelineEngine(
       shell !== name && shell.toLowerCase() !== name + '.exe'
       && relative(shell, path) !== ''
     ) continue
+
     const target = await realpath(path).catch(() => undefined)
-    if (!target || !installedTarget(path, target)) continue
-    if (
-      roots.some(root => !isOutside(root, target) || !isOutside(root, path))
-    ) {
+
+    if (!target || !installedTarget(path, target)) {
+      continue
+    }
+    if (roots.some(root => !isOutside(root, target) || !isOutside(root, path))) {
       return
     }
+
     const info = await stat(target).catch(() => undefined)
     if (!info?.isFile()) continue
-    const identity = [target, info.dev, info.ino, info.size, info.ctimeMs].join(
-      ':',
-    )
+
+    const identity = [
+      target,
+      info.dev,
+      info.ino,
+      info.size,
+      info.ctimeMs,
+    ].join(':')
+
     let entry = cached.get(path)
     if (entry?.identity !== identity) {
       entry = {
@@ -113,6 +125,7 @@ export async function pipelineEngine(
       }
       cached.set(path, entry)
     }
+
     const engine = await entry.probe
     if (engine) return engine
   }

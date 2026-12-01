@@ -64,7 +64,6 @@ type LiteralCommands = {
 /** Restrict privileged invocations to literal words, without shell expansion or control operators. */
 export function directShellWords(command: string): string[] | undefined {
   if (!command || NON_LITERAL_DIRECT_CHARACTER_PATTERN.test(command)) return
-
   const words = command.trim().split(HORIZONTAL_SPACE_PATTERN)
   return words[0] ? words : undefined
 }

@@ -17,6 +17,7 @@ type ProbeInvocation = {
 export async function prepareProbeCommand(input: ProbeInvocation) {
   const { command, commandId, cwd, shell, filesystem } = input
   const timeout = 30_000
+
   if (process.platform === 'win32' || process.platform === 'darwin') {
     // Exercise the same native policy, process transport and per-job tags as the sidecar.
     const preview = await preparePreview({
@@ -26,6 +27,7 @@ export async function prepareProbeCommand(input: ProbeInvocation) {
       cwd,
       shell,
     }, [cwd])
+
     return async () => {
       try {
         const { file, args, env } = preview.prepared
@@ -56,6 +58,7 @@ export async function prepareProbeCommand(input: ProbeInvocation) {
       }
     }
   }
+
   const { argv, env } = await SandboxManager.wrapWithSandboxArgv(
     command,
     shell,
@@ -64,6 +67,7 @@ export async function prepareProbeCommand(input: ProbeInvocation) {
     cwd,
     { commandId },
   )
+
   return async () => {
     try {
       const { stdout, stderr } = await execute(argv[0], argv.slice(1), {
