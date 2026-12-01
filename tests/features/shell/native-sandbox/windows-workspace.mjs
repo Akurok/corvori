@@ -32,6 +32,8 @@ try {
   await mkdir(outside)
   await writeFile(join(outside, 'sample'), 'fixture')
   const shared = join(outside, 'shared')
+  const protectedSibling = join(outside, 'protected')
+  await writeFile(protectedSibling, 'fixture')
   await writeFile(shared, 'fixture')
   execFileSync('icacls.exe', [shared, '/grant', '*S-1-15-2-1:(R)'], {
     stdio: 'pipe',
@@ -62,7 +64,7 @@ try {
           dependency,
         ],
         readwritePaths: [workspace],
-        deniedPaths: [ignored],
+        deniedPaths: [ignored, protectedSibling],
       },
       network: {
         egress: { default: online ? 'allow' : 'deny' },
@@ -105,6 +107,7 @@ try {
         listSibling: true,
         shared: true,
         linked: true,
+        linkedProtected: false,
         online,
       })
     } finally {

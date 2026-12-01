@@ -53,7 +53,7 @@ export function formatOutputPage(output: ShellToolOutput): string {
     && output.exitCode !== null
     && output.exitCode !== 0
   const sandboxNote = output.sandboxed && failed
-    && 'This command ran in the sandbox.'
+    && 'Sandbox restrictions applied to this job.'
   const denials = output.sandboxDenials?.map(describeShellDenial).join(', ')
   const retry = output.retryCwd
     && `Job ${jobId} ran in ${output.retryCwd}. ${

@@ -1,3 +1,5 @@
+import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
+import { MIXED_PIPELINE_VERSION } from '@cv/core/shell/job-protocol'
 import { shellLabel } from '@cv/core/shell/name'
 import { SHELL_PAGE_CHARS, SHELL_TERM_TAIL_CHARS } from '@cv/core/shell/output-page'
 import type { Context, Handler } from 'hono'
@@ -10,7 +12,8 @@ import { checkpoints } from '../checkpoints/manager'
 import { resolvePathGrants } from '../mcp/workspace/access'
 import { withWorkspaceOperation, workspaceContextSchema } from '../mcp/workspace/context'
 import { resolveShellDirectory } from './directory'
-import { backgroundShellJob, checkShellRetry, killSessionShellJobs, killShellJob, listShellJobs, pollShellJob, resizeShellJob, shellJobPid, type ShellJobStream, startShellJob, subscribeShellJob, terminalShellEvidence, writeStdin } from './registry'
+import { qualifiedPipelineEngines } from './pipeline-qualification'
+import { backgroundShellJob, checkShellRetry, killSessionShellJobs, killShellJob, listShellJobs, pollShellJob, resizeShellJob, shellJobPids, type ShellJobStream, startShellJob, subscribeShellJob, terminalShellEvidence, writeStdin } from './registry'
 import { windowsDockerFallback } from './sandbox/docker-preview'
 import { previewAvailable } from './sandbox/preview-platform'
 import { privateShellPaths } from './sandbox/private-paths'
@@ -44,8 +47,9 @@ const startSchema = z.strictObject({
 })
 
 const sandboxStartSchema = startSchema.extend({
-  githubQuery: z.literal(true).optional(),
   readOnlyWorkspace: z.literal(true).optional(),
+  mixedPipelinePrefixes: z.array(z.string()).max(MAX_APPROVAL_PATTERNS)
+    .optional(),
   retry: z.strictObject({ jobId: z.string().min(1) }).optional(),
 })
 
@@ -102,6 +106,11 @@ export const shellInfo: Handler = async (c) => {
         automaticShellExecution: ready,
         platform: process.platform,
         ...(docker && { backend: 'docker' }),
+        ...(ready && !docker
+          && {
+            mixedPipelineVersion: MIXED_PIPELINE_VERSION,
+            pipelineEngines: await qualifiedPipelineEngines(),
+          }),
         detail: ready ? undefined : sandboxSetupDetail(),
       },
     })
@@ -163,7 +172,8 @@ async function shellLaunch(c: Context, mode: LaunchMode) {
     const input = schema.parse(await c.req.json())
 
     const result = await withAgentFiles(
-      input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId, () =>
+      input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId,
+      () =>
         withWorkspaceOperation(input.sessionId, async () => {
           const { launch, roots } = await resolveLaunch(input, sandbox)
           if (mode === 'retry-check') {
@@ -181,7 +191,9 @@ async function shellLaunch(c: Context, mode: LaunchMode) {
           return checkpoints().write(input.sessionId, roots, async (writer) => {
             const started = await startShellJob(launch, roots)
             try {
-              await writer.trackJob(shellJobPid(started.jobId, input.sessionId))
+              await writer.trackJob(
+                ...shellJobPids(started.jobId, input.sessionId),
+              )
             } catch (error) {
               killShellJob(started.jobId, input.sessionId)
               throw error
@@ -219,7 +231,7 @@ export const checkSandboxLaunch: Handler = async (c) => {
 
 export const startSandboxShell: Handler = async (c) => {
   if (!(await sandboxReady())) {
-    return c.json(
+    return c.json( // dprint-ignore
       { error: 'Shell sandbox unavailable. Request the command again for approval.' },
       409,
     )

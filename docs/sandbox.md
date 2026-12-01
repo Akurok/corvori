@@ -16,7 +16,8 @@ The built-in Seatbelt sandbox is used through `sandbox-exec`.
 
 ## Windows
 
-Corvori tries MXC first. If it fails the startup check, it tries Docker Desktop
+Corvori tries MXC first. Its workspace, sidecar data and temporary files need
+mounted NTFS volumes. If it fails the startup check, it tries Docker Desktop
 in Linux container mode if it's installed. This requires pulling the following
 image before starting the server:
 

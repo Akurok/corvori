@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test'
 describe('approval labels', () => {
   test('preserves short labels', () => {
     expect(formatAlwaysAllowLabel(['node'])).toBe(
-      'Allow for this session: `node`',
+      'Allow outside sandbox for this session: `node`',
     )
   })
 

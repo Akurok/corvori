@@ -49,9 +49,9 @@ export type OpenStream = (
 ) => AsyncGenerator<ShellStreamEvent>
 
 export type ShellJobOptions = {
-  githubQuery?: true
   readOnlyWorkspace?: true
   sandbox?: true
+  mixedPipelinePrefixes?: string[]
   retry?: ShellRetry
   abortSignal?: AbortSignal
   bindSessionDir?: true

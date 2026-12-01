@@ -1,4 +1,7 @@
 import { SHELL_TOOL_NAME } from '@cv/core/const'
+import { supportsMixedPipelineShell } from '@cv/core/shell/direct-command'
+import { MIXED_PIPELINE_VERSION, type PipelineEngine } from '@cv/core/shell/job-protocol'
+import { shellBasename } from '@cv/core/shell/name'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import { isReadOnlyShellCommand, isToolAutoApproved, isUnrestrictedAccess } from '../../lib/tool/approval'
 import { getSidecar, postSidecar } from '../sidecar'
@@ -8,19 +11,39 @@ import type { ShellJobInput } from './shell'
 
 export async function workspaceSandbox(shell?: string) {
   const info = await getSidecar<{
+    shell?: string
     sandbox?: {
       platform: string
       backend?: string
       automaticShellExecution: boolean
+      mixedPipelineVersion?: number
+      pipelineEngines?: PipelineEngine[]
     }
   }>('/shell/info').catch(() => undefined)
 
   const capability = info?.sandbox
   const docker = capability?.backend === 'docker'
+  const resolvedShell = shell ?? info?.shell
+  const engine = capability?.mixedPipelineVersion === MIXED_PIPELINE_VERSION
+    && capability.pipelineEngines?.find((entry) =>
+      resolvedShell === entry.path
+      || (!!resolvedShell && !/[\\/]/.test(resolvedShell)
+        && shellBasename(resolvedShell) === entry.name)
+    )
   const available = capability?.automaticShellExecution === true
-    && (docker || supportsSandboxShell(shell, capability.platform))
+    && (docker || !!engine || supportsSandboxShell(shell, capability.platform))
+  const mixedPipeline = available && !docker && !!resolvedShell
+    && capability.mixedPipelineVersion === MIXED_PIPELINE_VERSION
+    && (!!engine
+      || supportsMixedPipelineShell(resolvedShell, capability.platform))
 
-  return { available, docker }
+  return {
+    available,
+    docker,
+    mixedPipeline,
+    qualified: !!engine && mixedPipeline,
+    shell: resolvedShell,
+  }
 }
 
 /** Evaluates a fresh launch without spending or recording a manual approval. */

@@ -218,7 +218,6 @@ test.skipIf(!windows || !dockerEnabled)(
       sidecar = await nativeShellSidecar(
         join(directory, 'sidecar'),
         'pipe',
-        undefined,
         { cwd: root },
       )
       const { sandbox } = await sidecarRequest<{

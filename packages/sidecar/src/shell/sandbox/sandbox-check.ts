@@ -13,7 +13,8 @@ import { sandboxReady } from './readiness'
 const vendor = resolve(process.argv[2])
 const dataDir = resolve(process.env.CHAT_DATA_DIR || '.data')
 const mxcOnly = process.argv.includes('--mxc-only')
-const automaticShellExecution = await sandboxReady()
+process.env.CHAT_DATA_DIR = dataDir
+const automaticShellExecution = mxcOnly || await sandboxReady()
 const original = process.cwd()
 
 // dprint-ignore
@@ -21,7 +22,12 @@ process.env.PATH = dirname(process.execPath) + delimiter + (process.env.PATH ?? 
 
 const cwd = await realpath(
   await mkdtemp(
-    join(process.env.RUNNER_TEMP || tmpdir(), 'corvori-native-check-'),
+    join(
+      process.platform === 'win32'
+        ? tmpdir()
+        : process.env.RUNNER_TEMP || tmpdir(),
+      'corvori-native-check-',
+    ),
   ),
 )
 
@@ -41,7 +47,7 @@ try {
   )
 
   const policy = await workspaceProbePolicy(cwd, vendor, dataDir)
-  const backend = await initializeBackend(policy, mxcOnly)
+  const backend = await initializeBackend(policy)
   const launch = await prepareProbeCommand({
     command: 'node check.cjs',
     commandId: randomUUID(),
@@ -53,7 +59,9 @@ try {
 
   if (result.status || (await readFile('output', 'utf8')) !== 'ready') {
     throw new Error(
-      'The native workspace write and protected read check failed',
+      `The native workspace write and protected read check failed (exit ${result.status}): ${
+        result.stderr.slice(0, 1000)
+      }`,
     )
   }
 

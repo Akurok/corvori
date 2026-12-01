@@ -1,7 +1,8 @@
-import { SandboxManager, type SandboxRuntimeConfig, VENDORED_SRT_WIN_EXE, WindowsSandboxError } from '@anthropic-ai/sandbox-runtime'
+import { SandboxManager, type SandboxRuntimeConfig, WindowsSandboxError } from '@anthropic-ai/sandbox-runtime'
 import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
 import { resolve } from 'node:path'
 
+import { windowsDockerFallback } from './docker-preview'
 import { snapshotGitPaths } from './ignore-snapshot'
 
 function literal(path: string) {
@@ -48,38 +49,12 @@ export async function workspaceProbePolicy(
 /** Select an enforceable backend before the caller starts any workspace command. */
 export async function initializeBackend(
   policy: SandboxRuntimeConfig,
-  mxcOnly = false,
 ) {
   if (process.platform !== 'win32') {
     await SandboxManager.initialize(policy, undefined, true)
     return process.platform === 'darwin' ? 'seatbelt' : 'bubblewrap'
   }
-  try {
-    requireMxcStdio()
-    await SandboxManager.initialize(
-      { ...policy, windows: { backend: 'mxc' } },
-      undefined,
-      true,
-    )
-    return 'mxc'
-  } catch (error) {
-    if (mxcOnly) throw error
-    if (
-      !(error instanceof WindowsSandboxError)
-      || error.code !== 'backend_unsupported'
-    ) {
-      throw error
-    }
-    await SandboxManager.reset()
-  }
-  // Provisioning needs a separate, user-initiated administrator action.
-  await SandboxManager.initialize(
-    {
-      ...policy,
-      windows: { backend: 'srt-win', srtWin: { path: VENDORED_SRT_WIN_EXE } },
-    },
-    undefined,
-    true,
-  )
-  return 'srt-win'
+  requireMxcStdio()
+  // The packaged Windows launcher probes its concrete request before spawning.
+  return windowsDockerFallback() ? 'docker' : 'mxc'
 }

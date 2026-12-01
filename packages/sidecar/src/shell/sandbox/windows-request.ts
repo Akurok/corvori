@@ -1,3 +1,4 @@
+import { WindowsSandboxError } from '@anthropic-ai/sandbox-runtime'
 import { buildShellCommandLine, joinWindowsCommandLine } from '@anthropic-ai/sandbox-runtime/dist/sandbox/mxc-sandbox-utils.js'
 import type { ContainerRequest } from '@microsoft/mxc-sdk/v1'
 import { realpath, writeFile } from 'node:fs/promises'
@@ -27,7 +28,6 @@ type WindowsLaunch = {
   command: string
   shell?: string
   argv?: string[]
-  online: boolean
   env: NodeJS.ProcessEnv
   runtime: string
   temporary: string
@@ -54,6 +54,25 @@ export async function windowsRequest(
   const executable = await realpath(shell?.file ?? input.argv![0])
   const name = basename(executable).toLowerCase()
   const drives = await mountedDrives()
+  const required = [
+    input.cwd,
+    input.runtime,
+    executable,
+    ...input.roots,
+    ...input.readonly,
+    ...input.writable,
+    ...input.hidden,
+  ]
+  const volumes = new Set(drives.map(drive => drive.toUpperCase()))
+
+  const unsupported = required.map(path => parse(path).root.toUpperCase())
+    .find(root => !volumes.has(root))
+  if (unsupported) {
+    throw new WindowsSandboxError('backend_unsupported',
+      'MXC requires a mounted NTFS volume for this workspace and its sandbox files. Unsupported volume: '
+        + unsupported)
+  }
+
   const reads = [
     ...drives,
     ...input.roots.map((root) => parse(root).root),
@@ -96,10 +115,10 @@ export async function windowsRequest(
       deniedPaths: input.hidden,
     },
     network: {
-      egress: { default: input.online ? 'allow' : 'deny' },
+      egress: { default: 'deny' },
       ingress: {
-        default: input.online ? 'allow' : 'deny',
-        hostLoopback: input.online ? 'allow' : 'deny',
+        default: 'deny',
+        hostLoopback: 'deny',
       },
     },
     environment: input.env,
@@ -115,9 +134,8 @@ export async function windowsRequest(
     || facts.needsDaclAugmentation
     || !facts.probes.baseContainerSupportsDenyPaths
   ) {
-    throw new Error(
-      'Windows BaseContainer cannot enforce this workspace policy. Request the command again for approval.',
-    )
+    throw new WindowsSandboxError('backend_unsupported',
+      'Windows BaseContainer cannot enforce this workspace policy. Request the command again for approval.')
   }
 
   const policy = join(input.temporary, 'policy.json')

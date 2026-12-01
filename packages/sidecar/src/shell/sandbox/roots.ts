@@ -13,8 +13,6 @@ import { windowsWorker } from './windows-request'
 async function validateHostPaths(roots: string[]) {
   const temporary = await realpath(tmpdir())
   const helpers: string[] = []
-  const cli = process.env.CORVORI_GH_BINARY
-  if (cli) helpers.push(cli, await realpath(cli).catch(() => cli))
 
   for (const path of [
     '/usr/bin',
@@ -22,8 +20,6 @@ async function validateHostPaths(roots: string[]) {
     '/usr/lib',
     '/usr/local/bin',
     '/opt/homebrew/bin',
-    '/usr/local/Cellar/gh',
-    '/opt/homebrew/Cellar/gh',
     ...(await systemTools()).reads,
   ]) {
     helpers.push(path, await realpath(path).catch(() => path))

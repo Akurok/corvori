@@ -7,7 +7,6 @@ let packaged: ReturnType<typeof buildSidecar> | undefined
 export async function nativeShellSidecar(
   directory: string,
   mode: 'pipe' | 'pty',
-  cli?: { CORVORI_GH_BINARY: string; GH_TOKEN: string },
   options?: { cwd: string; node?: string },
 ) {
   const entry = await (packaged ??= buildSidecar())
@@ -23,7 +22,6 @@ export async function nativeShellSidecar(
     cwd: options?.cwd,
     env: {
       CHAT_DATA_DIR: join(dirname(entry), '../..'),
-      ...cli,
       ...(process.platform === 'win32' && {
         ProgramFiles: process.env.ProgramFiles,
         SystemRoot: process.env.SystemRoot,

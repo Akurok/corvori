@@ -382,7 +382,7 @@ describe('model output mapping', () => {
     const result = shellToModelOutput({
       output: { ...output, sandboxed: true, exitCode: 1, text: 'failed' },
     })
-    expect(result.value).toBe('This command ran in the sandbox.\nfailed')
+    expect(result.value).toBe('Sandbox restrictions applied to this job.\nfailed')
   })
 
   test('summarizes preliminary running outputs', () => {

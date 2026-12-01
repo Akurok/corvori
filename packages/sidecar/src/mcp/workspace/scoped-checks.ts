@@ -2,15 +2,9 @@ import { isSessionDirOperand } from '@cv/core/shell/session-dir'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 import type { PathCheckResult } from '@cv/core/workspace/path-policy'
 import { assertPersonalScope } from '@cv/core/workspace/personal'
-import {
-  parseScopedPath,
-  scopedDisplayPath,
-} from '@cv/core/workspace/scoped-path'
+import { parseScopedPath, scopedDisplayPath } from '@cv/core/workspace/scoped-path'
 
-import {
-  inspectShellDirectory,
-  resolveShellSessionRoot,
-} from '../../shell/directory'
+import { inspectShellDirectory, resolveShellSessionRoot } from '../../shell/directory'
 import { canBindSessionDir } from '../../shell/system-shell'
 import { checkPaths } from './check-paths'
 import { selectFileToolScope } from './file-path'
@@ -34,8 +28,11 @@ type CheckInput = {
 export async function checkScopedPaths(
   input: CheckInput,
 ): Promise<PathCheckResult> {
-  if (input.sessionPaths?.length && (input.cwd === undefined || input.literal))
+  if (
+    input.sessionPaths?.length && (input.cwd === undefined || input.literal)
+  ) {
     throw new Error('Session operands require a shell path check')
+  }
   if (input.cwd !== undefined) return checkShellPaths(input)
   const result: PathCheckResult = {
     complete: true,
@@ -80,9 +77,17 @@ async function checkShellPaths(input: CheckInput) {
     ...input,
     allowedPaths: [...(input.allowedPaths ?? []), input.cwd!],
   })
+
+  // The installation's ignore rules can cover the managed session root itself.
+  const isSessionRoot = directory.cwd === directory.root
+    && parseScopedPath(input.cwd!).scope === 'session'
   const cwdResult = await checkPaths(
     directory.root,
-    { paths: [directory.cwd], allowedPaths: input.allowedPaths },
+    {
+      paths: [directory.cwd],
+      allowedPaths: input.allowedPaths,
+      literal: isSessionRoot,
+    },
     directory.roots,
     directory.grantRoot,
   )
@@ -111,10 +116,11 @@ async function checkSessionOperands(
   grantRoot: string,
 ) {
   if (
-    !canBindSessionDir(input.shell) ||
-    paths.some((path) => !isSessionDirOperand(path))
-  )
+    !canBindSessionDir(input.shell)
+    || paths.some((path) => !isSessionDirOperand(path))
+  ) {
     throw new Error('Session operands cannot be resolved for this command')
+  }
   const root = await resolveShellSessionRoot(input)
   if (!root) throw new Error('Session directory is not available')
   return checkPaths(

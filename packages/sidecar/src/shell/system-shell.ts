@@ -27,6 +27,10 @@ export function shellInvocation(
 ): ShellInvocation {
   const file = shellPath(shell)
 
+  const name = shellBasename(file)
+  if (name === 'fish') return { file, args: ['--no-config', '-c', command] }
+  if (name === 'dash' || name === 'ksh') return { file, args: ['-c', command] }
+
   switch (shellFlavor(file)) {
     case 'powershell':
       return {
@@ -146,6 +150,14 @@ export function jobEnv(
   } = {},
 ): NodeJS.ProcessEnv {
   const env = { ...process.env, ...extra }
+  // Service launchers can omit PATHEXT. PowerShell needs it to resolve even
+  // a program on PATH, whereas cmd.exe supplies its own built-in extensions.
+  if (isWindows && !process.env.PATHEXT) {
+    env.PATHEXT = '.COM;.EXE;.BAT;.CMD'
+  }
+  if (isWindows && !process.env.ComSpec && process.env.SystemRoot) {
+    env.ComSpec = join(process.env.SystemRoot, 'System32/cmd.exe')
+  }
 
   delete env.SIDECAR_SECRET
   delete env.SESSION_DIR

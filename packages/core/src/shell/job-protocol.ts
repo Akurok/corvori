@@ -1,5 +1,14 @@
 import type { ShellDenial, ShellRetry } from './retry'
 
+export type PipelineEngine = {
+  name: string
+  path: string
+  version: string
+  nativeBytePipes?: boolean
+}
+
+export const MIXED_PIPELINE_VERSION = 1
+
 export type PtyMode = 'pty' | 'script' | 'pipe'
 
 export type ShellJobStatus = 'running' | 'done' | 'killed'
@@ -18,9 +27,9 @@ export type StartShellJobInput = {
   revision?: number
   authority?: string
   grantedPaths?: string[]
-  githubQuery?: true
   readOnlyWorkspace?: true
   sandbox?: true
+  mixedPipelinePrefixes?: string[]
   retry?: ShellRetry
   command: string
   cwd: string

@@ -7,11 +7,11 @@ import { promisify } from 'node:util'
 import { isOutside } from '../../mcp/workspace/access'
 import type { StartShellJobInput } from '../job-protocol'
 import { type PreparedShell, shellWord } from '../launch'
-import { withBoundSessionDir } from '../system-shell'
+import { pipelineEngine } from '../pipeline-engines'
+import { shellInvocation, withBoundSessionDir } from '../system-shell'
 import { type DockerEngine, prepareDockerPreview, windowsDockerFallback } from './docker-preview'
 import type { TrackDockerEdit } from './docker-projection'
 import { prepareGitQuery } from './git'
-import { githubEnvironment, githubInvocation } from './github'
 import { snapshotGitPaths } from './ignore-snapshot'
 import { linuxPaths, previewAvailable, wrapPreview } from './preview-platform'
 import { ensureSystemScratchRoot, privateShellPaths, shellJobDirectory } from './private-paths'
@@ -196,46 +196,49 @@ export async function preparePreview(
   const windows = process.platform === 'win32'
   const shell = input.shell || '/bin/bash'
 
+  const engine = !windows
+    ? await pipelineEngine(shell, authorizedRoots)
+    : undefined
   if (
-    !windows
+    !windows && !engine
     && !['/bin/sh', '/bin/bash', '/bin/zsh', 'bash', 'zsh', 'sh'].includes(
       shell,
     )
-  ) {
-    throw new Error('The sandbox preview requires a system shell')
-  }
+  ) throw new Error('The sandbox preview requires a system shell')
 
-  const binShell = shell.startsWith('/') ? shell : '/bin/' + shell
+  const binShell = engine
+    ? '/bin/sh'
+    : shell.startsWith('/')
+    ? shell
+    : '/bin/' + shell
   const jobs = shellJobDirectory()
   await mkdir(jobs, { recursive: true, mode: 0o700 })
   const temporary = await realpath(await mkdtemp(join(jobs, 'job-')))
-  let detachedScratch: string | undefined
 
-  const cleanup = async () => {
-    const paths = detachedScratch ? [temporary, detachedScratch] : [temporary]
-    await Promise.all(
-      paths.map((path) => rm(path, { recursive: true, force: true })),
-    )
+  let detachedScratch: string | undefined
+  let removeGitAlias: (() => Promise<void>) | undefined
+
+  async function cleanup() {
+    await removeGitAlias?.()
+    const paths = detachedScratch ? [temporary, detachedScratch] : [temporary] // dprint-ignore
+    await Promise.all(paths.map((path) => rm(path, { recursive: true, force: true })))
   }
 
   try {
     const jobsOverlapWorkspace = workspaceRoots.some(
       (root) => !isOutside(root, jobs),
     )
+
     if (process.platform !== 'linux' && jobsOverlapWorkspace) {
       detachedScratch = await mkdtemp(
         join(await ensureSystemScratchRoot(), 'job-'),
       )
     }
+
     const scratch = detachedScratch ?? join(temporary, 'tmp')
     if (!detachedScratch) await mkdir(scratch)
     const tools = await systemTools()
-    const github = input.githubQuery && !docker
-      ? await githubInvocation(input.command, workspaceRoots)
-      : undefined
     const env = {
-      ...(github
-        && (await githubEnvironment(github.file, scratch, workspaceRoots))),
       ...input.environment,
       HOME: scratch,
       TMPDIR: scratch,
@@ -264,6 +267,7 @@ export async function preparePreview(
       ),
       grants,
     )
+
     if (docker) {
       const command = directArgv
         ? 'exec ' + directArgv.map(shellWord).join(' ')
@@ -284,6 +288,7 @@ export async function preparePreview(
           readonly: permissions.writeConfig.literalDenyWithinAllow,
         },
       })
+
       return {
         ...job,
         backend: 'docker',
@@ -303,6 +308,8 @@ export async function preparePreview(
           permissions.readConfig.literalDenyOnly,
         )
         : undefined
+      removeGitAlias = status?.cleanup
+
       const prepared = await windowsRequest({
         roots: workspaceRoots,
         runtime,
@@ -311,31 +318,34 @@ export async function preparePreview(
         cwd: status?.cwd ?? input.cwd,
         shell: input.shell,
         command: original,
-        argv: status?.argv
-          ?? git?.argv
-          ?? (github && [github.file, ...github.args])
-          ?? directArgv,
+        argv: status?.argv ?? git?.argv ?? directArgv,
         hidden: permissions.readConfig.literalDenyOnly,
         exceptions: permissions.readConfig.literalAllowWithinDeny,
         readonly: [
           ...permissions.readConfig.literalAllowWithinDeny,
           ...permissions.writeConfig.literalDenyWithinAllow,
         ],
-        writable: permissions.writeConfig.literalAllowOnly,
-        online: !!github,
+        // Git for Windows opens the projected worktree as a directory. Give
+        // MXC the exact scratch subdirectory as well as its writable parent.
+        writable: [
+          ...permissions.writeConfig.literalAllowOnly,
+          ...(status ? [status.stagedRoot] : []),
+        ],
       })
+
       return { prepared, cleanup }
     }
-    const command = git?.command
-      ?? (github
-        ? 'exec ' + [github.file, ...github.args].map(shellWord).join(' ')
-        : original)
+
+    const invocation = engine && shellInvocation(original, engine.path)
+    const command = git?.command ?? (invocation
+      ? 'exec ' + [invocation.file, ...invocation.args].map(shellWord).join(' ')
+      : original)
     const policy = {
       // Override the library's default TMPDIR inside the sandbox.
       command: 'export TMPDIR="$HOME"\n' + command,
       commandId: randomUUID(),
       binShell,
-      needsNetworkRestriction: !github,
+      needsNetworkRestriction: true,
       ...permissions,
     }
     const prepared = await wrapPreview(policy, temporary, runtime, env)
@@ -349,6 +359,7 @@ export async function preparePreview(
       )
       ? tag
       : undefined
+
     return {
       tag: trustedTag,
       prepared,
