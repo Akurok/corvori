@@ -18,7 +18,7 @@ type MeasuredSelection = HighlightTarget | { attachment: HTMLElement }
 type HighlightSelection =
   | MeasuredSelection
   | { messageIds: ReadonlySet<string> }
-  | { workId: string; header?: HighlightTarget }
+  | { workId: string }
 
 export type MessageHighlightValue = {
   target: HighlightSelection | null

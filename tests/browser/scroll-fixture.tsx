@@ -209,9 +209,11 @@ export function ScrollFixture() {
           )}
         </WindowVirtualizer>
         {streamDetails && (
-          <CollapsibleBlock label="Stream details">
-            <div style={{ height: 320 }}>Expanded stream details</div>
-          </CollapsibleBlock>
+          <div data-row-key="stream-details">
+            <CollapsibleBlock label="Stream details">
+              <div style={{ height: 320 }}>Expanded stream details</div>
+            </CollapsibleBlock>
+          </div>
         )}
         <div ref={sentinelRef} style={{ height: 1 }} />
       </div>

@@ -1,6 +1,7 @@
 import { Accordion } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import { Collapsible, useCollapsible } from '@/components/ui/collapsible'
+import type { ScrollLayoutAnchor } from '@/lib/scroll-layout'
 import { cn } from '@/lib/utils'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
@@ -26,6 +27,7 @@ export type CollapsibleBlockProps = React.ComponentPropsWithoutRef<'div'> & {
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  expansionAnchor?: ScrollLayoutAnchor
   fullWidth?: boolean
   footer?: React.ReactNode
   headerClassName?: string
@@ -50,6 +52,7 @@ export function CollapsibleBlock({
   defaultOpen = false,
   open,
   onOpenChange,
+  expansionAnchor,
   fullWidth = false,
   footer,
   className,
@@ -140,7 +143,7 @@ export function CollapsibleBlock({
           defaultOpen={defaultOpen}
           open={open}
           onOpenChange={(next) => {
-            messageList?.onLayoutChange()
+            messageList?.onLayoutChange(next ? expansionAnchor : undefined)
             onOpenChange?.(next)
           }}
           data-full-width={fullWidth ? '' : undefined}

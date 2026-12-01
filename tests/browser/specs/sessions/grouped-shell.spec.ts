@@ -273,6 +273,25 @@ test('shows only the scope for session and agent working directories', async ({
     .toBeVisible()
 })
 
+test('shows shell failures in the command status position', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&shellReports&failedShell')
+  await page.getByRole('button', { name: /Expand work: Ran 2 commands/ }).click()
+
+  const launch = page.locator('[data-tool-call-id="agent1"]')
+  const background = page.locator('[data-tool-call-id="agent2"]')
+  const launchCommand = launch.locator('.chat-tool-list-label')
+  const backgroundCommand = background.locator('.chat-tool-list-label')
+  await expect(launchCommand.getByText('FAILED', { exact: true })).toBeVisible()
+  await expect(backgroundCommand).toContainText('#3')
+  await expect(backgroundCommand.getByText('FAILED', { exact: true }))
+    .toBeVisible()
+  await expect(background.getByText('BACKGROUND', { exact: true })).toHaveCount(0)
+  await expect(launch.locator('[data-block-trigger]')).not.toContainText('•')
+  await launch.getByRole('button').click()
+  await expect(launch.getByText('Shell launch failed.', { exact: true }))
+    .toBeVisible()
+})
+
 for (const grouped of [true, false]) {
   test(`shell commands and reports share shell groups (grouped=${grouped})`, async ({
     page,

@@ -23,6 +23,7 @@ export function SummaryBlock({ message }: { message: UIMessage }) {
       shimmer={isStreaming}
       open={open}
       onOpenChange={onOpenChange}
+      expansionAnchor="top"
       fullWidth
       bodyClassName="px-4 pt-2 pb-4"
       className="bg-muted/50 border-border rounded-2xl border p-0.5"

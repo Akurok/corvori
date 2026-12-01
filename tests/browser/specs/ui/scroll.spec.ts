@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { expectAnchoredExpansion } from '../../transcript-expansion'
+
 test.beforeEach(async ({ page }) => {
   await page.goto('/?fixture=scroll')
 })
@@ -106,22 +108,15 @@ test('bottom navigation follows streaming and accounts for dock growth', async (
     .toBeLessThan(200)
 })
 
-test('opening a collapsible keeps the transcript following a stream', async ({
+test('a collapsible grows upward while the transcript follows a stream', async ({
   page,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/?fixture=scroll&stream-details')
   await page.getByRole('button', { name: 'Stream off' }).click()
 
   const trigger = page.getByRole('button', { name: /Stream details/ })
   await expect(trigger).toBeInViewport()
-  await trigger.click()
-  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
-
-  await page.evaluate(async () => {
-    for (let frame = 0; frame < 8; frame++)
-      await new Promise(requestAnimationFrame)
-  })
+  await expectAnchoredExpansion(trigger, 'bottom')
   await page
     .getByRole('button', { name: 'Append streamed rows' })
     .evaluate((button: HTMLButtonElement) => button.click())

@@ -403,7 +403,9 @@ export class Scroller {
     if (!target) return
     const followingTail = this.isFollowing && this._stopCondition === null
     if (this.keepFollowingOnLayout && anchor === undefined && followingTail) {
-      return
+      return this.animation.holdBottomThroughLayout(
+        () => this.coordinator.layoutPending,
+      )
     }
 
     const atBottom = getDistanceFromBottom(target) <= BOTTOM_EDGE_TOLERANCE

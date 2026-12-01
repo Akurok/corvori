@@ -145,9 +145,8 @@ describe('streaming scroll holds', () => {
 })
 
 describe('following streamed output', () => {
-  test('keeps following after a transcript expansion', async () => {
+  test('anchors the bottom while following through a transcript expansion', async () => {
     scroller.keepFollowingOnLayout = true
-    scroller.setImmediate(true)
     intersect()
     await Promise.resolve()
 
@@ -161,14 +160,21 @@ describe('following streamed output', () => {
     trigger.click()
     scrollHeight += 240
     resize()
-    scrollFrame?.(performance.now())
     expect(content.scrollTop).toBe(1560)
     expect(scroller.coordinator.kind).toBe('follow')
+  })
 
-    scrollHeight += 80
-    mutate()
-    scrollFrame?.(performance.now())
-    expect(content.scrollTop).toBe(1640)
+  test('holds the top for reading when requested during follow', async () => {
+    scroller.keepFollowingOnLayout = true
+    intersect()
+    await Promise.resolve()
+
+    scroller.holdLayoutPosition('top')
+    scrollHeight += 240
+    resize()
+
+    expect(content.scrollTop).toBe(1200)
+    expect(scroller.autoScrolling).toBe(false)
   })
 
   test('compensates shrink remeasurement until the user scrolls away', async () => {

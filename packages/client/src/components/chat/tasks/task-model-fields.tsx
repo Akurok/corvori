@@ -27,7 +27,7 @@ export function TaskModelFields({
     !!model && model.available !== false && model.reasoning?.type !== 'none'
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="contents sm:grid sm:grid-cols-2 sm:gap-3">
       <div className={fieldStyle}>
         <label htmlFor={modelFieldId}>
           Model{' '}

@@ -110,9 +110,9 @@ test('the participant menu removes members and unlinks agents', async ({
   await expect(page.getByRole('combobox', { name: 'Link agent' })).toBeVisible()
 })
 
-test('a long summary grows upward at the bottom', async ({ page }) => {
+test('a long compaction summary grows downward at the bottom', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 600 })
-  await page.goto('/?fixture=notes&id=notes&compaction&composer&intoView')
+  await page.goto('/?fixture=notes&id=notes&compaction&composer')
   const composer = page.locator('[data-slot="chat-box"]')
   await expect(composer).toBeInViewport({ ratio: 1 })
   const summary = page.getByRole('button', { name: /^Summary\b/ })
@@ -128,12 +128,12 @@ test('a long summary grows upward at the bottom', async ({ page }) => {
     .toBe(true)
   expect((await summary.boundingBox())!.y).toBeGreaterThan(120)
 
-  await expectAnchoredExpansion(summary, 'bottom')
+  await expectAnchoredExpansion(summary, 'top')
   const paragraphs = page.getByText('Summary of the completed work.', {
     exact: true,
   })
-  await expect(paragraphs.last()).toBeInViewport()
-  await expect(composer).toBeInViewport({ ratio: 1 })
+  await expect(summary).toBeInViewport({ ratio: 1 })
+  await expect(paragraphs.first()).toBeInViewport()
 })
 
 test('opens a lone thought directly from the sender header', async ({

@@ -30,23 +30,7 @@ export function resolveWorkDeletion(
     else members.set(detail.messageId, [detail])
   }
 
-  const header = rows.find((candidate) => {
-    if (candidate.kind !== 'header' || !candidate.reasoning) return false
-    const { messageId, segmentIndex, groupIndex } = candidate.reasoning
-    return members
-      .get(messageId)
-      ?.some(
-        (detail) =>
-          detail.segmentIndex === segmentIndex
-          && detail.groupIndex === groupIndex,
-      )
-  })
-  const reasoning = header?.kind === 'header' ? header.reasoning : undefined
-  const highlight = {
-    workId: row.work.id,
-    header: reasoning && { ...reasoning, surface: 'header' as const },
-  }
-
+  const highlight = { workId: row.work.id }
   const selections: MessageSelection[] = []
   const ids = store.getIds()
   let hasLaterParts = false

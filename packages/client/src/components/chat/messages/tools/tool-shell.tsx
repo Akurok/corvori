@@ -29,10 +29,12 @@ const subscribeToOpenStates = (listener: () => void) => {
 
 export type ToolShellProps = Omit<
   CollapsibleBlockProps,
-  'children' | 'className' | 'part'
+  'children' | 'className' | 'label' | 'part'
 > & {
   part: ToolUIPart
   messageId: string
+  /** A callback places the failure indicator inside a custom label. */
+  label: React.ReactNode | ((failed: boolean) => React.ReactNode)
   forceError?: boolean
   autoExpand?: boolean
   noErrorText?: boolean
@@ -89,7 +91,9 @@ export function ToolShell({
       className={className}
       leadingIcon={leadingIcon}
       label={
-        failed ? (
+        typeof label === 'function' ? (
+          label(failed)
+        ) : failed ? (
           <span className="flex flex-wrap items-baseline gap-x-1">
             <span className="min-w-0">{label}</span>
             <span className="min-w-0">•</span>

@@ -47,12 +47,23 @@ export class FollowAnimation {
       target.getScrollTop()
     if (distance > 1) return
 
+    this.holdBottomThroughLayout()
+  }
+
+  /** Pins the tail through a layout transition while follow retains ownership. */
+  holdBottomThroughLayout(pending?: () => boolean) {
+    const target = this.options.target()
+    if (!target) return
+
+    this.layoutPosition?.cancel()
     this.layoutPosition = preserveLayoutPosition(target, {
       anchor: 'bottom',
+      pending,
       done: () => {
         this.layoutPosition = null
       },
     })
+    return this.layoutPosition.cancel
   }
 
   private idle() {

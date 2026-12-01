@@ -702,7 +702,10 @@ test('a folded summary deletes work across messages and segments, including the 
     .locator('[data-work-id]')
     .filter({ hasText: 'continued.md' })
   const final = page.getByText('Final step', { exact: true })
-  const highlight = page.locator('[data-slot="message-highlight"]').first()
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  await expect(
+    page.getByRole('button', { name: 'Toggle latest thinking' }),
+  ).toBeVisible()
 
   await summary.click()
   await expect(detail).toBeVisible()
@@ -720,6 +723,7 @@ test('a folded summary deletes work across messages and segments, including the 
   await expect(
     page.getByRole('menuitem', { name: 'Delete Message', exact: true }),
   ).toHaveCount(0)
+  await expect(highlight).toHaveCount(1)
   await expect
     .poll(async () => {
       const box = await highlight.boundingBox()
@@ -741,6 +745,7 @@ test('a folded summary deletes work across messages and segments, including the 
     .click()
   await expect(detail).toHaveCount(0)
   await summary.click({ button: 'right' })
+  await expect(highlight).toHaveCount(1)
   await groupAction.click()
   const dialog = page.getByRole('alertdialog', {
     name: 'Delete this work group?',

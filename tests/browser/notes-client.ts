@@ -687,6 +687,7 @@ function shellMessages() {
   const migrated = params.has('migratedShell')
   const jobId = 'shell-agent-job'
   const shellCwd = params.has('shellCwd')
+  const failedShell = params.has('failedShell')
   const shell = (id: string, cwd?: string) => ({
     type: 'tool-shell',
     toolCallId: id,
@@ -717,7 +718,14 @@ function shellMessages() {
   const parts = [
     [shell('user', shellCwd ? 'workspace://scripts/' : undefined)],
     [
-      shell('agent1', shellCwd ? 'session://tasks/example/' : undefined),
+      failedShell
+        ? {
+            ...shell('agent1', 'session://tasks/example/'),
+            state: 'output-error',
+            output: undefined,
+            errorText: 'Shell launch failed.',
+          }
+        : shell('agent1', shellCwd ? 'session://tasks/example/' : undefined),
       { type: 'step-start' },
       shell('agent2', shellCwd ? 'agent://tools/example/' : undefined),
       { type: 'text', text: 'Agent progress' },
@@ -767,7 +775,10 @@ function shellMessages() {
       id: index === 0 ? 'owner' : 'agent',
     },
     senderName: index === 0 ? 'User' : 'Code',
-    metadata: { duration: index === 1 ? 109000 : index === 3 ? 37000 : 0 },
+    metadata: {
+      duration: index === 1 ? 109000 : index === 3 ? 37000 : 0,
+      ...(failedShell && index === 1 && { toolErrors: ['agent2'] }),
+    },
     segments: [{ segmentIndex: 0, parts, sizeBytes: 100 }],
   }))
 }

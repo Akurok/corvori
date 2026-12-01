@@ -8,6 +8,7 @@ import { useLatch } from '@/hooks/latch'
 import type { ShellToolOutput } from '@/lib/chat'
 import { parseOutputValue } from '@/lib/chat/tool-output'
 import { toast } from '@/lib/notifications'
+import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { SHELL_OUTPUT_TOOL_PART_TYPE } from '@cv/core/const'
@@ -217,15 +218,16 @@ function ShellCommandBlock({
       noErrorText={hasTerminal || Boolean(fallbackText)}
       dense={dense}
       leadingIcon={null}
-      label={
+      label={(failed) => (
         <ShellLabel
           input={input}
           output={output}
           jobNumber={output?.jobNumber ?? reference?.number}
           background={optimisticBackground}
           terminated={terminated}
+          failed={failed}
         />
-      }
+      )}
     >
       {hasContent && (
         <>
@@ -309,6 +311,7 @@ type ShellLabelProps = {
   jobNumber?: number
   background?: boolean
   terminated?: boolean
+  failed: boolean
 }
 
 function ShellLabel({
@@ -317,12 +320,15 @@ function ShellLabel({
   jobNumber,
   background,
   terminated,
+  failed,
 }: ShellLabelProps) {
-  const status = terminated
-    ? 'terminated'
-    : output?.status === 'background' || background
-      ? 'background'
-      : null
+  const status = failed
+    ? 'FAILED'
+    : terminated
+      ? 'TERMINATED'
+      : output?.status === 'background' || background
+        ? 'BACKGROUND'
+        : null
   const description = input?.description?.trim()
   const cwd = input?.cwd?.replace(/^(session|agent):\/\/.*/s, '$1://')
 
@@ -340,7 +346,12 @@ function ShellLabel({
           </span>
         )}
         {status && (
-          <span className="text-muted-foreground ml-2 text-[10px] uppercase">
+          <span
+            className={cn(
+              'ml-2 text-[10px]',
+              failed ? 'text-destructive' : 'text-muted-foreground',
+            )}
+          >
             {status}
           </span>
         )}

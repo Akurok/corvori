@@ -75,7 +75,7 @@ export function MessageBackgroundLayer({
         rows={rows}
         layoutVersion={layoutVersion}
         selectionRanges={selectionRanges}
-        detachedHeader={work?.header ?? detachedHeader}
+        detachedHeader={detachedHeader}
       />
     </>
   )

@@ -7,6 +7,8 @@ import type { TaskApprovals } from '@cv/convex/validators/scheduledTasks'
 import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
 import { taskApprovalPathsError } from '@cv/core/workspace/path-policy'
 
+const approvalRowClassName = 'row-hover:bg-transparent p-0'
+
 type Props = {
   value: TaskApprovals
   onChange: (value: TaskApprovals) => void
@@ -23,8 +25,7 @@ export function TaskApprovalFields({
   onReview,
 }: Props) {
   return (
-    <fieldset className="border-border grid gap-3 rounded-xl border p-4">
-      <legend className="px-1 text-sm font-medium">Auto approvals</legend>
+    <>
       {needsReview && (
         <div className="grid justify-items-start gap-2">
           <p role="status" className="text-sm">
@@ -36,7 +37,7 @@ export function TaskApprovalFields({
         </div>
       )}
       <ShellApprovalList
-        className="p-0"
+        className={approvalRowClassName}
         values={value.shell}
         onChange={(shell) => onChange({ ...value, shell })}
         placeholder="e.g. git checkout"
@@ -47,13 +48,13 @@ export function TaskApprovalFields({
         }
       />
       <PathApprovalList
-        className="p-0"
+        className={approvalRowClassName}
         values={value.paths}
         onChange={(paths) => onChange({ ...value, paths })}
         placeholder={hasWorkspace ? 'e.g. reports/' : 'e.g. /projects/reports/'}
         absoluteOnly={!hasWorkspace}
         validate={(paths) => taskApprovalPathsError(paths, hasWorkspace)}
       />
-    </fieldset>
+    </>
   )
 }
