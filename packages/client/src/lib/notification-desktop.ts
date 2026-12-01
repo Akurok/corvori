@@ -5,6 +5,7 @@ import {
 } from '@/lib/chat/notification-ui'
 import { APP_ID, APP_NAME } from '@cv/core/const'
 import { desktopApprovalActions } from '@cv/core/notification-actions'
+import { markdownPlainText } from '@cv/core/utils/markdown-preview'
 
 /** Shows a native notification when browser permission allows it. */
 export async function showDesktopNotification(
@@ -25,7 +26,7 @@ export async function showDesktopNotification(
   const options: NotificationOptions & {
     actions: Array<{ action: string; title: string }>
   } = {
-    body: notificationBody(notification),
+    body: markdownPlainText(notificationBody(notification)),
     requireInteraction: notification.requestState === 'pending',
     icon: '/favicon.png',
     tag: notificationTag(userId, notification._id),

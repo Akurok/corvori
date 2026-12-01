@@ -35,8 +35,8 @@ export function addApproval(file = false, sessionId = 'approval-chat') {
       kind: 'approval_required',
       status: 'unread',
       preview: file
-        ? 'write_file: src/server.ts'
-        : 'Start the local sidecar test server',
+        ? 'write_file: `src/server.ts`'
+        : 'Start the [local sidecar](https://example.test/sidecar) test server',
       approval: {
         streamId: 'stream',
         messageId: 'message',

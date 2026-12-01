@@ -98,7 +98,10 @@ function deleteSourceCharacter(
 
   const { $from, from: pos } = state.selection
   const from = pos - (direction === -1 ? 1 : 0)
-  const touchesSource = spans.some((span) => from >= span.from - 1 && from <= span.to) // prettier-ignore
+  const touchesSource = spans.some((span) => {
+    const end = span.format === 'heading' ? span.contentFrom : span.to
+    return from >= span.from - 1 && from <= end
+  })
   if (!touchesSource) return false
 
   const next = adjacentGrapheme($from, direction)

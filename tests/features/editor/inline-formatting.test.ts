@@ -43,6 +43,15 @@ function enter(e: Editor, modifiers: KeyboardEventInit = {}): void {
   e.view.someProp('handleKeyDown', (fn) => fn(e.view, event))
 }
 
+test('undoing a typed heading restores its literal Markdown opener', () => {
+  const e = open()
+  type(e, '### ')
+  expect(e.state.doc.firstChild?.attrs.level).toBe(3)
+  expect(e.commands.undoInputRule()).toBe(true)
+  expect(e.state.doc.firstChild?.type.name).toBe('paragraph')
+  expect(e.state.doc.firstChild?.textContent).toBe('### ')
+})
+
 for (const prefix of ['', 'abc ']) {
   test(`renders italic immediately after ${JSON.stringify(prefix)}`, () => {
     const e = open()

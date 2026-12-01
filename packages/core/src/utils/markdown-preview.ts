@@ -20,9 +20,15 @@ export function readMarkdownPreview(text: string): MarkdownPreview {
   return preview
 }
 
-function readNode(node: MarkdownNode, preview: MarkdownPreview): string {
+/** Returns visible Markdown text, including fenced code, for plain-text surfaces. */
+export function markdownPlainText(text: string): string {
+  return readNode(markdown.parse(text)).trim() || text.trim()
+}
+
+function readNode(node: MarkdownNode, preview?: MarkdownPreview): string {
   switch (node.type) {
     case 'code':
+      if (!preview) return node.value ?? ''
       preview.code ||= node.value?.trim() ?? ''
       return ''
     case 'text':

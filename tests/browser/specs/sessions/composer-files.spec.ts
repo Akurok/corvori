@@ -76,7 +76,7 @@ test('picking a file keeps typing on the current composer line', async ({
   await expect(editor).toBeFocused()
 
   await page.keyboard.insertText(' these notes')
-  await expect(editor.getByRole('heading')).toHaveText('Review these notes')
+  await expect(editor.getByRole('heading')).toHaveText('## Review these notes')
 
   await composer(page)
     .getByRole('button', { name: 'Preview notes.txt' })

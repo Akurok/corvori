@@ -3,9 +3,8 @@
  *
  * @returns {() => void} Removes the guard.
  */
-export function installCloseGuard(shouldGuard: () => boolean): () => void {
+export function installCloseGuard(): () => void {
   const guard = (event: BeforeUnloadEvent) => {
-    if (!shouldGuard()) return
     event.preventDefault()
   }
 

@@ -43,6 +43,32 @@ test('typing at the caret updates inline code', async ({ page }) => {
   )
 })
 
+test('one right arrow puts the visible caret outside the closing backtick', async ({ page }) => {
+  for (const suffix of ['', ' after']) {
+    await page.evaluate((suffix) => {
+      const current = (window as SourceFixtureWindow).sourceFixtureEditor!
+      current.commands.setContent('`inline block`' + suffix, {
+        contentType: 'markdown',
+      })
+      current.commands.setTextSelection(14)
+      current.view.focus()
+    }, suffix)
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => page.evaluate(() => {
+      const current = (window as SourceFixtureWindow).sourceFixtureEditor!
+      const caret = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
+      const code = current.view.dom.querySelector('.md-source-code')!
+        .getBoundingClientRect()
+      return current.state.selection.from === 15 && caret.height > 0
+        && Math.abs(caret.left - code.right) < 1
+    })).toBe(true)
+    await page.keyboard.type('!')
+    await expect(page.getByLabel('Saved markdown')).toHaveText(
+      '`inline block`!' + suffix,
+    )
+  }
+})
+
 for (const direction of ['ArrowLeft', 'ArrowRight']) {
   test(`${direction} reveals the hidden formatting marker and positions the native caret`, async ({
     page,

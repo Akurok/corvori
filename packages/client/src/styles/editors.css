@@ -132,9 +132,13 @@
   @apply ml-6 list-decimal;
 }
 
+/* Adjacent lists can be separate blocks while editing. Give their boundary
+   the same gap as sibling items, including in a chat-markdown editor. */
 .ProseMirror li + li,
-.ProseMirror li > :is(ul, ol) {
-  @apply mt-2;
+.ProseMirror li > :is(ul, ol),
+.ProseMirror :is(ul, ol) + :is(ul, ol) {
+  --message-block-gap: --spacing(2);
+  margin-block-start: var(--message-block-gap);
 }
 
 .ProseMirror li > p {
@@ -336,6 +340,16 @@
 
 .ProseMirror [data-source-hidden='true'] {
   display: none;
+}
+
+.ProseMirror [data-source-caret] {
+  /* Keep a native caret box at both ends of a visually collapsed delimiter. */
+  display: inline;
+  line-height: 0;
+  font-family: monospace;
+  letter-spacing: -1ch;
+  color: transparent;
+  caret-color: var(--color-foreground);
 }
 
 .ProseMirror .md-source-bold {

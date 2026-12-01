@@ -12,6 +12,9 @@ test('toast shows the agent description and applies a session approval without n
     .locator('[data-sonner-toast]')
     .filter({ hasText: 'Start the local sidecar test server' })
   await expect(toast).toBeVisible()
+  const link = toast.getByRole('link', { name: 'local sidecar' })
+  await expect(link).toHaveAttribute('href', 'https://example.test/sidecar')
+  await link.click({ trial: true })
   await expect(
     toast.getByRole('button', { name: 'Deny', exact: true }),
   ).toBeVisible()
@@ -148,9 +151,7 @@ test('inbox file requests use the existing path summary and support Deny', async
   await page.getByRole('button', { name: 'Notify file', exact: true }).click()
   await page.getByRole('button', { name: /Notifications/ }).click()
   const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
-  await expect(
-    inbox.getByText('write_file: src/server.ts', { exact: true }),
-  ).toBeVisible()
+  await expect(inbox.locator('code')).toHaveText('src/server.ts')
   await inbox.getByRole('button', { name: 'Deny', exact: true }).click()
   await expect(
     page.getByRole('status', { name: 'Approval mutations' }),
@@ -246,7 +247,7 @@ test('persistent stack preserves all approvals in the inbox after minimizing', a
   await expect(page).toHaveURL(/id=other-chat/)
 })
 
-test('minimization survives reload and new requests restore the native newest-first stack', async ({
+test('new requests surface while minimized requests stay in the inbox across reloads', async ({
   page,
 }) => {
   await page.getByRole('button', { name: 'Notify shell', exact: true }).click()
@@ -261,16 +262,20 @@ test('minimization survives reload and new requests restore the native newest-fi
   ).toBeVisible()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
   await page.getByRole('button', { name: 'Notify file', exact: true }).click()
-  await expect(page.locator('[data-sonner-toast]')).toHaveCount(2)
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
   await expect(
     page.locator('[data-sonner-toast][data-front=true]'),
   ).toContainText('write_file: src/server.ts')
+  await page.reload()
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
+  await expect(page.locator('[data-sonner-toast]')).toContainText('write_file')
   await page
     .getByRole('button', { name: 'Notify question', exact: true })
     .click()
   await expect(
     page.locator('[data-sonner-toast][data-front=true]'),
   ).toContainText('Which deployment target?')
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(2)
   await page
     .getByRole('button', { name: 'Notifications, 3 unread', exact: true })
     .click()

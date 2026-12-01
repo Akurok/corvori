@@ -132,8 +132,6 @@ function useNotificationState() {
     [openSession],
   )
 
-  const openInbox = useCallback(() => setInboxOpen(true), [setInboxOpen])
-
   const discardSession = useCallback(
     (sessionId: string) => {
       void discard({ sessionId: sessionId as Id<'sessions'> }).catch(toastError)
@@ -170,7 +168,6 @@ function useNotificationState() {
     show,
     markRead,
     respond: respondApproval,
-    openInbox,
     discardSession,
   })
 

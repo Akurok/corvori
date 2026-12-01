@@ -1,7 +1,9 @@
 /// <reference types="bun-types" />
 import { BlockOpeners } from '@/lib/tiptap/extensions/block-openers'
 import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
+import { LineBreaks } from '@/lib/tiptap/extensions/line-breaks'
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
+import { collectDocText } from '@/lib/tiptap/interpreter-doc'
 import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
 import { TextSelection } from '@tiptap/pm/state'
 import { Editor } from '@tiptap/react'
@@ -209,6 +211,40 @@ describe('#if scaffolding', () => {
     expect(md).not.toContain('#then') // inline form closes with #endif, not #then
     e.destroy()
   })
+
+  test.each([
+    ['#if', '#then'],
+    ['#elif', '#then'],
+    ['#if user', '#endif'],
+    ['#if user', '#else'],
+    ['#eval', '#end'],
+  ])('Enter after %s only inserts a line before %s', (opener, boundary) => {
+    const e = new Editor({
+      extensions: [...extensions, LineBreaks],
+      content: paragraphs(opener, 'original body', boundary),
+    })
+    caretAfter(e, opener)
+    pressEnter(e)
+    type(e, 'new line')
+    expect(collectDocText(e.state.doc).text).toBe(
+      [opener, 'new line', 'original body', boundary].join('\n'),
+    )
+    e.destroy()
+  })
+
+  test('a new nested #if gets its own closer', () => {
+    const e = new Editor({
+      extensions,
+      content: paragraphs('#if outer', '#if inner', '#endif'),
+    })
+    caretAfter(e, '#if inner')
+    pressEnter(e)
+    type(e, 'nested')
+    expect(collectDocText(e.state.doc).text).toBe(
+      '#if outer\n#if inner\nnested\n#endif\n#endif',
+    )
+    e.destroy()
+  })
 })
 
 describe('bracket/quote pairs in code regions', () => {
@@ -304,6 +340,30 @@ describe('#eval scaffolding', () => {
     e.commands.focus()
     type(e, 'x#eval')
     expect(serializeDocumentToMarkdown(e)).toBe('x#eval')
+    e.destroy()
+  })
+
+  test('completing an existing #eval opener keeps its body and closer', () => {
+    const e = new Editor({
+      extensions,
+      content: '#eva\nreturn 1\n#end',
+      contentType: 'markdown',
+    })
+    caretAfter(e, '#eva')
+    type(e, 'l')
+    expect(serializeDocumentToMarkdown(e)).toBe('#eval\nreturn 1\n#end')
+    e.destroy()
+  })
+
+  test('Enter keeps directive text inside an eval template literal', () => {
+    const lines = ['#eval', 'return `', '#if user', '`', '#end']
+    const e = new Editor({ extensions, content: paragraphs(...lines) })
+    caretAfter(e, '#if user')
+    pressEnter(e)
+    type(e, 'hello')
+    expect(collectDocText(e.state.doc).text).toBe(
+      '#eval\nreturn `\n#if user\nhello\n`\n#end',
+    )
     e.destroy()
   })
 })

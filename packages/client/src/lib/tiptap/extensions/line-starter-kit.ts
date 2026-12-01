@@ -1,7 +1,8 @@
 import { isSourceFormat, parseSourceMark } from '@/lib/tiptap/inline-source'
 import { sourceFormatCommand } from '@/lib/tiptap/source-commands'
+import { sourceHeading } from '@/lib/tiptap/source-headings'
 import { parseLinkSource } from '@/lib/tiptap/source-links'
-import type { Mark } from '@tiptap/core'
+import type { Mark, Node } from '@tiptap/core'
 import { StarterKit } from '@tiptap/starter-kit'
 import type { StarterKitOptions } from '@tiptap/starter-kit'
 
@@ -11,6 +12,7 @@ export const LineStarterKit = StarterKit.extend<
 >({
   addExtensions() {
     return (this.parent?.() ?? []).map((extension) => {
+      if (extension.name === 'heading') return sourceHeading(extension as Node)
       if (extension.type !== 'mark') return extension
       if (extension.name === 'link' && this.options.sourceLinks) {
         return (extension as Mark).extend({

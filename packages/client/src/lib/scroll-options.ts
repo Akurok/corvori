@@ -4,6 +4,9 @@ export interface AutoScrollerOptions {
   coordinator?: ScrollCoordinator
   enabled?: boolean
 
+  /** Lets transcript expansion keep an active stream in view. */
+  keepFollowingOnLayout?: boolean
+
   /** Time to ease through the remaining distance. Lower = snappier. */
   followTimeConstantMs?: number
 

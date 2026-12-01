@@ -135,6 +135,84 @@ test('a selection reveals every touched group, including delimiters', () => {
   expect(e.view.dom.querySelector('[data-source-hidden]')).toBeNull()
 })
 
+test('editing a heading reveals its level without revealing untouched inline formatting', () => {
+  const e = open('## first **word**\n\n### second')
+  const markers = () =>
+    [...e.view.dom.querySelectorAll(
+      '.md-source-delimiter:not([data-source-hidden])',
+    )]
+      .map((element) => element.textContent)
+  expect(markers()).toEqual([])
+  focus(e)
+  e.commands.setTextSelection(5)
+  expect(markers()).toEqual(['## '])
+  e.commands.setTextSelection(e.state.doc.firstChild!.nodeSize + 2)
+  expect(markers()).toEqual(['### '])
+  focus(e, false)
+  expect(markers()).toEqual([])
+  const markdown = '## first **word**\n\n### second'
+  expect(serializeDocumentToMarkdown(e)).toBe(markdown)
+  expect(serializeDocumentToMarkdown(open(e.getJSON()))).toBe(markdown)
+})
+
+test('editing the heading prefix updates its level and removing it restores prose', () => {
+  const e = open('## Title')
+  e.view.dispatch(e.state.tr.insertText('#', 2))
+  expect(e.state.doc.firstChild?.attrs.level).toBe(3)
+  expect(serializeDocumentToMarkdown(e)).toBe('### Title')
+  e.commands.deleteRange({ from: 1, to: 5 })
+  expect(e.state.doc.firstChild?.type.name).toBe('paragraph')
+  expect(serializeDocumentToMarkdown(e)).toBe('Title')
+  e.commands.undo()
+  expect(serializeDocumentToMarkdown(e)).toBe('## Title')
+})
+
+test('native heading commands update and remove the source prefix', () => {
+  const e = open('Title')
+  e.commands.setHeading({ level: 2 })
+  expect(serializeDocumentToMarkdown(e)).toBe('## Title')
+  e.commands.toggleHeading({ level: 3 })
+  expect(serializeDocumentToMarkdown(e)).toBe('### Title')
+  e.commands.toggleHeading({ level: 3 })
+  expect(serializeDocumentToMarkdown(e)).toBe('Title')
+})
+
+test('splitting a heading retains its level and joining it removes the second prefix', () => {
+  const e = open('## FirstTitle')
+  e.commands.setTextSelection(9)
+  e.commands.splitBlock()
+  expect(serializeDocumentToMarkdown(e)).toBe('## First\n\n## Title')
+  const next = e.state.doc.firstChild!.nodeSize + 1
+  e.commands.setTextSelection(next)
+  e.commands.joinBackward()
+  expect(serializeDocumentToMarkdown(e)).toBe('## FirstTitle')
+})
+
+test('repairing an invalidated heading marker restores the heading while editing', () => {
+  const e = open('###### Title')
+  e.view.dispatch(e.state.tr.insertText('#', 1))
+  expect(e.state.doc.firstChild?.type.name).toBe('paragraph')
+  e.view.dispatch(e.state.tr.delete(1, 2))
+  expect(e.state.doc.firstChild?.attrs.level).toBe(6)
+  expect(serializeDocumentToMarkdown(e)).toBe('###### Title')
+})
+
+test('formatting inside a heading marker preserves the caret and title', () => {
+  const e = open('## Title')
+  e.commands.setTextSelection(2)
+  e.commands.toggleBold()
+  expect(e.state.selection.from).toBe(2)
+  expect(serializeDocumentToMarkdown(e)).toBe('## Title')
+})
+
+test('importing headings preserves literal hashes and rereading editor HTML keeps a single prefix', () => {
+  const e = open('')
+  e.commands.insertContent('<h2 data-source-level="99"># Article</h2>')
+  expect(serializeDocumentToMarkdown(e)).toBe('## # Article')
+  e.commands.setContent(e.getHTML())
+  expect(serializeDocumentToMarkdown(e)).toBe('## # Article')
+})
+
 test('removing a closing delimiter leaves incomplete source and undo restores it', () => {
   const e = open('**word**')
   e.commands.setTextSelection(8)

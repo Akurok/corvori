@@ -17,8 +17,6 @@ import {
 } from 'react'
 import type { MouseEvent, Ref, RefObject } from 'react'
 
-import { useComposerCloseGuard } from './composer-close-guard'
-
 const INTERACTIVE = 'a,button,img,input,select,textarea,[contenteditable]'
 
 // Only one composer is mounted, so it shares a fixed fullscreen view id.
@@ -55,7 +53,6 @@ export function useComposerEditor({
   onAddFiles,
   prepareAttachmentMove,
 }: UseComposerEditorOptions) {
-  useComposerCloseGuard(editorRef)
   const draft = useComposerDraft(draftKey)
 
   useEffect(

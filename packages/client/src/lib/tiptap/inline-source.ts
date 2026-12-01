@@ -1,6 +1,7 @@
 import { findHtmlSpans } from '@/lib/markdown/html-scan'
 import { scanInterpreterSyntax } from '@/lib/tiptap/interpreter-syntax'
 import type { PositionRange } from '@/lib/tiptap/lines'
+import { headingPrefixSize } from '@/lib/tiptap/source-headings'
 import { linkLabelRange } from '@/lib/tiptap/source-links'
 import type {
   JSONContent,
@@ -20,7 +21,7 @@ export const SOURCE_DELIMITERS = {
 export type SourceFormat = keyof typeof SOURCE_DELIMITERS
 
 export type SourceSpan = {
-  format: SourceFormat | 'link'
+  format: SourceFormat | 'link' | 'heading'
   from: number
   to: number
   contentFrom: number
@@ -29,10 +30,12 @@ export type SourceSpan = {
 
 /** Returns the delimiter characters, including code span padding. */
 export function sourceDelimiterRanges(spans: SourceSpan[]): PositionRange[] {
-  return spans.flatMap((span) => [
-    { from: span.from, to: span.contentFrom },
-    { from: span.contentTo, to: span.to },
-  ])
+  return spans.flatMap((span) => {
+    const opening = { from: span.from, to: span.contentFrom }
+    return span.format === 'heading'
+      ? [opening]
+      : [opening, { from: span.contentTo, to: span.to }]
+  })
 }
 
 type InlineLexer = { tokenizeInline: (source: string) => MarkdownToken[] }
@@ -203,6 +206,16 @@ export function collectSourceSpans(
     let local = cache.get(node)
     if (!local) {
       local = scanInlineSource(manager, sourceBlockText(node))
+      const prefix = headingPrefixSize(node)
+      if (prefix) {
+        local.unshift({
+          format: 'heading',
+          from: 0,
+          contentFrom: prefix,
+          contentTo: node.content.size,
+          to: node.content.size,
+        })
+      }
       cache.set(node, local)
     }
     for (const span of local) {

@@ -30,35 +30,29 @@ type DeliveryOptions = {
     notification: NotificationItem,
     action: NotificationApprovalAction,
   ) => Promise<void>
-  openInbox: () => void
   discardSession: (sessionId: string) => void
 }
 
-type StackPreference = { minimized: boolean; seen: string[] }
-const STACK_KEY = `${APP_ID}:notification-stack`
+const MINIMIZED_KEY = `${APP_ID}:minimized-notifications`
 
-function readStackPreference(key: string): StackPreference {
+function readMinimizedIds(key: string): Set<string> {
   try {
-    const value = JSON.parse(sessionStorage.getItem(key) ?? 'null')
-    if (
-      value &&
-      typeof value.minimized === 'boolean' &&
-      Array.isArray(value.seen)
-    )
-      return value
-    return { minimized: false, seen: [] }
+    const ids = JSON.parse(sessionStorage.getItem(key) ?? '[]')
+    return new Set(Array.isArray(ids) ? ids : [])
   } catch {
-    return { minimized: false, seen: [] }
+    return new Set()
   }
 }
 
 /** Projects the queue into Sonner without treating dismissal as resolution. */
 export function useNotificationDelivery(options: DeliveryOptions) {
   const userId = useAccountId()
-  const stackKey = `${STACK_KEY}:${userId}`
+  const storageKey = `${MINIMIZED_KEY}:${userId}`
   const presence = useTabPresence(userId, options.activeSessionId)
   const { probe, surfaceFor } = presence
-  const [stack, setStack] = useState(() => readStackPreference(stackKey))
+  const [minimizedIds, setMinimizedIds] = useState(() =>
+    readMinimizedIds(storageKey),
+  )
   const known = useRef<Set<string> | null>(null)
   const startupBoundary = useRef(0)
   const surfaced = useRef(new Map<string, NotificationItem>())
@@ -70,34 +64,20 @@ export function useNotificationDelivery(options: DeliveryOptions) {
     latest.current = options
   })
 
-  const minimized =
-    stack.minimized &&
-    Boolean(options.recent?.length) &&
-    options.recent!.every((item) => stack.seen.includes(item._id))
-
-  const minimize = useCallback(
-    () =>
-      setStack({
-        minimized: true,
-        seen: latest.current.activeIds ?? [],
-      }),
-    [],
-  )
+  const minimize = useCallback(() => {
+    const activeIds = latest.current.activeIds
+    if (activeIds) setMinimizedIds(new Set(activeIds))
+  }, [])
 
   useEffect(() => {
-    if (!options.recent) return
+    if (!options.activeIds) return
+    const ids = options.activeIds.filter((id) => minimizedIds.has(id))
     try {
-      sessionStorage.setItem(
-        stackKey,
-        JSON.stringify({
-          minimized,
-          seen: options.activeIds ?? [],
-        }),
-      )
+      sessionStorage.setItem(storageKey, JSON.stringify(ids))
     } catch {
       /* Queue durability does not depend on browser storage. */
     }
-  }, [stackKey, minimized, options.recent, options.activeIds])
+  }, [storageKey, minimizedIds, options.activeIds])
 
   useEffect(() => {
     if (options.activeIds)
@@ -203,8 +183,9 @@ export function useNotificationDelivery(options: DeliveryOptions) {
       await probe()
       if (cancelled) return
 
-      const candidates = !minimized
+      const candidates = current.activeIds
         ? (current.recent ?? [])
+            .filter((item) => !minimizedIds.has(item._id))
             .filter((item) => surfaceFor(item.sessionId) === 'toast')
             .slice(0, 3)
         : []
@@ -236,7 +217,7 @@ export function useNotificationDelivery(options: DeliveryOptions) {
           current.show,
           current.markRead,
           current.respond,
-          { minimize, openInbox: current.openInbox },
+          minimize,
         )
       }
     }
@@ -252,7 +233,7 @@ export function useNotificationDelivery(options: DeliveryOptions) {
     options.activeIds,
     options.activeSessionId,
     presence,
-    minimized,
+    minimizedIds,
     minimize,
     probe,
     surfaceFor,

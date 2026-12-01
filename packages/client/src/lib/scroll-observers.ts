@@ -78,12 +78,16 @@ export function observeScrollMovement(
 /** Owns pointer/touch/wheel listeners and reports deliberate user interaction. */
 export function observeScrollInput(
   target: ScrollTarget,
-  callbacks: { start(): void; end(): void; direction(direction: 1 | -1): void },
+  callbacks: {
+    start(target: EventTarget | null): void
+    end(): void
+    direction(direction: 1 | -1): void
+  },
 ) {
   const isTouch = (event: Event) =>
     (event as PointerEvent).pointerType === 'touch'
   const start = (event: Event) => {
-    if (!isTouch(event)) callbacks.start()
+    if (!isTouch(event)) callbacks.start(event.target)
   }
   const end = (event: Event) => {
     if (!isTouch(event)) callbacks.end()

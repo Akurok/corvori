@@ -119,7 +119,7 @@ export function ReasoningPicker({
         {...props}
       >
         <BrainIcon />
-        {!isMobile && (selectedItem?.label ?? placeholder)}
+        {!isMobile && <Select.Value placeholder={placeholder} />}
       </Select.Trigger>
       <Select.Content
         alignItemWithTrigger={false}

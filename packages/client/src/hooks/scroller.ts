@@ -89,6 +89,13 @@ export function useScroller(
 
   useEffect(() => {
     if (scrollerRef.current) {
+      scrollerRef.current.keepFollowingOnLayout =
+        options?.keepFollowingOnLayout ?? false
+    }
+  }, [options?.keepFollowingOnLayout])
+
+  useEffect(() => {
+    if (scrollerRef.current) {
       scrollerRef.current.onSettle = options?.onSettle ?? null
     }
   }, [options?.onSettle])

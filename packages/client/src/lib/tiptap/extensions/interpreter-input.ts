@@ -8,6 +8,7 @@ import {
 import { opensBlock } from '@/lib/tiptap/extensions/block-openers'
 import { applyIndentRules } from '@/lib/tiptap/extensions/code-edit'
 import { collectDocText, offsetAt } from '@/lib/tiptap/interpreter-doc'
+import { missingInterpreterCloser } from '@/lib/tiptap/interpreter-scaffold'
 import { isInCodeContext } from '@/lib/tiptap/interpreter-syntax'
 import { blockLines, caretLine } from '@/lib/tiptap/lines'
 import { Extension } from '@tiptap/core'
@@ -20,12 +21,6 @@ import {
 } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
-
-/** A bare `#if`/`#elif` opener line (its multiline condition follows below). */
-const RE_BARE_IF = /^[ \t]*#(?:if|elif)[ \t]*$/
-
-/** An inline `#if <expr>` opener, which needs an `#endif`. */
-const RE_INLINE_IF = /^[ \t]*#if[ \t]+\S/
 
 /** Caret is inside an interpreter JS region (shared pair/indent gate). */
 const inCode: CodeGate = (state, pos) => inInterpreterCode(state, pos)
@@ -57,10 +52,16 @@ export const InterpreterInput = Extension.create({
             handleEnter(editor, event) ||
             deletePair(view, event, inCode) ||
             backspaceIndent(view, event, inCode),
-          handleTextInput: (view, from, to, text) =>
-            scaffoldEvalBlock(view, from, to, text) ||
-            keepOpenerLiteral(view, from, to, text) ||
-            autoClosePairs(view, from, to, text, inCode),
+          handleTextInput: (view, from, to, text) => {
+            const atCaret = from === to && from === view.state.selection.from
+            if (atCaret && text === 'l' && scaffoldBlock(view, text)) {
+              return true
+            }
+            return (
+              keepOpenerLiteral(view, from, to, text)
+              || autoClosePairs(view, from, to, text, inCode)
+            )
+          },
         },
       }),
     ]
@@ -128,10 +129,7 @@ function handleEnter(editor: Editor, event: KeyboardEvent): boolean {
   if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) {
     return false
   }
-  const handled =
-    scaffoldThenBlock(editor) ||
-    scaffoldEndifBlock(editor) ||
-    newlineKeepIndent(editor)
+  const handled = scaffoldBlock(editor.view) || newlineKeepIndent(editor)
   if (handled) {
     event.preventDefault()
     event.stopPropagation()
@@ -168,66 +166,27 @@ function newlineKeepIndent(editor: Editor): boolean {
   return true
 }
 
-/** A `[body line]` + `closer` scaffold, e.g. `#then`. */
-function closerScaffold(state: EditorState, closer: string): Fragment | null {
+/** Completes a directive and places the caret on its new body line. */
+function scaffoldBlock(view: EditorView, typed = ''): boolean {
+  const { state } = view
+  const closer = missingInterpreterCloser(state, typed)
+  if (!closer) return false
+
   const hardBreak = state.schema.nodes.hardBreak
-  if (!hardBreak) return null
-  return Fragment.fromArray([
+  if (!hardBreak) return false
+  const scaffold = Fragment.fromArray([
     hardBreak.create(),
     hardBreak.create(),
     state.schema.text(closer),
   ])
-}
-
-/**
- * When Enter is pressed at the end of an opener line matching `openerRe`,
- * scaffolds its `closer` two lines below (mirroring the `#eval`/`#end` scaffold)
- * and drops the caret on the empty body line between them.
- */
-function scaffoldCloserAtLine(
-  editor: Editor,
-  openerRe: RegExp,
-  closer: string,
-): boolean {
-  const { state } = editor
-  const { from, empty } = state.selection
-  if (!empty) return false
-
-  const $from = state.doc.resolve(from)
-  const parent = $from.parent
-  if (!parent.isTextblock || parent.type.name === 'codeBlock') return false
-
-  const before = parent.textBetween(0, $from.parentOffset, '\n', '\n')
-  const line = before.slice(before.lastIndexOf('\n') + 1)
-  if (!openerRe.test(line)) return false
-
-  const after = parent.textBetween(
-    $from.parentOffset,
-    parent.content.size,
-    '\n',
-    '\n',
-  )
-  const nextBreak = after.indexOf('\n')
-  const restOfLine = nextBreak === -1 ? after : after.slice(0, nextBreak)
-  if (restOfLine.trim() !== '') return false
-
-  const scaffold = closerScaffold(state, closer)
-  if (!scaffold) return false
-
-  const tr = state.tr.insert(from, scaffold)
-  tr.setSelection(TextSelection.create(tr.doc, from + 1))
-  editor.view.dispatch(tr.scrollIntoView())
+  const { from } = state.selection
+  const tr = state.tr
+  if (typed) tr.insertText(typed, from)
+  const insertAt = from + typed.length
+  tr.insert(insertAt, scaffold)
+  tr.setSelection(TextSelection.create(tr.doc, insertAt + 1))
+  view.dispatch(tr.scrollIntoView())
   return true
-}
-
-/** Enter right after `#if`/`#elif` scaffolds its `#then`. */
-function scaffoldThenBlock(editor: Editor): boolean {
-  return scaffoldCloserAtLine(editor, RE_BARE_IF, '#then')
-}
-
-/** Enter on an inline `#if <expr>` scaffolds its `#endif`. */
-function scaffoldEndifBlock(editor: Editor): boolean {
-  return scaffoldCloserAtLine(editor, RE_INLINE_IF, '#endif')
 }
 
 /** Types a markdown block opener as plain text inside a code region. */
@@ -240,43 +199,5 @@ function keepOpenerLiteral(
   const { state } = view
   if (!inInterpreterCode(state) || !opensBlock(state, text)) return false
   view.dispatch(state.tr.insertText(text, from, to))
-  return true
-}
-
-/** Turns a completed `#eval` line into an `#eval`/body/`#end` block. */
-function scaffoldEvalBlock(
-  view: EditorView,
-  from: number,
-  to: number,
-  text: string,
-): boolean {
-  if (from !== to || text.length !== 1) return false
-
-  const { state } = view
-  const $from = state.doc.resolve(from)
-  const parent = $from.parent
-  if (!parent.isTextblock || parent.type.name === 'codeBlock') return false
-
-  const before = parent.textBetween(0, $from.parentOffset, '\n', '\n')
-  const line = before.slice(before.lastIndexOf('\n') + 1)
-  if (line + text !== '#eval') return false
-
-  const after = parent.textBetween(
-    $from.parentOffset,
-    parent.content.size,
-    '\n',
-    '\n',
-  )
-  const nextBreak = after.indexOf('\n')
-  const restOfLine = nextBreak === -1 ? after : after.slice(0, nextBreak)
-  if (restOfLine.trim() !== '') return false
-
-  const scaffold = closerScaffold(state, '#end')
-  if (!scaffold) return false
-
-  const insertAt = from + text.length
-  const tr = state.tr.insertText(text, from, to).insert(insertAt, scaffold)
-  tr.setSelection(TextSelection.create(tr.doc, insertAt + 1))
-  view.dispatch(tr.scrollIntoView())
   return true
 }

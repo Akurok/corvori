@@ -3,6 +3,7 @@ import {
   type ComposerFileBatch,
   useComposerAttachments,
 } from '@/hooks/chat/composer-attachments'
+import { useComposerCloseGuard } from '@/hooks/chat/composer-close-guard'
 import {
   COMPOSER_FULLSCREEN_ID,
   useComposerEditor,
@@ -181,6 +182,7 @@ export function ChatComposer({
   const isProcessing = status === 'submitted' || status === 'streaming'
   const hasContent =
     message.trim().length > 0 || attachments.fileParts.length > 0
+  useComposerCloseGuard(hasContent)
 
   useEffect(() => {
     onContentChange?.(

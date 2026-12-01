@@ -4,6 +4,7 @@ import {
   documentSourceSpans,
   registerSourceManager,
 } from '@/lib/tiptap/source-context'
+import { updateSourceHeadings } from '@/lib/tiptap/source-headings'
 import {
   handleSourceBeforeInput,
   handleSourceKey,
@@ -58,6 +59,8 @@ export const InlineSource = Extension.create<{ sourceLinks: boolean }>({
     const manager = this.editor.markdown
     if (!manager) return []
     const { sourceLinks } = this.options
+    // Only former headings should recover when an edited marker becomes valid.
+    const editedMarkers = new WeakSet<Node>()
     return [
       new Plugin<SourceState>({
         key: sourceKey,
@@ -92,10 +95,12 @@ export const InlineSource = Extension.create<{ sourceLinks: boolean }>({
             return { spans, focused, dragging, decorations }
           },
         },
-        appendTransaction: (transactions, _old, state) => {
+        appendTransaction: (transactions, old, state) => {
           if (!transactions.some((tr) => tr.docChanged)) return null
           const tr = state.tr
-          return normalizeSourceMarks(tr, sourceLinks) ? tr : null
+          updateSourceHeadings(tr, old.doc, transactions, editedMarkers)
+          normalizeSourceMarks(tr, sourceLinks)
+          return tr.docChanged ? tr : null
         },
         view: (view) => {
           const finishDrag = () => {
@@ -163,9 +168,16 @@ function decorate(
   focused: boolean,
 ): DecorationSet {
   const decorations: Decoration[] = []
+  const caret = focused && selection.empty ? selection.from : null
   let revealedThrough = -1
 
   for (const span of spans) {
+    if (span.format === 'heading') {
+      const active = focused && selection.from <= span.to
+        && selection.to >= span.from
+      decorations.push(delimiter(span.from, span.contentFrom, active))
+      continue
+    }
     const selectionTouchesSpan =
       focused &&
       (selection.empty
@@ -182,16 +194,29 @@ function decorate(
       }),
     )
 
-    const attrs = {
-      class: 'md-source-delimiter',
-      ...(revealed ? {} : { 'data-source-hidden': 'true' }),
-    }
-
-    const spec = { hiddenSource: !revealed }
-
-    decorations.push(Decoration.inline(span.from, span.contentFrom, attrs, spec)) // prettier-ignore
-    decorations.push(Decoration.inline(span.contentTo, span.to, attrs, spec))
+    decorations.push(
+      delimiter(span.from, span.contentFrom, revealed, caret === span.from),
+    )
+    decorations.push(
+      delimiter(span.contentTo, span.to, revealed, caret === span.to),
+    )
   }
 
   return DecorationSet.create(doc, decorations)
+}
+
+function delimiter(
+  from: number,
+  to: number,
+  revealed: boolean,
+  atCaret = false,
+): Decoration {
+  const attrs = {
+    class: 'md-source-delimiter',
+    ...(revealed
+      ? {}
+      : { 'data-source-hidden': 'true', 'aria-hidden': 'true' }),
+    ...(atCaret && !revealed ? { 'data-source-caret': 'true' } : {}),
+  }
+  return Decoration.inline(from, to, attrs, { hiddenSource: !revealed })
 }

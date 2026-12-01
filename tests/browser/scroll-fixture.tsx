@@ -1,3 +1,4 @@
+import { CollapsibleBlock } from '@/components/chat/messages/collapsible-block'
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import {
   MessageListContext,
@@ -32,11 +33,12 @@ function DelayedChangesSummary({ phase }: { phase: ChangesPhase }) {
 
 /** Uses production scrolling hooks and virtua with deterministic local rows. */
 export function ScrollFixture() {
-  const trimWindow = new URLSearchParams(location.search).has('trim-window')
+  const params = new URLSearchParams(location.search)
+  const trimWindow = params.has('trim-window')
+  const streamDetails = params.has('stream-details')
   const [windowPhase, setWindowPhase] = useState<WindowPhase>('expanded')
   const [count, setCount] = useState(80)
   const [editing, setEditing] = useState(false)
-  const [expanded, setExpanded] = useState(false)
   const [inset, setInset] = useState(80)
   const [streaming, setStreaming] = useState(false)
   const [changes, setChanges] = useState<ChangesPhase>('off')
@@ -56,6 +58,7 @@ export function ScrollFixture() {
     mode: 'window',
     enabled: !editing,
     editing,
+    keepFollowingOnLayout: streaming,
     bottomInset: inset,
   })
   const { setReady, scrollToBottom, scrollRef, sentinelRef } = scroller
@@ -106,15 +109,15 @@ export function ScrollFixture() {
     scrollToBottom(true)
   }, [setReady, scrollToBottom])
   useEffect(() => {
-    if (!streaming) return
+    if (!streaming || streamDetails) return
     const timer = setInterval(() => setCount((value) => value + 1), 80)
     return () => clearInterval(timer)
-  }, [streaming])
+  }, [streaming, streamDetails])
   return (
     <MessageListContext
       value={{
         scrollRef: docScrollRef,
-        onLayoutChange: () => {},
+        onLayoutChange: scroller.holdLayoutPosition,
         releaseFollow: scroller.holdPosition,
         resumeFollow: () => scroller.unlockScroll(true),
         trackPendingLayout: scroller.coordinator.trackPendingLayout,
@@ -155,16 +158,13 @@ export function ScrollFixture() {
         <button onClick={() => setStreaming((value) => !value)}>
           Stream {streaming ? 'on' : 'off'}
         </button>
+        {streamDetails && (
+          <button onClick={() => setCount((value) => value + 8)}>
+            Append streamed rows
+          </button>
+        )}
         <button onClick={() => setEditing((value) => !value)}>
           Edit {editing ? 'on' : 'off'}
-        </button>
-        <button
-          onClick={() => {
-            scroller.holdPosition()
-            setExpanded((value) => !value)
-          }}
-        >
-          Expand work
         </button>
         <button onClick={() => setInset((value) => (value === 80 ? 180 : 80))}>
           Resize dock
@@ -194,7 +194,7 @@ export function ScrollFixture() {
               data-message-id={row.messageId}
               data-row-key={row.key}
               style={{
-                minHeight: expanded ? 160 : 80,
+                minHeight: 80,
                 borderBottom: '1px solid #ddd',
               }}
             >
@@ -208,6 +208,11 @@ export function ScrollFixture() {
             </article>
           )}
         </WindowVirtualizer>
+        {streamDetails && (
+          <CollapsibleBlock label="Stream details">
+            <div style={{ height: 320 }}>Expanded stream details</div>
+          </CollapsibleBlock>
+        )}
         <div ref={sentinelRef} style={{ height: 1 }} />
       </div>
     </MessageListContext>

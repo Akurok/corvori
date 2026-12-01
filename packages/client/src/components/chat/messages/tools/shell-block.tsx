@@ -324,6 +324,7 @@ function ShellLabel({
       ? 'background'
       : null
   const description = input?.description?.trim()
+  const cwd = input?.cwd?.replace(/^(session|agent):\/\/.*/s, '$1://')
 
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
@@ -344,9 +345,9 @@ function ShellLabel({
           </span>
         )}
       </span>
-      {input?.cwd && (
+      {cwd && (
         <span className="text-muted-foreground font-mono text-[11px] break-all">
-          cwd: {input.cwd}
+          cwd: {cwd}
         </span>
       )}
       {description && (

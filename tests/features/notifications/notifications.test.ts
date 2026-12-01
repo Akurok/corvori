@@ -46,9 +46,9 @@ const memberships = [
 ]
 
 describe('notification previews', () => {
-  test('collapse whitespace and cap previews', () => {
-    expect(notificationPreview('  hello\n   world  ', 'fallback')).toBe(
-      'hello world',
+  test('keeps Markdown line breaks and indentation within the preview limit', () => {
+    expect(notificationPreview('\n- hello\n  - **world**  ', 'fallback')).toBe(
+      '- hello\n  - **world**',
     )
     expect(notificationPreview('x'.repeat(200), 'fallback')).toHaveLength(140)
   })
@@ -59,7 +59,7 @@ describe('notification previews', () => {
         { type: 'reasoning', text: 'secret' },
         { type: 'text', text: 'final\nanswer' },
       ]),
-    ).toBe('final answer')
+    ).toBe('final\nanswer')
     expect(notificationPreviewFromParts([{ type: 'tool-shell' }])).toBe(
       'Turn completed',
     )

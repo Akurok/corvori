@@ -43,10 +43,10 @@ type NotificationEvent = {
   request?: NotificationRequest
 }
 
-/** Normalizes notification previews to one bounded line. */
+/** Bounds Markdown previews while preserving line breaks and indentation. */
 export function notificationPreview(value: string, fallback: string): string {
-  const normalized = value.replace(/\s+/g, ' ').trim()
-  return (normalized || fallback).slice(0, MAX_NOTIFICATION_PREVIEW_CHARS)
+  const markdown = value.replace(/^\s*\n/, '').trimEnd()
+  return (markdown || fallback).slice(0, MAX_NOTIFICATION_PREVIEW_CHARS)
 }
 
 /** Extracts visible text parts into a bounded completion preview. */
@@ -61,7 +61,7 @@ export function notificationPreviewFromParts(
         ? [typed.text]
         : []
     })
-    .join(' ')
+    .join('\n\n')
   return notificationPreview(text, fallback)
 }
 

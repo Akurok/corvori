@@ -1,6 +1,39 @@
 import { APP_ID } from '@cv/core/const'
 import { type Page, expect, test } from '@playwright/test'
 
+test('only guards reload while the composer has draft content', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=empty-chat')
+  const composer = page.locator('[data-slot="chat-box"]')
+  const editor = composer.locator('[contenteditable="true"]')
+  const attemptsUnload = () =>
+    page.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true })
+      return !window.dispatchEvent(event)
+    })
+
+  await editor.click()
+  expect(await attemptsUnload()).toBe(false)
+  await editor.fill('   ')
+  expect(await attemptsUnload()).toBe(false)
+
+  await editor.fill('Draft message')
+  await editor.blur()
+  await expect.poll(attemptsUnload).toBe(true)
+  await editor.fill('')
+  await expect.poll(attemptsUnload).toBe(false)
+
+  await page.locator('input[name="attachment"]').setInputFiles({
+    name: 'draft.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Draft attachment'),
+  })
+  await expect.poll(attemptsUnload).toBe(true)
+  await composer.getByRole('button', { name: 'Remove file draft.txt' }).click()
+  await expect.poll(attemptsUnload).toBe(false)
+})
+
 async function expectWelcomeForAgent(page: Page, agentNumber: number) {
   const welcome = page.getByRole('region', { name: 'Welcome' })
   await expect(

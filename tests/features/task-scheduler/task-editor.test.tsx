@@ -344,7 +344,7 @@ test('restores the task draft with its formatted prompt and schedule, and keeps 
     const pending = restoreQueue.peek()!
     expect(pending.key).toBe(taskDraftKey(task._id))
     await act(async () => restoreQueue.restore(pending))
-    expect(taskPrompt(container).querySelector('h1')?.textContent).toBe('Inbox')
+    expect(taskPrompt(container).querySelector('h1')?.textContent).toBe('# Inbox')
     expect(taskPrompt(container).querySelector('p')?.textContent).toBe(
       'Check **unread mail**.',
     )

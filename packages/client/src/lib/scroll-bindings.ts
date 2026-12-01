@@ -17,7 +17,7 @@ type ScrollCallbacks = {
   intersect(): void
   content(heightShrank?: boolean): void
   movement(value: ScrollMovement): void
-  start(): void
+  start(target: EventTarget | null): void
   end(): void
   direction(value: 1 | -1): void
 }

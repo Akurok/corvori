@@ -686,11 +686,12 @@ function groupedReplyMessages() {
 function shellMessages() {
   const migrated = params.has('migratedShell')
   const jobId = 'shell-agent-job'
-  const shell = (id: string) => ({
+  const shellCwd = params.has('shellCwd')
+  const shell = (id: string, cwd?: string) => ({
     type: 'tool-shell',
     toolCallId: id,
     state: 'output-available',
-    input: { command: `printf ${id}` },
+    input: { command: `printf ${id}`, cwd },
     output:
       id === 'user' && params.has('interactiveShell')
         ? {
@@ -714,11 +715,11 @@ function shellMessages() {
           : `${id} output`,
   })
   const parts = [
-    [shell('user')],
+    [shell('user', shellCwd ? 'workspace://scripts/' : undefined)],
     [
-      shell('agent1'),
+      shell('agent1', shellCwd ? 'session://tasks/example/' : undefined),
       { type: 'step-start' },
-      shell('agent2'),
+      shell('agent2', shellCwd ? 'agent://tools/example/' : undefined),
       { type: 'text', text: 'Agent progress' },
     ],
     [

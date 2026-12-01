@@ -189,8 +189,9 @@ export function MessageList({
   const sessionId = activeSession?._id
   const isSubagentSession = !!activeSession?.parent
   const [subagentFollowReleased, setSubagentFollowReleased] = useState(false)
+  const streamOngoing = isOngoingStream(status)
   const subagentFollow =
-    isSubagentSession && !subagentFollowReleased && isOngoingStream(status)
+    isSubagentSession && !subagentFollowReleased && streamOngoing
 
   const autoScroll = scrollMode === 'follow' || followOverride || subagentFollow
 
@@ -215,6 +216,7 @@ export function MessageList({
   const scroller = useScroller({
     enabled: autoScroll && !isEditing,
     editing: isEditing,
+    keepFollowingOnLayout: streamOngoing,
     onSettle: onScrollSettle,
     onFollowRelease: releaseFollowOverride,
     onPositionChange: handlePositionChange,

@@ -2,14 +2,13 @@ import { Popover, QuickTooltip, RippleButton, Tabs } from '@/components/ui'
 import {
   type NotificationItem,
   isPendingNotification,
-  notificationBody,
-  notificationRequestLabel,
 } from '@/lib/chat/notification-ui'
-import { cn, formatRelativeTime } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { BellIcon, BroomIcon, MailOpenIcon } from 'lucide-react'
 
 import { NotificationApprovalActions } from './notification-approval-actions'
 import { NotificationAvatar } from './notification-avatar'
+import { NotificationMessage } from './notification-message'
 import { useNotifications } from './notification-provider'
 import { NotificationSettings } from './notification-settings'
 
@@ -187,40 +186,17 @@ function NotificationRow({
         notification.attention && 'bg-m3-primary/8 ring-m3-primary/15 ring-1',
       )}
     >
-      <Popover.Close
-        data-row-trigger=""
-        render={
-          <RippleButton variant={null} size={null} rippleVariant="stealth" />
-        }
-        className="min-w-0 flex-1 shrink items-start justify-start gap-2 rounded-lg p-2 text-left font-normal whitespace-normal"
-        onClick={() => openSession(notification)}
-      >
+      <div className="relative flex min-w-0 flex-1 items-start gap-2 p-2 text-sm">
         <NotificationAvatar
           notification={notification}
           className={cn(!unread && 'opacity-70')}
         />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-1">
-            <span className="truncate font-medium">
-              {notification.actorName}
-            </span>
-            <span className="text-muted-foreground ml-auto shrink-0 text-xs">
-              {formatRelativeTime(
-                notification.readAt ?? notification._creationTime,
-              )}
-            </span>
-          </span>
-          {notificationRequestLabel(notification) && (
-            <span className="text-m3-primary block text-xs font-medium">
-              {notificationRequestLabel(notification)}
-            </span>
-          )}
-          <span className="line-clamp-2">{notificationBody(notification)}</span>
-          <span className="text-muted-foreground block truncate text-xs">
-            {notification.sessionTitle}
-          </span>
-        </span>
-      </Popover.Close>
+        <NotificationMessage
+          notification={notification}
+          onOpen={() => openSession(notification)}
+          inbox
+        />
+      </div>
       {notification.approvalActions.length > 0 && (
         <div className="order-last w-full px-2 pb-2 pl-12">
           <NotificationApprovalActions

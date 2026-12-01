@@ -6,6 +6,7 @@ import {
   sourceDelimiterRanges,
 } from '@/lib/tiptap/inline-source'
 import { blockLines } from '@/lib/tiptap/lines'
+import { headingPrefixSize } from '@/lib/tiptap/source-headings'
 import { codeDelimiters } from '@/lib/tiptap/source-normalize'
 import type { Command } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
@@ -106,6 +107,7 @@ function applySourceFormat(
 function wrapSelection(tr: Transaction, format: SourceFormat): void {
   const { from, to, anchor, head } = tr.selection
   const ranges = selectionRanges(tr, format)
+  if (!ranges.length) return
   const mapStart = tr.mapping.maps.length
 
   for (const range of ranges.reverse()) {
@@ -136,7 +138,7 @@ function selectionRanges(tr: Transaction, format: SourceFormat): WrapRange[] {
     if (!node.isTextblock) return
 
     for (const line of blockLines(node, pos + 1)) {
-      const start = Math.max(from, line.start)
+      const start = Math.max(from, line.start, pos + 1 + headingPrefixSize(node))
       const end = Math.min(to, line.start + line.text.length)
       if (end < start) continue
 
@@ -188,7 +190,7 @@ export const clearSourceFormatting: Command = ({ editor, tr, dispatch }) => {
 
   const { from, to } = selection
   const spans = collectSourceSpans(tr.doc, editor.markdown).filter(
-    (span) => from <= span.to && to >= span.from,
+    (span) => span.format !== 'heading' && from <= span.to && to >= span.from,
   )
 
   if (dispatch) {

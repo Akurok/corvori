@@ -257,6 +257,22 @@ test('a shell exit leaves focus on the control the user moved to', async ({
   await expect(trigger).toBeFocused()
 })
 
+test('shows only the scope for session and agent working directories', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=notes&id=notes&shellReports&shellCwd')
+  const work = page.getByRole('button', { name: /Expand work: Ran 2 commands/ })
+  await work.click()
+  const sessionCommand = page.getByRole('button', { name: /printf agent1/ })
+  const agentCommand = page.getByRole('button', { name: /printf agent2/ })
+  await expect(sessionCommand.getByText('cwd: session://', { exact: true }))
+    .toBeVisible()
+  await expect(agentCommand.getByText('cwd: agent://', { exact: true }))
+    .toBeVisible()
+  await expect(page.getByText('cwd: workspace://scripts/', { exact: true }))
+    .toBeVisible()
+})
+
 for (const grouped of [true, false]) {
   test(`shell commands and reports share shell groups (grouped=${grouped})`, async ({
     page,

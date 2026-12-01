@@ -145,6 +145,32 @@ describe('streaming scroll holds', () => {
 })
 
 describe('following streamed output', () => {
+  test('keeps following after a transcript expansion', async () => {
+    scroller.keepFollowingOnLayout = true
+    scroller.setImmediate(true)
+    intersect()
+    await Promise.resolve()
+
+    const trigger = document.createElement('button')
+    trigger.setAttribute('aria-expanded', 'false')
+    content.append(trigger)
+    trigger.addEventListener('click', () => scroller.holdLayoutPosition())
+    scrollHeight += 120
+    trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    window.dispatchEvent(new PointerEvent('pointerup'))
+    trigger.click()
+    scrollHeight += 240
+    resize()
+    scrollFrame?.(performance.now())
+    expect(content.scrollTop).toBe(1560)
+    expect(scroller.coordinator.kind).toBe('follow')
+
+    scrollHeight += 80
+    mutate()
+    scrollFrame?.(performance.now())
+    expect(content.scrollTop).toBe(1640)
+  })
+
   test('compensates shrink remeasurement until the user scrolls away', async () => {
     intersect()
     await Promise.resolve()
@@ -245,6 +271,7 @@ describe('collapsing layout ownership', () => {
   })
 
   test('restores the offset after temporary shrinkage and releases on user input', () => {
+    scroller.keepFollowingOnLayout = true
     content.scrollTop = 1000
     scroller.holdLayoutPosition()
     expect(scroller.coordinator.kind).toBe('layout')

@@ -63,6 +63,7 @@ export class Scroller {
   onSettle: (() => void) | null = null
   onFollowRelease: (() => void) | null = null
   onPositionChange: ((autoScrolling: boolean) => void) | null = null
+  keepFollowingOnLayout: boolean
 
   constructor(options: AutoScrollerOptions = {}) {
     this.animation = new FollowAnimation({
@@ -91,6 +92,7 @@ export class Scroller {
     })
     this.coordinator = options.coordinator ?? new ScrollCoordinator()
     this._enabled = options.enabled ?? true
+    this.keepFollowingOnLayout = options.keepFollowingOnLayout ?? false
     this.onSettle = options.onSettle ?? null
     this.onFollowRelease = options.onFollowRelease ?? null
     this.onPositionChange = options.onPositionChange ?? null
@@ -399,6 +401,11 @@ export class Scroller {
   holdLayoutPosition = (anchor?: ScrollLayoutAnchor) => {
     const target = this.target
     if (!target) return
+    const followingTail = this.isFollowing && this._stopCondition === null
+    if (this.keepFollowingOnLayout && anchor === undefined && followingTail) {
+      return
+    }
+
     const atBottom = getDistanceFromBottom(target) <= BOTTOM_EDGE_TOLERANCE
     const holdingBottom = this.layoutPosition?.anchor === 'bottom'
     const layoutAnchor =
@@ -585,7 +592,14 @@ export class Scroller {
             this._resumeAtBottom()
           }
         },
-        start: () => {
+        start: (target) => {
+          const expansionTrigger =
+            this.keepFollowingOnLayout &&
+            target instanceof Element &&
+            target.closest('button[aria-expanded]')
+          if (expansionTrigger && this.contentEl?.contains(expansionTrigger)) {
+            return
+          }
           this.coordinator.interrupt()
           this._manualScrollActive = true
           this._stopCondition = null
