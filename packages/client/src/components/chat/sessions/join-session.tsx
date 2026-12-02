@@ -3,6 +3,7 @@ import type { RippleButtonProps } from '@/components/ui'
 import { useRedeemToken } from '@/hooks/chat/sharing'
 import { useHttpAction } from '@/hooks/http'
 import { joinAvatarUploadForm } from '@/lib/chat/avatar'
+import { sessionPath } from '@/lib/chat/paths'
 import { extractErrorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
@@ -105,7 +106,7 @@ function JoinSession({ onClose }: { onClose: () => void }) {
         return
       }
       onClose()
-      navigate(`/?id=${sessionId}`, { replace: true })
+      navigate(sessionPath(sessionId))
     } catch (error) {
       setProblem(
         error instanceof ConvexError

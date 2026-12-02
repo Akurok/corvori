@@ -223,7 +223,7 @@ export const messagesWindowArgsValidator = v.object({
   /** A page boundary, a message to locate, or the session edge. */
   anchor: v.union(
     v.object({ position: v.string() }),
-    v.object({ messageId: v.id('messages') }),
+    v.object({ messageId: v.string() }),
     v.null(),
   ),
   /** Includes the anchor message by default; false starts strictly beyond it. */

@@ -220,7 +220,7 @@ function AgentSettingsDialog() {
     avatarCleared
 
   function close() {
-    view.close()
+    closeGuard.allow(view.close)
   }
 
   function discard() {
@@ -249,7 +249,7 @@ function AgentSettingsDialog() {
   function confirmPending() {
     const action = pendingAction?.proceed
     discard()
-    action?.()
+    if (action) closeGuard.allow(action)
   }
 
   function handleStageAvatar(file: File | null) {
@@ -280,7 +280,7 @@ function AgentSettingsDialog() {
 
   async function savePending() {
     const action = pendingAction?.proceed
-    if (action && (await apply())) action()
+    if (action && (await apply())) closeGuard.allow(action)
   }
 
   function switchToUserSettings() {

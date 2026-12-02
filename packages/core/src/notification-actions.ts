@@ -23,10 +23,14 @@ export type NotificationWorkerAction = {
   openSession?: boolean
 }
 
+export function taskRunPath(runId: string) {
+  return '/tasks/runs/' + encodeURIComponent(runId)
+}
+
 /** Opens a task result even if its original session has since been deleted. */
 export function notificationPath(sessionId: string, taskRunId?: string) {
   return taskRunId
-    ? '/tasks/runs/' + encodeURIComponent(taskRunId)
+    ? taskRunPath(taskRunId)
     : '/?id=' + encodeURIComponent(sessionId)
 }
 

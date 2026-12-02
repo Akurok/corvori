@@ -29,7 +29,7 @@ function readRawParam(search: string, name: string): string | undefined {
     if (!pair) continue
     const equals = pair.indexOf('=')
     const key = equals === -1 ? pair : pair.slice(0, equals)
-    if (decodeURIComponent(key) !== name) continue
+    if (safeDecode(key) !== name) continue
     return equals === -1 ? '' : pair.slice(equals + 1)
   }
 

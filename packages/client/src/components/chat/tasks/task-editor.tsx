@@ -16,6 +16,7 @@ import {
 import { useIsAdmin } from '@/hooks/chat/tools'
 import { taskDraftKey } from '@/lib/chat/editor-draft-store'
 import { extractErrorMessage } from '@/lib/errors'
+import { backToPrevious } from '@/lib/navigation'
 import type { EditorDocumentHandle } from '@/lib/tiptap/handle'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
@@ -174,9 +175,13 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
     if (next !== folderId) resetGrants({ folderId: next as typeof folderId })
   }
 
+  function returnToTask() {
+    if (!backToPrevious(back)) navigate(back, { replace: true })
+  }
+
   function close() {
     draft.clear()
-    navigate(back)
+    returnToTask()
   }
 
   async function submit(event: React.SyntheticEvent<HTMLFormElement>) {
@@ -204,7 +209,8 @@ export function TaskEditor({ task }: { task?: Doc<'scheduledTasks'> }) {
       })
       if (!mounted.current) return
       draft.clear()
-      navigate('/tasks/' + id, { replace: true })
+      if (task) returnToTask()
+      else navigate('/tasks/' + id, { replace: true })
     } catch (cause) {
       if (!mounted.current) return
       setFailure(extractErrorMessage(cause))

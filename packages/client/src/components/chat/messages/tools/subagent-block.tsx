@@ -1,4 +1,5 @@
 import { hasToolFailed } from '@/lib/chat/parts'
+import { sessionPath } from '@/lib/chat/paths'
 import { abbreviateNumber } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -48,7 +49,7 @@ export function useSubagentInfo(
       ? 'failed'
       : subagentStatus(part.state, childSessionId, live),
     openSession: childSessionId
-      ? () => navigate(`/?id=${childSessionId}`)
+      ? () => navigate(sessionPath(childSessionId))
       : undefined,
   }
 }

@@ -2,6 +2,8 @@ import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
+import { navigationRun, navigationTask } from './fixtures/navigation-task'
+
 const flags = new URLSearchParams(location.search)
 const shellTheme = flags.has('shellTheme')
 const theme = (source: string) => ({ source, light: {}, dark: {} })
@@ -33,10 +35,12 @@ const agents = Array.from(
     lastSelectedAt: 30 - index,
   }),
 )
+let task = navigationTask
 let settings: Record<string, unknown> = {
   ...DEFAULT_SETTINGS,
   recentAgentId: flags.has('noAgent') ? undefined : 'agent-0',
   recentModel: 'fixture-model',
+  ...(flags.has('taskNavigation') && { recentReasoning: 'medium' }),
   ...(shellTheme && { theme: theme('#274cad'), themeMode: 'light' }),
 }
 let providersAdded = !flags.has('noProviders')
@@ -85,8 +89,9 @@ window.addEventListener('load-agent-page', () => {
 
 function query(name: string, args: Record<string, unknown>): unknown {
   if (name === 'sessionShares:preview') {
-    if (args.token === 'member')
+    if (args.token === 'member') {
       return { isMember: true, sessionId: 'shared-session' }
+    }
     if (args.token !== 'invite' && args.token !== 'returning') return null
     return {
       isMember: false,
@@ -102,23 +107,42 @@ function query(name: string, args: Record<string, unknown>): unknown {
   if (
     !resolved &&
     ['providers:list', 'settings:get', 'prompts:list'].includes(name)
-  )
+  ) {
     return undefined
+  }
+  if (name === 'scheduledTasks:runDestination') {
+    return args.runId === navigationRun._id
+      ? { taskId: task._id, sessionId: navigationRun.sessionId }
+      : null
+  }
+  if (name === 'scheduledTasks:get') {
+    return args.taskId === task._id ? task : null
+  }
+  if (name === 'scheduledTasks:list') {
+    return { page: [task], isDone: true, continueCursor: '' }
+  }
+  if (name === 'scheduledTasks:history') {
+    return { page: [navigationRun], isDone: true, continueCursor: '' }
+  }
   if (name === 'settings:get') return settings
   if (name === 'users:getProfile') return { _id: 'owner', role: 'admin' }
-  if (name === 'providers:list')
+  if (name === 'providers:list') {
     return providersAdded ? [{ _id: 'provider', enabled: true }] : []
-  if (name === 'models:list')
+  }
+  if (name === 'models:list') {
     return { models: [{ id: 'fixture-model', label: 'Fixture model' }] }
-  if (shellTheme && name === 'sessions:get')
+  }
+  if (shellTheme && name === 'sessions:get') {
     return {
       _id: args.sessionId,
       activeAgentId: args.sessionId,
       ownerId: 'owner',
     }
+  }
   if (shellTheme && name === 'chat:messagesWindow') {
-    if (!sessionMessagesResolved && args.sessionId === 'agent-1')
+    if (!sessionMessagesResolved && args.sessionId === 'agent-1') {
       return undefined
+    }
     return {
       page: args.sessionId === 'agent-1' ? themedSessionMessages : [],
       hasOlder: false,
@@ -127,12 +151,14 @@ function query(name: string, args: Record<string, unknown>): unknown {
     }
   }
   if (shellTheme && name === 'chat:getActiveStream') return null
-  if (shellTheme && name === 'sessionAgents:list')
+  if (shellTheme && name === 'sessionAgents:list') {
     return agentDetailsResolved ? [] : undefined
+  }
   if (name === 'agents:get') {
     const deferredAgentId = shellTheme ? 'agent-1' : settings.recentAgentId
-    if (!agentDetailsResolved && args.agentId === deferredAgentId)
+    if (!agentDetailsResolved && args.agentId === deferredAgentId) {
       return undefined
+    }
     return agents.find((agent) => agent._id === args.agentId) ?? null
   }
   if (name === 'agents:list') return agents
@@ -148,8 +174,9 @@ function query(name: string, args: Record<string, unknown>): unknown {
       )
       .sort((a, b) => b.lastSelectedAt - a.lastSelectedAt)
     const start = Number(cursor ?? 0)
-    if (flags.has('deferAgentPages') && start >= agentPageLimit)
+    if (flags.has('deferAgentPages') && start >= agentPageLimit) {
       return undefined
+    }
     return {
       page: matches.slice(start, start + numItems),
       continueCursor: String(start + numItems),
@@ -173,7 +200,7 @@ function query(name: string, args: Record<string, unknown>): unknown {
       },
     ]
   }
-  if (name === 'sessionFolders:get')
+  if (name === 'sessionFolders:get') {
     return {
       _id: args.folderId,
       ownerId: 'owner',
@@ -185,6 +212,7 @@ function query(name: string, args: Record<string, unknown>): unknown {
         ? undefined
         : { path: '/project', workspaceId: args.folderId, revision: 0 },
     }
+  }
   if (args.paginationOpts) return { page: [], isDone: true, continueCursor: '' }
   if (name === 'tools:list') return [{ name: 'shell' }, { name: 'read_file' }]
   if (name === 'skills:getHome') return null
@@ -229,6 +257,11 @@ const client = {
   ) {
     const name = getFunctionName(reference)
     if (name === 'sessionShares:redeem') return 'shared-session'
+    if (name === 'scheduledTasks:save') {
+      task = { ...task, ...(args.definition as Partial<typeof task>) }
+      update()
+      return task._id
+    }
     if (name === 'agents:select') {
       if (flags.has('failSelection')) throw new Error('Selection failed')
       const agent = agents.find((entry) => entry._id === args.agentId)
@@ -243,8 +276,9 @@ const client = {
       }
       settings = { ...settings, recentAgentId: args.agentId ?? undefined }
     }
-    if (name === 'settings:update')
+    if (name === 'settings:update') {
       settings = { ...settings, ...(args.patch as object) }
+    }
     update()
   },
   async action(
@@ -252,8 +286,16 @@ const client = {
     args: Record<string, unknown>,
   ) {
     sentMessages.push({ name: getFunctionName(reference), args })
-    if (flags.has('failCreate') && sentMessages.length === 1)
+    if (flags.has('deferCreate')) {
+      await new Promise<void>((resolve) => {
+        window.addEventListener('complete-create', () => resolve(), {
+          once: true,
+        })
+      })
+    }
+    if (flags.has('failCreate') && sentMessages.length === 1) {
       throw new Error('Fixture creation failed')
+    }
     return { sessionId: 'created-session' }
   },
 }

@@ -1,20 +1,11 @@
-import {
-  ConfirmDialog,
-  ContextMenu,
-  RippleButton,
-  Tooltip,
-  useOptionalSidebar,
-} from '@/components/ui'
+import { ConfirmDialog, ContextMenu, RippleButton, Tooltip, useOptionalSidebar } from '@/components/ui'
 import { useAccountId } from '@/hooks/account-scope'
-import {
-  useSession,
-  useSessionIsActive,
-  useSessionIsStreaming,
-} from '@/hooks/chat'
+import { useSession, useSessionIsActive, useSessionIsStreaming } from '@/hooks/chat'
 import { useHoverScroll } from '@/hooks/hover-scroll'
 import { formatRelativeTime } from '@/lib'
 import type { SessionParticipant } from '@/lib/chat'
 import { triggerJsonDownload } from '@/lib/chat/io'
+import { sessionPath } from '@/lib/chat/paths'
 import { toastError } from '@/lib/notifications'
 import { setSelectedSessionFolder } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
@@ -22,19 +13,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useDraggable } from '@dnd-kit/core'
 import { useAction, useMutation } from 'convex/react'
-import {
-  BotIcon,
-  CopyIcon,
-  DownloadIcon,
-  EyeIcon,
-  EyeOffIcon,
-  FolderInputIcon,
-  PencilIcon,
-  PinIcon,
-  PinOffIcon,
-  TrashIcon,
-  UserIcon,
-} from 'lucide-react'
+import { BotIcon, CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, FolderInputIcon, PencilIcon, PinIcon, PinOffIcon, TrashIcon, UserIcon } from 'lucide-react'
 import { memo, useState } from 'react'
 import { useLocation } from 'wouter'
 
@@ -89,12 +68,11 @@ export const SessionRow = memo(function SessionRow({
 
   function handleSelect() {
     setSelectedSessionFolder(userId, item?.folderId ?? null)
-    navigate(`/?id=${id}`, { replace: true })
+    navigate(sessionPath(id))
     sidebar?.close()
   }
 
   async function handleDelete() {
-    if (isActive) navigate('/', { replace: true })
     await removeSession({ sessionId: id as Id<'sessions'> })
   }
 
@@ -104,7 +82,7 @@ export const SessionRow = memo(function SessionRow({
       const { sessionId } = await duplicateSession({
         sessionId: id as Id<'sessions'>,
       })
-      navigate(`/?id=${sessionId}`, { replace: true })
+      navigate(sessionPath(sessionId))
       sidebar?.close()
     } catch (err) {
       toastError(err, 'Could not duplicate session')
@@ -134,7 +112,7 @@ export const SessionRow = memo(function SessionRow({
   return (
     <>
       <ContextMenu>
-        <ContextMenu.Trigger className="w-full">
+        <ContextMenu.Trigger className='w-full'>
           <Tooltip>
             <Tooltip.Trigger
               render={
@@ -142,7 +120,7 @@ export const SessionRow = memo(function SessionRow({
                   ref={setNodeRef}
                   {...listeners}
                   {...attributes}
-                  variant="stealth"
+                  variant='stealth'
                   className={cn(
                     'h-auto w-full flex-col items-stretch gap-0.5 rounded-md px-2 py-2 select-none',
                     isActive && 'bg-m3-surface-container-high',
@@ -151,38 +129,38 @@ export const SessionRow = memo(function SessionRow({
                   onHoverStart={scrollTitle}
                   onHoverEnd={resetTitle}
                 >
-                  <span className="flex w-full items-center gap-1.5">
+                  <span className='flex w-full items-center gap-1.5'>
                     <SessionStatusDot
                       unread={hasUnreadNotification}
                       streaming={isStreaming}
                     />
                     {item.hidden && (
-                      <EyeOffIcon className="text-muted-foreground" />
+                      <EyeOffIcon className='text-muted-foreground' />
                     )}
                     <span
                       ref={titleRef}
-                      className="min-w-0 flex-1 truncate text-start"
+                      className='min-w-0 flex-1 truncate text-start'
                     >
                       {displayTitle}
                     </span>
                   </span>
 
                   {!item.pinned && showFolder && (
-                    <span className="text-muted-foreground truncate text-start text-xs">
+                    <span className='text-muted-foreground truncate text-start text-xs'>
                       {item.folderPath ?? item.folderName ?? 'No folder'}
                     </span>
                   )}
-                  <span className="text-muted-foreground flex w-full items-center gap-1.5 text-xs">
+                  <span className='text-muted-foreground flex w-full items-center gap-1.5 text-xs'>
                     {item.participants.length > 0 && (
                       <ParticipantStack participants={item.participants} />
                     )}
-                    <span className="shrink-0">
+                    <span className='shrink-0'>
                       {formatRelativeTime(timestamp)}
                     </span>
                     {showPreview && (
                       <>
-                        <span className="shrink-0">•</span>
-                        <span className="min-w-0 flex-1 truncate text-start font-normal">
+                        <span className='shrink-0'>•</span>
+                        <span className='min-w-0 flex-1 truncate text-start font-normal'>
                           {item.lastMessagePreview}
                         </span>
                       </>
@@ -195,15 +173,14 @@ export const SessionRow = memo(function SessionRow({
           </Tooltip>
         </ContextMenu.Trigger>
 
-        <ContextMenu.Content className="min-w-32">
+        <ContextMenu.Content className='min-w-32'>
           <ContextMenu.Item
             disabled={dropPending}
             onSelect={() =>
               void pin({
                 sessionId: id as Id<'sessions'>,
                 pinned: !item.pinned,
-              }).catch(toastError)
-            }
+              }).catch(toastError)}
           >
             {item.pinned ? <PinOffIcon /> : <PinIcon />}
             {item.pinned ? 'Unpin' : 'Pin'}
@@ -233,7 +210,7 @@ export const SessionRow = memo(function SessionRow({
           </ContextMenu.Item>
           <ContextMenu.Separator />
           <ContextMenu.Item
-            variant="destructive"
+            variant='destructive'
             onSelect={() => setConfirmDeleteOpen(true)}
           >
             <TrashIcon />
@@ -252,10 +229,10 @@ export const SessionRow = memo(function SessionRow({
       <ConfirmDialog
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}
-        variant="destructive"
-        title="Delete session?"
-        description="This session and its messages will be deleted."
-        confirmText="Delete"
+        variant='destructive'
+        title='Delete session?'
+        description='This session and its messages will be deleted.'
+        confirmText='Delete'
         onConfirm={handleDelete}
       />
     </>
@@ -272,8 +249,11 @@ function SessionStatusDot({
 }) {
   if (!unread && !streaming) return null
 
-  const label =
-    unread && streaming ? 'Unread, streaming' : unread ? 'Unread' : 'Streaming'
+  const label = unread && streaming
+    ? 'Unread, streaming'
+    : unread
+    ? 'Unread'
+    : 'Streaming'
   return (
     <span
       aria-label={label}
@@ -294,19 +274,19 @@ function ParticipantStack({
   const extra = participants.length - shown.length
 
   return (
-    <span className="flex shrink-0 items-center -space-x-1.5">
+    <span className='flex shrink-0 items-center -space-x-1.5'>
       {shown.map((participant) => (
         <SessionAvatar
           key={participant.id}
           avatarId={participant.avatarId}
-          size="xs"
-          className="ring-m3-surface ring-2"
-          fallbackIcon={
-            participant.kind === 'agent' ? <BotIcon /> : <UserIcon />
-          }
+          size='xs'
+          className='ring-m3-surface ring-2'
+          fallbackIcon={participant.kind === 'agent'
+            ? <BotIcon />
+            : <UserIcon />}
         />
       ))}
-      {extra > 0 && <span className="pl-2.5">+{extra}</span>}
+      {extra > 0 && <span className='pl-2.5'>+{extra}</span>}
     </span>
   )
 }

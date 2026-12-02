@@ -2,14 +2,11 @@ import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import type { useMessageStore } from '@/hooks/chat'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
 import { workForMessage } from '@/lib/chat/adjacent-work'
-import type { WindowAnchor } from '@/lib/chat/message-store'
+import type { MessageWindowMetadata, WindowAnchor } from '@/lib/chat/message-store'
 import { revealNote } from '@/lib/chat/note-state'
 import type { PartAddress } from '@/lib/chat/parts'
-import { type MessageRow, findPartRow, findToolRow } from '@/lib/chat/rows'
-import {
-  type ScrollRowAddress,
-  findScrollContentRow,
-} from '@/lib/chat/scroll-address'
+import { findPartRow, findToolRow, type MessageRow } from '@/lib/chat/rows'
+import { findScrollContentRow, type ScrollRowAddress } from '@/lib/chat/scroll-address'
 import { openToolBlock } from '@/lib/chat/tool-expansion'
 import { scrollAnchorElement } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
@@ -20,11 +17,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 type SeekOptions = {
   anchorAround: (target: WindowAnchor) => void
   rows: MessageRow[]
+  unavailableSeek?: MessageWindowMetadata['unavailableSeek']
   messageStore: ReturnType<typeof useMessageStore>
 }
 
 export type SeekTargetOptions = {
   kind?: 'restore' | 'navigate'
+  /** Resolve URL targets by ID even if the caller has no local metadata. */
+  anchorById?: boolean
+  signal?: AbortSignal
   onCancelled?: () => void
   /** Offset (px) of the anchor row's top from the nav-padding line. */
   offset?: number
@@ -44,7 +45,7 @@ export type SeekTargetOptions = {
   /** Called once the target has been reached and its position has settled. */
   onSettled?: () => void
   /** Called when the message can't be located even after anchoring the window. */
-  onNotFound?: () => void
+  onNotFound?: (missing?: 'message' | 'segment') => void
 }
 
 /** Row index and element to measure for alignment. */
@@ -57,8 +58,8 @@ function isReasoningHeaderForMessage(row: MessageRow, id: string): boolean {
 function findVisibleMessageRowIndex(rows: MessageRow[], id: string): number {
   const index = rows.findIndex(
     (row) =>
-      (row.messageId === id && row.kind !== 'note-group') ||
-      (row.kind === 'work' && Boolean(workForMessage(row, id))),
+      (row.messageId === id && row.kind !== 'note-group')
+      || (row.kind === 'work' && Boolean(workForMessage(row, id))),
   )
   if (index >= 0 && rows[index].kind !== 'footer') return index
 
@@ -76,11 +77,12 @@ function resolveAlignTarget(
   const content = rowAddress
     ? findScrollContentRow(rows, id, rowAddress)
     : undefined
-  if (content)
+  if (content) {
     return {
       index: rows.indexOf(content),
       selector: `[data-row-key="${CSS.escape(content.key)}"]`,
     }
+  }
   if (rowKey !== undefined) {
     const keyIndex = rows.findIndex((row) => row.key === rowKey)
     if (keyIndex >= 0) {
@@ -117,112 +119,118 @@ const NOT_FOUND_TIMEOUT_MS = 4000
 /** Scrolls to a specific message, anchoring the window around it if unloaded. */
 export function useSeek(
   deps: ScrollDeps,
-  { anchorAround, rows, messageStore }: SeekOptions,
+  { anchorAround, rows, unavailableSeek, messageStore }: SeekOptions,
 ) {
   const { scroller, virtuaRef, rowsRef, topPadding } = deps
   const { holdPosition, coordinator } = scroller
   const operationRef = useRef<ScrollOperation | null>(null)
   const seekSettleRef = useRef<(() => void) | null>(null)
+  const [seekTick, setSeekTick] = useState(0)
 
   const pendingTargetRef = useRef<
     | ({
-        id: string
-        creationTime?: number
-        segmentIndex?: number
-        offset: number
-        anchored: boolean
-      } & SeekTargetOptions)
+      id: string
+      creationTime?: number
+      segmentIndex?: number
+      offset: number
+      anchored: boolean
+    } & SeekTargetOptions)
     | null
   >(null)
-  const [seekTick, setSeekTick] = useState(0)
 
   const notFoundTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const clearNotFoundTimer = useCallback(() => {
     if (notFoundTimerRef.current !== null) {
       clearTimeout(notFoundTimerRef.current)
       notFoundTimerRef.current = null
     }
   }, [])
-  const abandonTarget = useCallback(() => {
+
+  const abandonTarget = useCallback((
+    missing?: 'message' | 'segment',
+  ) => {
     clearNotFoundTimer()
     const target = pendingTargetRef.current
     pendingTargetRef.current = null
     operationRef.current?.finish()
-    target?.onNotFound?.()
+    target?.onNotFound?.(missing)
   }, [clearNotFoundTimer])
 
   // Prepare a message scroll event
-  const requestScrollToMessage = useCallback(
-    (
-      id: string,
-      creationTime?: number,
-      segmentIndex?: number,
-      options?: SeekTargetOptions,
-    ) => {
-      const operation = coordinator.begin(options?.kind ?? 'navigate')
-      if (!operation) {
-        options?.onCancelled?.()
-        return
-      }
-      operationRef.current = operation
-      operation.onCancel(() => {
-        clearNotFoundTimer()
-        pendingTargetRef.current = null
-        seekSettleRef.current?.()
-        options?.onCancelled?.()
-      })
+  const requestScrollToMessage = useCallback((
+    id: string,
+    creationTime?: number,
+    segmentIndex?: number,
+    options?: SeekTargetOptions,
+  ) => {
+    if (options?.signal?.aborted) return
+    const operation = coordinator.begin(options?.kind ?? 'navigate')
+    if (!operation) {
+      options?.onCancelled?.()
+      return
+    }
+    operationRef.current = operation
+    options?.signal?.addEventListener(
+      'abort',
+      () => {
+        if (operation.isCurrent()) coordinator.cancel()
+      },
+      { once: true },
+    )
+    operation.onCancel(() => {
       clearNotFoundTimer()
-      pendingTargetRef.current = {
-        ...options,
-        id,
-        creationTime,
-        segmentIndex: segmentIndex ?? options?.part?.segmentIndex,
-        offset: options?.offset ?? 0,
-        anchored: false,
-      }
-      holdPosition() // disable autoscroller
-      setSeekTick((tick) => tick + 1)
-    },
-    [holdPosition, clearNotFoundTimer, coordinator],
-  )
+      pendingTargetRef.current = null
+      seekSettleRef.current?.()
+      options?.onCancelled?.()
+    })
+    clearNotFoundTimer()
+    pendingTargetRef.current = {
+      ...options,
+      id,
+      creationTime,
+      segmentIndex: segmentIndex ?? options?.part?.segmentIndex,
+      offset: options?.offset ?? 0,
+      anchored: false,
+    }
+    holdPosition() // disable autoscroller
+    setSeekTick((tick) => tick + 1)
+  }, [holdPosition, clearNotFoundTimer, coordinator])
 
-  const scrollToMessage = useCallback(
-    (id: string) => {
-      const isNote = messageStore
-        .getRows()
-        .some((row) => row.kind === 'hidden' && row.messageId === id)
-      if (isNote) {
-        requestScrollToMessage(id)
-        return
-      }
-      const operation = coordinator.begin('navigate')
-      if (!operation) return
-      holdPosition()
-      const index = findVisibleMessageRowIndex(rows, id)
-      if (index < 0) {
-        operation.finish()
-        return
-      }
-      virtuaRef.current?.scrollToIndex(index, {
-        align: 'nearest',
-        offset: -getNavPaddingPx(topPadding),
-      })
+  const scrollToMessage = useCallback((id: string) => {
+    const isNote = messageStore
+      .getRows()
+      .some((row) => row.kind === 'hidden' && row.messageId === id)
+    if (isNote) {
+      requestScrollToMessage(id)
+      return
+    }
+    const operation = coordinator.begin('navigate')
+    if (!operation) return
+    holdPosition()
+    const index = findVisibleMessageRowIndex(rows, id)
+    if (index < 0) {
       operation.finish()
-    },
-    [
-      rows,
-      topPadding,
-      virtuaRef,
-      coordinator,
-      holdPosition,
-      messageStore,
-      requestScrollToMessage,
-    ],
-  )
+      return
+    }
+    virtuaRef.current?.scrollToIndex(index, {
+      align: 'nearest',
+      offset: -getNavPaddingPx(topPadding),
+    })
+    operation.finish()
+  }, [
+    rows,
+    topPadding,
+    virtuaRef,
+    coordinator,
+    holdPosition,
+    messageStore,
+    requestScrollToMessage,
+  ])
 
   // Scroll to a target until its top settles at the offset below the nav padding
-  const scrollToTargetSettled = useCallback(
-    (target: {
+  const scrollToTargetSettled = useCallback((
+    target: {
       id: string
       offset: number
       rowKey?: string
@@ -230,48 +238,48 @@ export function useSeek(
       contentOffset?: boolean
       toolCallId?: string
       onSettled?: () => void
-    }) => {
-      seekSettleRef.current?.()
-      const topPaddingPx = getNavPaddingPx(topPadding)
-
-      seekSettleRef.current = trackUntilSettled(
-        () => {
-          if (!operationRef.current?.isCurrent()) return 0
-          const resolved = resolveAlignTarget(
-            rowsRef.current,
-            target.id,
-            target.rowKey,
-            target.rowAddress,
-          )
-          if (!resolved) return null
-
-          const el = findAlignElement(resolved, target.toolCallId)
-          // Bring it closer if it's not mounted yet
-          if (!el) {
-            virtuaRef.current?.scrollToIndex(resolved.index, {
-              align: 'start',
-              offset: -topPaddingPx,
-            })
-            return null
-          }
-
-          const node = target.contentOffset ? scrollAnchorElement(el) : el
-          const delta =
-            node.getBoundingClientRect().top - topPaddingPx - target.offset
-          if (Math.abs(delta) > 1) window.scrollBy({ top: delta })
-          return delta
-        },
-        {
-          onDone: () => {
-            if (!operationRef.current?.isCurrent()) return
-            operationRef.current.finish()
-            target.onSettled?.()
-          },
-        },
-      )
     },
-    [topPadding, rowsRef, virtuaRef],
-  )
+  ) => {
+    seekSettleRef.current?.()
+    const topPaddingPx = getNavPaddingPx(topPadding)
+
+    seekSettleRef.current = trackUntilSettled(
+      () => {
+        if (!operationRef.current?.isCurrent()) return 0
+        const resolved = resolveAlignTarget(
+          rowsRef.current,
+          target.id,
+          target.rowKey,
+          target.rowAddress,
+        )
+        if (!resolved) return null
+
+        const el = findAlignElement(resolved, target.toolCallId)
+        // Bring it closer if it's not mounted yet
+        if (!el) {
+          virtuaRef.current?.scrollToIndex(resolved.index, {
+            align: 'start',
+            offset: -topPaddingPx,
+          })
+          return null
+        }
+
+        const node = target.contentOffset ? scrollAnchorElement(el) : el
+        const delta = node.getBoundingClientRect().top - topPaddingPx
+          - target.offset
+        if (Math.abs(delta) > 1) window.scrollBy({ top: delta })
+        return delta
+      },
+      {
+        onDone: () => {
+          if (!operationRef.current?.isCurrent()) return
+          operationRef.current.finish()
+          target.onSettled?.()
+        },
+      },
+    )
+  }, [topPadding, rowsRef, virtuaRef])
+
   useEffect(
     () => () => {
       seekSettleRef.current?.()
@@ -279,45 +287,45 @@ export function useSeek(
     },
     [],
   )
+
   useEffect(() => clearNotFoundTimer, [clearNotFoundTimer])
 
-  const resolveBlockRow = useCallback(
-    (messageId: string, options: SeekTargetOptions) => {
-      if (!options.toolCallId && !options.part) return undefined
-      const message = messageStore.getMessage(messageId)
-      if (!message) return undefined
-      const record = messageStore.getMessageMetadata(messageId)
-      const storedRows = messageStore.getRows()
-      if (options.toolCallId) {
-        const visible = findToolRow(rows, message, record, options.toolCallId)
-        if (visible?.kind === 'work' && visible.combined) return visible
-        return findToolRow(storedRows, message, record, options.toolCallId)
-      }
-      if (options.part) {
-        return findPartRow(storedRows, message, record, options.part)
-      }
-    },
-    [messageStore, rows],
-  )
+  const resolveBlockRow = useCallback((
+    messageId: string,
+    options: SeekTargetOptions,
+  ) => {
+    if (!options.toolCallId && !options.part) return undefined
+    const message = messageStore.getMessage(messageId)
+    if (!message) return undefined
+    const record = messageStore.getMessageMetadata(messageId)
+    const storedRows = messageStore.getRows()
+    if (options.toolCallId) {
+      const visible = findToolRow(rows, message, record, options.toolCallId)
+      if (visible?.kind === 'work' && visible.combined) return visible
+      return findToolRow(storedRows, message, record, options.toolCallId)
+    }
+    if (options.part) {
+      return findPartRow(storedRows, message, record, options.part)
+    }
+  }, [messageStore, rows])
 
   // Resolve a pending scroll target, anchoring the window around it if needed
   useEffect(() => {
     const target = pendingTargetRef.current
     if (!target || !operationRef.current?.isCurrent()) return
 
-    const loaded =
-      target.segmentIndex === undefined
-        ? rows.some((row) => row.messageId === target.id) ||
-          messageStore.getRows().some((row) => row.messageId === target.id)
-        : messageStore
-            .getRows()
-            .some(
-              (row) =>
-                row.messageId === target.id &&
-                (row.kind === 'hidden' ||
-                  (row.kind === 'group' &&
-                    row.segmentIndex === target.segmentIndex)),
-            )
+    const loaded = target.segmentIndex === undefined
+      ? rows.some((row) => row.messageId === target.id)
+        || messageStore.getRows().some((row) => row.messageId === target.id)
+      : messageStore
+        .getRows()
+        .some(
+          (row) =>
+            row.messageId === target.id
+            && (row.kind === 'hidden'
+              || (row.kind === 'group'
+                && row.segmentIndex === target.segmentIndex)),
+        )
 
     if (loaded) {
       clearNotFoundTimer()
@@ -325,35 +333,39 @@ export function useSeek(
       const savedRow = target.rowAddress
         ? findScrollContentRow(storedRows, target.id, target.rowAddress)
         : target.rowKey
-          ? storedRows.find((row) => row.key === target.rowKey)
-          : undefined
+        ? storedRows.find((row) => row.key === target.rowKey)
+        : undefined
       const noteRow = messageStore
         .getRows()
         .find((row) => row.kind === 'hidden' && row.messageId === target.id)
-      const restoringGroupHeader =
-        target.kind === 'restore' && savedRow?.kind === 'note-group'
+      const restoringGroupHeader = target.kind === 'restore'
+        && savedRow?.kind === 'note-group'
+
       if (noteRow?.kind === 'hidden' && !restoringGroupHeader) {
         if (revealNote(noteRow)) return
       }
+
       // Now that the message is in the window, narrow the target to the block
       const blockRow = resolveBlockRow(target.id, target)
       const hasVisibleBody = rows.some(
         (row) =>
-          (row.messageId === target.id && row.kind !== 'footer') ||
-          (row.kind === 'work' && Boolean(workForMessage(row, target.id))) ||
-          isReasoningHeaderForMessage(row, target.id),
+          (row.messageId === target.id && row.kind !== 'footer')
+          || (row.kind === 'work' && Boolean(workForMessage(row, target.id)))
+          || isReasoningHeaderForMessage(row, target.id),
       )
       const hiddenMessageRow = hasVisibleBody
         ? undefined
         : storedRows.find(
-            (row) =>
-              row.messageId === target.id && row.kind === 'group' && row.workId,
-          )
+          (row) =>
+            row.messageId === target.id && row.kind === 'group' && row.workId,
+        )
       const hiddenRow = blockRow ?? savedRow ?? hiddenMessageRow
-      const hiddenWorkId =
-        hiddenRow?.kind === 'group' ? hiddenRow.workId : undefined
-      const workCollapsed =
-        hiddenWorkId && !workExpansion.getSnapshot().has(hiddenWorkId)
+      const hiddenWorkId = hiddenRow?.kind === 'group'
+        ? hiddenRow.workId
+        : undefined
+      const workCollapsed = hiddenWorkId
+        && !workExpansion.getSnapshot().has(hiddenWorkId)
+
       if (workCollapsed) {
         workExpansion.setOpen(hiddenWorkId, true)
         return
@@ -373,10 +385,27 @@ export function useSeek(
       return
     }
 
-    if (!target.anchored && target.creationTime !== undefined) {
+    const failed = target.anchored
+      && unavailableSeek?._id === target.id
+      && unavailableSeek.segmentIndex === target.segmentIndex
+    if (failed) {
+      abandonTarget(unavailableSeek.missing)
+      return
+    }
+
+    if (
+      !target.anchored
+      && (target.anchorById || target.creationTime !== undefined)
+    ) {
       target.anchored = true
-      // Give up if the anchored window never surfaces the message
-      notFoundTimerRef.current = setTimeout(abandonTarget, NOT_FOUND_TIMEOUT_MS)
+      // URL targets wait for the anchor response to distinguish missing data
+      // from a slow request. Local scroll requests retain their timeout.
+      if (!target.anchorById) {
+        notFoundTimerRef.current = setTimeout(
+          abandonTarget,
+          NOT_FOUND_TIMEOUT_MS,
+        )
+      }
       anchorAround({
         _id: target.id,
         segmentIndex: target.segmentIndex,
@@ -388,6 +417,7 @@ export function useSeek(
   }, [
     seekTick,
     rows,
+    unavailableSeek,
     scrollToTargetSettled,
     resolveBlockRow,
     anchorAround,

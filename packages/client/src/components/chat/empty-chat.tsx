@@ -10,6 +10,8 @@ import { useOwnedAgent, useSelectAgent } from '@/hooks/chat/agent'
 import { useModelProviders } from '@/hooks/chat/connections'
 import { NO_SESSION_DRAFT_KEY, type PendingMessage } from '@/lib/chat'
 import type { SessionMode } from '@/lib/chat/modes'
+import { sessionPath, startPath } from '@/lib/chat/paths'
+import { navigationKey } from '@/lib/navigation'
 import { toastError } from '@/lib/notifications'
 import { setSelectedSessionFolder } from '@/lib/ui-settings'
 import { api } from '@cv/convex/_generated/api'
@@ -23,6 +25,7 @@ import { PlusIcon } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { useLocation, useSearch } from 'wouter'
+import { useHistoryState } from 'wouter/use-browser-location'
 
 import { ChatDock } from './chat-dock'
 import { ChatLayout } from './chat-layout'
@@ -55,8 +58,9 @@ export function EmptyChat({
   const folderId = new URLSearchParams(search).get('folder') as Id<'sessionFolders'> | null // prettier-ignore
   const folder = useQuery(api.sessionFolders.get, folderId ? { folderId } : 'skip') // prettier-ignore
   const workspaceRoot = folder?.workspace?.path ?? null
-  const [orphanDraftKey, setOrphanDraftKey] = useState<string | null>(null)
-  const draftKey = orphanDraftKey ?? (folderId ? `folder:${folderId}` : NO_SESSION_DRAFT_KEY) // prettier-ignore
+  const entry = useHistoryState<{ orphanDraftKey?: string | null } | null>()
+  const folderDraftKey = folderId ? `folder:${folderId}` : NO_SESSION_DRAFT_KEY
+  const draftKey = entry?.orphanDraftKey ?? folderDraftKey
   const createSession = useAction(api.actions.sessions.createWithWorkspace)
   const settings = useSettings()
   const providers = useModelProviders()
@@ -110,8 +114,11 @@ export function EmptyChat({
   const handleWorkspaceChange = useCallback(
     (id: string | null) => {
       setSelectedSessionFolder(userId, id)
-      setOrphanDraftKey(folderId && folder === null ? draftKey : null)
-      navigate(id ? `/?folder=${id}` : '/', { replace: true })
+      navigate(startPath(id), {
+        state: {
+          orphanDraftKey: folderId && folder === null ? draftKey : null,
+        },
+      })
       if (!id) setMode('normal')
     },
     [navigate, folderId, folder, draftKey, userId],
@@ -119,10 +126,13 @@ export function EmptyChat({
 
   const createAndOpen = useCallback(
     async (prepare: (sessionId: string) => void | Promise<void>) => {
-      if (creationInFlight.current)
+      if (creationInFlight.current) {
         throw new Error('A session is already being created')
-      if (folderId && !folder)
+      }
+      if (folderId && !folder) {
         throw new Error('Choose an available folder before creating a session')
+      }
+      const source = navigationKey()
       creationInFlight.current = true
       setCreating(true)
       try {
@@ -132,8 +142,13 @@ export function EmptyChat({
           mode: mode === 'normal' ? undefined : mode,
           approvalMode: approvalMode === 'ask' ? undefined : approvalMode,
         })
+        if (navigationKey() !== source) {
+          throw new Error(
+            'Session created. Your draft is still on the start page.',
+          )
+        }
         await prepare(sessionId)
-        navigate(`/?id=${sessionId}`, { replace: true })
+        if (navigationKey() === source) navigate(sessionPath(sessionId))
       } finally {
         creationInFlight.current = false
         setCreating(false)
@@ -267,6 +282,7 @@ export function EmptyChat({
             fileDropDisabled={movingDraft}
             key={draftKey}
             draftKey={draftKey}
+            restoreFailedDraft
             inputRef={composerRef}
             onContentChange={handleContentChange}
             shellAvailable={isAdmin && Boolean(workspaceRoot)}

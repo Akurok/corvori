@@ -588,6 +588,9 @@ for (const migrated of [false, true]) {
       exact: true,
     })
     await read.click()
+    await expect(page).toHaveURL(
+      /message=shell1&messageSegment=0&messageTool=agent2/,
+    )
     await expect(original).toBeVisible()
     const trigger = original.locator('[data-block-trigger]')
     await expect(trigger).toHaveAttribute('aria-expanded', 'true')

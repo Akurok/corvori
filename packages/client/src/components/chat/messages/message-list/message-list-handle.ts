@@ -1,3 +1,4 @@
+import type { ScrollSnapshot } from '@/hooks/chat/message-list/scroll-persistence'
 import type { SeekTargetOptions } from '@/hooks/chat/message-list/seek'
 import { type Ref, useImperativeHandle } from 'react'
 
@@ -11,7 +12,12 @@ export type MessageListHandle = {
   lockScroll: () => void
   scrollByPage: (direction: 1 | -1) => void
   scrollToMessage: (id: string) => void
-  /** Scrolls to a message, locating it by creationTime if outside the loaded window. */
+  capturePosition: () => ScrollSnapshot | undefined
+  restoreHistoryPosition: (
+    position: ScrollSnapshot,
+    signal: AbortSignal,
+  ) => void
+  /** Scrolls to a message, requesting an anchored window when needed. */
   requestScrollToMessage: (
     id: string,
     creationTime?: number,
@@ -32,6 +38,8 @@ export function useMessageListHandle(
     lockScroll,
     scrollByPage,
     scrollToMessage,
+    capturePosition,
+    restoreHistoryPosition,
     requestScrollToMessage,
   } = actions
 
@@ -49,6 +57,8 @@ export function useMessageListHandle(
       lockScroll,
       scrollByPage: navigate(scrollByPage),
       scrollToMessage: navigate(scrollToMessage),
+      capturePosition,
+      restoreHistoryPosition: navigate(restoreHistoryPosition),
       requestScrollToMessage: navigate(requestScrollToMessage),
     }
   }, [
@@ -58,6 +68,8 @@ export function useMessageListHandle(
     lockScroll,
     scrollByPage,
     scrollToMessage,
+    capturePosition,
+    restoreHistoryPosition,
     requestScrollToMessage,
     onNavigate,
   ])

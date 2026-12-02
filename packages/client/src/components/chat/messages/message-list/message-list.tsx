@@ -1,44 +1,21 @@
 import { useScrollMode } from '@/hooks/chat'
-import {
-  useActiveSession,
-  useActiveSessionStatus,
-  useChatStatus,
-  useMessageIds,
-  useMessageRows,
-  useMessageStore,
-  useRunningShellSender,
-  useStreamInvokedBy,
-  useStreamProcessingMessageId,
-  useUserProfile,
-  useWindowControls,
-  useWindowMetadata,
-} from '@/hooks/chat'
+import { useActiveSession, useActiveSessionStatus, useChatStatus, useMessageIds, useMessageRows, useMessageStore, useRunningShellSender, useStreamInvokedBy, useStreamProcessingMessageId, useUserProfile, useWindowControls, useWindowMetadata } from '@/hooks/chat'
 import { useDelayedVisibility } from '@/hooks/chat/message-list/delayed-visibility'
 import { useFollowEdges } from '@/hooks/chat/message-list/follow-edges'
 import { useInitialPosition } from '@/hooks/chat/message-list/initial-position'
 import { useMessageReveal } from '@/hooks/chat/message-list/message-reveal'
 import { usePageScroll } from '@/hooks/chat/message-list/page-scroll'
-import { useScrollPersistence } from '@/hooks/chat/message-list/scroll-persistence'
+import { type ScrollSnapshot, useScrollPersistence } from '@/hooks/chat/message-list/scroll-persistence'
 import { useSeek } from '@/hooks/chat/message-list/seek'
-import {
-  useConditionalFollow,
-  useConditionalScroll,
-} from '@/hooks/chat/message-list/stream-reveal'
+import { useConditionalFollow, useConditionalScroll } from '@/hooks/chat/message-list/stream-reveal'
 import { useVersionCrossfade } from '@/hooks/chat/message-list/version-crossfade'
 import { useVersionHold } from '@/hooks/chat/message-list/version-hold'
 import { useWindowSlide } from '@/hooks/chat/message-list/window-slide'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
 import { useScroller } from '@/hooks/scroller'
-import { type MessageRow, findPartRow, omitReplyRow } from '@/lib/chat/rows'
+import { findPartRow, type MessageRow, omitReplyRow } from '@/lib/chat/rows'
 import { isOngoingStream } from '@/lib/chat/stream'
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
 import { PendingAgentRow } from '../../chat-countdowns'
@@ -48,10 +25,7 @@ import { MessageRowView } from '../message-row-view'
 import type { ScrollDeps, WindowMeta } from './deps'
 import { MessageListContent } from './message-list-content'
 import { MessageListContext } from './message-list-context'
-import {
-  type MessageListHandle,
-  useMessageListHandle,
-} from './message-list-handle'
+import { type MessageListHandle, useMessageListHandle } from './message-list-handle'
 
 export type { MessageListHandle } from './message-list-handle'
 
@@ -142,16 +116,15 @@ export function MessageList({
   } = useWindowControls() // prettier-ignore
 
   const shellSender = useRunningShellSender()
-  const activityMessageId =
-    processingMessageId ?? (shellSender !== null ? messageIds.at(-1) : null)
+  const activityMessageId = processingMessageId
+    ?? (shellSender !== null ? messageIds.at(-1) : null)
   const visibleActivityMessageId =
     activityMessageId && messageIds.includes(activityMessageId)
       ? activityMessageId
       : null
 
-  const isLocalActivity =
-    (!!invokedBy && invokedBy === profile?._id) ||
-    (!!shellSender && shellSender === profile?._id)
+  const isLocalActivity = (!!invokedBy && invokedBy === profile?._id)
+    || (!!shellSender && shellSender === profile?._id)
 
   // Whether the stream is happening earlier in the history
   const isMidListStream = useMemo(() => {
@@ -190,8 +163,8 @@ export function MessageList({
   const isSubagentSession = !!activeSession?.parent
   const [subagentFollowReleased, setSubagentFollowReleased] = useState(false)
   const streamOngoing = isOngoingStream(status)
-  const subagentFollow =
-    isSubagentSession && !subagentFollowReleased && streamOngoing
+  const subagentFollow = isSubagentSession && !subagentFollowReleased
+    && streamOngoing
 
   const autoScroll = scrollMode === 'follow' || followOverride || subagentFollow
 
@@ -316,10 +289,15 @@ export function MessageList({
   const { scrollToMessage, requestScrollToMessage } = useSeek(deps, {
     anchorAround,
     rows,
+    unavailableSeek: windowMeta.unavailableSeek,
     messageStore,
   })
 
-  const { restore: restoreScroll } = useScrollPersistence(deps, {
+  const {
+    capture,
+    restore: restoreScroll,
+    restorePosition,
+  } = useScrollPersistence(deps, {
     sessionId,
     messageStore,
     isAtBottom,
@@ -328,6 +306,12 @@ export function MessageList({
     onRestoreSettled: markRevealed,
     isPositioning: slide.isPositioning,
   })
+
+  const restoreHistoryPosition = useCallback(
+    (position: ScrollSnapshot, signal: AbortSignal) =>
+      restorePosition(position, 'navigate', signal),
+    [restorePosition],
+  )
 
   // Keep track of the previous stream status to reset the scroll override
   const prevStatusRef = useRef(status)
@@ -346,6 +330,8 @@ export function MessageList({
       lockScroll,
       scrollByPage,
       scrollToMessage,
+      capturePosition: capture,
+      restoreHistoryPosition,
       requestScrollToMessage,
     },
     onTranscriptNavigate,
@@ -365,8 +351,8 @@ export function MessageList({
     handleScrollChange()
   }, [messageIds, handleScrollChange])
 
-  const shouldRevealStream =
-    isAtBottom === true && isAtLiveTail && !isMidListStream
+  const shouldRevealStream = isAtBottom === true && isAtLiveTail
+    && !isMidListStream
 
   useConditionalFollow(
     visibleActivityMessageId,
@@ -384,8 +370,8 @@ export function MessageList({
   })
 
   useLayoutEffect(() => {
-    const shiftInProgress =
-      isLoadingOlder || isLoadingNewer || slide.isPositioning || !!editingId
+    const shiftInProgress = isLoadingOlder || isLoadingNewer
+      || slide.isPositioning || !!editingId
     setShiftInProgress(shiftInProgress)
   }, [
     isLoadingOlder,
@@ -464,8 +450,8 @@ export function MessageList({
 
   return (
     <ChatScrollArea
-      data-slot="message-list"
-      mode="window"
+      data-slot='message-list'
+      mode='window'
       className={className}
       scrollRef={scrollRef as React.RefObject<HTMLDivElement>}
       bottomPadding={bottomPadding}
@@ -500,11 +486,11 @@ export function MessageList({
             }}
           />
           {revealed && !isEmpty && (
-            <div className="mx-auto" style={innerStyle}>
+            <div className='mx-auto' style={innerStyle}>
               <PendingAgentRow />
             </div>
           )}
-          <div ref={sentinelRef} className="h-20 w-full shrink-0" />
+          <div ref={sentinelRef} className='h-20 w-full shrink-0' />
         </>
       </MessageListContext.Provider>
     </ChatScrollArea>

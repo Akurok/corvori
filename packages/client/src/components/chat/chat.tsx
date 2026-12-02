@@ -4,7 +4,7 @@ import { useResolvedSettings } from '@/hooks/chat/resolved-settings'
 import { useChatShellState } from '@/hooks/chat/shell-state'
 import type { PendingMessage } from '@/lib/chat'
 import { cn } from '@/lib/utils'
-import { Suspense, lazy, useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useLocation } from 'wouter'
 
 import { ChatSession } from './chat-session'
@@ -21,12 +21,10 @@ const TasksPage = lazy(() => import('./tasks/tasks-page'))
 
 export type { ChatProps } from './chat-types'
 
-type FirstMessage = { sessionId: string; message: PendingMessage }
-
 export function Chat(props: ChatProps) {
   const [path] = useLocation()
-  const tasksOpen = path === '/tasks' || path.startsWith('/tasks/')
-  const [firstMessage, setFirstMessage] = useState<FirstMessage | null>(null)
+  const tasksOpen = path === '/tasks' || path.startsWith('/tasks/') // dprint-ignore
+  const [firstMessages, setFirstMessages] = useState<Record<string, PendingMessage>>({})
 
   const {
     activeSessionId,
@@ -36,6 +34,9 @@ export function Chat(props: ChatProps) {
     style,
   } = useChatShellState(props.layoutConstraint)
 
+  const firstMessage = activeSessionId
+    ? firstMessages[activeSessionId]
+    : undefined
   const { codeBlockHighlighting, codeBlockLineNumbers } = useResolvedSettings()
 
   const codeAppearance = useMemo(
@@ -50,43 +51,49 @@ export function Chat(props: ChatProps) {
     <CodeAppearanceContext.Provider value={codeAppearance}>
       <ChatSearchProvider>
         <ChatSidebars
-          data-slot="chat-area"
+          data-slot='chat-area'
           className={cn('relative flex min-h-dvh flex-row', props.className)}
           style={style}
         >
-          {tasksOpen ? (
-            <Suspense fallback={<p>Loading tasks…</p>}>
-              <TasksPage />
-            </Suspense>
-          ) : activeSessionId ? (
-            <ChatSession
-              sessionId={activeSessionId}
-              pendingMessage={
-                firstMessage?.sessionId === activeSessionId
-                  ? firstMessage.message
-                  : null
-              }
-              onPendingStarted={() =>
-                setFirstMessage((current) =>
-                  current === firstMessage ? null : current,
-                )
-              }
-              activeAgentName={activeAgentName}
-              activeAgentDisplay={activeAgentDisplay}
-              onInitialPositionSettled={markSessionSettled}
-              width={props.width}
-              onError={props.onError}
-            />
-          ) : (
-            <EmptyChat
-              onFirstMessage={(message, sessionId) =>
-                setFirstMessage({ sessionId, message })
-              }
-              activeAgentName={activeAgentName}
-              activeAgentDisplay={activeAgentDisplay}
-              {...props}
-            />
-          )}
+          {tasksOpen
+            ? (
+              <Suspense fallback={<p>Loading tasks…</p>}>
+                <TasksPage />
+              </Suspense>
+            )
+            : activeSessionId
+            ? (
+              <ChatSession
+                sessionId={activeSessionId}
+                pendingMessage={firstMessage ?? null}
+                onPendingStarted={() =>
+                  setFirstMessages((current) => {
+                    if (current[activeSessionId] !== firstMessage) {
+                      return current
+                    }
+                    const next = { ...current }
+                    delete next[activeSessionId]
+                    return next
+                  })}
+                activeAgentName={activeAgentName}
+                activeAgentDisplay={activeAgentDisplay}
+                onInitialPositionSettled={markSessionSettled}
+                width={props.width}
+                onError={props.onError}
+              />
+            )
+            : (
+              <EmptyChat
+                onFirstMessage={(message, sessionId) =>
+                  setFirstMessages((current) => ({
+                    ...current,
+                    [sessionId]: message,
+                  }))}
+                activeAgentName={activeAgentName}
+                activeAgentDisplay={activeAgentDisplay}
+                {...props}
+              />
+            )}
           <AgentSettings />
           <UserSettings />
           <DialogErrorBoundary>

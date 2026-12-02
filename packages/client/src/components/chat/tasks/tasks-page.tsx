@@ -1,5 +1,6 @@
 import { RippleButton } from '@/components/ui/ripple-button'
 import { Surface } from '@/components/ui/surface'
+import { sessionPath, taskPath } from '@/lib/chat/paths'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc } from '@cv/convex/_generated/dataModel'
@@ -114,16 +115,22 @@ function TaskDetails({ task, scrollRoot }: TaskDetailsProps) {
 function RunLink({ runId }: { runId: string }) {
   const target = useQuery(api.scheduledTasks.runDestination, { runId })
   if (target === undefined) return <p>Opening run…</p>
-  if (!target)
+  if (!target) {
     return (
       <p>
         Run not found. <Link href="/tasks">All tasks</Link>
       </p>
     )
-  const path = target.sessionId
-    ? '/?id=' + target.sessionId
-    : '/tasks/' + target.taskId
-  return <Redirect to={path} replace />
+  }
+  if (!target.sessionId)
+    return <Redirect to={taskPath(target.taskId)} replace />
+  return (
+    <Redirect
+      to={sessionPath(target.sessionId)}
+      state={{ originatingTaskId: target.taskId }}
+      replace
+    />
+  )
 }
 
 type TaskDetailRouteProps = Pick<TaskDetailsProps, 'scrollRoot'> & {
@@ -135,16 +142,18 @@ function TaskDetailRoute({ id, edit, scrollRoot }: TaskDetailRouteProps) {
   const task = useQuery(api.scheduledTasks.get, {
     taskId: id,
   })
-  if (!task)
+  if (!task) {
     return (
       <p>
         {task === null ? 'Task not found.' : 'Loading task…'}{' '}
         <Link href="/tasks">All tasks</Link>
       </p>
     )
+  }
   if (edit) {
-    if (task.state === 'archived')
+    if (task.state === 'archived') {
       return <Redirect to={'/tasks/' + id} replace />
+    }
     return <TaskEditor key={id} task={task} />
   }
   return <TaskDetails key={id} task={task} scrollRoot={scrollRoot} />

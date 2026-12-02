@@ -65,10 +65,7 @@ function initialState(session: State['session']): State {
 function initialRequest(sessionId: Id<'sessions'>, jump: Jump): WindowArgs {
   return {
     sessionId,
-    anchor:
-      jump.kind === 'seek'
-        ? { messageId: jump.target._id as Id<'messages'> }
-        : null,
+    anchor: jump.kind === 'seek' ? { messageId: jump.target._id } : null,
     ...(jump.kind === 'seek' &&
       jump.target.segmentIndex !== undefined && {
         anchorSegment: jump.target.segmentIndex,
@@ -93,6 +90,24 @@ function appendPage(
     return [{ range: { ...loaded, ...range }, data }, ...state.pages]
   }
   return [...state.pages, { range: { ...loaded, ...range }, data }]
+}
+
+function unavailableSeek(
+  anchor: WindowAnchor,
+  page: WindowResult | undefined,
+): MessageWindowMetadata['unavailableSeek'] {
+  if (!page) return undefined
+
+  const message = page.page.find(({ _id }) => _id === anchor._id)
+  if (!message) return { ...anchor, missing: 'message' }
+
+  const { segmentIndex } = anchor
+  if (segmentIndex === undefined) return undefined
+
+  const present = message.segments.some(
+    (segment) => segment.segmentIndex === segmentIndex,
+  )
+  return present ? undefined : { ...anchor, missing: 'segment' }
 }
 
 /** Loaded ranges remain subscribed until a jump or session change resets them. */
@@ -175,8 +190,9 @@ export function useMessageWindow(
   }, [pending, more])
 
   const data = useMemo(() => {
-    if (state.pages.length)
+    if (state.pages.length) {
       return state.pages.flatMap((page) => page.data ?? [])
+    }
     return bootstrap ? [bootstrap] : state.held
   }, [bootstrap, state.pages, state.held])
 
@@ -185,7 +201,7 @@ export function useMessageWindow(
     hasFreshData && (data.at(-1)?.atTail ?? state.jump.kind === 'live')
   const canLoadOlder = hasFreshData && (data[0]?.hasOlder ?? false)
   const canLoadNewer = hasFreshData && (data.at(-1)?.hasNewer ?? false)
-  
+
   const messages = useMemo(() => {
     const page = hydrateLiveSegments(
       flattenWindowPages(data),
@@ -208,8 +224,9 @@ export function useMessageWindow(
           current.session !== state.session ||
           current.resetKey !== state.resetKey ||
           current.pending
-        )
+        ) {
           return current
+        }
         return { ...current, pending: { direction, range } }
       })
       return true
@@ -250,6 +267,13 @@ export function useMessageWindow(
       pageRevision: state.pageRevision,
       navigationRevision: state.resetKey,
       isLoadingFirstPage: !hasFreshData && data.length === 0,
+      unavailableSeek:
+        state.jump.kind === 'seek'
+          ? unavailableSeek(
+              state.jump.target,
+              bootstrap ?? state.pages[0]?.data,
+            )
+          : undefined,
       canLoadOlder,
       canLoadNewer,
       isAtLiveTail: atTail,
@@ -258,7 +282,15 @@ export function useMessageWindow(
         state.pending?.direction === 'newer' ||
         (!hasFreshData && state.jump.kind === 'live' && state.held.length > 0),
     }),
-    [state, hasFreshData, data.length, canLoadOlder, canLoadNewer, atTail],
+    [
+      state,
+      bootstrap,
+      hasFreshData,
+      data.length,
+      canLoadOlder,
+      canLoadNewer,
+      atTail,
+    ],
   )
 
   return { messages, meta, controls }

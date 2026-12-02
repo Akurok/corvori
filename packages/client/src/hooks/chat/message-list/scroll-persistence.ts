@@ -4,16 +4,15 @@ import type { useMessageStore } from '@/hooks/chat'
 import type { SeekTargetOptions } from '@/hooks/chat/message-list/seek'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
 import { scrollRowAddress } from '@/lib/chat/scroll-address'
-import {
-  getSavedScroll,
-  setSavedScroll,
-} from '@/lib/chat/scroll-position-store'
+import { getSavedScroll, type SavedScroll, setSavedScroll } from '@/lib/chat/scroll-position-store'
 import { captureWindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { scrollDebug } from '@/lib/scroll-debug'
 import { useCallback, useEffect, useRef } from 'react'
 
 /** Debounce for capturing the scroll position while the user scrolls. */
 const CAPTURE_DEBOUNCE_MS = 300
+
+export type ScrollSnapshot = Omit<SavedScroll, 'updatedAt'>
 
 type PersistenceOptions = {
   isPositioning?: boolean
@@ -62,13 +61,14 @@ export function useScrollPersistence(
 
   const armedRef = useRef(false)
 
-  const capture = useCallback(() => {
+  const capture = useCallback((): ScrollSnapshot | undefined => {
     if (!armedRef.current || !sessionId) return
     if (isPositioning) return
     const windowMeta = metaRef.current
     if (windowMeta.isLoadingOlder || windowMeta.isLoadingNewer) return
-    if (coordinator.kind === 'restore' || coordinator.kind === 'navigate')
+    if (coordinator.kind === 'restore' || coordinator.kind === 'navigate') {
       return
+    }
 
     const topPaddingPx = getNavPaddingPx(topPadding)
     const [anchor] = captureWindowScrollAnchor(
@@ -82,8 +82,8 @@ export function useScrollPersistence(
 
     const meta = messageStore.getMessageMetadata(anchorId)
     // Whether the auto scroller is currently active
-    const following =
-      metaRef.current.isAtLiveTail && isAtBottomRef.current === true
+    const following = metaRef.current.isAtLiveTail
+      && isAtBottomRef.current === true
 
     // A non-following restore needs the creation time to relocate an unloaded anchor
     if (!following && meta?._creationTime === undefined) return
@@ -91,7 +91,7 @@ export function useScrollPersistence(
     // Anchor to the row within the message
     const rowAddress = scrollRowAddress(anchor.row, messageStore)
     const offset = anchor.top - topPaddingPx
-    setSavedScroll(userId, sessionId, {
+    return {
       anchorId,
       creationTime: meta?._creationTime ?? 0,
       segmentIndex: rowAddress?.segmentIndex,
@@ -100,9 +100,8 @@ export function useScrollPersistence(
       contentOffset: true,
       offset,
       following,
-    })
+    }
   }, [
-    userId,
     sessionId,
     topPadding,
     messageStore,
@@ -112,10 +111,15 @@ export function useScrollPersistence(
     isPositioning,
   ])
 
-  const captureRef = useRef(capture)
+  const persist = useCallback(() => {
+    const position = capture()
+    if (sessionId && position) setSavedScroll(userId, sessionId, position)
+  }, [capture, sessionId, userId])
+  const captureRef = useRef(persist)
+
   useEffect(() => {
-    captureRef.current = capture
-  }, [capture])
+    captureRef.current = persist
+  }, [persist])
 
   // Debounced capture while scrolling
   useEffect(() => {
@@ -147,7 +151,42 @@ export function useScrollPersistence(
     onRestoreSettledRef.current()
   }, [])
 
-  // Restores a saved position. Returns true if it took over scrolling.
+  const restorePosition = useCallback(
+    (
+      saved: ScrollSnapshot,
+      kind: 'restore' | 'navigate',
+      signal?: AbortSignal,
+    ) => {
+      if (saved.following) {
+        followToBottom()
+        restored()
+        return
+      }
+
+      armedRef.current = false
+      requestScrollToMessage(
+        saved.anchorId,
+        saved.creationTime,
+        saved.segmentIndex,
+        {
+          kind,
+          signal,
+          onCancelled: restored,
+          offset: saved.offset,
+          rowKey: saved.rowKey,
+          rowAddress: saved.rowAddress,
+          contentOffset: saved.contentOffset,
+          onSettled: restored,
+          onNotFound: () => {
+            followToBottom()
+            restored()
+          },
+        },
+      )
+    },
+    [followToBottom, requestScrollToMessage, restored],
+  )
+
   const restore = useCallback((): boolean => {
     const saved = sessionId ? getSavedScroll(userId, sessionId) : undefined
     scrollDebug('persistence.restore', () => ({ saved }))
@@ -155,28 +194,9 @@ export function useScrollPersistence(
       armedRef.current = true
       return false
     }
-    armedRef.current = false
-
-    requestScrollToMessage(
-      saved.anchorId,
-      saved.creationTime,
-      saved.segmentIndex,
-      {
-        kind: 'restore',
-        onCancelled: restored,
-        offset: saved.offset,
-        rowKey: saved.rowKey,
-        rowAddress: saved.rowAddress,
-        contentOffset: saved.contentOffset,
-        onSettled: restored,
-        onNotFound: () => {
-          followToBottom() // fall back to the bottom
-          restored()
-        },
-      },
-    )
+    restorePosition(saved, 'restore')
     return true
-  }, [sessionId, requestScrollToMessage, followToBottom, restored, userId])
+  }, [sessionId, restorePosition, userId])
 
-  return { restore }
+  return { capture, restore, restorePosition }
 }

@@ -456,17 +456,47 @@ test('creates an empty session with the selected settings and carries its unsent
     mode: 'plan',
     approvalMode: 'unrestricted',
   })
+
+  await page.goBack()
+  await expect(page).toHaveURL(/folder=workspace&failCreate$/)
+  await expect(editor).toHaveText('')
+  await page.goForward()
+  await expect(editor).toHaveText('Keep this as a draft')
 })
 
 test('sending the first message still creates a session and hands it off for sending', async ({
   page,
 }) => {
-  await page.goto('/?fixture=empty-chat&createSession')
+  await page.goto('/?fixture=empty-chat&createSession&folder=workspace')
   const editor = page.locator('[data-slot="editor"]')
   await editor.fill('Send this now')
   await editor.press('Enter')
   await expect(page).toHaveURL(/\?id=created-session$/)
   await expect(page.getByLabel('Opening message')).toHaveText('Send this now')
+
+  await page.goBack()
+  await expect(page).toHaveURL(/folder=workspace$/)
+  await expect(editor).toHaveText('')
+  await page.goForward()
+  await expect(page.getByLabel('First-message handoffs')).toHaveText('1')
+  await expect(page.getByLabel('Opening message')).toHaveText('Send this now')
+})
+
+test('a later session visit wins over an in-flight first message', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?fixture=empty-chat&createSession&folder=workspace&deferCreate',
+  )
+  const editor = page.locator('[data-slot="editor"]')
+  await editor.fill('Preserve my draft')
+  await editor.press('Enter')
+  await page.getByRole('link', { name: 'Other session' }).click()
+  await expect(page).toHaveURL(/id=other-session$/)
+  await page.getByRole('button', { name: 'Complete creation' }).click()
+  await expect(page.getByLabel('First-message handoffs')).toHaveText('0')
+  await page.goBack()
+  await expect(editor).toHaveText('Preserve my draft')
 })
 
 test('previews the returning profile and resets edits when the invite changes', async ({

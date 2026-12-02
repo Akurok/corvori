@@ -6,8 +6,8 @@ import {
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { MessageListContent } from '@/components/chat/messages/message-list/message-list-content'
 import {
-  MessageSeekContext,
-  type SeekToMessage,
+  MessageSeekProvider,
+  type TranscriptHandle,
 } from '@/components/chat/messages/message-seek-context'
 import { ReplyQuoteCard } from '@/components/chat/messages/reply-quote'
 import '@/globals.css'
@@ -37,6 +37,7 @@ import { ConvexProvider } from 'convex/react'
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -165,7 +166,7 @@ function Row({ row, store }: { row: MessageRow; store: MessageStore }) {
   const highlightRef = useMessageHighlightRef(
     highlightTargetForRow(message.id, row),
   )
-  if (row.kind === 'work')
+  if (row.kind === 'work') {
     return (
       <button
         className="h-12"
@@ -175,6 +176,7 @@ function Row({ row, store }: { row: MessageRow; store: MessageStore }) {
         Read {row.work.toolCallIds.length} files
       </button>
     )
+  }
   if (row.kind === 'header') return <p className="h-8">Agent {row.messageId}</p>
   if (row.kind !== 'group') return null
   const group = segmentGroupsFor(
@@ -253,15 +255,11 @@ function Transcript({
   const { requestScrollToMessage } = useSeek(deps, {
     rows,
     messageStore: store,
+    unavailableSeek: window.meta.unavailableSeek,
     anchorAround: window.controls.anchorAround,
   })
-  const seekToMessage = useCallback<SeekToMessage>(
-    ({ messageId, creationTime, segmentIndex, ...options }) =>
-      requestScrollToMessage(messageId, creationTime, segmentIndex, options),
-    [requestScrollToMessage],
-  )
-  const { restore } = useScrollPersistence(deps, {
-    sessionId: persist ? 'pagination' : undefined,
+  const { capture, restore, restorePosition } = useScrollPersistence(deps, {
+    sessionId: persist || replies ? 'pagination' : undefined,
     messageStore: store,
     isAtBottom: false,
     requestScrollToMessage,
@@ -277,7 +275,7 @@ function Transcript({
     return true
   }, [restore, holdPosition, markRevealed])
   useInitialPosition(deps, {
-    isLoading: !persist || window.meta.isLoadingFirstPage,
+    isLoading: (!persist && !replies) || window.meta.isLoadingFirstPage,
     rowCount: rows.length,
     restoreScroll: restoreOrReveal,
     markRevealed,
@@ -289,11 +287,19 @@ function Transcript({
     )
   })
   useEffect(() => {
-    if (persist) return
+    if (persist || replies) return
     setReady(true)
     holdPosition()
     return trackHeightSettle(() => {}, document.documentElement, markRevealed)
   }, [setReady, holdPosition, markRevealed])
+  const messageListRef = useRef<TranscriptHandle>(null)
+  useImperativeHandle(messageListRef, () => ({
+    capturePosition: capture,
+    restoreHistoryPosition: (position, signal) =>
+      restorePosition(position, 'navigate', signal),
+    requestScrollToMessage,
+    followToBottom: window.controls.returnToLatest,
+  }))
   return (
     <>
       <nav className="bg-background fixed inset-x-0 top-0 z-30 h-16">
@@ -345,7 +351,10 @@ function Transcript({
       </main>
       {replies && (
         <aside className="bg-background fixed right-4 bottom-4 z-40 w-72">
-          <MessageSeekContext value={seekToMessage}>
+          <MessageSeekProvider
+            messageListRef={messageListRef}
+            sessionId="pagination"
+          >
             {[1, 4].map((segmentIndex) => (
               <ReplyQuoteCard
                 key={segmentIndex}
@@ -362,7 +371,7 @@ function Transcript({
                 }}
               />
             ))}
-          </MessageSeekContext>
+          </MessageSeekProvider>
         </aside>
       )}
     </>

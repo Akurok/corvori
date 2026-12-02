@@ -110,6 +110,7 @@ export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
    * Omit to disable persistence.
    */
   draftKey?: string
+  restoreFailedDraft?: boolean
 }
 
 export function ChatComposer({
@@ -137,6 +138,7 @@ export function ChatComposer({
   fileDropDisabled = false,
   shellAvailable = false,
   draftKey,
+  restoreFailedDraft,
   className,
   style,
   ...props
@@ -277,6 +279,7 @@ export function ChatComposer({
       ...(silent && { silent: true }),
     }
     void send(pending, {
+      restoreWhenEmpty: restoreFailedDraft,
       clearDraft: () => {
         if (pending.files.length) setHideAttachmentExit(true)
         clearComposer()

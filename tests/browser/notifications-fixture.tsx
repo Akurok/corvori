@@ -1,10 +1,12 @@
 import { NotificationInboxButton } from '@/components/chat/notifications/notification-inbox'
 import { NotificationProvider } from '@/components/chat/notifications/notification-provider'
+import TasksPage from '@/components/chat/tasks/tasks-page'
 import { Toaster } from '@/components/ui/sonner'
 import '@/globals.css'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { ConvexProvider } from 'convex/react'
 import { useSyncExternalStore } from 'react'
-import { useLocation } from 'wouter'
+import { Link, useLocation } from 'wouter'
 
 import {
   addActivity,
@@ -17,7 +19,7 @@ import {
 
 /** Exercises notification controls with observable pending and failure states. */
 export function NotificationsFixture() {
-  const [, navigate] = useLocation()
+  const [path, navigate] = useLocation()
   const mutations = useSyncExternalStore(
     notificationControls.subscribe,
     notificationControls.snapshot,
@@ -31,7 +33,15 @@ export function NotificationsFixture() {
           <button onClick={() => addApproval(false, 'other-chat')}>
             Notify other session
           </button>
-          <button onClick={addActivity}>Notify activity</button>
+          <button onClick={() => addActivity()}>Notify activity</button>
+          <button
+            onClick={() =>
+              addActivity('removed-run' as Id<'scheduledTaskRuns'>)
+            }
+          >
+            Notify removed run
+          </button>
+          <Link href="/?fixture=notifications">Start page</Link>
           <button
             onClick={() => navigate('/?fixture=notifications&id=approval-chat')}
           >
@@ -68,6 +78,7 @@ export function NotificationsFixture() {
             {mutations}
           </output>
         </main>
+        {path.startsWith('/tasks/') && <TasksPage />}
         <Toaster />
       </NotificationProvider>
     </ConvexProvider>

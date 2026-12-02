@@ -99,7 +99,20 @@ function useNotificationState() {
   const discard = useMutation(api.notifications.discardSession)
   const clearReadMutation = useMutation(api.notifications.clearRead)
 
-  useNotificationWorker()
+  const openDestination = useCallback(
+    (sessionId: string, taskRunId?: string) => {
+      setInboxOpen(false)
+      const currentId = new URLSearchParams(location.search).get('id')
+      navigate(
+        notificationPath(
+          sessionId,
+          currentId === sessionId ? undefined : taskRunId,
+        ),
+      )
+    },
+    [navigate, setInboxOpen],
+  )
+  useNotificationWorker(openDestination)
 
   const markRead = useCallback(
     (notification: NotificationItem) => {
@@ -115,13 +128,10 @@ function useNotificationState() {
 
   const openSession = useCallback(
     (notification: NotificationItem) => {
-      navigate(
-        notificationPath(notification.sessionId, notification.taskRunId),
-        { replace: true },
-      )
+      openDestination(notification.sessionId, notification.taskRunId)
       if (!notification.attention) markRead(notification)
     },
-    [markRead, navigate],
+    [markRead, openDestination],
   )
 
   const show = useCallback(
@@ -149,8 +159,9 @@ function useNotificationState() {
           notificationId: notification._id,
           action,
         })
-        if (status === 'stale')
+        if (status === 'stale') {
           toast.info('This approval is no longer pending.')
+        }
       } catch (error) {
         toastError(error)
         throw error
@@ -178,10 +189,11 @@ function useNotificationState() {
   useEffect(() => {
     if (!activeSessionId) return
     const markCurrent = () => {
-      if (pageIsFocused())
+      if (pageIsFocused()) {
         void markSessionRead({
           sessionId: activeSessionId as Id<'sessions'>,
         }).catch(toastError)
+      }
     }
 
     markCurrent()

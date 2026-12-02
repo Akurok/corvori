@@ -322,7 +322,9 @@ async function resolveWindowPosition(
   if (!anchor) return undefined
   if ('position' in anchor) return anchor.position
 
-  const message = await ctx.db.get(anchor.messageId)
+  const id = ctx.db.normalizeId('messages', anchor.messageId)
+  if (!id) return undefined
+  const message = await ctx.db.get(id)
   return message?.sessionId === sessionId ? message.position : undefined
 }
 

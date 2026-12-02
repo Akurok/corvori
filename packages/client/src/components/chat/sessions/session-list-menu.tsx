@@ -5,6 +5,7 @@ import {
 } from '@/components/ui'
 import { useSessionShowHidden } from '@/hooks/chat'
 import { readSessionArchive } from '@/lib/chat/io'
+import { sessionPath } from '@/lib/chat/paths'
 import { toast, toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import { useAction } from 'convex/react'
@@ -25,7 +26,7 @@ export function SessionListMenu(props: RippleButtonProps) {
     try {
       const payload = await readSessionArchive(file)
       const { sessionId } = await importSession({ payload })
-      navigate(`/?id=${sessionId}`, { replace: true })
+      navigate(sessionPath(sessionId))
       toast('Session imported')
     } catch (err) {
       toastError(err, 'Could not import session')

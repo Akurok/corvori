@@ -92,6 +92,9 @@ export function readMessageWindow(
     ('position' in anchor
       ? anchor.position
       : history.find((message) => message._id === anchor.messageId)?.position)
+  if (!range && anchor && 'messageId' in anchor && !at) {
+    return { page: [], hasOlder: false, hasNewer: false, atTail: false }
+  }
   const forward = direction === 'newer'
   const candidates = segments.filter(({ message, segment }) => {
     const { position } = message

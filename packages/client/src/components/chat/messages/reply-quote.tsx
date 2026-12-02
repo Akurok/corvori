@@ -8,11 +8,7 @@ import { ReplyIcon, XIcon } from 'lucide-react'
 import { useCallback } from 'react'
 
 import { useMessageEdit } from './editor/message-edit-context'
-import {
-  highlightTargetForRow,
-  useMessageHighlight,
-  useMessageHighlightRef,
-} from './message-highlight-context'
+import { useMessageHighlightRef } from './message-highlight-context'
 import { useMessageSeek } from './message-seek-context'
 import { ReplyAttachmentThumbnail } from './reply-attachment-thumbnail'
 
@@ -156,18 +152,9 @@ export function ReplyQuoteExcerpt({ quote, lines }: ReplyQuoteExcerptProps) {
 /** Scrolls to and highlights a quoted message. */
 function useJumpToMessage(target: ReplyQuote['target']) {
   const seek = useMessageSeek()
-  const setHighlight = useMessageHighlight()?.setTarget
-
   const jump = useCallback(() => {
-    if (!target || !seek) return
-
-    seek({
-      messageId: target.id,
-      creationTime: target.creationTime,
-      part: target.part,
-      onLocated: (row) => setHighlight?.(highlightTargetForRow(target.id, row)),
-    })
-  }, [target, seek, setHighlight])
+    if (target) seek?.({ messageId: target.id, part: target.part })
+  }, [seek, target])
 
   return target && seek ? jump : undefined
 }

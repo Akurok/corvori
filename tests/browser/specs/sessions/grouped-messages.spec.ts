@@ -887,3 +887,26 @@ async function finishWorkCollapse(closing: Locator) {
     }
   })
 }
+
+test('searching is local and opening a result records its message link', async ({
+  page,
+}) => {
+  const session = '/?fixture=notes&id=notes&liveAuthors'
+  await page.goto(session)
+  await expect(
+    page.locator('[data-row-kind="group"][data-message-id="answer"]'),
+  ).toContainText('Content for answer')
+  await page.keyboard.press('Control+Shift+f')
+  const search = page.getByRole('dialog', { name: 'Search messages' })
+  await search.getByRole('textbox').fill('answer')
+  await expect(page).toHaveURL(session)
+  await search.getByRole('button', { name: /Content for answer/ }).click()
+  await expect(page).toHaveURL(/message=answer&messageSegment=0$/)
+  await expect(search).not.toBeVisible()
+  await expect(page.locator('[data-slot="message-highlight"]')).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(session)
+  await expect(search).not.toBeVisible()
+  await page.goForward()
+  await expect(page.locator('[data-slot="message-highlight"]')).toBeVisible()
+})

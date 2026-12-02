@@ -283,3 +283,25 @@ test('narrow sidebar controls fit without overlapping', async ({ page }) => {
     expect(boxes[3]!.x + boxes[3]!.width).toBeLessThanOrEqual(260)
   }
 })
+
+test('Back and Forward restore both session visits and folder compose', async ({
+  page,
+}) => {
+  const recents = sessionPage(page, 'recents')
+  await recents.getByRole('button', { name: 'Portfolio chat' }).click()
+  await expect(page).toHaveURL(/id=s1$/)
+  await recents.getByRole('button', { name: 'Design chat' }).click()
+  await expect(page).toHaveURL(/id=s2$/)
+  await recents.getByRole('button', { name: 'Design chat' }).click()
+  await page.getByRole('button', { name: 'Compose in Portfolio' }).click()
+  await expect(page).toHaveURL(/folder=a$/)
+
+  await page.goBack()
+  await expect(page).toHaveURL(/id=s2$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/id=s1$/)
+  await page.goForward()
+  await expect(page).toHaveURL(/id=s2$/)
+  await page.goForward()
+  await expect(page).toHaveURL(/folder=a$/)
+})
