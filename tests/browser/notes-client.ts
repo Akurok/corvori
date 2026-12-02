@@ -71,6 +71,13 @@ function message(id: string, time: number, type?: NoteType) {
 
 function noteText(id: string) {
   if (id === 'keyboard-edit') {
+    if (params.has('selectionFooter')) {
+      return 'Start of the message.\n\n' +
+        'Last paragraph with `inline code`.  \nFinal line of the message.'
+    }
+    if (params.has('selectionDividers')) {
+      return '# Wide heading\n\n## Second heading\n\n---\n\nThe next paragraph.'
+    }
     return Array.from(
       { length: 36 },
       (_, index) =>
@@ -258,6 +265,32 @@ function deletionMessages(): ReturnType<typeof message>[] {
 function initialMessages() {
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
+  if (params.has('selectionNotes')) {
+    return [
+      message('earlier', 0),
+      message('before-note', 1),
+      message('single-note', 2, 'skills'),
+      message('after-note', 3),
+      message('mcp', 4, 'mcp'),
+      message('workspace', 5, 'workspace'),
+      message('after-group', 6),
+    ]
+  }
+  if (params.has('selectionFooter')) {
+    const body = message('keyboard-edit', 1)
+    if (params.has('workSummary')) {
+      body.segments[0].parts.unshift(...message('work', 0).segments[0].parts)
+    }
+    return [
+      ...(params.has('footerStart') ? [message('before-footer', 0)] : []),
+      {
+        ...body,
+        role: 'assistant',
+        metadata: { duration: 28_700 },
+      },
+      ...(params.has('footerStart') ? [message('after-footer', 2)] : []),
+    ]
+  }
   if (params.has('keyboardEdit')) return [message('keyboard-edit', 1)]
   if (params.has('liveAuthors') || replyQuoteEditing) {
     const answer = {
@@ -486,6 +519,7 @@ function thinkingWorkMessages() {
 }
 
 function compactionMessages() {
+  const selectionSummary = params.has('selectionSummary')
   const command = {
     ...message('command', 0, 'command'),
     extra: { name: 'compact', argument: '', status: 'done' },
@@ -505,14 +539,16 @@ function compactionMessages() {
           },
           {
             type: 'text' as const,
-            text: 'Summary of the completed work.\n\n'.repeat(24),
+            text: selectionSummary
+              ? '# Goal and system\n\nFirst summary paragraph with `inline code`.  \nLast line of the first paragraph.\n\nSecond summary paragraph.\n\n---\n\nParagraph after the rule.'
+              : 'Summary of the completed work.\n\n'.repeat(24),
           },
         ],
         sizeBytes: 100,
       },
     ],
   }
-  const history = Array.from({ length: 16 }, (_, index) =>
+  const history = Array.from({ length: selectionSummary ? 2 : 16 }, (_, index) =>
     message(`before${index}`, index - 16),
   )
   return [...history, command, summary]

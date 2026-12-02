@@ -218,6 +218,9 @@ test('dragging across the transcript gutters selects the same message lines', as
     [start, end],
     [end, start],
   ]) {
+    await page.mouse.click(end.x, end.y)
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString()))
+      .toBe('')
     await page.mouse.move(anchor.x, anchor.y)
     await page.mouse.down()
     for (const focus of stops) {
@@ -236,4 +239,259 @@ test('dragging across the transcript gutters selects the same message lines', as
 
   await page.mouse.click(end.x, end.y, { button: 'right' })
   await expect(page.getByRole('menu')).toHaveCount(0)
+
+  await page.evaluate(() => {
+    const blank = document.createElement('div')
+    blank.dataset.testid = 'blank-app-space'
+    blank.style.cssText =
+      'position:fixed;top:0;right:0;width:36px;height:36px;z-index:100'
+    document.body.append(blank)
+  })
+  await page.getByTestId('blank-app-space').click()
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(
+    '',
+  )
+})
+
+test('dragging over the message footer keeps the last line selected', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 850 })
+  await page.goto('/?fixture=notes&id=notes&backgrounds&selectionFooter')
+  const markdown = page.locator('[data-slot="text-block"] .chat-markdown')
+  const footer = page.getByText('Worked for 28.7s', { exact: true })
+  await expect(footer).toBeInViewport()
+
+  const text = await markdown.innerText()
+  const firstLine = await linePoint(markdown.locator('p').first())
+  const lastLine = await linePoint(markdown.locator('p').last(), 'last')
+  const duration = (await footer.boundingBox())!
+  const pane = (await page.locator('[data-slot="chat-layout"]').boundingBox())!
+  const surface = (await page
+    .locator('[data-slot="message-background"]')
+    .boundingBox())!
+  const footerY = duration.y + duration.height / 2
+  const selection = () =>
+    page.evaluate(() => getSelection()?.toString().trim().replace(/\s+/g, ' '))
+  const normalizedText = text.replace(/\s+/g, ' ')
+
+  const rightGutter = pane.x + pane.width - 20
+  await page.mouse.move(firstLine.start, firstLine.y)
+  await page.mouse.down()
+  await page.mouse.move(rightGutter, firstLine.y, { steps: 12 })
+  await expect.poll(selection).toBe('Start of the message.')
+  for (const [x, y] of [
+    [rightGutter, lastLine.below],
+    [pane.x + 20, lastLine.below],
+    [pane.x + 20, footerY],
+    [surface.x + 2, footerY],
+    [duration.x + duration.width / 2, footerY],
+    [rightGutter, footerY],
+    [pane.x + 20, surface.y + surface.height - 2],
+  ]) {
+    await page.mouse.move(x, y, { steps: 12 })
+    await expect.poll(selection).toBe(normalizedText)
+  }
+  await page.mouse.move(rightGutter, firstLine.y, { steps: 12 })
+  await expect.poll(selection).toBe('Start of the message.')
+  await page.mouse.move(rightGutter, footerY, { steps: 12 })
+  await page.mouse.up()
+  await expect.poll(selection).toBe(normalizedText)
+
+  await footer.click()
+  await expect.poll(selection).toBe('')
+})
+
+async function linePoint(line: Locator, edge: 'first' | 'last' = 'first') {
+  return line.evaluate((element, edge) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const rects = [...range.getClientRects()]
+    const rect = edge === 'first' ? rects[0]! : rects.at(-1)!
+    const { x, y, height, right, bottom } = rect
+    const below = (bottom + element.getBoundingClientRect().bottom) / 2
+    return { start: x + 1, end: right - 1, y: y + height / 2, below }
+  }, edge)
+}
+
+test('a drag starting below the last line anchors to the end of that message', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 850 })
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&selectionFooter&footerStart',
+  )
+  const footer = page.getByText('Worked for 28.7s', { exact: true })
+  const body = page.locator('[data-message-id="keyboard-edit"] .chat-markdown')
+  const before = page.getByText('Content for before-footer', { exact: true })
+  const after = page.getByText('Content for after-footer', { exact: true })
+  await expect(footer).toBeInViewport()
+  await expect(before).toBeInViewport()
+  await expect(after).toBeInViewport()
+
+  const firstLine = await linePoint(body.locator('p').first())
+  const finalLine = await linePoint(body.locator('p').last(), 'last')
+  const text = (await body.innerText()).replace(/\s+/g, ' ')
+  const duration = (await footer.boundingBox())!
+  const pane = (await page.locator('[data-slot="chat-layout"]').boundingBox())!
+  const footerY = duration.y + duration.height / 2
+  const leftGutter = pane.x + 20
+  const rightGutter = pane.x + pane.width - 20
+  const selection = () =>
+    page.evaluate(() => getSelection()?.toString().trim().replace(/\s+/g, ' '))
+
+  for (const [x, y] of [
+    [rightGutter, footerY],
+    [duration.x + duration.width / 2, footerY],
+    [leftGutter, footerY],
+    [leftGutter, finalLine.below],
+    [rightGutter, finalLine.below],
+  ]) {
+    await footer.click()
+    await expect.poll(selection).toBe('')
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(firstLine.start, firstLine.y, { steps: 12 })
+    await expect.poll(selection).toBe(text)
+    await page.mouse.move(x - 10, y, { steps: 4 })
+    await expect.poll(selection).toBe('')
+    await page.mouse.move(leftGutter, finalLine.y, { steps: 12 })
+    await expect.poll(selection).toBe('Final line of the message.')
+    await page.mouse.move(x, y, { steps: 12 })
+    await expect.poll(selection).toBe('')
+    await page.mouse.up()
+  }
+
+  const beforeLine = await linePoint(before)
+  const afterLine = await linePoint(after)
+  await page.mouse.move(rightGutter, footerY)
+  await page.mouse.down()
+  await page.mouse.move(beforeLine.start, beforeLine.y, { steps: 12 })
+  await expect.poll(selection).toMatch(/^Content for before-footer.*Final line/)
+  await page.mouse.move(afterLine.end, afterLine.y, { steps: 12 })
+  await expect.poll(selection).toBe('Content for after-footer')
+  await page.mouse.up()
+  await expect.poll(selection).toBe('Content for after-footer')
+})
+
+test('work summaries and message headers use the text boundary of their own message', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 850 })
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&selectionFooter&footerStart&workSummary',
+  )
+  const rows = page.locator('[data-message-id="keyboard-edit"][data-row-kind]')
+  const body = rows.locator('[data-slot="text-block"] .chat-markdown')
+  const work = rows.getByRole('button', { name: /Expand work/ })
+  const header = rows.locator('[data-slot="message-header"]')
+  const before = page.getByText('Content for before-footer', { exact: true })
+  await expect(before).toBeInViewport()
+  await expect(work).toBeInViewport()
+  await expect(page.locator('.chat-transcript-column').locator('..')).toHaveCSS(
+    'opacity',
+    '1',
+  )
+
+  const pane = (await page.locator('[data-slot="chat-layout"]').boundingBox())!
+  const left = pane.x + 20
+  const right = pane.x + pane.width - 20
+  const previous = await linePoint(before)
+  const first = await linePoint(body.locator('p').first())
+  const last = await linePoint(body.locator('p').last(), 'last')
+  const bounds = (await work.boundingBox())!
+  const workY = bounds.y + bounds.height / 2
+  const headerBounds = (await header.boundingBox())!
+  const headerY = headerBounds.y + headerBounds.height / 2
+  const selected = () =>
+    page.evaluate(() => getSelection()?.toString().trim().replace(/\s+/g, ' '))
+  const text = (await body.innerText()).replace(/\s+/g, ' ')
+
+  await page.mouse.move(last.end, last.y)
+  await page.mouse.down()
+  const componentStops = [[left, workY], [bounds.x + 5, workY], [right, headerY]]
+  for (const [x, y] of componentStops) {
+    await page.mouse.move(x, y, { steps: 12 })
+    await expect.poll(selected).toBe(text)
+  }
+  await page.mouse.move(left, last.y, { steps: 12 })
+  await expect.poll(selected).toBe('Final line of the message.')
+  await page.mouse.move(right, workY, { steps: 12 })
+  await page.mouse.up()
+  await expect.poll(selected).toBe(text)
+
+  for (const [x, y] of componentStops) {
+    await page.mouse.click(right, first.y)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 10, y, { steps: 4 })
+    await expect.poll(selected).toBe('')
+    await page.mouse.move(right, first.y, { steps: 12 })
+    await expect.poll(selected).toBe('Start of the message.')
+    await page.mouse.move(x, y, { steps: 12 })
+    await expect.poll(selected).toBe('')
+    await page.mouse.up()
+  }
+
+  await page.mouse.move(left, workY)
+  await page.mouse.down()
+  await page.mouse.move(previous.start, previous.y, { steps: 12 })
+  await page.mouse.up()
+  await expect.poll(selected).toBe('Content for before-footer')
+
+  await expect(work).toHaveAttribute('aria-expanded', 'false')
+  await work.click()
+  await expect(rows.getByRole('button', { name: /Collapse work/ })).toBeVisible()
+})
+
+test('heading dividers and horizontal rules stay within the message while selecting', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 850 })
+  await page.goto('/?fixture=notes&id=notes&keyboardEdit&selectionDividers')
+  const markdown = page.locator('[data-slot="text-block"] .chat-markdown')
+  const heading = markdown.getByRole('heading', { name: 'Wide heading' })
+  await heading.scrollIntoViewIfNeeded()
+
+  const measure = () => markdown.evaluate(element => {
+    const rule = element.querySelector('hr')!.getBoundingClientRect()
+    const headings = [...element.querySelectorAll('.markdown-heading-divider')]
+    return headings.map(heading => {
+      const { left, right, width } = heading.getBoundingClientRect()
+      const divider = getComputedStyle(heading, '::after')
+      return {
+        left: left + (parseFloat(divider.left) || 0) - rule.left,
+        right: right - (parseFloat(divider.right) || 0) - rule.right,
+        width,
+        ruleWidth: rule.width,
+      }
+    })
+  })
+  const before = await measure()
+  const text = await heading.getByText('Wide heading').boundingBox()
+  await page.mouse.move(text!.x + text!.width / 2, text!.y + text!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(1180, text!.y + text!.height / 2, { steps: 10 })
+  const during = await measure()
+  await page.mouse.up()
+
+  expect(before).toHaveLength(2)
+  expect(during[0]!.width).toBeGreaterThan(before[0]!.width)
+  for (const [i, divider] of during.entries()) {
+    expect(divider.left).toBeCloseTo(0, 0)
+    expect(divider.right).toBeCloseTo(0, 0)
+    expect(divider.ruleWidth).toBeCloseTo(before[i]!.ruleWidth, 0)
+  }
+  expect(await measure()).toEqual(before)
+
+  const rule = (await markdown.locator('hr').boundingBox())!
+  const paragraph = markdown.getByText('The next paragraph.')
+  const end = await linePoint(paragraph)
+  await page.mouse.click(end.end + 2, end.y)
+  await page.mouse.down()
+  await page.mouse.move(1180, rule.y + rule.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await expect.poll(() =>
+    page.evaluate(() => getSelection()?.toString().trim())
+  ).toBe('The next paragraph.')
 })

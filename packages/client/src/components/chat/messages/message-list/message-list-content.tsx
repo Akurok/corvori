@@ -10,31 +10,17 @@ import type { WindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'motion/react'
-import {
-  type CSSProperties,
-  type PointerEvent,
-  type ReactElement,
-  type ReactNode,
-  type RefObject,
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { createContext, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { CustomItemComponentProps, WindowVirtualizerHandle } from 'virtua'
 
 import { EmptyMessage } from '../../empty-message'
 import { DeleteConfirmationProvider } from '../context-menu/delete-confirmations'
-import {
-  VirtualizedRowTransition,
-  useRowTransitions,
-} from '../virtualized-row-transition'
+import { useRowTransitions, VirtualizedRowTransition } from '../virtualized-row-transition'
 import { VirtualizedRowsContext } from './message-list-context'
 import { MessageMenuGap } from './message-menu-gap'
 import { MessageMenuSpace } from './nearby-message-menu'
 import { getRowSpacing, getWorkDetailTrailingSpacing } from './row-spacing'
+import { trackTranscriptSelection } from './transcript-selection'
 import { TranscriptWindow } from './transcript-window'
 
 const CONTENT_FADE_TRANSITION = { duration: 0.18, ease: 'easeOut' } as const
@@ -72,17 +58,25 @@ function TranscriptContent({
   emptyStyle,
   messages,
 }: MessageListContentProps) {
+  const selectionRoot = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (selectionRoot.current) {
+      return trackTranscriptSelection(selectionRoot.current)
+    }
+  }, [isEmpty])
+
   if (isEmpty) {
     return (
-      <ContentFade className="flex flex-1 flex-col justify-center">
+      <ContentFade className='flex flex-1 flex-col justify-center'>
         <EmptyMessage style={emptyStyle} />
       </ContentFade>
     )
   }
 
   function handleSelection(event: PointerEvent<HTMLDivElement>): void {
-    const isSelectionGesture =
-      event.pointerType === 'mouse' && event.button === 0 && !event.ctrlKey
+    const isSelectionGesture = event.pointerType === 'mouse'
+      && event.button === 0 && !event.ctrlKey
     event.currentTarget.toggleAttribute(
       'data-transcript-selection',
       isSelectionGesture,
@@ -94,15 +88,16 @@ function TranscriptContent({
       <AnimatePresence>
         {!revealed && (
           <LoadingOverlay
-            key="loading"
+            key='loading'
             showIndicator={showLoadingIndicator}
             inset={overlayInset}
           />
         )}
       </AnimatePresence>
       <motion.div
-        // Query container for the avatar gutter
-        className="@container w-full"
+        ref={selectionRoot}
+        // Let native selection start in the gutter while text opts in per surface.
+        className='@container w-full select-text *:select-none'
         onPointerDownCapture={handleSelection}
         initial={{ opacity: 0 }}
         animate={{ opacity: revealed ? 1 : 0 }}
@@ -153,7 +148,7 @@ type LoadingOverlayProps = {
 function LoadingOverlay({ showIndicator, inset }: LoadingOverlayProps) {
   return (
     <motion.div
-      className="pointer-events-none sticky z-10 h-0"
+      className='pointer-events-none sticky z-10 h-0'
       style={{ top: inset.top }}
       initial={{ opacity: 1 }}
       animate={{ opacity: 1 }}
@@ -161,13 +156,13 @@ function LoadingOverlay({ showIndicator, inset }: LoadingOverlayProps) {
       transition={CONTENT_FADE_TRANSITION}
     >
       <div
-        className="absolute inset-x-0 flex items-center justify-center"
+        className='absolute inset-x-0 flex items-center justify-center'
         style={{ height: `calc(100dvh - ${inset.top + inset.bottom}px)` }}
       >
         <AnimatePresence>
           {showIndicator && (
             <motion.div
-              key="loading-indicator"
+              key='loading-indicator'
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -246,7 +241,7 @@ function MessageRows({
     <>
       {hasHeaderContainer && (
         <div
-          className="mx-auto w-full pb-8"
+          className='mx-auto w-full pb-8'
           style={{
             ...innerStyle,
             ...(topPadding && {
@@ -258,7 +253,7 @@ function MessageRows({
           {hasMore && (
             <LoadWindowButton
               onClick={onLoadMore}
-              label="Load older messages"
+              label='Load older messages'
               loading={isLoadingOlder}
             />
           )}
@@ -267,13 +262,11 @@ function MessageRows({
       <div
         ref={root}
         // The minimum reserves row height. Top padding is additional.
-        className="chat-transcript-column mx-auto box-content motion-safe:transition-[--message-gutter]"
+        className='chat-transcript-column mx-auto box-content motion-safe:transition-[--message-gutter]'
         data-message-backgrounds={showBackgrounds ? '' : undefined}
-        style={
-          hasHeaderContainer
-            ? { ...innerStyle, minHeight: layout.minHeight }
-            : { ...innerStyle, ...topPaddingStyle, minHeight: layout.minHeight }
-        }
+        style={hasHeaderContainer
+          ? { ...innerStyle, minHeight: layout.minHeight }
+          : { ...innerStyle, ...topPaddingStyle, minHeight: layout.minHeight }}
       >
         <VirtualizedRowsContext value={rowOptions}>
           <RowTransitionsContext value={transitions}>
@@ -293,8 +286,8 @@ function MessageRows({
         </VirtualizedRowsContext>
       </div>
       {hasNewer && (
-        <div className="mx-auto w-full pt-8" style={innerStyle}>
-          <LoadWindowButton onClick={onLoadNewer} label="Load newer messages" />
+        <div className='mx-auto w-full pt-8' style={innerStyle}>
+          <LoadWindowButton onClick={onLoadNewer} label='Load newer messages' />
         </div>
       )}
     </>
@@ -311,9 +304,9 @@ function LoadWindowButton({
   loading?: boolean
 }) {
   return (
-    <div className="flex justify-center">
+    <div className='flex justify-center'>
       <RippleButton
-        variant="input"
+        variant='input'
         onClick={onClick}
         disabled={loading}
         aria-busy={loading}
@@ -345,10 +338,10 @@ function VirtualizedItem({
   const backgroundGroup = showBackgrounds
     ? messageBackgroundGroup(row)
     : undefined
-  const startsBackground =
-    backgroundGroup && messageBackgroundGroup(previousRow) !== backgroundGroup
-  const endsBackground =
-    backgroundGroup && messageBackgroundGroup(nextRow) !== backgroundGroup
+  const startsBackground = backgroundGroup
+    && messageBackgroundGroup(previousRow) !== backgroundGroup
+  const endsBackground = backgroundGroup
+    && messageBackgroundGroup(nextRow) !== backgroundGroup
 
   const content = (
     <>
@@ -356,11 +349,11 @@ function VirtualizedItem({
         <MessageMenuGap height={spacing} row={row} adjacent={previousRow} />
       )}
       {startsBackground && (
-        <MessageMenuSpace className="h-(--message-background-padding-block-start)" />
+        <MessageMenuSpace className='h-(--message-background-padding-block-start)' />
       )}
       {children}
       {endsBackground && (
-        <MessageMenuSpace className="h-(--message-background-padding-block-end)" />
+        <MessageMenuSpace className='h-(--message-background-padding-block-end)' />
       )}
     </>
   )
@@ -373,7 +366,7 @@ function VirtualizedItem({
   return (
     <div
       ref={ref}
-      data-slot="virtualized-item"
+      data-slot='virtualized-item'
       data-row-kind={row?.kind}
       data-message-id={row?.messageId}
       data-row-key={row?.key}
@@ -382,49 +375,47 @@ function VirtualizedItem({
       data-segment-index={row?.kind === 'group' ? row.segmentIndex : undefined}
       style={overhang}
     >
-      {row?.kind === 'group' && row.workId ? (
-        <VirtualizedRowTransition
-          state={
-            row.promotedToolCallIds
+      {row?.kind === 'group' && row.workId
+        ? (
+          <VirtualizedRowTransition
+            state={row.promotedToolCallIds
               ? undefined
-              : transitions.get(row.workId)?.phase
-          }
-        >
-          {row.promotedToolCallIds ? (
-            content
-          ) : (
-            <div
-              className={cn(
-                'chat-work-row border-border/60 border-l',
-                precedesNote && 'chat-work-before-note',
-              )}
-            >
+              : transitions.get(row.workId)?.phase}
+          >
+            {row.promotedToolCallIds ? content : (
+              <div
+                className={cn(
+                  'chat-work-row border-border/60 border-l',
+                  precedesNote && 'chat-work-before-note',
+                )}
+              >
+                {content}
+              </div>
+            )}
+            {workDetailTrailingSpacing && (
+              <MessageMenuGap
+                height={workDetailTrailingSpacing}
+                row={row}
+                adjacent={nextRow}
+                trailing
+              />
+            )}
+          </VirtualizedRowTransition>
+        )
+        : row?.kind === 'hidden' && row.noteGroupId
+        ? (
+          <VirtualizedRowTransition
+            state={transitions.get(row.noteGroupId)?.phase}
+          >
+            <div className='border-border/60 border-l pl-(--message-group-inset)'>
               {content}
             </div>
-          )}
-          {workDetailTrailingSpacing && (
-            <MessageMenuGap
-              height={workDetailTrailingSpacing}
-              row={row}
-              adjacent={nextRow}
-              trailing
-            />
-          )}
-        </VirtualizedRowTransition>
-      ) : row?.kind === 'hidden' && row.noteGroupId ? (
-        <VirtualizedRowTransition
-          state={transitions.get(row.noteGroupId)?.phase}
-        >
-          <div className="border-border/60 border-l pl-(--message-group-inset)">
-            {content}
-          </div>
-          {nextRow && !precedesNote && !precedesDivider && (
-            <div aria-hidden className="h-(--message-compact-block-gap)" />
-          )}
-        </VirtualizedRowTransition>
-      ) : (
-        content
-      )}
+            {nextRow && !precedesNote && !precedesDivider && (
+              <div aria-hidden className='h-(--message-compact-block-gap)' />
+            )}
+          </VirtualizedRowTransition>
+        )
+        : content}
     </div>
   )
 }

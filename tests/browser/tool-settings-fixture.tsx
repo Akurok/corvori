@@ -6,7 +6,6 @@ import { TOOL_CAPABILITIES } from '@cv/core/tool-capabilities'
 import type { ConvexReactClient } from 'convex/react'
 import { ConvexProvider } from 'convex/react'
 import { getFunctionName } from 'convex/server'
-import { useRef } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 
 const metadata = [
@@ -39,14 +38,10 @@ export function ToolSettingsFixture() {
     },
   })
   const selection = useWatch({ control, name: 'tools' })
-  const scrollContainerRef = useRef<HTMLDivElement>(null)
   return (
     <ConvexProvider client={client}>
-      <main ref={scrollContainerRef} className="mx-auto max-w-xl p-4">
-        <ToolSettings
-          control={control}
-          scrollContainerRef={scrollContainerRef}
-        />
+      <main className="mx-auto flex h-[min(34rem,100dvh)] w-full max-w-xl flex-col overflow-hidden p-4">
+        <ToolSettings control={control} />
         <button
           onClick={() =>
             localStorage.setItem(
