@@ -15,6 +15,40 @@ const labels = [
   'Skills',
 ]
 
+test('only the active tool settings panel scrolls below fixed tab triggers', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=tool-settings')
+  const tabs = page.getByRole('tablist', { name: 'Tool settings' })
+  const tools = page.getByRole('tabpanel', { name: 'Tools', exact: true })
+  const triggerBounds = () =>
+    tabs.getByRole('tab').evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().toJSON()),
+    )
+  const initialBounds = await triggerBounds()
+  await tools.hover({ position: { x: 90, y: 120 } })
+  await page.mouse.wheel(0, 230)
+  await expect.poll(() => tools.evaluate((panel) => panel.scrollTop))
+    .toBeGreaterThan(0)
+  expect(await triggerBounds()).toEqual(initialBounds)
+
+  await tabs.getByRole('tab', { name: 'MCP' }).click()
+  const mcp = page.getByRole('tabpanel', { name: 'MCP' })
+  await expect(mcp.getByRole('checkbox', { name: 'Docs lookup' })).toBeVisible()
+  expect(await mcp.evaluate((panel) => panel.scrollHeight)).toBe(
+    await mcp.evaluate((panel) => panel.clientHeight),
+  )
+  expect(await triggerBounds()).toEqual(initialBounds)
+
+  await tabs.getByRole('tab', { name: 'Approvals' }).click()
+  await expect(page.getByRole('tabpanel', { name: 'Approvals' })).toBeVisible()
+  expect(await triggerBounds()).toEqual(initialBounds)
+
+  await tabs.getByRole('tab', { name: 'Tools' }).click()
+  await expect.poll(() => tools.evaluate((panel) => panel.scrollTop)).toBe(0)
+  expect(await triggerBounds()).toEqual(initialBounds)
+})
+
 test('approval settings are visible and editable in the Approvals tab', async ({
   page,
 }) => {

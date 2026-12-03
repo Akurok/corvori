@@ -8,7 +8,7 @@ import type { ShellToolOutput } from '@cv/core/types/tools'
 import type { ToolUIPart } from 'ai'
 import { useQuery } from 'convex/react'
 
-import { useJumpToShell } from '../shell-seek'
+import { useMessageSeek } from '../message-seek-context'
 import { DeferredShellOutput } from './deferred-shell-output'
 import { LoadFullOutput } from './load-full-output'
 import { ToolShell } from './tool-shell'
@@ -32,7 +32,7 @@ export function ShellReadBlock(props: ShellReadProps) {
       ? { sessionId, jobId }
       : 'skip',
   )
-  const jump = useJumpToShell()
+  const jump = useMessageSeek()
 
   const number = output?.jobNumber ?? ref?.number
   const waiting = output?.status === 'running' && output.waitUntil !== undefined
@@ -55,7 +55,7 @@ export function ShellReadBlock(props: ShellReadProps) {
       className="overflow-visible"
       surface="inset-row"
       fullWidth
-      onLabelClick={() => jump(ref)}
+      onLabelClick={() => jump?.(ref)}
       label={label}
     />
   )

@@ -1,3 +1,4 @@
+import { NavigationRouter } from '@/components/navigation-router'
 import { AccountScope } from '@/hooks/account-scope'
 import { usePromptPreviews } from '@/hooks/chat/prompt-previews'
 import { preventImplicitDrag } from '@/lib/implicit-drag'
@@ -266,5 +267,7 @@ const fixture =
 const userId = fixtureName === 'session-folders' ? 'fixture-owner' : 'owner'
 document.addEventListener('dragstart', preventImplicitDrag, true)
 createRoot(document.getElementById('root')!).render(
-  <AccountScope userId={userId}>{fixture}</AccountScope>,
+  <AccountScope userId={userId}>
+    <NavigationRouter>{fixture}</NavigationRouter>
+  </AccountScope>,
 )

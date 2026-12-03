@@ -2,6 +2,8 @@ import type { NotificationItem } from '@/lib/chat/notification-ui'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
+import { navigationTask } from './fixtures/navigation-task'
+
 let items: NotificationItem[] = JSON.parse(
   localStorage.getItem('fixture:notifications') ?? '[]',
 )
@@ -182,13 +184,14 @@ const client = {
           : { ...item, status: 'read' },
       )
     }
-    if (name === 'notifications:discardSession')
+    if (name === 'notifications:discardSession') {
       items = items.filter(
         (item) =>
           item.attention ||
           item.status !== 'unread' ||
           item.sessionId !== args.sessionId,
       )
+    }
     if (name === 'notifications:acknowledge') {
       items = items.map((item) =>
         item._id === args.notificationId && item.requestState === 'expired'
@@ -196,8 +199,9 @@ const client = {
           : item,
       )
     }
-    if (name === 'notifications:clearRead')
+    if (name === 'notifications:clearRead') {
       items = items.filter((item) => item.status !== 'read')
+    }
     update()
   },
 }
@@ -205,10 +209,18 @@ const client = {
 export const notificationsClient = client as unknown as ConvexReactClient
 
 function queryResult(name: string, args: Record<string, unknown>) {
-  if (name === 'notifications:list')
+  if (name === 'scheduledTasks:runDestination') {
+    return args.runId === 'removed-run' ? { taskId: navigationTask._id } : null
+  }
+  if (name === 'scheduledTasks:get') return navigationTask
+  if (name === 'scheduledTasks:history') {
+    return { page: [], isDone: true, continueCursor: '' }
+  }
+  if (name === 'notifications:list') {
     return items.filter(
       (item) => !item.attention && item.status === args.status,
     )
+  }
   if (name === 'notifications:summary') {
     const attention = items.filter((item) => item.attention)
     const pending = attention.filter((item) => item.requestState === 'pending')
@@ -276,13 +288,14 @@ export function expireRequests() {
   update()
 }
 
-export function addActivity() {
+export function addActivity(taskRunId?: NotificationItem['taskRunId']) {
   addApproval()
   items = items.map((item, index) =>
     index === items.length - 1
       ? {
           ...item,
           kind: 'turn_completed',
+          taskRunId,
           preview: 'Finished the regression tests',
           approval: undefined,
           approvalPending: false,

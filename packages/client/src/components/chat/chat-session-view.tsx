@@ -59,7 +59,6 @@ import { useMessageEdit } from './messages/editor'
 import { MessageHighlightProvider } from './messages/message-highlight-context'
 import { MessageList, type MessageListHandle } from './messages/message-list'
 import { MessageSeekProvider } from './messages/message-seek-context'
-import { ShellSeekFromUrl } from './messages/shell-seek'
 import { HistorySearchDialog, useChatSearch, useChatSearchHost } from './search'
 import type { AgentItem } from './sessions/agent-combobox'
 import { ChatShortcutsProvider } from './shortcuts'
@@ -360,9 +359,11 @@ export function ChatSessionView({
       onAbort={handleAbort}
       onOpenSearch={openSearch}
     >
-      <MessageSeekProvider messageListRef={messageListRef}>
-        <MessageHighlightProvider>
-          <ShellSeekFromUrl />
+      <MessageHighlightProvider>
+        <MessageSeekProvider
+          messageListRef={messageListRef}
+          sessionId={session?._id ?? null}
+        >
           <ChatLayout
             scrollbar
             onScrollbarNavigate={clearComposerReveal}
@@ -563,13 +564,9 @@ export function ChatSessionView({
               </ChatDock>
             }
           />
-          <HistorySearchDialog
-            open={searchOpen}
-            onClose={closeSearch}
-            messageListRef={messageListRef}
-          />
-        </MessageHighlightProvider>
-      </MessageSeekProvider>
+          <HistorySearchDialog open={searchOpen} onClose={closeSearch} />
+        </MessageSeekProvider>
+      </MessageHighlightProvider>
     </ChatShortcutsProvider>
   )
 }

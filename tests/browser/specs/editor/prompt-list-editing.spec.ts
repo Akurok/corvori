@@ -8,6 +8,33 @@ async function openTitlePrompt(page: Page) {
   return dialog.getByRole('textbox')
 }
 
+test('a trailing list only gains a paragraph when the user exits the list', async ({ page }) => {
+  const editor = await openTitlePrompt(page)
+
+  for (const prefix of ['-', '1.']) {
+    await editor.evaluate(
+      (element: HTMLElement & { editor?: Editor }, prefix) => {
+        const current = element.editor!
+        current.commands.setContent(`${prefix} Last item`, {
+          contentType: 'markdown',
+        })
+        current.chain().focus('end').run()
+      },
+      prefix,
+    )
+    await editor.press('ArrowDown')
+    await expect(editor.locator(':scope > p')).toHaveCount(0)
+
+    await editor.press('Enter')
+    await expect(editor.locator('li')).toHaveText(['Last item', ''])
+    await editor.press('Enter')
+    await expect(editor.locator('li')).toHaveText(['Last item'])
+    await expect(editor.locator(':scope > p')).toBeEmpty()
+    await editor.press('Backspace')
+    await expect(editor.locator(':scope > p')).toHaveCount(0)
+  }
+})
+
 test('an empty bullet keeps the same spacing before an adjacent list', async ({
   page,
 }) => {

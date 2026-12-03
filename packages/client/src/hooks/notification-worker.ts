@@ -1,31 +1,21 @@
 import { useAccountId } from '@/hooks/account-scope'
-import {
-  registerNotificationWorker,
-  supportsDesktopNotifications,
-} from '@/lib/notification-desktop'
-import {
-  acknowledgeWorkerAction,
-  drainPendingWorkerActions,
-  isWorkerAction,
-} from '@/lib/notification-worker-actions'
+import { registerNotificationWorker, supportsDesktopNotifications } from '@/lib/notification-desktop'
+import { acknowledgeWorkerAction, drainPendingWorkerActions, isWorkerAction } from '@/lib/notification-worker-actions'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  type NotificationWorkerAction,
-  notificationPath,
-} from '@cv/core/notification-actions'
+import type { NotificationWorkerAction } from '@cv/core/notification-actions'
 import { useMutation } from 'convex/react'
 import { ConvexError } from 'convex/values'
 import { useCallback, useEffect } from 'react'
-import { useLocation } from 'wouter'
 
 /** Replays durable desktop clicks for the authenticated account. */
-export function useNotificationWorker() {
+export function useNotificationWorker(
+  openDestination: (sessionId: string, taskRunId?: string) => void,
+) {
   const userId = useAccountId()
   const markManyRead = useMutation(api.notifications.markManyRead)
   const respond = useMutation(api.notifications.respondApproval)
-  const [, navigate] = useLocation()
 
   const apply = useCallback(
     async (action: NotificationWorkerAction, signal: AbortSignal) => {
@@ -42,11 +32,11 @@ export function useNotificationWorker() {
           })
         }
         if (
-          !signal.aborted &&
-          (action.action === 'show' || action.openSession === true) &&
-          action.sessionId
+          !signal.aborted
+          && (action.action === 'show' || action.openSession === true)
+          && action.sessionId
         ) {
-          navigate(notificationPath(action.sessionId, action.taskRunId))
+          openDestination(action.sessionId, action.taskRunId)
           window.focus()
         }
       } catch (error) {
@@ -56,7 +46,7 @@ export function useNotificationWorker() {
       }
       if (!signal.aborted) acknowledgeWorkerAction(action)
     },
-    [markManyRead, navigate, respond, userId],
+    [markManyRead, openDestination, respond, userId],
   )
 
   useEffect(() => {

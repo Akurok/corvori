@@ -4,6 +4,7 @@ import {
   resolveSessionMode,
   toggledSessionMode,
 } from '@/lib/chat/modes'
+import { taskPath } from '@/lib/chat/paths'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { ApprovalMode } from '@cv/convex/validators/approvals'
@@ -34,7 +35,10 @@ function mergePatch<T extends { settings?: Doc<'sessions'>['settings'] }>(
   }
 }
 
-const currentSessionId = () => new URLSearchParams(location.search).get('id')
+const currentSessionId = () =>
+  location.pathname === '/'
+    ? new URLSearchParams(location.search).get('id')
+    : null
 const noSession = () => null
 
 /** Subscribes to `?id` alone to prevent unecessary re-renders. */
@@ -149,9 +153,12 @@ export function useValidatedSessionId(): string | null {
   )
 
   useEffect(() => {
-    if (activeSessionId && session === null) {
-      navigate('/', { replace: true })
-    }
+    if (!activeSessionId || session !== null) return
+    if (activeSessionId !== currentSessionId()) return
+    const taskId: unknown = history.state?.originatingTaskId
+    navigate(typeof taskId === 'string' ? taskPath(taskId) : '/', {
+      replace: true,
+    })
   }, [activeSessionId, session, navigate])
 
   return activeSessionId && session !== null ? activeSessionId : null

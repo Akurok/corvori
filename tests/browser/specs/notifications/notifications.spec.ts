@@ -143,6 +143,25 @@ test('desktop notifications show the app and sender and support background appro
     page.getByRole('status', { name: 'Approval mutations' }),
   ).not.toContainText('deny')
   await expect(page).toHaveURL(/id=other-chat/)
+
+  await page.evaluate(() => {
+    const captures = Reflect.get(window, 'desktopNotifications')
+    navigator.serviceWorker.dispatchEvent(
+      new MessageEvent('message', {
+        data: {
+          type: 'corvori:notification-action',
+          action: 'show',
+          ...captures[0].data,
+          requestId: 'desktop-show',
+        },
+      }),
+    )
+  })
+  await expect(page).toHaveURL('/?id=approval-chat')
+  await page.goBack()
+  await expect(page).toHaveURL('/?fixture=notifications&id=other-chat')
+  await page.goForward()
+  await expect(page).toHaveURL('/?id=approval-chat')
 })
 
 test('inbox file requests use the existing path summary and support Deny', async ({
@@ -477,4 +496,54 @@ test('resolving requests keeps a large minimized queue minimized while older can
     }),
   ).toBeVisible()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+})
+
+test('an inbox destination adds one entry and Back returns to the start page', async ({
+  page,
+}) => {
+  await page.getByRole('link', { name: 'Start page' }).click()
+  await page.getByRole('button', { name: 'Notify shell', exact: true }).click()
+  await page.getByRole('button', { name: 'Notifications, 1 unread' }).click()
+  await page
+    .getByRole('tabpanel', { name: 'Unread' })
+    .getByRole('button', {
+      name: /Open notification from Ada in Lifecycle/,
+    })
+    .click()
+  await expect(page).toHaveURL('/?id=approval-chat')
+  await expect(page.getByRole('tabpanel', { name: 'Unread' })).not.toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL('/?fixture=notifications')
+  await page.goForward()
+  await expect(page).toHaveURL('/?id=approval-chat')
+})
+
+test('a removed task run resolves in place and preserves the exact source', async ({
+  page,
+}) => {
+  await page.getByRole('button', { name: 'Notify removed run' }).click()
+  const toast = page.locator('[data-sonner-toast]').filter({
+    hasText: 'Finished the regression tests',
+  })
+  await toast.getByRole('button', { name: 'Show', exact: true }).click()
+  await expect(page).toHaveURL('/tasks/navigation-task')
+  await expect(
+    page.getByRole('heading', { name: 'Review inbox' }),
+  ).toBeVisible()
+
+  await page.getByRole('button', { name: 'Notify shell', exact: true }).click()
+  await page.getByRole('button', { name: 'Notifications, 1 unread' }).click()
+  await page
+    .getByRole('tabpanel', { name: 'Unread' })
+    .getByRole('button', {
+      name: /Open notification from Ada in Lifecycle/,
+    })
+    .click()
+  await expect(page).toHaveURL('/?id=approval-chat')
+  await page.goBack()
+  await expect(page).toHaveURL('/tasks/navigation-task')
+  await page.goBack()
+  await expect(page).toHaveURL('/?fixture=notifications&id=other-chat')
+  await page.goForward()
+  await expect(page).toHaveURL('/tasks/navigation-task')
 })

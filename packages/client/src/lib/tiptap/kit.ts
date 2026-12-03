@@ -4,6 +4,7 @@ import { getHighlighter } from '@/lib/shiki/core'
 import { theme, themeName } from '@/lib/shiki/theme'
 import { HtmlDecoration } from '@/lib/tiptap/decorations/html'
 import { MathDecoration } from '@/lib/tiptap/decorations/math'
+import { ProseCaret } from '@/lib/tiptap/decorations/prose-caret'
 import { BlockOpeners } from '@/lib/tiptap/extensions/block-openers'
 import { CodeEdit } from '@/lib/tiptap/extensions/code-edit'
 import { EditableLines } from '@/lib/tiptap/extensions/editable-lines'
@@ -60,6 +61,7 @@ export function editorKit({
     LineStarterKit.configure({
       codeBlock: false,
       hardBreak: false,
+      trailingNode: { notAfter: ['bulletList', 'orderedList'] },
       sourceLinks,
       link: {
         protocols: ['attachment'],
@@ -77,6 +79,7 @@ export function editorKit({
     SourceMarkdown,
     InlineSource.configure({ sourceLinks }),
     EditableLines.configure({ collapseBlocks }),
+    ProseCaret,
     ...(math
       ? [MarkdownMath, MathDecoration.configure({ mathMode: math })]
       : []),

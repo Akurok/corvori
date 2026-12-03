@@ -1,4 +1,5 @@
 import type { SubagentReportPart } from '@/lib/chat/parts'
+import { sessionPath } from '@/lib/chat/paths'
 import { BotIcon, ExternalLinkIcon } from 'lucide-react'
 import { useLocation } from 'wouter'
 
@@ -19,7 +20,7 @@ export function SubagentReportBlock({ part }: { part: SubagentReportPart }) {
     <button
       type="button"
       data-slot="subagent-report-block"
-      onClick={() => navigate(`/?id=${part.sessionId}`)}
+      onClick={() => navigate(sessionPath(part.sessionId))}
       title="Open the sub-agent session"
       className="bg-m3-surface-container text-muted-foreground hover:text-foreground group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 align-middle font-mono text-xs transition-colors"
     >

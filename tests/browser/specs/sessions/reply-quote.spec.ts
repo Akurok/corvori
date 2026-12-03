@@ -182,3 +182,56 @@ test('restores the reply quote and reports a rejected save', async ({
   await expect(quote).toContainText('Content for answer')
   await expect(page.getByText('Quote removal rejected')).toBeVisible()
 })
+
+test('message links replay on Forward and direct open and Back restores the origin', async ({
+  page,
+  context,
+}) => {
+  const source = '/?fixture=message-pagination&replies'
+  await page.goto(source)
+  await expect(page.locator('main')).toHaveAttribute(
+    'data-position-ready',
+    'true',
+  )
+  await page.evaluate(() => window.scrollTo(0, 130))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(130)
+  const origin = await page.evaluate(() => window.scrollY)
+  const quote = page.getByRole('button', { name: /Quoted text in segment 1/ })
+  await quote.click()
+  await expect(page).toHaveURL(/message=m1&messageSegment=1&messagePart=2/)
+  const destination = page.url()
+  const target = page.locator('article').filter({
+    hasText: 'Quoted text in segment 1',
+  })
+  await expect(target).toBeInViewport()
+
+  await page.goBack()
+  await expect(page).toHaveURL(source)
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeCloseTo(origin, 0)
+  await page.goForward()
+  await expect(target).toBeInViewport()
+  await page.reload()
+  await expect(target).toBeInViewport()
+
+  const copied = await context.newPage()
+  await copied.goto(destination)
+  await expect(
+    copied.locator('article').filter({ hasText: 'Quoted text in segment 1' }),
+  ).toBeInViewport()
+})
+
+test('drops an unavailable message target and accepts legacy shell links', async ({
+  page,
+}) => {
+  const source = '/?fixture=message-pagination&replies&id=pagination'
+  await page.goto(source + '&message=missing-message')
+  await expect(page).toHaveURL(/replies=?&id=pagination$/)
+  await page.goto(
+    source + '&shellMessage=m1&shellCall=removed-call&shellSegment=4',
+  )
+  await expect(
+    page.locator('article').filter({ hasText: 'Quoted text in segment 4' }),
+  ).toBeInViewport()
+})

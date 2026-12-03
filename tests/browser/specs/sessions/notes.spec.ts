@@ -53,6 +53,81 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes')
 })
 
+async function selectionPoint(text: Locator, edge: 'start' | 'end') {
+  return text.evaluate((element, edge) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const { left, right, top, height } = range.getBoundingClientRect()
+    return { x: edge === 'start' ? left + 1 : right - 1, y: top + height / 2 }
+  }, edge)
+}
+
+test('dragging across collapsed notes keeps selection on the adjacent messages', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 850 })
+  await page.goto('/?fixture=notes&id=notes&backgrounds&selectionNotes')
+  const column = page.locator('.chat-transcript-column')
+  await expect(column.locator('..')).toHaveCSS('opacity', '1')
+  const pane = (await page.locator('[data-slot="chat-layout"]').boundingBox())!
+  const selection = () =>
+    page.evaluate(() => getSelection()?.toString().trim().replace(/\s+/g, ' '))
+
+  const singleNote = note(page, 'single-note')
+  const cases = [
+    {
+      trigger: singleNote.getByRole('button'),
+      before: 'before-note',
+      after: 'after-note',
+    },
+    { trigger: group(page), before: 'after-note', after: 'after-group' },
+  ]
+  for (const { trigger, before, after } of cases) {
+    const beforeText = `Content for ${before}`
+    const afterText = `Content for ${after}`
+    const start = await selectionPoint(page.getByText(beforeText), 'start')
+    const end = await selectionPoint(page.getByText(afterText), 'end')
+    const bounds = (await trigger.boundingBox())!
+    const y = bounds.y + bounds.height / 2
+    const triggerX = bounds.x + bounds.width / 2
+    const leftGutter = pane.x + 20
+    const rightGutter = pane.x + pane.width - 20
+
+    await page.mouse.move(start.x, start.y)
+    await page.mouse.down()
+    for (const x of [leftGutter, triggerX, rightGutter]) {
+      await page.mouse.move(x, y, { steps: 10 })
+      await expect.poll(selection).toBe(beforeText)
+    }
+    await page.mouse.move(end.x, end.y, { steps: 10 })
+    await page.mouse.up()
+    await expect.poll(selection).toBe(`${beforeText} ${afterText}`)
+
+    await page.mouse.move(triggerX, y)
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y, { steps: 10 })
+    await expect.poll(selection).toBe(afterText)
+    await page.mouse.move(start.x, start.y, { steps: 10 })
+    await page.mouse.up()
+    await expect.poll(selection).toBe(beforeText)
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  }
+
+  const trigger = singleNote.getByRole('button')
+  await trigger.click()
+  const noteText = 'Content for single-note'
+  const body = singleNote.getByText(noteText, { exact: true })
+  await expect(body).toBeInViewport()
+  const bounds = (await trigger.boundingBox())!
+  const end = await selectionPoint(body, 'end')
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 10 })
+  await page.mouse.up()
+  await expect.poll(selection).toBe(noteText)
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+})
+
 test('groups notes, expands independently with keyboard, and keeps state across virtualized remounts', async ({
   page,
 }) => {

@@ -19,6 +19,7 @@ export type MessageWindowMetadata = {
   /** Changes on deliberate jumps so pending pagination can be cancelled. */
   navigationRevision: number
   isLoadingFirstPage: boolean
+  unavailableSeek?: WindowAnchor & { missing: 'message' | 'segment' }
   canLoadOlder: boolean
   canLoadNewer: boolean
   isAtLiveTail: boolean

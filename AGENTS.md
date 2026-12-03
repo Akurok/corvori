@@ -32,6 +32,9 @@ The `package.json` contains most scripts you will need, including running tests.
 
 ### Core Philosophy
 
+We deeply care about the maintainability, scalability and extensibility of our code.
+Write code that makes its intent clear and never rush the implementation. The following
+principles are important:
 - **KISS** - Keep It Simple, Stupid. Simplicity over cleverness.
 - **DRY** - Don't Repeat Yourself. Extract common patterns into reusable functions.
 - **SoC** - Separation of Concerns. Each module/file does one thing well.
@@ -55,31 +58,12 @@ The `package.json` contains most scripts you will need, including running tests.
 ### Code Style
 
 - If a line is slightly longer than 80 columns, use `// dprint-ignore` on the previous line
-- Group together logically similar lines of code with proper newline spacing
-- Always add proper spacing between functions, classes, etc
+- Group together related logic and add spacing where it would make the code easier to read
+- Add proper spacing between functions, classes, types, etc
 - Extract long destructured fuction signatures into dedicated types
 - Extract long inline types into top-level types
 - Avoid multiline expressions in conditional statements/loops and assign them to variables first
 - Try to keep the code human readable by using common code conventions
-
-### Conditions and lifecycle checks
-
-- Express business rules by name. Conditions combining several independent
-  concerns (existence, ownership, lifecycle phase, attempt, reservation)
-  should use focused guards or domain helpers.
-- Use early returns for independent rejection cases. Keep related checks
-  together when they express one clear rule.
-- Extract repeated policies into named predicates or assertion helpers in
-  the existing domain module. Preserve TypeScript narrowing where useful.
-- For a condition used once, prefer a descriptive local boolean when it
-  makes the intent clearer. Avoid vague names like `valid` or `eligible`
-  when a specific name such as `reservationExpired` explains the rule.
-- Do not merely move a long condition into a helper or variable. Make its
-  purpose clear and separate unrelated responsibilities.
-- Avoid extracting trivial comparisons or adding generic guard frameworks.
-  Prefer the smallest abstraction that makes the calling code readable.
-- During refactors, preserve check ordering, short-circuit behavior, error
-  responses, and concurrency safeguards.
 
 ### Specific Instructions
 

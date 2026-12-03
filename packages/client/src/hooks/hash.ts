@@ -1,32 +1,25 @@
-import { isServer } from '@/lib/utils'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
+import { useLocation } from 'wouter'
+import { useLocationProperty } from 'wouter/use-browser-location'
+
+function currentHash() {
+  const hash = location.hash.slice(1)
+  try {
+    return decodeURIComponent(hash)
+  } catch {
+    return hash
+  }
+}
 
 export function useHash() {
-  const [hash, setHash] = useState<string>('')
-
-  const setHashValue = useCallback((value: string) => {
-    if (isServer) return
-    window.history.pushState(null, '', `#${encodeURIComponent(value)}`)
-    setHash(value)
-  }, [])
-
-  useEffect(() => {
-    if (isServer) return
-
-    const handleHashChange = () => {
-      setHash(decodeURIComponent(window.location.hash.slice(1)))
-    }
-
-    handleHashChange()
-
-    window.addEventListener('hashchange', handleHashChange)
-    window.addEventListener('popstate', handleHashChange)
-
-    return () => {
-      window.removeEventListener('hashchange', handleHashChange)
-      window.removeEventListener('popstate', handleHashChange)
-    }
-  }, [])
-
-  return [hash, setHashValue] as const
+  const hash = useLocationProperty(currentHash, () => '')
+  const [, navigate] = useLocation()
+  const setHash = useCallback(
+    (value: string) =>
+      navigate(
+        location.pathname + location.search + '#' + encodeURIComponent(value),
+      ),
+    [navigate],
+  )
+  return [hash, setHash] as const
 }

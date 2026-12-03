@@ -2,6 +2,7 @@ import { List, RippleButton } from '@/components/ui'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Popover } from '@/components/ui/popover'
 import { useActiveSessionId } from '@/hooks/chat/session'
+import { sessionPath } from '@/lib/chat/paths'
 import { toast } from '@/lib/notifications'
 import { abbreviateNumber, cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
@@ -105,7 +106,7 @@ function SubagentRow({
     <div className="flex items-center gap-1">
       <RippleButton
         variant="stealth"
-        onClick={() => navigate(`/?id=${agent.sessionId}`)}
+        onClick={() => navigate(sessionPath(agent.sessionId))}
         className={cn(
           'h-auto min-w-0 flex-1 flex-col items-stretch gap-0.5 rounded-md px-2 py-1.5 text-left',
           !agent.running && 'opacity-60',

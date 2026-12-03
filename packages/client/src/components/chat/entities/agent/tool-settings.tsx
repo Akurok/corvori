@@ -6,7 +6,7 @@ import {
   normalizeToolSelection,
   toggleToolSelection,
 } from '@cv/core/tool-capabilities'
-import { type RefObject, useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Control } from 'react-hook-form'
 import { useController } from 'react-hook-form'
 
@@ -17,17 +17,15 @@ import { ToolSelectionList } from './tool-selection-list'
 
 export function ToolSettings({
   control,
-  scrollContainerRef,
 }: {
   control: Control<AgentFormValues>
-  scrollContainerRef: RefObject<HTMLDivElement | null>
 }) {
   const [tab, setTab] = useState('tools')
+  const activePanel = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
-    // Reset the shared scroller before the newly selected panel paints.
-    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' })
-  }, [tab, scrollContainerRef])
+    activePanel.current?.scrollTo({ top: 0, behavior: 'instant' })
+  }, [tab])
 
   const { tools: availableTools, isLoading } = useTools()
   const { field: toolsField } = useController({ control, name: 'tools' })
@@ -47,17 +45,25 @@ export function ToolSettings({
   }
 
   return (
-    <Tabs variant="hug" value={tab} onValueChange={setTab} className="min-w-0">
+    <Tabs
+      variant="hug"
+      value={tab}
+      onValueChange={setTab}
+      className="min-h-0 min-w-0 flex-1"
+    >
       <Tabs.List
         aria-label="Tool settings"
-        className="bg-background sticky top-0 z-20 shrink-0"
+        className="bg-background shrink-0"
       >
         <Tabs.Trigger value="tools">Tools</Tabs.Trigger>
         <Tabs.Trigger value="mcp">MCP</Tabs.Trigger>
         <Tabs.Trigger value="approvals">Approvals</Tabs.Trigger>
       </Tabs.List>
-      <Tabs.Panels>
-        <Tabs.Content value="tools">
+      <Tabs.Panels className="overflow-clip *:max-h-full *:min-h-0 *:overflow-y-auto">
+        <Tabs.Content
+          value="tools"
+          ref={tab === 'tools' ? activePanel : undefined}
+        >
           <ToolSelectionList
             tools={builtinTools}
             allTools={TOOL_CAPABILITIES}
@@ -67,7 +73,7 @@ export function ToolSettings({
             grouped
           />
         </Tabs.Content>
-        <Tabs.Content value="mcp">
+        <Tabs.Content value="mcp" ref={tab === 'mcp' ? activePanel : undefined}>
           <McpToolSettings
             tools={mcpTools}
             enabled={enabled}
@@ -75,7 +81,10 @@ export function ToolSettings({
             isLoading={isLoading}
           />
         </Tabs.Content>
-        <Tabs.Content value="approvals">
+        <Tabs.Content
+          value="approvals"
+          ref={tab === 'approvals' ? activePanel : undefined}
+        >
           <ShellSettings
             override
             value={shellField.value}

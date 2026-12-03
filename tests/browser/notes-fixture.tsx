@@ -9,7 +9,10 @@ import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { MessageListContent } from '@/components/chat/messages/message-list/message-list-content'
 import { MessageListContext } from '@/components/chat/messages/message-list/message-list-context'
 import { MessageRowView } from '@/components/chat/messages/message-row-view'
-import { MessageSeekContext } from '@/components/chat/messages/message-seek-context'
+import {
+  MessageSeekProvider,
+  type TranscriptHandle,
+} from '@/components/chat/messages/message-seek-context'
 import { NoteGroupBlock } from '@/components/chat/messages/note-group-block'
 import { WorkBlock } from '@/components/chat/messages/work-block'
 import { ChatSearchProvider } from '@/components/chat/search/chat-search-context'
@@ -39,7 +42,13 @@ import { useTheme } from '@/hooks/theme'
 import type { MessageRow } from '@/lib/chat/rows'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexProvider } from 'convex/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useForm } from 'react-hook-form'
 import type { WindowVirtualizerHandle } from 'virtua'
 
@@ -119,7 +128,7 @@ function Transcript() {
     messageStore: store,
     anchorAround,
   })
-  const { restore } = useScrollPersistence(deps, {
+  const { capture, restore, restorePosition } = useScrollPersistence(deps, {
     sessionId: 'notes',
     messageStore: store,
     isAtBottom: false,
@@ -133,6 +142,15 @@ function Transcript() {
   useEffect(() => {
     restore()
   }, [restore])
+
+  const messageListRef = useRef<TranscriptHandle>(null)
+  useImperativeHandle(messageListRef, () => ({
+    capturePosition: capture,
+    restoreHistoryPosition: (position, signal) =>
+      restorePosition(position, 'navigate', signal),
+    requestScrollToMessage,
+    followToBottom: noop,
+  }))
 
   const transcript = (
     <MessageListContext
@@ -231,13 +249,11 @@ function Transcript() {
   )
 
   return (
-    <MessageSeekContext
-      value={({ messageId, creationTime, segmentIndex, ...options }) =>
-        requestScrollToMessage(messageId, creationTime, segmentIndex, options)
-      }
-    >
-      <MessageHighlightProvider>{transcript}</MessageHighlightProvider>
-    </MessageSeekContext>
+    <MessageHighlightProvider>
+      <MessageSeekProvider messageListRef={messageListRef} sessionId="notes">
+        {transcript}
+      </MessageSeekProvider>
+    </MessageHighlightProvider>
   )
 }
 

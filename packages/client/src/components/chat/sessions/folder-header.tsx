@@ -7,6 +7,7 @@ import {
   useOptionalSidebar,
 } from '@/components/ui'
 import { useAccountId } from '@/hooks/account-scope'
+import { startPath } from '@/lib/chat/paths'
 import { setSelectedSessionFolder } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
 import type { FolderView } from '@cv/convex/model/session/types'
@@ -68,7 +69,7 @@ export const FolderHeader = memo(function FolderHeader({
   function compose() {
     if (!folder) return
     selectFolder()
-    navigate(`/?folder=${folder._id}`, { replace: true })
+    navigate(startPath(folder._id))
     sidebar?.close()
   }
 

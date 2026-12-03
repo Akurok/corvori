@@ -1,8 +1,6 @@
 import { useAccountId } from '@/hooks/account-scope'
-import {
-  getSelectedSessionFolder,
-  setSelectedSessionFolder,
-} from '@/lib/ui-settings'
+import { startPath } from '@/lib/chat/paths'
+import { getSelectedSessionFolder, setSelectedSessionFolder } from '@/lib/ui-settings'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useQuery } from 'convex/react'
@@ -46,9 +44,9 @@ export function useNewSession() {
 
   return () => {
     const selected = getSelectedSessionFolder(userId)
-    const available =
-      selected && (selected !== remembered || selectedFolder !== null)
+    const available = selected
+      && (selected !== remembered || selectedFolder !== null)
     if (!available) setSelectedSessionFolder(userId, null)
-    navigate(available ? `/?folder=${selected}` : '/', { replace: true })
+    navigate(startPath(available ? selected : null))
   }
 }

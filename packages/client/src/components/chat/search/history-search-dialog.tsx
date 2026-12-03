@@ -9,8 +9,7 @@ import { toDisplayName } from '@cv/core/utils/names'
 import { BotIcon, CogIcon, SearchIcon, UserIcon } from 'lucide-react'
 import { type ReactNode, useCallback } from 'react'
 
-import { useMessageHighlight } from '../messages/message-highlight-context'
-import type { MessageListHandle } from '../messages/message-list/message-list'
+import { useMessageSeek } from '../messages/message-seek-context'
 
 // Lead should be kept short so the highlighted match lands near the start
 const SNIPPET_LEAD = 24
@@ -19,34 +18,23 @@ const SNIPPET_TRAIL = 220
 export type HistorySearchDialogProps = {
   open: boolean
   onClose: () => void
-  messageListRef: React.RefObject<MessageListHandle | null>
 }
 
 export function HistorySearchDialog({
   open,
   onClose,
-  messageListRef,
 }: HistorySearchDialogProps) {
   const sessionId = useActiveSessionId() as Id<'sessions'> | null
-  const highlight = useMessageHighlight()
+  const jump = useMessageSeek()
   const { query, term, setSearch, results, status, loadMore, isLoading } =
     useMessageSearch(open ? sessionId : null)
 
   const handleSelect = useCallback(
-    (id: Id<'messages'>, creationTime: number, segmentIndex: number) => {
-      highlight?.setTarget({
-        messageId: id,
-        segmentIndex: null,
-        groupIndex: null,
-      })
-      messageListRef.current?.requestScrollToMessage(
-        id,
-        creationTime,
-        segmentIndex,
-      )
+    (id: Id<'messages'>, segmentIndex: number) => {
+      jump?.({ messageId: id, segmentIndex })
       onClose()
     },
-    [highlight, messageListRef, onClose],
+    [jump, onClose],
   )
 
   const showEmpty = term.length > 0 && !isLoading && results.length === 0
@@ -110,11 +98,7 @@ export function HistorySearchDialog({
 type HistorySearchResultRowProps = {
   result: MessageSearchResult
   term: string
-  onSelect: (
-    id: Id<'messages'>,
-    creationTime: number,
-    segmentIndex: number,
-  ) => void
+  onSelect: (id: Id<'messages'>, segmentIndex: number) => void
 }
 
 function HistorySearchResultRow({
@@ -134,9 +118,7 @@ function HistorySearchResultRow({
     <li>
       <button
         type="button"
-        onClick={() =>
-          onSelect(result._id, result._creationTime, result.segmentIndex)
-        }
+        onClick={() => onSelect(result._id, result.segmentIndex)}
         className="hover:bg-m3-surface-container flex w-full items-start gap-3 rounded-lg p-2 text-left transition-colors"
       >
         <Avatar

@@ -1,3 +1,5 @@
+import { type CaretPoint, caretFromPoint } from '@/lib/caret-from-point'
+
 import type { EditCaret } from './editor/message-edit-context'
 
 export type CarriedEditSelection = {
@@ -33,7 +35,7 @@ export function captureMessageEditSelection(
   x: number,
   y: number,
 ): MessageEditSelectionSnapshot {
-  const point = caretFromPoint(x, y)
+  const point = caretFromPoint(document, x, y)
   const caret = point ? editCaretFromPoint(point, x, y) : undefined
   return {
     caret,
@@ -61,29 +63,6 @@ const normalizeOffset = (s: string) =>
     .replace(/\s+/g, '')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
-
-type CaretPoint = { node: Node; offset: number }
-
-function caretFromPoint(x: number, y: number): CaretPoint | null {
-  const doc = document as Document & {
-    caretRangeFromPoint?: (x: number, y: number) => Range | null
-    caretPositionFromPoint?: (
-      x: number,
-      y: number,
-    ) => { offsetNode: Node; offset: number } | null
-  }
-  if (doc.caretRangeFromPoint) {
-    const range = doc.caretRangeFromPoint(x, y)
-    return range
-      ? { node: range.startContainer, offset: range.startOffset }
-      : null
-  }
-  if (doc.caretPositionFromPoint) {
-    const pos = doc.caretPositionFromPoint(x, y)
-    return pos ? { node: pos.offsetNode, offset: pos.offset } : null
-  }
-  return null
-}
 
 function editCaretFromPoint(
   caret: CaretPoint,

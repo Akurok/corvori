@@ -1,74 +1,27 @@
 import { AgentFiles } from '@/components/chat/skills/agent-files'
 import { AgentSkills } from '@/components/chat/skills/agent-skills'
 import { ToolkitSelection } from '@/components/chat/toolkits/toolkit-selection'
-import {
-  AlertMessage,
-  ConfirmDialog,
-  Dialog,
-  ErrorBoundary,
-  type FallbackProps,
-  LoadingOverlay,
-  RippleButton,
-  type RippleButtonProps,
-  SettingsDialogTitle,
-  SettingsFooter,
-  SettingsSwitchButton,
-  SettingsTabs,
-} from '@/components/ui'
+import { AlertMessage, ConfirmDialog, Dialog, ErrorBoundary, type FallbackProps, LoadingOverlay, RippleButton, type RippleButtonProps, SettingsDialogTitle, SettingsFooter, SettingsSwitchButton, SettingsTabs } from '@/components/ui'
 import { useStableValue } from '@/hooks'
 import { useAccountId } from '@/hooks/account-scope'
-import {
-  useAgentPromptSets,
-  useEditingAgentId,
-  useNewAgent,
-  useOwnedAgent,
-  useSettings,
-} from '@/hooks/chat'
-import {
-  AGENT_EDITOR_DEFAULT_TAB,
-  AGENT_EDITOR_VIEW,
-  useAgentEditorView,
-  useOpenAgentEditor,
-} from '@/hooks/chat/agent-editor'
+import { useAgentPromptSets, useEditingAgentId, useNewAgent, useOwnedAgent, useSettings } from '@/hooks/chat'
+import { AGENT_EDITOR_DEFAULT_TAB, AGENT_EDITOR_VIEW, useAgentEditorView, useOpenAgentEditor } from '@/hooks/chat/agent-editor'
 import { useAgentSettingsPersistence } from '@/hooks/chat/agent-settings-save'
 import { useFormDraft } from '@/hooks/chat/form-draft'
 import { useSettingsSave } from '@/hooks/chat/settings-save'
 import { useScopedTheme } from '@/hooks/theme'
 import { useViewCloseGuard } from '@/hooks/view'
-import {
-  getCreatedAgentId,
-  setEditingAgentId,
-} from '@/lib/chat/agent-editor-store'
-import {
-  NEW_AGENT_DRAFT_KEY,
-  agentSettingsDraftKey,
-  getEditorDraft,
-  setEditorDraft,
-} from '@/lib/chat/editor-draft-store'
+import { getCreatedAgentId, setEditingAgentId } from '@/lib/chat/agent-editor-store'
+import { agentSettingsDraftKey, getEditorDraft, NEW_AGENT_DRAFT_KEY, setEditorDraft } from '@/lib/chat/editor-draft-store'
 import { extractErrorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { ThemeScope } from '@/providers/theme-scope'
 import { TASK_TOOL_NAME } from '@cv/core/const'
-import {
-  ActivityIcon,
-  BookOpenIcon,
-  BotIcon,
-  NetworkIcon,
-  PaletteIcon,
-  ToolboxIcon,
-  UserIcon,
-  WrenchIcon,
-} from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ActivityIcon, BookOpenIcon, BotIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 
-import {
-  type AgentFormValues,
-  EMPTY_AGENT_FORM,
-  EMPTY_AGENT_PROMPT_SETS,
-  agentToFormValues,
-  newAgentFormValues,
-} from './agent-form'
+import { type AgentFormValues, agentToFormValues, EMPTY_AGENT_FORM, EMPTY_AGENT_PROMPT_SETS, newAgentFormValues } from './agent-form'
 import { AgentPicker } from './agent-picker'
 import { AppearanceSettings } from './appearance-settings'
 import { MemorySettings } from './memory-settings'
@@ -107,7 +60,7 @@ function AgentSettingsFallback({ error }: FallbackProps) {
 
   return (
     <Dialog open={view.active} onOpenChange={(next) => !next && view.close()}>
-      <Dialog.Content className="max-w-md">
+      <Dialog.Content className='max-w-md'>
         <Dialog.Header>
           <Dialog.Title>Agents</Dialog.Title>
           <Dialog.Description>
@@ -119,7 +72,7 @@ function AgentSettingsFallback({ error }: FallbackProps) {
         </AlertMessage>
         <Dialog.Footer>
           <RippleButton
-            variant="secondary"
+            variant='secondary'
             onClick={() => setEditingAgentId(userId, null)}
           >
             Choose another agent
@@ -138,7 +91,6 @@ type PendingAction = {
 
 function AgentSettingsDialog() {
   const userId = useAccountId()
-  const toolsScrollRef = useRef<HTMLDivElement>(null)
   const view = useAgentEditorView()
   const open = view.active
   const requestedTab = view.value ?? AGENT_EDITOR_DEFAULT_TAB
@@ -173,15 +125,14 @@ function AgentSettingsDialog() {
     newAgent
       ? NEW_AGENT_DRAFT_KEY
       : agentId
-        ? agentSettingsDraftKey(agentId)
-        : undefined,
+      ? agentSettingsDraftKey(agentId)
+      : undefined,
     form,
     'these agent settings',
   )
 
-  // Keep the previous while loading to avoid empty flashing
-  const loading =
-    !!agentId && (liveAgent === undefined || promptSets === undefined)
+  // Keep the previous while loading to avoid empty flashing. dprint-ignore
+  const loading = !!agentId && (liveAgent === undefined || promptSets === undefined)
   const editingAgent = useStableValue(liveAgent, loading)
   const skillAccessEnabled = editingAgent?.tools?.includes('skills') ?? false
   const mcpAccessEnabled = editingAgent?.tools?.includes('mcp_access') ?? false
@@ -192,8 +143,8 @@ function AgentSettingsDialog() {
     const values = newAgent
       ? newAgentFormValues()
       : editingAgent
-        ? agentToFormValues(editingAgent, promptSets ?? EMPTY_AGENT_PROMPT_SETS)
-        : EMPTY_AGENT_FORM
+      ? agentToFormValues(editingAgent, promptSets ?? EMPTY_AGENT_PROMPT_SETS)
+      : EMPTY_AGENT_FORM
     draft.sync(values)
     if (newAgent && !getEditorDraft(userId, NEW_AGENT_DRAFT_KEY)) {
       setEditorDraft(userId, NEW_AGENT_DRAFT_KEY, values)
@@ -214,14 +165,13 @@ function AgentSettingsDialog() {
     previewing ? previewThemeColor || globalThemeColor : null,
   )
 
-  const isDirty =
-    newAgent ||
-    form.formState.isDirty ||
-    pendingAvatar !== null ||
-    avatarCleared
+  const isDirty = newAgent
+    || form.formState.isDirty
+    || pendingAvatar !== null
+    || avatarCleared
 
   function close() {
-    view.close()
+    closeGuard.allow(view.close)
   }
 
   function discard() {
@@ -250,7 +200,7 @@ function AgentSettingsDialog() {
   function confirmPending() {
     const action = pendingAction?.proceed
     discard()
-    action?.()
+    if (action) closeGuard.allow(action)
   }
 
   function handleStageAvatar(file: File | null) {
@@ -281,7 +231,7 @@ function AgentSettingsDialog() {
 
   async function savePending() {
     const action = pendingAction?.proceed
-    if (action && (await apply())) action()
+    if (action && (await apply())) closeGuard.allow(action)
   }
 
   function switchToUserSettings() {
@@ -303,15 +253,15 @@ function AgentSettingsDialog() {
         >
           <LoadingOverlay
             show={saving}
-            className="rounded-lg bg-transparent backdrop-blur-none"
+            className='rounded-lg bg-transparent backdrop-blur-none'
           />
 
-          <Dialog.Header className="justify-between gap-3 border-b px-6 py-4 text-left sm:flex-row sm:items-center">
+          <Dialog.Header className='justify-between gap-3 border-b px-6 py-4 text-left sm:flex-row sm:items-center'>
             <SettingsDialogTitle
               section={newAgent || editingAgent ? activeTabLabel : undefined}
               action={
                 <SettingsSwitchButton
-                  target="user"
+                  target='user'
                   disabled={saving}
                   onClick={switchToUserSettings}
                 />
@@ -320,28 +270,28 @@ function AgentSettingsDialog() {
               Agents
             </SettingsDialogTitle>
             <AgentPicker
-              className="w-full min-w-0 shrink-0 sm:w-80"
+              className='w-full min-w-0 shrink-0 sm:w-80'
               confirmSwitch={(action) => guard(action, true)}
             />
           </Dialog.Header>
 
           {!newAgent && !editingAgent && !loading && (
-            <p className="text-muted-foreground mt-8 px-4 text-center text-sm">
+            <p className='text-muted-foreground mt-8 px-4 text-center text-sm'>
               Select or create an agent to edit its settings.
             </p>
           )}
 
           {(newAgent || editingAgent) && (
             <form
-              className="flex min-h-0 flex-1 flex-col"
+              className='flex min-h-0 flex-1 flex-col'
               onSubmit={newAgent ? (event) => event.preventDefault() : apply}
             >
               <SettingsTabs
                 value={activeTab}
                 onValueChange={(tab: string) => view.setValue(tab)}
-                className="min-h-0 flex-1"
+                className='min-h-0 flex-1'
               >
-                <SettingsTabs.List className="border-border">
+                <SettingsTabs.List className='border-border'>
                   {AGENT_SETTINGS_TABS.map(({ value, label, icon: Icon }) => (
                     <SettingsTabs.Trigger
                       key={value}
@@ -354,7 +304,7 @@ function AgentSettingsDialog() {
                   ))}
                 </SettingsTabs.List>
 
-                <SettingsTabs.Content value="profile">
+                <SettingsTabs.Content value='profile'>
                   <ProfileSettings
                     control={form.control}
                     avatarId={editingAgent?.avatarId}
@@ -366,24 +316,20 @@ function AgentSettingsDialog() {
                 </SettingsTabs.Content>
 
                 <SettingsTabs.Content
-                  ref={toolsScrollRef}
-                  value="tools"
-                  className="min-w-0"
+                  value='tools'
+                  className='flex min-h-0 min-w-0 flex-col overflow-hidden'
                 >
-                  <ToolSettings
-                    control={form.control}
-                    scrollContainerRef={toolsScrollRef}
-                  />
+                  <ToolSettings control={form.control} />
                 </SettingsTabs.Content>
 
-                <SettingsTabs.Content value="subagents">
+                <SettingsTabs.Content value='subagents'>
                   <SubagentSettings
                     control={form.control}
                     taskEnabled={taskEnabled}
                   />
                 </SettingsTabs.Content>
 
-                <SettingsTabs.Content value="behavior">
+                <SettingsTabs.Content value='behavior'>
                   <BehaviorGeneralSettings
                     key={editorKey ?? 'none'}
                     control={form.control}
@@ -399,8 +345,8 @@ function AgentSettingsDialog() {
                 </SettingsTabs.Content>
 
                 <SettingsTabs.Content
-                  value="skills"
-                  className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+                  value='skills'
+                  className='flex min-h-0 min-w-0 flex-col overflow-hidden'
                 >
                   <AgentSkills
                     agentId={newAgent ? undefined : (agentId ?? undefined)}
@@ -408,8 +354,8 @@ function AgentSettingsDialog() {
                   />
                 </SettingsTabs.Content>
                 <SettingsTabs.Content
-                  value="toolkits"
-                  className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+                  value='toolkits'
+                  className='flex min-h-0 min-w-0 flex-col overflow-hidden'
                 >
                   <ToolkitSelection
                     agentId={newAgent ? undefined : (agentId ?? undefined)}
@@ -417,7 +363,7 @@ function AgentSettingsDialog() {
                     mcpAccessEnabled={mcpAccessEnabled}
                   />
                 </SettingsTabs.Content>
-                <SettingsTabs.Content value="appearance">
+                <SettingsTabs.Content value='appearance'>
                   <AppearanceSettings control={form.control} />
                 </SettingsTabs.Content>
               </SettingsTabs>
@@ -443,7 +389,7 @@ function AgentSettingsDialog() {
         onOpenChange={(o) => {
           if (o) return
           setPendingAction((pending) =>
-            pending ? { ...pending, open: false } : null,
+            pending ? { ...pending, open: false } : null
           )
           closeGuard.cancel()
         }}
@@ -451,28 +397,22 @@ function AgentSettingsDialog() {
           if (o) return
           setPendingAction((pending) => (pending?.open ? pending : null))
         }}
-        variant="destructive"
-        title={
-          pendingAction?.canSave
-            ? 'Save changes before switching?'
-            : 'Discard changes?'
-        }
-        description={
-          pendingAction?.canSave
-            ? 'You have unsaved changes to this agent.'
-            : 'Your unsaved changes will be lost.'
-        }
-        confirmText="Discard"
-        cancelText="Keep editing"
-        extraAction={
-          pendingAction?.canSave
-            ? {
-                text: 'Save',
-                variant: 'primary',
-                onConfirm: savePending,
-              }
-            : undefined
-        }
+        variant='destructive'
+        title={pendingAction?.canSave
+          ? 'Save changes before switching?'
+          : 'Discard changes?'}
+        description={pendingAction?.canSave
+          ? 'You have unsaved changes to this agent.'
+          : 'Your unsaved changes will be lost.'}
+        confirmText='Discard'
+        cancelText='Keep editing'
+        extraAction={pendingAction?.canSave
+          ? {
+            text: 'Save',
+            variant: 'primary',
+            onConfirm: savePending,
+          }
+          : undefined}
         onConfirm={closeGuard.pending ? closeGuard.confirm : confirmPending}
       />
     </Dialog>
@@ -491,17 +431,17 @@ export function ManageAgentsButton({
   return (
     <RippleButton
       {...props}
-      variant="stealth"
+      variant='stealth'
       size={!collapsed ? 'default' : 'icon'}
       onClick={(e) => {
         onClick?.(e)
         openAgentEditor()
       }}
-      aria-label="Manage agents"
+      aria-label='Manage agents'
       className={cn(
         'text-muted-foreground rounded-full',
-        !collapsed &&
-          'focus-visible:border-ring h-11 w-full justify-center font-bold focus-visible:border focus-visible:ring-0',
+        !collapsed
+          && 'focus-visible:border-ring h-11 w-full justify-center font-bold focus-visible:border focus-visible:ring-0',
       )}
     >
       <BotIcon />

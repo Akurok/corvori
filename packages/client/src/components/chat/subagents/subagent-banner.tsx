@@ -1,4 +1,5 @@
 import { RippleButton } from '@/components/ui'
+import { sessionPath } from '@/lib/chat/paths'
 import { isOngoingStream } from '@/lib/chat/stream'
 import type { Doc } from '@cv/convex/_generated/dataModel'
 import type { ChatStatus } from 'ai'
@@ -40,7 +41,7 @@ export function SubagentBanner({
         <RippleButton
           variant="surface"
           size="sm"
-          onClick={() => navigate(`/?id=${parent.sessionId}`)}
+          onClick={() => navigate(sessionPath(parent.sessionId))}
         >
           <ArrowLeftIcon /> Back to parent
         </RippleButton>

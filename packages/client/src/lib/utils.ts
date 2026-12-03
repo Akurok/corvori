@@ -83,9 +83,6 @@ export function scrollToId(id: string, smooth = false) {
 
   setTimeout(() => {
     element.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' })
-    if (safeWindow) {
-      safeWindow.history.pushState(null, '', `#${id}`)
-    }
   }, 0)
 
   return true

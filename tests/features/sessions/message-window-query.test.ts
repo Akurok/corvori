@@ -247,3 +247,27 @@ test('reports when a ranged response needs splitting and excludes the upper mess
   expect(next.hasMoreInRange).toBe(false)
   expect(next.hasNewer).toBe(true)
 })
+
+test('message URL anchors only resolve within an accessible session', async () => {
+  const { ctx, db, sessionId, ids } = await fixture()
+  const otherSessionId = (await db.insert('sessions', {
+    ownerId: ctx.userId,
+  })) as Id<'sessions'>
+  await db.insert('userSessions', {
+    sessionId: otherSessionId,
+    userId: ctx.userId,
+  })
+  const windowFrom = (sessionId: Id<'sessions'>, messageId: string) =>
+    messagesWindow(ctx, {
+      sessionId,
+      anchor: { messageId },
+      direction: 'newer',
+      limit: 1,
+    })
+
+  expect((await windowFrom(sessionId, ids[0])).page).toHaveLength(1)
+  expect((await windowFrom(sessionId, 'bad-id')).page).toEqual([])
+  expect((await windowFrom(otherSessionId, ids[0])).page).toEqual([])
+  await db.delete(ids[0])
+  expect((await windowFrom(sessionId, ids[0])).page).toEqual([])
+})

@@ -1,6 +1,7 @@
 import { RippleButton } from '@/components/ui/ripple-button'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc } from '@cv/convex/_generated/dataModel'
+import { taskRunPath } from '@cv/core/notification-actions'
 import { usePaginatedQuery } from 'convex/react'
 import { type RefObject, useEffect, useRef } from 'react'
 import { Link } from 'wouter'
@@ -74,10 +75,7 @@ function TaskRun({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong className="capitalize">{run.status}</strong>
         {run.sessionId ? (
-          <Link
-            href={'/?id=' + run.sessionId}
-            className="text-primary underline"
-          >
+          <Link href={taskRunPath(run._id)} className="text-primary underline">
             Open session
           </Link>
         ) : (

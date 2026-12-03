@@ -252,30 +252,11 @@ function ChatSettingsDialog() {
   const isDirty =
     form.formState.isDirty || pendingAvatar !== null || avatarCleared
 
-  function handleOpenChange(next: boolean) {
-    if (next) {
-      view.open(USER_SETTINGS_DEFAULT_TAB)
-      return
-    }
-    if (isDirty || saving || security.pending) return
-    view.close()
-  }
-
-  function handleClose() {
-    if (security.pending) return
-    view.close()
-  }
-
   function discard() {
     form.reset()
     draft.clear()
     setPendingAvatar(null)
     setAvatarCleared(false)
-  }
-
-  function handleDiscard() {
-    discard()
-    handleClose()
   }
 
   // Back must not silently drop unsaved settings
@@ -293,16 +274,36 @@ function ChatSettingsDialog() {
     draft,
   })
 
-  const { saving, apply, save } = useSettingsSave(form, persist, handleClose)
+  const closeView = () => closeGuard.allow(view.close)
+  const { saving, apply, save } = useSettingsSave(form, persist, closeView)
   const security = useAccountSecurity({
     active: open && activeTab === 'user',
     settingsBusy: saving,
     hasUnsavedSettings: isDirty,
     onLoggedOut: () => {
       discard()
-      view.close()
+      closeView()
     },
   })
+
+  function handleOpenChange(next: boolean) {
+    if (next) {
+      view.open(USER_SETTINGS_DEFAULT_TAB)
+      return
+    }
+    if (isDirty || saving || security.pending) return
+    view.close()
+  }
+
+  function handleClose() {
+    if (security.pending) return
+    closeView()
+  }
+
+  function handleDiscard() {
+    discard()
+    handleClose()
+  }
 
   function handleApply(event: React.SubmitEvent<HTMLFormElement>) {
     if (security.pending) {
@@ -319,11 +320,11 @@ function ChatSettingsDialog() {
 
   function discardAndSwitch() {
     discard()
-    openAgentEditor()
+    closeGuard.allow(openAgentEditor)
   }
 
   async function saveAndSwitch() {
-    if (await apply()) openAgentEditor()
+    if (await apply()) closeGuard.allow(openAgentEditor)
   }
 
   if (!settings) return null
