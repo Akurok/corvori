@@ -1,3 +1,5 @@
+import { MemoryRecall } from './memory-recall'
+import type { MemoryExcerpt } from '@cv/convex/validators/memories'
 import { Avatar } from '@/components/ui'
 import { useLightbox } from '@/components/ui/lightbox'
 import { useAvatarUrls } from '@/hooks/chat'
@@ -14,6 +16,7 @@ export type MessageHeaderProps = {
   role: MessageRole
   avatarRef?: React.Ref<HTMLDivElement>
   labelRef?: React.Ref<HTMLDivElement>
+  recalledMemories?: MemoryExcerpt[]
   /** Content rendered inline after the name. */
   extra?: React.ReactNode
   /** Pulls the avatar into the row's left gutter if there's space. */
@@ -37,6 +40,7 @@ export function MessageHeader({
   avatarRef,
   labelRef,
   extra,
+  recalledMemories,
   gutter,
 }: MessageHeaderProps) {
   const displayName = role === 'system' ? 'System' : sender.name
@@ -67,10 +71,11 @@ export function MessageHeader({
         fallbackIcon={<RoleIcon role={role} />}
         className={gutter ? GUTTER_AVATAR : undefined}
       />
-      {extra ? (
+      {extra || recalledMemories?.length ? (
         <div ref={labelRef} className="flex min-w-0 items-baseline gap-x-2">
           {name}
           {extra}
+          {!!recalledMemories?.length && <MemoryRecall records={recalledMemories} />}
         </div>
       ) : (
         name

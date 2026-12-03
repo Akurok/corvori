@@ -293,6 +293,7 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
       {reasoning ? (
         <ReasoningHeader
           sender={sender}
+          recalledMemories={messageMeta?.metadata?.recalledMemories}
           role={role}
           avatarRef={avatarHighlightRef}
           openKey={`${row.messageId}:v${messageMeta?.selectedVersion ?? 1}:header-reasoning`}
@@ -304,6 +305,7 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
       ) : (
         <MessageHeader
           sender={sender}
+          recalledMemories={messageMeta?.metadata?.recalledMemories}
           role={role}
           avatarRef={avatarHighlightRef}
           gutter

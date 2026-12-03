@@ -15,6 +15,8 @@ import {
   READ_FILE_TOOL_NAME,
   READ_MCP_OUTPUT_TOOL_NAME,
   READ_SKILL_TOOL_NAME,
+  SEARCH_MEMORIES_TOOL_NAME,
+  UPDATE_MEMORY_TOOL_NAME,
   SEARCH_MCP_TOOLS_NAME,
   SHELL_OUTPUT_TOOL_NAME,
   SHELL_TOOL_NAME,
@@ -44,6 +46,8 @@ import {
 } from 'lucide-react'
 
 const TOOL_ICONS: Record<BuiltinToolName, LucideIcon> = {
+  [SEARCH_MEMORIES_TOOL_NAME]: LibraryIcon,
+  [UPDATE_MEMORY_TOOL_NAME]: PencilIcon,
   [WRITE_FILE_TOOL_NAME]: PencilIcon,
   [EDIT_FILE_TOOL_NAME]: PencilIcon,
   [READ_FILE_TOOL_NAME]: BookOpenTextIcon,

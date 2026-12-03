@@ -73,6 +73,7 @@ export function sanitizeAgentExportData(
   if (promptOrder.length) agent.promptOrder = promptOrder
 
   for (const key of [
+    'memoriesEnabled',
     'codeBlockHighlighting',
     'codeBlockLineNumbers',
   ] as const) {

@@ -27,6 +27,7 @@ import { createExternalMcpTool } from './mcp'
 import { guardMcpApproval } from './mcpApproval'
 import { createMcpBrokerTools } from './mcpBroker'
 import type { McpOperationContext } from './mcpOperation'
+import { createMemoryTool } from './memory'
 import { createMcpProtocolTools } from './mcpProtocol'
 import { createEditPlanTool, createEnterPlanModeTool, createExitPlanModeTool, createWritePlanTool, isPlanMode, withPlanModeReminders } from './plan'
 import { filesystemWorkspace } from './sessionFilesystem'
@@ -180,6 +181,7 @@ export async function getEnabledTools(
         }
         : undefined,
       planContext,
+      messageId: options?.messageId,
       execution: options?.execution,
       omitActiveMedia: options?.omitActiveMedia,
       mcpApprovals: approvals,
@@ -293,6 +295,7 @@ type BuildContext = {
   resources: ToolResources
   workspace?: WorkspaceToolContext
   planContext?: PlanToolContext
+  messageId?: Id<'messages'>
   execution?: StreamExecutionArgs
   omitActiveMedia?: boolean
   mcpFailed?: (
@@ -338,6 +341,13 @@ async function createManifestTool(
       })
       return guardMcpApproval((broker as Record<string, AnyTool>)[name])
     }
+    case C.SEARCH_MEMORIES_TOOL_NAME:
+    case C.UPDATE_MEMORY_TOOL_NAME:
+      if (!planContext || !build.execution || !build.messageId) return undefined
+      return createMemoryTool(name, planContext.ctx, {
+        ...build.execution,
+        messageId: build.messageId,
+      }) as Promise<AnyTool>
     case C.WEB_FETCH_TOOL_NAME:
       return createWebFetchTool()
     case C.WEB_SEARCH_TOOL_NAME:

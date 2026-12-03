@@ -29,6 +29,7 @@ import { verifySkillUpload } from './agent-files/upload'
 import { verifyLibrary } from './agent-files/verify-library'
 import { sidecarAuthentication } from './auth'
 import { checkpointRoutes } from './checkpoints/routes'
+import { embed, embeddingInput } from './embeddings'
 import { drainEvaluations, evaluationRoutes } from './eval/operations'
 import { messageSchema, promptsSchema } from './eval/schemas'
 import { evaluateMessage, evaluatePrompts } from './eval/service'
@@ -102,6 +103,10 @@ export function createApp(authenticate: MiddlewareHandler) {
   const app = new Hono()
   app.get('/health', (c) => c.json({ ready: true }))
   app.use('*', authenticate)
+
+  app.post('/embeddings', async (c) =>
+    c.json(await embed(embeddingInput.parse(await c.req.json()))),
+  )
 
   app.route('/session-files', sessionFileRoutes())
   app.route('/toolkits', toolkitRoutes())

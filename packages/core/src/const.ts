@@ -31,6 +31,8 @@ export const TODO_TOOL_TOGGLE = 'todo'
 export const PLAN_TOOL_TOGGLE = 'plan'
 
 /** Built-in client-executed tool used to pause for human decisions. */
+export const SEARCH_MEMORIES_TOOL_NAME = 'search_memories'
+export const UPDATE_MEMORY_TOOL_NAME = 'update_memory'
 export const ASK_TOOL_NAME = 'ask'
 
 /** Built-in client-executed tool that hands the next turn to another agent. */

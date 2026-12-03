@@ -61,6 +61,7 @@ export async function buildSidecar(): Promise<string> {
     naming: '[name].[ext]',
     external: [
       '@hono/node-server',
+      '@huggingface/transformers',
       '@anthropic-ai/sandbox-runtime',
       '@anthropic-ai/sandbox-runtime/*',
       '@modelcontextprotocol/sdk',

@@ -9,6 +9,7 @@ export async function capabilitySource(data: StreamContext): Promise<string> {
     stableStringify({
       skills: skillCatalogSource(data),
       selection: data.agent.tools,
+      memoriesEnabled: data.agent.memoriesEnabled,
       role: data.invoker.role,
       parent: data.session.parent,
       disabled: data.session.settings?.disabled,

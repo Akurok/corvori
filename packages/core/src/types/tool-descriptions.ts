@@ -18,6 +18,8 @@ import {
   READ_MCP_OUTPUT_TOOL_NAME,
   READ_SKILL_TOOL_NAME,
   SEARCH_MCP_TOOLS_NAME,
+  SEARCH_MEMORIES_TOOL_NAME,
+  UPDATE_MEMORY_TOOL_NAME,
   SHELL_OUTPUT_TOOL_NAME,
   TASK_TOOL_NAME,
   WEB_FETCH_TOOL_NAME,
@@ -202,6 +204,11 @@ const readMcpOutput = inline`
   complete JSON.`
 
 export const TOOL_DESCRIPTIONS = {
+  [SEARCH_MEMORIES_TOOL_NAME]: inline`Search your persistent memory bank for
+    facts, preferences or past decisions. Returns IDs and revisions for corrections.`,
+  [UPDATE_MEMORY_TOOL_NAME]: inline`Remember durable preferences, decisions and
+    useful facts across conversations. Update existing records for corrections.
+    Forget a record when asked. Use its ID and current revision from recall or search.`,
   [WEB_FETCH_TOOL_NAME]: webFetch,
   [WEB_SEARCH_TOOL_NAME]: webSearch,
   [READ_FILE_TOOL_NAME]: readFile,

@@ -1,5 +1,7 @@
 import {
   ASK_TOOL_NAME,
+  SEARCH_MEMORIES_TOOL_NAME,
+  UPDATE_MEMORY_TOOL_NAME,
   CALL_MCP_TOOL_NAME,
   ENTER_PLAN_MODE_TOOL_NAME,
   EXIT_PLAN_MODE_TOOL_NAME,
@@ -83,7 +85,7 @@ export type ToolAvailability = {
 
 export type ManifestInput = {
   toolkitContext?: ToolkitContext[]
-  agent: Pick<Doc<'agents'>, 'tools' | 'shell'>
+  agent: Pick<Doc<'agents'>, 'tools' | 'shell' | 'memoriesEnabled'>
   invoker: Pick<Doc<'users'>, 'role'>
   session: Pick<Session, 'workspace' | 'parent'>
   resources: ToolResources
@@ -168,6 +170,9 @@ function builtinEligible(
 ) {
   const subagent = !!data.session.parent
   switch (name) {
+    case SEARCH_MEMORIES_TOOL_NAME:
+    case UPDATE_MEMORY_TOOL_NAME:
+      return data.agent.memoriesEnabled === true
     case ASK_TOOL_NAME:
     case YIELD_TOOL_NAME:
     case ENTER_PLAN_MODE_TOOL_NAME:

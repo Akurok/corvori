@@ -7,12 +7,13 @@ import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { useCallback, useEffect, useRef } from 'react'
 
 import { useGrowOnly } from './grow-only'
-import { MessageHeader, type MessageSender } from './message-header'
+import { MessageHeader, type MessageSender, type MessageHeaderProps } from './message-header'
 import { useMessageHighlightRef } from './message-highlight-context'
 import { useMessageList } from './message-list/message-list-context'
 import { SmoothText } from './smooth-text'
 
 export type ReasoningHeaderProps = {
+  recalledMemories?: MessageHeaderProps['recalledMemories']
   openKey: string
   sender: MessageSender
   role: MessageRole
@@ -26,6 +27,7 @@ export type ReasoningHeaderProps = {
 export function ReasoningHeader({
   sender,
   openKey,
+  recalledMemories,
   role,
   avatarRef,
   part,
@@ -72,6 +74,7 @@ export function ReasoningHeader({
     >
       <MessageHeader
         sender={sender}
+        recalledMemories={recalledMemories}
         role={role}
         avatarRef={avatarRef}
         labelRef={showBody ? undefined : highlightRef}

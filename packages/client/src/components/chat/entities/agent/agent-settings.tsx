@@ -71,6 +71,7 @@ import {
 } from './agent-form'
 import { AgentPicker } from './agent-picker'
 import { AppearanceSettings } from './appearance-settings'
+import { MemorySettings } from './memory-settings'
 import { BehaviorGeneralSettings } from './behavior-settings'
 import { ContextSettings } from './context-settings'
 import { ProfileSettings } from './profile-settings'
@@ -386,6 +387,10 @@ function AgentSettingsDialog() {
                   <BehaviorGeneralSettings
                     key={editorKey ?? 'none'}
                     control={form.control}
+                  />
+                  <MemorySettings
+                    form={form}
+                    agentId={newAgent ? undefined : (agentId ?? undefined)}
                   />
                   <ContextSettings control={form.control} />
                   <AgentFiles

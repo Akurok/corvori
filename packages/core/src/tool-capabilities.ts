@@ -1,5 +1,7 @@
 import {
   ASK_TOOL_NAME,
+  SEARCH_MEMORIES_TOOL_NAME,
+  UPDATE_MEMORY_TOOL_NAME,
   ATTACH_FILE_TOOL_NAME,
   CALL_MCP_TOOL_NAME,
   CALL_TOOL_NAME,
@@ -32,6 +34,20 @@ import {
 
 /** One opt-in setting for each coherent built-in workflow. */
 export const TOOL_CAPABILITIES = [
+  {
+    name: SEARCH_MEMORIES_TOOL_NAME,
+    label: 'Search memories',
+    description: 'Look up records in this agent’s memory bank.',
+    category: 'memory',
+    tools: [SEARCH_MEMORIES_TOOL_NAME],
+  },
+  {
+    name: UPDATE_MEMORY_TOOL_NAME,
+    label: 'Update memory',
+    description: 'Save, correct, or forget records in this agent’s memory bank.',
+    category: 'memory',
+    tools: [UPDATE_MEMORY_TOOL_NAME],
+  },
   {
     name: ASK_TOOL_NAME,
     label: 'Ask questions',
@@ -191,6 +207,11 @@ export const FILESYSTEM_TOOL_NAMES = [
 
 export function hasFilesystemTools(names: readonly string[]) {
   return FILESYSTEM_TOOL_NAMES.some((name) => names.includes(name))
+}
+
+/** Selects both memory capabilities on first enable, retaining existing tools. */
+export function enableMemoryTools(names: readonly string[] = []) {
+  return [...new Set([...names, SEARCH_MEMORIES_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME])]
 }
 
 /** Drops retired member selections while preserving independent external choices. */

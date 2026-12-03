@@ -122,12 +122,14 @@ function pickMessageMetadata(
   if (!metadata) return undefined
 
   const result = {
+    recalledMemories: metadata.recalledMemories,
     error: metadata.error,
     warnings: metadata.warnings,
     usage: metadata.usage,
   }
 
   if (
+    result.recalledMemories === undefined &&
     result.error === undefined &&
     result.warnings === undefined &&
     result.usage === undefined

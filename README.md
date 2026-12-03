@@ -16,6 +16,7 @@ files if you're giving AI access to them.
 This application aims to give you full control over your models. Some features:
 
 - Create agents with their own behavior, prompts, tools and appearance
+- Give an agent a memory bank under **Behavior → Enable memories**. Manage records there or inspect recalled excerpts in a reply’s header.
 - Work with files like you would in a coding harness
 - Let your agents spawn sub-agents for side tasks
 - Connect to external MCP servers
@@ -28,6 +29,7 @@ The launcher automatically downloads all the necessary dependencies on first run
 - [Bun](https://bun.sh/) (if missing or too old)
 - [Convex](https://github.com/get-convex/convex-backend)
 - [Node.js (pinned to v24)](https://nodejs.org)
+- [Multilingual E5-large](https://huggingface.co/Xenova/multilingual-e5-large) for local agent memory search (about 579 MB, cached across updates)
 
 ## Download
 

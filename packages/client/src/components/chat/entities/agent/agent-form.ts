@@ -62,6 +62,7 @@ export type AgentDocValues = {
   subAgentOverrides: AgentSubagentOverride<Id<'agents'>>[]
   // Context
   modelOverride: AgentModelOverride | null
+  memoriesEnabled: boolean | null
   shareUserDisplayNames: boolean
   shareAgentDisplayNames: boolean
   maskOtherAgents: boolean
@@ -94,6 +95,7 @@ export const EMPTY_AGENT_FORM: AgentFormValues = {
   subAgentIds: [],
   subAgentOverrides: [],
   modelOverride: null,
+  memoriesEnabled: null,
   shareUserDisplayNames: false,
   shareAgentDisplayNames: false,
   maskOtherAgents: false,
@@ -141,6 +143,7 @@ export function agentToFormValues(
     subAgentIds: agent.subAgents?.agentIds ?? [],
     subAgentOverrides: agent.subAgents?.overrides ?? [],
     modelOverride: agent.modelOverride ?? null,
+    memoriesEnabled: agent.memoriesEnabled ?? null,
     shareUserDisplayNames: agent.shareUserDisplayNames ?? false,
     shareAgentDisplayNames: agent.shareAgentDisplayNames ?? false,
     maskOtherAgents: agent.maskOtherAgents ?? false,

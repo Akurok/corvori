@@ -1,5 +1,7 @@
+import { enableMemoryTools } from '@cv/core/tool-capabilities'
 import type { Prompt } from '@cv/core/types/prompts'
 
+import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import { error } from '../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
@@ -97,6 +99,7 @@ export async function exportData(
 
 export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
   const { prompts, reminderPrompts, compactionPrompts, impersonationPrompts, ...rest } = args // prettier-ignore
+  if (rest.memoriesEnabled && !rest.tools) rest.tools = enableMemoryTools()
   assertCustomCssCap(rest.customCss)
   assertShellPathCap(rest.shell)
 
@@ -161,6 +164,9 @@ export async function update(
     )
   }
 
+  if (patch.memoriesEnabled && agent.memoriesEnabled === undefined && !patch.tools) {
+    patch.tools = enableMemoryTools(agent.tools)
+  }
   assertCustomCssCap(patch.customCss)
   assertShellPathCap(patch.shell)
 
@@ -219,6 +225,7 @@ export async function remove(
     })
   }
 
+  await ctx.scheduler.runAfter(0, internal.memories._clean, { agentId })
   await Prompts.removeForAgent(ctx, agentId)
   await Reminders.removeForAgent(ctx, agentId)
   await removeSessionCache(ctx, agentId)

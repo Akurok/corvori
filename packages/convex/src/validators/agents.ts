@@ -41,6 +41,7 @@ export const agentMutableFieldsValidator = {
   libraryReminderIds: v.optional(v.array(v.string())),
   promptOrder: v.optional(v.array(promptOrderRefValidator)),
   modelOverride: v.optional(agentModelOverrideValidator),
+  memoriesEnabled: v.optional(v.boolean()),
   shareUserDisplayNames: v.optional(v.boolean()),
   shareAgentDisplayNames: v.optional(v.boolean()),
   maskOtherAgents: v.optional(v.boolean()),
@@ -111,6 +112,7 @@ export const agentSchema = v.object({
   /** Library skills omitted from this agent's catalog. */
   toolkitIds: v.optional(v.array(v.id('toolkits'))),
   disabledSkillIds: v.optional(v.array(v.id('skills'))),
+  memoriesEnabled: v.optional(v.boolean()),
   shareUserDisplayNames: v.optional(v.boolean()),
   shareAgentDisplayNames: v.optional(v.boolean()),
   maskOtherAgents: v.optional(v.boolean()),

@@ -1,6 +1,7 @@
 import { type Infer, v } from 'convex/values'
 
 import { rememberScopeValidator } from './approvals'
+import { memoryExcerpt } from './memories'
 import { commandExtraValidator } from './commands'
 import { linkPreviewRecord } from './linkPreviews'
 import { tokenUsageValidator } from './providers'
@@ -42,6 +43,7 @@ export const messageStatusValidator = v.union(
 )
 
 export const messageMetaValidator = v.object({
+  recalledMemories: v.optional(v.array(memoryExcerpt)),
   duration: v.optional(v.number()),
   toolErrors: v.optional(v.array(v.string())),
   warnings: v.optional(v.array(v.string())),
@@ -381,6 +383,7 @@ export const messageSchema = v.object({
 
 /** One segment of a message version's content (split by the byte cap). */
 export const messageContentSchema = v.object({
+  memoryWrites: v.optional(v.array(v.object({ callId: v.string(), id: v.string() }))),
   promptEvaluationId: v.optional(v.id('promptEvaluations')),
   messageId: v.id('messages'),
   /** Denormalized for the search index filter. */

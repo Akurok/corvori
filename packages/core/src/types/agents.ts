@@ -60,6 +60,7 @@ export type AgentMutableFields<AgentId extends string = string> =
     OverridableFields & {
       /** Names of the tools the agent may call. */
       tools?: string[]
+      memoriesEnabled?: boolean
       description?: string
       libraryReminderIds?: string[]
       autoApprove?: AgentAutoApprove

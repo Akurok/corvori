@@ -32,7 +32,7 @@ function input(
   extra: Partial<ManifestInput> = {},
 ): ManifestInput {
   return {
-    agent: { tools },
+    agent: { tools, memoriesEnabled: true },
     invoker: { role: 'admin' },
     session: { workspace: { workspaceId: 'workspace' } },
     resources: {
@@ -53,8 +53,8 @@ function input(
 }
 
 test('every built-in is uniquely registered and its factory builds the selected capability', async () => {
-  expect(BUILTIN_TOOL_NAMES).toHaveLength(26)
-  expect(new Set(BUILTIN_TOOL_NAMES).size).toBe(26)
+  expect(BUILTIN_TOOL_NAMES).toHaveLength(28)
+  expect(new Set(BUILTIN_TOOL_NAMES).size).toBe(BUILTIN_TOOL_NAMES.length)
   for (const capability of TOOL_CAPABILITIES) {
     const manifest = resolveToolManifest(input([capability.name]))
     expect(manifest.names).toEqual([...capability.tools])
@@ -71,6 +71,11 @@ test('every built-in is uniquely registered and its factory builds the selected 
     )
     expect(Object.keys(tools)).toEqual([...capability.tools])
   }
+})
+
+test('turning memory off hides both capabilities even when selected', () => {
+  const agent = { tools: ['update_memory', 'search_memories'], memoriesEnabled: false }
+  expect(resolveToolManifest(input([], { agent })).names).toEqual([])
 })
 
 test('configured resources never grant unselected built-ins or delegation context', () => {
