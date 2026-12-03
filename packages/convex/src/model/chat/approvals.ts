@@ -10,6 +10,7 @@ import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
+import { publishReview } from '../workspaceProgram/approval'
 import { settleRequest } from '../notifications/requests'
 import { applyModeTransition } from '../plans'
 import { getSessionWithWorkspace } from '../session/folderContext'
@@ -17,6 +18,7 @@ import * as Memberships from '../session/memberships'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolNames } from '../tool/selection'
+import { acceptsProgramApproval, hasRunnableProgramDecision } from '@cv/core/workspace/program'
 import { type ApprovedTool, rememberApproval } from './approvalMemory'
 import { recheckChatPaths } from './pendingPathApprovals'
 
@@ -41,15 +43,24 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
 
   const stream = await Memberships.getActiveStream(ctx, session._id)
   if (!stream) error('No tool approval is pending', 409)
-  if (stream.state.phase !== 'awaiting_approval') {
+  const parked = stream.state.phase === 'awaiting_approval'
+  if (!parked && !acceptsProgramApproval(stream)) {
     error('No tool approval is pending', 409)
   }
 
-  const message = await ctx.db.get(stream.state.processingMessageId)
+  const message = stream.state.processingMessageId
+    && await ctx.db.get(stream.state.processingMessageId)
   if (!message) error('Message not found', 404)
 
   const row = await getProcessingSegmentRow(ctx, stream)
   if (!row) error('Message not found', 404)
+
+  if (
+    !parked && !row.parts.some(part => {
+      const child = part as { programId?: string; toolCallId?: string }
+      return !!child.programId && child.toolCallId === args.toolCallId
+    })
+  ) error('No workspace approval is pending', 409)
 
   const { parts, matched, hasPendingApprovals } = patchToolApproval(
     row.parts,
@@ -57,6 +68,7 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   )
 
   await patchSegmentParts(ctx, message._id, row, parts)
+  if (stream.programApprovalPending) await publishReview(ctx, stream, row, parts)
   await settleRequest(ctx, {
     streamId: stream._id,
     messageId: stream.state.processingMessageId!,
@@ -80,7 +92,8 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     }
   }
 
-  if (hasPendingApprovals) {
+  if (!parked) return
+  if (hasPendingApprovals && !hasRunnableProgramDecision(parts)) {
     await ctx.db.patch(stream._id, {
       attempt: 0,
       leaseExpiresAt: Date.now() + APPROVAL_LEASE_MS,

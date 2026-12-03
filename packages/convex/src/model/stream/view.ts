@@ -1,5 +1,6 @@
 import type { Doc } from '../../_generated/dataModel'
 import type { ActiveStream, YieldRequest } from '../../validators/streams'
+import { acceptsProgramApproval } from '@cv/core/workspace/program'
 
 /** Projects the fields used by chat controls and optimistic responses. */
 export function activeStreamView(
@@ -11,7 +12,7 @@ export function activeStreamView(
   return {
     _id: stream._id,
     invokedBy: stream.invokedBy,
-    status: state.phase,
+    status: acceptsProgramApproval(stream) ? 'awaiting_approval' : state.phase,
     generation: stream.generation,
     attempt: stream.attempt,
     processingMessageId: state.processingMessageId,

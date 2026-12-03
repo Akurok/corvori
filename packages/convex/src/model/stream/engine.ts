@@ -77,6 +77,27 @@ export async function _stream(ctx: ActionCtx, execution: StreamExecutionArgs) {
       )
       if (!setup) return
       lastSetup = setup
+      const { resumeWorkspaceProgram } = await import(
+        '../workspaceProgram/engine'
+      )
+      const program = await resumeWorkspaceProgram(ctx, execution, setup,
+        windowDeadline)
+      if (program === 'handoff') {
+        await ctx.runMutation(internal.streams._handoff, execution)
+        return
+      }
+      if (program === 'approval') {
+        const status = await ctx.runMutation(internal.streams._suspendStep,
+          execution)
+        if (status !== 'continue') return
+      }
+      if (program === 'settled') {
+        await recordStep(ctx, execution, true)
+        if (!await ctx.runMutation(internal.streams._continue, execution)) {
+          return
+        }
+      }
+      if (program !== 'none') continue
       if (await compactBeforeDispatch(ctx, execution, setup)) return
 
       const result = await consumeProviderStep(

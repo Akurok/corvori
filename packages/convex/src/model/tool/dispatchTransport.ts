@@ -11,6 +11,7 @@ import {
   GET_TOOL_NAME,
 } from '@cv/core/const'
 import { wireToolCall } from '@cv/core/tool-dispatch'
+import { isWorkspaceFunction, PROGRAM_TOOL } from '@cv/core/workspace/program'
 import type { LanguageModel, LanguageModelMiddleware, UIMessage } from 'ai'
 
 import { extractErrorMessage } from '../../errors'
@@ -126,7 +127,7 @@ function dispatchStream(runtime: SessionTools) {
 }
 
 function needsRouting(name: string, runtime: SessionTools) {
-  if (name === CALL_TOOL_NAME) return true
+  if (name === CALL_TOOL_NAME || isWorkspaceFunction(name)) return true
   if (name === GET_TOOL_NAME) return false
   return !sameDefinition(
     runtime.frozen.definitions?.find((entry) => entry.name === name),
@@ -142,9 +143,18 @@ async function routeToolCall(
   try {
     input = JSON.parse(call.input)
     if (call.toolName === GET_TOOL_NAME) return call
+    if (call.toolName === PROGRAM_TOOL && runtime.tools[PROGRAM_TOOL]) {
+      return call
+    }
+    if (isWorkspaceFunction(call.toolName)) {
+      throw new Error('Use execute for workspace tools')
+    }
     const target = resolveTarget(call, input, runtime)
     if (call.toolName === CALL_TOOL_NAME) {
       runtime.wireCalls.set(call.toolCallId, { name: call.toolName, input })
+    }
+    if (isWorkspaceFunction(target.toolName)) {
+      throw new Error('Use execute for workspace tools')
     }
     await runtime.assertAccess(target.toolName)
     return target

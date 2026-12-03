@@ -20,11 +20,26 @@ import { _compactAtThreshold as compactAtThreshold } from './model/stream/thresh
 import { executionApprovals } from './model/tool/executionApprovals'
 import { filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
+import { readDecisions } from './model/workspaceProgram/approval'
+import { checkAgain, parkedCells } from './model/workspaceProgram/lifecycle'
 import * as V from './validators/streams'
 import {
   saveStreamMetaArgsValidator,
   scheduleStreamRetryArgsValidator,
 } from './validators/streams'
+
+export const _programDecisions = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: readDecisions,
+})
+export const _parkedPrograms = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: parkedCells,
+})
+export const _checkedPrograms = internalMutation({
+  args: V.programProbeValidator.fields,
+  handler: (ctx, { lost, ...args }) => checkAgain(ctx, args, lost),
+})
 
 export const activeSessionIdsForSessions = authQuery({
   args: { sessionIds: v.array(v.id('sessions')) },

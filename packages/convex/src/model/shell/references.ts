@@ -10,8 +10,10 @@ import type {
   shellOriginArgsValidator,
   shellReferenceArgsValidator,
 } from '../../validators/shell'
+import type { StreamExecutionArgs } from '../../validators/streams'
 import { listSelectedSegments } from '../messageContents'
 import { getMembership } from '../session/memberships'
+import { ownsExecution } from '../stream/execution'
 
 type ReferenceArgs = Infer<typeof shellReferenceArgsValidator>
 type OriginArgs = Infer<typeof shellOriginArgsValidator>
@@ -58,6 +60,23 @@ export async function bindReference(
     version: message.selectedVersion,
   })
   return number
+}
+
+/** Finds the job already launched by this child after an action handoff. */
+export async function launchedShell(
+  ctx: QueryCtx,
+  args: StreamExecutionArgs & { toolCallId: string },
+) {
+  const stream = await ctx.db.get(args.streamId)
+  if (!ownsExecution(stream, args)) return null
+  const message = await ctx.db.get(stream.state.processingMessageId)
+  if (!message) return null
+  const ref = await ctx.db.query('shellReferences')
+    .withIndex('by_messageId_version',
+      q =>
+        q.eq('messageId', message._id).eq('version', message.selectedVersion))
+    .filter(q => q.eq(q.field('toolCallId'), args.toolCallId)).first()
+  return ref ? { jobId: ref.jobId, jobNumber: ref.number, terminal: ref.terminal } : null
 }
 
 /** Keeps one bounded snapshot available at the original command. */

@@ -7,6 +7,7 @@ import { scheduleTitle } from '../messages'
 import { settleStream } from '../notifications/requests'
 import { cancelStreamEvaluations } from '../promptEvaluation/records'
 import { settleStoppedRun } from '../tasks/outcomes'
+import { releaseCells } from '../workspaceProgram/lifecycle'
 import { cancelScheduledExecution } from './execution'
 
 type StopOptions = { suppressReport?: boolean }
@@ -25,6 +26,7 @@ export async function stopExecution(
   }
 
   await cancelStreamEvaluations(ctx, stream._id)
+  await releaseCells(ctx, stream)
   await cancelForStream(ctx, stream._id, 'Turn stopped by user.')
   await settleStream(ctx, stream._id, 'cancelled')
   await cancelScheduledExecution(ctx, stream)

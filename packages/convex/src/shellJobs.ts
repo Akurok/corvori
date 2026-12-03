@@ -59,6 +59,11 @@ export const _bindReference = internalMutation({
   handler: References.bindReference,
 })
 
+export const _launchedShell = internalQuery({
+  args: { ...streamExecutionArgsValidator.fields, toolCallId: v.string() },
+  handler: References.launchedShell,
+})
+
 export const _findReference = internalQuery({
   args: V.shellReferenceArgsValidator.fields,
   handler: References.findReference,

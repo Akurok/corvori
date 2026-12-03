@@ -182,8 +182,8 @@ test('contract changes include dispatcher guidance until the native contract is 
     expect(updated.toolRuntime!.frozen).toEqual(first.toolRuntime!.frozen)
     const update = JSON.stringify(updated.messages.at(-1))
     expect(update).toContain('Updated: shell.')
-    expect(update).toContain('Use get_tool({ name })')
-    expect(update).toContain('Use call_tool({ name, arguments })')
+    expect(update).toContain('Use execute for workspace functions')
+    expect(update).not.toContain('Use call_tool')
 
     await f.db.patch('agent', { shell: undefined })
     const restored = (await f.repeat())!

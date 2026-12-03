@@ -158,6 +158,11 @@ export const streamExecutionArgsValidator = v.object({
 
 export type StreamExecutionArgs = Infer<typeof streamExecutionArgsValidator>
 
+export const programProbeValidator = v.object({
+  ...streamExecutionArgsValidator.fields,
+  lost: v.boolean(),
+})
+
 export const stopStreamArgsValidator = v.object({
   sessionId: v.id('sessions'),
   execution: v.optional(streamExecutionArgsValidator),
@@ -233,6 +238,7 @@ export const streamSchema = v.object({
   taskRunId: v.optional(v.id('scheduledTaskRuns')),
   generation: v.number(),
   providerContinuity: v.optional(providerContinuityValidator),
+  programApprovalPending: v.optional(v.boolean()),
   changeGroupId: v.optional(v.string()),
   sessionId: v.id('sessions'),
   agentId: v.id('agents'),

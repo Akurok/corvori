@@ -158,6 +158,7 @@ const capabilityNames = new Set<string>(
   TOOL_CAPABILITIES.map((row) => row.name),
 )
 const reserved = new Set<string>([
+  'execute',
   ...BUILTIN_TOOL_NAMES,
   ...capabilityNames,
   GET_TOOL_NAME,

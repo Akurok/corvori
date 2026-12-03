@@ -1,5 +1,6 @@
 import { sha256 } from '@cv/core/sha256'
 import { stableStringify } from '@cv/core/stable-json'
+import { isWorkspaceFunction } from '@cv/core/workspace/program'
 
 import type { MutationCtx } from '../../_generated/server'
 import type { PrepareCapabilitiesArgs } from '../../validators/streams'
@@ -71,12 +72,22 @@ function dispatcherGuidance(frozen: ToolManifest, current: ToolManifest) {
   const native = new Map(
     frozen.definitions?.map((entry) => [entry.name, entry]),
   )
-  const needsDispatcher = current.definitions?.some(
-    (entry) => !sameDefinition(native.get(entry.name), entry),
-  )
-  if (needsDispatcher) {
-    return 'Use get_tool({ name }) to read the current input contract. Use call_tool({ name, arguments }) for newly enabled or updated tools that are absent from, or differ from, your initial native tool definitions. Unchanged native tools remain directly callable.'
+  const changed =
+    current.definitions?.filter(entry =>
+      !sameDefinition(native.get(entry.name), entry)
+    ) ?? []
+  const guidance = []
+  if (changed.some(entry => isWorkspaceFunction(entry.name))) {
+    guidance.push(
+      'Use execute for workspace functions. Its description lists their current contracts.',
+    )
   }
+  if (changed.some(entry => !isWorkspaceFunction(entry.name))) {
+    guidance.push(
+      'Use get_tool({ name }) to read the current input contract. Use call_tool({ name, arguments }) for newly enabled or updated tools that differ from your initial native definitions.',
+    )
+  }
+  return guidance.length ? guidance.join(' ') : undefined
 }
 
 function toolChanges(previous: ToolDefinition[], next: ToolDefinition[]) {

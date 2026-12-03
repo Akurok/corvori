@@ -39,8 +39,12 @@ export function placeFileImagesInPrompt(
 }
 
 function placeImage(part: ToolContent, images: UserContent): ToolContent {
-  if (part.type !== 'tool-result' || part.toolName !== READ_FILE_TOOL_NAME)
+  if (
+    part.type !== 'tool-result'
+    || (part.toolName !== READ_FILE_TOOL_NAME && part.toolName !== 'execute')
+  ) {
     return part
+  }
   if (part.output.type !== 'content') return part
   const files = part.output.value.filter((item) => item.type === 'file')
   if (!files.length) return part
@@ -50,7 +54,10 @@ function placeImage(part: ToolContent, images: UserContent): ToolContent {
     .map((item) => item.text)
     .join('\n')
   images.push(
-    { type: 'text', text: `Image from read_file result ${part.toolCallId}` },
+    {
+      type: 'text',
+      text: `Image from ${part.toolName} result ${part.toolCallId}`,
+    },
     ...files,
   )
   return { ...part, output: { type: 'text', value: text } }

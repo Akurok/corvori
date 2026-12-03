@@ -1,0 +1,42 @@
+import { isWorkspaceFunction, PROGRAM_LIMITS } from '@cv/core/workspace/program'
+import { Hono } from 'hono'
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { advanceCell, cancelCell, startCell } from './operations'
+
+const bootId = randomUUID()
+const ref = z.object({ id: z.string().min(1).max(512), bootId: z.string() })
+const start = ref.extend({
+  code: z.string().max(PROGRAM_LIMITS.source),
+  names: z.array(z.string().refine(isWorkspaceFunction)).max(6),
+})
+const advance = ref.extend({
+  replies: z.array(z.object({
+    sequence: z.number().int().positive(),
+    value: z.unknown().optional(),
+    error: z.string().optional(),
+  })).max(PROGRAM_LIMITS.calls),
+  parked: z.boolean().optional(),
+})
+
+export const programRoutes = new Hono()
+  .post('/instance', c => c.json({ bootId }))
+  .post('/start', async c => {
+    const req = start.parse(await c.req.json())
+    return c.json(
+      req.bootId === bootId ? await startCell(req.id, req) : { state: 'lost' },
+    )
+  })
+  .post('/advance', async c => {
+    const req = advance.parse(await c.req.json())
+    return c.json(
+      req.bootId === bootId
+        ? await advanceCell(req.id, req.replies, !!req.parked)
+        : { state: 'lost' },
+    )
+  })
+  .post('/cancel', async c => {
+    const req = ref.parse(await c.req.json())
+    if (req.bootId === bootId) await cancelCell(req.id)
+    return c.json({ ok: true })
+  })

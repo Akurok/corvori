@@ -17,6 +17,7 @@ import { getSessionWithWorkspace } from '../session/folderContext'
 import { getMembership } from '../session/memberships'
 import { getApprovals } from '../session/state'
 import { requestImmediateStop } from '../stream/stop'
+import { acceptsProgramApproval } from '@cv/core/workspace/program'
 import { settleRequest } from './requests'
 
 type ApprovalPart = {
@@ -40,7 +41,10 @@ async function pendingRequest(
 
   const stream = await ctx.db.get(target.streamId)
   if (!stream || stream.leaseExpiresAt < Date.now()) return null
-  if (stream.state.phase !== 'awaiting_approval') return null
+  if (
+    stream.state.phase !== 'awaiting_approval'
+    && !acceptsProgramApproval(stream)
+  ) return null
   if (stream.state.processingMessageId !== target.messageId) return null
 
   const row = await getProcessingSegmentRow(ctx, stream)

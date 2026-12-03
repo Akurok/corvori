@@ -6,7 +6,6 @@ import {
   dispatchLanguageModel,
   rememberWireCalls,
 } from '@cv/convex/model/tool/dispatchTransport'
-import { guardMcpApproval } from '@cv/convex/model/tool/mcpApproval'
 import {
   DISPATCH_ERROR_TOOL,
   type SessionTools,
@@ -171,109 +170,26 @@ test('dispatch keeps questions and task calls pending under their logical tool i
   ])
 })
 
-test('dispatched shell calls stream outputs and replay the original dispatcher envelope', async () => {
-  const shell = guardMcpApproval(
-    tool({
-      inputSchema: z.object({
-        command: z.string(),
-        description: z.string().optional(),
-      }),
-      needsApproval: async () => false,
-      execute: async function* () {
-        yield { status: 'running', text: 'Working' }
-        yield { status: 'completed', text: 'Done' }
-      },
-    }),
-  )
-  const runtime = await runtimeFor({ shell })
-  const args = { command: 'pwd' }
-  const first = await run(runtime, 'call_tool', {
-    name: 'shell',
-    arguments: args,
-  })
-  expect(
-    first.snapshots.some((message) =>
-      JSON.stringify(message.parts).includes('Working'),
-    ),
-  ).toBe(true)
-  const part = first.message.parts.find((entry) => entry.type === 'tool-shell')
-  expect(part).toMatchObject({
-    state: 'output-available',
-    output: { text: 'Done' },
-  })
-  const replay = await run(runtime, '', {}, first.message)
-  const call = replay.request.prompt
-    .filter((message) => message.role === 'assistant')
-    .flatMap((message) => message.content)
-    .find((part) => part.type === 'tool-call')
-  expect(call).toMatchObject({
-    toolName: 'call_tool',
-    input: { name: 'shell', arguments: args },
-  })
-})
-
-test('dispatcher retains shell approval policy, approval resume, and revocation after approval', async () => {
+test('workspace targets reject both direct and generic dispatch calls', async () => {
   let executed = 0
   const runtime = await runtimeFor({
     shell: tool({
-      inputSchema: z.object({
-        command: z.string(),
-        description: z.string().optional(),
-      }),
-      needsApproval: true,
-      execute: async () => {
-        executed++
-        return 'Done'
-      },
+      inputSchema: z.object({ command: z.string() }),
+      execute: async () => ++executed,
     }),
   })
-  const denied = await run(runtime, 'call_tool', {
-    name: 'shell',
-    arguments: { command: 'pwd' },
-  })
-  expect(denied.message.parts).toContainEqual(
-    expect.objectContaining({ type: 'tool-shell', state: 'output-denied' }),
-  )
-  expect(executed).toBe(0)
-  const requested = await run(runtime, 'call_tool', {
-    name: 'shell',
-    arguments: { command: 'pwd', description: 'Inspect location' },
-  })
-  const parts = requested.message.parts.map((part) =>
-    part.type === 'tool-shell'
-      ? {
-          ...part,
-          state: 'approval-responded',
-          approval: {
-            ...(part as { approval: object }).approval,
-            approved: true,
-          },
-        }
-      : part,
-  )
-  const resumed = await run(runtime, '', {}, {
-    ...requested.message,
-    parts,
-  } as UIMessage)
-  expect(executed).toBe(1)
-  expect(
-    resumed.request.prompt
-      .filter((message) => message.role === 'tool')
-      .flatMap((message) => message.content),
-  ).toContainEqual(
-    expect.objectContaining({ type: 'tool-result', toolName: 'call_tool' }),
-  )
-  runtime.assertAccess = async () => {
-    throw new Error('Revoked')
+  for (
+    const [name, input] of [
+      ['shell', { command: 'pwd' }],
+      ['call_tool', { name: 'shell', arguments: { command: 'pwd' } }],
+    ] as const
+  ) {
+    const result = await run(runtime, name, input)
+    expect(result.message.parts).toContainEqual(
+      expect.objectContaining({ state: 'output-error' }),
+    )
   }
-  const revoked = await run(runtime, 'call_tool', {
-    name: 'shell',
-    arguments: { command: 'pwd', description: 'Inspect location' },
-  })
-  expect(revoked.message.parts).toContainEqual(
-    expect.objectContaining({ state: 'output-error' }),
-  )
-  expect(executed).toBe(1)
+  expect(executed).toBe(0)
 })
 
 test('changed native contracts and unknown or recursive dispatches return tool errors', async () => {

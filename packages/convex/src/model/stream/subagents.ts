@@ -2,6 +2,8 @@ import { ASK_TOOL_NAME, TASK_TOOL_NAME } from '@cv/core/const'
 import { hasPendingQuestions, isPendingAskPart } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 import { hasPendingYield } from '@cv/core/utils/yield'
+import { hasRunnableProgramDecision, pendingProgram } from '@cv/core/workspace/program'
+import { scheduleProbe } from '../workspaceProgram/lifecycle'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -131,8 +133,12 @@ export async function _suspendStep(
   }
 
   if (hasPendingToolApprovals(parts)) {
+    if (hasRunnableProgramDecision(parts)) return 'continue'
     await _recordStep(ctx, { streamId, generation, interruptible: false })
     await park(ctx, stream, 'awaiting_approval')
+    if (parts.some(pendingProgram)) {
+      await scheduleProbe(ctx, { streamId, generation })
+    }
     return 'suspended'
   }
 
@@ -484,6 +490,13 @@ export async function resumeIfSettled(
   }
 
   if (hasPendingToolApprovals(parts)) {
+    if (
+      hasRunnableProgramDecision(parts)
+      && stream.state.phase === 'awaiting_approval'
+    ) {
+      await scheduleStream(ctx, stream._id, { resetAttempt: true })
+      return
+    }
     if (stream.state.phase === 'awaiting_approval') {
       await refreshUserResponseLease(ctx, stream)
     } else {

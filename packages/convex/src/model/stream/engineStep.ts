@@ -3,6 +3,7 @@
 import { truncateTitleExcerpt } from '@cv/core/title-generation'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { hasPendingYield } from '@cv/core/utils/yield'
+import { pendingProgram } from '@cv/core/workspace/program'
 import type { UIMessage } from 'ai'
 
 import { internal } from '../../_generated/api'
@@ -301,7 +302,8 @@ export async function consumeProviderStep(
         : ''
 
     return {
-      shouldContinue: !toolsDisabled && finishReason === 'tool-calls',
+      shouldContinue: !toolsDisabled
+        && (finishReason === 'tool-calls' || latestParts.some(pendingProgram)),
       titleText: titleText || undefined,
       awaitingApproval,
       awaitingQuestions,

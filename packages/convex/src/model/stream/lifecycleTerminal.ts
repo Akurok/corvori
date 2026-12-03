@@ -45,6 +45,7 @@ import {
   settleRun,
   settleStoppedRun,
 } from '../tasks/outcomes'
+import { releaseCells } from '../workspaceProgram/lifecycle'
 import { ownsExecution } from './execution'
 import { cleanUpOffloadedOutputs } from './lifecycleCleanup'
 import { killSessionJobs } from './lifecycleControl'
@@ -424,6 +425,7 @@ export async function discardStream(ctx: MutationCtx, streamId: Id<'streams'>) {
   await cleanUpGeneratedAttachments(ctx, streamId)
   await expireStreamTransfers(ctx, streamId)
   const stream = await ctx.db.get(streamId)
+  if (stream) await releaseCells(ctx, stream)
   await cancelStreamEvaluations(ctx, streamId)
   await releaseEvaluation(ctx, stream?.promptEvaluationId)
   await ctx.db.delete(streamId)

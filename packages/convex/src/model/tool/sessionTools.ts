@@ -11,6 +11,9 @@ import type { WireToolCall } from '@cv/core/tool-dispatch'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
 import type { ToolExecutionOptions, ToolSet } from 'ai'
 
+import { PROGRAM_TOOL } from '@cv/core/workspace/program'
+import { createProgramTool, programDefinitions } from './programDefinition'
+
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
@@ -49,9 +52,13 @@ export async function prepareToolReplay(
   ctx: ActionCtx,
   frozen: ToolManifest,
   execution: StreamExecutionArgs,
+  effective?: ToolManifest,
 ): Promise<ToolReplay> {
   return {
-    wireDefinitions: await frozenDefinitions(ctx, frozen, execution),
+    wireDefinitions: programDefinitions(
+      await frozenDefinitions(ctx, frozen, execution),
+      effective?.definitions,
+    ),
     wireCalls: new Map(),
   }
 }
@@ -98,10 +105,18 @@ export async function prepareSessionTools(
     data.sessionCache?.tools ??
     (await captureManifest(manifest, definitions, helpers))
 
-  const wireDefinitions = await frozenDefinitions(ctx, frozen, {
+  const initialDefinitions = await frozenDefinitions(ctx, frozen, {
     streamId: data.stream._id,
     generation: data.stream.generation,
   })
+
+  const wireDefinitions = programDefinitions(initialDefinitions, definitions)
+  const program = wireDefinitions.find((definition) =>
+    definition.name === PROGRAM_TOOL
+  )
+  if (program) {
+    tools[PROGRAM_TOOL] = await createProgramTool(program.description ?? '')
+  }
 
   const executable = await executionTools(
     { ...tools, ...helpers },

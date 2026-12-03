@@ -1,5 +1,7 @@
 import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
 import { serializedSize } from '@cv/core/utils/size'
+import { pendingProgram } from '@cv/core/workspace/program'
+import { mergeProgramDecisions, publishReview } from '../workspaceProgram/approval'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -49,9 +51,11 @@ export async function _patchMessage(
   if (!row) return false
 
   const operations = await mergeOperationParts(ctx, row._id, parts)
-  const merged = mergePublishedAttachments(row.parts, operations)
+  const merged = mergeProgramDecisions(row.parts,
+    mergePublishedAttachments(row.parts, operations))
   const reads = newShellReadResults(row.parts, merged)
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, merged)
+  await publishReview(ctx, stream, row, merged)
   await recordToolDeliveries(ctx, stream, row, reads)
   await renewStreamLease(ctx, stream)
 
@@ -80,6 +84,7 @@ export async function consumeInterjections(
   // An approved call must execute in the turn that issued it. Rolling over
   // here would finalize it as unanswered before the resumed SDK stream gets a
   // chance to run the tool.
+  if (row?.parts.some(pendingProgram)) return false
   if (hasPendingShellWait(row)) return false
   if (row?.parts.some(isApprovedToolAwaitingExecution)) return false
   const pendingMcp = await ctx.db
@@ -152,6 +157,7 @@ export async function _continue(
 
   const row = await getProcessingSegmentRow(ctx, stream)
 
+  if (row?.parts.some(pendingProgram)) return true
   if (await consumeInterjections(ctx, stream)) return true
 
   // Split a large turn: seal the active segment and stream into a fresh
@@ -195,6 +201,8 @@ export async function _recordStep(
   if (!ownsExecution(stream, { streamId, generation })) return false
   if (stream.command.kind !== 'invoke') return false
 
+  const row = await getProcessingSegmentRow(ctx, stream)
+  if (row?.parts.some(pendingProgram)) return false
   const stepCount = await advanceStepCount(ctx, stream.sessionId)
   if (!interruptible) return true
 

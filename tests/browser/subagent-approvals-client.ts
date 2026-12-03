@@ -1,6 +1,7 @@
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
+import { workspaceChatPart } from '@cv/core/workspace/program'
 import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
@@ -20,7 +21,7 @@ type Part = {
 
 const part = (id: string): Part => ({
   type: 'tool-shell',
-  toolCallId: id,
+  toolCallId: workspaceProgram ? 'cell/workspace/' + id : id,
   ...(new URLSearchParams(location.search).has('dispatched')
     ? {
         wireCall: {
@@ -38,7 +39,12 @@ const part = (id: string): Part => ({
   approval: { id },
 })
 
-const hasLocalApproval = new URLSearchParams(location.search).has('localApproval') // prettier-ignore
+const workspaceProgram = new URLSearchParams(location.search).has(
+  'workspaceProgram',
+)
+const hasLocalApproval = new URLSearchParams(location.search).has(
+  'localApproval',
+) // prettier-ignore
 const hasQuestion = new URLSearchParams(location.search).has('question')
 const hasParentRequest = hasLocalApproval || hasQuestion
 const deferSend = new URLSearchParams(location.search).has('deferSend')
@@ -261,7 +267,23 @@ function query(name: string, args: Record<string, unknown>) {
   }
   if (name === 'chat:processingMessageSegments') {
     const request = requests.find((request) => request.sessionId === sessionId)
-    const parts = sessionId === 'parent' && hasQuestion ? [questionPart] : request?.parts // prettier-ignore
+    let parts: unknown[] | undefined = sessionId === 'parent' && hasQuestion
+      ? [questionPart]
+      : request?.parts
+    if (workspaceProgram && sessionId === 'parent' && parts) {
+      parts = [
+        { type: 'tool-execute', input: { code: 'PRIVATE_PROGRAM_SOURCE' } },
+        {
+          type: 'tool-read_file',
+          toolCallId: 'cell/workspace/read',
+          programId: 'cell',
+          input: { path: 'package.json' },
+          state: 'output-available',
+          output: 'workspace file contents',
+        },
+        ...parts,
+      ].map(workspaceChatPart)
+    }
     return parts
       ? [
           {

@@ -14,6 +14,7 @@ import type {
 } from '@cv/core/types/workspace'
 import { block } from '@cv/core/utils/blocks'
 import { blockPath } from '@cv/core/workspace/blocks'
+import { isProgramChild } from '@cv/core/workspace/program'
 import type { UIMessage } from 'ai'
 
 import type { Id } from '../../_generated/dataModel'
@@ -45,6 +46,7 @@ export async function resolveParts(
     : (await import('../tool/attachments')).expireAttachmentToolPart
   const resolved = await Promise.all(
     parts.map(async (part) => {
+      if (isProgramChild(part) && !isFileImagePart(part)) return [part]
       const current = expire?.(part) ?? part
       if ((current as { type?: string } | null)?.type === 'file')
         return resolveAttachmentHistoryParts(ctx, current, attachmentOptions)

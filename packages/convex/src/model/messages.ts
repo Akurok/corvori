@@ -139,7 +139,10 @@ export function searchTextFromParts(parts: unknown[]): string {
       continue
     }
 
-    if (typeof type === 'string' && type.startsWith('tool-')) {
+    if (
+      type !== 'tool-execute' && typeof type === 'string'
+      && type.startsWith('tool-')
+    ) {
       const input = toolInputText(part.input)
       if (input) segments.push(input)
     }

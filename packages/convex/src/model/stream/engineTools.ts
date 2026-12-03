@@ -101,8 +101,9 @@ export async function prepareStepTools(step: StepContext) {
       : undefined
   const manifest = prepared?.frozen ?? frozen!
   const runtime = invokesTools ? prepared : undefined
-  const { wireDefinitions, wireCalls } =
-    prepared ?? (await prepareToolReplay(ctx, manifest, execution))
+  const { wireDefinitions, wireCalls } = prepared
+    ?? (await prepareToolReplay(ctx, manifest, execution,
+      data.sessionCache?.effectiveTools))
 
   return {
     names: current.names,

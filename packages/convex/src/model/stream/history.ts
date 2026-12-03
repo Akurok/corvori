@@ -22,6 +22,7 @@ import type { MessageWithParts } from '../messageContents'
 import { buildPrompts } from '../prompt/prompts'
 import { rememberWireCalls } from '../tool/dispatchTransport'
 import type { ToolReplay } from '../tool/sessionTools'
+import { programHistory, programHistoryTools } from '../workspaceProgram/history'
 import { activeAttachmentMessages } from './attachmentHistory'
 import { collectApprovalNotes } from './historyApprovals'
 import { insertApprovalNoteMessages } from './historyApprovals'
@@ -109,7 +110,7 @@ export async function buildProviderHistory(
 
   const messages: UIMessage[] = []
   for (const message of history) {
-    const { role, parts } = representMessage(
+    const { role, parts: original } = representMessage(
       message,
       historyAgent,
       await resolveParts(ctx, message.parts, message.role, {
@@ -122,6 +123,7 @@ export async function buildProviderHistory(
       }),
       archivedKindFor(message.sender),
     )
+    const parts = role === 'assistant' ? programHistory(original) : original
     messages.push({
       id: message._id,
       role: role as MessageRole,
@@ -166,6 +168,7 @@ export async function buildProviderHistory(
     ignoreIncompleteToolCalls: true,
     // Maps shell outputs so replayed history never contains terminal scrollback
     tools: {
+      ...programHistoryTools(),
       ...shellHistoryTools(),
       ...attachmentHistoryTools(),
       ...readFileHistoryTools(),
