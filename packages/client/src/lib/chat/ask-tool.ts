@@ -1,11 +1,6 @@
 import { api } from '@cv/convex/_generated/api'
-import { ASK_TOOL_PART_TYPE } from '@cv/core/const'
-import type {
-  AgentQuestion,
-  AskToolInput,
-  AskToolOutput,
-  UserAnswerDraft,
-} from '@cv/core/types'
+import * as ToolNames from '@cv/core/tool-names'
+import type { AgentQuestion, AskToolInput, AskToolOutput, UserAnswerDraft } from '@cv/core/types'
 import { deriveAskToolOutput, hasPendingQuestions } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 import type { ToolUIPart } from 'ai'
@@ -17,7 +12,7 @@ import type { AnswerDraft } from './question-draft-store'
 type AnswerQuestionsArgs = FunctionArgs<typeof api.chat.answerQuestions>
 
 export type AskPart = ToolUIPart & {
-  type: typeof ASK_TOOL_PART_TYPE
+  type: typeof ToolNames.ASK_TOOL_PART_TYPE
   state: 'input-available'
   input: AskToolInput
 }
@@ -25,7 +20,7 @@ export type AskPart = ToolUIPart & {
 /** Narrows a message part to an unanswered question. */
 export function isPendingQuestion(part: unknown): part is AskPart {
   const typed = part as { type?: unknown; state?: unknown }
-  return typed?.type === ASK_TOOL_PART_TYPE && typed.state === 'input-available'
+  return typed?.type === ToolNames.ASK_TOOL_PART_TYPE && typed.state === 'input-available'
 }
 
 /** Hydrates answer state while discarding stale option indices. */
@@ -60,9 +55,9 @@ export function updateAnswer(
 /** Whether a question has an answer or was explicitly skipped. */
 export function isAnswerComplete(answer: AnswerDraft) {
   return (
-    answer.skipped ||
-    answer.selectedOptionIndices.length > 0 ||
-    Boolean(answer.customAnswer.trim())
+    answer.skipped
+    || answer.selectedOptionIndices.length > 0
+    || Boolean(answer.customAnswer.trim())
   )
 }
 
@@ -73,11 +68,11 @@ export function toAnswerDrafts(answers: AnswerDraft[]): UserAnswerDraft[] {
     ...(answer.skipped
       ? { skipped: true }
       : answer.selectedOptionIndices.length === 0
-        ? { customAnswer: answer.customAnswer.trim() }
-        : {
-            selectedOptionIndices: answer.selectedOptionIndices,
-            ...(answer.note.trim() && { note: answer.note.trim() }),
-          }),
+      ? { customAnswer: answer.customAnswer.trim() }
+      : {
+        selectedOptionIndices: answer.selectedOptionIndices,
+        ...(answer.note.trim() && { note: answer.note.trim() }),
+      }),
   }))
 }
 
@@ -90,8 +85,9 @@ export function toggleAnswerOption(
   const selected = new Set(answer.selectedOptionIndices)
   if (selected.has(optionIndex)) selected.delete(optionIndex)
   else if (multiple) selected.add(optionIndex)
-  else
+  else {
     return { ...answer, skipped: false, selectedOptionIndices: [optionIndex] }
+  }
 
   return {
     ...answer,
@@ -127,7 +123,10 @@ export function optimisticallyAnswer(
   const stream = store.getQuery(api.chat.getActiveStream, {
     sessionId: args.sessionId,
   })
-  if (!stream || stream.status !== 'awaiting_input') return
+  if (
+    !stream
+    || (stream.status !== 'awaiting_input' && !stream.programInputPending)
+  ) return
 
   let pendingQuestions = false
   let pendingApproval = false
@@ -142,7 +141,7 @@ export function optimisticallyAnswer(
         segments: message.segments.map((segment) => ({
           ...segment,
           parts: segment.parts.map((part) =>
-            optimisticPart(part, args, answeredBy),
+            optimisticPart(part, args, answeredBy)
           ),
         })),
       }
@@ -160,11 +159,16 @@ export function optimisticallyAnswer(
     { sessionId: args.sessionId },
     {
       ...stream,
-      status: pendingQuestions
+      programInputPending: stream.programInputPending && pendingQuestions
+        ? true
+        : undefined,
+      status: stream.status !== 'awaiting_input'
+        ? stream.status
+        : pendingQuestions
         ? 'awaiting_input'
         : pendingApproval
-          ? 'awaiting_approval'
-          : 'pending',
+        ? 'awaiting_approval'
+        : 'pending',
     },
   )
 }

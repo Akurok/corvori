@@ -68,6 +68,8 @@ import {
   validateSources,
   validateSourcesSchema,
 } from './mcp/workspace/context'
+import { drainCells } from './program/operations'
+import { programRoutes } from './program/routes'
 import {
   cancelChatGPTSignIn,
   chatGPTModels,
@@ -107,6 +109,7 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.route('/toolkits', toolkitRoutes())
   app.route('/checkpoints', checkpointRoutes)
   app.route('/eval/operations', evaluationRoutes)
+  app.route('/workspace/programs', programRoutes)
 
   app.post('/providers/chatgpt/start', startChatGPTSignIn)
   app.post('/providers/chatgpt/status', chatGPTStatus)
@@ -332,7 +335,9 @@ export function createApp(authenticate: MiddlewareHandler) {
 
 if (import.meta.main) {
   const app = createApp(sidecarAuthentication(process.env.SIDECAR_SECRET))
-  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT })
+  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, ({ port }) => {
+    console.log(`Local server running on http://localhost:${port}`)
+  })
   let shuttingDown = false
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
@@ -341,7 +346,9 @@ if (import.meta.main) {
       killAllShellJobs()
       void mcpRegistry
         .close()
-        .then(() => Promise.all([drainMcpOperations(), drainEvaluations()]))
+        .then(() =>
+          Promise.all([drainMcpOperations(), drainEvaluations(), drainCells()])
+        )
         .then(
           () => server.close(() => process.exit(0)),
           () => {
@@ -351,5 +358,4 @@ if (import.meta.main) {
         )
     })
   }
-  console.log(`Local server running on http://localhost:${PORT}`)
 }

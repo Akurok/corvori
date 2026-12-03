@@ -188,7 +188,7 @@ nativeSuite('native shell retry approval', () => {
   async function readFinishedJob(first: ShellToolOutput, toolCallId: string) {
     const reader = await createShellOutputTool(context)
     const pages = reader.execute!(
-      { jobId: String(first.jobNumber), wait_seconds: 10 },
+      { jobId: String(first.jobNumber), wait: 10 },
       { toolCallId, messages: [], context: undefined as never },
     ) as AsyncIterable<ShellToolOutput>
     return (await Array.fromAsync(pages)).at(-1)!
@@ -245,7 +245,7 @@ nativeSuite('native shell retry approval', () => {
             context.approvals = async () => ({ shell: [host] })
             const command = host + ' ' + server.url.origin
               + ' | node pipe-offline.cjs ' + server.url.origin
-            const result = await execute({ command, wait_seconds: 90 },
+            const result = await execute({ cmd: command, wait: 90 },
               engine.name + '-mixed')
             expect(result.exitCode, result.text).toBe(0)
             expect(result.text.trim()).toBe('fixtureok true')
@@ -253,9 +253,9 @@ nativeSuite('native shell retry approval', () => {
             if (!windows) continue
             context.approvals = async () => ({ shell: ['Get-Item'] })
             const properties = await execute({
-              command:
+              cmd:
                 'Write-Output protected.private | Get-Item | Select-Object -ExpandProperty Length',
-              wait_seconds: 90,
+              wait: 90,
             }, engine.name + '-properties')
             expect(properties.exitCode, properties.text).toBe(0)
             expect(properties.text.trim()).toBe('7')
@@ -282,16 +282,16 @@ nativeSuite('native shell retry approval', () => {
         const marker = 'boundary-replays'
         const command = 'Write-Output x | Tee-Object -FilePath ' + marker
           + ' -Append | ConvertTo-SecureString -AsPlainText -Force | Measure-Object'
-        const first = await execute({ command }, 'ps-boundary')
+        const first = await execute({ cmd: command }, 'ps-boundary')
         expect(first.text).toContain('boundary 1 failed')
         expect(first.exitCode).toBe(93)
         const readStarts = () => readFile(join(sandbox, marker), 'utf8')
         expect((await readStarts()).trim()).toBe('x')
         const retry = {
-          command,
+          cmd: command,
           cwd: first.retryCwd,
           retry: { jobId: String(first.jobNumber) },
-          description: 'Process the secure string in one engine',
+          desc: 'Process the secure string in one engine',
         }
         const call = 'ps-boundary-approved'
         expect(await approveRequest(retry, call)).toBe('user-approval')
@@ -324,18 +324,18 @@ nativeSuite('native shell retry approval', () => {
 
   test('an ordinary script runs without launch approval and Plan mode fences writes', async () => {
     const command = "node -e \"require('fs').writeFileSync('ordinary', 'ok')\""
-    expect(await approveRequest({ command }, 'script')).toBe('not-applicable')
-    expect((await execute({ command }, 'script')).exitCode).toBe(0)
+    expect(await approveRequest({ cmd: command }, 'script')).toBe('not-applicable')
+    expect((await execute({ cmd: command }, 'script')).exitCode).toBe(0)
     expect(await readFile(join(sandbox, 'ordinary'), 'utf8')).toBe('ok')
 
     context.isPlanMode = async () => true
     context.approvals = async () => ({ shell: ['node'] })
     try {
       expect(
-        await approveRequest({ command, description: 'Edit ordinary' }, 'plan'),
+        await approveRequest({ cmd: command, desc: 'Edit ordinary' }, 'plan'),
       ).toBe('user-approval')
       const change = command.replace("'ok'", "'changed'")
-      const failed = await execute({ command: change }, 'plan')
+      const failed = await execute({ cmd: change }, 'plan')
       expect(failed.sandboxed).toBe(true)
       expect(failed.exitCode).not.toBe(0)
       expect(await readFile(join(sandbox, 'ordinary'), 'utf8')).toBe('ok')
@@ -347,14 +347,14 @@ nativeSuite('native shell retry approval', () => {
 
   test('the sidecar checkout stays writable around its runtime', async () => {
     await mkdir(join(sandbox, 'scripts'))
-    const input = { command: 'echo editable > scripts/source' }
+    const input = { cmd: 'echo editable > scripts/source' }
     expect(await approveRequest(input, 'checkout')).toBe('not-applicable')
     expect((await execute(input, 'checkout')).exitCode).toBe(0)
     expect(
       (await readFile(join(sandbox, 'scripts/source'), 'utf8')).trim(),
     ).toBe('editable')
     if (linux) {
-      const moved = await execute({ command: 'mv runtime moved' }, 'runtime')
+      const moved = await execute({ cmd: 'mv runtime moved' }, 'runtime')
       expect(moved.exitCode).not.toBe(0)
       expect(existsSync(join(sandbox, 'runtime/bin/node'))).toBe(true)
       expect(existsSync(join(sandbox, 'moved'))).toBe(false)
@@ -362,7 +362,7 @@ nativeSuite('native shell retry approval', () => {
       await writeFile(join(sandbox, '.gitignore'), '*.private\nruntime/\n')
       const executable = await execute(
         {
-          command:
+          cmd:
             'test ! -e runtime/hidden && test ! -w runtime/bin/node && runtime/bin/node --version',
         },
         'ignored-runtime',
@@ -375,7 +375,7 @@ nativeSuite('native shell retry approval', () => {
   test('Python writes an ordinary workspace file', async () => {
     const python = await execute(
       {
-        command: (windows ? 'python' : 'python3')
+        cmd: (windows ? 'python' : 'python3')
           + " -c \"open('from-python', 'w').write('ok')\"",
       },
       'python',
@@ -396,7 +396,7 @@ nativeSuite('native shell retry approval', () => {
       'module.exports = 17',
     )
     const node = await execute(
-      { command: 'node -p "require(\'sample\')"' },
+      { cmd: 'node -p "require(\'sample\')"' },
       'import',
     )
     expect(node.text.trim()).toBe('17')
@@ -417,18 +417,18 @@ nativeSuite('native shell retry approval', () => {
     initTestRepository()
     await writeFile(join(sandbox, 'status-marker'), 'ok')
     const status = await execute(
-      { command: 'git status --short' },
+      { cmd: 'git status --short' },
       'git-status',
     )
     expect(status.text).toContain('?? status-marker')
     expect(status.exitCode).toBe(0)
     const script = await execute(
-      { command: windows ? 'type .git\\HEAD' : '/bin/cat .git/HEAD' },
+      { cmd: windows ? 'type .git\\HEAD' : '/bin/cat .git/HEAD' },
       'ordinary-git-read',
     )
     expect(script.text).toContain('refs/heads/')
     const write = await execute(
-      { command: 'echo changed > .git/config' },
+      { cmd: 'echo changed > .git/config' },
       'git-write',
     )
     expect(write.exitCode).not.toBe(0)
@@ -445,13 +445,13 @@ nativeSuite('native shell retry approval', () => {
     context.isPlanMode = async () => true
     try {
       const location = await execute(
-        { command: 'git rev-parse --show-toplevel' },
+        { cmd: 'git rev-parse --show-toplevel' },
         'plan-git-directory',
       )
       expect(location.text.trim().replaceAll('\\', '/')).toBe(
         sandbox.replaceAll('\\', '/'),
       )
-      const plan = await execute({ command: 'git status --short' }, 'plan-git')
+      const plan = await execute({ cmd: 'git status --short' }, 'plan-git')
       expect(plan.text).toContain('?? plan-status-marker')
       expect(plan.text).toContain('AM plan-tracked')
       expect(await readFile(join(sandbox, '.git/index'))).toEqual(originalIndex)
@@ -465,22 +465,22 @@ nativeSuite('native shell retry approval', () => {
     const target = join(root, 'outside')
     await writeFile(join(root, 'sibling'), 'public fixture')
     const read = await execute(
-      { command: windows ? 'type ..\\sibling' : 'cat ../sibling' },
+      { cmd: windows ? 'type ..\\sibling' : 'cat ../sibling' },
       'broad-read',
     )
     expect(read.text.trim()).toBe('public fixture')
     context.approvals = async () => ({ paths: [target] })
     try {
       const command = 'echo updated > ../outside'
-      expect(await approveRequest({ command }, 'file-grant')).toBe(
+      expect(await approveRequest({ cmd: command }, 'file-grant')).toBe(
         'not-applicable',
       )
-      expect((await execute({ command }, 'file-grant')).exitCode).toBe(0)
+      expect((await execute({ cmd: command }, 'file-grant')).exitCode).toBe(0)
       expect((await readFile(target, 'utf8')).trim()).toBe('updated')
       expect(
         (
           await execute(
-            { command: 'echo changed > ../sibling' },
+            { cmd: 'echo changed > ../sibling' },
             'sibling-write',
           )
         ).exitCode,
@@ -511,7 +511,7 @@ nativeSuite('native shell retry approval', () => {
         ].join('\n'),
       )
       const result = await execute(
-        { command: 'node session-check.cjs' },
+        { cmd: 'node session-check.cjs' },
         'session-read',
       )
       expect({ code: result.exitCode, output: result.text.trim() }).toEqual({
@@ -534,7 +534,7 @@ nativeSuite('native shell retry approval', () => {
     async () => {
       const failed = await execute(
         {
-          command:
+          cmd:
             'test "$(/bin/cat protected.private 2>/dev/null)" = fixture || exit 42',
         },
         'native-denial',
@@ -549,8 +549,8 @@ nativeSuite('native shell retry approval', () => {
 
   test('a capability loss between approval and launch never starts a host process', async () => {
     const input = {
-      command: 'echo host-start > capability-marker',
-      description: 'Create a marker',
+      cmd: 'echo host-start > capability-marker',
+      desc: 'Create a marker',
     }
     expect(await approveRequest(input, 'capability')).toBe('not-applicable')
     const calls: string[] = []
@@ -585,7 +585,7 @@ nativeSuite('native shell retry approval', () => {
         : { approvals: {}, taskApprovalRevision: 2 }
     try {
       await expect(
-        execute({ command: `curl ${server.url.origin} | echo filter` },
+        execute({ cmd: `curl ${server.url.origin} | echo filter` },
           'queued'),
       ).rejects.toThrow('still needs approval')
       expect(requests).toBe(before)
@@ -621,13 +621,13 @@ nativeSuite('native shell retry approval', () => {
       )
       script = 'node retry.cjs'
     }
-    const first = await execute({ command: script }, 'host-first')
+    const first = await execute({ cmd: script }, 'host-first')
     expect(first.text).toContain('no no')
     expect(first.exitCode).toBe(42)
     const request = {
-      command: script,
+      cmd: script,
       cwd: sandbox,
-      description: 'Read the fixture or reach the test endpoint',
+      desc: 'Read the fixture or reach the test endpoint',
       retry: { jobId: String(first.jobNumber) },
     }
     const call = 'host-retry'
@@ -641,7 +641,7 @@ nativeSuite('native shell retry approval', () => {
     ).toBeUndefined()
     const summary = approvalSummary('shell', request)
     expect(summary).toContain('Run outside the sandbox')
-    expect(summary).toContain(request.description)
+    expect(summary).toContain(request.desc)
     expect(summary).toContain(HOLD_HINTS.retry)
     const runs = await Promise.allSettled([
       execute(request, call),
@@ -655,7 +655,7 @@ nativeSuite('native shell retry approval', () => {
     expect(result.sandboxed).toBe(undefined)
     expect(await readFile(count, 'utf8')).toBe('xx')
     expect(jobs.get(request.retry.jobId)?.jobId).toBe(first.jobId)
-    const next = await execute({ command: script }, 'host-next')
+    const next = await execute({ cmd: script }, 'host-next')
     expect(next.exitCode).toBe(42)
     expect(next.text).toContain('no no')
   })
@@ -671,7 +671,7 @@ nativeSuite('native shell retry approval', () => {
         ? 'node -e "process.stdout.write(\'before\');process.exitCode=process.stdout.isTTY?42:41"'
         : 'test -t 1 || exit 41; printf before; exit 42'
       const first = await execute(
-        { command, wait_seconds: 0 },
+        { cmd: command, wait: 0 },
         'terminal-first',
       )
       expect(first.status).toBe('background')
@@ -697,7 +697,7 @@ nativeSuite('native shell retry approval', () => {
       )
       const command =
         "node -e \"require('child_process').spawnSync(process.execPath,['waiting-child.cjs'])\""
-      const first = await execute({ command, wait_seconds: 0 }, 'cancel')
+      const first = await execute({ cmd: command, wait: 0 }, 'cancel')
       expect(first.status).toBe('background')
       const marker = join(sandbox, 'child-pid')
       await waitFor('sandbox child', () => existsSync(marker))
@@ -724,16 +724,16 @@ nativeSuite('native shell retry approval', () => {
     const command = windows
       ? "node -e \"const f=require('fs');f.appendFileSync('history-starts','x');try{if(f.readFileSync('protected.private','utf8')!=='fixture')process.exitCode=42}catch{process.exitCode=42}\""
       : 'printf x >> history-starts; test "$(/bin/cat protected.private 2>/dev/null)" = fixture || exit 42'
-    const first = await execute({ command }, 'first-history')
+    const first = await execute({ cmd: command }, 'first-history')
     expect(first.text.trim()).toBe('')
     expect(first.sandboxed).toBe(true)
     expect(shellToModelOutput({ output: first }).value).toContain(
       'Sandbox restrictions applied to this job.',
     )
     const request = {
-      command,
+      cmd: command,
       cwd: first.retryCwd,
-      description: 'Read the protected workspace file',
+      desc: 'Read the protected workspace file',
       retry: { jobId: String(first.jobNumber) },
     }
     const tools = { shell } as unknown as ToolSet
@@ -816,22 +816,22 @@ nativeSuite('native shell retry approval', () => {
     const command = windows
       ? "node -e \"try{require('fs').readFileSync('protected.private')}catch{}\""
       : '/bin/cat protected.private >/dev/null 2>&1 || true'
-    const ok = await execute({ command }, 'tolerated')
+    const ok = await execute({ cmd: command }, 'tolerated')
     expect(ok.exitCode).toBe(0)
     expect(ok.retryCwd).toBeUndefined()
     const request = {
-      command,
+      cmd: command,
       cwd: sandbox,
-      description: 'Read the fixture',
+      desc: 'Read the fixture',
       retry: { jobId: String(ok.jobNumber) },
     }
     await expect(approveRequest(request, 'unused')).rejects.toThrow(
       'failed shell job',
     )
-    request.command = windows
+    request.cmd = windows
       ? "node -e \"try{if(require('fs').readFileSync('protected.private','utf8')!=='fixture')process.exitCode=42}catch{process.exitCode=42}\""
       : 'test "$(/bin/cat protected.private 2>/dev/null)" = fixture || exit 42'
-    const failed = await execute({ command: request.command }, 'stale')
+    const failed = await execute({ cmd: request.cmd }, 'stale')
     expect(failed.exitCode).toBe(42)
     expect(failed.retryCwd).toBe(sandbox)
     expect(failed.text.trim()).toBe('')
@@ -843,7 +843,7 @@ nativeSuite('native shell retry approval', () => {
       'expired',
     )
     await expect(
-      approveRequest({ ...request, command: 'echo changed' }, 'other-command'),
+      approveRequest({ ...request, cmd: 'echo changed' }, 'other-command'),
     ).rejects.toThrow('invocation')
     context.workspace!.revision = 2
     try {

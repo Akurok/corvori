@@ -2044,7 +2044,7 @@ Shell execution has four consumers over one PTY-backed job registry
 - the background-job watcher, which follows a job whose tool call already
   settled and wakes its agent when it exits
 
-A job can outlive its tool call when `shell` starts with `wait_seconds: 0`, a
+A job can outlive its tool call when `shell` starts with `wait: 0`, a
 user detaches a foreground job, or a `shell` or `shell_output` wait reaches
 its deadline. The tool part settles with status `background`, which prompts
 `trackJob` (`model/tool/shellTools.ts`) to register the job. The registration

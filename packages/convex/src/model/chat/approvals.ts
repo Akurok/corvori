@@ -1,9 +1,7 @@
-import {
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 
+import { acceptsProgramApproval, hasRunnableProgramDecision } from '@cv/core/workspace/program'
 import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
@@ -17,6 +15,7 @@ import * as Memberships from '../session/memberships'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolNames } from '../tool/selection'
+import { publishReview } from '../workspaceProgram/approval'
 import { type ApprovedTool, rememberApproval } from './approvalMemory'
 import { recheckChatPaths } from './pendingPathApprovals'
 
@@ -41,15 +40,24 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
 
   const stream = await Memberships.getActiveStream(ctx, session._id)
   if (!stream) error('No tool approval is pending', 409)
-  if (stream.state.phase !== 'awaiting_approval') {
+  const parked = stream.state.phase === 'awaiting_approval'
+  if (!parked && !acceptsProgramApproval(stream)) {
     error('No tool approval is pending', 409)
   }
 
-  const message = await ctx.db.get(stream.state.processingMessageId)
+  const message = stream.state.processingMessageId
+    && await ctx.db.get(stream.state.processingMessageId)
   if (!message) error('Message not found', 404)
 
   const row = await getProcessingSegmentRow(ctx, stream)
   if (!row) error('Message not found', 404)
+
+  if (
+    !parked && !row.parts.some(part => {
+      const child = part as { programId?: string; toolCallId?: string }
+      return !!child.programId && child.toolCallId === args.toolCallId
+    })
+  ) error('No workspace approval is pending', 409)
 
   const { parts, matched, hasPendingApprovals } = patchToolApproval(
     row.parts,
@@ -57,6 +65,9 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   )
 
   await patchSegmentParts(ctx, message._id, row, parts)
+  if (stream.programApprovalPending) {
+    await publishReview(ctx, stream, row, parts)
+  }
   await settleRequest(ctx, {
     streamId: stream._id,
     messageId: stream.state.processingMessageId!,
@@ -80,7 +91,14 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     }
   }
 
-  if (hasPendingApprovals) {
+  if (!parked) {
+    if (
+      stream.state.phase === 'awaiting_input'
+      && hasRunnableProgramDecision(parts)
+    ) await resumeIfSettled(ctx, stream, parts)
+    return
+  }
+  if (hasPendingApprovals && !hasRunnableProgramDecision(parts)) {
     await ctx.db.patch(stream._id, {
       attempt: 0,
       leaseExpiresAt: Date.now() + APPROVAL_LEASE_MS,
@@ -102,8 +120,8 @@ export async function applyPlanModeTransition(
   toolName: string,
 ) {
   if (
-    toolName !== ENTER_PLAN_MODE_TOOL_NAME
-    && toolName !== EXIT_PLAN_MODE_TOOL_NAME
+    toolName !== ToolNames.ENTER_PLAN_MODE_TOOL_NAME
+    && toolName !== ToolNames.EXIT_PLAN_MODE_TOOL_NAME
   ) {
     return
   }
@@ -167,8 +185,8 @@ async function resolveApprovalSession(
     ? await getSessionWithWorkspace(ctx, args.childSessionId)
     : parentSession
   if (!session) error('Not found', 404)
-  const unrelatedChild =
-    args.childSessionId && session.parent?.sessionId !== args.sessionId
+  const unrelatedChild = args.childSessionId
+    && session.parent?.sessionId !== args.sessionId
   if (unrelatedChild) {
     error('Not found', 404)
   }

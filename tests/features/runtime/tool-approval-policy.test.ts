@@ -31,13 +31,13 @@ describe('approval choices', () => {
   })
 
   test('remembered mutations retain the plan hold without another session grant', () => {
-    const input = { command: 'git branch new' }
+    const input = { cmd: 'git branch new' }
     expect(alwaysLabel('shell', input, { shell: ['git branch'] })).toBeNull()
     expect(approvalHold('shell', input, 'plan')).toBe('plan')
   })
 
   test('runner prefix grants suppress redundant session approval choices', () => {
-    const input = { command: 'bun run tests toolkits' }
+    const input = { cmd: 'bun run tests toolkits' }
     expect(alwaysLabel('shell', input, { shell: ['bun run'] })).toBeNull()
     expect(approvalHold('shell', input, 'plan')).toBe('plan')
   })
@@ -66,9 +66,9 @@ describe('approval choices', () => {
   ])(
     'does not put supported read-only commands on a plan hold: %s',
     (command) => {
-      expect(approvalHold('shell', { command }, 'plan')).toBeNull()
-      expect(approvalHold('shell', { command }, 'plan', 'paths')).toBe('paths')
-      expect(approvalHold('shell', { command }, 'plan', 'forbidden')).toBe(
+      expect(approvalHold('shell', { cmd: command }, 'plan')).toBeNull()
+      expect(approvalHold('shell', { cmd: command }, 'plan', 'paths')).toBe('paths')
+      expect(approvalHold('shell', { cmd: command }, 'plan', 'forbidden')).toBe(
         'forbidden',
       )
     },

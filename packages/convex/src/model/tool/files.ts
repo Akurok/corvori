@@ -1,8 +1,4 @@
-import {
-  EDIT_FILE_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   TOOL_DESCRIPTIONS,
   editFileFields,
@@ -26,21 +22,21 @@ export async function createReadFileTool(
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
     description: fileToolDescription(
-      TOOL_DESCRIPTIONS[READ_FILE_TOOL_NAME],
+      TOOL_DESCRIPTIONS[ToolNames.READ_FILE_TOOL_NAME],
       context.hasAgentHome ?? !!context.workspace?.agentHome,
       context.workspace?.sessionFiles,
     ),
     inputSchema: z.strictObject(readFileFields),
     needsApproval: ({ path }) =>
-      fileNeedsApproval(READ_FILE_TOOL_NAME, path, context),
+      fileNeedsApproval(ToolNames.READ_FILE_TOOL_NAME, path, context),
     execute: async (input, { toolCallId, abortSignal }) => {
       const args = await approvedFileArgs(context, {
         id: toolCallId,
-        name: READ_FILE_TOOL_NAME,
+        name: ToolNames.READ_FILE_TOOL_NAME,
         input,
       })
       const content = await callSidecarMcpTool(
-        READ_FILE_TOOL_NAME,
+        ToolNames.READ_FILE_TOOL_NAME,
         {
           ...args,
           path: input.path,
@@ -85,19 +81,19 @@ export async function createWriteFileTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
     description: fileToolDescription(
-      TOOL_DESCRIPTIONS[WRITE_FILE_TOOL_NAME],
+      TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
       context.hasAgentHome ?? !!context.workspace?.agentHome,
       context.workspace?.sessionFiles,
     ),
     inputSchema: z.strictObject(writeFileFields),
     needsApproval: ({ path }) =>
-      fileNeedsApproval(WRITE_FILE_TOOL_NAME, path, context),
+      fileNeedsApproval(ToolNames.WRITE_FILE_TOOL_NAME, path, context),
     execute: async (input, { toolCallId }) => {
       await assertNotPlanMode(context)
-      return callMcpTool(WRITE_FILE_TOOL_NAME, {
+      return callMcpTool(ToolNames.WRITE_FILE_TOOL_NAME, {
         ...(await approvedFileArgs(context, {
           id: toolCallId,
-          name: WRITE_FILE_TOOL_NAME,
+          name: ToolNames.WRITE_FILE_TOOL_NAME,
           input,
         })),
         path: input.path,
@@ -111,19 +107,19 @@ export async function createEditFileTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
     description: fileToolDescription(
-      TOOL_DESCRIPTIONS[EDIT_FILE_TOOL_NAME],
+      TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
       context.hasAgentHome ?? !!context.workspace?.agentHome,
       context.workspace?.sessionFiles,
     ),
     inputSchema: z.strictObject(editFileFields),
     needsApproval: ({ path }) =>
-      fileNeedsApproval(EDIT_FILE_TOOL_NAME, path, context),
+      fileNeedsApproval(ToolNames.EDIT_FILE_TOOL_NAME, path, context),
     execute: async (input, { toolCallId }) => {
       await assertNotPlanMode(context)
-      return callMcpTool(EDIT_FILE_TOOL_NAME, {
+      return callMcpTool(ToolNames.EDIT_FILE_TOOL_NAME, {
         ...(await approvedFileArgs(context, {
           id: toolCallId,
-          name: EDIT_FILE_TOOL_NAME,
+          name: ToolNames.EDIT_FILE_TOOL_NAME,
           input,
         })),
         path: input.path,

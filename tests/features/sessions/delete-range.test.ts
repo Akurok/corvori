@@ -144,7 +144,7 @@ test('deletes from the position of an anchored note in the transcript', async ()
     version: 1,
     segmentIndex: 0,
     parts: [
-      { type: 'tool-shell', toolCallId: 'shell', input: { command: 'pwd' } },
+      { type: 'tool-shell', toolCallId: 'shell', input: { cmd: 'pwd' } },
     ],
   })
   await deleteMessagesFrom(ctx, { messageId: note as Id<'messages'> })

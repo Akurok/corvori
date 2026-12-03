@@ -8,6 +8,7 @@ import { sharedSessionId } from '../../lib/subagent'
 import type { FinishPathRecheck, PathDecision, PathRecheck } from '../../validators/approvals'
 import { patchSegmentParts } from '../messageContents'
 import { notifyToolApprovals } from '../notifications/records'
+import { publishReview } from '../workspaceProgram/approval'
 import { settleRequest } from '../notifications/requests'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { getByOwnerId } from '../settings'
@@ -146,6 +147,7 @@ export async function finishPathRecheck(
   }
 
   await patchSegmentParts(ctx, args.messageId, row, parts)
+  if (stream.programApprovalPending) await publishReview(ctx, stream, row, parts)
   if (stream.state.phase === 'awaiting_approval') {
     const session = await ctx.db.get(stream.sessionId)
     if (session) {
@@ -153,5 +155,7 @@ export async function finishPathRecheck(
     }
   }
 
-  await resumeIfSettled(ctx, stream, parts)
+  if (stream.state.phase === 'awaiting_input' || stream.state.phase === 'awaiting_approval') {
+    await resumeIfSettled(ctx, stream, parts)
+  }
 }

@@ -22,15 +22,15 @@ export type ShellJobContext = {
 export type ShellJobInput = {
   retry?: ShellRetry
   cwd?: string
-  command: string
+  cmd: string
   /** Display-only summary of what the command does. */
-  description?: string
-  wait_seconds?: number
+  desc?: string
+  wait?: number
 }
 
 export type ShellOutputInput = {
   jobId: string
-  wait_seconds?: number
+  wait?: number
   offset?: number
 }
 

@@ -102,6 +102,21 @@ test('approves locally with a note and keeps the parent queue synchronized', asy
   })
 })
 
+test('shows a nested shell approval and restores it on reload', async ({ page }) => {
+  await page.goto(
+    '/?fixture=subagent-approvals&id=parent&localApproval&workspaceProgram',
+  )
+  await expect(picker(page)).toContainText('git push origin local')
+  await page.reload()
+  await expect(picker(page)).toContainText('git push origin local')
+  await expect(page.getByText('PRIVATE_PROGRAM_SOURCE')).toHaveCount(0)
+  await picker(page).getByRole('option', { name: /^Deny/ }).click()
+  expect((await mutations(page))[0].args).toMatchObject({
+    toolCallId: 'cell/workspace/local',
+    approved: false,
+  })
+})
+
 test('opens approval when the empty composer is focused', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=parent&delayedApprovals')
   const editor = composer(page)
@@ -326,7 +341,11 @@ test('keeps typing and sends chat messages independently of the current approval
   expect(await mutations(page)).toEqual([
     {
       name: 'chat:sendMessage',
-      args: { sessionId: 'parent', content: 'Keep this draft1' },
+      args: {
+        sessionId: 'parent',
+        content: 'Keep this draft1',
+        clientSendId: expect.any(String),
+      },
     },
   ])
 
@@ -398,24 +417,6 @@ test('keeps the fullscreen draft open until the user chooses to review', async (
   await expect(editor).toHaveText('Keep this draft')
   await page.getByRole('button', { name: 'Full screen', exact: true }).click()
   await expect(expandedReview).toBeVisible()
-})
-
-test('dispatched shell approvals display target arguments and submit the original call ID', async ({
-  page,
-}) => {
-  await page.goto('/?fixture=subagent-approvals&id=child&dispatched')
-  await expect(picker(page)).toContainText('git push origin first')
-  await note(page).fill('Approve the dispatched shell target')
-  await note(page).press('ControlOrMeta+Enter')
-  await expect(picker(page)).toContainText('git push origin second')
-  expect((await mutations(page))[0].args).toMatchObject({
-    sessionId: 'parent',
-    childSessionId: 'child',
-    toolCallId: 'first',
-    approved: true,
-    note: 'Approve the dispatched shell target',
-  })
-  await resolveApproval(page)
 })
 
 test('remembering a path skips the overlapping pending prompt', async ({ page }) => {

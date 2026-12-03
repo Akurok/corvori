@@ -1,10 +1,4 @@
-import {
-  EDIT_FILE_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  SHELL_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-  WRITE_PLAN_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { MessageRole } from '@cv/core/types'
 import { systemNote } from '@cv/core/utils/blocks'
 import { inline } from '@cv/core/utils/strings'
@@ -238,7 +232,7 @@ export async function injectModeNote(
       type: 'mode',
       role: 'system',
       content: buildModeNoteContent(next, {
-        planTools: Array.isArray(tools) && tools.includes(WRITE_PLAN_TOOL_NAME),
+        planTools: Array.isArray(tools) && tools.includes(ToolNames.WRITE_PLAN_TOOL_NAME),
         subagent: !!session.parent,
       }),
       extra: insert satisfies MessageExtra['mode'],
@@ -295,14 +289,16 @@ function workspaceNoteBody(
   next: Workspace,
   names?: readonly string[],
 ): string[] {
-  const shell = !names || names.includes(SHELL_TOOL_NAME)
+  const shell = !names || names.includes(ToolNames.SHELL_TOOL_NAME)
 
   const files =
     !names ||
     names.some((name) =>
-      [READ_FILE_TOOL_NAME, WRITE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME].includes(
-        name,
-      ),
+      [
+        ToolNames.READ_FILE_TOOL_NAME,
+        ToolNames.WRITE_FILE_TOOL_NAME,
+        ToolNames.EDIT_FILE_TOOL_NAME,
+      ].includes(name),
     )
 
   if (!next) {

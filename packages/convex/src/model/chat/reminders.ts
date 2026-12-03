@@ -1,8 +1,5 @@
-import {
-  EDIT_TODO_TOOL_NAME,
-  TODO_NUDGE_INTERVAL_STEPS,
-  WRITE_TODO_TOOL_NAME,
-} from '@cv/core/const'
+import { TODO_NUDGE_INTERVAL_STEPS } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ReminderPrompt } from '@cv/core/types'
 import { systemReminder } from '@cv/core/utils/blocks'
 
@@ -168,8 +165,8 @@ async function injectTodoNudge(
     invokerId,
   )
   if (
-    !tools.includes(WRITE_TODO_TOOL_NAME) ||
-    !tools.includes(EDIT_TODO_TOOL_NAME)
+    !tools.includes(ToolNames.WRITE_TODO_TOOL_NAME) ||
+    !tools.includes(ToolNames.EDIT_TODO_TOOL_NAME)
   )
     return
 

@@ -94,10 +94,10 @@ async function needsApproval(command: string, options: ApprovalOptions = {}) {
     isPlanMode: async () => plan,
   })
   const predicate = tool.needsApproval as (input: {
-    command: string
+    cmd: string
     cwd?: string
   }) => Promise<boolean>
-  return predicate({ command, cwd })
+  return predicate({ cmd: command, cwd })
 }
 
 async function approvalPreview(command: string) {
@@ -105,7 +105,7 @@ async function approvalPreview(command: string) {
     type: 'tool-shell',
     toolCallId: 'shell-paths',
     state: 'approval-requested',
-    input: { command },
+    input: { cmd: command },
     approval: { id: 'shell-paths' },
   } as UIMessage['parts'][number])
 }

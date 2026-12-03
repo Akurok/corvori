@@ -1,11 +1,6 @@
 import { type Infer, v } from 'convex/values'
 
-import {
-  cacheDiagnosticValidator,
-  providerContinuityScopeValidator,
-  providerContinuityValidator,
-  providerContinuityValueValidator,
-} from './providerRequests'
+import { cacheDiagnosticValidator, providerContinuityScopeValidator, providerContinuityValidator, providerContinuityValueValidator } from './providerRequests'
 import { tokenUsageValidator } from './providers'
 import { sessionModeValidator } from './sessionModes'
 import { saveSessionCacheArgsValidator } from './sessions'
@@ -21,6 +16,7 @@ export const streamStatusValidator = v.union(
   v.literal('retrying'),
   v.literal('awaiting_approval'),
   v.literal('awaiting_input'),
+  v.literal('awaiting_sleep'),
 )
 
 /** A parked yield call waiting for people to confirm who responds next. */
@@ -68,6 +64,7 @@ export const activeStreamValidator = v.object({
   retryAt: v.optional(v.number()),
   retryError: v.optional(v.string()),
   yield: v.optional(yieldRequestViewValidator),
+  programInputPending: v.optional(v.boolean()),
 })
 
 export type ActiveStream = Infer<typeof activeStreamValidator>
@@ -137,6 +134,7 @@ export const streamStateValidator = v.union(
     ...requiredOutput,
   }),
   v.object({ phase: v.literal('awaiting_approval'), ...requiredOutput }),
+  v.object({ phase: v.literal('awaiting_sleep'), ...requiredOutput }),
   v.object({
     phase: v.literal('awaiting_input'),
     yield: v.optional(yieldRequestValidator),
@@ -157,6 +155,17 @@ export const streamExecutionArgsValidator = v.object({
 })
 
 export type StreamExecutionArgs = Infer<typeof streamExecutionArgsValidator>
+
+export const suspendStreamStepArgsValidator = streamExecutionArgsValidator.extend({
+  programBlocked: v.optional(v.boolean()),
+})
+
+export type SuspendStreamStepArgs = Infer<typeof suspendStreamStepArgsValidator>
+
+export const programProbeValidator = v.object({
+  ...streamExecutionArgsValidator.fields,
+  lost: v.boolean(),
+})
 
 export const stopStreamArgsValidator = v.object({
   sessionId: v.id('sessions'),
@@ -233,6 +242,12 @@ export const streamSchema = v.object({
   taskRunId: v.optional(v.id('scheduledTaskRuns')),
   generation: v.number(),
   providerContinuity: v.optional(providerContinuityValidator),
+  programApprovalPending: v.optional(v.boolean()),
+  programInputPending: v.optional(v.boolean()),
+  sleepWake: v.optional(v.object({
+    at: v.number(),
+    jobId: v.id('_scheduled_functions'),
+  })),
   changeGroupId: v.optional(v.string()),
   sessionId: v.id('sessions'),
   agentId: v.id('agents'),

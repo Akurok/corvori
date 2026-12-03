@@ -1,4 +1,4 @@
-import { CALL_MCP_TOOL_NAME, SEARCH_MCP_TOOLS_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   type McpBrokerCall,
   type McpBrokerSearch,
@@ -44,20 +44,20 @@ export async function createMcpBrokerTools(context: McpBrokerContext) {
   }
 
   return {
-    [SEARCH_MCP_TOOLS_NAME]: tool({
-      description: TOOL_DESCRIPTIONS[SEARCH_MCP_TOOLS_NAME],
+    [ToolNames.SEARCH_MCP_TOOLS_NAME]: tool({
+      description: TOOL_DESCRIPTIONS[ToolNames.SEARCH_MCP_TOOLS_NAME],
       inputSchema: mcpBrokerSearchSchema,
       toModelOutput: (options) => mcpToModelOutput(options),
       execute: (input) => searchTools(broker, input),
     }),
-    [CALL_MCP_TOOL_NAME]: tool({
+    [ToolNames.CALL_MCP_TOOL_NAME]: tool({
       toModelOutput: (options) =>
         mcpToModelOutput(
           options,
           context.operation.omitMedia,
           context.operation.canReadOutput,
         ),
-      description: TOOL_DESCRIPTIONS[CALL_MCP_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.CALL_MCP_TOOL_NAME],
       inputSchema: mcpBrokerCallSchema,
       needsApproval: async (input, options) => {
         const target = await targetTool(broker, input)
@@ -87,7 +87,7 @@ async function targetTool(context: BrokerContext, input: McpBrokerCall) {
 
   return createExternalMcpTool(
     {
-      name: CALL_MCP_TOOL_NAME,
+      name: ToolNames.CALL_MCP_TOOL_NAME,
       serverId: target.server.id,
       toolName: target.tool.name,
       description: definition.description,

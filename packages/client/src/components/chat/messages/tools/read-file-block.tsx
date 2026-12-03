@@ -1,6 +1,6 @@
 import { getToolStatus, hasToolFailed } from '@/lib/chat/parts'
 import { cn } from '@/lib/utils'
-import { READ_FILE_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 
 import { CollapsibleBlock } from '../collapsible-block'
@@ -38,7 +38,7 @@ export function ReadFileBlock({
       data-slot="read-file-block"
       collapsible={false}
       dense
-      leadingIcon={<ToolIcon name={READ_FILE_TOOL_NAME} />}
+      leadingIcon={<ToolIcon name={ToolNames.READ_FILE_TOOL_NAME} />}
       label={label}
     >
       <ToolList>

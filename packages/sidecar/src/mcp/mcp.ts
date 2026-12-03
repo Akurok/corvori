@@ -1,12 +1,4 @@
-import {
-  CHECK_PATHS_TOOL_NAME,
-  EDIT_FILE_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  SHELL_TOOL_NAME,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   TOOL_DESCRIPTIONS,
   webFetchQuerySchema,
@@ -67,9 +59,9 @@ function buildMcpServer(): McpServer {
   const server = new McpServer({ name: 'chat-tools', version: '1.0.0' })
 
   server.registerTool(
-    WEB_FETCH_TOOL_NAME,
+    ToolNames.WEB_FETCH_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[WEB_FETCH_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.WEB_FETCH_TOOL_NAME],
       inputSchema: webFetchQuerySchema.shape,
     },
     async (input, { signal }) => {
@@ -79,9 +71,9 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    WEB_SEARCH_TOOL_NAME,
+    ToolNames.WEB_SEARCH_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[WEB_SEARCH_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.WEB_SEARCH_TOOL_NAME],
       inputSchema: webSearchSchema.shape,
     },
     async (input, { signal }) => {
@@ -91,9 +83,9 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    READ_FILE_TOOL_NAME,
+    ToolNames.READ_FILE_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[READ_FILE_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.READ_FILE_TOOL_NAME],
       inputSchema: z.strictObject(readFileFields),
     },
     async ({
@@ -138,9 +130,9 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    WRITE_FILE_TOOL_NAME,
+    ToolNames.WRITE_FILE_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[WRITE_FILE_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
       inputSchema: z.strictObject(writeFileFields),
     },
     async ({
@@ -168,9 +160,9 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    EDIT_FILE_TOOL_NAME,
+    ToolNames.EDIT_FILE_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[EDIT_FILE_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
       inputSchema: z.strictObject(editFileFields),
     },
     async ({
@@ -198,7 +190,7 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    SHELL_TOOL_NAME,
+    ToolNames.SHELL_TOOL_NAME,
     {
       description:
         'Run a (bash) shell command in the configured session workspace and return stdout/stderr.',
@@ -227,7 +219,7 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    CHECK_PATHS_TOOL_NAME,
+    ToolNames.CHECK_PATHS_TOOL_NAME,
     {
       description:
         'Report which of the given paths are sensitive (git-ignored or outside the workspace). Globs are expanded.',

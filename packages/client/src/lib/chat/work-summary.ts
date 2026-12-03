@@ -1,14 +1,6 @@
 import { formatDuration } from '@/lib/utils'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
-import {
-  EDIT_FILE_TOOL_PART_TYPE,
-  LIST_SKILLS_TOOL_PART_TYPE,
-  READ_ATTACHMENT_TOOL_PART_TYPE,
-  READ_FILE_TOOL_PART_TYPE,
-  SHELL_OUTPUT_TOOL_PART_TYPE,
-  SHELL_TOOL_PART_TYPE,
-  WRITE_FILE_TOOL_PART_TYPE,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { type ToolUIPart, isReasoningUIPart } from 'ai'
 
@@ -105,7 +97,7 @@ function isThinking(group: PartGroup): boolean {
 }
 
 function shellJobId(part: ToolUIPart): string | undefined {
-  if (part.type !== SHELL_TOOL_PART_TYPE) return
+  if (part.type !== ToolNames.SHELL_TOOL_PART_TYPE) return
   return parseOutputValue<ShellToolOutput>(part.output)?.jobId
 }
 
@@ -119,21 +111,21 @@ function activityLabel(tools: ToolUIPart[], reportCommands: number): string {
 
   for (const part of tools) {
     const path = toolPath(part)
-    if (part.type === READ_FILE_TOOL_PART_TYPE && path) {
+    if (part.type === ToolNames.READ_FILE_TOOL_PART_TYPE && path) {
       reads.add(path)
-    } else if (part.type === READ_ATTACHMENT_TOOL_PART_TYPE) {
+    } else if (part.type === ToolNames.READ_ATTACHMENT_TOOL_PART_TYPE) {
       attachmentCalls++
     } else if (
-      (part.type === WRITE_FILE_TOOL_PART_TYPE ||
-        part.type === EDIT_FILE_TOOL_PART_TYPE) &&
+      (part.type === ToolNames.WRITE_FILE_TOOL_PART_TYPE ||
+        part.type === ToolNames.EDIT_FILE_TOOL_PART_TYPE) &&
       path
     ) {
       changes.add(path)
-    } else if (part.type === SHELL_TOOL_PART_TYPE) {
+    } else if (part.type === ToolNames.SHELL_TOOL_PART_TYPE) {
       commands++
-    } else if (part.type === LIST_SKILLS_TOOL_PART_TYPE) {
+    } else if (part.type === ToolNames.LIST_SKILLS_TOOL_PART_TYPE) {
       listedSkills = true
-    } else if (part.type !== SHELL_OUTPUT_TOOL_PART_TYPE) {
+    } else if (part.type !== ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE) {
       other++
     }
   }

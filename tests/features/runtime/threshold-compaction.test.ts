@@ -245,6 +245,7 @@ test('preempts normal dispatch, consumes the one-shot, and resumes with unread m
         contextWindow,
         messages: [],
         tools: {},
+        output: { parts: [] },
         systemPrompt: atThreshold,
         resolved: { languageModel: model },
       }) as unknown as NonNullable<

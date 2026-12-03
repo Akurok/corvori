@@ -6,25 +6,40 @@ import { internalMutation, internalQuery } from './_generated/server'
 import { authQuery } from './functions'
 import { prepareSkillContext } from './model/skills/context'
 import { prepareCapabilities } from './model/stream/capabilities'
-import {
-  prepareMcpContext,
-  prepareWorkspaceContext,
-} from './model/stream/contextNotes'
+import { prepareMcpContext, prepareWorkspaceContext } from './model/stream/contextNotes'
 import * as StreamLifecycle from './model/stream/lifecycle'
 import * as StreamMeta from './model/stream/lifecycleMeta'
 import * as ProviderHistory from './model/stream/providerHistory'
 import * as ProviderRequests from './model/stream/providerRequests'
 import * as StreamReads from './model/stream/reads'
+import { wakeSleep } from './model/stream/sleep'
 import * as StreamSubagents from './model/stream/subagents'
+import { startProgramTask } from './model/stream/subagentTasks'
 import { _compactAtThreshold as compactAtThreshold } from './model/stream/thresholdCompaction'
 import { executionApprovals } from './model/tool/executionApprovals'
 import { filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
+import { readDecisions } from './model/workspaceProgram/approval'
+import { checkAgain, parkedCells } from './model/workspaceProgram/lifecycle'
 import * as V from './validators/streams'
-import {
-  saveStreamMetaArgsValidator,
-  scheduleStreamRetryArgsValidator,
-} from './validators/streams'
+import { saveStreamMetaArgsValidator, scheduleStreamRetryArgsValidator } from './validators/streams'
+
+export const _programDecisions = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: readDecisions,
+})
+export const _startProgramTask = internalMutation({
+  args: { ...V.streamExecutionArgsValidator.fields, toolCallId: v.string() },
+  handler: startProgramTask,
+})
+export const _parkedPrograms = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: parkedCells,
+})
+export const _checkedPrograms = internalMutation({
+  args: V.programProbeValidator.fields,
+  handler: (ctx, { lost, ...args }) => checkAgain(ctx, args, lost),
+})
 
 export const activeSessionIdsForSessions = authQuery({
   args: { sessionIds: v.array(v.id('sessions')) },
@@ -107,8 +122,13 @@ export const _honorSoftStop = internalMutation({
 })
 
 export const _suspendStep = internalMutation({
-  args: V.streamExecutionArgsValidator.fields,
+  args: V.suspendStreamStepArgsValidator.fields,
   handler: StreamSubagents._suspendStep,
+})
+
+export const _wakeSleep = internalMutation({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: wakeSleep,
 })
 
 export const _fail = internalMutation({

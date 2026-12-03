@@ -1,4 +1,4 @@
-import { ASK_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 
 import { askFields, askOutputSchema } from './collaborationFields'
@@ -8,7 +8,7 @@ export async function createAskTool() {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
   return tool({
-    description: TOOL_DESCRIPTIONS[ASK_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.ASK_TOOL_NAME],
     inputSchema: z.object(askFields),
     outputSchema: askOutputSchema,
   })

@@ -9,7 +9,8 @@ import { serializeBlocksToMarkdown, setEditorMarkdown } from '@/lib/tiptap/seria
 import { api } from '@cv/convex/_generated/api'
 import { alwaysLabel, approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
 import { getDescription, PLAN_APPROVALS } from '@cv/core/approval-presentation'
-import { APP_ID, SHELL_TOOL_NAME } from '@cv/core/const'
+import { APP_ID } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { type ShellDenial, shellRetry } from '@cv/core/shell/retry'
 import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
@@ -80,10 +81,13 @@ export function useToolApprovalPicker({
 
   const toolName = part.type.replace('tool-', '')
   const planApproval = PLAN_APPROVALS[toolName]
-  const retry = toolName === SHELL_TOOL_NAME
+  const retry = toolName === ToolNames.SHELL_TOOL_NAME
     ? shellRetry(part.input)
     : undefined
-  const description = getDescription(part.input)
+  const description = getDescription(
+    part.input,
+    toolName === ToolNames.SHELL_TOOL_NAME ? 'desc' : 'description',
+  )
   const hold = session && !planApproval
     ? part.approvalRecheckHold ?? approvalHold(
       toolName,

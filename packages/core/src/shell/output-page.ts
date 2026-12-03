@@ -86,7 +86,7 @@ export function formatOutputPage(output: ShellToolOutput): string {
   if (range.hasMore) {
     const offset = range.replay ? `, offset: ${range.nextOffset}` : ''
     lines
-      .push(`More unread output is available. Continue with shell_output({jobId: "${jobId}"${offset}, wait_seconds: 0}).`)
+      .push(`More unread output is available. Continue with shell_output({jobId: "${jobId}"${offset}, wait: 0}).`)
   }
 
   return lines.join('\n')

@@ -342,7 +342,7 @@ export async function* readShellPage(
   options: ShellJobOptions = {},
 ): AsyncGenerator<ShellToolOutput> {
   const requested = input.offset ?? options.readPosition?.offset ?? 0
-  const wait = Math.min(Math.max(input.wait_seconds ?? 30, 0), 600)
+  const wait = Math.min(Math.max(input.wait ?? 30, 0), 600)
   const deadline = earliest(Date.now() + wait * 1000, options.windowDeadline)!
 
   const current = await snapshot(

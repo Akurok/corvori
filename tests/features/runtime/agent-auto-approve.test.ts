@@ -58,7 +58,7 @@ describe('merged approvals through the approval checks', () => {
     const approvals = { mode: 'unrestricted' as const }
     expect(isToolAutoApproved('edit_file', undefined, approvals)).toBe(true)
     expect(
-      isToolAutoApproved('shell', { command: 'rm -rf .git' }, approvals),
+      isToolAutoApproved('shell', { cmd: 'rm -rf .git' }, approvals),
     ).toBe(true)
   })
 

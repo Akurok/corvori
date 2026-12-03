@@ -1,6 +1,7 @@
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
+import { workspaceChatPart } from '@cv/core/workspace/program'
 import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
@@ -11,33 +12,24 @@ type Part = {
   approvalPathStatus?: 'paths'
   approvalRecheck?: string
   type: 'tool-shell'
-  wireCall?: { name: string; input: unknown }
   toolCallId: string
-  input: { command: string }
+  input: { cmd: string }
   state: string
   approval: { id: string; approved?: boolean; note?: string }
 }
 
 const part = (id: string): Part => ({
   type: 'tool-shell',
-  toolCallId: id,
-  ...(new URLSearchParams(location.search).has('dispatched')
-    ? {
-        wireCall: {
-          name: 'call_tool',
-          input: {
-            name: 'shell',
-            arguments: { command: `git push origin ${id}` },
-          },
-        },
-      }
-    : {}),
+  toolCallId: workspaceProgram ? 'cell/workspace/' + id : id,
   ...(pathOverlap && { approvalPathStatus: 'paths' }),
-  input: { command: `git push origin ${id}` },
+  input: { cmd: `git push origin ${id}` },
   state: 'approval-requested',
   approval: { id },
 })
 
+const workspaceProgram = new URLSearchParams(location.search).has(
+  'workspaceProgram',
+)
 const hasLocalApproval = new URLSearchParams(location.search).has('localApproval') // prettier-ignore
 const hasQuestion = new URLSearchParams(location.search).has('question')
 const hasParentRequest = hasLocalApproval || hasQuestion
@@ -261,7 +253,23 @@ function query(name: string, args: Record<string, unknown>) {
   }
   if (name === 'chat:processingMessageSegments') {
     const request = requests.find((request) => request.sessionId === sessionId)
-    const parts = sessionId === 'parent' && hasQuestion ? [questionPart] : request?.parts // prettier-ignore
+    let parts: unknown[] | undefined = sessionId === 'parent' && hasQuestion
+      ? [questionPart]
+      : request?.parts
+    if (workspaceProgram && sessionId === 'parent' && parts) {
+      parts = [
+        { type: 'tool-execute', input: { code: 'PRIVATE_PROGRAM_SOURCE' } },
+        {
+          type: 'tool-read_file',
+          toolCallId: 'cell/workspace/read',
+          programId: 'cell',
+          input: { path: 'package.json' },
+          state: 'output-available',
+          output: 'workspace file contents',
+        },
+        ...parts,
+      ].map(workspaceChatPart)
+    }
     return parts
       ? [
           {

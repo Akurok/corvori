@@ -222,7 +222,7 @@ export function ChatSessionView({
   const agentActivity =
     streamStatus === 'awaiting_attachments'
       ? 'waiting for attachments'
-      : awaitingApproval || awaitingAnswer
+      : awaitingApproval || awaitingAnswer || streamStatus === 'awaiting_sleep'
         ? 'waiting'
         : 'working'
   const composerDocked =

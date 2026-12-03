@@ -1,7 +1,4 @@
-import {
-  SHELL_OUTPUT_TOOL_PART_TYPE,
-  SHELL_TOOL_PART_TYPE,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ShellJobSummary, ShellToolOutput } from '@cv/core/types/tools'
 import type { ToolUIPart, UIMessage } from 'ai'
 
@@ -34,7 +31,7 @@ export function isWaitingForegroundShell(job: ShellJobSummary) {
 }
 
 function waitingJob(part: ToolUIPart, jobs: ShellJobSummary[]) {
-  if (part.type !== SHELL_TOOL_PART_TYPE || !jobs.length) return
+  if (part.type !== ToolNames.SHELL_TOOL_PART_TYPE || !jobs.length) return
   const output = parseOutputValue<ShellToolOutput>(part.output)
   // Settled historical calls can share their toolCallId with a later job.
   const settled =
@@ -97,8 +94,8 @@ export function collapsibleShellKeys(
     }
     for (const part of toolsInGroup(group)) {
       const shell =
-        part.type === SHELL_TOOL_PART_TYPE ||
-        part.type === SHELL_OUTPUT_TOOL_PART_TYPE
+        part.type === ToolNames.SHELL_TOOL_PART_TYPE ||
+        part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE
       if (shell && !waitingJob(part, source.jobs)) {
         keys.push(toolBlockKey(row.messageId, part.toolCallId))
       }

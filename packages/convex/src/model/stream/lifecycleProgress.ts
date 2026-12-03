@@ -1,42 +1,29 @@
 import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
+import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { serializedSize } from '@cv/core/utils/size'
+import { hasPendingYield } from '@cv/core/utils/yield'
+import { pendingProgram } from '@cv/core/workspace/program'
+import { mergeProgramDecisions, publishProgramQuestions, publishReview } from '../workspaceProgram/approval'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
-import type {
-  PatchStreamMessageArgs,
-  RecordStreamStepArgs,
-  StreamExecutionArgs,
-} from '../../validators/streams'
+import type { PatchStreamMessageArgs, RecordStreamStepArgs, StreamExecutionArgs } from '../../validators/streams'
 import { mergePublishedAttachments } from '../attachments/transfers'
 import { latestAttachmentSend } from '../chat/attachmentSendRecords'
 import { injectModeNote } from '../chat/notes'
 import { injectDueReminders } from '../chat/reminders'
 import { mergeOperationParts } from '../mcp/operations/parts'
-import {
-  appendSegment,
-  finalizeTurn,
-  getProcessingSegmentRow,
-  insertMessage,
-  patchSegmentParts,
-  sealSegment,
-} from '../messageContents'
-import {
-  notAContextNote,
-  notATranscriptMarker,
-  notAUserKilledReport,
-} from '../messages'
+import { appendSegment, finalizeTurn, getProcessingSegmentRow, insertMessage, patchSegmentParts, sealSegment } from '../messageContents'
+import { notAContextNote, notATranscriptMarker, notAUserKilledReport } from '../messages'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { advanceStepCount } from '../session/state'
-import {
-  newShellReadResults,
-  recordToolDeliveries,
-} from '../shell/outputDeliveries'
+import { newShellReadResults, recordToolDeliveries } from '../shell/outputDeliveries'
 import { hasPendingShellWait } from '../shell/waits'
 import { interruptRun, recordTranscriptError } from '../tasks/outcomes'
 import { ownsExecution } from './execution'
 import { isHistoricalTurn } from './historyBoundary'
-import { STREAM_LEASE_MS, renewStreamLease } from './lease'
+import { renewStreamLease, STREAM_LEASE_MS } from './lease'
+import { isPendingSleep, reserveDirectSleeps } from './sleep'
 
 export async function _patchMessage(
   ctx: MutationCtx,
@@ -49,9 +36,13 @@ export async function _patchMessage(
   if (!row) return false
 
   const operations = await mergeOperationParts(ctx, row._id, parts)
-  const merged = mergePublishedAttachments(row.parts, operations)
+  const merged = reserveDirectSleeps(row.parts,
+    mergeProgramDecisions(row.parts,
+      mergePublishedAttachments(row.parts, operations)))
   const reads = newShellReadResults(row.parts, merged)
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, merged)
+  await publishReview(ctx, stream, row, merged)
+  await publishProgramQuestions(ctx, stream, row, merged)
   await recordToolDeliveries(ctx, stream, row, reads)
   await renewStreamLease(ctx, stream)
 
@@ -80,13 +71,17 @@ export async function consumeInterjections(
   // An approved call must execute in the turn that issued it. Rolling over
   // here would finalize it as unanswered before the resumed SDK stream gets a
   // chance to run the tool.
+  if (
+    row
+    && (row.parts.some(pendingProgram) || hasPendingYield(row.parts)
+      || hasPendingQuestions(row.parts) || row.parts.some(isPendingSleep))
+  ) return false
   if (hasPendingShellWait(row)) return false
   if (row?.parts.some(isApprovedToolAwaitingExecution)) return false
   const pendingMcp = await ctx.db
     .query('mcpOperations')
-    .withIndex('by_streamId_delivered', (q) =>
-      q.eq('streamId', stream._id).eq('delivered', false),
-    )
+    .withIndex('by_streamId_delivered',
+      (q) => q.eq('streamId', stream._id).eq('delivered', false))
     .first()
   if (pendingMcp) return false
 
@@ -95,8 +90,7 @@ export async function consumeInterjections(
     .withIndex('by_sessionId', (q) =>
       q
         .eq('sessionId', stream.sessionId)
-        .gt('_creationTime', current._creationTime),
-    )
+        .gt('_creationTime', current._creationTime))
     .filter(notATranscriptMarker)
     .filter(notAContextNote)
     .filter(notAUserKilledReport)
@@ -134,9 +128,9 @@ export async function consumeInterjections(
 export function isApprovedToolAwaitingExecution(part: unknown) {
   const typed = part as { type?: unknown; state?: unknown }
   return (
-    typeof typed?.type === 'string' &&
-    typed.type.startsWith('tool-') &&
-    typed.state === 'approval-responded'
+    typeof typed?.type === 'string'
+    && typed.type.startsWith('tool-')
+    && typed.state === 'approval-responded'
   )
 }
 
@@ -152,14 +146,18 @@ export async function _continue(
 
   const row = await getProcessingSegmentRow(ctx, stream)
 
+  if (
+    row
+    && (row.parts.some(pendingProgram) || hasPendingYield(row.parts)
+      || hasPendingQuestions(row.parts) || row.parts.some(isPendingSleep))
+  ) return true
   if (await consumeInterjections(ctx, stream)) return true
 
   // Split a large turn: seal the active segment and stream into a fresh
   // one. The doc stays processing, the context boundary doesn't move.
-  const overCap =
-    !!row &&
-    stream.command.kind !== 'compact' &&
-    serializedSize(row.parts) > MESSAGE_SPLIT_BUDGET_BYTES
+  const overCap = !!row
+    && stream.command.kind !== 'compact'
+    && serializedSize(row.parts) > MESSAGE_SPLIT_BUDGET_BYTES
 
   if (row && overCap) {
     await sealSegment(ctx, row, row.parts, row.metadata)
@@ -195,6 +193,8 @@ export async function _recordStep(
   if (!ownsExecution(stream, { streamId, generation })) return false
   if (stream.command.kind !== 'invoke') return false
 
+  const row = await getProcessingSegmentRow(ctx, stream)
+  if (row?.parts.some(pendingProgram)) return false
   const stepCount = await advanceStepCount(ctx, stream.sessionId)
   if (!interruptible) return true
 

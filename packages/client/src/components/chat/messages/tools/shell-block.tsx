@@ -10,7 +10,7 @@ import { toast } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { SHELL_OUTPUT_TOOL_PART_TYPE } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 import { useAction, useQuery } from 'convex/react'
 import { ArrowDownFromLineIcon, BanIcon } from 'lucide-react'
@@ -36,7 +36,7 @@ type ShellBlockProps = {
 }
 
 export function ShellBlock(props: ShellBlockProps) {
-  return props.part.type === SHELL_OUTPUT_TOOL_PART_TYPE ? (
+  return props.part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE ? (
     <ShellReadBlock {...props} />
   ) : (
     <ShellCommandBlock {...props} />
@@ -52,9 +52,9 @@ function ShellCommandBlock({
 }: ShellBlockProps) {
   const input = part.input as
     | {
-        command?: string
+        cmd?: string
         cwd?: string
-        description?: string
+        desc?: string
       }
     | undefined
 
@@ -286,7 +286,7 @@ function ShellCommandBlock({
 
 type ShellLabelProps = {
   input:
-    | { command?: string; cwd?: string; description?: string; jobId?: string }
+    | { cmd?: string; cwd?: string; desc?: string; jobId?: string }
     | undefined
   output: ShellToolOutput | undefined
   jobNumber?: number
@@ -310,14 +310,14 @@ function ShellLabel({
       : output?.status === 'background' || background
         ? 'BACKGROUND'
         : null
-  const description = input?.description?.trim()
+  const description = input?.desc?.trim()
   const cwd = input?.cwd?.replace(/^(session|agent):\/\/.*/s, '$1://')
 
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className="chat-tool-list-label font-mono">
-        {input?.command ? (
-          <HighlightedCommand command={input.command} />
+        {input?.cmd ? (
+          <HighlightedCommand command={input.cmd} />
         ) : (
           <span className="text-foreground/70">…</span>
         )}

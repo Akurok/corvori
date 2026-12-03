@@ -4,6 +4,7 @@ import {
 } from '@cv/core/const'
 import { attachmentReplyCount } from '@cv/core/reply-quote'
 import { serializedSize } from '@cv/core/utils/size'
+import { workspaceChatPart } from '@cv/core/workspace/program'
 import { type IndexKey, getPage } from 'convex-helpers/server/pagination'
 import type { PaginationOptions } from 'convex/server'
 
@@ -479,6 +480,8 @@ export async function joinSegmentsWithinBudget(
 
 /** Strip link part snapshots before sending parts to clients. */
 function stripLinkSnapshotParts(parts: unknown[]): unknown[] {
+  // Preserve stored indices used by edits, replies, and deletions.
+  parts = parts.map(workspaceChatPart)
   if (
     !parts.some(
       (part) => isSnapshottedFileLink(part) || isSnapshottedPlanLink(part),

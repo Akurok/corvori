@@ -1,7 +1,4 @@
-import {
-  MCP_PROTOCOL_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   mcpOutputReadSchema,
   mcpProtocolApprovalKey,
@@ -28,8 +25,8 @@ type Input = McpProtocolRequest & { server: string }
 export async function createMcpProtocolTools(context: McpBrokerContext) {
   const { tool } = await import('ai')
   return {
-    [MCP_PROTOCOL_TOOL_NAME]: tool({
-      description: TOOL_DESCRIPTIONS[MCP_PROTOCOL_TOOL_NAME],
+    [ToolNames.MCP_PROTOCOL_TOOL_NAME]: tool({
+      description: TOOL_DESCRIPTIONS[ToolNames.MCP_PROTOCOL_TOOL_NAME],
       inputSchema: mcpProtocolBrokerSchema,
       toModelOutput: (options) =>
         mcpToModelOutput(
@@ -79,8 +76,8 @@ export async function createMcpProtocolTools(context: McpBrokerContext) {
         })
       },
     }),
-    [READ_MCP_OUTPUT_TOOL_NAME]: tool({
-      description: TOOL_DESCRIPTIONS[READ_MCP_OUTPUT_TOOL_NAME],
+    [ToolNames.READ_MCP_OUTPUT_TOOL_NAME]: tool({
+      description: TOOL_DESCRIPTIONS[ToolNames.READ_MCP_OUTPUT_TOOL_NAME],
       inputSchema: mcpOutputReadSchema,
       execute: async (input) => {
         const { readMcpOutput } = await import('../mcp/outputActions')
@@ -98,7 +95,7 @@ function invocation(serverKey: string, input: Input, toolCallId: string) {
   const { server: _server, ...args } = input
   return {
     serverKey,
-    name: MCP_PROTOCOL_TOOL_NAME,
+    name: ToolNames.MCP_PROTOCOL_TOOL_NAME,
     toolName: input.method,
     protocolMethod: input.method,
     args,

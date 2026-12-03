@@ -455,16 +455,16 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
     )
     expect(JSON.parse(written as string)).toMatchObject({ path: 'agent://new' })
     const shell = await createShellTool(input)
-    expect(await needs(shell, { command: 'pwd', cwd: outside })).toBe(true)
-    expect(await needs(shell, { command: 'pwd', cwd: 'workspace://sub' })).toBe(
+    expect(await needs(shell, { cmd: 'pwd', cwd: outside })).toBe(true)
+    expect(await needs(shell, { cmd: 'pwd', cwd: 'workspace://sub' })).toBe(
       false,
     )
     expect(
-      await needs(shell, { command: 'pwd', cwd: 'workspace://.git' }),
+      await needs(shell, { cmd: 'pwd', cwd: 'workspace://.git' }),
     ).toBe(true)
     // This execute call models a once-approved request, without saving a path grant.
     const result = shell.execute!(
-      { command: 'pwd', cwd: outside },
+      { cmd: 'pwd', cwd: outside },
       { toolCallId: 'shell', messages: [], context: undefined as never },
     ) as AsyncIterable<{ text: string }>
     let text = ''

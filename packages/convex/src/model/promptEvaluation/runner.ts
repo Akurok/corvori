@@ -1,6 +1,6 @@
 'use node'
 
-import { READ_FILE_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { EvaluationResult } from '@cv/core/interpreter/request'
 
 import { internal } from '../../_generated/api'
@@ -204,7 +204,7 @@ async function sidecarInput(
   })
 
   const canReadFiles = context.isAdmin
-    && toolNames.includes(READ_FILE_TOOL_NAME)
+    && toolNames.includes(ToolNames.READ_FILE_TOOL_NAME)
 
   return {
     texts: inputTexts(data),

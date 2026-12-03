@@ -1,29 +1,15 @@
 import { hasPendingTaskParts } from '@cv/convex/lib/subagent'
 import { createAskTool } from '@cv/convex/model/tool/ask'
 import { toolDefinitions } from '@cv/convex/model/tool/definitions'
-import {
-  attachWireCalls,
-  dispatchLanguageModel,
-  rememberWireCalls,
-} from '@cv/convex/model/tool/dispatchTransport'
-import { guardMcpApproval } from '@cv/convex/model/tool/mcpApproval'
-import {
-  DISPATCH_ERROR_TOOL,
-  type SessionTools,
-  createDispatcherTools,
-} from '@cv/convex/model/tool/sessionTools'
+import { dispatchLanguageModel, restoreRejectedCalls } from '@cv/convex/model/tool/dispatchTransport'
+import { createProgramTools, programDefinitions } from '@cv/convex/model/tool/programDefinition'
+import { liveToolRuntime, type SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
+import { createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
 import { createTaskTool } from '@cv/convex/model/tool/task'
+import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
-import {
-  type ToolSet,
-  type UIMessage,
-  convertToModelMessages,
-  readUIMessageStream,
-  streamText,
-  toUIMessageStream,
-  tool,
-} from 'ai'
+import { convertToModelMessages, readUIMessageStream, streamText, tool, type ToolSet, toUIMessageStream, type UIMessage } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { expect, test } from 'bun:test'
 import { z } from 'zod'
@@ -33,25 +19,29 @@ async function runtimeFor(targets: ToolSet) {
     names: Object.keys(targets),
     definitions: await toolDefinitions(targets),
   }
-  const helpers = await createDispatcherTools(current, async () => {})
-  const definitions = await toolDefinitions(helpers)
-  return {
+  const runtime: SessionTools = {
     current,
-    frozen: { contextId: 'context', names: Object.keys(helpers), definitions },
-    wireDefinitions: definitions,
+    frozen: { ...current, contextId: 'context' },
+    wireDefinitions: programDefinitions(current.definitions),
     tools: {
       ...targets,
-      ...helpers,
-      [DISPATCH_ERROR_TOOL]: tool({
+      [ToolNames.DISPATCH_ERROR_TOOL]: tool({
         inputSchema: z.object({ error: z.string() }),
         execute: async ({ error }): Promise<unknown> => {
           throw new Error(error)
         },
       }),
     },
-    wireCalls: new Map(),
+    rejectedCalls: new Map(),
     assertAccess: async () => {},
-  } satisfies SessionTools
+  }
+  if (current.names.length) {
+    Object.assign(
+      runtime.tools,
+      await createProgramTools(() => liveToolRuntime(runtime)),
+    )
+  }
+  return runtime
 }
 
 const usage = {
@@ -102,7 +92,6 @@ async function run(
       }),
     }),
   })
-  if (initial) rememberWireCalls(initial.parts, runtime)
   const result = streamText({
     model: await dispatchLanguageModel(model, runtime),
     messages: initial
@@ -124,7 +113,7 @@ async function run(
   })) {
     snapshots.push({
       ...message,
-      parts: attachWireCalls(message.parts, runtime),
+      parts: restoreRejectedCalls(message.parts, runtime),
     })
   }
   return {
@@ -134,7 +123,7 @@ async function run(
   }
 }
 
-test('dispatch keeps questions and task calls pending under their logical tool identities', async () => {
+test('direct questions and tasks remain pending for Corvori to handle', async () => {
   const runtime = await runtimeFor({
     ask: await createAskTool(),
     task: await createTaskTool('- Explore'),
@@ -144,139 +133,201 @@ test('dispatch keeps questions and task calls pending under their logical tool i
       { question: 'Choose', options: [{ label: 'A' }, { label: 'B' }] },
     ],
   }
-  const asked = await run(runtime, 'call_tool', {
-    name: 'ask',
-    arguments: input,
-  })
+  const asked = await run(runtime, 'ask', input)
   expect(hasPendingQuestions(asked.message.parts)).toBe(true)
   expect(asked.message.parts).toContainEqual(
     expect.objectContaining({
       type: 'tool-ask',
       input,
-      wireCall: { name: 'call_tool', input: { name: 'ask', arguments: input } },
     }),
   )
   const delegated = await run(
     await runtimeFor({ task: await createTaskTool('- Explore') }),
-    'call_tool',
-    {
-      name: 'task',
-      arguments: { agent_name: 'Explore', prompt: 'Inspect code' },
-    },
+    'task',
+    { agent_name: 'Explore', prompt: 'Inspect code' },
   )
   expect(hasPendingTaskParts(delegated.message.parts)).toBe(true)
   expect(asked.request.tools?.map((entry) => entry.name)).toEqual([
-    'get_tool',
-    'call_tool',
+    'ask',
+    'task',
+    'execute',
+    'list',
+    'info',
   ])
 })
 
-test('dispatched shell calls stream outputs and replay the original dispatcher envelope', async () => {
-  const shell = guardMcpApproval(
-    tool({
-      inputSchema: z.object({
-        command: z.string(),
-        description: z.string().optional(),
-      }),
-      needsApproval: async () => false,
-      execute: async function* () {
-        yield { status: 'running', text: 'Working' }
-        yield { status: 'completed', text: 'Done' }
-      },
-    }),
-  )
-  const runtime = await runtimeFor({ shell })
-  const args = { command: 'pwd' }
-  const first = await run(runtime, 'call_tool', {
-    name: 'shell',
-    arguments: args,
-  })
-  expect(
-    first.snapshots.some((message) =>
-      JSON.stringify(message.parts).includes('Working'),
-    ),
-  ).toBe(true)
-  const part = first.message.parts.find((entry) => entry.type === 'tool-shell')
-  expect(part).toMatchObject({
-    state: 'output-available',
-    output: { text: 'Done' },
-  })
-  const replay = await run(runtime, '', {}, first.message)
-  const call = replay.request.prompt
-    .filter((message) => message.role === 'assistant')
-    .flatMap((message) => message.content)
-    .find((part) => part.type === 'tool-call')
-  expect(call).toMatchObject({
-    toolName: 'call_tool',
-    input: { name: 'shell', arguments: args },
-  })
-})
-
-test('dispatcher retains shell approval policy, approval resume, and revocation after approval', async () => {
+test('advertises and validates the renamed shell arguments for direct calls', async () => {
+  const context = {
+    sessionId: 'session' as never,
+    ownerId: 'session' as never,
+    workspaceId: 'workspace',
+  }
   let executed = 0
+  const shellTool = await createShellTool(context)
+  const outputTool = await createShellOutputTool(context)
   const runtime = await runtimeFor({
     shell: tool({
-      inputSchema: z.object({
-        command: z.string(),
-        description: z.string().optional(),
-      }),
-      needsApproval: true,
-      execute: async () => {
-        executed++
-        return 'Done'
-      },
+      inputSchema: shellTool.inputSchema,
+      execute: async () => ++executed,
+    }),
+    shell_output: tool({
+      inputSchema: outputTool.inputSchema,
+      execute: async () => ++executed,
     }),
   })
-  const denied = await run(runtime, 'call_tool', {
-    name: 'shell',
-    arguments: { command: 'pwd' },
+
+  const input = { cmd: 'pwd', wait: 0, desc: 'Print the working directory' }
+  const direct = await run(runtime, 'shell', input)
+  expect(direct.message.parts).toContainEqual(
+    expect.objectContaining({
+      type: 'tool-shell',
+      state: 'output-available',
+      input,
+    }),
+  )
+  const definitions = direct.request.tools ?? []
+  expect(definitions.map(entry => entry.name)).toEqual([
+    'shell',
+    'shell_output',
+    'execute',
+    'list',
+    'info',
+  ])
+  const [shell, output] = definitions
+  expect(shell).toMatchObject({
+    inputSchema: { required: ['cmd'] },
   })
-  expect(denied.message.parts).toContainEqual(
-    expect.objectContaining({ type: 'tool-shell', state: 'output-denied' }),
-  )
-  expect(executed).toBe(0)
-  const requested = await run(runtime, 'call_tool', {
-    name: 'shell',
-    arguments: { command: 'pwd', description: 'Inspect location' },
-  })
-  const parts = requested.message.parts.map((part) =>
-    part.type === 'tool-shell'
-      ? {
-          ...part,
-          state: 'approval-responded',
-          approval: {
-            ...(part as { approval: object }).approval,
-            approved: true,
-          },
-        }
-      : part,
-  )
-  const resumed = await run(runtime, '', {}, {
-    ...requested.message,
-    parts,
-  } as UIMessage)
-  expect(executed).toBe(1)
-  expect(
-    resumed.request.prompt
-      .filter((message) => message.role === 'tool')
-      .flatMap((message) => message.content),
-  ).toContainEqual(
-    expect.objectContaining({ type: 'tool-result', toolName: 'call_tool' }),
-  )
-  runtime.assertAccess = async () => {
-    throw new Error('Revoked')
+  if (shell?.type !== 'function' || output?.type !== 'function') {
+    throw new Error('Expected shell function definitions')
   }
-  const revoked = await run(runtime, 'call_tool', {
-    name: 'shell',
-    arguments: { command: 'pwd', description: 'Inspect location' },
-  })
-  expect(revoked.message.parts).toContainEqual(
-    expect.objectContaining({ state: 'output-error' }),
+  expect(Object.keys(shell.inputSchema.properties ?? {}).sort()).toEqual([
+    'cmd',
+    'cwd',
+    'desc',
+    'wait',
+  ])
+  expect(Object.keys(output.inputSchema.properties ?? {}).sort()).toEqual([
+    'jobId',
+    'offset',
+    'wait',
+  ])
+
+  const read = await run(runtime, 'shell_output', { jobId: '1', wait: 0 })
+  expect(read.message.parts).toContainEqual(
+    expect.objectContaining({
+      type: 'tool-shell_output',
+      state: 'output-available',
+    }),
   )
-  expect(executed).toBe(1)
+  const oldShell = await run(runtime, 'shell', {
+    command: 'pwd',
+    wait_seconds: 0,
+    description: 'Print the working directory',
+  })
+  expect(oldShell.message.parts).toContainEqual(
+    expect.objectContaining({ type: 'tool-shell', state: 'output-error' }),
+  )
+  const oldRead = await run(runtime, 'shell_output', {
+    jobId: '1',
+    wait_seconds: 0,
+  })
+  expect(oldRead.message.parts).toContainEqual(
+    expect.objectContaining({ type: 'tool-shell_output', state: 'output-error' }),
+  )
+  expect(executed).toBe(2)
 })
 
-test('changed native contracts and unknown or recursive dispatches return tool errors', async () => {
+test('execute is replayed under its own name and rejected when tools are disabled', async () => {
+  const runtime = await runtimeFor({
+    read_file: tool({ inputSchema: z.object({ path: z.string() }) }),
+  })
+  const input = { code: 'return 1' }
+  const result = await run(runtime, 'execute', input)
+  const program = result.message.parts.find(({ type }) =>
+    type === 'tool-execute'
+  )
+  expect(program).toMatchObject({ state: 'input-available', input })
+  const completed = {
+    ...result.message,
+    parts: [{ ...program, state: 'output-available', output: '1' }],
+  } as UIMessage
+  const replay = await run(runtime, '', {}, completed)
+  expect(replay.request.prompt).toContainEqual({
+    role: 'assistant',
+    content: [
+      expect.objectContaining({
+        type: 'tool-call',
+        toolName: 'execute',
+        input,
+      }),
+    ],
+  })
+  expect(replay.request.prompt).toContainEqual({
+    role: 'tool',
+    content: [
+      expect.objectContaining({ type: 'tool-result', toolName: 'execute' }),
+    ],
+  })
+
+  runtime.current.names = []
+  const disabled = await run(runtime, 'execute', input)
+  expect(disabled.message.parts).toContainEqual(
+    expect.objectContaining({
+      state: 'output-error',
+      errorText: expect.stringContaining('No tools are enabled'),
+    }),
+  )
+})
+
+test('direct discovery reads live tools beyond the frozen provider list', async () => {
+  const runtime = await runtimeFor({
+    read_file: tool({ inputSchema: z.strictObject({ path: z.string() }) }),
+  })
+  const live = await runtimeFor({
+    write_file: tool({
+      description: 'Write a file\nPass its new contents.',
+      inputSchema: z.strictObject({ path: z.string(), text: z.string() }),
+    }),
+  })
+  runtime.refreshLiveTools = async () => live
+
+  const list = await run(runtime, 'list', {})
+  expect(list.request.tools?.map(entry => entry.name))
+    .toEqual(['read_file', 'execute', 'list', 'info'])
+  expect(list.message.parts).toContainEqual(expect.objectContaining({
+    type: 'tool-list',
+    state: 'output-available',
+    output: [{ name: 'write_file', description: 'Write a file' }],
+  }))
+
+  const info = await run(runtime, 'info', { name: 'write_file' })
+  expect(info.message.parts).toContainEqual(expect.objectContaining({
+    type: 'tool-info',
+    state: 'output-available',
+    output: {
+      name: 'write_file',
+      description: 'Write a file\nPass its new contents.',
+      inputSchema: expect.objectContaining({ required: ['path', 'text'] }),
+    },
+  }))
+
+  const disabled = await run(runtime, 'info', { name: 'read_file' })
+  expect(disabled.message.parts).toContainEqual(expect.objectContaining({
+    type: 'tool-info',
+    state: 'output-error',
+    errorText: expect.stringContaining('Unknown or disabled tool'),
+  }))
+
+  runtime.refreshLiveTools = async () => runtimeFor({})
+  const empty = await run(runtime, 'list', {})
+  expect(empty.message.parts).toContainEqual(expect.objectContaining({
+    type: 'tool-list',
+    state: 'output-error',
+    errorText: expect.stringContaining('No tools are enabled'),
+  }))
+})
+
+test('rejected native calls replay with the requested name and input', async () => {
   let executed = 0
   const runtime = await runtimeFor({
     work: tool({
@@ -288,55 +339,47 @@ test('changed native contracts and unknown or recursive dispatches return tool e
       },
     }),
   })
-  runtime.frozen.definitions.push({
-    name: 'work',
-    description: 'Old contract',
-    inputSchema: '{"type":"object"}',
-  })
-  runtime.wireDefinitions = runtime.frozen.definitions
-  const changed = await run(runtime, 'work', { value: 'x' })
+  runtime.frozen = {
+    ...runtime.frozen,
+    definitions: [{
+      name: 'work',
+      description: 'Old contract',
+      inputSchema: '{"type":"object"}',
+    }],
+  }
+  runtime.wireDefinitions = programDefinitions(runtime.frozen.definitions!)
+  const input = { value: 'x' }
+  const changed = await run(runtime, 'work', input)
   expect(changed.message.parts).toContainEqual(
-    expect.objectContaining({ type: 'tool-work', state: 'output-error' }),
+    expect.objectContaining({
+      type: 'tool-work',
+      state: 'output-error',
+      input,
+    }),
   )
-  for (const name of ['unknown', 'call_tool', 'get_tool', '__cv_tool_error']) {
-    const invalid = await run(runtime, 'call_tool', { name, arguments: {} })
+
+  runtime.rejectedCalls.clear()
+  const replay = await run(runtime, '', {}, changed.message)
+  expect(replay.request.prompt).toContainEqual({
+    role: 'assistant',
+    content: [
+      expect.objectContaining({ type: 'tool-call', toolName: 'work', input }),
+    ],
+  })
+  expect(replay.request.prompt).toContainEqual({
+    role: 'tool',
+    content: [
+      expect.objectContaining({ type: 'tool-result', toolName: 'work' }),
+    ],
+  })
+
+  for (
+    const name of ['unknown', 'call_tool', 'get_tool', ToolNames.DISPATCH_ERROR_TOOL]
+  ) {
+    const invalid = await run(runtime, name, input)
     expect(invalid.message.parts).toContainEqual(
-      expect.objectContaining({ state: 'output-error' }),
+      expect.objectContaining({ type: `tool-${name}`, state: 'output-error' }),
     )
   }
   expect(executed).toBe(0)
-  const dispatched = await run(runtime, 'call_tool', {
-    name: 'work',
-    arguments: { value: 'x' },
-  })
-  expect(dispatched.message.parts).toContainEqual(
-    expect.objectContaining({ type: 'tool-work', state: 'output-available' }),
-  )
-  expect(executed).toBe(1)
-})
-
-test('tool inspection preserves JSON Schema references in a Convex-safe result', async () => {
-  const { jsonSchema } = await import('ai')
-  const { convexToJson } = await import('convex/values')
-  const schema = {
-    type: 'object' as const,
-    properties: { value: { $ref: '#/$defs/value' } },
-    $defs: { value: { type: 'string' as const } },
-  }
-  const runtime = await runtimeFor({
-    work: tool({
-      description: 'Work',
-      inputSchema: jsonSchema(schema),
-      execute: async () => 'Done',
-    }),
-  })
-  const result = await runtime.tools.get_tool.execute!(
-    { name: 'work' },
-    {} as never,
-  )
-  expect(JSON.parse(result as string)).toMatchObject({
-    name: 'work',
-    inputSchema: schema,
-  })
-  expect(() => convexToJson(result as string)).not.toThrow()
 })

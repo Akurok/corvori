@@ -1,14 +1,7 @@
 'use node'
 
-import {
-  CALL_TOOL_NAME,
-  DISPATCH_ERROR_TOOL,
-  GET_TOOL_NAME,
-  SHELL_OUTPUT_TOOL_NAME,
-  SHELL_TOOL_NAME,
-} from '@cv/core/const'
-import type { WireToolCall } from '@cv/core/tool-dispatch'
-import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
+import * as ToolNames from '@cv/core/tool-names'
+import { isProgramTool, pendingProgram } from '@cv/core/workspace/program'
 import type { ToolExecutionOptions, ToolSet } from 'ai'
 
 import { internal } from '../../_generated/api'
@@ -17,31 +10,24 @@ import { ToolError } from '../../errors'
 import { generateId } from '../../lib/utils'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import type { StreamContext } from '../stream/types'
-import {
-  compactDefinitions,
-  frozenDefinitions,
-  toolDefinitions,
-} from './definitions'
-import {
-  callToolFields,
-  dispatchErrorSchema,
-  getToolFields,
-} from './dispatcherFields'
+import { compactDefinitions, frozenDefinitions, toolDefinitions } from './definitions'
 import type { ToolDefinition, ToolManifest } from './manifest'
 import { guardMcpApproval } from './mcpApproval'
-
-export { DISPATCH_ERROR_TOOL } from '@cv/core/const'
+import { createProgramTools, programDefinitions } from './programDefinition'
 
 export type ToolReplay = {
   wireDefinitions: ToolDefinition[]
-  wireCalls: Map<string, WireToolCall>
 }
 
 export type SessionTools = ToolReplay & {
+  rejectedCalls: Map<string, { name: string; input: unknown }>
   frozen: ToolManifest
   current: ToolManifest
   tools: ToolSet
   assertAccess: (name: string) => Promise<void>
+  /** Uncompacted, model-visible schemas from the live tool implementations. */
+  discovery?: ToolDefinition[]
+  refreshLiveTools?: () => Promise<SessionTools | undefined>
 }
 
 /** Loads provider definitions without constructing executable tools. */
@@ -51,8 +37,9 @@ export async function prepareToolReplay(
   execution: StreamExecutionArgs,
 ): Promise<ToolReplay> {
   return {
-    wireDefinitions: await frozenDefinitions(ctx, frozen, execution),
-    wireCalls: new Map(),
+    wireDefinitions: programDefinitions(
+      await frozenDefinitions(ctx, frozen, execution),
+    ),
   }
 }
 
@@ -60,7 +47,6 @@ type ToolPreparation = {
   ctx: ActionCtx
   data: StreamContext
   manifest: ToolManifest
-  wireCalls: SessionTools['wireCalls']
   shellWindowDeadline?: number
 }
 
@@ -71,13 +57,10 @@ export async function prepareSessionTools(
   manifest: ToolManifest,
   shellWindowDeadline?: number,
 ): Promise<SessionTools> {
-  const wireCalls = new Map<string, WireToolCall>()
-
   const tools = await currentTools({
     ctx,
     data,
     manifest,
-    wireCalls,
     shellWindowDeadline,
   })
   const definitions = await toolDefinitions(tools)
@@ -89,34 +72,33 @@ export async function prepareSessionTools(
 
   const assertAccess = accessAssertion(ctx, data, current)
 
-  const helpers = await createDispatcherTools(
-    { ...current, definitions },
-    assertAccess,
-  )
+  const saved = data.sessionCache?.tools
+  const openBatch = data.output.parts.some(unsettledTool)
+  const frozen = selectFrozenManifest(saved, manifest, definitions, openBatch)
 
-  const frozen =
-    data.sessionCache?.tools ??
-    (await captureManifest(manifest, definitions, helpers))
-
-  const wireDefinitions = await frozenDefinitions(ctx, frozen, {
+  const { wireDefinitions } = await prepareToolReplay(ctx, frozen, {
     streamId: data.stream._id,
     generation: data.stream.generation,
   })
-
-  const executable = await executionTools(
-    { ...tools, ...helpers },
+  const runtime: SessionTools = {
     wireDefinitions,
-    assertAccess,
-  )
-
-  return {
-    wireDefinitions,
+    rejectedCalls: new Map(),
+    discovery: definitions,
     frozen,
     current,
     assertAccess,
-    wireCalls,
-    tools: executable,
+    tools,
   }
+  if (definitions.length) {
+    Object.assign(tools, await createProgramTools(() => liveToolRuntime(runtime)))
+  }
+  runtime.tools = await executionTools(tools, wireDefinitions, assertAccess)
+  return runtime
+}
+
+/** Refreshes the tool manifest before discovery or a nested call. */
+export async function liveToolRuntime(runtime: SessionTools | undefined) {
+  return runtime?.refreshLiveTools ? runtime.refreshLiveTools() : runtime
 }
 
 function pathApprovedCallIds(parts: unknown[]) {
@@ -141,7 +123,6 @@ async function currentTools({
   ctx,
   data,
   manifest,
-  wireCalls,
   shellWindowDeadline,
 }: ToolPreparation) {
   const { getEnabledTools } = await import('./build')
@@ -151,7 +132,6 @@ async function currentTools({
     { settings: data.settings, mcpServers: data.mcpServers },
     {
       ctx,
-      wireCalls,
       autoApprove: data.agent.autoApprove,
       shellWindowDeadline,
       omitActiveMedia: data.stream.omitActiveMedia,
@@ -184,19 +164,37 @@ function accessAssertion(
   }
 }
 
-async function captureManifest(
+function selectFrozenManifest(
+  saved: ToolManifest | undefined,
   manifest: ToolManifest,
   definitions: ToolDefinition[],
-  helpers: ToolSet,
-): Promise<ToolManifest> {
+  openBatch: boolean,
+) {
+  if (
+    saved && (
+      openBatch || Boolean(saved.names.length) === Boolean(definitions.length)
+    )
+  ) return saved
+  return captureManifest(manifest, definitions)
+}
+
+function unsettledTool(value: unknown) {
+  if (pendingProgram(value)) return true
+  const part = value as { state?: string; type?: string }
+  return part.type?.startsWith('tool-') && (
+    part.state === 'approval-requested' || part.state === 'approval-responded'
+  )
+}
+
+function captureManifest(
+  manifest: ToolManifest,
+  definitions: ToolDefinition[],
+): ToolManifest {
   return {
     ...manifest,
     contextId: generateId(),
-    names: [...manifest.names, ...Object.keys(helpers)],
-    definitions: compactDefinitions(manifest, [
-      ...definitions,
-      ...(await toolDefinitions(helpers)),
-    ]),
+    names: definitions.map(({ name }) => name),
+    definitions: compactDefinitions(manifest, definitions),
   }
 }
 
@@ -205,14 +203,15 @@ async function executionTools(
   definitions: ToolDefinition[],
   assertAccess: SessionTools['assertAccess'],
 ) {
-  const { tool, jsonSchema } = await import('ai')
+  const [{ tool, jsonSchema }, { z }] = await Promise.all([
+    import('ai'),
+    import('zod'),
+  ])
 
   const current = Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => [
       name,
-      name === GET_TOOL_NAME || name === CALL_TOOL_NAME
-        ? definition
-        : guardToolAccess(name, definition, assertAccess),
+      guardToolAccess(name, definition, assertAccess),
     ]),
   )
 
@@ -227,54 +226,14 @@ async function executionTools(
     })
   }
 
-  current[DISPATCH_ERROR_TOOL] = tool({
-    inputSchema: jsonSchema<{ error: string }>(dispatchErrorSchema),
+  current[ToolNames.DISPATCH_ERROR_TOOL] = tool({
+    inputSchema: z.object({ error: z.string() }),
     execute: async ({ error }): Promise<unknown> => {
       throw new ToolError(error)
     },
   })
 
   return current
-}
-
-/** Provides stable transport schemas without enabling any targets. */
-export async function createDispatcherTools(
-  manifest: ToolManifest,
-  assertAccess: SessionTools['assertAccess'],
-) {
-  const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
-
-  return {
-    [GET_TOOL_NAME]: tool({
-      description: TOOL_DESCRIPTIONS[GET_TOOL_NAME],
-      inputSchema: z.object(getToolFields),
-      execute: async ({ name }) => inspectTool(manifest, assertAccess, name),
-    }),
-    [CALL_TOOL_NAME]: tool({
-      description: TOOL_DESCRIPTIONS[CALL_TOOL_NAME],
-      inputSchema: z.object(callToolFields),
-      execute: async (): Promise<unknown> => {
-        throw new ToolError(
-          'Invalid dispatcher call; get_tool before calling a target',
-        )
-      },
-    }),
-  }
-}
-
-async function inspectTool(
-  manifest: ToolManifest,
-  assertAccess: SessionTools['assertAccess'],
-  name: string,
-) {
-  const definition = manifest.definitions?.find((entry) => entry.name === name)
-  if (!definition) throw new ToolError('Unknown or disabled tool')
-  await assertAccess(name)
-  // Convex reserves $-prefixed object keys, including JSON Schema's $defs.
-  return JSON.stringify({
-    ...definition,
-    inputSchema: JSON.parse(definition.inputSchema),
-  })
 }
 
 /** Rechecks authorization after suspension while retaining synchronous streaming iterables. */
@@ -284,7 +243,7 @@ function guardToolAccess(
   assertAccess: SessionTools['assertAccess'],
 ): ToolSet[string] {
   const { execute, needsApproval } = definition
-  if (!execute) return definition
+  if (!execute || isProgramTool(name)) return definition
   const gate = async (
     input: unknown,
     options: ToolExecutionOptions<unknown>,
@@ -295,15 +254,15 @@ function guardToolAccess(
       : !!needsApproval
   }
   const guarded: typeof execute =
-    name === SHELL_TOOL_NAME || name === SHELL_OUTPUT_TOOL_NAME
-      ? async function* (input, options) {
-          await assertAccess(name)
-          yield* execute(input, options) as AsyncIterable<unknown>
-        }
+    name === ToolNames.SHELL_TOOL_NAME || name === ToolNames.SHELL_OUTPUT_TOOL_NAME
+      ? async function*(input, options) {
+        await assertAccess(name)
+        yield* execute(input, options) as AsyncIterable<unknown>
+      }
       : async (input, options) => {
-          await assertAccess(name)
-          return execute(input, options)
-        }
+        await assertAccess(name)
+        return execute(input, options)
+      }
   return guardMcpApproval({
     ...definition,
     needsApproval: gate,

@@ -1,8 +1,5 @@
-import {
-  EDIT_TODO_TOOL_NAME,
-  TODO_EDIT_STATUSES,
-  WRITE_TODO_TOOL_NAME,
-} from '@cv/core/const'
+import { TODO_EDIT_STATUSES } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 
 import { internal } from '../../_generated/api'
@@ -13,7 +10,7 @@ import { editTodoFields, writeTodoFields } from './planningFields'
 export async function createWriteTodoTool(context: PlanToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: TOOL_DESCRIPTIONS[WRITE_TODO_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.WRITE_TODO_TOOL_NAME],
     inputSchema: z.object(writeTodoFields),
     execute: async ({ todos }) => {
       await context.ctx.runMutation(internal.todos._write, {
@@ -28,7 +25,7 @@ export async function createWriteTodoTool(context: PlanToolContext) {
 export async function createEditTodoTool(context: PlanToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: TOOL_DESCRIPTIONS[EDIT_TODO_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.EDIT_TODO_TOOL_NAME],
     inputSchema: z.object(editTodoFields),
     execute: async ({ edits }) => {
       const result = await context.ctx.runMutation(internal.todos._edit, {

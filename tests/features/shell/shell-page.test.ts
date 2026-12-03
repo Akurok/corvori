@@ -132,7 +132,7 @@ describe('bounded shell output', () => {
     const sidecar = pageSidecar('start\n', 'running')
     sidecar.frames.push({ text: 'finished\n', status: 'done', exitCode: 7 })
     const outputs = await collect(
-      executeShellOutput(context, { jobId: 'job-1', wait_seconds: 1 }, sidecar),
+      executeShellOutput(context, { jobId: 'job-1', wait: 1 }, sidecar),
     )
     expect(outputs.at(-1)).toMatchObject({
       status: 'done',
@@ -145,7 +145,7 @@ describe('bounded shell output', () => {
     const waiting = await collect(
       executeShellOutput(
         context,
-        { jobId: 'job-1', wait_seconds: 0.01 },
+        { jobId: 'job-1', wait: 0.01 },
         silent,
       ),
     )
@@ -180,7 +180,7 @@ describe('bounded shell output', () => {
     const [fresh] = await collect(
       executeShellOutput(
         context,
-        { jobId: 'job-1', wait_seconds: 0 },
+        { jobId: 'job-1', wait: 0 },
         { ...sidecar, readPosition },
       ),
     )

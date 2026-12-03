@@ -167,7 +167,7 @@ describe('message rows', () => {
       type: 'tool-shell',
       toolCallId: 'call-1',
       state: 'output-available',
-      input: { command: 'ls -la' },
+      input: { cmd: 'ls -la' },
       output: 'index.html',
     } as unknown as UIMessage['parts'][number]
 
@@ -569,7 +569,7 @@ describe('tool rows', () => {
       type: 'tool-shell',
       toolCallId: id,
       state: 'output-available',
-      input: { command: `echo ${id}` },
+      input: { cmd: `echo ${id}` },
     }) as unknown as UIMessage['parts'][number]
 
   const meta = (segments: Array<{ index: number; partCount: number }>) =>

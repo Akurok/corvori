@@ -6,11 +6,13 @@ import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 test('current MCP guidance crosses the frozen history boundary and other agents guidance stays scoped', async () => {
   const f = skillsDatabase()
-  for (const [id, agent, time] of [
-    ['own', 'agent-one', 6],
-    ['other', 'agent-two', 7],
-    ['current', 'agent-one', 20],
-  ] as const) {
+  for (
+    const [id, agent, time] of [
+      ['own', 'agent-one', 6],
+      ['other', 'agent-two', 7],
+      ['current', 'agent-one', 20],
+    ] as const
+  ) {
     await f.db.insert('messages', {
       _id: id,
       sessionId: 'session',
@@ -72,11 +74,14 @@ test('a fresh session with a direct MCP tool omits the catalog note until broker
     })
     f.agent.tools = ['web_fetch_js']
     const direct = (await f.nextTurn())!
-    expect(direct.toolRuntime!.frozen.names).toEqual([
-      'web_fetch_js',
-      'get_tool',
-      'call_tool',
-    ])
+    expect(direct.toolRuntime!.frozen.names).toEqual(['web_fetch_js'])
+    expect(direct.toolRuntime!.wireDefinitions.map(entry => entry.name))
+      .toEqual([
+        'web_fetch_js',
+        'execute',
+        'list',
+        'info',
+      ])
     const mcpNotes = () =>
       f.rows('messages').filter((row) => row.type === 'mcp')
     expect(mcpNotes()).toHaveLength(0)

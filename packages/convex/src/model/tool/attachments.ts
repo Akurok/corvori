@@ -4,9 +4,8 @@ import { attachmentRef, attachmentReference } from '@cv/core/attachments'
 import {
   ATTACHMENT_READ_DEFAULT_BYTES,
   ATTACHMENT_READ_MAX_BYTES,
-  READ_ATTACHMENT_TOOL_NAME,
-  READ_ATTACHMENT_TOOL_PART_TYPE,
 } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   type ReadAttachmentInput,
   TOOL_DESCRIPTIONS,
@@ -71,7 +70,7 @@ export async function createReadAttachmentTool(
 ) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool<ReadAttachmentInput, AttachmentOutput, never>({
-    description: TOOL_DESCRIPTIONS[READ_ATTACHMENT_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.READ_ATTACHMENT_TOOL_NAME],
     inputSchema: z.strictObject(readAttachmentFields),
     execute: (input, options) =>
       readAttachment(ctx, input, {
@@ -351,7 +350,7 @@ export function attachmentToModelOutput({
 /** Tool result mapper used while reconstructing provider history. */
 export function attachmentHistoryTools(): ToolSet {
   const mapper = { toModelOutput: attachmentToModelOutput } as unknown as Tool
-  return { [READ_ATTACHMENT_TOOL_NAME]: mapper }
+  return { [ToolNames.READ_ATTACHMENT_TOOL_NAME]: mapper }
 }
 
 /** Replaces a settled media output with metadata after its response turn. */
@@ -359,7 +358,7 @@ export function expireAttachmentToolPart(part: unknown): unknown {
   if (
     typeof part !== 'object' ||
     part === null ||
-    (part as { type?: unknown }).type !== READ_ATTACHMENT_TOOL_PART_TYPE ||
+    (part as { type?: unknown }).type !== ToolNames.READ_ATTACHMENT_TOOL_PART_TYPE ||
     (part as { state?: unknown }).state !== 'output-available'
   ) {
     return part

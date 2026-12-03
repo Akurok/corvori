@@ -53,8 +53,7 @@ function input(
 }
 
 test('every built-in is uniquely registered and its factory builds the selected capability', async () => {
-  expect(BUILTIN_TOOL_NAMES).toHaveLength(26)
-  expect(new Set(BUILTIN_TOOL_NAMES).size).toBe(26)
+  expect(new Set(BUILTIN_TOOL_NAMES).size).toBe(BUILTIN_TOOL_NAMES.length)
   for (const capability of TOOL_CAPABILITIES) {
     const manifest = resolveToolManifest(input([capability.name]))
     expect(manifest.names).toEqual([...capability.tools])

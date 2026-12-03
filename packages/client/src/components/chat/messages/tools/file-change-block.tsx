@@ -1,13 +1,9 @@
 import { Code } from '@/components/ui'
 import { useToolOutput } from '@/hooks/chat/tool-output'
-import {
-  type FileMutationOutput,
-  languageFromPath,
-  parseOutputValue,
-} from '@/lib/chat/tool-output'
-import { WRITE_FILE_TOOL_PART_TYPE } from '@cv/core/const'
+import { type FileMutationOutput, languageFromPath, parseOutputValue } from '@/lib/chat/tool-output'
 import type { ToolUIPart } from 'ai'
 
+import { WRITE_FILE_TOOL_PART_TYPE } from '@cv/core/tool-names'
 import { LoadFullOutput } from './load-full-output'
 import { ToolShell } from './tool-shell'
 
@@ -50,10 +46,9 @@ export function FileChangeBlock({
     loadingFull,
   } = useToolOutput(part, messageId)
 
-  const output =
-    part.state === 'output-available'
-      ? parseOutputValue<FileMutationOutput>(rawOutput)
-      : undefined
+  const output = part.state === 'output-available'
+    ? parseOutputValue<FileMutationOutput>(rawOutput)
+    : undefined
 
   const path = output?.path ?? previewPath ?? input?.path
   const personal = path?.startsWith('agent://')
@@ -64,30 +59,29 @@ export function FileChangeBlock({
   const showLoadFullOutput = truncated && !showContentFallback
   const isPending = !diff && !showContentFallback
 
-  const verb =
-    part.type === WRITE_FILE_TOOL_PART_TYPE
-      ? isPending
-        ? 'Writing'
-        : 'Wrote'
-      : isPending
-        ? 'Editing'
-        : 'Edited'
+  const verb = part.type === WRITE_FILE_TOOL_PART_TYPE
+    ? isPending
+      ? 'Writing'
+      : 'Wrote'
+    : isPending
+    ? 'Editing'
+    : 'Edited'
 
   return (
     <ToolShell
-      data-slot="file-change-block"
+      data-slot='file-change-block'
       part={part}
       messageId={messageId}
       forceError={forceError}
       fullWidth
       surface={grouped ? 'inset' : true}
-      className="w-full"
+      className='w-full'
       leadingIcon={grouped ? null : undefined}
       label={
         <>
           {!grouped && `${verb} `}
           {personal && (grouped ? 'Personal folder · ' : 'personal file ')}
-          <span className="chat-tool-list-label text-foreground font-mono">
+          <span className='chat-tool-list-label text-foreground font-mono'>
             {path ?? '…'}
           </span>
         </>
@@ -98,8 +92,8 @@ export function FileChangeBlock({
           text={diff}
           language={languageFromPath(path)}
           diff
-          className="min-h-0 rounded-(--work-surface-inner-radius)"
-          innerClassName="max-h-[min(384px,50dvh)] overflow-auto rounded-(--work-surface-inner-radius) text-xs w-full"
+          className='min-h-0 rounded-(--work-surface-inner-radius)'
+          innerClassName='max-h-[min(384px,50dvh)] overflow-auto rounded-(--work-surface-inner-radius) text-xs w-full'
           hugParent
           noLoadingIndicator
           noCopyButton
@@ -109,8 +103,8 @@ export function FileChangeBlock({
         <Code
           text={input?.content}
           language={languageFromPath(path)}
-          className="min-h-0 rounded-(--work-surface-inner-radius)"
-          innerClassName="max-h-[min(384px,50dvh)] overflow-auto rounded-(--work-surface-inner-radius) p-3 text-xs w-full"
+          className='min-h-0 rounded-(--work-surface-inner-radius)'
+          innerClassName='max-h-[min(384px,50dvh)] overflow-auto rounded-(--work-surface-inner-radius) p-3 text-xs w-full'
           hugParent
           noLoadingIndicator
           noCopyButton

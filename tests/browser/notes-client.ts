@@ -219,7 +219,7 @@ function deletionMessages(): ReturnType<typeof message>[] {
       type: 'tool-shell',
       toolCallId: 'background-command',
       state: 'output-available',
-      input: { command: 'bun lint' },
+      input: { cmd: 'bun lint' },
       output: { jobId: 'work-job', status: 'background' },
     })
     const final = detail.parts.pop()!
@@ -635,7 +635,7 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
       type: 'tool-shell',
       toolCallId: 'verify',
       state: 'output-available',
-      input: { command: 'bun test', description: 'Verify file changes.' },
+      input: { cmd: 'bun test', desc: 'Verify file changes.' },
       output: {
         jobId: 'verify-job',
         status: waitingForInput ? 'running' : 'done',
@@ -654,7 +654,7 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
       type: 'tool-shell' as const,
       toolCallId: `replay-${index}`,
       state: 'output-available' as const,
-      input: { command: `echo ${index}` },
+      input: { cmd: `echo ${index}` },
       output: { status: 'done', jobId: `job-${index}`, term: output },
     }))
   }
@@ -743,7 +743,7 @@ function shellMessages() {
     type: 'tool-shell',
     toolCallId: id,
     state: 'output-available',
-    input: { command: `printf ${id}`, cwd },
+    input: { cmd: `printf ${id}`, cwd },
     output:
       id === 'user' && params.has('interactiveShell')
         ? {
@@ -1247,7 +1247,7 @@ export const notesClient = {
           type: 'tool-shell',
           toolCallId: 'submitted-shell',
           state: 'input-available',
-          input: { command },
+          input: { cmd: command },
         },
       ]
       submittedShell = shell

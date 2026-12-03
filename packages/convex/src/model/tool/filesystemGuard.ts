@@ -1,4 +1,4 @@
-import * as C from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { shellRetry } from '@cv/core/shell/retry'
 import type { ToolExecutionOptions, ToolSet } from 'ai'
 
@@ -14,12 +14,12 @@ type FilesystemExecution = {
 }
 
 const FILESYSTEM_TOOLS = new Set([
-  C.READ_FILE_TOOL_NAME,
-  C.WRITE_FILE_TOOL_NAME,
-  C.EDIT_FILE_TOOL_NAME,
-  C.SHELL_TOOL_NAME,
-  C.SHELL_OUTPUT_TOOL_NAME,
-  C.KILL_SHELL_TOOL_NAME,
+  ToolNames.READ_FILE_TOOL_NAME,
+  ToolNames.WRITE_FILE_TOOL_NAME,
+  ToolNames.EDIT_FILE_TOOL_NAME,
+  ToolNames.SHELL_TOOL_NAME,
+  ToolNames.SHELL_OUTPUT_TOOL_NAME,
+  ToolNames.KILL_SHELL_TOOL_NAME,
 ])
 
 /** Keeps tools on the wire while rejecting calls without current filesystem access. */
@@ -38,7 +38,7 @@ export function guardFilesystemTool(
         options.execution,
       )
       const pathApproved = toolCallId && workspace?.pathApprovedCalls?.has(toolCallId)
-      const retry = name === C.SHELL_TOOL_NAME && shellRetry(input)
+      const retry = name === ToolNames.SHELL_TOOL_NAME && shellRetry(input)
       const bound = workspace?.workspace
 
       if (pathApproved && bound?.agentHome) {
@@ -78,7 +78,7 @@ export function guardFilesystemTool(
     },
     execute: !execute
       ? undefined
-      : name === C.SHELL_TOOL_NAME || name === C.SHELL_OUTPUT_TOOL_NAME
+      : name === ToolNames.SHELL_TOOL_NAME || name === ToolNames.SHELL_OUTPUT_TOOL_NAME
       ? async function*(input, execution) {
         await assertAccess(input, execution?.toolCallId)
         yield* execute(input, execution) as AsyncIterable<unknown>

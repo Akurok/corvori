@@ -1,5 +1,4 @@
-import { ASK_TOOL_PART_TYPE, TASK_TOOL_PART_TYPE } from '@cv/core/const'
-import { YIELD_TOOL_PART_TYPE } from '@cv/core/utils/yield'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   type ToolUIPart,
   type UIMessage,
@@ -70,9 +69,9 @@ export function toolsInGroup(group: PartGroup): ToolUIPart[] {
 
 /** Tool calls people act on, which stay visible outside collapsed work. */
 const INTERACTIVE_TOOL_TYPES: ReadonlySet<string> = new Set([
-  ASK_TOOL_PART_TYPE,
-  TASK_TOOL_PART_TYPE,
-  YIELD_TOOL_PART_TYPE,
+  ToolNames.ASK_TOOL_PART_TYPE,
+  ToolNames.TASK_TOOL_PART_TYPE,
+  ToolNames.YIELD_TOOL_PART_TYPE,
 ])
 
 function isWorkContent(group: PartGroup): boolean {

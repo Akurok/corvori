@@ -19,7 +19,7 @@ const agent = { sender: { type: 'agent', id: 'code' } } as MessageRecord
 const command = {
   type: 'tool-shell',
   toolCallId: 'command',
-  input: { command: 'bun lint' },
+  input: { cmd: 'bun lint' },
   state: 'output-available',
   output: { jobId: 'job', status: 'background' },
 } satisfies ToolUIPart

@@ -1,4 +1,3 @@
-import type { WireToolCall } from '@cv/core/tool-dispatch'
 import type { McpProtocolMethod } from '@cv/core/types/mcp-protocol'
 
 import { internal } from '../../_generated/api'
@@ -6,15 +5,10 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
 import type { StreamExecutionArgs } from '../../validators/streams'
-import {
-  operationOutput,
-  settle,
-  waitForOperation,
-} from '../mcp/operations/actions'
+import { operationOutput, settle, waitForOperation } from '../mcp/operations/actions'
 import type { RuntimeAuthorization } from './mcp'
 
 export type McpOperationContext = {
-  wireCalls?: Map<string, WireToolCall>
   omitMedia?: boolean
   canReadOutput?: boolean
   ctx: ActionCtx
@@ -59,7 +53,6 @@ export async function executeMcpOperation(
     name: input.name,
     toolCallId: input.toolCallId,
     args: JSON.stringify(input.args),
-    wireCall: JSON.stringify(context.wireCalls?.get(input.toolCallId)),
     input: context.broker ? JSON.stringify(context.broker) : undefined,
     catalogToolId: context.catalogToolId,
   })
@@ -101,10 +94,16 @@ export function findMcpOperation(
     name: input.name,
     toolCallId: input.toolCallId,
     args: JSON.stringify(input.args),
-    wireCall: JSON.stringify(context.wireCalls?.get(input.toolCallId)),
     input: context.broker ? JSON.stringify(context.broker) : undefined,
     catalogToolId: context.catalogToolId,
   })
+}
+
+export class McpWatcherDetached extends Error {
+  constructor() {
+    super('MCP watcher detached; operation remains pending')
+    this.name = 'McpWatcherDetached'
+  }
 }
 
 async function finishOperation(
@@ -117,7 +116,7 @@ async function finishOperation(
     signal,
   })
   if (!result) {
-    throw new Error('MCP watcher detached; operation remains pending')
+    throw new McpWatcherDetached()
   }
   await ctx.runMutation(internal.mcpOperations._deliver, {
     ...execution,

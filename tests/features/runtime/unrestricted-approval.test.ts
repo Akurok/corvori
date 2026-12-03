@@ -39,7 +39,7 @@ async function asksForApproval(tool: unknown, input: unknown) {
 describe('unrestricted approval mode', () => {
   test('bypasses shell approval checks before inspecting the command', async () => {
     const tool = await createShellTool(context)
-    expect(await asksForApproval(tool, { command: 'rm -rf .git' })).toBe(false)
+    expect(await asksForApproval(tool, { cmd: 'rm -rf .git' })).toBe(false)
   })
 
   test('bypasses shell approval for session and personal directories without a workspace', async () => {
@@ -59,7 +59,7 @@ describe('unrestricted approval mode', () => {
 
     for (const cwd of ['session://', 'agent://']) {
       expect(
-        await asksForApproval(tool, { command: 'python script.py', cwd }),
+        await asksForApproval(tool, { cmd: 'python script.py', cwd }),
       ).toBe(false)
     }
   })

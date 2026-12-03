@@ -5,7 +5,7 @@ import {
   attachmentToolActivity,
   parseOutputValue,
 } from '@/lib/chat/tool-output'
-import { READ_ATTACHMENT_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 
 import { CollapsibleBlock } from '../collapsible-block'
@@ -100,7 +100,7 @@ function AttachmentReadRow({
       surface={surface}
       dense
       shimmer={running}
-      leadingIcon={<ToolIcon name={READ_ATTACHMENT_TOOL_NAME} />}
+      leadingIcon={<ToolIcon name={ToolNames.READ_ATTACHMENT_TOOL_NAME} />}
       label={heading}
     >
       {preview}

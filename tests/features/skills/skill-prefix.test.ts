@@ -23,7 +23,7 @@ async function writeSkill(
   )
 }
 
-test('enabling Skills in an existing chat makes assigned instructions readable through the dispatcher', async () => {
+test('enabling Skills in an existing chat keeps direct definitions frozen', async () => {
   const root = await createTempDirectory('assigned-skill-')
   const fixture = skillRequests(root)
   const previousData = process.env.CHAT_SIDECAR_DATA_DIR
@@ -56,6 +56,9 @@ test('enabling Skills in an existing chat makes assigned instructions readable t
       'read_skill',
     ])
     expect(runtime.frozen).toEqual(before.toolRuntime!.frozen)
+    expect(runtime.wireDefinitions.map(entry => entry.name)).toEqual([
+      'read_attachment', 'execute', 'list', 'info',
+    ])
     expect(JSON.stringify(after.messages)).toContain('rewrite@agent')
     expect(JSON.stringify(after.messages)).toContain(
       'Use read_skill with a skill_id',
@@ -79,8 +82,8 @@ test('enabling Skills in an existing chat makes assigned instructions readable t
           {
             type: 'tool-call',
             toolCallId: 'read',
-            toolName: 'call_tool',
-            input: JSON.stringify({ name: 'read_skill', arguments: input }),
+            toolName: 'read_skill',
+            input: JSON.stringify(input),
           },
         ],
         finishReason: { unified: 'tool-calls', raw: undefined },
@@ -97,18 +100,17 @@ test('enabling Skills in an existing chat makes assigned instructions readable t
       tools: runtime.tools,
       maxRetries: 0,
     })
-    expect(result.content.filter((part) => part.type === 'tool-error')).toEqual(
-      [],
+    expect(result.content).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-error',
+        error: expect.objectContaining({
+          message: expect.stringContaining('Call info'),
+        }),
+      }),
     )
-    expect(result.toolResults).toMatchObject([
-      {
-        toolName: 'read_skill',
-        output: { content: instructions, origin: 'agent' },
-      },
-    ])
     const read = (resource?: string) =>
       after.tools.read_skill.execute!(
-        { skill_id: 'rewrite@agent', resource, offset: 0, length: 500 },
+        { ...input, skill_id: 'rewrite@agent', resource },
         {} as never,
       )
 
@@ -254,7 +256,7 @@ test('skill notes do not interrupt tool execution, and listing rechecks live dis
       request.tools.read_file.execute!({ path: 'file' }, {} as never),
     ).rejects.toThrow('Forbidden')
     const shell = request.tools.shell.execute!(
-      { command: 'pwd' },
+      { cmd: 'pwd' },
       {} as never,
     ) as AsyncGenerator<unknown>
     await expect(shell.next()).rejects.toThrow('Forbidden')
