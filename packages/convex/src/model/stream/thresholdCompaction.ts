@@ -28,7 +28,6 @@ import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { getSavedModel } from '../provider/providers'
 import { consume as consumeEvent } from '../scheduledEvents'
 import { patchState } from '../session/state'
-import { recordTranscriptError } from '../tasks/outcomes'
 import { ownsExecution, scheduleStream } from './execution'
 import {
   canCheckCompactionThreshold,
@@ -223,13 +222,12 @@ async function prepareSummaryOutput(
   }
 
   const parts = finalizeMessageParts(row.parts)
-  const segments = await finalizeTurn(ctx, {
+  await finalizeTurn(ctx, {
     message,
     row,
     parts,
     metadata: row.metadata,
   })
-  await recordTranscriptError(ctx, stream.taskRunId, segments)
   await reserveSegmentEvaluation(ctx, {
     messageId: message._id,
     invokerId: invokedBy,

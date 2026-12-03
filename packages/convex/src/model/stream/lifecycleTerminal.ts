@@ -40,11 +40,7 @@ import {
   releaseEvaluation,
 } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
-import {
-  recordTranscriptError,
-  settleRun,
-  settleStoppedRun,
-} from '../tasks/outcomes'
+import { settleRun, settleStoppedRun } from '../tasks/outcomes'
 import { releaseCells } from '../workspaceProgram/lifecycle'
 import { ownsExecution } from './execution'
 import { cleanUpOffloadedOutputs } from './lifecycleCleanup'
@@ -102,13 +98,12 @@ export async function completeStream(
   }
 
   if (row && message) {
-    const segments = await finalizeTurn(ctx, {
+    await finalizeTurn(ctx, {
       message,
       row,
       parts,
       metadata: row.metadata,
     })
-    await recordTranscriptError(ctx, stream.taskRunId, segments)
   } else {
     await ctx.db.patch(processingMessageId, { status: 'done' })
   }
@@ -181,14 +176,7 @@ export async function completeStream(
         : notificationPreviewFromParts(previewParts)
 
     if (stream.taskRunId) {
-      const problem =
-        message?.metadata?.error || message?.metadata?.toolErrors?.[0]
-      await settleRun(
-        ctx,
-        stream.taskRunId,
-        problem ? 'failed' : 'succeeded',
-        problem || previewMessage,
-      )
+      await settleRun(ctx, stream.taskRunId, 'succeeded', previewMessage)
     } else {
       await notifyAgentEvent(ctx, {
         sessionId: stream.sessionId,

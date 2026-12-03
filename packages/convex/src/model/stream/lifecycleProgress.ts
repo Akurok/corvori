@@ -19,7 +19,7 @@ import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { advanceStepCount } from '../session/state'
 import { newShellReadResults, recordToolDeliveries } from '../shell/outputDeliveries'
 import { hasPendingShellWait } from '../shell/waits'
-import { interruptRun, recordTranscriptError } from '../tasks/outcomes'
+import { interruptRun } from '../tasks/outcomes'
 import { ownsExecution } from './execution'
 import { isHistoricalTurn } from './historyBoundary'
 import { renewStreamLease, STREAM_LEASE_MS } from './lease'
@@ -104,13 +104,12 @@ export async function consumeInterjections(
   }
 
   if (row) {
-    const segments = await finalizeTurn(ctx, {
+    await finalizeTurn(ctx, {
       message: current,
       row,
       parts: row.parts,
       metadata: row.metadata,
     })
-    await recordTranscriptError(ctx, stream.taskRunId, segments)
     await reserveSegmentEvaluation(ctx, {
       messageId: current._id,
       invokerId: stream.invokedBy,
