@@ -10,7 +10,7 @@ export function shellPart(overrides: Part = {}): Part {
     type: 'tool-shell',
     toolCallId: TOOL_CALL_ID,
     state: 'input-available',
-    input: { command: 'ls -la' },
+    input: { cmd: 'ls -la' },
     ...overrides,
   }
 }

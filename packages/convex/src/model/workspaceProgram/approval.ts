@@ -1,9 +1,10 @@
+import { isPendingAskPart } from '@cv/core/utils/ask'
 import type { Doc } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { getProcessingSegmentRow } from '../messageContents'
-import { notifyToolApprovals } from '../notifications/records'
+import { notifyQuestions, notifyToolApprovals } from '../notifications/records'
 import { settleRequest } from '../notifications/requests'
 import { ownsExecution } from '../stream/execution'
 
@@ -13,6 +14,8 @@ type Child = {
   toolCallId: string
   state: string
   programStarted?: boolean
+  programWaitingForInput?: boolean
+  programTaskPending?: boolean
 }
 
 function pendingChild(part: unknown): part is Child {
@@ -27,15 +30,26 @@ export function mergeProgramDecisions(saved: unknown[], incoming: unknown[]) {
       pendingChild(part) || answeredChild(part)
     ).map(part => [part.toolCallId, part]),
   )
-  return incoming.map(part =>
-    pendingChild(part) ? answered.get(part.toolCallId) ?? part : part
-  )
+  return incoming.map(part => {
+    const child = part as Partial<Child>
+    const pending = pendingChild(child) || (
+      child?.programId && child.state === 'input-available'
+      && (child.programWaitingForInput || child.programTaskPending)
+    )
+    return pending && child.toolCallId
+      ? answered.get(child.toolCallId) ?? part
+      : part
+  })
 }
 
 function answeredChild(part: unknown): part is Child {
   const child = part as Partial<Child> | null
   return !!child?.programId && !child.programStarted
-    && (child.state === 'approval-responded' || child.state === 'output-denied')
+    && (child.state === 'approval-responded' || child.state === 'output-denied'
+      || ((child.programWaitingForInput === true
+        || child.programTaskPending === true)
+        && (child.state === 'output-available'
+          || child.state === 'output-error')))
 }
 
 export async function readDecisions(ctx: QueryCtx, args: StreamExecutionArgs) {
@@ -43,6 +57,34 @@ export async function readDecisions(ctx: QueryCtx, args: StreamExecutionArgs) {
   if (!ownsExecution(stream, args)) return []
   const row = await getProcessingSegmentRow(ctx, stream)
   return row?.parts.filter(answeredChild) ?? []
+}
+
+export function isPendingProgramQuestion(part: unknown) {
+  return isPendingAskPart(part)
+    && (part as Partial<Child>).programWaitingForInput === true
+}
+
+/** Publishes a nested question even when an independent call is still running. */
+export async function publishProgramQuestions(
+  ctx: MutationCtx,
+  stream: Doc<'streams'>,
+  row: Doc<'messageContents'>,
+  next: unknown[],
+) {
+  const known = new Set(
+    row.parts.filter(isPendingAskPart).map(part => part.toolCallId),
+  )
+  const pending = next.some(isPendingProgramQuestion)
+  if (pending !== Boolean(stream.programInputPending)) {
+    await ctx.db.patch(stream._id, {
+      programInputPending: pending ? true : undefined,
+    })
+  }
+  const fresh = next.some(part =>
+    isPendingAskPart(part)
+    && !known.has(part.toolCallId) && isPendingProgramQuestion(part)
+  )
+  if (fresh) await notifyQuestions(ctx, stream, stream.sessionId)
 }
 
 /** Exposes the usual approval controls while an independent sibling is still executing. */

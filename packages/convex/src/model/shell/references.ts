@@ -1,4 +1,4 @@
-import { SHELL_TOOL_PART_TYPE } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import type { Infer } from 'convex/values'
 
@@ -129,7 +129,7 @@ export async function transcriptReference(
     parts.some((part) => {
       const tool = part as { type?: string; toolCallId?: string } | null
       return (
-        tool?.type === SHELL_TOOL_PART_TYPE &&
+        tool?.type === ToolNames.SHELL_TOOL_PART_TYPE &&
         tool.toolCallId === ref.toolCallId
       )
     }),

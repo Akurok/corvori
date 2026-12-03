@@ -45,7 +45,7 @@ async function findPreview(
     if (preview) return preview
 
     if (message.role === 'user') {
-      const command = parts.find(isShellToolPart)?.input?.command
+      const command = parts.find(isShellToolPart)?.input?.cmd
       if (command) return messagePreview(`$ ${command}`)
     }
   }

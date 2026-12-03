@@ -2,14 +2,22 @@
 
 import { validateTypes } from '@ai-sdk/provider-utils'
 import { getDescription } from '@cv/core/approval-presentation'
-import { SHELL_OUTPUT_TOOL_PART_TYPE, SHELL_TOOL_PART_TYPE } from '@cv/core/const'
 import { stableStringify } from '@cv/core/stable-json'
-import { isWorkspaceFunction, PROGRAM_LIMITS, type ProgramCall, type ProgramReply } from '@cv/core/workspace/program'
+import * as ToolNames from '@cv/core/tool-names'
+import { isMcpResult } from '@cv/core/types/mcp-result'
+import { hasPendingYield } from '@cv/core/utils/yield'
+import { PROGRAM_LIMITS, type ProgramCall, type ProgramReply } from '@cv/core/workspace/program'
 import type { ToolExecutionOptions } from 'ai'
 
+import { internal } from '../../_generated/api'
 import { extractErrorMessage } from '../../errors'
 import { resolveOffloadedOutput } from '../stream/historyContent'
+import { isPendingSleep, startSleep } from '../stream/sleep'
 import { hasOutputRef, withoutFileImageBytes } from '../stream/toolOutput'
+import { McpWatcherDetached } from '../tool/mcpOperation'
+import { mcpToModelOutput } from '../tool/mcpOutput'
+import { discoverProgramTool } from '../tool/programDefinition'
+import { liveToolRuntime } from '../tool/sessionTools'
 import { SHELL_DESCRIPTION_REQUIRED } from '../tool/shellApproval'
 import { type CellPart, childId, type Invocation, type Journal } from './parts'
 import { recoverShell } from './shell'
@@ -24,7 +32,12 @@ function shellWait(part: CellPart) {
   return output?.status === 'running' && typeof output.waitUntil === 'number'
 }
 
-export type ChildResult = ProgramReply | 'approval' | 'handoff'
+export type ChildResult =
+  | ProgramReply
+  | 'approval'
+  | 'input'
+  | 'sleep'
+  | 'handoff'
 
 async function completed(
   run: Invocation,
@@ -36,9 +49,20 @@ async function completed(
     ? await resolveOffloadedOutput(run.ctx, part)
     : part
   let value = withoutFileImageBytes(full as CellPart).output ?? null
+  if (isMcpResult(value)) {
+    value = mcpToModelOutput({ output: value }, true,
+      run.setup.toolRuntime?.current.names.includes('read_mcp_output'))
+  } else if (
+    part.type === ToolNames.READ_ATTACHMENT_TOOL_PART_TYPE
+    && typeof value === 'object'
+    && value && 'kind' in value && value.kind === 'media'
+  ) {
+    const { url: _url, ...metadata } = value as Record<string, unknown>
+    value = metadata
+  }
   if (
-    (part.type === SHELL_TOOL_PART_TYPE
-      || part.type === SHELL_OUTPUT_TOOL_PART_TYPE)
+    (part.type === ToolNames.SHELL_TOOL_PART_TYPE
+      || part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE)
     && value && typeof value === 'object'
   ) {
     const { term: _term, termOffset: _offset, ...compact } = value as Record<
@@ -52,19 +76,29 @@ async function completed(
     : { sequence, value }
 }
 
-function failChild(
+async function failChild(
   journal: Journal,
   part: CellPart,
   sequence: number,
   error: string,
 ) {
-  return journal.put({
+  await journal.put({
     ...part,
     state: 'output-error',
     preliminary: false,
     errorText: error,
   })
-    .then(() => ({ sequence, error }))
+  return ({ sequence, error })
+}
+
+/** These handlers reattach their existing cursor or transfer by tool call ID. */
+function isResumableAttachment(name: string) {
+  return [
+    ToolNames.READ_ATTACHMENT_TOOL_NAME,
+    ToolNames.COPY_ATTACHMENT_TOOL_NAME,
+    ToolNames.ATTACH_FILE_TOOL_NAME,
+  ]
+    .includes(name)
 }
 
 async function resumeChild(
@@ -74,7 +108,22 @@ async function resumeChild(
   call: ProgramCall,
 ): Promise<ChildResult | undefined> {
   const { sequence, name } = call
-  if (part.state === 'approval-requested') return 'approval'
+
+  if (part.state === 'approval-requested') {
+    return 'approval'
+  }
+  if (part.state === 'input-available' && part.programYieldQueued) {
+    return { sequence, value: { queued: true } }
+  }
+  if (part.state === 'input-available' && part.programWaitingForInput) {
+    return 'input'
+  }
+  if (isPendingSleep(part) && part.sleepUntil !== undefined) {
+    if (Date.now() < part.sleepUntil) return 'sleep'
+    const output = { wakeAt: part.sleepUntil }
+    await journal.put({ ...part, state: 'output-available', output })
+    return { sequence, value: output }
+  }
   if (part.state === 'output-denied') {
     return {
       sequence,
@@ -88,10 +137,11 @@ async function resumeChild(
   if (part.state === 'output-available' && !part.preliminary) {
     return completed(run, sequence, part)
   }
-  if (part.programStarted) {
+  if (part.programStarted && !isResumableAttachment(name)) {
     if (name === 'shell' && await recoverShell(run, journal, part)) {
       return 'handoff'
     }
+    if (part.mcpOperationId) return 'handoff'
     return failChild(journal, part, sequence, unknownOutcome)
   }
   if (part.approval?.source === 'path') {
@@ -113,10 +163,11 @@ async function executeChild(
   const started = {
     ...part,
     programStarted: true,
-    programStartedAt: Date.now(),
+    programStartedAt: part.programStartedAt ?? Date.now(),
   }
   await journal.put(started)
   run.signal.throwIfAborted()
+
   let output: unknown = await execute()
   if (output && typeof output === 'object' && Symbol.asyncIterator in output) {
     for await (const progress of output as AsyncIterable<unknown>) {
@@ -129,6 +180,7 @@ async function executeChild(
       })
     }
   }
+
   const result = {
     ...started,
     state: 'output-available',
@@ -136,7 +188,87 @@ async function executeChild(
     preliminary: false,
   }
   await journal.put(result)
+
   return completed(run, sequence, result)
+}
+
+const isTurnTool = (name: string) =>
+  name === ToolNames.ASK_TOOL_NAME
+  || name === ToolNames.YIELD_TOOL_NAME
+  || name === ToolNames.TASK_TOOL_NAME
+  || name === ToolNames.SLEEP_TOOL_NAME
+
+async function runTurnTool(
+  run: Invocation,
+  journal: Journal,
+  part: CellPart,
+  { name, sequence }: ProgramCall,
+): Promise<ChildResult> {
+  if (name === ToolNames.SLEEP_TOOL_NAME) {
+    const sleepUntil = startSleep(part.input)
+    if (sleepUntil === undefined) {
+      return failChild(journal, part, sequence, 'Invalid sleep duration')
+    }
+    await journal.put({ ...part, state: 'input-available', sleepUntil })
+    return 'sleep'
+  }
+  if (name === ToolNames.ASK_TOOL_NAME) {
+    await journal.put({
+      ...part,
+      state: 'input-available',
+      programWaitingForInput: true,
+    })
+    return 'input'
+  }
+  if (name === ToolNames.YIELD_TOOL_NAME) {
+    const queued = journal.parts.filter(item =>
+      item.toolCallId !== part.toolCallId
+      && (!item.programId || item.programYieldQueued)
+    )
+    if (hasPendingYield(queued)) {
+      return failChild(journal, part, sequence,
+        'Only one yield may be queued per turn')
+    }
+    await journal.put({
+      ...part,
+      state: 'input-available',
+      programYieldQueued: true,
+    })
+    return { sequence, value: { queued: true } }
+  }
+
+  await journal.put({
+    ...part,
+    state: 'input-available',
+    programTaskPending: true,
+  })
+  const settled = await run.ctx.runMutation(internal.streams._startProgramTask,
+    {
+      ...run.execution,
+      toolCallId: part.toolCallId!,
+    })
+  if (!settled) return 'handoff'
+  await journal.put(settled)
+
+  return settled.state === 'output-error'
+    ? { sequence, error: settled.errorText }
+    : completed(run, sequence, settled)
+}
+
+export async function discoverTools(
+  run: Invocation,
+  call: ProgramCall,
+): Promise<ProgramReply> {
+  try {
+    const runtime = await liveToolRuntime(run.setup.toolRuntime)
+    return {
+      sequence: call.sequence,
+      value: await discoverProgramTool(runtime, call.name, call.input),
+    }
+  } catch (cause) {
+    run.signal.throwIfAborted()
+    return { sequence: call.sequence, error: extractErrorMessage(cause) }
+  }
 }
 
 export async function runChild(
@@ -153,18 +285,19 @@ export async function runChild(
     || part.type !== 'tool-' + name
     || stableStringify(part.input) !== stableStringify(call.input)
   ) throw new Error('Workspace call identity changed')
+
   const resumed = await resumeChild(run, journal, part, call)
   if (resumed !== undefined) return resumed
-  const runtime = run.setup.toolRuntime
-  const tool = runtime?.tools[name]
+
+  const runtime = await liveToolRuntime(run.setup.toolRuntime)
+  const tool = runtime && Object.hasOwn(runtime.tools, name)
+    ? runtime.tools[name]
+    : undefined
   const execute = tool?.execute
   if (
-    !isWorkspaceFunction(name) || !runtime?.current.names.includes(name)
-    || !execute
-  ) {
-    return failChild(journal, part, sequence,
-      'Workspace tool is no longer available')
-  }
+    !runtime?.current.names.includes(name) || !tool
+    || (!execute && !isTurnTool(name))
+  ) return failChild(journal, part, sequence, 'Tool is no longer available')
 
   const options: ToolExecutionOptions<unknown> = {
     toolCallId: id,
@@ -193,10 +326,12 @@ export async function runChild(
       })
       return 'approval'
     }
+    if (!execute) return await runTurnTool(run, journal, part, call)
     return await executeChild(run, journal, part, sequence,
       () => execute(input, options))
   } catch (cause) {
     run.signal.throwIfAborted()
+    if (cause instanceof McpWatcherDetached) return 'handoff'
     return failChild(journal, part, sequence, extractErrorMessage(cause))
   }
 }

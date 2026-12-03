@@ -1,17 +1,9 @@
 'use node'
 
-import {
-  toDirectoryBlock,
-  toFileBlock,
-  toPlanBlock,
-} from '@cv/convex/lib/workspace'
+import { toDirectoryBlock, toFileBlock, toPlanBlock } from '@cv/convex/lib/workspace'
 import { decodeMcpOutput } from '@cv/core/types/mcp-result'
 import type { MessageRole } from '@cv/core/types/roles'
-import type {
-  WorkspaceBinaryRefLink,
-  WorkspaceFileLink,
-  WorkspaceSkippedLink,
-} from '@cv/core/types/workspace'
+import type { WorkspaceBinaryRefLink, WorkspaceFileLink, WorkspaceSkippedLink } from '@cv/core/types/workspace'
 import { block } from '@cv/core/utils/blocks'
 import { blockPath } from '@cv/core/workspace/blocks'
 import { isProgramChild } from '@cv/core/workspace/program'
@@ -24,16 +16,8 @@ import { isSubagentReportPart, toSubagentReportBlock } from '../../lib/subagent'
 import { isShellToolPart, toUserShellBlock } from '../../lib/userShell'
 import { encodeBase64 } from '../io/base64'
 import type { PlanLinkPart } from '../plans'
-import {
-  type AttachmentResolveOptions,
-  resolveAttachmentHistoryParts,
-  resolveAttachmentPart,
-} from './attachmentHistory'
-import {
-  hasOutputRef,
-  isFileImagePart,
-  withoutFileImageBytes,
-} from './toolOutput'
+import { type AttachmentResolveOptions, resolveAttachmentHistoryParts, resolveAttachmentPart } from './attachmentHistory'
+import { hasOutputRef, isFileImagePart, withoutFileImageBytes } from './toolOutput'
 
 export async function resolveParts(
   ctx: ActionCtx,
@@ -46,10 +30,14 @@ export async function resolveParts(
     : (await import('../tool/attachments')).expireAttachmentToolPart
   const resolved = await Promise.all(
     parts.map(async (part) => {
-      if (isProgramChild(part) && !isFileImagePart(part)) return [part]
+      if (
+        isProgramChild(part) && !attachmentOptions.toolMediaActive
+        && !isFileImagePart(part)
+      ) return [part]
       const current = expire?.(part) ?? part
-      if ((current as { type?: string } | null)?.type === 'file')
+      if ((current as { type?: string } | null)?.type === 'file') {
         return resolveAttachmentHistoryParts(ctx, current, attachmentOptions)
+      }
       return [await resolvePart(ctx, current, role, attachmentOptions)]
     }),
   )
@@ -66,8 +54,9 @@ export async function resolvePart(
     // Tool parts are stripped off user messages, so this becomes a text part
     return { type: 'text' as const, text: toUserShellBlock(part) }
   }
-  if (isFileImagePart(part) && !attachmentOptions.toolMediaActive)
+  if (isFileImagePart(part) && !attachmentOptions.toolMediaActive) {
     return withoutFileImageBytes(part)
+  }
   if (hasOutputRef(part)) {
     return resolveOffloadedOutput(ctx, part)
   }
@@ -106,8 +95,8 @@ export async function resolveFileLink(
   part: { type: 'file-link'; path: string; snapshot?: unknown },
 ) {
   // Links snapshotted at send time never touch disk again
-  const snapshot = part.snapshot
-  if (isSkippedLink(snapshot)) return skippedFileLink(snapshot.path, snapshot.reason) // prettier-ignore
+  const snapshot = part.snapshot // dprint-ignore
+  if (isSkippedLink(snapshot)) return skippedFileLink(snapshot.path, snapshot.reason)
   if (isBinaryRefLink(snapshot)) return resolveBinaryRef(ctx, snapshot)
   if (isWorkspaceFileLink(snapshot)) return fileLinkToPart(snapshot)
   // Missing snapshots stay unavailable; rereading would rewrite earlier input
@@ -178,12 +167,12 @@ export function fileLinkToPart(file: WorkspaceFileLink) {
 
 export function isPlanLinkPart(part: unknown): part is PlanLinkPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    'type' in part &&
-    part.type === 'plan-link' &&
-    'snapshot' in part &&
-    typeof (part as { snapshot: unknown }).snapshot === 'object'
+    typeof part === 'object'
+    && part !== null
+    && 'type' in part
+    && part.type === 'plan-link'
+    && 'snapshot' in part
+    && typeof (part as { snapshot: unknown }).snapshot === 'object'
   )
 }
 
@@ -191,12 +180,12 @@ export function isFileLinkPart(
   part: unknown,
 ): part is { type: 'file-link'; path: string; snapshot?: unknown } {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    'type' in part &&
-    part.type === 'file-link' &&
-    'path' in part &&
-    typeof (part as { path: unknown }).path === 'string'
+    typeof part === 'object'
+    && part !== null
+    && 'type' in part
+    && part.type === 'file-link'
+    && 'path' in part
+    && typeof (part as { path: unknown }).path === 'string'
   )
 }
 
@@ -218,16 +207,16 @@ export function isWorkspaceFileLink(
 
   if (link.kind === 'directory') {
     return (
-      Array.isArray(link.entries) &&
-      link.entries.every((entry) => typeof entry === 'string') &&
-      typeof link.truncated === 'boolean'
+      Array.isArray(link.entries)
+      && link.entries.every((entry) => typeof entry === 'string')
+      && typeof link.truncated === 'boolean'
     )
   }
 
   return (
-    link.kind === 'binary' &&
-    typeof link.base64 === 'string' &&
-    typeof link.mediaType === 'string' &&
-    typeof link.filename === 'string'
+    link.kind === 'binary'
+    && typeof link.base64 === 'string'
+    && typeof link.mediaType === 'string'
+    && typeof link.filename === 'string'
   )
 }

@@ -108,7 +108,6 @@ export async function buildProviderPrefix(
     toolNames,
     manifestVersion: manifest.version ?? 1,
     contextId: manifest.contextId,
-    replay,
     historyRows,
     trim: trimWindow
       ? {

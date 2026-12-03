@@ -1,5 +1,6 @@
 import { EVAL_LIMITS } from '@cv/core/interpreter/limits'
 import { PROGRAM_LIMITS, type ProgramCall, type ProgramInput, type ProgramReply, type ProgramState } from '@cv/core/workspace/program'
+import * as ToolNames from '@cv/core/tool-names'
 import { convexToJson, type Value } from 'convex/values'
 import { parentPort, workerData } from 'node:worker_threads'
 import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from 'quickjs-emscripten'
@@ -23,7 +24,6 @@ vm.newFunction('dispatch', (nameArg, inputArg) => {
   }
   const name = vm.getString(nameArg)
   const json = vm.getString(inputArg)
-  if (!input.names.includes(name)) throw new Error('Unavailable workspace tool')
   if (++sequence > PROGRAM_LIMITS.calls) {
     throw new Error('Tool call limit exceeded')
   }
@@ -42,11 +42,20 @@ vm.newFunction('dispatch', (nameArg, inputArg) => {
 // Capture JSON primitives before guest code runs. Only strings cross this bridge.
 const bindings = `(() => {
   const { parse, stringify } = JSON;
+  const list = ${JSON.stringify(ToolNames.LIST_TOOL_NAME)};
+  const info = ${JSON.stringify(ToolNames.INFO_TOOL_NAME)};
   const call = globalThis.dispatch;
   delete globalThis.dispatch;
-  const functions = Object.fromEntries(${JSON.stringify(input.names)}.map(
-    name => [name, async args => parse(await call(name, stringify(args)))]));
-  Object.defineProperty(globalThis, 'tools', { value: Object.freeze(functions) });
+  const invoke = async (name, args) => parse(await call(name, stringify(args)));
+  const tools = new Proxy(Object.freeze(Object.create(null)), {
+    get(_target, name) {
+      if (typeof name !== 'string' || name === '' || name === 'then') return;
+      if (name === list) return (args = {}) => invoke(list, args);
+      if (name === info) return name => invoke(info, { name });
+      return args => invoke(name, args);
+    },
+  });
+  Object.defineProperty(globalThis, 'tools', { value: tools });
 })()`
 vm.unwrapResult(vm.evalCode(bindings)).dispose()
 const script =

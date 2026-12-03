@@ -16,7 +16,7 @@ const workspace: WorkspaceToolContext = {
   },
   findShell: async () => null,
 }
-const input = { command: 'git status --short' }
+const input = { cmd: 'git status --short' }
 const execution = {
   toolCallId: 'git-status',
   messages: [],
@@ -119,7 +119,7 @@ test.each([
       isPlanMode: async () => !!plan,
       allowInteractiveShells: interactive,
     })
-    const output = tool.execute!({ command: 'tool query | head' }, execution)
+    const output = tool.execute!({ cmd: 'tool query | head' }, execution)
     await expect(Array.fromAsync(output as AsyncIterable<unknown>)).rejects
       .toThrow()
 

@@ -319,7 +319,6 @@ async function expectScreenshotOnProviderWire(
   for (const model of [provider.responses('test'), provider.chat('test')]) {
     const wrapped = await replayLanguageModel(model, {
       wireDefinitions: [],
-      wireCalls: new Map(),
     })
     await streamText({
       model: wrapped,
@@ -491,7 +490,7 @@ test('a retry request cannot grant persistent shell or path approval', async () 
   const fixture = await sessionApprovalFixture('project')
   const matched = {
     toolName: 'shell',
-    input: { command: 'touch report', retry: { jobId: '1', unexpected: true } },
+    input: { cmd: 'touch report', retry: { jobId: '1', unexpected: true } },
     paths: [outside],
   }
   await rememberApproval(fixture.ctx, fixture.session, matched, 'patterns')
@@ -515,7 +514,7 @@ test.each([
         ? path.join(project, 'external/note')
         : 'external/note'
     const input = folderApproval
-      ? { command: 'ls', cwd: outside }
+      ? { cmd: 'ls', cwd: outside }
       : { path: filePath }
     const grant = folderApproval ? outside : path.join(outside, 'note')
     const unapprovedPath = folderApproval

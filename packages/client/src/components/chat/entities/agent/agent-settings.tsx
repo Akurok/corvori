@@ -16,7 +16,6 @@ import { agentSettingsDraftKey, getEditorDraft, NEW_AGENT_DRAFT_KEY, setEditorDr
 import { extractErrorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { ThemeScope } from '@/providers/theme-scope'
-import { TASK_TOOL_NAME } from '@cv/core/const'
 import { ActivityIcon, BookOpenIcon, BotIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -29,6 +28,7 @@ import { ContextSettings } from './context-settings'
 import { ProfileSettings } from './profile-settings'
 import { SubagentSettings } from './subagent-settings'
 import { ToolSettings } from './tool-settings'
+import { TASK_TOOL_NAME } from '@cv/core/tool-names'
 
 const AGENT_SETTINGS_TABS = [
   { value: 'profile', label: 'Profile', icon: UserIcon },

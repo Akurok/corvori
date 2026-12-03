@@ -1,18 +1,6 @@
-import { ASK_TOOL_NAME } from '@cv/core/const'
-import {
-  MAX_ASK_OPTIONS,
-  MAX_ASK_OPTION_DESCRIPTION_CHARS,
-  MAX_ASK_OPTION_LABEL_CHARS,
-  MAX_ASK_QUESTIONS,
-  MAX_ASK_QUESTION_CHARS,
-  MAX_ASK_RESPONSE_CHARS,
-} from '@cv/core/limits'
-import type {
-  AgentQuestion,
-  AskToolInput,
-  AskToolOutput,
-  UserAnswerDraft,
-} from '@cv/core/types'
+import * as ToolNames from '@cv/core/tool-names'
+import { MAX_ASK_OPTION_DESCRIPTION_CHARS, MAX_ASK_OPTION_LABEL_CHARS, MAX_ASK_OPTIONS, MAX_ASK_QUESTION_CHARS, MAX_ASK_QUESTIONS, MAX_ASK_RESPONSE_CHARS } from '@cv/core/limits'
+import type { AgentQuestion, AskToolInput, AskToolOutput, UserAnswerDraft } from '@cv/core/types'
 import { deriveAskToolOutput, isPendingAskPart } from '@cv/core/utils/ask'
 import { toDisplayName } from '@cv/core/utils/names'
 
@@ -25,6 +13,7 @@ import * as Memberships from '../session/memberships'
 import { getByOwnerId as getSettingsByOwnerId } from '../settings'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolNames } from '../tool/selection'
+import { isPendingProgramQuestion } from '../workspaceProgram/approval'
 
 /** Answers one pending client-executed Q&A call and resumes when possible. */
 export async function answerQuestions(
@@ -35,10 +24,8 @@ export async function answerQuestions(
 
   const stream = await Memberships.getActiveStream(ctx, args.sessionId)
   if (!stream) error('No question request is pending', 409)
-  if (stream.state.phase !== 'awaiting_input') {
-    error('No question request is pending', 409)
-  }
-
+  const messageId = stream.state.processingMessageId
+  if (!messageId) error('Message not found', 404)
   const row = await getProcessingSegmentRow(ctx, stream)
   if (!row) error('Message not found', 404)
 
@@ -50,39 +37,52 @@ export async function answerQuestions(
     error('Question request not found', 409)
   }
 
+  const runningProgram =
+    (stream.state.phase === 'streaming' || stream.state.phase === 'pending'
+      || stream.state.phase === 'awaiting_approval')
+    && (part as { programWaitingForInput?: boolean }).programWaitingForInput
+  if (stream.state.phase !== 'awaiting_input' && !runningProgram) {
+    error('No question request is pending', 409)
+  }
+
   const agent = await ctx.db.get(stream.agentId)
   const names = agent
     ? await sessionToolNames(ctx, stream.sessionId, agent, stream.invokedBy)
     : []
-  const completed = names.includes(ASK_TOOL_NAME)
+  const completed = names.includes(ToolNames.ASK_TOOL_NAME)
     ? {
-        ...part,
-        state: 'output-available',
-        output: buildAskToolOutput(
-          part.input,
-          args.answers,
-          toDisplayName(
-            (await getSettingsByOwnerId(ctx, ctx.userId))?.displayName,
-          ),
+      ...part,
+      state: 'output-available',
+      output: buildAskToolOutput(
+        part.input,
+        args.answers,
+        toDisplayName(
+          (await getSettingsByOwnerId(ctx, ctx.userId))?.displayName,
         ),
-      }
+      ),
+    }
     : {
-        ...part,
-        state: 'output-error',
-        errorText: 'Ask questions is no longer enabled.',
-      }
+      ...part,
+      state: 'output-error',
+      errorText: 'Ask questions is no longer enabled.',
+    }
   const parts = row.parts.map((candidate) =>
-    candidate === part ? completed : candidate,
+    candidate === part ? completed : candidate
   )
 
-  await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
+  await patchSegmentParts(ctx, messageId, row, parts)
+  if (stream.programInputPending && !parts.some(isPendingProgramQuestion)) {
+    await ctx.db.patch(stream._id, { programInputPending: undefined })
+  }
   await settleRequest(ctx, {
     streamId: stream._id,
-    messageId: stream.state.processingMessageId!,
+    messageId,
     contentId: row._id,
     toolCallId: args.toolCallId,
   })
-  await resumeIfSettled(ctx, stream, parts)
+  if (!runningProgram || stream.state.phase === 'awaiting_approval') {
+    await resumeIfSettled(ctx, stream, parts)
+  }
 }
 
 /** Validates untrusted stored tool input and derives the model-facing result. */
@@ -120,8 +120,8 @@ function validateQuestions(questions: AgentQuestion[] | undefined) {
   if (!Array.isArray(questions)) {
     error(`A request must contain 1-${MAX_ASK_QUESTIONS} questions`)
   }
-  const invalidCount =
-    questions.length < 1 || questions.length > MAX_ASK_QUESTIONS
+  const invalidCount = questions.length < 1
+    || questions.length > MAX_ASK_QUESTIONS
   if (invalidCount) {
     error(`A request must contain 1-${MAX_ASK_QUESTIONS} questions`)
   }
@@ -135,16 +135,15 @@ function validateQuestion(question: AgentQuestion) {
   assertBoundedText(question.question, MAX_ASK_QUESTION_CHARS, 'Question')
   validateOptions(question.options)
 
-  const invalidMultiple =
-    question.multiple !== undefined && typeof question.multiple !== 'boolean'
+  const invalidMultiple = question.multiple !== undefined
+    && typeof question.multiple !== 'boolean'
   if (invalidMultiple) error('Multiple must be a boolean')
 }
 
 function validateOptions(options: AgentQuestion['options']) {
-  const invalidCount =
-    !Array.isArray(options) ||
-    options.length < 2 ||
-    options.length > MAX_ASK_OPTIONS
+  const invalidCount = !Array.isArray(options)
+    || options.length < 2
+    || options.length > MAX_ASK_OPTIONS
   if (invalidCount) {
     error(`Each question must contain 2-${MAX_ASK_OPTIONS} options`)
   }
@@ -177,8 +176,8 @@ function validateOption(
       'Option description',
     )
   }
-  const invalidRecommended =
-    option.recommended !== undefined && typeof option.recommended !== 'boolean'
+  const invalidRecommended = option.recommended !== undefined
+    && typeof option.recommended !== 'boolean'
   if (invalidRecommended) error('Recommended must be a boolean')
 }
 
@@ -191,8 +190,8 @@ function validateAnswer(question: AgentQuestion, draft: UserAnswerDraft): void {
   const skipped = draft.skipped === true
 
   validateAnswerFields(draft)
-  const answerCount =
-    Number(hasSelection) + Number(Boolean(customAnswer)) + Number(skipped)
+  const answerCount = Number(hasSelection) + Number(Boolean(customAnswer))
+    + Number(skipped)
   if (answerCount !== 1) {
     error('Choose options, provide a custom answer, or skip the question')
   }
@@ -203,8 +202,8 @@ function validateAnswer(question: AgentQuestion, draft: UserAnswerDraft): void {
 }
 
 function validateAnswerFields(draft: UserAnswerDraft) {
-  const customAnswerTooLong =
-    draft.customAnswer && draft.customAnswer.length > MAX_ASK_RESPONSE_CHARS
+  const customAnswerTooLong = draft.customAnswer
+    && draft.customAnswer.length > MAX_ASK_RESPONSE_CHARS
   if (customAnswerTooLong) {
     error('Custom answer is too long')
   }
@@ -214,9 +213,8 @@ function validateAnswerFields(draft: UserAnswerDraft) {
   if (draft.skipped !== undefined && typeof draft.skipped !== 'boolean') {
     error('Skipped must be a boolean')
   }
-  const invalidSelectionType =
-    draft.selectedOptionIndices !== undefined &&
-    !Array.isArray(draft.selectedOptionIndices)
+  const invalidSelectionType = draft.selectedOptionIndices !== undefined
+    && !Array.isArray(draft.selectedOptionIndices)
   if (invalidSelectionType) {
     error('Selected option indices must be an array')
   }
@@ -237,8 +235,8 @@ function validateSelections(question: AgentQuestion, selected: number[]) {
 
 /** Enforces nonblank, bounded text after crossing a trust boundary. */
 function assertBoundedText(value: unknown, max: number, label: string) {
-  const invalidText =
-    typeof value !== 'string' || !value.trim() || value.length > max
+  const invalidText = typeof value !== 'string' || !value.trim()
+    || value.length > max
   if (invalidText) {
     error(`${label} must be between 1 and ${max} characters`)
   }

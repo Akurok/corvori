@@ -1,4 +1,4 @@
-import { CALL_MCP_TOOL_NAME, ENTER_PLAN_MODE_TOOL_NAME, EXIT_PLAN_MODE_TOOL_NAME, SHELL_TOOL_NAME } from './const'
+import * as ToolNames from './tool-names'
 import { shellRetry } from './shell/retry'
 import type { RememberScope } from './types/tools'
 
@@ -39,13 +39,13 @@ export function approvalRememberOption(
 
 /** Describes plan transitions consistently across approval surfaces. */
 export const PLAN_APPROVALS: Record<string, PlanApprovalMeta> = {
-  [EXIT_PLAN_MODE_TOOL_NAME]: {
+  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: {
     heading: 'The agent wants to start implementing the plan.',
     approveLabel: 'Approve plan',
     denyLabel: 'Keep planning',
     denyAborts: true,
   },
-  [ENTER_PLAN_MODE_TOOL_NAME]: {
+  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: {
     heading: 'The agent wants to plan before making changes.',
     approveLabel: 'Enter plan mode',
     denyLabel: 'Decline',
@@ -60,21 +60,26 @@ export type PlanApprovalMeta = {
 }
 
 /** Reads a nonblank description supplied by the agent. */
-export function getDescription(input: unknown): string | null {
-  const description = (input as { description?: unknown } | undefined)
-    ?.description
+export function getDescription(
+  input: unknown,
+  field: 'desc' | 'description' = 'desc',
+): string | null {
+  const description = (input as Record<string, unknown> | undefined)?.[field]
   return typeof description === 'string' && description.trim()
     ? description.trim()
     : null
 }
 
 export function getCommand(input: unknown): string | null {
-  const command = (input as { command?: unknown } | undefined)?.command
+  const command = (input as { cmd?: unknown } | undefined)?.cmd
   return typeof command === 'string' ? command : null
 }
 
 /** Selects the same command or path shown by the approval dialog. */
-export function summarizeInput(input: unknown): string {
+export function summarizeInput(toolName: string, input: unknown): string {
+  if (toolName === ToolNames.SHELL_TOOL_NAME) {
+    return getCommand(input) ?? JSON.stringify(input ?? {}, null, 2)
+  }
   if (input && typeof input === 'object') {
     const record = input as Record<string, unknown>
     if (typeof record.command === 'string') return record.command
@@ -87,16 +92,16 @@ export function summarizeInput(input: unknown): string {
 export function approvalSummary(toolName: string, input: unknown): string {
   const plan = PLAN_APPROVALS[toolName]
   if (plan) return plan.heading
-  const retry = toolName === SHELL_TOOL_NAME ? shellRetry(input) : undefined
+  const retry = toolName === ToolNames.SHELL_TOOL_NAME ? shellRetry(input) : undefined
   if (retry) {
     return `${retry.label} · Job ${retry.jobId}. ${HOLD_HINTS.retry} Agent’s reason: ${
       getDescription(input) ?? ''
     }`
   }
-  if (toolName === SHELL_TOOL_NAME) {
+  if (toolName === ToolNames.SHELL_TOOL_NAME) {
     return getDescription(input) ?? 'Run a shell command'
   }
-  return `${toolDisplayName(toolName, input)}: ${summarizeInput(input)}`
+  return `${toolDisplayName(toolName, input)}: ${summarizeInput(toolName, input)}`
 }
 
 /** Shows a broker target's readable name before and after execution. */
@@ -105,7 +110,7 @@ export function toolDisplayName(
   input: unknown,
   title?: string,
 ) {
-  if (toolName !== CALL_MCP_TOOL_NAME) return title || toolName
+  if (toolName !== ToolNames.CALL_MCP_TOOL_NAME) return title || toolName
   const tool = input && typeof input === 'object'
     ? (input as { tool?: unknown }).tool
     : undefined

@@ -39,7 +39,7 @@ async function completionPage({
   let output: ShellToolOutput | undefined
   for await (const next of executeShellOutput(
     job,
-    { jobId, wait_seconds: 0 },
+    { jobId, wait: 0 },
     {
       ...options,
       windowDeadline: undefined,

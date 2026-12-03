@@ -1,25 +1,18 @@
 import { z } from 'zod'
 
-import {
-  APP_ID,
-  CALL_MCP_TOOL_NAME,
-  LIST_SKILLS_TOOL_NAME,
-  MCP_PROTOCOL_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
-  READ_SKILL_TOOL_NAME,
-  SEARCH_MCP_TOOLS_NAME,
-} from '../const'
+import { APP_ID } from '../const'
+import * as ToolNames from '../tool-names'
 
 export const MCP_BROKER_TOOLS = [
-  SEARCH_MCP_TOOLS_NAME,
-  CALL_MCP_TOOL_NAME,
-  MCP_PROTOCOL_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
+  ToolNames.SEARCH_MCP_TOOLS_NAME,
+  ToolNames.CALL_MCP_TOOL_NAME,
+  ToolNames.MCP_PROTOCOL_TOOL_NAME,
+  ToolNames.READ_MCP_OUTPUT_TOOL_NAME,
 ] as const
 
 export const SKILL_BROKER_TOOLS = [
-  LIST_SKILLS_TOOL_NAME,
-  READ_SKILL_TOOL_NAME,
+  ToolNames.LIST_SKILLS_TOOL_NAME,
+  ToolNames.READ_SKILL_TOOL_NAME,
 ] as const
 export const MCP_MANIFEST_VERSION = 7
 export const MAX_MCP_CATALOG_TOOLS = 5_000

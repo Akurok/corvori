@@ -1,18 +1,4 @@
-import {
-  ASK_TOOL_NAME,
-  CALL_MCP_TOOL_NAME,
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-  LIST_SKILLS_TOOL_NAME,
-  MCP_PROTOCOL_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
-  READ_SKILL_TOOL_NAME,
-  SEARCH_MCP_TOOLS_NAME,
-  SHELL_TOOL_NAME,
-  TASK_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-  YIELD_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   TOOL_CAPABILITIES,
   isReservedToolName,
@@ -141,10 +127,10 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
 
   const mcp = directMcpEntries(data, servers)
   names.push(...mcp.map((entry) => entry.name))
-  const roster = names.includes(TASK_TOOL_NAME)
+  const roster = names.includes(ToolNames.TASK_TOOL_NAME)
     ? buildTaskRoster(data.spawnableAgents)
     : undefined
-  const shell = names.includes(SHELL_TOOL_NAME) ? resolveShell(data) : undefined
+  const shell = names.includes(ToolNames.SHELL_TOOL_NAME) ? resolveShell(data) : undefined
 
   return {
     version: MCP_MANIFEST_VERSION,
@@ -168,27 +154,27 @@ function builtinEligible(
 ) {
   const subagent = !!data.session.parent
   switch (name) {
-    case ASK_TOOL_NAME:
-    case YIELD_TOOL_NAME:
-    case ENTER_PLAN_MODE_TOOL_NAME:
-    case EXIT_PLAN_MODE_TOOL_NAME:
+    case ToolNames.ASK_TOOL_NAME:
+    case ToolNames.YIELD_TOOL_NAME:
+    case ToolNames.ENTER_PLAN_MODE_TOOL_NAME:
+    case ToolNames.EXIT_PLAN_MODE_TOOL_NAME:
       return !subagent
-    case TASK_TOOL_NAME:
+    case ToolNames.TASK_TOOL_NAME:
       return !subagent && data.spawnableAgents.length > 0
-    case WEB_SEARCH_TOOL_NAME:
+    case ToolNames.WEB_SEARCH_TOOL_NAME:
       return (
         normalizeWebSearchInstances(data.resources.settings?.webSearchInstances)
           .length > 0
       )
-    case SEARCH_MCP_TOOLS_NAME:
-    case MCP_PROTOCOL_TOOL_NAME:
+    case ToolNames.SEARCH_MCP_TOOLS_NAME:
+    case ToolNames.MCP_PROTOCOL_TOOL_NAME:
       return hasServer
-    case CALL_MCP_TOOL_NAME:
+    case ToolNames.CALL_MCP_TOOL_NAME:
       return canCall
-    case READ_MCP_OUTPUT_TOOL_NAME:
+    case ToolNames.READ_MCP_OUTPUT_TOOL_NAME:
       return hasServer || !!data.availability?.storedMcpOutput
-    case LIST_SKILLS_TOOL_NAME:
-    case READ_SKILL_TOOL_NAME:
+    case ToolNames.LIST_SKILLS_TOOL_NAME:
+    case ToolNames.READ_SKILL_TOOL_NAME:
       return !!data.availability?.skills
     default:
       return true

@@ -1,8 +1,10 @@
 'use node'
 
+import * as ToolNames from '@cv/core/tool-names'
 import type { ProgramCall } from '@cv/core/workspace/program'
 import type { UIMessage } from 'ai'
 import { internal } from '../../_generated/api'
+import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { attachApprovalPreviews } from '../stream/engineApproval'
@@ -29,6 +31,11 @@ export type CellPart = {
   cellId?: string
   bootId?: string
   programDelivered?: boolean
+  programWaitingForInput?: boolean
+  programYieldQueued?: boolean
+  programTaskPending?: boolean
+  sleepUntil?: number
+  mcpOperationId?: Id<'mcpOperations'>
   programStartedAt?: number
   programStarted?: boolean
   preliminary?: boolean
@@ -90,7 +97,15 @@ export function programJournal(run: Invocation, parent: CellPart) {
       toolCallId: childId(call, parent),
       programId: parent.toolCallId,
       input: call.input,
-      state: 'input-available',
+      state:
+        [
+          ToolNames.ASK_TOOL_NAME,
+          ToolNames.SLEEP_TOOL_NAME,
+          ToolNames.TASK_TOOL_NAME,
+          ToolNames.YIELD_TOOL_NAME,
+        ].includes(call.name)
+          ? 'input-streaming'
+          : 'input-available',
     })))
     return save()
   }
@@ -102,7 +117,9 @@ export function programJournal(run: Invocation, parent: CellPart) {
       const current = byId(part.toolCallId)
       if (
         current?.programId === parent.toolCallId
-        && current?.state === 'approval-requested'
+        && (current?.state === 'approval-requested'
+          || (current?.programWaitingForInput
+            && current.state === 'input-available'))
       ) {
         parts[parts.indexOf(current)] = part
         changed = true

@@ -6,7 +6,7 @@ import {
   respondApproval,
 } from '@cv/convex/model/notifications/records'
 import { approvalSummary } from '@cv/core/approval-presentation'
-import { ASK_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { describe, expect, test } from 'bun:test'
 import { fakeCtx } from '~/tests/setup/subagents'
 
@@ -319,7 +319,7 @@ describe('request identity', () => {
     Object.assign(content, {
       parts: [
         {
-          type: `tool-${ASK_TOOL_NAME}`,
+          type: `tool-${ToolNames.ASK_TOOL_NAME}`,
           toolCallId: 'ask',
           state: 'input-available',
           input: {

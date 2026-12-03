@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { MCP_PROTOCOL_TOOL_NAME } from '../const'
+import * as ToolNames from '../tool-names'
 import type { McpResult } from './mcp-result'
 
 export type McpProtocolCheckResult = {
@@ -96,5 +96,6 @@ export function mcpProtocolApprovalKey(input: unknown, serverId: string) {
   const parsed = mcpProtocolBrokerSchema.safeParse(input)
   if (!parsed.success) return undefined
   const { method, name, uri, arguments: args } = parsed.data
-  return `${MCP_PROTOCOL_TOOL_NAME}:${JSON.stringify([serverId, method, name, uri, Object.entries(args ?? {}).sort()])}`
+  const identity = [serverId, method, name, uri, Object.entries(args ?? {}).sort()]
+  return `${ToolNames.MCP_PROTOCOL_TOOL_NAME}:${JSON.stringify(identity)}`
 }

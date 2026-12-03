@@ -1,16 +1,13 @@
-import {
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 
+import { acceptsProgramApproval, hasRunnableProgramDecision } from '@cv/core/workspace/program'
 import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
-import { publishReview } from '../workspaceProgram/approval'
 import { settleRequest } from '../notifications/requests'
 import { applyModeTransition } from '../plans'
 import { getSessionWithWorkspace } from '../session/folderContext'
@@ -18,7 +15,7 @@ import * as Memberships from '../session/memberships'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolNames } from '../tool/selection'
-import { acceptsProgramApproval, hasRunnableProgramDecision } from '@cv/core/workspace/program'
+import { publishReview } from '../workspaceProgram/approval'
 import { type ApprovedTool, rememberApproval } from './approvalMemory'
 import { recheckChatPaths } from './pendingPathApprovals'
 
@@ -68,7 +65,9 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   )
 
   await patchSegmentParts(ctx, message._id, row, parts)
-  if (stream.programApprovalPending) await publishReview(ctx, stream, row, parts)
+  if (stream.programApprovalPending) {
+    await publishReview(ctx, stream, row, parts)
+  }
   await settleRequest(ctx, {
     streamId: stream._id,
     messageId: stream.state.processingMessageId!,
@@ -92,7 +91,13 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     }
   }
 
-  if (!parked) return
+  if (!parked) {
+    if (
+      stream.state.phase === 'awaiting_input'
+      && hasRunnableProgramDecision(parts)
+    ) await resumeIfSettled(ctx, stream, parts)
+    return
+  }
   if (hasPendingApprovals && !hasRunnableProgramDecision(parts)) {
     await ctx.db.patch(stream._id, {
       attempt: 0,
@@ -115,8 +120,8 @@ export async function applyPlanModeTransition(
   toolName: string,
 ) {
   if (
-    toolName !== ENTER_PLAN_MODE_TOOL_NAME
-    && toolName !== EXIT_PLAN_MODE_TOOL_NAME
+    toolName !== ToolNames.ENTER_PLAN_MODE_TOOL_NAME
+    && toolName !== ToolNames.EXIT_PLAN_MODE_TOOL_NAME
   ) {
     return
   }
@@ -180,8 +185,8 @@ async function resolveApprovalSession(
     ? await getSessionWithWorkspace(ctx, args.childSessionId)
     : parentSession
   if (!session) error('Not found', 404)
-  const unrelatedChild =
-    args.childSessionId && session.parent?.sessionId !== args.sessionId
+  const unrelatedChild = args.childSessionId
+    && session.parent?.sessionId !== args.sessionId
   if (unrelatedChild) {
     error('Not found', 404)
   }

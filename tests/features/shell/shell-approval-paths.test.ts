@@ -227,12 +227,12 @@ describe('extractPathCandidates', () => {
 
 describe('isToolAutoApproved', () => {
   test('shell uses the analyzer even without session approvals', () => {
-    expect(isToolAutoApproved('shell', { command: 'ls' }, undefined)).toBe(true)
-    expect(isToolAutoApproved('shell', { command: 'rm x' }, undefined)).toBe(
+    expect(isToolAutoApproved('shell', { cmd: 'ls' }, undefined)).toBe(true)
+    expect(isToolAutoApproved('shell', { cmd: 'rm x' }, undefined)).toBe(
       false,
     )
     expect(
-      isToolAutoApproved('shell', { command: 'rm x' }, { shell: ['rm'] }),
+      isToolAutoApproved('shell', { cmd: 'rm x' }, { shell: ['rm'] }),
     ).toBe(true)
   })
 

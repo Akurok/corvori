@@ -1,5 +1,5 @@
 import { attachmentRef } from '@cv/core/attachments'
-import { COPY_ATTACHMENT_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { transitionActive } from '@cv/core/workspace/transition'
 import type { Infer } from 'convex/values'
 
@@ -154,7 +154,7 @@ export async function advanceCopyPath(
   },
 ) {
   const { row } = await requireActive(ctx, args.id, args)
-  if (row.kind !== COPY_ATTACHMENT_TOOL_NAME)
+  if (row.kind !== ToolNames.COPY_ATTACHMENT_TOOL_NAME)
     error('Invalid attachment transfer', 409)
   if (row.result || row.path !== args.previousPath) return row
 

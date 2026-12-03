@@ -1,26 +1,19 @@
 import { useAccountId } from '@/hooks/account-scope'
-import { useActiveAgent } from '@/hooks/chat/agent'
 import type { ActiveAgent } from '@/hooks/chat/agent'
+import { useActiveAgent } from '@/hooks/chat/agent'
 import { useUserProfile } from '@/hooks/chat/profile'
 import { useActiveSession } from '@/hooks/chat/session'
 import { generateId } from '@/lib'
 import { normalizeBrowserUrl } from '@/lib/auth/site-url'
 import type { MessageRole, PendingFilePart, PendingMessage } from '@/lib/chat'
-import {
-  type FileToUpload,
-  startAttachmentSend,
-} from '@/lib/chat/attachment-send-job'
+import { type FileToUpload, startAttachmentSend } from '@/lib/chat/attachment-send-job'
 import type { StagedAttachment } from '@/lib/chat/attachment-send-previews'
-import {
-  createOptimisticMessageId,
-  hasMessageSend,
-} from '@/lib/chat/message-uploads'
+import { createOptimisticMessageId, hasMessageSend } from '@/lib/chat/message-uploads'
 import type { SharedAttachment } from '@/lib/chat/types'
 import { uploadAttachmentBlob } from '@/lib/chat/upload-attachment-blob'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MessageSender, ReplyQuote } from '@cv/convex/validators/messages'
-import { SHELL_TOOL_PART_TYPE } from '@cv/core/const'
 import { parseFileMentions } from '@cv/core/mentions/parse'
 import { parseShellCommand, unescapeShellPrefix } from '@cv/core/shell/command'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
@@ -32,6 +25,7 @@ import { useCallback } from 'react'
 
 import { useParticipantNames } from './author-profile'
 import { useIsWorkspaceAdmin } from './tools'
+import { SHELL_TOOL_PART_TYPE } from '@cv/core/tool-names'
 
 type WindowMessage = FunctionReturnType<
   typeof api.chat.messagesWindow
@@ -88,11 +82,11 @@ export function useSendMessage() {
         resolveMentionedFileLinks(
           prepared.args.content,
           session._id,
-          isWorkspaceAdmin &&
-            Boolean(session.workspace) &&
-            !parseShellCommand(prepared.args.content),
+          isWorkspaceAdmin
+            && Boolean(session.workspace)
+            && !parseShellCommand(prepared.args.content),
           resolveFileLinks,
-        ),
+        )
       )
       const { files, args } = prepared
       const deliver = async (
@@ -208,7 +202,7 @@ function optimisticUpload({ files, parts, optimistic }: PreparedSend) {
   )
   return optimistic(
     parts.map((part) =>
-      part.share ? sharedFilePreview(part.share) : local.get(part.id)!,
+      part.share ? sharedFilePreview(part.share) : local.get(part.id)!
     ),
   )!
 }
@@ -232,13 +226,13 @@ function deliverMessage(
     parts.map((part) =>
       part.share
         ? sharedFilePreview(part.share)
-        : confirmedPart(part, confirmed.get(part.id)!),
+        : confirmedPart(part, confirmed.get(part.id)!)
     ),
   )
   const references = parts.map((part) =>
     part.share
       ? { shareUrl: part.share.shareUrl }
-      : { id: confirmed.get(part.id)!.id },
+      : { id: confirmed.get(part.id)!.id }
   )
   return mutation.withOptimisticUpdate((store) => {
     if (optimistic) optimisticallyInsertMessage(store, optimistic)
@@ -320,11 +314,10 @@ function sharedFilePreview({
 }
 
 function fileMeta(part: FileUIPart, original: File | undefined): UploadMeta {
-  const mediaType =
-    original?.type || part.mediaType || 'application/octet-stream'
-  const filename =
-    (original?.name || part.filename) ??
-    `attachment.${mediaType.split('/')[1]?.split('+')[0] ?? 'bin'}`
+  const mediaType = original?.type || part.mediaType
+    || 'application/octet-stream'
+  const filename = (original?.name || part.filename)
+    ?? `attachment.${mediaType.split('/')[1]?.split('+')[0] ?? 'bin'}`
   return { mediaType, filename }
 }
 
@@ -356,13 +349,13 @@ function buildOptimisticMessage(
 
   const parts = command
     ? [
-        {
-          type: SHELL_TOOL_PART_TYPE,
-          toolCallId: args.clientSendId,
-          state: 'input-available',
-          input: { command },
-        },
-      ]
+      {
+        type: SHELL_TOOL_PART_TYPE,
+        toolCallId: args.clientSendId,
+        state: 'input-available',
+        input: { cmd: command },
+      },
+    ]
     : [...fileParts, ...(content ? [{ type: 'text', text: content }] : [])]
 
   return {
@@ -397,8 +390,9 @@ function optimisticallyInsertMessage(
       ? !range.upper && direction === 'newer'
       : anchor === null && direction === 'older'
     const value = query.value
-    if (!liveQuery || !value?.atTail || hasMessageSend(value.page, doc))
+    if (!liveQuery || !value?.atTail || hasMessageSend(value.page, doc)) {
       continue
+    }
     store.setQuery(api.chat.messagesWindow, query.args, {
       ...value,
       page: [...value.page, doc],

@@ -1,8 +1,7 @@
 'use node'
 
-import * as C from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { hasFilesystemTools } from '@cv/core/tool-capabilities'
-import type { WireToolCall } from '@cv/core/tool-dispatch'
 import type { AgentAutoApprove } from '@cv/core/types/agents'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { ToolSet } from 'ai'
@@ -34,6 +33,7 @@ import { EMPTY_TOOL_RESOURCES, type ToolResources } from './settings'
 import { createKillShellTool, createShellOutputTool, createShellTool } from './shellTools'
 import type { SkillsContext } from './skills'
 import { createListSkillsTool, createReadSkillTool } from './skills'
+import { createSleepTool } from './sleep'
 import { createTaskTool } from './task'
 import { createEditTodoTool, createWriteTodoTool } from './todo'
 import { createWebFetchTool, createWebSearchTool } from './web'
@@ -45,7 +45,6 @@ export type ToolSession = Pick<Session, '_id' | 'workspace' | 'parent'> & {
 }
 
 export type ToolBuildOptions = {
-  wireCalls?: Map<string, WireToolCall>
   omitActiveMedia?: boolean
   ctx?: ActionCtx
   /** The agent's own approvals, merged into the session's. */
@@ -186,11 +185,10 @@ export async function getEnabledTools(
       mcpOperation: ctx && options?.execution && options.messageId
         ? {
           ctx,
-          wireCalls: options.wireCalls,
           execution: options.execution,
           messageId: options.messageId,
           omitMedia: options.omitActiveMedia,
-          canReadOutput: manifest.names.includes(C.READ_MCP_OUTPUT_TOOL_NAME),
+          canReadOutput: manifest.names.includes(ToolNames.READ_MCP_OUTPUT_TOOL_NAME),
         }
         : undefined,
       mcpFailed: ctx
@@ -320,13 +318,13 @@ async function createManifestTool(
   const { workspace, planContext } = build
 
   switch (name) {
-    case C.MCP_PROTOCOL_TOOL_NAME:
-    case C.READ_MCP_OUTPUT_TOOL_NAME:
-    case C.SEARCH_MCP_TOOLS_NAME:
-    case C.CALL_MCP_TOOL_NAME: {
+    case ToolNames.MCP_PROTOCOL_TOOL_NAME:
+    case ToolNames.READ_MCP_OUTPUT_TOOL_NAME:
+    case ToolNames.SEARCH_MCP_TOOLS_NAME:
+    case ToolNames.CALL_MCP_TOOL_NAME: {
       if (!build.mcpOperation || !build.mcpExecution) return undefined
-      const create = name === C.MCP_PROTOCOL_TOOL_NAME
-          || name === C.READ_MCP_OUTPUT_TOOL_NAME
+      const create = name === ToolNames.MCP_PROTOCOL_TOOL_NAME
+          || name === ToolNames.READ_MCP_OUTPUT_TOOL_NAME
         ? createMcpProtocolTools
         : createMcpBrokerTools
       const broker = await create({
@@ -338,19 +336,19 @@ async function createManifestTool(
       })
       return guardMcpApproval((broker as Record<string, AnyTool>)[name])
     }
-    case C.WEB_FETCH_TOOL_NAME:
+    case ToolNames.WEB_FETCH_TOOL_NAME:
       return createWebFetchTool()
-    case C.WEB_SEARCH_TOOL_NAME:
+    case ToolNames.WEB_SEARCH_TOOL_NAME:
       return createWebSearchTool(build.resources.settings)
-    case C.COPY_ATTACHMENT_TOOL_NAME:
-    case C.ATTACH_FILE_TOOL_NAME:
+    case ToolNames.COPY_ATTACHMENT_TOOL_NAME:
+    case ToolNames.ATTACH_FILE_TOOL_NAME:
       if (!planContext || !build.execution) return undefined
       return createAttachmentTransferTool(
         name,
         planContext.ctx,
         build.execution,
       )
-    case C.READ_ATTACHMENT_TOOL_NAME:
+    case ToolNames.READ_ATTACHMENT_TOOL_NAME:
       return (
         planContext
         && (createReadAttachmentTool(
@@ -358,40 +356,42 @@ async function createManifestTool(
           build.execution,
         ) as Promise<AnyTool>)
       )
-    case C.READ_SKILL_TOOL_NAME:
+    case ToolNames.READ_SKILL_TOOL_NAME:
       return build.skillsContext && createReadSkillTool(build.skillsContext)
-    case C.LIST_SKILLS_TOOL_NAME:
+    case ToolNames.LIST_SKILLS_TOOL_NAME:
       return build.skillsContext && createListSkillsTool(build.skillsContext)
-    case C.READ_FILE_TOOL_NAME:
+    case ToolNames.READ_FILE_TOOL_NAME:
       return workspace && createReadFileTool(workspace, build.omitActiveMedia)
-    case C.WRITE_FILE_TOOL_NAME:
+    case ToolNames.WRITE_FILE_TOOL_NAME:
       return workspace && createWriteFileTool(workspace)
-    case C.EDIT_FILE_TOOL_NAME:
+    case ToolNames.EDIT_FILE_TOOL_NAME:
       return workspace && createEditFileTool(workspace)
     // Streaming tools carry narrower generics than the ToolSet value type
-    case C.SHELL_TOOL_NAME:
+    case ToolNames.SHELL_TOOL_NAME:
       return workspace && (createShellTool(workspace) as Promise<AnyTool>)
-    case C.SHELL_OUTPUT_TOOL_NAME:
+    case ToolNames.SHELL_OUTPUT_TOOL_NAME:
       return workspace && (createShellOutputTool(workspace) as Promise<AnyTool>)
-    case C.KILL_SHELL_TOOL_NAME:
+    case ToolNames.KILL_SHELL_TOOL_NAME:
       return workspace && createKillShellTool(workspace)
-    case C.WRITE_PLAN_TOOL_NAME:
+    case ToolNames.WRITE_PLAN_TOOL_NAME:
       return planContext && createWritePlanTool(planContext)
-    case C.EDIT_PLAN_TOOL_NAME:
+    case ToolNames.EDIT_PLAN_TOOL_NAME:
       return planContext && createEditPlanTool(planContext)
-    case C.ENTER_PLAN_MODE_TOOL_NAME:
+    case ToolNames.ENTER_PLAN_MODE_TOOL_NAME:
       return planContext && createEnterPlanModeTool(planContext)
-    case C.EXIT_PLAN_MODE_TOOL_NAME:
+    case ToolNames.EXIT_PLAN_MODE_TOOL_NAME:
       return planContext && createExitPlanModeTool(planContext)
-    case C.WRITE_TODO_TOOL_NAME:
+    case ToolNames.WRITE_TODO_TOOL_NAME:
       return planContext && createWriteTodoTool(planContext)
-    case C.EDIT_TODO_TOOL_NAME:
+    case ToolNames.EDIT_TODO_TOOL_NAME:
       return planContext && createEditTodoTool(planContext)
-    case C.ASK_TOOL_NAME:
+    case ToolNames.ASK_TOOL_NAME:
       return createAskTool()
-    case C.YIELD_TOOL_NAME:
+    case ToolNames.SLEEP_TOOL_NAME:
+      return createSleepTool()
+    case ToolNames.YIELD_TOOL_NAME:
       return createYieldTool()
-    case C.TASK_TOOL_NAME:
+    case ToolNames.TASK_TOOL_NAME:
       return createTaskTool(build.manifest.taskRoster ?? '')
   }
 

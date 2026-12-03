@@ -1,33 +1,5 @@
-import {
-  ASK_TOOL_NAME,
-  ATTACH_FILE_TOOL_NAME,
-  CALL_MCP_TOOL_NAME,
-  CALL_TOOL_NAME,
-  COPY_ATTACHMENT_TOOL_NAME,
-  EDIT_FILE_TOOL_NAME,
-  EDIT_PLAN_TOOL_NAME,
-  EDIT_TODO_TOOL_NAME,
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-  GET_TOOL_NAME,
-  KILL_SHELL_TOOL_NAME,
-  LIST_SKILLS_TOOL_NAME,
-  MCP_PROTOCOL_TOOL_NAME,
-  READ_ATTACHMENT_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
-  READ_SKILL_TOOL_NAME,
-  SEARCH_MCP_TOOLS_NAME,
-  SHELL_OUTPUT_TOOL_NAME,
-  TASK_TOOL_NAME,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-  WRITE_PLAN_TOOL_NAME,
-  WRITE_TODO_TOOL_NAME,
-  YIELD_TOOL_NAME,
-} from '../const'
 import { shellLabel } from '../shell/name'
+import * as ToolNames from '../tool-names'
 import { inline } from '../utils/strings'
 
 const webFetch = 'Fetch a web page and return its main content as markdown.'
@@ -81,20 +53,20 @@ export function shellToolDescription(
 ): string {
   const where = shell ? ` with ${shellLabel(shell)}` : ''
   const personal = hasAgentHome
-    ? ' Set cwd to agent:// or an agent:// subdirectory to run in your personal folder.' +
-      ' Paths inside command use normal shell syntax, not filesystem prefixes.' +
-      ' AGENT_DIR and WORKSPACE_DIR environment variables provide available absolute roots'
-    : 'The WORKSPACE_DIR environment variable provides the absolute root'
+    ? ' Set cwd to agent:// or an agent:// subdirectory to run in your personal folder.'
+      + ' Paths inside cmd use normal shell syntax, not filesystem prefixes.'
+      + ' AGENT_DIR and WORKSPACE_DIR environment variables provide available absolute roots'
+    : ' The WORKSPACE_DIR environment variable provides the absolute root'
   return inline`
     Run a shell command${where} in cwd (default: primary project source).${personal}.
-    Waits up to wait_seconds for exit and returns recent output. A job still
+    Returns recent output after at most wait seconds. A job still
     running at the deadline continues in the background and reports when it
-    exits. Pass a description whenever the command isn't self-explanatory, so
+    exits. Pass desc whenever the command isn't self-explanatory, so
     the user can review it at a glance.`
 }
 
 const shellOutput = inline`
-  Wait for a running job to exit or until wait_seconds elapses. Returns the
+  Wait up to wait seconds for a running job to exit. Returns the
   latest unread output and current status. Background jobs report automatically
   on exit. Use offset only for immediate replay.`
 
@@ -165,12 +137,6 @@ const readSkill = inline`
   Read SKILL.md or a bundled text resource from an available skill. Read
   SKILL.md before following related instructions.`
 
-const getTool =
-  'Read the current description and complete input schema of an enabled tool.'
-
-const callTool =
-  'Call an enabled tool by name with arguments matching its current input schema.'
-
 const searchMcpTools = inline`
   Discover authorized MCP servers and tools, and retrieve tool definitions
   without loading the whole catalog. Large definitions return text fragments:
@@ -201,32 +167,49 @@ const readMcpOutput = inline`
   a large JSON result as complete. Partial ranges are literal fragments, not
   complete JSON.`
 
+const execute = inline`
+  Run an async JavaScript function body and return a JSON result. Call any
+  available tool with await tools.tool_name(args), or await tools[name](args)
+  for a name stored in a variable. Use Promise.all or Promise.allSettled to run
+  independent operations in parallel.`
+
+const list = 'List all the available tools.'
+
+const info =
+  'Get the full current input schema and description of an enabled tool.'
+
+const sleep = inline`
+  Wait for the specified number of seconds before continuing. Independent tool
+  calls can continue during the wait.`
+
 export const TOOL_DESCRIPTIONS = {
-  [WEB_FETCH_TOOL_NAME]: webFetch,
-  [WEB_SEARCH_TOOL_NAME]: webSearch,
-  [READ_FILE_TOOL_NAME]: readFile,
-  [READ_ATTACHMENT_TOOL_NAME]: readAttachment,
-  [COPY_ATTACHMENT_TOOL_NAME]: copyAttachment,
-  [ATTACH_FILE_TOOL_NAME]: attachFile,
-  [WRITE_FILE_TOOL_NAME]: writeFile,
-  [EDIT_FILE_TOOL_NAME]: editFile,
-  [SHELL_OUTPUT_TOOL_NAME]: shellOutput,
-  [KILL_SHELL_TOOL_NAME]: killShell,
-  [WRITE_PLAN_TOOL_NAME]: writePlan,
-  [EDIT_PLAN_TOOL_NAME]: editPlan,
-  [ENTER_PLAN_MODE_TOOL_NAME]: enterPlanMode,
-  [EXIT_PLAN_MODE_TOOL_NAME]: exitPlanMode,
-  [WRITE_TODO_TOOL_NAME]: writeTodo,
-  [EDIT_TODO_TOOL_NAME]: editTodo,
-  [ASK_TOOL_NAME]: ask,
-  [YIELD_TOOL_NAME]: _yield,
-  [TASK_TOOL_NAME]: task,
-  [LIST_SKILLS_TOOL_NAME]: skills,
-  [READ_SKILL_TOOL_NAME]: readSkill,
-  [GET_TOOL_NAME]: getTool,
-  [CALL_TOOL_NAME]: callTool,
-  [SEARCH_MCP_TOOLS_NAME]: searchMcpTools,
-  [CALL_MCP_TOOL_NAME]: callMcpTool,
-  [MCP_PROTOCOL_TOOL_NAME]: mcpProtocol,
-  [READ_MCP_OUTPUT_TOOL_NAME]: readMcpOutput,
+  [ToolNames.EXECUTE_TOOL_NAME]: execute,
+  [ToolNames.LIST_TOOL_NAME]: list,
+  [ToolNames.INFO_TOOL_NAME]: info,
+  [ToolNames.WEB_FETCH_TOOL_NAME]: webFetch,
+  [ToolNames.WEB_SEARCH_TOOL_NAME]: webSearch,
+  [ToolNames.READ_FILE_TOOL_NAME]: readFile,
+  [ToolNames.READ_ATTACHMENT_TOOL_NAME]: readAttachment,
+  [ToolNames.COPY_ATTACHMENT_TOOL_NAME]: copyAttachment,
+  [ToolNames.ATTACH_FILE_TOOL_NAME]: attachFile,
+  [ToolNames.WRITE_FILE_TOOL_NAME]: writeFile,
+  [ToolNames.EDIT_FILE_TOOL_NAME]: editFile,
+  [ToolNames.SHELL_OUTPUT_TOOL_NAME]: shellOutput,
+  [ToolNames.KILL_SHELL_TOOL_NAME]: killShell,
+  [ToolNames.WRITE_PLAN_TOOL_NAME]: writePlan,
+  [ToolNames.EDIT_PLAN_TOOL_NAME]: editPlan,
+  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: enterPlanMode,
+  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: exitPlanMode,
+  [ToolNames.WRITE_TODO_TOOL_NAME]: writeTodo,
+  [ToolNames.EDIT_TODO_TOOL_NAME]: editTodo,
+  [ToolNames.ASK_TOOL_NAME]: ask,
+  [ToolNames.SLEEP_TOOL_NAME]: sleep,
+  [ToolNames.YIELD_TOOL_NAME]: _yield,
+  [ToolNames.TASK_TOOL_NAME]: task,
+  [ToolNames.LIST_SKILLS_TOOL_NAME]: skills,
+  [ToolNames.READ_SKILL_TOOL_NAME]: readSkill,
+  [ToolNames.SEARCH_MCP_TOOLS_NAME]: searchMcpTools,
+  [ToolNames.CALL_MCP_TOOL_NAME]: callMcpTool,
+  [ToolNames.MCP_PROTOCOL_TOOL_NAME]: mcpProtocol,
+  [ToolNames.READ_MCP_OUTPUT_TOOL_NAME]: readMcpOutput,
 } as const

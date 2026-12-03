@@ -1,9 +1,6 @@
 'use node'
 
-import {
-  ATTACH_FILE_TOOL_NAME,
-  COPY_ATTACHMENT_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
 import {
   attachFileFields,
@@ -40,9 +37,9 @@ export async function createAttachmentTransferTool(
 ) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
-  if (name === COPY_ATTACHMENT_TOOL_NAME) {
+  if (name === ToolNames.COPY_ATTACHMENT_TOOL_NAME) {
     return tool({
-      description: TOOL_DESCRIPTIONS[COPY_ATTACHMENT_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.COPY_ATTACHMENT_TOOL_NAME],
       inputSchema: z.strictObject(copyAttachmentFields),
       execute: (input, { toolCallId, abortSignal }) =>
         copyAttachment(
@@ -53,7 +50,7 @@ export async function createAttachmentTransferTool(
   }
 
   return tool({
-    description: TOOL_DESCRIPTIONS[ATTACH_FILE_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.ATTACH_FILE_TOOL_NAME],
     inputSchema: z.strictObject(attachFileFields),
     execute: (input, { toolCallId, abortSignal }) =>
       attachFile(
@@ -81,7 +78,7 @@ async function copyAttachment(
   const filename = safeFilename(file.filename)
   const operation = await begin(
     call,
-    COPY_ATTACHMENT_TOOL_NAME,
+    ToolNames.COPY_ATTACHMENT_TOOL_NAME,
     [reference, input.destination],
     input.destination ?? DEFAULT_COPY_DIRECTORY + filename,
   )
@@ -217,7 +214,7 @@ async function attachFile(
 
   const operation = await begin(
     call,
-    ATTACH_FILE_TOOL_NAME,
+    ToolNames.ATTACH_FILE_TOOL_NAME,
     [input.path, input.filename],
     input.path,
   )
@@ -262,13 +259,14 @@ async function publishedImageDimensions(
 }
 
 async function runTransfer(
-  { ctx, execution }: Invocation,
+  { ctx, execution, signal }: Invocation,
   operation: Operation,
   transfer: () => Promise<TransferResult>,
 ) {
   try {
     return await transfer()
   } catch (error) {
+    signal?.throwIfAborted()
     await ctx
       .runMutation(internal.attachments._abandonTransfer, {
         ...execution,

@@ -1,31 +1,11 @@
 import type { PartMetadata, UIMessageType } from '@/lib/chat'
-import type {
-  FileLinkPart,
-  PartGroup,
-  PlanLinkPart,
-  ShellReportPart,
-  SubagentReportPart,
-} from '@/lib/chat/parts'
-import {
-  isFileLinkPart,
-  isPlanLinkPart,
-  isShellReportPart,
-  isSubagentReportPart,
-} from '@/lib/chat/parts'
+import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SubagentReportPart } from '@/lib/chat/parts'
+import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSubagentReportPart } from '@/lib/chat/parts'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
-import {
-  READ_ATTACHMENT_TOOL_NAME,
-  SHELL_TOOL_NAME,
-  TASK_TOOL_NAME,
-} from '@cv/core/const'
-import {
-  type UIMessage,
-  isReasoningUIPart,
-  isTextUIPart,
-  isToolUIPart,
-} from 'ai'
+import { isReasoningUIPart, isTextUIPart, isToolUIPart, type UIMessage } from 'ai'
 import { memo } from 'react'
 
+import { READ_ATTACHMENT_TOOL_NAME, SHELL_TOOL_NAME, TASK_TOOL_NAME } from '@cv/core/tool-names'
 import { SubagentReportBlock } from '../subagents/subagent-report-block'
 import { FileBlock } from './file-block'
 import { FileLinkBlock } from './file-link-block'

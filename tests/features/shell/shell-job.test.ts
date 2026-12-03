@@ -23,7 +23,7 @@ describe('executeShellJob', () => {
     await collect(
       executeShellJob(
         { ...context, allowInteractiveShells: true },
-        { command: 'read line' },
+        { cmd: 'read line' },
         { post, openStream },
       ),
     )
@@ -43,7 +43,7 @@ describe('executeShellJob', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'echo hi' },
+        { cmd: 'echo hi' },
         { ...fast, post, openStream },
       ),
     )
@@ -79,7 +79,7 @@ describe('executeShellJob', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'exit 3' },
+        { cmd: 'exit 3' },
         { ...fast, post, openStream },
       ),
     )
@@ -97,7 +97,7 @@ describe('executeShellJob', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'sleep 100', wait_seconds: 0 },
+        { cmd: 'sleep 100', wait: 0 },
         { ...fast, post, openStream, onStarted: async () => 3 },
       ),
     )
@@ -121,7 +121,7 @@ describe('executeShellJob', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'sudo true' },
+        { cmd: 'sudo true' },
         { ...fast, post, openStream },
       ),
     )
@@ -152,7 +152,7 @@ describe('executeShellJob', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'sleep 100' },
+        { cmd: 'sleep 100' },
         { ...fast, post, openStream },
       ),
     )
@@ -173,7 +173,7 @@ describe('executeShellJob', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'slow' },
+        { cmd: 'slow' },
         { ...fast, post, openStream, heartbeatMs: 25 },
       ),
     )
@@ -197,7 +197,7 @@ describe('executeShellJob', () => {
 
     const generator = executeShellJob(
       context,
-      { command: 'sleep 100' },
+      { cmd: 'sleep 100' },
       { ...fast, post, openStream, abortSignal: controller.signal },
     )
 
@@ -226,7 +226,7 @@ describe('executeShellJob', () => {
       collect(
         executeShellJob(
           context,
-          { command: 'ls' },
+          { cmd: 'ls' },
           { ...fast, post, openStream },
         ),
       ),
@@ -246,7 +246,7 @@ describe('executeShellJob', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'ls' },
+        { cmd: 'ls' },
         { ...fast, post, openStream },
       ),
     )
@@ -261,7 +261,7 @@ describe('windows', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'sleep 100' },
+        { cmd: 'sleep 100' },
         {
           ...fast,
           post,
@@ -327,7 +327,7 @@ describe('executeShellOutput', () => {
     const sidecar = pageSidecar('working...\n', 'running')
 
     const outputs = await collect(
-      executeShellOutput(context, { jobId: 'job-1', wait_seconds: 0 }, sidecar),
+      executeShellOutput(context, { jobId: 'job-1', wait: 0 }, sidecar),
     )
 
     const final = outputs.at(-1)
@@ -341,7 +341,7 @@ describe('executeShellOutput', () => {
     sidecar.frames.push({ text: 'done\n', status: 'done', exitCode: 0 })
 
     const outputs = await collect(
-      executeShellOutput(context, { jobId: 'job-1', wait_seconds: 5 }, sidecar),
+      executeShellOutput(context, { jobId: 'job-1', wait: 5 }, sidecar),
     )
 
     expect(outputs.at(-1)?.status).toBe('done')

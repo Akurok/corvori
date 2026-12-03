@@ -12,9 +12,8 @@ type Part = {
   approvalPathStatus?: 'paths'
   approvalRecheck?: string
   type: 'tool-shell'
-  wireCall?: { name: string; input: unknown }
   toolCallId: string
-  input: { command: string }
+  input: { cmd: string }
   state: string
   approval: { id: string; approved?: boolean; note?: string }
 }
@@ -22,19 +21,8 @@ type Part = {
 const part = (id: string): Part => ({
   type: 'tool-shell',
   toolCallId: workspaceProgram ? 'cell/workspace/' + id : id,
-  ...(new URLSearchParams(location.search).has('dispatched')
-    ? {
-        wireCall: {
-          name: 'call_tool',
-          input: {
-            name: 'shell',
-            arguments: { command: `git push origin ${id}` },
-          },
-        },
-      }
-    : {}),
   ...(pathOverlap && { approvalPathStatus: 'paths' }),
-  input: { command: `git push origin ${id}` },
+  input: { cmd: `git push origin ${id}` },
   state: 'approval-requested',
   approval: { id },
 })
@@ -42,9 +30,7 @@ const part = (id: string): Part => ({
 const workspaceProgram = new URLSearchParams(location.search).has(
   'workspaceProgram',
 )
-const hasLocalApproval = new URLSearchParams(location.search).has(
-  'localApproval',
-) // prettier-ignore
+const hasLocalApproval = new URLSearchParams(location.search).has('localApproval') // prettier-ignore
 const hasQuestion = new URLSearchParams(location.search).has('question')
 const hasParentRequest = hasLocalApproval || hasQuestion
 const deferSend = new URLSearchParams(location.search).has('deferSend')

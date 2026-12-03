@@ -65,7 +65,7 @@ function pending(name: string, path: string, id = name) {
     type: 'tool-' + name,
     toolCallId: id,
     input: name === 'shell'
-      ? { command: 'pwd', cwd: path, description: 'Print directory' }
+      ? { cmd: 'pwd', cwd: path, desc: 'Print directory' }
       : { path },
     approval: { id },
     approvalPaths: [path],
@@ -302,11 +302,11 @@ function workspaceContext() {
 test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readiness', async () => {
   const context = workspaceContext()
   const cwd = join(base, 'outside')
-  const shell = { id: 'shell', name: 'shell', input: { command: 'pwd', cwd } }
+  const shell = { id: 'shell', name: 'shell', input: { cmd: 'pwd', cwd } }
   const check = (command: string, plan = false) =>
     rememberedPathDecision(
       { ...context, isPlanMode: async () => plan },
-      { ...shell, input: { cwd, command } },
+      { ...shell, input: { cwd, cmd: command } },
       [cwd],
     )
   expect((await check('pwd')).approved).toBe(true)
@@ -326,7 +326,7 @@ test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readi
   expect(
     pendingPathCall({
       ...pending('shell', cwd),
-      input: { command: 'pwd', cwd, retry: { jobId: '1' } },
+      input: { cmd: 'pwd', cwd, retry: { jobId: '1' } },
     }),
   ).toBe(false)
   try {
@@ -352,7 +352,7 @@ test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readi
     const output = tool.execute!(shell.input, execution) as AsyncIterable<
       unknown
     >
-    await expect(Array.fromAsync(output)).rejects.toThrow('fresh approval')
+    await expect(Array.fromAsync(output)).rejects.toThrow('requires re-approval')
     pathServiceReady = false
     const f = fixture()
     await f.remember()
@@ -389,13 +389,13 @@ test('revalidates automatically settled file calls before execution and at the s
   const run = () => read.execute!({ path: link }, options)
   expect(JSON.parse(await run() as string).content).toBe('example')
   paths = []
-  await expect(run()).rejects.toThrow('fresh approval')
+  await expect(run()).rejects.toThrow('requires re-approval')
   paths = [grant]
   await unlink(link)
   const other = join(root, 'other')
   await writeFile(other, 'other')
   await symlink(other, link)
-  await expect(run()).rejects.toThrow('fresh approval')
+  await expect(run()).rejects.toThrow('requires re-approval')
   await expect(callMcpTool('read_file', {
     sessionId: context.sessionId,
     workspaceId: context.workspaceId,
@@ -411,9 +411,9 @@ test('returns a partially covered command with its remaining verified path', asy
   const other = join(base, 'other')
   const call = pending('shell', f.grant, 'partial')
   call.input = {
-    command: 'cat note ../other',
+    cmd: 'cat note ../other',
     cwd: f.grant,
-    description: 'Read fixtures',
+    desc: 'Read fixtures',
   }
   call.approvalPaths.push(other)
   f.contents[1]!.parts = [call, pending('read_file', other)]

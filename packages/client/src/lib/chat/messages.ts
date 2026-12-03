@@ -2,7 +2,7 @@ import type { MessageRole } from '@/lib/chat'
 import { generateId } from '@/lib/utils'
 import type { Doc } from '@cv/convex/_generated/dataModel'
 import { minRole } from '@cv/convex/lib/roles'
-import { SHELL_TOOL_PART_TYPE } from '@cv/convex/lib/userShell'
+import * as ToolNames from '@cv/core/tool-names'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import type { MessageExtra } from '@cv/convex/model/chat/types'
 import { settleUnansweredToolPart } from '@cv/core/utils/tool-parts'
@@ -225,7 +225,7 @@ export function runningShellSender(store: MessageStore): string | null {
   const running = message.parts.some(
     (part) =>
       isToolUIPart(part) &&
-      part.type === SHELL_TOOL_PART_TYPE &&
+      part.type === ToolNames.SHELL_TOOL_PART_TYPE &&
       isToolInFlight(part),
   )
   if (!running) return null

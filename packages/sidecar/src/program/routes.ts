@@ -1,4 +1,4 @@
-import { isWorkspaceFunction, PROGRAM_LIMITS } from '@cv/core/workspace/program'
+import { PROGRAM_LIMITS } from '@cv/core/workspace/program'
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -8,7 +8,6 @@ const bootId = randomUUID()
 const ref = z.object({ id: z.string().min(1).max(512), bootId: z.string() })
 const start = ref.extend({
   code: z.string().max(PROGRAM_LIMITS.source),
-  names: z.array(z.string().refine(isWorkspaceFunction)).max(6),
 })
 const advance = ref.extend({
   replies: z.array(z.object({

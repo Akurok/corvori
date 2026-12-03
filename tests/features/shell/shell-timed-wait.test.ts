@@ -55,7 +55,7 @@ describe('timed shell waits', () => {
     const reads = await collect(
       executeShellOutput(
         context,
-        { jobId: 'job-1', wait_seconds: 0 },
+        { jobId: 'job-1', wait: 0 },
         { ...sidecar, readPosition },
       ),
     )
@@ -94,7 +94,7 @@ describe('timed shell waits', () => {
     const outputs = await collect(
       executeShellJob(
         context,
-        { command: 'sleep 30', wait_seconds: 0.02 },
+        { cmd: 'sleep 30', wait: 0.02 },
         {
           ...sidecar,
           onStarted: async () => 3,

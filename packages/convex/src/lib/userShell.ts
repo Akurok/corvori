@@ -1,8 +1,6 @@
-import { SHELL_TOOL_PART_TYPE } from '@cv/core/const'
+import { SHELL_TOOL_PART_TYPE } from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { block } from '@cv/core/utils/blocks'
-
-export { SHELL_TOOL_NAME, SHELL_TOOL_PART_TYPE } from '@cv/core/const'
 
 const USER_SHELL_TAG = 'user-shell'
 
@@ -13,7 +11,7 @@ export type ShellToolPart = {
   type: string
   toolCallId: string
   state?: string
-  input?: { command?: string; description?: string }
+  input?: { cmd?: string; desc?: string }
   output?: ShellToolOutput
   errorText?: string
   preliminary?: boolean
@@ -37,7 +35,7 @@ export function isShellToolPart(part: unknown): part is ShellToolPart {
  * sees. Only `output.text` is included, without the terminal scrollback.
  */
 export function toUserShellBlock(part: ShellToolPart): string {
-  const command = part.input?.command ?? ''
+  const command = part.input?.cmd ?? ''
   const output = part.output
   const body = part.errorText ?? output?.text ?? '(no output)'
 

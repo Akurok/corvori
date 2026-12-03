@@ -26,10 +26,10 @@ export async function recoverShell(
     term?: string
     termOffset?: number
   } | undefined
-  const input = part.input as { wait_seconds?: number }
+  const input = part.input as { wait?: number }
   const waitUntil = previous?.waitUntil
     ?? (part.programStartedAt ?? Date.now())
-      + shellWaitSeconds(input.wait_seconds) * 1000
+      + shellWaitSeconds(input.wait) * 1000
   await journal.put({
     ...part,
     state: 'output-available',

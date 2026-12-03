@@ -25,7 +25,7 @@ describe('tool approval stream resume', () => {
           type: 'tool-shell',
           toolCallId: 'call-1',
           state: 'approval-responded',
-          input: { command: 'ls' },
+          input: { cmd: 'ls' },
           approval: { id: 'approval-1', approved: true },
         },
       ],

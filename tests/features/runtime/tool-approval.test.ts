@@ -45,7 +45,7 @@ describe('.git access requires approval without explicit path grants', () => {
       input: unknown,
     ) => Promise<boolean>
 
-    expect(await needsApproval({ command: 'cat .git/config' })).toBe(true)
+    expect(await needsApproval({ cmd: 'cat .git/config' })).toBe(true)
   })
 
   test('file tools gate .git paths even when auto-approved', async () => {
@@ -66,7 +66,7 @@ describe('.git access requires approval without explicit path grants', () => {
 
     for (const name of ['read_file', 'write_file', 'edit_file', 'shell']) {
       const result = tools[name]!.execute?.(
-        { path: '.git/config', command: 'cat .git/config' } as never,
+        { path: '.git/config', cmd: 'cat .git/config' } as never,
         {} as never,
       )
       // Reaching the sidecar (instead of a synchronous .git rejection) is
@@ -294,7 +294,7 @@ function tool(toolCallId: string, approvalId: string) {
     type: 'tool-shell',
     toolCallId,
     state: 'approval-requested',
-    input: { command: 'pwd' },
+    input: { cmd: 'pwd' },
     approval: { id: approvalId },
   }
 }

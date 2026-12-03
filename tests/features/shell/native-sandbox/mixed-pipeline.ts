@@ -54,7 +54,7 @@ export function registerMixedPipelineTests(
     ].join('\n'))
 
     const command = 'node verify.cjs "owner/repo" ' + url
-    const input = { command }
+    const input = { cmd: command }
     const before = requestCount()
 
     const sandboxed = await execute(input, 'no-prefix')
@@ -74,7 +74,7 @@ export function registerMixedPipelineTests(
       expect(requestCount()).toBe(before + 1)
 
       const pipeline = {
-        command: `${command} merged 2>&1 | node filter.cjs ${url}`,
+        cmd: `${command} merged 2>&1 | node filter.cjs ${url}`,
       }
       expect(await approveRequest(pipeline, 'mixed')).toBe('not-applicable')
       const mixed = await execute(pipeline, 'mixed')
@@ -107,7 +107,7 @@ export function registerMixedPipelineTests(
       const { context, execute } = fixture()
       context.approvals = async () => ({ shell: ['yes'] })
       try {
-        const input = { command: 'yes "owner/repo|other" | head -100' }
+        const input = { cmd: 'yes "owner/repo|other" | head -100' }
         const output = await execute(input, 'mixed-head')
         expect(output.sandboxed).toBe(true)
         expect(output.exitCode, output.text).toBe(0)
@@ -137,7 +137,7 @@ export function registerMixedPipelineTests(
     context.approvals = async () => ({ shell: [filter] })
     try {
       const output = await execute({
-        command: `node mixed-produce.cjs | ${filter}`,
+        cmd: `node mixed-produce.cjs | ${filter}`,
       }, 'mixed-early')
       expect(output.exitCode, output.text).toBe(0)
       expect(output.text.trim()).toBe('stopped')
@@ -167,7 +167,7 @@ export function registerMixedPipelineTests(
     })
 
     try {
-      const first = await execute({ command }, 'mixed-retry-first')
+      const first = await execute({ cmd: command }, 'mixed-retry-first')
       expect(first.text.trim()).toBe('piped output')
       expect(first.exitCode).toBe(42)
       expect(first.retryCwd).toBe(sandbox)
@@ -180,9 +180,9 @@ export function registerMixedPipelineTests(
       }
 
       const retry = {
-        command,
+        cmd: command,
         cwd: first.retryCwd,
-        description: 'Read the protected fixture',
+        desc: 'Read the protected fixture',
         retry: { jobId: String(first.jobNumber) },
       }
       const call = 'mixed-retry-approved'
@@ -222,7 +222,7 @@ export function registerMixedPipelineTests(
     context.approvals = async () => ({ shell: [producer] })
 
     try {
-      const first = await execute({ command, wait_seconds: 0 },
+      const first = await execute({ cmd: command, wait: 0 },
         'mixed-background')
       expect(first.status).toBe('background')
 

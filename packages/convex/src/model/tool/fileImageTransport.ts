@@ -1,5 +1,5 @@
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider'
-import { READ_FILE_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 
 type PromptMessage = LanguageModelV4Prompt[number]
 type UserContent = Extract<PromptMessage, { role: 'user' }>['content']
@@ -41,10 +41,8 @@ export function placeFileImagesInPrompt(
 function placeImage(part: ToolContent, images: UserContent): ToolContent {
   if (
     part.type !== 'tool-result'
-    || (part.toolName !== READ_FILE_TOOL_NAME && part.toolName !== 'execute')
-  ) {
-    return part
-  }
+    || (part.toolName !== ToolNames.READ_FILE_TOOL_NAME && part.toolName !== 'execute')
+  ) return part
   if (part.output.type !== 'content') return part
   const files = part.output.value.filter((item) => item.type === 'file')
   if (!files.length) return part
@@ -60,5 +58,6 @@ function placeImage(part: ToolContent, images: UserContent): ToolContent {
     },
     ...files,
   )
+
   return { ...part, output: { type: 'text', value: text } }
 }

@@ -31,7 +31,7 @@ export async function trimProviderHistory(
   const costs = await Promise.all(
     turns.map(async (turn) => {
       const costs = await Promise.all(
-        turn.map((message) => estimateMessageTokens(message, fixed.toolReplay)),
+        turn.map((message) => estimateMessageTokens(message)),
       )
       return costs.reduce((total, cost) => total + cost, 0)
     }),
@@ -75,7 +75,7 @@ async function fixedTokens(request: RequestToEstimate) {
   const costs = await Promise.all([
     estimateTokens(request.systemPrompt ?? ''),
     ...request.messages.map((message) =>
-      estimateMessageTokens(message, request.toolReplay),
+      estimateMessageTokens(message),
     ),
     ...definitions.map(estimateToolTokens),
   ])

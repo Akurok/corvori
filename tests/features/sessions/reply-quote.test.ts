@@ -96,7 +96,7 @@ describe('reply block selection', () => {
     type: 'tool-shell' as const,
     toolCallId,
     state: 'output-available' as const,
-    input: { command: 'pwd' },
+    input: { cmd: 'pwd' },
     output: '/workspace',
   })
   const firstParts = [

@@ -1,6 +1,6 @@
 'use node'
 
-import { EDIT_FILE_TOOL_PART_TYPE, SHELL_TOOL_PART_TYPE, WRITE_FILE_TOOL_PART_TYPE } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { PollResult } from '@cv/core/shell/job-protocol'
 import { shellRetry } from '@cv/core/shell/retry'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
@@ -24,8 +24,8 @@ export function hasAwaitingApproval(parts: UIMessage['parts']) {
 }
 
 export const FILE_MUTATION_TOOL_TYPES = new Set<string>([
-  WRITE_FILE_TOOL_PART_TYPE,
-  EDIT_FILE_TOOL_PART_TYPE,
+  ToolNames.WRITE_FILE_TOOL_PART_TYPE,
+  ToolNames.EDIT_FILE_TOOL_PART_TYPE,
 ])
 
 export type ApprovalContext = {
@@ -90,7 +90,7 @@ async function withApprovalPreview(
     return part
   }
 
-  const retry = part.type === SHELL_TOOL_PART_TYPE
+  const retry = part.type === ToolNames.SHELL_TOOL_PART_TYPE
     && shellRetry((part as { input?: unknown }).input)
   if (retry) {
     const ref = await ctx.runQuery(internal.shellJobs._findReference, {
@@ -116,7 +116,7 @@ async function withApprovalPreview(
       : checked
   }
 
-  return part.type === SHELL_TOOL_PART_TYPE
+  return part.type === ToolNames.SHELL_TOOL_PART_TYPE
     ? withApprovalPaths(context, part)
     : part
 }
@@ -170,9 +170,9 @@ export async function withApprovalPaths(
   context: ApprovalContext,
   part: UIMessage['parts'][number],
 ) {
-  const input = (part as { input?: { command?: string; cwd?: string } }).input
+  const input = (part as { input?: { cmd?: string; cwd?: string } }).input
   if (shellRetry(input)) return part
-  const command = input?.command
+  const command = input?.cmd
   if (typeof command !== 'string') return part
 
   const result = await checkShellToolPaths(

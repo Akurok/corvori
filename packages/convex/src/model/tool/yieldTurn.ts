@@ -1,4 +1,4 @@
-import { YIELD_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 
 import { yieldFields, yieldOutputSchema } from './collaborationFields'
@@ -8,7 +8,7 @@ export async function createYieldTool() {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
   return tool({
-    description: TOOL_DESCRIPTIONS[YIELD_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.YIELD_TOOL_NAME],
     inputSchema: z.object(yieldFields),
     outputSchema: yieldOutputSchema,
   })

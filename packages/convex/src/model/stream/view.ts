@@ -1,6 +1,6 @@
+import { acceptsProgramApproval } from '@cv/core/workspace/program'
 import type { Doc } from '../../_generated/dataModel'
 import type { ActiveStream, YieldRequest } from '../../validators/streams'
-import { acceptsProgramApproval } from '@cv/core/workspace/program'
 
 /** Projects the fields used by chat controls and optimistic responses. */
 export function activeStreamView(
@@ -13,14 +13,17 @@ export function activeStreamView(
     _id: stream._id,
     invokedBy: stream.invokedBy,
     status: acceptsProgramApproval(stream) ? 'awaiting_approval' : state.phase,
+    ...(stream.programInputPending && state.phase !== 'stopping'
+      && { programInputPending: true }),
     generation: stream.generation,
     attempt: stream.attempt,
     processingMessageId: state.processingMessageId,
     fireAt: state.phase === 'pending' ? state.fireAt : undefined,
     retryAt: state.phase === 'retrying' ? state.retryAt : undefined,
     retryError: state.phase === 'retrying' ? state.retryError : undefined,
-    yield:
-      state.phase === 'awaiting_input' ? yieldView(state.yield) : undefined,
+    yield: state.phase === 'awaiting_input'
+      ? yieldView(state.yield)
+      : undefined,
   }
 }
 

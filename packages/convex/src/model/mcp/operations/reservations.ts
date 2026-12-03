@@ -2,7 +2,7 @@ import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MutationCtx } from '@cv/convex/_generated/server'
 import { error } from '@cv/convex/errors'
 import type { McpReserveArgs } from '@cv/convex/validators/mcpOperations'
-import { CALL_MCP_TOOL_NAME, MCP_PROTOCOL_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { mcpOperationTimeouts } from '@cv/core/types/mcp-operation'
 
 import {
@@ -119,7 +119,7 @@ async function authorize(
     const matchesTarget =
       binding?.target === target._id &&
       JSON.stringify(input.arguments) === args.args
-    if (!matchesTarget || args.name !== CALL_MCP_TOOL_NAME)
+    if (!matchesTarget || args.name !== ToolNames.CALL_MCP_TOOL_NAME)
       error('MCP broker invocation target changed', 409)
   }
 
@@ -149,7 +149,6 @@ function fields(
     toolCallId: args.toolCallId,
     args: args.args,
     input: args.input,
-    wireCall: args.wireCall,
     catalogToolId: args.catalogToolId,
     runtimeId: args.runtimeId,
     scope: live.runtime.scope,
@@ -180,7 +179,7 @@ async function checkpoint(
 
 function assertProtocolIdentity(args: McpReserveArgs) {
   const methodIdentityChanged =
-    args.name !== MCP_PROTOCOL_TOOL_NAME ||
+    args.name !== ToolNames.MCP_PROTOCOL_TOOL_NAME ||
     args.toolName !== args.protocolMethod
   if (methodIdentityChanged)
     error('MCP protocol operation identity changed', 409)

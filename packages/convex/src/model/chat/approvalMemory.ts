@@ -1,4 +1,5 @@
-import { CALL_MCP_TOOL_NAME, MCP_PROTOCOL_TOOL_NAME, SHELL_TOOL_NAME } from '@cv/core/const'
+import { getCommand } from '@cv/core/approval-presentation'
+import * as ToolNames from '@cv/core/tool-names'
 import { mcpApprovalKey } from '@cv/core/types/mcp-catalog'
 import { mcpProtocolApprovalKey } from '@cv/core/types/mcp-protocol'
 import type { RememberScope } from '@cv/core/types/tools'
@@ -24,7 +25,7 @@ export async function rememberApproval(
   matched: ApprovedTool,
   scope: RememberScope,
 ) {
-  if (matched.toolName === SHELL_TOOL_NAME) {
+  if (matched.toolName === ToolNames.SHELL_TOOL_NAME) {
     const input = matched.input as { retry?: unknown } | null
     if (input?.retry !== undefined) return
   }
@@ -34,8 +35,8 @@ export async function rememberApproval(
 
   const approvals = await getApprovals(ctx, session._id)
 
-  if (matched.toolName === SHELL_TOOL_NAME) {
-    const command = (matched.input as { command?: string } | undefined)?.command
+  if (matched.toolName === ToolNames.SHELL_TOOL_NAME) {
+    const command = getCommand(matched.input)
     const additions = command
       ? analyzeShellCommand(command, approvals.shell ?? []).unapproved
       : []
@@ -46,14 +47,14 @@ export async function rememberApproval(
   }
 
   const tools = approvals.tools ?? []
-  const targetKey = matched.toolName === CALL_MCP_TOOL_NAME
+  const targetKey = matched.toolName === ToolNames.CALL_MCP_TOOL_NAME
     ? mcpApprovalKey(await approvalTarget(ctx, session._id, matched.input))
-    : matched.toolName === MCP_PROTOCOL_TOOL_NAME
+    : matched.toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME
     ? await protocolApproval(ctx, session, matched.input)
     : undefined
-  if (matched.toolName === CALL_MCP_TOOL_NAME && !targetKey) return
+  if (matched.toolName === ToolNames.CALL_MCP_TOOL_NAME && !targetKey) return
 
-  if (matched.toolName === MCP_PROTOCOL_TOOL_NAME && !targetKey) return
+  if (matched.toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME && !targetKey) return
 
   const names = targetKey ? [targetKey] : toolNamesForApproval(matched.toolName)
   const additions = names.filter((toolName) => !tools.includes(toolName))
@@ -79,7 +80,7 @@ async function rememberPaths(
   session: Session,
   matched: ApprovedTool,
 ) {
-  const supportsPathGrants = matched.toolName === SHELL_TOOL_NAME
+  const supportsPathGrants = matched.toolName === ToolNames.SHELL_TOOL_NAME
     || isFileTool(matched.toolName)
   if (!supportsPathGrants || !matched.paths?.length) return
 

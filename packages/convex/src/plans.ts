@@ -1,7 +1,4 @@
-import {
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { v } from 'convex/values'
 
 import { internalMutation, internalQuery } from './_generated/server'
@@ -45,8 +42,8 @@ export const _applyModeTransition = internalMutation({
   args: {
     sessionId: v.id('sessions'),
     toolName: v.union(
-      v.literal(ENTER_PLAN_MODE_TOOL_NAME),
-      v.literal(EXIT_PLAN_MODE_TOOL_NAME),
+      v.literal(ToolNames.ENTER_PLAN_MODE_TOOL_NAME),
+      v.literal(ToolNames.EXIT_PLAN_MODE_TOOL_NAME),
     ),
   },
   handler: (ctx, { sessionId, toolName }) =>

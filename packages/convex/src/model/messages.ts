@@ -1,7 +1,4 @@
-import {
-  SHELL_OUTPUT_TOOL_PART_TYPE,
-  SHELL_TOOL_PART_TYPE,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { CONTEXT_NOTE_TYPES } from '@cv/core/context-notes'
 import { hasInterpolation, parse } from '@cv/core/interpreter/parse'
 import {
@@ -143,7 +140,7 @@ export function searchTextFromParts(parts: unknown[]): string {
       type !== 'tool-execute' && typeof type === 'string'
       && type.startsWith('tool-')
     ) {
-      const input = toolInputText(part.input)
+      const input = toolInputText(type, part.input)
       if (input) segments.push(input)
     }
   }
@@ -151,12 +148,11 @@ export function searchTextFromParts(parts: unknown[]): string {
   return segments.join('\n').slice(0, SEARCH_TEXT_LIMIT)
 }
 
-function toolInputText(input: unknown): string {
+function toolInputText(type: string, input: unknown): string {
   if (typeof input === 'string') return input.slice(0, TOOL_INPUT_LIMIT)
   if (!isMessagePartRecord(input)) return ''
-  if (typeof input.command === 'string') {
-    return input.command.slice(0, TOOL_INPUT_LIMIT)
-  }
+  const command = type === ToolNames.SHELL_TOOL_PART_TYPE ? input.cmd : input.command
+  if (typeof command === 'string') return command.slice(0, TOOL_INPUT_LIMIT)
   try {
     return JSON.stringify(input).slice(0, TOOL_INPUT_LIMIT)
   } catch {
@@ -179,7 +175,7 @@ export function finalizeMessageParts(parts: unknown[]) {
       const waiting =
         part.output.status === 'running' &&
         typeof part.output.waitUntil === 'number'
-      if (waiting && part.type === SHELL_OUTPUT_TOOL_PART_TYPE) {
+      if (waiting && part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE) {
         const { output: _output, preliminary: _preliminary, ...base } = part
         return {
           ...base,
@@ -187,7 +183,7 @@ export function finalizeMessageParts(parts: unknown[]) {
           errorText: 'Shell output wait was cancelled.',
         }
       }
-      if (waiting && part.type === SHELL_TOOL_PART_TYPE) {
+      if (waiting && part.type === ToolNames.SHELL_TOOL_PART_TYPE) {
         const { waitUntil: _deadline, ...output } = part.output
         return {
           ...part,

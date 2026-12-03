@@ -1,21 +1,22 @@
 'use node'
 
-import { isWorkspaceFunction, pendingProgram, PROGRAM_LIMITS, type ProgramCall, type ProgramReply, type ProgramState } from '@cv/core/workspace/program'
+import * as ToolNames from '@cv/core/tool-names'
+import { isProgramDiscoveryTool, isProgramTool, pendingProgram, PROGRAM_LIMITS, type ProgramCall, type ProgramRef, type ProgramReply, type ProgramState } from '@cv/core/workspace/program'
 import type { ActionCtx } from '../../_generated/server'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { postSidecar } from '../sidecar'
 import type { PreparedStreamStep } from '../stream/engineSetup'
 import { STEP_DEADLINE_REASON, watchForStop } from '../stream/engineWatchdog'
-import { type ChildResult, runChild, unknownOutcome } from './children'
+import { isPendingSleep, nextSleepDeadline } from '../stream/sleep'
+import { type ChildResult, discoverTools, runChild, unknownOutcome } from './children'
 import { type CellPart, childId, type Invocation, type Journal, programJournal } from './parts'
 import { savedShell } from './shell'
 
-type Ref = { id: string; bootId: string }
-type Outcome = 'none' | 'settled' | 'approval' | 'handoff'
+type Outcome = 'none' | 'settled' | 'blocked' | 'handoff'
 const endpoint = '/workspace/programs/'
 
 async function advance(
-  ref: Ref,
+  ref: ProgramRef,
   replies: ProgramReply[],
   signal: AbortSignal,
   parked = false,
@@ -54,12 +55,9 @@ async function open(
   const ref = { id, bootId }
   await journal.put({ ...parent, bootId, cellId: id })
   const code = (parent.input as { code: string }).code
-  const names = run.setup.toolRuntime?.current.names.filter(isWorkspaceFunction)
-    ?? []
   const state = await postSidecar<ProgramState>(endpoint + 'start', {
     ...ref,
     code,
-    names,
   }, run.signal)
   return { state, ref }
 }
@@ -70,10 +68,13 @@ async function finishInterruptedChild(
   child: CellPart,
 ) {
   if (child.state?.startsWith('output-') && !child.preliminary) return child
+  if (child.programWaitingForInput) return child
   const job = child.programStarted && child.type === 'tool-shell'
     ? await savedShell(run, child)
     : null
-  const errorText = child.programStarted
+  const errorText = child.sleepUntil !== undefined
+    ? 'Sleep interrupted before the program resumed'
+    : child.programStarted
     ? unknownOutcome
     : 'Operation cancelled before execution'
   const result = job?.terminal
@@ -123,6 +124,7 @@ async function settle(
       error: child.errorText?.slice(0, 1024),
       jobId: shell?.jobId,
       status: shell?.status,
+      wakeAt: child.sleepUntil,
     })
   }
   const error = state.state === 'lost'
@@ -135,11 +137,54 @@ async function settle(
   })
 }
 
+function guestOnlyCall(call: ProgramCall) {
+  return isProgramTool(call.name) || call.name === ToolNames.DISPATCH_ERROR_TOOL
+}
+
+function dispatchGuestCall(run: Invocation, call: ProgramCall) {
+  return isProgramDiscoveryTool(call.name)
+    ? discoverTools(run, call)
+    : Promise.resolve({
+      sequence: call.sequence,
+      error: 'Tool is not callable inside execute',
+    })
+}
+
+function waitingForUser(journal: Journal, parent: CellPart, call: ProgramCall) {
+  const part = journal.byId(childId(call, parent))
+  return part?.state === 'approval-requested'
+    || (part?.state === 'input-available' && part.programWaitingForInput)
+}
+
+function waitingForTimer(
+  journal: Journal,
+  parent: CellPart,
+  call: ProgramCall,
+  now: number,
+) {
+  const part = journal.byId(childId(call, parent))
+  return isPendingSleep(part) && (part.sleepUntil ?? 0) > now
+}
+
+async function raceWithTick<T>(jobs: Iterable<Promise<T>>, delay: number) {
+  if (!Number.isFinite(delay)) return Promise.race(jobs)
+  let cancelTick = () => {}
+  const tick = new Promise<undefined>(resolve => {
+    const timer = setTimeout(resolve, delay)
+    cancelTick = () => clearTimeout(timer)
+  })
+  try {
+    return await Promise.race([...jobs, tick])
+  } finally {
+    cancelTick()
+  }
+}
+
 async function drive(
   run: Invocation,
   journal: Journal,
   parent: CellPart,
-  ref: Ref,
+  ref: ProgramRef,
   initial: ProgramState,
   deadline: number,
 ): Promise<Outcome> {
@@ -154,19 +199,27 @@ async function drive(
   }
   let state = initial
   let handoff = false
+
   try {
     while (state.state === 'running') {
       handoff ||= Date.now() >= deadline
+      const now = Date.now()
       const available = handoff
         ? []
         : state.calls.filter(call =>
           !active.has(call.sequence)
-          && journal.byId(childId(call, parent))?.state !== 'approval-requested'
+          && !waitingForUser(journal, parent, call)
+          && !waitingForTimer(journal, parent, call, now)
         )
       const next = available.slice(0, PROGRAM_LIMITS.concurrent - active.size)
-      await journal.reserve(next)
+
+      await journal.reserve(next.filter(call => !guestOnlyCall(call)))
+
       for (const call of next) {
-        const job = runChild(childRun, journal, parent, call).then(result => ({
+        const dispatch = guestOnlyCall(call)
+          ? dispatchGuestCall(childRun, call)
+          : runChild(childRun, journal, parent, call)
+        const job = dispatch.then(result => ({
           call,
           result,
         }))
@@ -174,31 +227,39 @@ async function drive(
         void job.catch(() => {})
         active.set(call.sequence, job)
       }
+
       const awaitingUser = state.calls.some(call =>
-        journal.byId(childId(call, parent))?.state === 'approval-requested'
+        waitingForUser(journal, parent, call)
       )
       if (awaitingUser && await journal.refreshReviews()) continue
+
       if (!active.size) {
         if (handoff) return 'handoff'
         state = await advance(ref, [], run.signal, true)
-        if (state.state === 'running') return 'approval'
+        if (state.state === 'running') return 'blocked'
         break
       }
-      const settled = Promise.race(active.values())
-      const nextResult = awaitingUser
-        ? await Promise.race([
-          settled,
-          new Promise<undefined>(resolve => setTimeout(resolve, 500)),
-        ])
-        : await settled
+
+      const nextTimer = !handoff && active.size < PROGRAM_LIMITS.concurrent
+        ? nextSleepDeadline(state.calls
+          .filter(call => waitingForTimer(journal, parent, call, now))
+          .map(call => journal.byId(childId(call, parent))))
+        : undefined
+      const delay = Math.min(awaitingUser ? 500 : Infinity,
+        nextTimer === undefined ? Infinity : nextTimer - Date.now())
+      const nextResult = await raceWithTick(active.values(), delay)
       if (!nextResult) continue
+
       const { call, result } = nextResult
       active.delete(call.sequence)
       if (result === 'handoff') {
         handoff = true
         continue
       }
-      if (result === 'approval') continue
+      if (result === 'approval' || result === 'input' || result === 'sleep') {
+        continue
+      }
+
       state = await advance(ref, [result], run.signal)
       const child = journal.byId(childId(call, parent))
       if (child?.state === 'output-denied') {
@@ -220,16 +281,17 @@ export async function resumeWorkspaceProgram(
   setup: PreparedStreamStep,
   deadline: number,
 ): Promise<Outcome> {
-  const parent: CellPart | undefined = (setup.output.parts as CellPart[]).find(
-    pendingProgram,
-  )
+  const parent: CellPart | undefined = (setup.output.parts as CellPart[])
+    .find(pendingProgram)
   if (!parent?.toolCallId) return 'none'
+
   const controller = new AbortController()
   const stop = watchForStop(ctx, execution, controller, {
     deadlineAt: deadline + 30_000,
   })
   const run = { ctx, execution, setup, signal: controller.signal }
   const journal = programJournal(run, parent)
+
   try {
     const opened = await open(run, journal, parent)
     const ref = opened.ref

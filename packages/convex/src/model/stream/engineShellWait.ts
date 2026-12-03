@@ -1,12 +1,13 @@
 'use node'
 
-import { SHELL_TOOL_PART_TYPE } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { sanitizeChatError } from '../../errors'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import { checkProgram } from '../workspaceProgram/status'
 import { watchForStop } from './engineWatchdog'
 
 /** Completes interrupted waits before issuing another model request. */
@@ -22,15 +23,19 @@ export async function resumeShellWaits(
   if (!pending) return 'none' as const
 
   const { waitForShell } = await import('../tool/shellTimedWait')
-  const { parts, ...context } = pending
+  const { parts, programs, ...context } = pending
   const controller = new AbortController()
   const watcher = watchForStop(ctx, execution, controller)
 
   try {
+    // Resumed shell waits can span several action windows before delivering a reply.
+    await Promise.all(
+      programs.map((ref) => checkProgram(ref, false, controller.signal)),
+    )
     const settled = await Promise.all(
       parts.map(async (part) => {
         const { jobId, jobNumber, waitUntil } = part.output
-        const launch = part.type === SHELL_TOOL_PART_TYPE
+        const launch = part.type === ToolNames.SHELL_TOOL_PART_TYPE
         const target = { ...execution, toolCallId: part.toolCallId }
 
         try {

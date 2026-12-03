@@ -1,4 +1,4 @@
-import { CHECK_PATHS_TOOL_NAME, READ_FILE_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { PathCheckResult } from '@cv/core/workspace/path-policy'
 import { defaultShellDirectory } from '@cv/core/workspace/personal'
@@ -27,7 +27,7 @@ export async function checkToolPaths(
   options: PathCheckOptions = {},
 ): Promise<PathCheckResult | null> {
   try {
-    const text = await callMcpTool(CHECK_PATHS_TOOL_NAME, {
+    const text = await callMcpTool(ToolNames.CHECK_PATHS_TOOL_NAME, {
       sessionId: context.sessionId,
       workspaceId: context.workspaceId,
       workspace: context.workspace,
@@ -85,7 +85,7 @@ export function fileApprovalRequired(
   if (target.allowed) return false
   if (target.forbidden || target.outside) return true
   return (
-    name !== READ_FILE_TOOL_NAME &&
+    name !== ToolNames.READ_FILE_TOOL_NAME &&
     !isToolAutoApproved(name, undefined, approvals)
   )
 }

@@ -1,8 +1,4 @@
-import {
-  LIST_SKILLS_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
-  READ_SKILL_TOOL_NAME,
-} from './const'
+import * as ToolNames from './tool-names'
 import { isContextNote } from './context-notes'
 import {
   BUILTIN_TOOL_NAMES,
@@ -29,7 +25,7 @@ export function contextDependencies(
   }
   if (type === 'skills') {
     return names.filter((name) =>
-      [LIST_SKILLS_TOOL_NAME, READ_SKILL_TOOL_NAME].includes(name),
+      [ToolNames.LIST_SKILLS_TOOL_NAME, ToolNames.READ_SKILL_TOOL_NAME].includes(name),
     )
   }
   return names
@@ -46,9 +42,9 @@ export function contextEnabled(
   names: readonly string[],
 ) {
   if (type === 'workspace') return hasSessionFileTools(names)
-  if (type === 'skills') return names.includes(LIST_SKILLS_TOOL_NAME)
+  if (type === 'skills') return names.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
   return contextDependencies('mcp', names).some(
-    (name) => name !== READ_MCP_OUTPUT_TOOL_NAME,
+    (name) => name !== ToolNames.READ_MCP_OUTPUT_TOOL_NAME,
   )
 }
 
@@ -100,7 +96,7 @@ export function canReplayToolContext(
 
   if (!Array.isArray(dependencies) || !dependencies.length) return false
   if (note.type === 'workspace' && !hasSessionFileTools(names)) return false
-  if (note.type === 'skills' && !names.includes(LIST_SKILLS_TOOL_NAME))
+  if (note.type === 'skills' && !names.includes(ToolNames.LIST_SKILLS_TOOL_NAME))
     return false
 
   return dependencies.every(

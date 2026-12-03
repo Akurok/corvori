@@ -51,7 +51,7 @@ describe('shell approval descriptions', () => {
               type: 'tool-call',
               toolName: 'shell',
               toolCallId: 'call',
-              input: JSON.stringify({ command, description }),
+              input: JSON.stringify({ cmd: command, desc: description }),
             })
             controller.enqueue({
               type: 'finish',

@@ -3,13 +3,13 @@ import { useApprovalInteraction } from '@/hooks/chat/tool-approval-interaction'
 import { cn } from '@/lib/utils'
 import { type api } from '@cv/convex/_generated/api'
 import { HOLD_HINTS, summarizeInput, toolDisplayName } from '@cv/core/approval-presentation'
-import { SHELL_TOOL_NAME } from '@cv/core/const'
 import { describeShellDenial } from '@cv/core/shell/retry'
 import type { FunctionReturnType } from 'convex/server'
 import { lazy, type RefObject, Suspense, useRef } from 'react'
 
 import { Button, Code, T } from '../../ui'
 import { Command } from '../../ui/command'
+import { SHELL_TOOL_NAME } from '@cv/core/tool-names'
 
 const ComposerEditor = lazy(() =>
   import('../composer/composer-editor').then((module) => ({
@@ -102,7 +102,7 @@ export function ToolApprovalPicker({
         {!planApproval && (
           <>
             <Code
-              text={summarizeInput(part.input)}
+              text={summarizeInput(toolName, part.input)}
               language={toolName === SHELL_TOOL_NAME ? 'shell' : undefined}
               className='mx-auto w-full'
               innerClassName='max-h-40 py-0 border-0'

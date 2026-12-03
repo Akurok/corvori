@@ -100,7 +100,7 @@ async function renderRequest(input: StreamContext) {
   const prefix = await buildProviderPrefix(ctx, input, base.items, {
     manifest,
     toolNames: manifest.names,
-    replay: { wireDefinitions: [], wireCalls: new Map() },
+    replay: { wireDefinitions: [] },
   })
   return {
     ...prefix,

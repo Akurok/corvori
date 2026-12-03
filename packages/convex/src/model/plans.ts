@@ -1,7 +1,4 @@
-import {
-  ENTER_PLAN_MODE_TOOL_NAME,
-  type EXIT_PLAN_MODE_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { applyEdits } from '@cv/core/workspace/edit'
 
 import type { Id } from '../_generated/dataModel'
@@ -79,10 +76,10 @@ export async function setStatus(
 export async function applyModeTransition(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
-  toolName: typeof ENTER_PLAN_MODE_TOOL_NAME | typeof EXIT_PLAN_MODE_TOOL_NAME,
+  toolName: typeof ToolNames.ENTER_PLAN_MODE_TOOL_NAME | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
   streamId?: Id<'streams'>,
 ) {
-  const mode = toolName === ENTER_PLAN_MODE_TOOL_NAME ? 'plan' : undefined
+  const mode = toolName === ToolNames.ENTER_PLAN_MODE_TOOL_NAME ? 'plan' : undefined
   if (mode) await demoteToDraft(ctx, sessionId)
   else await setStatus(ctx, sessionId, 'approved')
 

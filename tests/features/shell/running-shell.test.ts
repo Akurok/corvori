@@ -22,7 +22,7 @@ const shellMessage = (
       type: 'tool-shell',
       toolCallId: `call_${id}`,
       state,
-      input: { command: 'sleep 60' },
+      input: { cmd: 'sleep 60' },
       ...(state === 'output-available' && {
         output: { status: 'running' },
         preliminary,

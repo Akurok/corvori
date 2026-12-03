@@ -18,7 +18,7 @@ const siblingId = 'sibling' as never
 const approval = (toolCallId: string, type = 'tool-shell') => ({
   type,
   toolCallId,
-  input: { command: 'git push', path: 'output.txt', content: 'hello' },
+  input: { cmd: 'git push', path: 'output.txt', content: 'hello' },
   state: 'approval-requested',
   approval: { id: `approval_${toolCallId}` },
 })
@@ -251,7 +251,7 @@ describe('sub-agent unrestricted access', () => {
     for (const mode of ['unrestricted', 'ask', 'unrestricted'] as const) {
       await setApprovalMode(ctx, parentId, mode)
       const expected = mode !== 'unrestricted'
-      expect(await needsApproval(shell, { command: 'rm -rf .git' })).toBe(
+      expect(await needsApproval(shell, { cmd: 'rm -rf .git' })).toBe(
         expected,
       )
       expect(

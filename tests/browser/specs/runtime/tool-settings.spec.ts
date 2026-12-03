@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 const labels = [
   'Ask questions',
+  'Wait',
   'Read attachments',
   'Process attachments',
   'Delegate tasks',

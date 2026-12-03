@@ -6,7 +6,6 @@ import * as Catalogs from '@cv/convex/model/mcp/catalogs/records'
 import { connected } from '@cv/convex/model/mcp/runtime'
 import { _getExecution } from '@cv/convex/model/mcp/servers'
 import { createMcpBrokerTools } from '@cv/convex/model/tool/mcpBroker'
-import type { WireToolCall } from '@cv/core/tool-dispatch'
 import { mcpCatalogRoutes } from '@cv/sidecar/mcp/external/catalog-routes'
 import { CatalogSnapshots } from '@cv/sidecar/mcp/external/catalog-snapshots'
 import { mcpOperationRoutes } from '@cv/sidecar/mcp/external/operation-routes'
@@ -46,10 +45,8 @@ export async function mcpCatalogBackend() {
     return refreshCatalog(f.action, catalogId)
   }
   const approvals: { tools: string[] } = { tools: [] }
-  const wireCalls = new Map<string, WireToolCall>()
   const broker = await createMcpBrokerTools({
     operation: {
-      wireCalls,
       ctx: f.action,
       execution: f.execution,
       messageId: f.messageId,
@@ -98,7 +95,6 @@ export async function mcpCatalogBackend() {
     catalogId,
     publish,
     broker,
-    wireCalls,
     approvals,
     target,
     identity,

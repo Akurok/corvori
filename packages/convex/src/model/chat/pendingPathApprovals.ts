@@ -1,5 +1,5 @@
 import { acceptsProgramApproval } from '@cv/core/workspace/program'
-import { SHELL_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
 import { isCanonicalPathAllowed } from '@cv/core/workspace/path-policy'
 
@@ -28,7 +28,7 @@ export function pendingPathCall(part: unknown): part is PendingPart {
   if (!call.toolCallId || !call.approval?.id) return false
   const name = call.type.slice(5)
   return isFileTool(name)
-    || (name === SHELL_TOOL_NAME && !(call.input as { retry?: unknown })?.retry)
+    || (name === ToolNames.SHELL_TOOL_NAME && !(call.input as { retry?: unknown })?.retry)
 }
 
 function overlaps(part: unknown, paths: string[]) {

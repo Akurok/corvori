@@ -419,24 +419,6 @@ test('keeps the fullscreen draft open until the user chooses to review', async (
   await expect(expandedReview).toBeVisible()
 })
 
-test('dispatched shell approvals display target arguments and submit the original call ID', async ({
-  page,
-}) => {
-  await page.goto('/?fixture=subagent-approvals&id=child&dispatched')
-  await expect(picker(page)).toContainText('git push origin first')
-  await note(page).fill('Approve the dispatched shell target')
-  await note(page).press('ControlOrMeta+Enter')
-  await expect(picker(page)).toContainText('git push origin second')
-  expect((await mutations(page))[0].args).toMatchObject({
-    sessionId: 'parent',
-    childSessionId: 'child',
-    toolCallId: 'first',
-    approved: true,
-    note: 'Approve the dispatched shell target',
-  })
-  await resolveApproval(page)
-})
-
 test('remembering a path skips the overlapping pending prompt', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child&pathOverlap')
   await picker(page).getByRole('option', { name: /Allow access and edits/ })

@@ -8,10 +8,10 @@ import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
 import { sharedSessionId } from '../../lib/subagent'
 import {
-  SHELL_TOOL_PART_TYPE,
   type ShellToolPart,
   isShellToolPart,
 } from '../../lib/userShell'
+import * as ToolNames from '@cv/core/tool-names'
 import { generateId } from '../../lib/utils'
 import {
   getSegmentRow,
@@ -71,10 +71,10 @@ export async function runShellCommand(
   }
 
   const part: ShellToolPart = {
-    type: SHELL_TOOL_PART_TYPE,
+    type: ToolNames.SHELL_TOOL_PART_TYPE,
     toolCallId: clientSendId ?? generateId(),
     state: 'input-available',
-    input: { command },
+    input: { cmd: command },
   }
 
   const sender = { type: 'user' as const, id: ctx.userId }
@@ -136,7 +136,7 @@ export async function _beginUserShellWindow(
 
   const row = await getSegmentRow(ctx, messageId, 1, 0)
   const part = row?.parts.find(isShellToolPart)
-  if (!row || !part?.input?.command) return null
+  if (!row || !part?.input?.cmd) return null
 
   await patchSegmentParts(
     ctx,
@@ -162,7 +162,7 @@ export async function _beginUserShellWindow(
     workspace: session.workspace,
     shell: sender?.shell || undefined,
     allowInteractiveShells: true,
-    command: part.input.command,
+    command: part.input.cmd,
     toolCallId: part.toolCallId,
     startedAt: message._creationTime,
     ...(output?.jobId && {

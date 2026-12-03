@@ -54,10 +54,10 @@ async function needsApproval(
 ) {
   const tool = await createShellTool({ ...context, ...overrides })
   const predicate = tool.needsApproval as (input: {
-    command: string
+    cmd: string
     cwd?: string
   }) => Promise<boolean>
-  return predicate({ command, cwd })
+  return predicate({ cmd: command, cwd })
 }
 
 function approvalPreview(
@@ -72,7 +72,7 @@ function approvalPreview(
       state: 'approval-requested',
       toolCallId: 'test',
       approval: { id: 'test' },
-      input: { command, cwd },
+      input: { cmd: command, cwd },
     },
   )
 }
@@ -197,7 +197,7 @@ describe.skipIf(process.platform === 'win32')(
           const command = 'cat -- "${SESSION_DIR}/Nuke Sim.original.html"'
           expect(await needsApproval(command)).toBe(false)
           const outputs = await tool.execute!(
-            { command, wait_seconds: 2 },
+            { cmd: command, wait: 2 },
             { toolCallId: 'test', messages: [], context: undefined as never },
           )
           let result: ShellToolOutput | undefined
