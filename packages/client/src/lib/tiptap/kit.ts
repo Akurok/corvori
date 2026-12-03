@@ -61,7 +61,8 @@ export function editorKit({
     LineStarterKit.configure({
       codeBlock: false,
       hardBreak: false,
-      trailingNode: { notAfter: ['bulletList', 'orderedList'] },
+      // Enter can create a paragraph after these blocks as needed.
+      trailingNode: { notAfter: ['bulletList', 'orderedList', 'heading'] },
       sourceLinks,
       link: {
         protocols: ['attachment'],

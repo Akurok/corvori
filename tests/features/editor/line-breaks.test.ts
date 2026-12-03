@@ -3,6 +3,7 @@ import { BlockOpeners } from '@/lib/tiptap/extensions/block-openers'
 import { HardBreakKeys } from '@/lib/tiptap/extensions/hard-break'
 import { LineBreaks } from '@/lib/tiptap/extensions/line-breaks'
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
+import { editorKit } from '@/lib/tiptap/kit'
 import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
 import { Editor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
@@ -86,6 +87,35 @@ describe('LineBreaks', () => {
     e.commands.keyboardShortcut('Backspace')
     expect(serializeDocumentToMarkdown(e)).toBe(afterFirst)
   })
+
+  test.each([
+    ['# Head', 1],
+    ['- one', 2],
+    ['1. one\n\nBody', 2],
+  ] as const)('one Backspace removes the empty line after %j',
+    (markdown, enters) => {
+      editor = new Editor({
+        extensions: editorKit(),
+        content: markdown,
+        contentType: 'markdown',
+      })
+      const e = editor
+      const original = e.state.doc.toJSON()
+      e.commands.selectTextblockEnd()
+      const blockEnd = e.state.selection.from
+      for (let count = 0; count < enters; count++) {
+        e.commands.keyboardShortcut('Enter')
+      }
+      expect(e.state.selection.$from.depth).toBe(1)
+      expect(e.state.selection.$from.parent.content.size).toBe(0)
+
+      const event = new KeyboardEvent('keydown', { key: 'Backspace' })
+      const { view } = e
+      view.someProp('handleKeyDown', (handle) => handle(view, event))
+
+      expect(e.state.doc.toJSON()).toEqual(original)
+      expect(e.state.selection.from).toBe(blockEnd)
+    })
 
   test('Backspace after a heading is left to the default', () => {
     const e = open('# Head\n\nbody')

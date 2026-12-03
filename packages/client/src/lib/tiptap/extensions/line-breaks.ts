@@ -3,7 +3,7 @@ import { newlineKeepIndent } from '@/lib/tiptap/extensions/code-edit'
 import { inTopLevelParagraph } from '@/lib/tiptap/lines'
 import type { KeyboardShortcutCommand } from '@tiptap/core'
 import { Extension } from '@tiptap/core'
-import { TextSelection } from '@tiptap/pm/state'
+import { Selection, TextSelection } from '@tiptap/pm/state'
 
 /**
  * Makes a single Enter insert a line break rather than split the paragraph.
@@ -38,22 +38,32 @@ export const LineBreaks = Extension.create({
           if (editor.commands.splitListItem('listItem')) return true
         }
         return (
-          editor.commands.newlineInCode() ||
-          editor.commands.createParagraphNear() ||
-          editor.commands.liftEmptyBlock() ||
-          editor.commands.splitBlock()
+          editor.commands.newlineInCode()
+          || editor.commands.createParagraphNear()
+          || editor.commands.liftEmptyBlock()
+          || editor.commands.splitBlock()
         )
       },
 
-      // Backspace at the start of a paragraph takes the blank line away and
-      // leaves the line break, and a second press joins the lines
       Backspace: ({ editor }) => {
         const { state } = editor
         const { $from, empty } = state.selection
         if (!empty || !inTopLevelParagraph($from)) return false
         if ($from.parentOffset !== 0 || $from.index(0) === 0) return false
 
-        const previous = $from.node(0).child($from.index(0) - 1)
+        const previous = state.doc.child($from.index(0) - 1)
+        const start = $from.before()
+        // Joining across a list boundary can move the empty line into the list. dprint-ignore
+        if (previous.type.isInGroup('list') && $from.parent.content.size === 0) {
+          return editor.commands.command(({ tr }) => {
+            tr.delete(start, $from.after())
+            tr.setSelection(Selection.near(tr.doc.resolve(start), -1))
+            tr.scrollIntoView()
+            return true
+          })
+        }
+
+        // Keep one line break when joining prose paragraphs.
         if (previous.type.name !== 'paragraph' || previous.childCount === 0) {
           return false
         }
@@ -61,16 +71,12 @@ export const LineBreaks = Extension.create({
         const breakNode = state.schema.nodes.hardBreak
         if (!breakNode) return false
 
-        const start = $from.before()
-        return editor
-          .chain()
-          .command(({ tr }) => {
-            tr.replaceWith(start - 1, start + 1, breakNode.create())
-            // Leave the caret after the break, where the line now starts
-            tr.setSelection(TextSelection.create(tr.doc, start))
-            return true
-          })
-          .run()
+        return editor.commands.command(({ tr }) => {
+          tr.replaceWith(start - 1, start + 1, breakNode.create())
+          // Leave the caret after the break, where the line now starts
+          tr.setSelection(TextSelection.create(tr.doc, start))
+          return true
+        })
       },
     }
   },
