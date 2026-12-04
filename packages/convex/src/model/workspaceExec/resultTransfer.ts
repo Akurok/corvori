@@ -8,12 +8,13 @@ import { sidecarRequest } from '../sidecarTransport'
 import { storeTrackedToolOutput } from '../stream/engineOutput'
 import type { Invocation } from './parts'
 
-/** Retries transferring a terminal result without restarting its cell. */
+/** Retries transferring a result without restarting its cell. */
 export async function saveExecResult(
   run: Invocation,
   ref: ScriptRef,
   toolCallId: string,
   result: ExecResultInfo,
+  sequence?: number,
 ) {
   const { ctx, execution, setup, signal } = run
   const args = {
@@ -22,13 +23,14 @@ export async function saveExecResult(
     toolCallId,
     cellId: ref.id,
     bootId: ref.bootId,
+    ...(sequence !== undefined && { sequence }),
   }
   let storageId: Id<'_storage'> | undefined
   for (let attempt = 0; attempt < 2; attempt++) {
     signal.throwIfAborted()
     try {
       if (!storageId) {
-        const blob = await fetchResult(ref, result.bytes, signal)
+        const blob = await fetchResult({ ...ref, sequence }, result.bytes, signal)
         const messageId = setup.output._id
         storageId = await storeTrackedToolOutput(ctx, {
           ...execution,
@@ -48,12 +50,13 @@ export async function saveExecResult(
 }
 
 async function fetchResult(
-  ref: ScriptRef,
+  ref: ScriptRef & { sequence?: number },
   bytes: number,
   signal: AbortSignal,
 ) {
+  const min = ref.sequence === undefined ? EXEC_LIMITS.payload + 1 : 1
   if (
-    !Number.isSafeInteger(bytes) || bytes <= EXEC_LIMITS.payload
+    !Number.isSafeInteger(bytes) || bytes < min
     || bytes > EXEC_LIMITS.savedResult
   ) throw new Error('Invalid saved exec result size')
 
@@ -70,6 +73,23 @@ async function fetchResult(
   }
 
   return readResultBody(response.body, bytes)
+}
+
+export async function storeExecResult(
+  run: Invocation,
+  ref: ScriptRef,
+  toolCallId: string,
+  { sequence, storeResult }: ScriptCall,
+): Promise<ScriptReply> {
+  try {
+    if (!storeResult) throw new Error('Missing exec result')
+    const result = await saveExecResult(run, ref, toolCallId,
+      { bytes: storeResult.bytes, preview: '' }, sequence)
+    if (typeof result === 'string') return { sequence, value: result }
+  } catch {
+    run.signal.throwIfAborted()
+  }
+  return { sequence, error: 'Could not save the exec result' }
 }
 
 async function readResultBody(body: ReadableStream<Uint8Array>, bytes: number) {

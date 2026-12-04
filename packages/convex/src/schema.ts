@@ -291,7 +291,7 @@ export default defineSchema({
 
   execResults: defineTable(execResultSchema)
     .index('by_sessionId_number', ['sessionId', 'number'])
-    .index('by_messageId_version_call', ['messageId', 'version', 'toolCallId'])
+    .index('by_messageId_version_call', ['messageId', 'version', 'toolCallId', 'sequence'])
     .index('by_storageId', ['storageId']),
 
   shellReferences: defineTable(V.shellReferenceSchema)

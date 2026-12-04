@@ -30,13 +30,18 @@ export async function savedExecResult(
 }
 
 function ownsResult(row: Doc<'messageContents'>, ref: Doc<'execResults'>) {
-  return (row.parts as ScriptPart[]).some(part =>
+  const owner = (row.parts as ScriptPart[]).find(part =>
     part?.type === ToolNames.EXEC_TOOL_PART_TYPE
     && part.toolCallId === ref.toolCallId
-    && part.cellId === ref.cellId && part.state === 'output-available'
-    && part.execResultNumber === ref.number
-    && part.outputRef === ref.storageId
+    && part.cellId === ref.cellId
   )
+  if (ref.sequence !== undefined) {
+    return owner?.storedExecResults?.some(result =>
+      result.number === ref.number && result.storageId === ref.storageId
+    )
+  }
+  return owner?.state === 'output-available'
+    && owner.execResultNumber === ref.number && owner.outputRef === ref.storageId
 }
 
 export async function removeExecResultForBlob(

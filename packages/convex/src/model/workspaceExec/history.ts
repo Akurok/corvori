@@ -83,21 +83,37 @@ export function execHistory(
     const recoveredAnswers = children.filter(child =>
       child.scriptWaitingForInput && child.state === 'output-available'
     ).map(child => ({ question: child.input, answer: child.output }))
+    const savedResultIds = part.storedExecResults?.map(ref => `r${ref.number}`)
     if (
       part.state === 'output-error' && !media.length && !recoveredAnswers.length
+      && !savedResultIds?.length
     ) return annotated
 
     const text = part.state === 'output-error'
       ? JSON.stringify({
         error: part.errorText,
         ...(recoveredAnswers.length && { recoveredAnswers }),
+        ...(savedResultIds?.length && { savedResultIds }),
       })
-      : typeof part.output === 'string'
-      ? part.output
-        : JSON.stringify(part.output ?? null)
+      : scriptResultText(part.output, savedResultIds)
 
     return { ...annotated, state: 'output-available', output: { text, media } }
   }) as UIMessage['parts']
+}
+
+function scriptResultText(output: unknown, savedResultIds?: string[]) {
+  if (!savedResultIds?.length) {
+    return typeof output === 'string' ? output : JSON.stringify(output ?? null)
+  }
+  let result = output ?? null
+  if (typeof output === 'string') {
+    try {
+      result = JSON.parse(output)
+    } catch {
+      // An offloaded output may only have its text preview available.
+    }
+  }
+  return JSON.stringify({ result, savedResultIds })
 }
 
 export function execHistoryTools(): ToolSet {

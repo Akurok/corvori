@@ -1,5 +1,6 @@
 import { deleteVersions } from '@cv/convex/model/messageContents'
 import { resolvePart } from '@cv/convex/model/stream/historyContent'
+import { cleanUpOffloadedOutputs } from '@cv/convex/model/stream/lifecycleCleanup'
 import { execHistory, execHistoryTools } from '@cv/convex/model/workspaceExec/history'
 import { savedExecResult } from '@cv/convex/model/workspaceExec/resultRecords'
 import { EXEC_LIMITS } from '@cv/core/workspace/exec'
@@ -166,4 +167,112 @@ test('reports an unsaved result when storage fails both attempts', async () => {
   })
   expect(f.rows('execResults')).toHaveLength(0)
   expect(script.parent().outputRef).toBeUndefined()
+})
+
+test('stores snapshots, retries once per call, and preserves IDs after a later script error', async () => {
+  const f = execResultFixture()
+  f.faults.store = 1
+  f.faults.afterCommit = 1
+  let executions = 0
+  const first = f.run(`
+    const text = await tools.web_fetch({ url: 'fixture' });
+    const saved = await results.store(text.repeat(50));
+    const value = { count: 7 };
+    const [snapshot] = await Promise.all([
+      results.store(value), results.store(false),
+    ]);
+    value.count = 8;
+    if ((await results.load(snapshot)).count !== 7) throw new Error('Bad snapshot');
+    if (saved !== 'r1') throw new Error('Bad saved ID');
+    throw new Error('script ended after saving');
+  `, {
+    web_fetch: tool({
+      inputSchema: z.object({ url: z.string() }),
+      execute: async () => {
+        executions++
+        return 'é'.repeat(3_000)
+      },
+    }),
+  })
+  expect(await first.result).toBe('settled')
+  expect(f.faults).toEqual({ store: 0, afterCommit: 0 })
+  expect(executions).toBe(1)
+  expect(first.parent().errorText).toContain('script ended after saving')
+  const refs = first.parent().storedExecResults!
+  expect(refs.map(ref => ref.number)).toEqual([1, 2, 3])
+  expect(f.rows('execResults')).toHaveLength(3)
+  expect(await f.blobs.get(refs[0]!.storageId)?.text())
+    .toBe(JSON.stringify('é'.repeat(150_000)))
+  await cleanUpOffloadedOutputs(f.ctx, first.execution.streamId)
+  expect(f.deletedStorage).toEqual([])
+
+  const replay = await convertToModelMessages([{
+    role: 'assistant',
+    parts: execHistory(first.content.parts as UIMessage['parts']),
+  }], { tools: execHistoryTools() })
+  const message = JSON.stringify(replay.at(-1))
+  expect(message).toContain('savedResultIds')
+  expect(message).toContain('r1')
+  expect(message).not.toContain(refs[0]!.storageId)
+  expect(message.length).toBeLessThan(3_000)
+
+  const otherSession = f.run('return await results.load("r1")', {}, 'child')
+  expect(await otherSession.result).toBe('settled')
+  expect(otherSession.parent().errorText).toContain('Saved exec result is unavailable')
+
+  await server.close()
+  await start()
+
+  const later = f.run('return (await results.load("r1")).length')
+  expect(await later.result).toBe('settled')
+  expect(later.parent().output).toBe('150000')
+  await deleteVersions(f.ctx, first.content.messageId as never)
+  expect(f.deletedStorage).toEqual(refs.map(ref => ref.storageId))
+  expect(await savedExecResult(f.ctx, { ...later.execution, id: 'r1' })).toBeNull()
+})
+
+test('enforces the cumulative UTF-8 store budget and publishes no ID for a failed save', async () => {
+  const f = execResultFixture()
+  f.faults.store = 2
+  const value = `'é'.repeat(${(EXEC_LIMITS.savedResult - 2) / 2})`
+  const failed = f.run(`return await results.store(${value})`)
+  expect(await failed.result).toBe('settled')
+  expect(failed.parent().errorText).toContain('Could not save the exec result')
+  expect(f.rows('execResults')).toHaveLength(0)
+
+  const script = f.run(`
+    const id = await results.store(${value});
+    try { await results.store(null); } catch (error) {
+      return { id, error: error.message };
+    }
+  `)
+  expect(await script.result).toBe('settled')
+  expect(JSON.parse(String(script.parent().output))).toEqual({
+    id: 'r1', error: 'Stored exec results exceed the 4 MiB store limit',
+  })
+  expect(f.rows('execResults')).toHaveLength(1)
+  expect(f.blobs.get(script.parent().storedExecResults![0]!.storageId)?.size)
+    .toBe(EXEC_LIMITS.savedResult)
+})
+
+test('explicit stores and large returns from the same script get distinct IDs', async () => {
+  const f = execResultFixture()
+  const script = f.run(`
+    await results.store({ count: 7 });
+    return 'x'.repeat(${EXEC_LIMITS.payload});
+  `)
+  expect(await script.result).toBe('settled')
+  expect(script.parent().storedExecResults?.map(ref => ref.number)).toEqual([1])
+  expect(JSON.parse(String(script.parent().output))).toMatchObject({
+    status: 'result_saved', id: 'r2',
+  })
+  const later = f.run(`
+    const snapshot = await results.load('r1');
+    const returned = await results.load('r2');
+    return { count: snapshot.count, length: returned.length };
+  `)
+  expect(await later.result).toBe('settled')
+  expect(JSON.parse(String(later.parent().output))).toEqual({
+    count: 7, length: EXEC_LIMITS.payload,
+  })
 })

@@ -1,3 +1,4 @@
+import { EXEC_TOOL_PART_TYPE } from '@cv/core/tool-names'
 import { isSavedExecResult } from '@cv/core/workspace/exec'
 import type { Infer } from 'convex/values'
 
@@ -231,7 +232,10 @@ function exportMessage(
 function sanitizeParts(parts: unknown[]) {
   return parts.map((part) => {
     if (!isRecord(part)) return part
-    if (isSavedExecResult(part)) return archiveExecResult(part)
+    if (part.type === EXEC_TOOL_PART_TYPE) {
+      const { storedExecResults: _stores, ...portable } = part
+      return isSavedExecResult(part) ? archiveExecResult(portable) : portable
+    }
     if (part.type !== 'file') return part
 
     const filename =

@@ -1,6 +1,6 @@
 import * as ToolNames from '@cv/core/tool-names'
 import { EXEC_LIMITS, unavailableExecResult } from '@cv/core/workspace/exec'
-import type { Doc, Id } from '../../_generated/dataModel'
+import type { Doc } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { CommitExecResultArgs } from '../../validators/execResults'
@@ -23,20 +23,41 @@ export async function commitExecResult(
     && part.toolCallId === args.toolCallId
     && part.cellId === args.cellId && part.bootId === args.bootId
   )
-  if (part?.state === 'output-available') return true
+  if (args.sequence === undefined && part?.state === 'output-available') return true
   if (part?.state !== 'input-available') return false
 
   assertResultSize(args)
-  const { bytes, preview, storageId } = args
-  const saved = storageId
-    ? await bindResult(ctx, row, { ...args, storageId })
-    : undefined
-  if (storageId && saved === undefined) return false
+  const saved = await bindResult(ctx, row, args)
+  if (!saved && (args.storageId || args.sequence !== undefined)) return false
 
+  const next = args.sequence !== undefined && saved
+    ? appendStore(part, saved)
+    : completeResult(part, args, saved)
+  if (next !== part) {
+    await patchSegmentParts(ctx, row.messageId, row,
+      row.parts.map(item => item === part ? next : item))
+  }
+  await renewStreamLease(ctx, stream)
+  return args.sequence !== undefined && saved ? `r${saved.number}` : true
+}
+
+type SavedResultRef = Pick<Doc<'execResults'>, 'number' | 'storageId'>
+
+function appendStore(part: ScriptPart, { number, storageId }: SavedResultRef) {
+  const refs = part.storedExecResults ?? []
+  if (refs.some(ref => ref.number === number)) return part
+  return { ...part, storedExecResults: [...refs, { number, storageId }] }
+}
+
+function completeResult(
+  part: ScriptPart,
+  { bytes, preview }: CommitExecResultArgs,
+  saved?: SavedResultRef,
+) {
   const output = saved
     ? { status: 'result_saved', id: `r${saved.number}`, bytes, preview }
     : unavailableExecResult({ bytes, preview })
-  const complete = {
+  return {
     ...part,
     state: 'output-available',
     output: JSON.stringify(output),
@@ -45,26 +66,18 @@ export async function commitExecResult(
       execResultNumber: saved.number,
     }),
   }
-
-  await patchSegmentParts(ctx, row.messageId, row,
-    row.parts.map(item => item === part ? complete : item))
-  await renewStreamLease(ctx, stream)
-
-  return true
 }
 
 async function bindResult(
   ctx: MutationCtx,
   row: Doc<'messageContents'>,
-  { bytes, storageId, toolCallId, cellId }: CommitExecResultArgs & {
-    storageId: Id<'_storage'>
-  },
+  { bytes, storageId, toolCallId, cellId, sequence }: CommitExecResultArgs,
 ) {
   const existing = await ctx.db.query('execResults')
     .withIndex('by_messageId_version_call',
       q =>
         q.eq('messageId', row.messageId).eq('version', row.version)
-          .eq('toolCallId', toolCallId))
+          .eq('toolCallId', toolCallId).eq('sequence', sequence))
     .unique()
   if (existing) {
     if (existing.cellId === cellId && existing.contentId === row._id) {
@@ -72,6 +85,7 @@ async function bindResult(
     }
     return
   }
+  if (!storageId) return
 
   const session = await ctx.db.get(row.sessionId)
   if (!session) return
@@ -84,6 +98,7 @@ async function bindResult(
     version: row.version,
     toolCallId,
     cellId,
+    ...(sequence !== undefined && { sequence }),
     number,
     storageId,
     bytes,
@@ -92,10 +107,13 @@ async function bindResult(
   return { number, storageId }
 }
 
-function assertResultSize({ bytes, preview }: CommitExecResultArgs) {
+function assertResultSize({ bytes, preview, sequence }: CommitExecResultArgs) {
   const previewBytes = new TextEncoder().encode(preview).byteLength
-  const valid = Number.isSafeInteger(bytes) && bytes > EXEC_LIMITS.payload
+  const min = sequence === undefined ? EXEC_LIMITS.payload + 1 : 1
+  const valid = Number.isSafeInteger(bytes) && bytes >= min
     && bytes <= EXEC_LIMITS.savedResult
     && previewBytes <= EXEC_LIMITS.resultPreview
-  if (!valid) error('Invalid saved exec result size', 400)
+  const validSequence = sequence === undefined
+    || (Number.isSafeInteger(sequence) && sequence >= 1 && sequence <= EXEC_LIMITS.calls)
+  if (!valid || !validSequence) error('Invalid saved exec result', 400)
 }

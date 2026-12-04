@@ -11,6 +11,7 @@ import { attachApprovalPreviews } from '../stream/engineApproval'
 import { offloadToolOutputs } from '../stream/engineOutput'
 import type { PreparedStreamStep } from '../stream/engineSetup'
 import { patchMessage } from '../stream/engineStep'
+import type { StoredExecResult } from './resultRefs'
 
 export type Invocation = {
   ctx: ActionCtx
@@ -29,6 +30,7 @@ export type ScriptPart = {
   scriptId?: string
   scriptInterrupted?: boolean
   execResultNumber?: number
+  storedExecResults?: StoredExecResult[]
   outputRef?: Id<'_storage'>
   cellId?: string
   bootId?: string

@@ -6,6 +6,7 @@ import {
 } from '@cv/core/workspace/read-image'
 
 import type { Id } from '../../_generated/dataModel'
+import type { StoredExecResult } from '../workspaceExec/resultRefs'
 
 /** Size threshold for tool outputs to be offloaded as blobs to the storage. */
 export const OFFLOAD_THRESHOLD = 8_000
@@ -22,6 +23,7 @@ type ToolPartRecord = {
   preliminary?: boolean
   toolCallId?: string
   outputRef?: Id<'_storage'>
+  storedExecResults?: StoredExecResult[]
 }
 
 function asRecord(part: unknown): ToolPartRecord | null {
@@ -137,6 +139,10 @@ export function collectToolOutputStorageIds(
   const ids: Id<'_storage'>[] = []
   for (const part of parts) {
     if (hasOutputRef(part)) ids.push(part.outputRef)
+    const record = asRecord(part)
+    if (record?.type === ToolNames.EXEC_TOOL_PART_TYPE) {
+      for (const ref of record.storedExecResults ?? []) ids.push(ref.storageId)
+    }
   }
   return ids
 }

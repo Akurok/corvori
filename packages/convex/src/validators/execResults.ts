@@ -9,6 +9,7 @@ export const execResultSchema = v.object({
   version: v.number(),
   toolCallId: v.string(),
   cellId: v.string(),
+  sequence: v.optional(v.number()),
   storageId: v.id('_storage'),
   bytes: v.number(),
 })
@@ -18,6 +19,7 @@ export const commitExecResultValidator = streamExecutionArgsValidator.extend(
     toolCallId: v.string(),
     cellId: v.string(),
     bootId: v.string(),
+    sequence: v.optional(v.number()),
     storageId: v.optional(v.id('_storage')),
     bytes: v.number(),
     preview: v.string(),

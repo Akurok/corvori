@@ -1,6 +1,6 @@
 import { shellLabel } from '../shell/name'
 import * as ToolNames from '../tool-names'
-import { inline } from '../utils/strings'
+import { dedent, inline } from '../utils/strings'
 import { EXEC_LIMITS } from '../workspace/exec'
 
 const webFetch = 'Fetch a web page and return its main content as markdown.'
@@ -169,14 +169,33 @@ const readMcpOutput = inline`
   complete JSON.`
 
 const exec = inline`
-  Run a script supplied as an async JavaScript function body and return its JSON
-  result. Call any available tool with await tools.tool_name(args) or
-  await tools[name](args).
-  Use Promise.all or Promise.allSettled to run independent operations in parallel.
+  Run an async JavaScript function and return its JSON result. Call any available
+  tool with await tools.tool_name(args) or await tools[name](args). Use Promise.all
+  or Promise.allSettled to run independent operations in parallel.
   Returns over ${EXEC_LIMITS.payload / 1024} KiB are saved up to
-  ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB. Use await results.load(id)
-  in a later exec call in this session to work with the saved JSON. Each exec call
-  can load up to ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB total.`
+  ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB. Use await results.store(value)
+  to save a JSON snapshot of any size within that limit and get a short ID.
+  Use await results.load(id) to read it in this session. Each exec call can
+  load up to ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB and explicitly store
+  up to ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB in total.` + '\n\n'
+  + dedent`
+  Example, assuming the first call returns "r1":
+  ${'```'}js
+  // First exec
+  return await results.store([3, 5, 8]);
+
+  // Later exec in the same session
+  const values = await results.load("r1");
+  return values.reduce((sum, value) => sum + value, 0);
+  ${'```'}` + '\n\n'
+  + dedent`
+  Another example:
+  ${'```'}js
+  const rows = await results.load("r1");
+  const overdue = rows.filter(row => row.daysOverdue > 0);
+  const id = await results.store(overdue);
+  return { id, count: overdue.length };
+  ${'```'}`
 
 const list = 'List all the available tools.'
 

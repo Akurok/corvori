@@ -1,12 +1,17 @@
 import { EXEC_LIMITS, type ScriptInput, type ScriptReply, type ScriptState } from '@cv/core/workspace/exec'
 import { Worker } from 'node:worker_threads'
 
-export type WorkerResult = { state: ScriptState; resultJson?: string }
+export type WorkerResult = {
+  state: ScriptState
+  resultJson?: string
+  stores?: [number, string][]
+}
 
 type Cell = {
   worker: Worker
   state: ScriptState
   resultJson?: string
+  stores: Map<number, string>
   idle: Promise<void>
   ready?: () => void
   timer?: ReturnType<typeof setTimeout>
@@ -36,11 +41,18 @@ function waitForWorker(cell: Cell) {
   cell.watchdog.unref()
 }
 
-function update(id: string, cell: Cell, { state, resultJson }: WorkerResult) {
+function update(id: string, cell: Cell, { state, resultJson, stores }: WorkerResult) {
   if (cells.get(id) !== cell || cell.state.state !== 'running') return
   clearTimeout(cell.watchdog)
   cell.state = state
   cell.resultJson = resultJson
+  const pendingStores = new Set(state.state === 'running'
+    ? state.calls.filter(call => call.storeResult).map(call => call.sequence)
+    : [])
+  for (const sequence of cell.stores.keys()) {
+    if (!pendingStores.has(sequence)) cell.stores.delete(sequence)
+  }
+  for (const [sequence, json] of stores ?? []) cell.stores.set(sequence, json)
   cell.ready?.()
   cell.ready = undefined
   if (state.state !== 'running') {
@@ -67,6 +79,7 @@ export async function startCell(id: string, input: ScriptInput) {
   const cell: Cell = {
     worker,
     state: { state: 'running', calls: [] },
+    stores: new Map(),
     idle: Promise.resolve(),
   }
 
@@ -121,8 +134,9 @@ export async function cancelCell(id: string) {
   await cell.worker.terminate()
 }
 
-export function cellResult(id: string) {
-  return cells.get(id)?.resultJson
+export function cellResult(id: string, sequence?: number) {
+  const cell = cells.get(id)
+  return sequence === undefined ? cell?.resultJson : cell?.stores.get(sequence)
 }
 
 export async function drainCells() {

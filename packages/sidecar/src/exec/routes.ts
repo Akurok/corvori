@@ -9,6 +9,7 @@ const ref = z.object({ id: z.string().min(1).max(512), bootId: z.string() })
 const start = ref.extend({
   code: z.string().max(EXEC_LIMITS.source),
 })
+const result = ref.extend({ sequence: z.number().int().positive().optional() })
 const advance = ref.extend({
   replies: z.array(z.object({
     sequence: z.number().int().positive(),
@@ -41,8 +42,8 @@ export const execRoutes = new Hono()
     return c.json({ ok: true })
   })
   .post('/result', async c => {
-    const req = ref.parse(await c.req.json())
-    const json = req.bootId === bootId ? cellResult(req.id) : undefined
+    const req = result.parse(await c.req.json())
+    const json = req.bootId === bootId ? cellResult(req.id, req.sequence) : undefined
     if (json === undefined) return c.notFound()
     return c.body(json, 200, { 'Content-Type': 'application/json' })
   })

@@ -10,7 +10,7 @@ import { STEP_DEADLINE_REASON, watchForStop } from '../stream/engineWatchdog'
 import { isPendingSleep, nextSleepDeadline } from '../stream/sleep'
 import { type ChildResult, discoverTools, runChild, unknownOutcome } from './children'
 import { childId, type Invocation, type Journal, scriptJournal, type ScriptPart } from './parts'
-import { loadExecResult, saveExecResult } from './resultTransfer'
+import { loadExecResult, saveExecResult, storeExecResult } from './resultTransfer'
 import { savedShell } from './shell'
 
 type Outcome = 'none' | 'settled' | 'blocked' | 'handoff'
@@ -149,12 +149,19 @@ async function settle(
 }
 
 function guestOnlyCall(call: ScriptCall) {
-  return call.loadResult !== undefined || isExecTool(call.name)
+  return call.loadResult !== undefined || call.storeResult !== undefined
+    || isExecTool(call.name)
     || call.name === ToolNames.DISPATCH_ERROR_TOOL
 }
 
-function dispatchGuestCall(run: Invocation, call: ScriptCall) {
+function dispatchGuestCall(
+  run: Invocation,
+  ref: ScriptRef,
+  parent: ScriptPart,
+  call: ScriptCall,
+) {
   if (call.loadResult) return loadExecResult(run, call)
+  if (call.storeResult) return storeExecResult(run, ref, parent.toolCallId!, call)
   return isExecDiscoveryTool(call.name)
     ? discoverTools(run, call)
     : Promise.resolve({
@@ -234,7 +241,7 @@ async function drive(
 
       for (const call of next) {
         const dispatch = guestOnlyCall(call)
-          ? dispatchGuestCall(childRun, call)
+          ? dispatchGuestCall(childRun, ref, parent, call)
           : runChild(childRun, journal, parent, call)
         const job = dispatch.then(result => ({
           call,

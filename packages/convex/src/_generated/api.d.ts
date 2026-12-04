@@ -472,6 +472,7 @@ import type * as model_workspaceExec_parts from "../model/workspaceExec/parts.js
 import type * as model_workspaceExec_probe from "../model/workspaceExec/probe.js";
 import type * as model_workspaceExec_resultCommit from "../model/workspaceExec/resultCommit.js";
 import type * as model_workspaceExec_resultRecords from "../model/workspaceExec/resultRecords.js";
+import type * as model_workspaceExec_resultRefs from "../model/workspaceExec/resultRefs.js";
 import type * as model_workspaceExec_resultTransfer from "../model/workspaceExec/resultTransfer.js";
 import type * as model_workspaceExec_shell from "../model/workspaceExec/shell.js";
 import type * as model_workspaceExec_status from "../model/workspaceExec/status.js";
@@ -1020,6 +1021,7 @@ declare const fullApi: ApiFromModules<{
   "model/workspaceExec/probe": typeof model_workspaceExec_probe;
   "model/workspaceExec/resultCommit": typeof model_workspaceExec_resultCommit;
   "model/workspaceExec/resultRecords": typeof model_workspaceExec_resultRecords;
+  "model/workspaceExec/resultRefs": typeof model_workspaceExec_resultRefs;
   "model/workspaceExec/resultTransfer": typeof model_workspaceExec_resultTransfer;
   "model/workspaceExec/shell": typeof model_workspaceExec_shell;
   "model/workspaceExec/status": typeof model_workspaceExec_status;

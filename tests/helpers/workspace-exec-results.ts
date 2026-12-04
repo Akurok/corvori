@@ -1,4 +1,5 @@
 import type { ActionCtx } from '@cv/convex/_generated/server'
+import { patchSegmentParts } from '@cv/convex/model/messageContents'
 import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
 import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
 import type { ScriptPart } from '@cv/convex/model/workspaceExec/parts'
@@ -21,6 +22,7 @@ export function execResultFixture() {
   const blobs = new Map<string, Blob>()
   let nextCall = 0
   let nextBlob = 0
+  let mutationTail = Promise.resolve()
   const faults = { store: 0, afterCommit: 0 }
 
   function run(code: string, tools: ToolSet = {}, sessionId = 'main') {
@@ -72,29 +74,34 @@ export function execResultFixture() {
     return { result, execution, content, parent: () => content.parts[0]! }
   }
 
-  function context(content: { parts: ScriptPart[] }) {
+  function context(content: { messageId: string; parts: ScriptPart[] }) {
     return {
-      runMutation: async (
+      runMutation: (
         ref: Parameters<typeof getFunctionName>[0],
         args: never,
       ) => {
-        switch (getFunctionName(ref)) {
-          case 'streams:_patchMessage':
-            content.parts = (args as { parts: ScriptPart[] }).parts
-            return true
-          case 'streams:_trackOffloadedOutput':
-            return _trackOffloadedOutput(db.ctx, args)
-          case 'streams:_commitExecResult': {
-            const result = await commitExecResult(db.ctx, args)
-            if (faults.afterCommit > 0) {
-              faults.afterCommit--
-              throw new Error('Simulated lost commit response')
+        const mutation = mutationTail.then(async () => {
+          switch (getFunctionName(ref)) {
+            case 'streams:_patchMessage':
+              await patchSegmentParts(db.ctx, content.messageId as never, content as never,
+                (args as { parts: ScriptPart[] }).parts)
+              return true
+            case 'streams:_trackOffloadedOutput':
+              return _trackOffloadedOutput(db.ctx, args)
+            case 'streams:_commitExecResult': {
+              const result = await commitExecResult(db.ctx, args)
+              if (faults.afterCommit > 0) {
+                faults.afterCommit--
+                throw new Error('Simulated lost commit response')
+              }
+              return result
             }
-            return result
+            default:
+              return true
           }
-          default:
-            return true
-        }
+        })
+        mutationTail = mutation.then(() => {}, () => {})
+        return mutation
       },
       runQuery: async (
         ref: Parameters<typeof getFunctionName>[0],

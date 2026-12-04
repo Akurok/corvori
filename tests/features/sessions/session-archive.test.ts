@@ -87,7 +87,7 @@ describe('session archive import', () => {
     expect(rows('messages')[1].role).toBe('user')
   })
 
-  test('keeps saved execute previews out of the result namespace on export and import', async () => {
+  test('strips saved exec references on export and import', async () => {
     const { ctx, rows } = makeCtx()
     const sessionId = 'origin' as Id<'sessions'>
     const ownerId = 'users_1' as Id<'users'>
@@ -99,6 +99,7 @@ describe('session archive import', () => {
       state: 'output-available',
       execResultNumber: 1,
       outputRef: 'saved-blob',
+      storedExecResults: [{ number: 2, storageId: 'snapshot-blob' }],
       output: JSON.stringify({
         status: 'result_saved',
         id: 'r1',
@@ -117,6 +118,7 @@ describe('session archive import', () => {
     expect(JSON.stringify(exportedPart)).not.toContain('saved-blob')
     expect(exportedPart).toHaveProperty('output', expect.stringContaining('result_unavailable'))
     expect(exportedPart).not.toHaveProperty('execResultNumber')
+    expect(exportedPart).not.toHaveProperty('storedExecResults')
 
     await importOne(ctx, {
       subject: 'sub_1',

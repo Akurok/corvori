@@ -1,6 +1,6 @@
 import { EVAL_LIMITS } from '@cv/core/interpreter/limits'
 import * as ToolNames from '@cv/core/tool-names'
-import { EXEC_LIMITS, EXEC_RESULT_LOAD_LIMIT_ERROR, execResultNumber, type ScriptCall, type ScriptInput, type ScriptReply, unavailableExecResult } from '@cv/core/workspace/exec'
+import { EXEC_LIMITS, EXEC_RESULT_LOAD_LIMIT_ERROR, EXEC_RESULT_STORE_LIMIT_ERROR, execResultNumber, type ScriptCall, type ScriptInput, type ScriptReply, unavailableExecResult } from '@cv/core/workspace/exec'
 import { convexToJson, type Value } from 'convex/values'
 import { parentPort, workerData } from 'node:worker_threads'
 import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from 'quickjs-emscripten'
@@ -16,28 +16,34 @@ runtime.setInterruptHandler(() => Date.now() >= deadline)
 const vm = runtime.newContext()
 const pending = new Map<number, QuickJSDeferredPromise>()
 const requests = new Map<number, ScriptCall>()
+const unpublishedStores = new Map<number, string>()
 let sequence = 0
 let totalInputBytes = 0
 let loadedResultBytes = 0
+let storedResultBytes = 0
+
+function queueCall(call: Omit<ScriptCall, 'sequence'>) {
+  if (++sequence > EXEC_LIMITS.calls) {
+    throw new Error('Tool call limit exceeded')
+  }
+  const ticket = vm.newPromise()
+  pending.set(sequence, ticket)
+  requests.set(sequence, { ...call, sequence })
+  return ticket.handle
+}
 
 function dispatch(
   name: string,
   json: string,
   loadResult?: ScriptCall['loadResult'],
 ) {
-  if (++sequence > EXEC_LIMITS.calls) {
-    throw new Error('Tool call limit exceeded')
-  }
   totalInputBytes += Buffer.byteLength(json)
   if (totalInputBytes > EXEC_LIMITS.payload) {
     throw new Error('Workspace call inputs exceed the script limit')
   }
   const args: unknown = JSON.parse(json)
   convexToJson(args as Value)
-  const ticket = vm.newPromise()
-  pending.set(sequence, ticket)
-  requests.set(sequence, { sequence, name, input: args, loadResult })
-  return ticket.handle
+  return queueCall({ name, input: args, loadResult })
 }
 
 vm.newFunction('dispatch', (nameArg, inputArg) => {
@@ -57,6 +63,21 @@ vm.newFunction('dispatchResult', inputArg => {
   return dispatch('results.load', JSON.stringify(id), { remainingBytes })
 }).consume((fn) => vm.setProp(vm.global, 'dispatchResult', fn))
 
+vm.newFunction('storeResult', inputArg => {
+  if (vm.typeof(inputArg) !== 'string') {
+    throw new Error('Expected a JSON-serializable value to store')
+  }
+  const json = vm.getString(inputArg)
+  const bytes = Buffer.byteLength(json)
+  if (storedResultBytes + bytes > EXEC_LIMITS.savedResult) {
+    throw new Error(EXEC_RESULT_STORE_LIMIT_ERROR)
+  }
+  const ticket = queueCall({ name: 'results.store', input: null, storeResult: { bytes } })
+  storedResultBytes += bytes
+  unpublishedStores.set(sequence, json)
+  return ticket
+}).consume(fn => vm.setProp(vm.global, 'storeResult', fn))
+
 // Capture JSON primitives before guest code runs. Only strings cross this bridge.
 const bindings = `(() => {
   const { parse, stringify } = JSON;
@@ -64,8 +85,10 @@ const bindings = `(() => {
   const info = ${JSON.stringify(ToolNames.INFO_TOOL_NAME)};
   const call = globalThis.dispatch;
   const load = globalThis.dispatchResult;
+  const store = globalThis.storeResult;
   delete globalThis.dispatch;
   delete globalThis.dispatchResult;
+  delete globalThis.storeResult;
   const invoke = async (name, args) => parse(await call(name, stringify(args)));
   const tools = new Proxy(Object.freeze(Object.create(null)), {
     get(_target, name) {
@@ -76,7 +99,10 @@ const bindings = `(() => {
     },
   });
   Object.defineProperty(globalThis, 'tools', { value: tools });
-  const results = Object.freeze({ load: async id => parse(await load(id)) });
+  const results = Object.freeze({
+    load: async id => parse(await load(id)),
+    store: async value => parse(await store(stringify(value))),
+  });
   Object.defineProperty(globalThis, 'results', { value: results });
 })()`
 
@@ -189,7 +215,12 @@ function advance(replies: ScriptReply[]) {
   deadline = Date.now() + EVAL_LIMITS.executionMs
   try {
     replies.forEach(deliver)
-    port.postMessage(inspect())
+    const result = inspect()
+    if (result.state.state === 'running' && unpublishedStores.size) {
+      result.stores = [...unpublishedStores]
+      unpublishedStores.clear()
+    }
+    port.postMessage(result)
   } catch (cause) {
     port.postMessage({
       state: {

@@ -14,6 +14,7 @@ export type ScriptCall = {
   name: string
   input: unknown
   loadResult?: { remainingBytes: number }
+  storeResult?: { bytes: number }
 }
 
 export type ScriptReply = {
@@ -44,6 +45,10 @@ export type ScriptRef = {
 export const EXEC_RESULT_LOAD_LIMIT_ERROR = `Saved exec results exceed the ${
   EXEC_LIMITS.savedResult / 1024 / 1024
 } MiB load limit`
+
+export const EXEC_RESULT_STORE_LIMIT_ERROR = `Stored exec results exceed the ${
+  EXEC_LIMITS.savedResult / 1024 / 1024
+} MiB store limit`
 
 export function unavailableExecResult(result: ExecResultInfo) {
   return {
