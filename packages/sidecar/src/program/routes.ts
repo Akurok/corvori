@@ -2,7 +2,7 @@ import { PROGRAM_LIMITS } from '@cv/core/workspace/program'
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { advanceCell, cancelCell, startCell } from './operations'
+import { advanceCell, cancelCell, cellResult, startCell } from './operations'
 
 const bootId = randomUUID()
 const ref = z.object({ id: z.string().min(1).max(512), bootId: z.string() })
@@ -13,6 +13,7 @@ const advance = ref.extend({
   replies: z.array(z.object({
     sequence: z.number().int().positive(),
     value: z.unknown().optional(),
+    resultJson: z.string().max(PROGRAM_LIMITS.savedResult).optional(),
     error: z.string().optional(),
   })).max(PROGRAM_LIMITS.calls),
   parked: z.boolean().optional(),
@@ -38,4 +39,10 @@ export const programRoutes = new Hono()
     const req = ref.parse(await c.req.json())
     if (req.bootId === bootId) await cancelCell(req.id)
     return c.json({ ok: true })
+  })
+  .post('/result', async c => {
+    const req = ref.parse(await c.req.json())
+    const json = req.bootId === bootId ? cellResult(req.id) : undefined
+    if (json === undefined) return c.notFound()
+    return c.body(json, 200, { 'Content-Type': 'application/json' })
   })

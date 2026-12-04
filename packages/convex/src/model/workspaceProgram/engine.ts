@@ -10,6 +10,7 @@ import { STEP_DEADLINE_REASON, watchForStop } from '../stream/engineWatchdog'
 import { isPendingSleep, nextSleepDeadline } from '../stream/sleep'
 import { type ChildResult, discoverTools, runChild, unknownOutcome } from './children'
 import { type CellPart, childId, type Invocation, type Journal, programJournal } from './parts'
+import { loadProgramResult, saveProgramResult } from './resultTransfer'
 import { savedShell } from './shell'
 
 type Outcome = 'none' | 'settled' | 'blocked' | 'handoff'
@@ -21,16 +22,18 @@ async function advance(
   signal: AbortSignal,
   parked = false,
 ) {
-  try {
-    return await postSidecar<ProgramState>(endpoint + 'advance', {
-      ...ref,
-      replies,
-      parked,
-    }, AbortSignal.any([signal, AbortSignal.timeout(10_000)]))
-  } catch {
-    signal.throwIfAborted()
-    return { state: 'lost' } as const
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await postSidecar<ProgramState>(endpoint + 'advance', {
+        ...ref,
+        replies,
+        parked,
+      }, AbortSignal.any([signal, AbortSignal.timeout(10_000)]))
+    } catch {
+      signal.throwIfAborted()
+    }
   }
+  return { state: 'lost' } as const
 }
 
 async function open(
@@ -100,8 +103,15 @@ async function settle(
   journal: Journal,
   parent: CellPart,
   state: Exclude<ProgramState, { state: 'running' }>,
+  ref: ProgramRef,
 ) {
   if (state.state === 'complete') {
+    if (state.result) {
+      if (!await saveProgramResult(run, ref, parent.toolCallId!, state.result)) {
+        throw new Error('Workspace turn ended')
+      }
+      return
+    }
     await journal.put({
       ...parent,
       state: 'output-available',
@@ -128,7 +138,8 @@ async function settle(
     })
   }
   const error = state.state === 'lost'
-    ? 'Workspace program interrupted by sidecar loss'
+    ? 'Execution interrupted by server loss; full result unavailable. '
+      + 'Completed tools may already have run.'
     : state.error
   await journal.put({
     ...parent,
@@ -138,10 +149,12 @@ async function settle(
 }
 
 function guestOnlyCall(call: ProgramCall) {
-  return isProgramTool(call.name) || call.name === ToolNames.DISPATCH_ERROR_TOOL
+  return call.loadResult !== undefined || isProgramTool(call.name)
+    || call.name === ToolNames.DISPATCH_ERROR_TOOL
 }
 
 function dispatchGuestCall(run: Invocation, call: ProgramCall) {
+  if (call.loadResult) return loadProgramResult(run, call)
   return isProgramDiscoveryTool(call.name)
     ? discoverTools(run, call)
     : Promise.resolve({
@@ -270,8 +283,9 @@ async function drive(
     if (state.state === 'running' || state.state === 'lost') abort.abort()
     await Promise.allSettled(active.values())
   }
-  await settle(run, journal, parent, state)
-  await postSidecar(endpoint + 'cancel', ref).catch(() => {})
+  await settle(run, journal, parent, state, ref)
+  await postSidecar(endpoint + 'cancel', ref, AbortSignal.timeout(10_000))
+    .catch(() => {})
   return 'settled'
 }
 

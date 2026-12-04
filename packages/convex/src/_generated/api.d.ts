@@ -470,6 +470,9 @@ import type * as model_workspaceProgram_history from "../model/workspaceProgram/
 import type * as model_workspaceProgram_lifecycle from "../model/workspaceProgram/lifecycle.js";
 import type * as model_workspaceProgram_parts from "../model/workspaceProgram/parts.js";
 import type * as model_workspaceProgram_probe from "../model/workspaceProgram/probe.js";
+import type * as model_workspaceProgram_resultCommit from "../model/workspaceProgram/resultCommit.js";
+import type * as model_workspaceProgram_resultRecords from "../model/workspaceProgram/resultRecords.js";
+import type * as model_workspaceProgram_resultTransfer from "../model/workspaceProgram/resultTransfer.js";
 import type * as model_workspaceProgram_shell from "../model/workspaceProgram/shell.js";
 import type * as model_workspaceProgram_status from "../model/workspaceProgram/status.js";
 import type * as models from "../models.js";
@@ -522,6 +525,7 @@ import type * as validators_mcpProtocol from "../validators/mcpProtocol.js";
 import type * as validators_messages from "../validators/messages.js";
 import type * as validators_notifications from "../validators/notifications.js";
 import type * as validators_plans from "../validators/plans.js";
+import type * as validators_programResults from "../validators/programResults.js";
 import type * as validators_promptEvaluations from "../validators/promptEvaluations.js";
 import type * as validators_prompts from "../validators/prompts.js";
 import type * as validators_providerRequests from "../validators/providerRequests.js";
@@ -1014,6 +1018,9 @@ declare const fullApi: ApiFromModules<{
   "model/workspaceProgram/lifecycle": typeof model_workspaceProgram_lifecycle;
   "model/workspaceProgram/parts": typeof model_workspaceProgram_parts;
   "model/workspaceProgram/probe": typeof model_workspaceProgram_probe;
+  "model/workspaceProgram/resultCommit": typeof model_workspaceProgram_resultCommit;
+  "model/workspaceProgram/resultRecords": typeof model_workspaceProgram_resultRecords;
+  "model/workspaceProgram/resultTransfer": typeof model_workspaceProgram_resultTransfer;
   "model/workspaceProgram/shell": typeof model_workspaceProgram_shell;
   "model/workspaceProgram/status": typeof model_workspaceProgram_status;
   models: typeof models;
@@ -1066,6 +1073,7 @@ declare const fullApi: ApiFromModules<{
   "validators/messages": typeof validators_messages;
   "validators/notifications": typeof validators_notifications;
   "validators/plans": typeof validators_plans;
+  "validators/programResults": typeof validators_programResults;
   "validators/promptEvaluations": typeof validators_promptEvaluations;
   "validators/prompts": typeof validators_prompts;
   "validators/providerRequests": typeof validators_providerRequests;

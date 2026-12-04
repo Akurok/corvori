@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from 'convex/server'
 
 import * as V from './validators'
+import { programResultSchema } from './validators/programResults'
 import { runSchema, taskSchema } from './validators/scheduledTasks'
 
 const schemaValidation = true
@@ -287,6 +288,11 @@ export default defineSchema({
 
   offloadedOutputs: defineTable(V.offloadedOutputSchema)
     .index('by_streamId', ['streamId']),
+
+  programResults: defineTable(programResultSchema)
+    .index('by_sessionId_number', ['sessionId', 'number'])
+    .index('by_messageId_version_call', ['messageId', 'version', 'toolCallId'])
+    .index('by_storageId', ['storageId']),
 
   shellReferences: defineTable(V.shellReferenceSchema)
     .index('by_messageId_version', ['messageId', 'version'])

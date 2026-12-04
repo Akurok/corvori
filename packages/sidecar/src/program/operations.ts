@@ -1,9 +1,12 @@
 import { PROGRAM_LIMITS, type ProgramInput, type ProgramReply, type ProgramState } from '@cv/core/workspace/program'
 import { Worker } from 'node:worker_threads'
 
+export type WorkerResult = { state: ProgramState; resultJson?: string }
+
 type Cell = {
   worker: Worker
   state: ProgramState
+  resultJson?: string
   idle: Promise<void>
   ready?: () => void
   timer?: ReturnType<typeof setTimeout>
@@ -33,10 +36,11 @@ function waitForWorker(cell: Cell) {
   cell.watchdog.unref()
 }
 
-function update(id: string, cell: Cell, state: ProgramState) {
-  if (cells.get(id) !== cell) return
+function update(id: string, cell: Cell, { state, resultJson }: WorkerResult) {
+  if (cells.get(id) !== cell || cell.state.state !== 'running') return
   clearTimeout(cell.watchdog)
   cell.state = state
+  cell.resultJson = resultJson
   cell.ready?.()
   cell.ready = undefined
   if (state.state !== 'running') {
@@ -54,6 +58,7 @@ export async function startCell(id: string, input: ProgramInput) {
   if (cells.size >= PROGRAM_LIMITS.calls) {
     throw new Error('Workspace program capacity reached')
   }
+
   const worker = new Worker(new URL('./program-worker.js', import.meta.url), {
     workerData: input,
     env: {},
@@ -64,18 +69,22 @@ export async function startCell(id: string, input: ProgramInput) {
     state: { state: 'running', calls: [] },
     idle: Promise.resolve(),
   }
+
   cells.set(id, cell)
   waitForWorker(cell)
   expire(id, cell, ordinaryLease)
-  worker.on('message', (state: ProgramState) => update(id, cell, state))
-  worker.once('error',
-    () =>
-      update(id, cell, { state: 'failed', error: 'Workspace program failed' }))
+  worker.on('message', (result: WorkerResult) => update(id, cell, result))
+  worker.once('error', () => update(id, cell, {
+    state: { state: 'failed', error: 'Workspace program failed' },
+  }))
   worker.once('exit', () => {
     if (cells.get(id) === cell && cell.state.state === 'running') {
-      update(id, cell, { state: 'failed', error: 'Workspace program stopped' })
+      update(id, cell, {
+        state: { state: 'failed', error: 'Workspace program stopped' },
+      })
     }
   })
+
   await cell.idle
   return cell.state
 }
@@ -110,6 +119,10 @@ export async function cancelCell(id: string) {
   cell.ready?.()
   cell.ready = undefined
   await cell.worker.terminate()
+}
+
+export function cellResult(id: string) {
+  return cells.get(id)?.resultJson
 }
 
 export async function drainCells() {

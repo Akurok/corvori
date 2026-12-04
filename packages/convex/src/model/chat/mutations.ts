@@ -16,6 +16,7 @@ import * as Memberships from '../session/memberships'
 import { refreshMessagePreviews } from '../session/messagePreviews'
 import { removeDeliveriesForParts } from '../shell/outputDeliveries'
 import { collectToolOutputStorageIds } from '../stream/toolOutput'
+import { removeProgramResultForBlob } from '../workspaceProgram/resultRecords'
 import { clearAnnouncedMode } from './notes'
 import { forgetQuotedMessage } from './replies'
 
@@ -375,6 +376,7 @@ async function deleteMessageDoc(
 
 async function deleteToolOutput(ctx: AuthMutationCtx, parts: unknown[]) {
   for (const storageId of collectToolOutputStorageIds(parts)) {
+    await removeProgramResultForBlob(ctx, storageId)
     await ctx.storage.delete(storageId).catch(() => {})
   }
 }

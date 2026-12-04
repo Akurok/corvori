@@ -138,23 +138,26 @@ export async function offloadToolOutputs(
       const hasImage = isFileImagePart(part) && isFileImageOutput(output)
       if (serialized.length <= OFFLOAD_THRESHOLD && !hasImage) return part
 
-      const outputRef = await ctx.storage.store(
+      const outputRef = await storeTrackedToolOutput(
+        ctx, { ...execution, messageId },
         new Blob([serialized], { type: 'application/json' }),
       )
-
-      const tracked = await trackToolOutput(ctx, {
-        ...execution,
-        messageId,
-        storageId: outputRef,
-      })
-
-      if (!tracked) return withoutFileImageBytes(part)
+      if (!outputRef) return withoutFileImageBytes(part)
       const compact = { ...part, output: makeOutputPreview(output), outputRef }
       cache.set(toolCallId, compact)
       return compact
     }),
   )
   return result as UIMessage['parts']
+}
+
+export async function storeTrackedToolOutput(
+  ctx: ActionCtx,
+  args: Omit<TrackStreamOutputArgs, 'storageId'>,
+  blob: Blob,
+) {
+  const storageId = await ctx.storage.store(blob)
+  if (await trackToolOutput(ctx, { ...args, storageId })) return storageId
 }
 
 async function trackToolOutput(ctx: ActionCtx, args: TrackStreamOutputArgs) {

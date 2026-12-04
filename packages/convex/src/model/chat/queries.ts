@@ -4,7 +4,7 @@ import {
 } from '@cv/core/const'
 import { attachmentReplyCount } from '@cv/core/reply-quote'
 import { serializedSize } from '@cv/core/utils/size'
-import { workspaceChatPart } from '@cv/core/workspace/program'
+import { isSavedProgramResult, workspaceChatPart } from '@cv/core/workspace/program'
 import { type IndexKey, getPage } from 'convex-helpers/server/pagination'
 import type { PaginationOptions } from 'convex/server'
 
@@ -668,7 +668,7 @@ export async function getToolOutputUrl(
   const joined = await withParts(ctx, message)
   const part = joined.parts.find(
     (candidate) =>
-      hasOutputRef(candidate) &&
+      hasOutputRef(candidate) && !isSavedProgramResult(candidate) &&
       (candidate as { toolCallId?: string }).toolCallId === toolCallId,
   )
   if (!part || !hasOutputRef(part)) return null

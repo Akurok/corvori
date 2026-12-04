@@ -1,3 +1,4 @@
+import { isSavedProgramResult } from '@cv/core/workspace/program'
 import type { Infer } from 'convex/values'
 
 import type { Id } from '../../_generated/dataModel'
@@ -229,7 +230,9 @@ function exportMessage(
 
 function sanitizeParts(parts: unknown[]) {
   return parts.map((part) => {
-    if (!isRecord(part) || part.type !== 'file') return part
+    if (!isRecord(part)) return part
+    if (isSavedProgramResult(part)) return archiveProgramResult(part)
+    if (part.type !== 'file') return part
 
     const filename =
       typeof part.filename === 'string' && part.filename.trim()
@@ -241,6 +244,32 @@ function sanitizeParts(parts: unknown[]) {
       text: `[Attachment omitted: ${filename}]`,
     }
   })
+}
+
+function archiveProgramResult(part: Record<string, unknown>) {
+  const { programResultNumber: _number, outputRef: _ref, ...portable } = part
+  return {
+    ...portable,
+    output: JSON.stringify({
+      ...archiveResultPreview(part.output),
+      status: 'result_unavailable',
+      message: 'Saved execute results are available in their original session.',
+    }),
+  }
+}
+
+function archiveResultPreview(output: unknown) {
+  if (typeof output !== 'string') return
+  try {
+    const result: unknown = JSON.parse(output)
+    if (!isRecord(result)) return
+    const { bytes, preview } = result
+    if (typeof bytes === 'number' && typeof preview === 'string') {
+      return { bytes, preview }
+    }
+  } catch {
+    // Older or malformed archives can still be imported without a preview.
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

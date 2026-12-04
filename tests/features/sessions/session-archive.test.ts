@@ -87,6 +87,45 @@ describe('session archive import', () => {
     expect(rows('messages')[1].role).toBe('user')
   })
 
+  test('keeps saved execute previews out of the result namespace on export and import', async () => {
+    const { ctx, rows } = makeCtx()
+    const sessionId = 'origin' as Id<'sessions'>
+    const ownerId = 'users_1' as Id<'users'>
+    rows('sessions').push({ _id: sessionId, ownerId })
+    rows('userSessions').push({ _id: 'member', sessionId, userId: ownerId })
+    const result = {
+      type: 'tool-execute',
+      toolCallId: 'call',
+      state: 'output-available',
+      programResultNumber: 1,
+      outputRef: 'saved-blob',
+      output: JSON.stringify({
+        status: 'result_saved',
+        id: 'r1',
+        bytes: 300_000,
+        preview: 'preview',
+      }),
+    }
+    await insertMessage(ctx, {
+      sessionId,
+      sender: { type: 'user', id: ownerId },
+      role: 'assistant',
+      status: 'done',
+    }, [result])
+    const { archive: exported } = await exportOne(ctx, { sessionId, subject: 'sub_1' })
+    const [exportedPart] = exported.session.messages[0].parts
+    expect(JSON.stringify(exportedPart)).not.toContain('saved-blob')
+    expect(exportedPart).toHaveProperty('output', expect.stringContaining('result_unavailable'))
+    expect(exportedPart).not.toHaveProperty('programResultNumber')
+
+    await importOne(ctx, {
+      subject: 'sub_1',
+      avatars: {},
+      payload: archive([{ ...message(), parts: [result] }]),
+    })
+    expect(rows('messageContents').at(-1)?.parts).toEqual([exportedPart])
+  })
+
   test('round-trips a context reset in transcript order', async () => {
     const { ctx, rows } = skillsDatabase()
     const sessionId = 'session' as Id<'sessions'>

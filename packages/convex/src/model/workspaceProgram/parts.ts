@@ -28,6 +28,8 @@ export type CellPart = {
   errorText?: string
   programId?: string
   programInterrupted?: boolean
+  programResultNumber?: number
+  outputRef?: Id<'_storage'>
   cellId?: string
   bootId?: string
   programDelivered?: boolean

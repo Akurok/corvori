@@ -21,6 +21,9 @@ import { filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
 import { readDecisions } from './model/workspaceProgram/approval'
 import { checkAgain, parkedCells } from './model/workspaceProgram/lifecycle'
+import { commitProgramResult } from './model/workspaceProgram/resultCommit'
+import { savedProgramResult } from './model/workspaceProgram/resultRecords'
+import { commitProgramResultValidator, loadProgramResultValidator } from './validators/programResults'
 import * as V from './validators/streams'
 import { saveStreamMetaArgsValidator, scheduleStreamRetryArgsValidator } from './validators/streams'
 
@@ -28,14 +31,27 @@ export const _programDecisions = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: readDecisions,
 })
+
+export const _commitProgramResult = internalMutation({
+  args: commitProgramResultValidator.fields,
+  handler: commitProgramResult,
+})
+
+export const _savedProgramResult = internalQuery({
+  args: loadProgramResultValidator.fields,
+  handler: savedProgramResult,
+})
+
 export const _startProgramTask = internalMutation({
   args: { ...V.streamExecutionArgsValidator.fields, toolCallId: v.string() },
   handler: startProgramTask,
 })
+
 export const _parkedPrograms = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: parkedCells,
 })
+
 export const _checkedPrograms = internalMutation({
   args: V.programProbeValidator.fields,
   handler: (ctx, { lost, ...args }) => checkAgain(ctx, args, lost),
