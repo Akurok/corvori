@@ -15,7 +15,7 @@ type SleepPart = {
   state: 'input-available'
   toolCallId: string
   input: unknown
-  programId?: string
+  scriptId?: string
   sleepUntil?: number
 }
 
@@ -32,7 +32,7 @@ export function startSleep(input: unknown, now = Date.now()) {
 /** Repeated SDK patches must keep the original deadline for each direct call. */
 export function reserveDirectSleeps(saved: unknown[], incoming: unknown[]) {
   const directSleeps = incoming.some(part =>
-    isPendingSleep(part) && !part.programId
+    isPendingSleep(part) && !part.scriptId
   )
   if (!directSleeps) return incoming
   const deadlines = new Map(
@@ -41,7 +41,7 @@ export function reserveDirectSleeps(saved: unknown[], incoming: unknown[]) {
     ),
   )
   return incoming.map(part => {
-    if (!isPendingSleep(part) || part.programId) return part
+    if (!isPendingSleep(part) || part.scriptId) return part
     const sleepUntil = deadlines.get(part.toolCallId) ?? startSleep(part.input)
     if (sleepUntil === undefined) {
       return {
@@ -63,7 +63,7 @@ export async function finishDirectSleeps(
 ) {
   let changed = false
   const next = parts.map(part => {
-    if (!isPendingSleep(part) || part.programId) return part
+    if (!isPendingSleep(part) || part.scriptId) return part
     const wakeAt = part.sleepUntil
     if (wakeAt === undefined || wakeAt > now) return part
     changed = true

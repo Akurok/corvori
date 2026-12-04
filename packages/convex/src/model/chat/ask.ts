@@ -13,7 +13,7 @@ import * as Memberships from '../session/memberships'
 import { getByOwnerId as getSettingsByOwnerId } from '../settings'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolNames } from '../tool/selection'
-import { isPendingProgramQuestion } from '../workspaceProgram/approval'
+import { isPendingScriptQuestion } from '../workspaceExec/approval'
 
 /** Answers one pending client-executed Q&A call and resumes when possible. */
 export async function answerQuestions(
@@ -37,11 +37,11 @@ export async function answerQuestions(
     error('Question request not found', 409)
   }
 
-  const runningProgram =
+  const runningScript =
     (stream.state.phase === 'streaming' || stream.state.phase === 'pending'
       || stream.state.phase === 'awaiting_approval')
-    && (part as { programWaitingForInput?: boolean }).programWaitingForInput
-  if (stream.state.phase !== 'awaiting_input' && !runningProgram) {
+    && (part as { scriptWaitingForInput?: boolean }).scriptWaitingForInput
+  if (stream.state.phase !== 'awaiting_input' && !runningScript) {
     error('No question request is pending', 409)
   }
 
@@ -71,8 +71,8 @@ export async function answerQuestions(
   )
 
   await patchSegmentParts(ctx, messageId, row, parts)
-  if (stream.programInputPending && !parts.some(isPendingProgramQuestion)) {
-    await ctx.db.patch(stream._id, { programInputPending: undefined })
+  if (stream.execInputPending && !parts.some(isPendingScriptQuestion)) {
+    await ctx.db.patch(stream._id, { execInputPending: undefined })
   }
   await settleRequest(ctx, {
     streamId: stream._id,
@@ -80,7 +80,7 @@ export async function answerQuestions(
     contentId: row._id,
     toolCallId: args.toolCallId,
   })
-  if (!runningProgram || stream.state.phase === 'awaiting_approval') {
+  if (!runningScript || stream.state.phase === 'awaiting_approval') {
     await resumeIfSettled(ctx, stream, parts)
   }
 }

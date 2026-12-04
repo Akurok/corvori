@@ -7,7 +7,7 @@ import { scheduleTitle } from '../messages'
 import { settleStream } from '../notifications/requests'
 import { cancelStreamEvaluations } from '../promptEvaluation/records'
 import { settleStoppedRun } from '../tasks/outcomes'
-import { releaseCells } from '../workspaceProgram/lifecycle'
+import { releaseCells } from '../workspaceExec/lifecycle'
 import { cancelScheduledExecution } from './execution'
 
 type StopOptions = { suppressReport?: boolean }

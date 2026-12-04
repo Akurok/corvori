@@ -4,7 +4,7 @@ import {
 } from '@cv/core/const'
 import { attachmentReplyCount } from '@cv/core/reply-quote'
 import { serializedSize } from '@cv/core/utils/size'
-import { isSavedProgramResult, workspaceChatPart } from '@cv/core/workspace/program'
+import { hideExecScriptPart, isSavedExecResult } from '@cv/core/workspace/exec'
 import { type IndexKey, getPage } from 'convex-helpers/server/pagination'
 import type { PaginationOptions } from 'convex/server'
 
@@ -481,7 +481,7 @@ export async function joinSegmentsWithinBudget(
 /** Strip link part snapshots before sending parts to clients. */
 function stripLinkSnapshotParts(parts: unknown[]): unknown[] {
   // Preserve stored indices used by edits, replies, and deletions.
-  parts = parts.map(workspaceChatPart)
+  parts = parts.map(hideExecScriptPart)
   if (
     !parts.some(
       (part) => isSnapshottedFileLink(part) || isSnapshottedPlanLink(part),
@@ -668,8 +668,8 @@ export async function getToolOutputUrl(
   const joined = await withParts(ctx, message)
   const part = joined.parts.find(
     (candidate) =>
-      hasOutputRef(candidate) && !isSavedProgramResult(candidate) &&
-      (candidate as { toolCallId?: string }).toolCallId === toolCallId,
+      hasOutputRef(candidate) && !isSavedExecResult(candidate)
+      && (candidate as { toolCallId?: string }).toolCallId === toolCallId,
   )
   if (!part || !hasOutputRef(part)) return null
 

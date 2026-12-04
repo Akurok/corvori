@@ -1,9 +1,9 @@
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import { pendingShellWaits } from '@cv/convex/model/shell/waits'
 import { resumeShellWaits } from '@cv/convex/model/stream/engineShellWait'
-import { checkAgain, parkedCells } from '@cv/convex/model/workspaceProgram/lifecycle'
-import { probe } from '@cv/convex/model/workspaceProgram/probe'
-import { hasRunnableProgramDecision } from '@cv/core/workspace/program'
+import { checkAgain, parkedCells } from '@cv/convex/model/workspaceExec/lifecycle'
+import { probe } from '@cv/convex/model/workspaceExec/probe'
+import { hasRunnableScriptDecision } from '@cv/core/workspace/exec'
 import { expect, spyOn, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
 import { fakeCtx } from '~/tests/helpers/stream-lifecycle'
@@ -15,7 +15,7 @@ test('a failed parked probe keeps reviews open until the sidecar confirms worker
     sessionId: 'session',
     generation: 1,
     command: { kind: 'invoke' },
-    programApprovalPending: true,
+    execApprovalPending: true,
     state: {
       phase: 'awaiting_approval',
       processingMessageId: 'message',
@@ -23,7 +23,7 @@ test('a failed parked probe keeps reviews open until the sidecar confirms worker
     },
   }
   const parent = {
-    type: 'tool-execute',
+    type: 'tool-exec',
     toolCallId: 'outer',
     cellId: 'cell',
     bootId: 'boot',
@@ -32,7 +32,7 @@ test('a failed parked probe keeps reviews open until the sidecar confirms worker
   const child = {
     type: 'tool-write_file',
     toolCallId: 'child',
-    programId: 'outer',
+    scriptId: 'outer',
     state: 'approval-requested',
   }
   const row = {
@@ -64,23 +64,23 @@ test('a failed parked probe keeps reviews open until the sidecar confirms worker
     expect(stream.state.phase).toBe('awaiting_approval')
     expect(scheduled).toHaveLength(1)
     expect(getFunctionName(scheduled[0]!.args[1] as never))
-      .toBe('actions/streams:_probePrograms')
+      .toBe('actions/streams:_probeExecScripts')
 
     await probe(action, execution)
   } finally {
     fetch.mockRestore()
   }
-  expect(row.parts[0]).toMatchObject({ programInterrupted: true })
+  expect(row.parts[0]).toMatchObject({ scriptInterrupted: true })
   expect(row.parts[1]).toMatchObject({ state: 'output-error' })
-  expect(stream.programApprovalPending).toBeUndefined()
+  expect(stream.execApprovalPending).toBeUndefined()
   expect(stream.state.phase).toBe('pending')
   const count = scheduled.length
   await checkAgain(ctx, execution, true)
   expect(scheduled).toHaveLength(count)
   const denied = { ...child, state: 'output-denied' }
-  expect(hasRunnableProgramDecision([denied, parent])).toBe(true)
+  expect(hasRunnableScriptDecision([denied, parent])).toBe(true)
   expect(
-    hasRunnableProgramDecision([denied, { ...parent, state: 'output-error' }]),
+    hasRunnableScriptDecision([denied, { ...parent, state: 'output-error' }]),
   ).toBe(false)
 })
 
@@ -89,7 +89,7 @@ test('a resumed nested shell wait renews its parent worker before watching the j
   const wait = {
     type: 'tool-shell',
     toolCallId: 'child',
-    programId: 'outer',
+    scriptId: 'outer',
     state: 'output-available',
     output: {
       jobId: 'job',
@@ -115,7 +115,7 @@ test('a resumed nested shell wait renews its parent worker before watching the j
     contents: [{
       _id: 'content',
       parts: [{
-        type: 'tool-execute',
+        type: 'tool-exec',
         toolCallId: 'outer',
         cellId: 'cell',
         bootId: 'boot',
@@ -152,7 +152,7 @@ test('a resumed nested shell wait renews its parent worker before watching the j
     expect(await resumeShellWaits(action, execution, Date.now() + 300_000))
       .toBe('settled')
     expect(String(fetch.mock.calls[0]?.[0])).toEndWith(
-      '/workspace/programs/advance',
+      '/workspace/exec/advance',
     )
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
       id: 'cell',

@@ -32,6 +32,8 @@ import { checkpointRoutes } from './checkpoints/routes'
 import { drainEvaluations, evaluationRoutes } from './eval/operations'
 import { messageSchema, promptsSchema } from './eval/schemas'
 import { evaluateMessage, evaluatePrompts } from './eval/service'
+import { drainCells } from './exec/operations'
+import { execRoutes } from './exec/routes'
 import { ioError, sidecarError } from './http-errors'
 import {
   exportAgent,
@@ -68,8 +70,6 @@ import {
   validateSources,
   validateSourcesSchema,
 } from './mcp/workspace/context'
-import { drainCells } from './program/operations'
-import { programRoutes } from './program/routes'
 import {
   cancelChatGPTSignIn,
   chatGPTModels,
@@ -109,7 +109,7 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.route('/toolkits', toolkitRoutes())
   app.route('/checkpoints', checkpointRoutes)
   app.route('/eval/operations', evaluationRoutes)
-  app.route('/workspace/programs', programRoutes)
+  app.route('/workspace/exec', execRoutes)
 
   app.post('/providers/chatgpt/start', startChatGPTSignIn)
   app.post('/providers/chatgpt/status', chatGPTStatus)

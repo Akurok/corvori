@@ -2,9 +2,9 @@
 
 import { internal } from '../../_generated/api'
 import { shellWaitSeconds } from '../tool/shellTimedWait'
-import type { CellPart, Invocation, Journal } from './parts'
+import type { Invocation, Journal, ScriptPart } from './parts'
 
-export function savedShell(run: Invocation, part: CellPart) {
+export function savedShell(run: Invocation, part: ScriptPart) {
   return part.toolCallId
     ? run.ctx.runQuery(internal.shellJobs._launchedShell, {
       ...run.execution,
@@ -17,7 +17,7 @@ export function savedShell(run: Invocation, part: CellPart) {
 export async function recoverShell(
   run: Invocation,
   journal: Journal,
-  part: CellPart,
+  part: ScriptPart,
 ) {
   const job = await savedShell(run, part)
   if (!job) return false
@@ -28,7 +28,7 @@ export async function recoverShell(
   } | undefined
   const input = part.input as { wait?: number }
   const waitUntil = previous?.waitUntil
-    ?? (part.programStartedAt ?? Date.now())
+    ?? (part.scriptStartedAt ?? Date.now())
       + shellWaitSeconds(input.wait) * 1000
   await journal.put({
     ...part,

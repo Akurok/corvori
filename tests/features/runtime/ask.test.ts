@@ -403,7 +403,7 @@ describe('answerQuestions mutation', () => {
           processingContentId: 'content_1',
         },
         command: { kind: 'invoke' },
-        ...(phase === 'streaming' && { programInputPending: true }),
+        ...(phase === 'streaming' && { execInputPending: true }),
       }
       const message = { _id: 'message_1' }
       const content = {
@@ -416,7 +416,7 @@ describe('answerQuestions mutation', () => {
           {
             type: 'tool-ask',
             ...(phase === 'streaming'
-              && { programId: 'outer', programWaitingForInput: true }),
+              && { scriptId: 'outer', scriptWaitingForInput: true }),
             toolCallId: 'call_1',
             state: 'input-available',
             input: { questions: [input.questions[0]!] },
@@ -486,7 +486,7 @@ describe('answerQuestions mutation', () => {
         expect(scheduled).toHaveLength(1)
       } else {
         expect(stream.state.phase).toBe('streaming')
-        expect(stream.programInputPending).toBeUndefined()
+        expect(stream.execInputPending).toBeUndefined()
         expect(scheduled).toHaveLength(0)
       }
 

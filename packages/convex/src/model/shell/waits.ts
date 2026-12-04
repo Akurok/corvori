@@ -1,6 +1,6 @@
 import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
-import { pendingProgram } from '@cv/core/workspace/program'
+import { pendingExecScript } from '@cv/core/workspace/exec'
 
 import type { Doc } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
@@ -10,7 +10,7 @@ import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { ownsExecution } from '../stream/execution'
 import { renewStreamLease } from '../stream/lease'
-import { programRefs } from '../workspaceProgram/lifecycle'
+import { scriptRefs } from '../workspaceExec/lifecycle'
 import { register, release } from './jobs'
 import { recordToolDeliveries } from './outputDeliveries'
 import { findReference, saveTerminal } from './references'
@@ -19,7 +19,7 @@ type WaitingPart = {
   type: typeof ToolNames.SHELL_TOOL_PART_TYPE | typeof ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE
   state: 'output-available'
   toolCallId: string
-  programId?: string
+  scriptId?: string
   input?: { cmd?: string }
   outputRef?: string
   output: ShellToolOutput & { waitUntil: number }
@@ -52,13 +52,13 @@ export async function pendingShellWaits(
   if (!parts.length) return null
   const session = await getSessionWithWorkspace(ctx, stream.sessionId)
   if (!session) return null
-  const programIds = new Set(parts.map((part) => part.programId))
+  const scriptIds = new Set(parts.map((part) => part.scriptId))
   const parents = row.parts.filter((part) =>
-    pendingProgram(part) && programIds.has(part.toolCallId),
+    pendingExecScript(part) && scriptIds.has(part.toolCallId)
   )
   return {
     parts,
-    programs: programRefs(parents),
+    scripts: scriptRefs(parents),
     sessionId: sharedSessionId(session),
     owner: session._id,
     workspaceId: session.workspace?.workspaceId ?? sharedSessionId(session),

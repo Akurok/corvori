@@ -10,21 +10,21 @@ import { ownsExecution } from '../stream/execution'
 
 type Child = {
   type: string
-  programId: string
+  scriptId: string
   toolCallId: string
   state: string
-  programStarted?: boolean
-  programWaitingForInput?: boolean
-  programTaskPending?: boolean
+  scriptStarted?: boolean
+  scriptWaitingForInput?: boolean
+  scriptTaskPending?: boolean
 }
 
 function pendingChild(part: unknown): part is Child {
   const child = part as Partial<Child> | null
-  return !!child?.programId && child.state === 'approval-requested'
+  return !!child?.scriptId && child.state === 'approval-requested'
 }
 
 /** Preserves user decisions committed during a sibling's streaming patch. */
-export function mergeProgramDecisions(saved: unknown[], incoming: unknown[]) {
+export function mergeScriptDecisions(saved: unknown[], incoming: unknown[]) {
   const answered = new Map(
     saved.filter((part): part is Child =>
       pendingChild(part) || answeredChild(part)
@@ -33,8 +33,8 @@ export function mergeProgramDecisions(saved: unknown[], incoming: unknown[]) {
   return incoming.map(part => {
     const child = part as Partial<Child>
     const pending = pendingChild(child) || (
-      child?.programId && child.state === 'input-available'
-      && (child.programWaitingForInput || child.programTaskPending)
+      child?.scriptId && child.state === 'input-available'
+      && (child.scriptWaitingForInput || child.scriptTaskPending)
     )
     return pending && child.toolCallId
       ? answered.get(child.toolCallId) ?? part
@@ -44,10 +44,10 @@ export function mergeProgramDecisions(saved: unknown[], incoming: unknown[]) {
 
 function answeredChild(part: unknown): part is Child {
   const child = part as Partial<Child> | null
-  return !!child?.programId && !child.programStarted
+  return !!child?.scriptId && !child.scriptStarted
     && (child.state === 'approval-responded' || child.state === 'output-denied'
-      || ((child.programWaitingForInput === true
-        || child.programTaskPending === true)
+      || ((child.scriptWaitingForInput === true
+        || child.scriptTaskPending === true)
         && (child.state === 'output-available'
           || child.state === 'output-error')))
 }
@@ -59,13 +59,13 @@ export async function readDecisions(ctx: QueryCtx, args: StreamExecutionArgs) {
   return row?.parts.filter(answeredChild) ?? []
 }
 
-export function isPendingProgramQuestion(part: unknown) {
+export function isPendingScriptQuestion(part: unknown) {
   return isPendingAskPart(part)
-    && (part as Partial<Child>).programWaitingForInput === true
+    && (part as Partial<Child>).scriptWaitingForInput === true
 }
 
 /** Publishes a nested question even when an independent call is still running. */
-export async function publishProgramQuestions(
+export async function publishScriptQuestions(
   ctx: MutationCtx,
   stream: Doc<'streams'>,
   row: Doc<'messageContents'>,
@@ -74,15 +74,15 @@ export async function publishProgramQuestions(
   const known = new Set(
     row.parts.filter(isPendingAskPart).map(part => part.toolCallId),
   )
-  const pending = next.some(isPendingProgramQuestion)
-  if (pending !== Boolean(stream.programInputPending)) {
+  const pending = next.some(isPendingScriptQuestion)
+  if (pending !== Boolean(stream.execInputPending)) {
     await ctx.db.patch(stream._id, {
-      programInputPending: pending ? true : undefined,
+      execInputPending: pending ? true : undefined,
     })
   }
   const fresh = next.some(part =>
     isPendingAskPart(part)
-    && !known.has(part.toolCallId) && isPendingProgramQuestion(part)
+    && !known.has(part.toolCallId) && isPendingScriptQuestion(part)
   )
   if (fresh) await notifyQuestions(ctx, stream, stream.sessionId)
 }
@@ -95,9 +95,9 @@ export async function publishReview(
   next: unknown[],
 ) {
   const pending = next.filter(pendingChild)
-  if (Boolean(stream.programApprovalPending) !== Boolean(pending.length)) {
+  if (Boolean(stream.execApprovalPending) !== Boolean(pending.length)) {
     await ctx.db.patch(stream._id, {
-      programApprovalPending: pending.length ? true : undefined,
+      execApprovalPending: pending.length ? true : undefined,
     })
   }
   const known = new Set(

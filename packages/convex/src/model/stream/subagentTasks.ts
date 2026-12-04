@@ -18,7 +18,7 @@ import { ownsExecution, scheduleStream } from './execution'
 import { STREAM_LEASE_MS } from './lease'
 
 /** Starts one nested delegation and persists its acknowledgment before returning. */
-export async function startProgramTask(
+export async function startScriptTask(
   ctx: MutationCtx,
   { toolCallId, ...execution }: StreamExecutionArgs & { toolCallId: string },
 ) {
@@ -30,7 +30,7 @@ export async function startProgramTask(
   if (!row || !session || session.parent) return null
 
   const existing = row.parts.find(part => part?.toolCallId === toolCallId)
-  if (!existing?.programId || !existing.programTaskPending) return null
+  if (!existing?.scriptId || !existing.scriptTaskPending) return null
   if (existing.state !== 'input-available') return existing
 
   const part = pendingTaskParts([existing])[0]

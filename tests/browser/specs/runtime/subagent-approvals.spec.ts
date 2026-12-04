@@ -104,12 +104,12 @@ test('approves locally with a note and keeps the parent queue synchronized', asy
 
 test('shows a nested shell approval and restores it on reload', async ({ page }) => {
   await page.goto(
-    '/?fixture=subagent-approvals&id=parent&localApproval&workspaceProgram',
+    '/?fixture=subagent-approvals&id=parent&localApproval&workspaceExec',
   )
   await expect(picker(page)).toContainText('git push origin local')
   await page.reload()
   await expect(picker(page)).toContainText('git push origin local')
-  await expect(page.getByText('PRIVATE_PROGRAM_SOURCE')).toHaveCount(0)
+  await expect(page.getByText('PRIVATE_SCRIPT_SOURCE')).toHaveCount(0)
   await picker(page).getByRole('option', { name: /^Deny/ }).click()
   expect((await mutations(page))[0].args).toMatchObject({
     toolCallId: 'cell/workspace/local',

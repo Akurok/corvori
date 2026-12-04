@@ -64,7 +64,7 @@ export const activeStreamValidator = v.object({
   retryAt: v.optional(v.number()),
   retryError: v.optional(v.string()),
   yield: v.optional(yieldRequestViewValidator),
-  programInputPending: v.optional(v.boolean()),
+  execInputPending: v.optional(v.boolean()),
 })
 
 export type ActiveStream = Infer<typeof activeStreamValidator>
@@ -156,13 +156,14 @@ export const streamExecutionArgsValidator = v.object({
 
 export type StreamExecutionArgs = Infer<typeof streamExecutionArgsValidator>
 
-export const suspendStreamStepArgsValidator = streamExecutionArgsValidator.extend({
-  programBlocked: v.optional(v.boolean()),
-})
+export const suspendStreamStepArgsValidator = streamExecutionArgsValidator
+  .extend({
+    execBlocked: v.optional(v.boolean()),
+  })
 
 export type SuspendStreamStepArgs = Infer<typeof suspendStreamStepArgsValidator>
 
-export const programProbeValidator = v.object({
+export const execScriptProbeValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   lost: v.boolean(),
 })
@@ -242,8 +243,8 @@ export const streamSchema = v.object({
   taskRunId: v.optional(v.id('scheduledTaskRuns')),
   generation: v.number(),
   providerContinuity: v.optional(providerContinuityValidator),
-  programApprovalPending: v.optional(v.boolean()),
-  programInputPending: v.optional(v.boolean()),
+  execApprovalPending: v.optional(v.boolean()),
+  execInputPending: v.optional(v.boolean()),
   sleepWake: v.optional(v.object({
     at: v.number(),
     jobId: v.id('_scheduled_functions'),

@@ -1,17 +1,17 @@
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
-import { resumeWorkspaceProgram } from '@cv/convex/model/workspaceProgram/engine'
-import type { CellPart } from '@cv/convex/model/workspaceProgram/parts'
-import { commitProgramResult } from '@cv/convex/model/workspaceProgram/resultCommit'
-import { savedProgramResult } from '@cv/convex/model/workspaceProgram/resultRecords'
-import { PROGRAM_LIMITS } from '@cv/core/workspace/program'
+import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
+import type { ScriptPart } from '@cv/convex/model/workspaceExec/parts'
+import { commitExecResult } from '@cv/convex/model/workspaceExec/resultCommit'
+import { savedExecResult } from '@cv/convex/model/workspaceExec/resultRecords'
+import { EXEC_LIMITS } from '@cv/core/workspace/exec'
 import type { ToolSet } from 'ai'
 import { getFunctionName } from 'convex/server'
 import { lifecycleDatabase } from './lifecycle-db'
 
-type Setup = Parameters<typeof resumeWorkspaceProgram>[2]
+type Setup = Parameters<typeof resumeExecScript>[2]
 
-export function programResultFixture() {
+export function execResultFixture() {
   const db = lifecycleDatabase({
     sessions: [
       { _id: 'main' },
@@ -29,8 +29,8 @@ export function programResultFixture() {
     const contentId = `contents-${toolCallId}`
     const streamId = `stream-${toolCallId}`
     const execution = { streamId: streamId as never, generation: 1 }
-    const parent: CellPart = {
-      type: 'tool-execute',
+    const parent: ScriptPart = {
+      type: 'tool-exec',
       toolCallId,
       state: 'input-available',
       input: { code },
@@ -67,12 +67,12 @@ export function programResultFixture() {
         assertAccess: async () => {},
       },
     } as unknown as Setup
-    const result = resumeWorkspaceProgram(context(content), execution, setup,
+    const result = resumeExecScript(context(content), execution, setup,
       Date.now() + 30_000)
     return { result, execution, content, parent: () => content.parts[0]! }
   }
 
-  function context(content: { parts: CellPart[] }) {
+  function context(content: { parts: ScriptPart[] }) {
     return {
       runMutation: async (
         ref: Parameters<typeof getFunctionName>[0],
@@ -80,12 +80,12 @@ export function programResultFixture() {
       ) => {
         switch (getFunctionName(ref)) {
           case 'streams:_patchMessage':
-            content.parts = (args as { parts: CellPart[] }).parts
+            content.parts = (args as { parts: ScriptPart[] }).parts
             return true
           case 'streams:_trackOffloadedOutput':
             return _trackOffloadedOutput(db.ctx, args)
-          case 'streams:_commitProgramResult': {
-            const result = await commitProgramResult(db.ctx, args)
+          case 'streams:_commitExecResult': {
+            const result = await commitExecResult(db.ctx, args)
             if (faults.afterCommit > 0) {
               faults.afterCommit--
               throw new Error('Simulated lost commit response')
@@ -100,14 +100,14 @@ export function programResultFixture() {
         ref: Parameters<typeof getFunctionName>[0],
         args: never,
       ) => {
-        if (getFunctionName(ref) === 'streams:_savedProgramResult') {
-          return savedProgramResult(db.ctx, args)
+        if (getFunctionName(ref) === 'streams:_savedExecResult') {
+          return savedExecResult(db.ctx, args)
         }
         return true
       },
       storage: {
         store: async (blob: Blob) => {
-          if (faults.store > 0 && blob.size > PROGRAM_LIMITS.payload) {
+          if (faults.store > 0 && blob.size > EXEC_LIMITS.payload) {
             faults.store--
             throw new Error('Simulated unavailable storage')
           }

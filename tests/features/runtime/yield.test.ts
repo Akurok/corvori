@@ -208,16 +208,16 @@ describe('yield request', () => {
     const execution = { streamId: 'stream_1' as never, generation: 1 }
     const request = {
       ...yieldPart('Alice'),
-      programId: 'outer',
-      programYieldQueued: true,
+      scriptId: 'outer',
+      scriptYieldQueued: true,
     }
     const parent = {
-      type: 'tool-execute',
+      type: 'tool-exec',
       state: 'input-available',
       toolCallId: 'outer',
     }
     const other = {
-      type: 'tool-execute',
+      type: 'tool-exec',
       state: 'input-available',
       toolCallId: 'other',
     }

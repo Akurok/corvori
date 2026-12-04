@@ -1,7 +1,7 @@
 'use node'
 
 import * as ToolNames from '@cv/core/tool-names'
-import { isProgramTool, pendingProgram } from '@cv/core/workspace/program'
+import { isExecTool, pendingExecScript } from '@cv/core/workspace/exec'
 import type { ToolExecutionOptions, ToolSet } from 'ai'
 
 import { internal } from '../../_generated/api'
@@ -11,9 +11,9 @@ import { generateId } from '../../lib/utils'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import type { StreamContext } from '../stream/types'
 import { compactDefinitions, frozenDefinitions, toolDefinitions } from './definitions'
+import { createExecTools, execDefinitions } from './execDefinition'
 import type { ToolDefinition, ToolManifest } from './manifest'
 import { guardMcpApproval } from './mcpApproval'
-import { createProgramTools, programDefinitions } from './programDefinition'
 
 export type ToolReplay = {
   wireDefinitions: ToolDefinition[]
@@ -37,7 +37,7 @@ export async function prepareToolReplay(
   execution: StreamExecutionArgs,
 ): Promise<ToolReplay> {
   return {
-    wireDefinitions: programDefinitions(
+    wireDefinitions: execDefinitions(
       await frozenDefinitions(ctx, frozen, execution),
     ),
   }
@@ -90,7 +90,7 @@ export async function prepareSessionTools(
     tools,
   }
   if (definitions.length) {
-    Object.assign(tools, await createProgramTools(() => liveToolRuntime(runtime)))
+    Object.assign(tools, await createExecTools(() => liveToolRuntime(runtime)))
   }
   runtime.tools = await executionTools(tools, wireDefinitions, assertAccess)
   return runtime
@@ -179,7 +179,7 @@ function selectFrozenManifest(
 }
 
 function unsettledTool(value: unknown) {
-  if (pendingProgram(value)) return true
+  if (pendingExecScript(value)) return true
   const part = value as { state?: string; type?: string }
   return part.type?.startsWith('tool-') && (
     part.state === 'approval-requested' || part.state === 'approval-responded'
@@ -243,7 +243,7 @@ function guardToolAccess(
   assertAccess: SessionTools['assertAccess'],
 ): ToolSet[string] {
   const { execute, needsApproval } = definition
-  if (!execute || isProgramTool(name)) return definition
+  if (!execute || isExecTool(name)) return definition
   const gate = async (
     input: unknown,
     options: ToolExecutionOptions<unknown>,

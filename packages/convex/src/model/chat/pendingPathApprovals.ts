@@ -1,6 +1,6 @@
-import { acceptsProgramApproval } from '@cv/core/workspace/program'
 import * as ToolNames from '@cv/core/tool-names'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
+import { acceptsExecApproval } from '@cv/core/workspace/exec'
 import { isCanonicalPathAllowed } from '@cv/core/workspace/path-policy'
 
 import { internal } from '../../_generated/api'
@@ -80,7 +80,8 @@ export async function queuePathRecheck(
 }
 
 function isWaitingForReview(stream: Doc<'streams'>) {
-  return acceptsProgramApproval(stream) || stream.state.phase === 'awaiting_approval'
+  return acceptsExecApproval(stream)
+    || stream.state.phase === 'awaiting_approval'
     || stream.state.phase === 'awaiting_input'
 }
 

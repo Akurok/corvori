@@ -12,14 +12,14 @@ export function collectApprovalNotes(
     for (const part of message.parts) {
       if (!part.type.startsWith('tool-')) continue
       const typed = part as {
-        programApprovalNote?: string
+        scriptApprovalNote?: string
         state?: string
         toolCallId?: string
         approval?: { note?: string }
       }
       // Only surface the note once the tool has settled, otherwise it never runs
       if (!typed.state?.startsWith('output-')) continue
-      const note = typed.programApprovalNote ?? typed.approval?.note?.trim()
+      const note = typed.scriptApprovalNote ?? typed.approval?.note?.trim()
       if (note && typed.toolCallId) notes.set(typed.toolCallId, note)
     }
   }

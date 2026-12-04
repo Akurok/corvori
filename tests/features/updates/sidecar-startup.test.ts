@@ -49,7 +49,7 @@ async function createFixture() {
 
   const workers = [
     'eval/worker.ts',
-    'program/program-worker.ts',
+    'exec/script-worker.ts',
     'mcp/external/stdio-supervisor.ts',
     'shell/sandbox/sandbox-check.ts',
     'shell/sandbox/linux-preview.ts',
@@ -120,7 +120,7 @@ writeFileSync(join(process.env.CHAT_SIDECAR_DATA_DIR, 'started.json'), JSON.stri
   for (const name of [
     'main.js',
     'worker.js',
-    'program-worker.js',
+    'script-worker.js',
     'stdio-supervisor.js',
   ]) {
     expect(existsSync(join(config().dataDir, 'build/sidecar', name))).toBe(true)

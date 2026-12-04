@@ -14,46 +14,46 @@ import * as ProviderRequests from './model/stream/providerRequests'
 import * as StreamReads from './model/stream/reads'
 import { wakeSleep } from './model/stream/sleep'
 import * as StreamSubagents from './model/stream/subagents'
-import { startProgramTask } from './model/stream/subagentTasks'
+import { startScriptTask } from './model/stream/subagentTasks'
 import { _compactAtThreshold as compactAtThreshold } from './model/stream/thresholdCompaction'
 import { executionApprovals } from './model/tool/executionApprovals'
 import { filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
-import { readDecisions } from './model/workspaceProgram/approval'
-import { checkAgain, parkedCells } from './model/workspaceProgram/lifecycle'
-import { commitProgramResult } from './model/workspaceProgram/resultCommit'
-import { savedProgramResult } from './model/workspaceProgram/resultRecords'
-import { commitProgramResultValidator, loadProgramResultValidator } from './validators/programResults'
+import { readDecisions } from './model/workspaceExec/approval'
+import { checkAgain, parkedCells } from './model/workspaceExec/lifecycle'
+import { commitExecResult } from './model/workspaceExec/resultCommit'
+import { savedExecResult } from './model/workspaceExec/resultRecords'
+import { commitExecResultValidator, loadExecResultValidator } from './validators/execResults'
 import * as V from './validators/streams'
 import { saveStreamMetaArgsValidator, scheduleStreamRetryArgsValidator } from './validators/streams'
 
-export const _programDecisions = internalQuery({
+export const _execScriptDecisions = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: readDecisions,
 })
 
-export const _commitProgramResult = internalMutation({
-  args: commitProgramResultValidator.fields,
-  handler: commitProgramResult,
+export const _commitExecResult = internalMutation({
+  args: commitExecResultValidator.fields,
+  handler: commitExecResult,
 })
 
-export const _savedProgramResult = internalQuery({
-  args: loadProgramResultValidator.fields,
-  handler: savedProgramResult,
+export const _savedExecResult = internalQuery({
+  args: loadExecResultValidator.fields,
+  handler: savedExecResult,
 })
 
-export const _startProgramTask = internalMutation({
+export const _startScriptTask = internalMutation({
   args: { ...V.streamExecutionArgsValidator.fields, toolCallId: v.string() },
-  handler: startProgramTask,
+  handler: startScriptTask,
 })
 
-export const _parkedPrograms = internalQuery({
+export const _parkedExecScripts = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: parkedCells,
 })
 
-export const _checkedPrograms = internalMutation({
-  args: V.programProbeValidator.fields,
+export const _checkedExecScripts = internalMutation({
+  args: V.execScriptProbeValidator.fields,
   handler: (ctx, { lost, ...args }) => checkAgain(ctx, args, lost),
 })
 

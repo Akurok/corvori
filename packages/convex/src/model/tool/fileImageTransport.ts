@@ -41,7 +41,8 @@ export function placeFileImagesInPrompt(
 function placeImage(part: ToolContent, images: UserContent): ToolContent {
   if (
     part.type !== 'tool-result'
-    || (part.toolName !== ToolNames.READ_FILE_TOOL_NAME && part.toolName !== 'execute')
+    || (part.toolName !== ToolNames.READ_FILE_TOOL_NAME
+      && part.toolName !== ToolNames.EXEC_TOOL_NAME)
   ) return part
   if (part.output.type !== 'content') return part
   const files = part.output.value.filter((item) => item.type === 'file')

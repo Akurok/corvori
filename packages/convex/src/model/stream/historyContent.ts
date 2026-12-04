@@ -6,7 +6,7 @@ import type { MessageRole } from '@cv/core/types/roles'
 import type { WorkspaceBinaryRefLink, WorkspaceFileLink, WorkspaceSkippedLink } from '@cv/core/types/workspace'
 import { block } from '@cv/core/utils/blocks'
 import { blockPath } from '@cv/core/workspace/blocks'
-import { isProgramChild, isSavedProgramResult } from '@cv/core/workspace/program'
+import { isSavedExecResult, isScriptChild } from '@cv/core/workspace/exec'
 import type { UIMessage } from 'ai'
 
 import type { Id } from '../../_generated/dataModel'
@@ -31,7 +31,7 @@ export async function resolveParts(
   const resolved = await Promise.all(
     parts.map(async (part) => {
       if (
-        isProgramChild(part) && !attachmentOptions.toolMediaActive
+        isScriptChild(part) && !attachmentOptions.toolMediaActive
         && !isFileImagePart(part)
       ) return [part]
       const current = expire?.(part) ?? part
@@ -57,7 +57,7 @@ export async function resolvePart(
   if (isFileImagePart(part) && !attachmentOptions.toolMediaActive) {
     return withoutFileImageBytes(part)
   }
-  if (isSavedProgramResult(part)) return part
+  if (isSavedExecResult(part)) return part
   if (hasOutputRef(part)) {
     return resolveOffloadedOutput(ctx, part)
   }

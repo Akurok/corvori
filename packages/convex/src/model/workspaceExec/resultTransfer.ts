@@ -1,6 +1,6 @@
 'use node'
 
-import { PROGRAM_LIMITS, PROGRAM_RESULT_LOAD_LIMIT_ERROR, type ProgramCall, type ProgramRef, type ProgramReply, type ProgramResultInfo } from '@cv/core/workspace/program'
+import { EXEC_LIMITS, EXEC_RESULT_LOAD_LIMIT_ERROR, type ExecResultInfo, type ScriptCall, type ScriptRef, type ScriptReply } from '@cv/core/workspace/exec'
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import { sidecarUrl } from '../sidecar'
@@ -9,11 +9,11 @@ import { storeTrackedToolOutput } from '../stream/engineOutput'
 import type { Invocation } from './parts'
 
 /** Retries transferring a terminal result without restarting its cell. */
-export async function saveProgramResult(
+export async function saveExecResult(
   run: Invocation,
-  ref: ProgramRef,
+  ref: ScriptRef,
   toolCallId: string,
-  result: ProgramResultInfo,
+  result: ExecResultInfo,
 ) {
   const { ctx, execution, setup, signal } = run
   const args = {
@@ -36,7 +36,7 @@ export async function saveProgramResult(
         }, blob)
         if (!storageId) return false
       }
-      return await ctx.runMutation(internal.streams._commitProgramResult, {
+      return await ctx.runMutation(internal.streams._commitExecResult, {
         ...args,
         storageId,
       })
@@ -44,20 +44,20 @@ export async function saveProgramResult(
       signal.throwIfAborted()
     }
   }
-  return ctx.runMutation(internal.streams._commitProgramResult, args)
+  return ctx.runMutation(internal.streams._commitExecResult, args)
 }
 
 async function fetchResult(
-  ref: ProgramRef,
+  ref: ScriptRef,
   bytes: number,
   signal: AbortSignal,
 ) {
   if (
-    !Number.isSafeInteger(bytes) || bytes <= PROGRAM_LIMITS.payload
-    || bytes > PROGRAM_LIMITS.savedResult
-  ) throw new Error('Invalid saved execute result size')
+    !Number.isSafeInteger(bytes) || bytes <= EXEC_LIMITS.payload
+    || bytes > EXEC_LIMITS.savedResult
+  ) throw new Error('Invalid saved exec result size')
 
-  const response = await fetch(`${sidecarUrl()}/workspace/programs/result`,
+  const response = await fetch(`${sidecarUrl()}/workspace/exec/result`,
     sidecarRequest({
       method: 'POST',
       signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
@@ -66,7 +66,7 @@ async function fetchResult(
     }))
   if (!response.ok || !response.body) {
     await response.body?.cancel()
-    throw new Error('Saved execute result is unavailable')
+    throw new Error('Saved exec result is unavailable')
   }
 
   return readResultBody(response.body, bytes)
@@ -83,7 +83,7 @@ async function readResultBody(body: ReadableStream<Uint8Array>, bytes: number) {
       chunk = await reader.read()
     ) {
       if (offset + chunk.value.byteLength > bytes) {
-        throw new Error('Saved execute result size changed')
+        throw new Error('Saved exec result size changed')
       }
       buffer.set(chunk.value, offset)
       offset += chunk.value.byteLength
@@ -92,24 +92,24 @@ async function readResultBody(body: ReadableStream<Uint8Array>, bytes: number) {
     await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
-  if (offset !== bytes) throw new Error('Saved execute result size changed')
+  if (offset !== bytes) throw new Error('Saved exec result size changed')
   return new Blob([buffer], { type: 'application/json' })
 }
 
-export async function loadProgramResult(
+export async function loadExecResult(
   run: Invocation,
-  { sequence, input, loadResult }: ProgramCall,
-): Promise<ProgramReply> {
-  const unavailable = { sequence, error: 'Saved execute result is unavailable' }
+  { sequence, input, loadResult }: ScriptCall,
+): Promise<ScriptReply> {
+  const unavailable = { sequence, error: 'Saved exec result is unavailable' }
   if (typeof input !== 'string' || !loadResult) return unavailable
   try {
-    const ref = await run.ctx.runQuery(internal.streams._savedProgramResult, {
+    const ref = await run.ctx.runQuery(internal.streams._savedExecResult, {
       ...run.execution,
       id: input,
     })
-    if (!ref || ref.bytes > PROGRAM_LIMITS.savedResult) return unavailable
+    if (!ref || ref.bytes > EXEC_LIMITS.savedResult) return unavailable
     if (ref.bytes > loadResult.remainingBytes) {
-      return { sequence, error: PROGRAM_RESULT_LOAD_LIMIT_ERROR }
+      return { sequence, error: EXEC_RESULT_LOAD_LIMIT_ERROR }
     }
     const blob = await run.ctx.storage.get(ref.storageId)
     if (!blob || blob.size !== ref.bytes) return unavailable

@@ -2,8 +2,8 @@ import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { serializedSize } from '@cv/core/utils/size'
 import { hasPendingYield } from '@cv/core/utils/yield'
-import { pendingProgram } from '@cv/core/workspace/program'
-import { mergeProgramDecisions, publishProgramQuestions, publishReview } from '../workspaceProgram/approval'
+import { pendingExecScript } from '@cv/core/workspace/exec'
+import { mergeScriptDecisions, publishReview, publishScriptQuestions } from '../workspaceExec/approval'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -37,12 +37,12 @@ export async function _patchMessage(
 
   const operations = await mergeOperationParts(ctx, row._id, parts)
   const merged = reserveDirectSleeps(row.parts,
-    mergeProgramDecisions(row.parts,
+    mergeScriptDecisions(row.parts,
       mergePublishedAttachments(row.parts, operations)))
   const reads = newShellReadResults(row.parts, merged)
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, merged)
   await publishReview(ctx, stream, row, merged)
-  await publishProgramQuestions(ctx, stream, row, merged)
+  await publishScriptQuestions(ctx, stream, row, merged)
   await recordToolDeliveries(ctx, stream, row, reads)
   await renewStreamLease(ctx, stream)
 
@@ -73,7 +73,7 @@ export async function consumeInterjections(
   // chance to run the tool.
   if (
     row
-    && (row.parts.some(pendingProgram) || hasPendingYield(row.parts)
+    && (row.parts.some(pendingExecScript) || hasPendingYield(row.parts)
       || hasPendingQuestions(row.parts) || row.parts.some(isPendingSleep))
   ) return false
   if (hasPendingShellWait(row)) return false
@@ -147,7 +147,7 @@ export async function _continue(
 
   if (
     row
-    && (row.parts.some(pendingProgram) || hasPendingYield(row.parts)
+    && (row.parts.some(pendingExecScript) || hasPendingYield(row.parts)
       || hasPendingQuestions(row.parts) || row.parts.some(isPendingSleep))
   ) return true
   if (await consumeInterjections(ctx, stream)) return true
@@ -193,7 +193,7 @@ export async function _recordStep(
   if (stream.command.kind !== 'invoke') return false
 
   const row = await getProcessingSegmentRow(ctx, stream)
-  if (row?.parts.some(pendingProgram)) return false
+  if (row?.parts.some(pendingExecScript)) return false
   const stepCount = await advanceStepCount(ctx, stream.sessionId)
   if (!interruptible) return true
 

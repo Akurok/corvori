@@ -57,7 +57,10 @@ test('enabling Skills in an existing chat keeps direct definitions frozen', asyn
     ])
     expect(runtime.frozen).toEqual(before.toolRuntime!.frozen)
     expect(runtime.wireDefinitions.map(entry => entry.name)).toEqual([
-      'read_attachment', 'execute', 'list', 'info',
+      'read_attachment',
+      'exec',
+      'list',
+      'info',
     ])
     expect(JSON.stringify(after.messages)).toContain('rewrite@agent')
     expect(JSON.stringify(after.messages)).toContain(

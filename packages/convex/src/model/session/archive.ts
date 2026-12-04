@@ -1,4 +1,4 @@
-import { isSavedProgramResult } from '@cv/core/workspace/program'
+import { isSavedExecResult } from '@cv/core/workspace/exec'
 import type { Infer } from 'convex/values'
 
 import type { Id } from '../../_generated/dataModel'
@@ -231,7 +231,7 @@ function exportMessage(
 function sanitizeParts(parts: unknown[]) {
   return parts.map((part) => {
     if (!isRecord(part)) return part
-    if (isSavedProgramResult(part)) return archiveProgramResult(part)
+    if (isSavedExecResult(part)) return archiveExecResult(part)
     if (part.type !== 'file') return part
 
     const filename =
@@ -246,14 +246,14 @@ function sanitizeParts(parts: unknown[]) {
   })
 }
 
-function archiveProgramResult(part: Record<string, unknown>) {
-  const { programResultNumber: _number, outputRef: _ref, ...portable } = part
+function archiveExecResult(part: Record<string, unknown>) {
+  const { execResultNumber: _number, outputRef: _ref, ...portable } = part
   return {
     ...portable,
     output: JSON.stringify({
       ...archiveResultPreview(part.output),
       status: 'result_unavailable',
-      message: 'Saved execute results are available in their original session.',
+      message: 'Saved exec results are available in their original session.',
     }),
   }
 }

@@ -1,7 +1,7 @@
 'use node'
 
 import * as ToolNames from '@cv/core/tool-names'
-import type { ProgramCall } from '@cv/core/workspace/program'
+import type { ScriptCall } from '@cv/core/workspace/exec'
 import type { UIMessage } from 'ai'
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
@@ -19,27 +19,27 @@ export type Invocation = {
   signal: AbortSignal
 }
 
-export type CellPart = {
+export type ScriptPart = {
   type: string
   state?: string
   toolCallId?: string
   input?: unknown
   output?: unknown
   errorText?: string
-  programId?: string
-  programInterrupted?: boolean
-  programResultNumber?: number
+  scriptId?: string
+  scriptInterrupted?: boolean
+  execResultNumber?: number
   outputRef?: Id<'_storage'>
   cellId?: string
   bootId?: string
-  programDelivered?: boolean
-  programWaitingForInput?: boolean
-  programYieldQueued?: boolean
-  programTaskPending?: boolean
+  scriptDelivered?: boolean
+  scriptWaitingForInput?: boolean
+  scriptYieldQueued?: boolean
+  scriptTaskPending?: boolean
   sleepUntil?: number
   mcpOperationId?: Id<'mcpOperations'>
-  programStartedAt?: number
-  programStarted?: boolean
+  scriptStartedAt?: number
+  scriptStarted?: boolean
   preliminary?: boolean
   approval?: {
     id: string
@@ -50,13 +50,13 @@ export type CellPart = {
   }
 }
 
-export function childId(call: ProgramCall, parent: CellPart) {
+export function childId(call: ScriptCall, parent: ScriptPart) {
   return `${parent.toolCallId}/workspace/${call.sequence}`
 }
 
 /** Serializes snapshots; child tools may stream or settle concurrently. */
-export function programJournal(run: Invocation, parent: CellPart) {
-  const parts: CellPart[] = [...run.setup.output.parts] as CellPart[]
+export function scriptJournal(run: Invocation, parent: ScriptPart) {
+  const parts: ScriptPart[] = [...run.setup.output.parts] as ScriptPart[]
   const cache = new Map<string, unknown>()
   let queued = Promise.resolve()
   const byId = (id: string) => parts.find(part => part.toolCallId === id)
@@ -72,24 +72,24 @@ export function programJournal(run: Invocation, parent: CellPart) {
     })
     return queued
   }
-  function put(part: CellPart) {
+  function put(part: ScriptPart) {
     const index = parts.findIndex(item => item.toolCallId === part.toolCallId)
     if (index < 0) throw new Error('Workspace call was never reserved')
     parts[index] = part
     return save()
   }
-  async function requestApproval(part: CellPart) {
+  async function requestApproval(part: ScriptPart) {
     const [preview] = await attachApprovalPreviews(run.ctx, run.setup,
       [part] as UIMessage['parts'])
-    await put(preview as CellPart)
+    await put(preview as ScriptPart)
   }
-  function reserve(calls: ProgramCall[]) {
+  function reserve(calls: ScriptCall[]) {
     const fresh = calls.filter(call => !byId(childId(call, parent)))
     if (!fresh.length) return
     const next = parts.reduce(
       (last, item, index) =>
         item.toolCallId === parent.toolCallId
-          || item.programId === parent.toolCallId
+          || item.scriptId === parent.toolCallId
           ? index + 1
           : last,
       0,
@@ -97,7 +97,7 @@ export function programJournal(run: Invocation, parent: CellPart) {
     parts.splice(next, 0, ...fresh.map(call => ({
       type: 'tool-' + call.name,
       toolCallId: childId(call, parent),
-      programId: parent.toolCallId,
+      scriptId: parent.toolCallId,
       input: call.input,
       state:
         [
@@ -112,15 +112,17 @@ export function programJournal(run: Invocation, parent: CellPart) {
     return save()
   }
   async function refreshReviews() {
-    const answered = await run.ctx.runQuery(internal.streams._programDecisions,
-      run.execution)
+    const answered = await run.ctx.runQuery(
+      internal.streams._execScriptDecisions,
+      run.execution,
+    )
     let changed = false
     for (const part of answered) {
       const current = byId(part.toolCallId)
       if (
-        current?.programId === parent.toolCallId
+        current?.scriptId === parent.toolCallId
         && (current?.state === 'approval-requested'
-          || (current?.programWaitingForInput
+          || (current?.scriptWaitingForInput
             && current.state === 'input-available'))
       ) {
         parts[parts.indexOf(current)] = part
@@ -131,4 +133,4 @@ export function programJournal(run: Invocation, parent: CellPart) {
   }
   return { byId, put, reserve, requestApproval, refreshReviews, parts, save }
 }
-export type Journal = ReturnType<typeof programJournal>
+export type Journal = ReturnType<typeof scriptJournal>

@@ -52,7 +52,7 @@ export async function buildSidecar(): Promise<string> {
         'packages/sidecar/src/shell/sandbox/linux-preview.ts',
       ),
       resolve(projectRoot, 'packages/sidecar/src/eval/worker.ts'),
-      resolve(projectRoot, 'packages/sidecar/src/program/program-worker.ts'),
+      resolve(projectRoot, 'packages/sidecar/src/exec/script-worker.ts'),
       resolve(
         projectRoot,
         'packages/sidecar/src/shell/sandbox/windows-preview.ts',

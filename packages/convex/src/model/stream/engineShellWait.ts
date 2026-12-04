@@ -7,7 +7,7 @@ import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { sanitizeChatError } from '../../errors'
 import type { StreamExecutionArgs } from '../../validators/streams'
-import { checkProgram } from '../workspaceProgram/status'
+import { checkScript } from '../workspaceExec/status'
 import { watchForStop } from './engineWatchdog'
 
 /** Completes interrupted waits before issuing another model request. */
@@ -23,14 +23,14 @@ export async function resumeShellWaits(
   if (!pending) return 'none' as const
 
   const { waitForShell } = await import('../tool/shellTimedWait')
-  const { parts, programs, ...context } = pending
+  const { parts, scripts, ...context } = pending
   const controller = new AbortController()
   const watcher = watchForStop(ctx, execution, controller)
 
   try {
     // Resumed shell waits can span several action windows before delivering a reply.
     await Promise.all(
-      programs.map((ref) => checkProgram(ref, false, controller.signal)),
+      scripts.map((ref) => checkScript(ref, false, controller.signal)),
     )
     const settled = await Promise.all(
       parts.map(async (part) => {

@@ -27,7 +27,7 @@ import { advanceCompletedHistoryRevision } from './session/state'
 import { removeDeliveriesForMessage } from './shell/outputDeliveries'
 import { removeShellReferences } from './shell/references'
 import { collectToolOutputStorageIds } from './stream/toolOutput'
-import { removeProgramResultsForMessage } from './workspaceProgram/resultRecords'
+import { removeExecResultsForMessage } from './workspaceExec/resultRecords'
 
 /** A message doc joined with its selected version's parts (concatenated segments). */
 export type MessageWithParts = Doc<'messages'> & { parts: unknown[] }
@@ -556,7 +556,7 @@ export async function deleteVersions(
   await removeDeliveriesForMessage(ctx, messageId)
   await removeShellReferences(ctx, messageId)
   await removeMcpOperations(ctx, messageId)
-  await removeProgramResultsForMessage(ctx, messageId)
+  await removeExecResultsForMessage(ctx, messageId)
   const rows = await listAllRows(ctx, messageId)
   for (const row of rows) {
     await releaseEvaluation(ctx, row.promptEvaluationId)

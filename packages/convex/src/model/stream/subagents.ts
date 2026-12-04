@@ -2,8 +2,8 @@ import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions, isPendingAskPart } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 import { hasPendingYield } from '@cv/core/utils/yield'
-import { hasRunnableProgramDecision, pendingProgram } from '@cv/core/workspace/program'
-import { scheduleProbe } from '../workspaceProgram/lifecycle'
+import { hasRunnableScriptDecision, pendingExecScript } from '@cv/core/workspace/exec'
+import { scheduleProbe } from '../workspaceExec/lifecycle'
 
 import type { Doc } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -39,13 +39,13 @@ export type SuspendStepResult = 'suspended' | 'continue' | 'abort'
  * Parent sessions: spawns a background child session for a valid task call
  * and settles the part right away with a started acknowledgment that the
  * model sees (invalid ones settle as errors). The child reports back later
- * via deliverChildReport. A timer parks the stream once no program can run.
+ * via deliverChildReport. A timer parks the stream once no script can run.
  *
  * Sub-agent approvals park the child while the parent session collects responses.
  */
 export async function _suspendStep(
   ctx: MutationCtx,
-  { streamId, generation, programBlocked }: SuspendStreamStepArgs,
+  { streamId, generation, execBlocked }: SuspendStreamStepArgs,
 ): Promise<SuspendStepResult> {
   const stream = await ctx.db.get(streamId)
   if (!ownsExecution(stream, { streamId, generation })) return 'abort'
@@ -56,7 +56,7 @@ export async function _suspendStep(
   if (!session || !row) return 'abort'
 
   let parts = row.parts
-  const pending = pendingTaskParts(parts).filter(part => !('programId' in part))
+  const pending = pendingTaskParts(parts).filter(part => !('scriptId' in part))
   if (!session.parent && pending.length > 0) {
     const agent = await ctx.db.get(stream.agentId)
     const tools = agent
@@ -98,11 +98,11 @@ export async function _suspendStep(
 
   parts = await finishDirectSleeps(ctx, stream, row, parts)
   const wakeAt = nextSleepDeadline(parts)
-  const programPending = parts.some(pendingProgram)
+  const execPending = parts.some(pendingExecScript)
   const approvedCallPending = parts.some(isApprovedToolAwaitingExecution)
   if (
     wakeAt === undefined && !session.parent && hasPendingYield(parts)
-    && !programPending && !approvedCallPending
+    && !execPending && !approvedCallPending
     && !hasPendingQuestions(parts) && !hasPendingToolApprovals(parts)
   ) {
     const outcome = await requestYield(ctx, { stream, session, row, parts })
@@ -114,27 +114,29 @@ export async function _suspendStep(
     await _recordStep(ctx, { streamId, generation, interruptible: false })
     await park(ctx, stream, 'awaiting_input')
     await scheduleSleepWake(ctx, stream, wakeAt)
-    if (programPending) {
+    if (execPending) {
       await scheduleProbe(ctx, { streamId, generation })
     }
     return 'suspended'
   }
 
   if (hasPendingToolApprovals(parts)) {
-    if (hasRunnableProgramDecision(parts)) return 'continue'
+    if (hasRunnableScriptDecision(parts)) return 'continue'
     await _recordStep(ctx, { streamId, generation, interruptible: false })
     await park(ctx, stream, 'awaiting_approval')
     await scheduleSleepWake(ctx, stream, wakeAt)
-    if (programPending) {
+    if (execPending) {
       await scheduleProbe(ctx, { streamId, generation })
     }
     return 'suspended'
   }
 
-  if (wakeAt !== undefined && !approvedCallPending
-    && (!programPending || programBlocked)) {
+  if (
+    wakeAt !== undefined && !approvedCallPending
+    && (!execPending || execBlocked)
+  ) {
     await parkSleep(ctx, stream, wakeAt)
-    if (programPending) await scheduleProbe(ctx, { streamId, generation })
+    if (execPending) await scheduleProbe(ctx, { streamId, generation })
     return 'suspended'
   }
 
@@ -305,7 +307,7 @@ export async function resumeIfSettled(
   parts: unknown[],
 ) {
   if (
-    hasRunnableProgramDecision(parts)
+    hasRunnableScriptDecision(parts)
     && (stream.state.phase === 'awaiting_input'
       || stream.state.phase === 'awaiting_approval')
   ) {

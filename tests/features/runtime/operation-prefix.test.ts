@@ -381,7 +381,7 @@ test.each(['openai', 'chatgpt', 'anthropic', 'ollama'] as const)(
       expect(JSON.stringify(historyPrefix)).toContain('A historical result')
       expect(JSON.stringify(historyPrefix)).toContain('docs_lookup')
       expect(JSON.stringify(chat.tools)).toContain('Pinned lookup contract')
-      expect(JSON.stringify(chat.tools)).toContain('"execute"')
+      expect(JSON.stringify(chat.tools)).toContain('"exec"')
       expect(JSON.stringify(chat.tools)).not.toContain('"call_tool"')
       expect(JSON.stringify(chat.tools)).toContain(JSON.stringify(inputSchema))
       if (provider === 'chatgpt') {

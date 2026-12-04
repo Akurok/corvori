@@ -2,7 +2,7 @@
 
 import type { LanguageModelV4StreamPart, LanguageModelV4ToolCall } from '@ai-sdk/provider'
 import * as ToolNames from '@cv/core/tool-names'
-import { isProgramTool } from '@cv/core/workspace/program'
+import { isExecTool } from '@cv/core/workspace/exec'
 import type { LanguageModel, LanguageModelMiddleware, UIMessage } from 'ai'
 
 import { extractErrorMessage } from '../../errors'
@@ -117,7 +117,7 @@ function dispatchStream(runtime: SessionTools) {
 
 function needsRouting(name: string, runtime: SessionTools) {
   if (!runtime.wireDefinitions.some(entry => entry.name === name)) return true
-  if (isProgramTool(name)) return runtime.current.names.length === 0
+  if (isExecTool(name)) return runtime.current.names.length === 0
   return !sameDefinition(
     runtime.frozen.definitions?.find(entry => entry.name === name),
     runtime.current.definitions?.find(entry => entry.name === name),
@@ -130,13 +130,13 @@ async function routeToolCall(
 ) {
   const name = call.toolName
   try {
-    if (isProgramTool(name)) {
+    if (isExecTool(name)) {
       if (needsRouting(name, runtime)) throw new Error('No tools are enabled')
       return call
     }
     if (needsRouting(name, runtime)) {
       throw new Error(
-        'Native tool is unavailable or changed. Call info for its current schema. If enabled, call it by name inside execute (e.g. tools.tool_name(args)).',
+        'Native tool is unavailable or changed. Call info for its current schema. If enabled, call it by name inside exec (e.g. tools.tool_name(args)).',
       )
     }
     await runtime.assertAccess(name)

@@ -64,9 +64,9 @@ export function useStreamAwaitingAnswer(): boolean {
   const awaitingInput = useStreamRawStatus() === 'awaiting_input'
   const yieldRequest = useStreamYield()
   const store = useStreamStore()
-  const programPending = useSyncExternalStore(store.subscribe,
-    store.getProgramInputPending)
-  return programPending || (awaitingInput && !yieldRequest)
+  const execInputPending = useSyncExternalStore(store.subscribe,
+    store.getExecInputPending)
+  return execInputPending || (awaitingInput && !yieldRequest)
 }
 
 /** The yield request the parked turn is waiting on, if any. */

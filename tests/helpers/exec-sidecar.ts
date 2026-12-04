@@ -3,8 +3,8 @@ import { join, resolve } from 'node:path'
 import { createTempDirectory } from './temp-directory'
 
 /** Boots the packaged sidecar on an ephemeral port with a disposable data directory. */
-export async function startProgramSidecar() {
-  const dir = await createTempDirectory('corvori-program-')
+export async function startExecSidecar() {
+  const dir = await createTempDirectory('corvori-exec-')
   const secret = crypto.randomUUID()
   const env = {
     ...process.env,

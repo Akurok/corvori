@@ -1,6 +1,6 @@
 import { getApprovals } from '@cv/convex/model/session/state'
 import { _suspendStep } from '@cv/convex/model/stream/subagents'
-import { startProgramTask } from '@cv/convex/model/stream/subagentTasks'
+import { startScriptTask } from '@cv/convex/model/stream/subagentTasks'
 import { describe, expect, test } from 'bun:test'
 import { explorer, owner, parentAgent, parentApprovals, parentDocs, taskPart } from '~/tests/helpers/subagent-lifecycle'
 import { fakeCtx } from '~/tests/setup/subagents'
@@ -92,7 +92,7 @@ describe('_suspendStep', () => {
   })
 
   test('nested task acknowledges one background launch under its saved call ID', async () => {
-    const task = { ...taskPart(), programId: 'outer', programTaskPending: true }
+    const task = { ...taskPart(), scriptId: 'outer', scriptTaskPending: true }
     const { ctx, inserts } = fakeCtx({
       docs: parentDocs([task]),
       agents: [parentAgent, explorer],
@@ -104,14 +104,14 @@ describe('_suspendStep', () => {
     }
     expect(await _suspendStep(ctx, args)).toBe('continue')
     expect(inserts.filter(row => row.table === 'sessions')).toHaveLength(0)
-    const result = await startProgramTask(ctx, args)
+    const result = await startScriptTask(ctx, args)
     expect(result).toMatchObject({
       toolCallId: 'tc_1',
-      programId: 'outer',
+      scriptId: 'outer',
       state: 'output-available',
       output: expect.stringContaining('started in the background'),
     })
-    expect(await startProgramTask(ctx, args)).toEqual(result)
+    expect(await startScriptTask(ctx, args)).toEqual(result)
     expect(inserts.filter(row => row.table === 'sessions')).toHaveLength(1)
   })
 

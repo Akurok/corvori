@@ -1,8 +1,9 @@
 import { approvalRememberOption, PLAN_APPROVALS } from '@cv/core/approval-presentation'
-import * as ToolNames from '@cv/core/tool-names'
 import type { NotificationApprovalOption } from '@cv/core/notification-actions'
 import { shellRetry } from '@cv/core/shell/retry'
+import * as ToolNames from '@cv/core/tool-names'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
+import { acceptsExecApproval } from '@cv/core/workspace/exec'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
 import type { Doc } from '../../_generated/dataModel'
@@ -17,7 +18,6 @@ import { getSessionWithWorkspace } from '../session/folderContext'
 import { getMembership } from '../session/memberships'
 import { getApprovals } from '../session/state'
 import { requestImmediateStop } from '../stream/stop'
-import { acceptsProgramApproval } from '@cv/core/workspace/program'
 import { settleRequest } from './requests'
 
 type ApprovalPart = {
@@ -43,7 +43,7 @@ async function pendingRequest(
   if (!stream || stream.leaseExpiresAt < Date.now()) return null
   if (
     stream.state.phase !== 'awaiting_approval'
-    && !acceptsProgramApproval(stream)
+    && !acceptsExecApproval(stream)
   ) return null
   if (stream.state.processingMessageId !== target.messageId) return null
 

@@ -125,7 +125,7 @@ export function optimisticallyAnswer(
   })
   if (
     !stream
-    || (stream.status !== 'awaiting_input' && !stream.programInputPending)
+    || (stream.status !== 'awaiting_input' && !stream.execInputPending)
   ) return
 
   let pendingQuestions = false
@@ -159,7 +159,7 @@ export function optimisticallyAnswer(
     { sessionId: args.sessionId },
     {
       ...stream,
-      programInputPending: stream.programInputPending && pendingQuestions
+      execInputPending: stream.execInputPending && pendingQuestions
         ? true
         : undefined,
       status: stream.status !== 'awaiting_input'

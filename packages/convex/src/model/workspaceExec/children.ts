@@ -6,7 +6,7 @@ import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
 import { isMcpResult } from '@cv/core/types/mcp-result'
 import { hasPendingYield } from '@cv/core/utils/yield'
-import { PROGRAM_LIMITS, type ProgramCall, type ProgramReply } from '@cv/core/workspace/program'
+import { EXEC_LIMITS, type ScriptCall, type ScriptReply } from '@cv/core/workspace/exec'
 import type { ToolExecutionOptions } from 'ai'
 
 import { internal } from '../../_generated/api'
@@ -14,18 +14,18 @@ import { extractErrorMessage } from '../../errors'
 import { resolveOffloadedOutput } from '../stream/historyContent'
 import { isPendingSleep, startSleep } from '../stream/sleep'
 import { hasOutputRef, withoutFileImageBytes } from '../stream/toolOutput'
+import { discoverExecTool } from '../tool/execDefinition'
 import { McpWatcherDetached } from '../tool/mcpOperation'
 import { mcpToModelOutput } from '../tool/mcpOutput'
-import { discoverProgramTool } from '../tool/programDefinition'
 import { liveToolRuntime } from '../tool/sessionTools'
 import { SHELL_DESCRIPTION_REQUIRED } from '../tool/shellApproval'
-import { type CellPart, childId, type Invocation, type Journal } from './parts'
+import { childId, type Invocation, type Journal, type ScriptPart } from './parts'
 import { recoverShell } from './shell'
 
 export const unknownOutcome =
   'Execution was interrupted. Its outcome is unknown. Inspect the workspace before repeating this operation.'
 
-function shellWait(part: CellPart) {
+function shellWait(part: ScriptPart) {
   const output = part.output as
     | { waitUntil?: number; status?: string }
     | undefined
@@ -33,7 +33,7 @@ function shellWait(part: CellPart) {
 }
 
 export type ChildResult =
-  | ProgramReply
+  | ScriptReply
   | 'approval'
   | 'input'
   | 'sleep'
@@ -42,13 +42,13 @@ export type ChildResult =
 async function completed(
   run: Invocation,
   sequence: number,
-  part: CellPart,
+  part: ScriptPart,
 ): Promise<ChildResult> {
   if (shellWait(part)) return 'handoff'
   const full = hasOutputRef(part)
     ? await resolveOffloadedOutput(run.ctx, part)
     : part
-  let value = withoutFileImageBytes(full as CellPart).output ?? null
+  let value = withoutFileImageBytes(full as ScriptPart).output ?? null
   if (isMcpResult(value)) {
     value = mcpToModelOutput({ output: value }, true,
       run.setup.toolRuntime?.current.names.includes('read_mcp_output'))
@@ -71,14 +71,14 @@ async function completed(
     >
     value = compact
   }
-  return Buffer.byteLength(JSON.stringify(value)) > PROGRAM_LIMITS.payload
-    ? { sequence, error: 'Tool result exceeds the program transfer limit' }
+  return Buffer.byteLength(JSON.stringify(value)) > EXEC_LIMITS.payload
+    ? { sequence, error: 'Tool result exceeds the script transfer limit' }
     : { sequence, value }
 }
 
 async function failChild(
   journal: Journal,
-  part: CellPart,
+  part: ScriptPart,
   sequence: number,
   error: string,
 ) {
@@ -104,18 +104,18 @@ function isResumableAttachment(name: string) {
 async function resumeChild(
   run: Invocation,
   journal: Journal,
-  part: CellPart,
-  call: ProgramCall,
+  part: ScriptPart,
+  call: ScriptCall,
 ): Promise<ChildResult | undefined> {
   const { sequence, name } = call
 
   if (part.state === 'approval-requested') {
     return 'approval'
   }
-  if (part.state === 'input-available' && part.programYieldQueued) {
+  if (part.state === 'input-available' && part.scriptYieldQueued) {
     return { sequence, value: { queued: true } }
   }
-  if (part.state === 'input-available' && part.programWaitingForInput) {
+  if (part.state === 'input-available' && part.scriptWaitingForInput) {
     return 'input'
   }
   if (isPendingSleep(part) && part.sleepUntil !== undefined) {
@@ -137,7 +137,7 @@ async function resumeChild(
   if (part.state === 'output-available' && !part.preliminary) {
     return completed(run, sequence, part)
   }
-  if (part.programStarted && !isResumableAttachment(name)) {
+  if (part.scriptStarted && !isResumableAttachment(name)) {
     if (name === 'shell' && await recoverShell(run, journal, part)) {
       return 'handoff'
     }
@@ -145,7 +145,7 @@ async function resumeChild(
     return failChild(journal, part, sequence, unknownOutcome)
   }
   if (part.approval?.source === 'path') {
-    const prepared = (run.setup.output.parts as CellPart[]).find(entry =>
+    const prepared = (run.setup.output.parts as ScriptPart[]).find(entry =>
       entry.toolCallId === part.toolCallId
     )
     if (prepared?.approval?.source !== 'path') return 'handoff'
@@ -156,14 +156,14 @@ async function resumeChild(
 async function executeChild(
   run: Invocation,
   journal: Journal,
-  part: CellPart,
+  part: ScriptPart,
   sequence: number,
   execute: () => unknown,
 ) {
   const started = {
     ...part,
-    programStarted: true,
-    programStartedAt: part.programStartedAt ?? Date.now(),
+    scriptStarted: true,
+    scriptStartedAt: part.scriptStartedAt ?? Date.now(),
   }
   await journal.put(started)
   run.signal.throwIfAborted()
@@ -201,8 +201,8 @@ const isTurnTool = (name: string) =>
 async function runTurnTool(
   run: Invocation,
   journal: Journal,
-  part: CellPart,
-  { name, sequence }: ProgramCall,
+  part: ScriptPart,
+  { name, sequence }: ScriptCall,
 ): Promise<ChildResult> {
   if (name === ToolNames.SLEEP_TOOL_NAME) {
     const sleepUntil = startSleep(part.input)
@@ -216,14 +216,14 @@ async function runTurnTool(
     await journal.put({
       ...part,
       state: 'input-available',
-      programWaitingForInput: true,
+      scriptWaitingForInput: true,
     })
     return 'input'
   }
   if (name === ToolNames.YIELD_TOOL_NAME) {
     const queued = journal.parts.filter(item =>
       item.toolCallId !== part.toolCallId
-      && (!item.programId || item.programYieldQueued)
+      && (!item.scriptId || item.scriptYieldQueued)
     )
     if (hasPendingYield(queued)) {
       return failChild(journal, part, sequence,
@@ -232,7 +232,7 @@ async function runTurnTool(
     await journal.put({
       ...part,
       state: 'input-available',
-      programYieldQueued: true,
+      scriptYieldQueued: true,
     })
     return { sequence, value: { queued: true } }
   }
@@ -240,13 +240,12 @@ async function runTurnTool(
   await journal.put({
     ...part,
     state: 'input-available',
-    programTaskPending: true,
+    scriptTaskPending: true,
   })
-  const settled = await run.ctx.runMutation(internal.streams._startProgramTask,
-    {
-      ...run.execution,
-      toolCallId: part.toolCallId!,
-    })
+  const settled = await run.ctx.runMutation(internal.streams._startScriptTask, {
+    ...run.execution,
+    toolCallId: part.toolCallId!,
+  })
   if (!settled) return 'handoff'
   await journal.put(settled)
 
@@ -257,13 +256,13 @@ async function runTurnTool(
 
 export async function discoverTools(
   run: Invocation,
-  call: ProgramCall,
-): Promise<ProgramReply> {
+  call: ScriptCall,
+): Promise<ScriptReply> {
   try {
     const runtime = await liveToolRuntime(run.setup.toolRuntime)
     return {
       sequence: call.sequence,
-      value: await discoverProgramTool(runtime, call.name, call.input),
+      value: await discoverExecTool(runtime, call.name, call.input),
     }
   } catch (cause) {
     run.signal.throwIfAborted()
@@ -274,14 +273,14 @@ export async function discoverTools(
 export async function runChild(
   run: Invocation,
   journal: Journal,
-  parent: CellPart,
-  call: ProgramCall,
+  parent: ScriptPart,
+  call: ScriptCall,
 ): Promise<ChildResult> {
   const { sequence, name } = call
   const id = childId(call, parent)
   const part = journal.byId(id)
   if (
-    !part || part.programId !== parent.toolCallId
+    !part || part.scriptId !== parent.toolCallId
     || part.type !== 'tool-' + name
     || stableStringify(part.input) !== stableStringify(call.input)
   ) throw new Error('Workspace call identity changed')

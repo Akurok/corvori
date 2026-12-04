@@ -1,7 +1,7 @@
 'use node'
 
 import { hasPendingYield } from '@cv/core/utils/yield'
-import { isProgramChild, pendingProgram } from '@cv/core/workspace/program'
+import { isScriptChild, pendingExecScript } from '@cv/core/workspace/exec'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
@@ -34,7 +34,7 @@ export async function resumeToolWaits(
 
 type BatchStatus = 'ready' | 'reload' | 'stop'
 
-/** Settles saved approvals and programs before making another provider request. */
+/** Settles saved approvals and scripts before making another provider request. */
 export async function resumeToolBatch(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
@@ -44,11 +44,11 @@ export async function resumeToolBatch(
   const parts = setup.output.parts
   const awaitingSleep = parts.some(isPendingSleep)
   const awaitingYield = hasPendingYield(parts) // dprint-ignore
-  const pendingBatch = parts.some(pendingProgram) || awaitingYield || awaitingSleep
+  const pendingBatch = parts.some(pendingExecScript) || awaitingYield || awaitingSleep
 
   const approvedDirectCall = pendingBatch
     && parts.some(part =>
-      !isProgramChild(part) && isApprovedToolAwaitingExecution(part)
+      !isScriptChild(part) && isApprovedToolAwaitingExecution(part)
     )
   if (approvedDirectCall) {
     const result = await consumeProviderStep(ctx, execution, setup,
@@ -57,8 +57,8 @@ export async function resumeToolBatch(
     return (await settleToolBatch(ctx, execution, false)) ? 'reload' : 'stop'
   }
 
-  const program = await resumeProgram(ctx, execution, setup, windowDeadline)
-  if (program !== 'ready') return program
+  const execStatus = await resumeExec(ctx, execution, setup, windowDeadline)
+  if (execStatus !== 'ready') return execStatus
   if (!awaitingSleep && !awaitingYield) return 'ready'
 
   // Reload history to include tool results committed by the suspension check.
@@ -67,23 +67,22 @@ export async function resumeToolBatch(
     : 'stop'
 }
 
-async function resumeProgram(
+async function resumeExec(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   setup: PreparedStreamStep,
   windowDeadline: number,
 ): Promise<BatchStatus> {
-  const { resumeWorkspaceProgram } = await import('../workspaceProgram/engine')
-  const program = await resumeWorkspaceProgram(ctx, execution, setup,
-    windowDeadline)
-  switch (program) {
+  const { resumeExecScript } = await import('../workspaceExec/engine')
+  const outcome = await resumeExecScript(ctx, execution, setup, windowDeadline)
+  switch (outcome) {
     case 'handoff':
       await handoffStream(ctx, execution)
       return 'stop'
     case 'blocked': {
       const status = await ctx.runMutation(internal.streams._suspendStep, {
         ...execution,
-        programBlocked: true,
+        execBlocked: true,
       })
       return status === 'continue' ? 'reload' : 'stop'
     }

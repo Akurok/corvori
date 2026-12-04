@@ -1,12 +1,12 @@
 import { EVAL_LIMITS } from '@cv/core/interpreter/limits'
-import { PROGRAM_LIMITS, PROGRAM_RESULT_LOAD_LIMIT_ERROR, programResultNumber, unavailableProgramResult, type ProgramCall, type ProgramInput, type ProgramReply } from '@cv/core/workspace/program'
 import * as ToolNames from '@cv/core/tool-names'
+import { EXEC_LIMITS, EXEC_RESULT_LOAD_LIMIT_ERROR, execResultNumber, type ScriptCall, type ScriptInput, type ScriptReply, unavailableExecResult } from '@cv/core/workspace/exec'
 import { convexToJson, type Value } from 'convex/values'
 import { parentPort, workerData } from 'node:worker_threads'
 import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from 'quickjs-emscripten'
 import type { WorkerResult } from './operations'
 
-const input: ProgramInput = workerData
+const input: ScriptInput = workerData
 const port = parentPort!
 const runtime = (await getQuickJS()).newRuntime()
 runtime.setMemoryLimit(EVAL_LIMITS.memoryBytes)
@@ -15,18 +15,22 @@ let deadline = Date.now() + EVAL_LIMITS.executionMs
 runtime.setInterruptHandler(() => Date.now() >= deadline)
 const vm = runtime.newContext()
 const pending = new Map<number, QuickJSDeferredPromise>()
-const requests = new Map<number, ProgramCall>()
+const requests = new Map<number, ScriptCall>()
 let sequence = 0
 let totalInputBytes = 0
 let loadedResultBytes = 0
 
-function dispatch(name: string, json: string, loadResult?: ProgramCall['loadResult']) {
-  if (++sequence > PROGRAM_LIMITS.calls) {
+function dispatch(
+  name: string,
+  json: string,
+  loadResult?: ScriptCall['loadResult'],
+) {
+  if (++sequence > EXEC_LIMITS.calls) {
     throw new Error('Tool call limit exceeded')
   }
   totalInputBytes += Buffer.byteLength(json)
-  if (totalInputBytes > PROGRAM_LIMITS.payload) {
-    throw new Error('Workspace call inputs exceed the program limit')
+  if (totalInputBytes > EXEC_LIMITS.payload) {
+    throw new Error('Workspace call inputs exceed the script limit')
   }
   const args: unknown = JSON.parse(json)
   convexToJson(args as Value)
@@ -45,11 +49,11 @@ vm.newFunction('dispatch', (nameArg, inputArg) => {
 
 vm.newFunction('dispatchResult', inputArg => {
   const id = vm.typeof(inputArg) === 'string' ? vm.getString(inputArg) : undefined
-  if (!programResultNumber(id)) {
-    throw new Error('Saved execute result is unavailable')
+  if (!execResultNumber(id)) {
+    throw new Error('Saved exec result is unavailable')
   }
-  const remainingBytes = PROGRAM_LIMITS.savedResult - loadedResultBytes
-  if (!remainingBytes) throw new Error(PROGRAM_RESULT_LOAD_LIMIT_ERROR)
+  const remainingBytes = EXEC_LIMITS.savedResult - loadedResultBytes
+  if (!remainingBytes) throw new Error(EXEC_RESULT_LOAD_LIMIT_ERROR)
   return dispatch('results.load', JSON.stringify(id), { remainingBytes })
 }).consume((fn) => vm.setProp(vm.global, 'dispatchResult', fn))
 
@@ -79,7 +83,7 @@ const bindings = `(() => {
 vm.unwrapResult(vm.evalCode(bindings)).dispose()
 const script =
   `(async stringify => stringify((await (async () => { ${input.code}\n })()) ?? null))(JSON.stringify)`
-const program = vm.evalCode(script)
+const evaluation = vm.evalCode(script)
 
 function errorText(error: QuickJSHandle) {
   if (vm.typeof(error) === 'string') return vm.getString(error).slice(0, 2048)
@@ -94,15 +98,15 @@ function errorText(error: QuickJSHandle) {
 }
 
 function loadError(json: string | undefined) {
-  if (json === undefined) return 'Saved execute result is unavailable'
+  if (json === undefined) return 'Saved exec result is unavailable'
   const bytes = Buffer.byteLength(json)
-  if (loadedResultBytes + bytes > PROGRAM_LIMITS.savedResult) {
-    return PROGRAM_RESULT_LOAD_LIMIT_ERROR
+  if (loadedResultBytes + bytes > EXEC_LIMITS.savedResult) {
+    return EXEC_RESULT_LOAD_LIMIT_ERROR
   }
   loadedResultBytes += bytes
 }
 
-function deliver(reply: ProgramReply) {
+function deliver(reply: ScriptReply) {
   const ticket = pending.get(reply.sequence)
   if (!ticket) return
   const load = requests.get(reply.sequence)?.loadResult
@@ -116,23 +120,27 @@ function deliver(reply: ProgramReply) {
 }
 
 function toolReplyError(json: string | undefined) {
-  if (json !== undefined && Buffer.byteLength(json) > PROGRAM_LIMITS.payload) {
-    return 'Tool result exceeds the program transfer limit'
+  if (json !== undefined && Buffer.byteLength(json) > EXEC_LIMITS.payload) {
+    return 'Tool result exceeds the script transfer limit'
   }
 }
 
-function completeProgram(json: string): WorkerResult {
+function completeScript(json: string): WorkerResult {
   const bytes = Buffer.byteLength(json)
-  if (bytes <= PROGRAM_LIMITS.payload) {
+  if (bytes <= EXEC_LIMITS.payload) {
     return { state: { state: 'complete', value: JSON.parse(json) } }
   }
-  const limit = PROGRAM_LIMITS.resultPreview
+  const limit = EXEC_LIMITS.resultPreview
   const prefix = Buffer.from(json.slice(0, limit)).subarray(0, limit)
   const preview = new TextDecoder().decode(prefix, { stream: true })
   const result = { bytes, preview }
-  if (bytes <= PROGRAM_LIMITS.savedResult) {
+  if (bytes <= EXEC_LIMITS.savedResult) {
     return {
-      state: { state: 'complete', value: unavailableProgramResult(result), result },
+      state: {
+        state: 'complete',
+        value: unavailableExecResult(result),
+        result,
+      },
       resultJson: json,
     }
   }
@@ -142,7 +150,7 @@ function completeProgram(json: string): WorkerResult {
       value: {
         status: 'result_omitted',
         ...result,
-        limitBytes: PROGRAM_LIMITS.savedResult,
+        limitBytes: EXEC_LIMITS.savedResult,
         message: 'The return exceeded the save limit. Completed tools may already have run.',
       },
     },
@@ -150,20 +158,20 @@ function completeProgram(json: string): WorkerResult {
 }
 
 function inspect(): WorkerResult {
-  if (program.error) throw new Error(program.error.consume(errorText))
+  if (evaluation.error) throw new Error(evaluation.error.consume(errorText))
   // Bound each drain: a chain of tiny self-scheduling jobs can evade a per-job interrupt.
   while (runtime.hasPendingJob()) {
-    if (Date.now() >= deadline) throw new Error('Program execution timed out')
+    if (Date.now() >= deadline) throw new Error('Script execution timed out')
     const jobs = runtime.executePendingJobs(64)
     if (jobs.error) {
       jobs.error.dispose()
-      throw new Error('Program execution failed')
+      throw new Error('Script execution failed')
     }
   }
-  const state = vm.getPromiseState(program.value)
+  const state = vm.getPromiseState(evaluation.value)
   if (state.type === 'pending') {
     if (!pending.size) {
-      throw new Error('Program is waiting without a pending tool')
+      throw new Error('Script is waiting without a pending tool')
     }
     return { state: { state: 'running', calls: [...requests.values()] } }
   }
@@ -172,12 +180,12 @@ function inspect(): WorkerResult {
   }
   const json = state.value.consume((value) => vm.getString(value))
   if (pending.size) {
-    throw new Error('Program returned with unawaited tool calls')
+    throw new Error('Script returned with unawaited tool calls')
   }
-  return completeProgram(json)
+  return completeScript(json)
 }
 
-function advance(replies: ProgramReply[]) {
+function advance(replies: ScriptReply[]) {
   deadline = Date.now() + EVAL_LIMITS.executionMs
   try {
     replies.forEach(deliver)
@@ -186,7 +194,7 @@ function advance(replies: ProgramReply[]) {
     port.postMessage({
       state: {
         state: 'failed',
-        error: cause instanceof Error ? cause.message : 'Program failed',
+        error: cause instanceof Error ? cause.message : 'Script failed',
       },
     })
   }

@@ -1,4 +1,4 @@
-import { PROGRAM_LIMITS } from '@cv/core/workspace/program'
+import { EXEC_LIMITS } from '@cv/core/workspace/exec'
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -7,19 +7,19 @@ import { advanceCell, cancelCell, cellResult, startCell } from './operations'
 const bootId = randomUUID()
 const ref = z.object({ id: z.string().min(1).max(512), bootId: z.string() })
 const start = ref.extend({
-  code: z.string().max(PROGRAM_LIMITS.source),
+  code: z.string().max(EXEC_LIMITS.source),
 })
 const advance = ref.extend({
   replies: z.array(z.object({
     sequence: z.number().int().positive(),
     value: z.unknown().optional(),
-    resultJson: z.string().max(PROGRAM_LIMITS.savedResult).optional(),
+    resultJson: z.string().max(EXEC_LIMITS.savedResult).optional(),
     error: z.string().optional(),
-  })).max(PROGRAM_LIMITS.calls),
+  })).max(EXEC_LIMITS.calls),
   parked: z.boolean().optional(),
 })
 
-export const programRoutes = new Hono()
+export const execRoutes = new Hono()
   .post('/instance', c => c.json({ bootId }))
   .post('/start', async c => {
     const req = start.parse(await c.req.json())

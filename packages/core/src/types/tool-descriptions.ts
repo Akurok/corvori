@@ -1,7 +1,7 @@
 import { shellLabel } from '../shell/name'
 import * as ToolNames from '../tool-names'
 import { inline } from '../utils/strings'
-import { PROGRAM_LIMITS } from '../workspace/program'
+import { EXEC_LIMITS } from '../workspace/exec'
 
 const webFetch = 'Fetch a web page and return its main content as markdown.'
 
@@ -168,14 +168,15 @@ const readMcpOutput = inline`
   a large JSON result as complete. Partial ranges are literal fragments, not
   complete JSON.`
 
-const execute = inline`
-  Run an async JavaScript function body and return a JSON result. Call any
-  available tool with await tools.tool_name(args) or await tools[name](args).
+const exec = inline`
+  Run a script supplied as an async JavaScript function body and return its JSON
+  result. Call any available tool with await tools.tool_name(args) or
+  await tools[name](args).
   Use Promise.all or Promise.allSettled to run independent operations in parallel.
-  Returns over ${PROGRAM_LIMITS.payload / 1024} KiB are saved up to
-  ${PROGRAM_LIMITS.savedResult / 1024 / 1024} MiB. Use await results.load(id)
-  in a later execute in this session to work with the saved JSON. Each execute
-  can load up to ${PROGRAM_LIMITS.savedResult / 1024 / 1024} MiB total.`
+  Returns over ${EXEC_LIMITS.payload / 1024} KiB are saved up to
+  ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB. Use await results.load(id)
+  in a later exec call in this session to work with the saved JSON. Each exec call
+  can load up to ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB total.`
 
 const list = 'List all the available tools.'
 
@@ -187,7 +188,7 @@ const sleep = inline`
   calls can continue during the wait.`
 
 export const TOOL_DESCRIPTIONS = {
-  [ToolNames.EXECUTE_TOOL_NAME]: execute,
+  [ToolNames.EXEC_TOOL_NAME]: exec,
   [ToolNames.LIST_TOOL_NAME]: list,
   [ToolNames.INFO_TOOL_NAME]: info,
   [ToolNames.WEB_FETCH_TOOL_NAME]: webFetch,

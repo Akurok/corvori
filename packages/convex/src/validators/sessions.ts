@@ -108,7 +108,7 @@ export const sessionSchema = v.object({
   taskDirectory: v.optional(v.string()),
   parent: v.optional(sessionParentValidator),
   lastShellJobNumber: v.optional(v.number()),
-  lastProgramResultNumber: v.optional(v.number()),
+  lastExecResultNumber: v.optional(v.number()),
   lastMessageAt: v.optional(v.number()),
   lastMessagePreview: v.optional(v.string()),
   /** Title fallback. */

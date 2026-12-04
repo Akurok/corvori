@@ -30,10 +30,10 @@ export const CALL_MCP_TOOL_NAME = 'call_mcp_tool'
 export const MCP_PROTOCOL_TOOL_NAME = 'mcp_protocol'
 export const READ_MCP_OUTPUT_TOOL_NAME = 'read_mcp_output'
 
-export const EXECUTE_TOOL_NAME = 'execute'
+export const EXEC_TOOL_NAME = 'exec'
 export const LIST_TOOL_NAME = 'list'
 export const INFO_TOOL_NAME = 'info' // dprint-ignore
-export const PROGRAM_TOOLS = [ EXECUTE_TOOL_NAME, LIST_TOOL_NAME, INFO_TOOL_NAME ] as const
+export const EXEC_TOOLS = [ EXEC_TOOL_NAME, LIST_TOOL_NAME, INFO_TOOL_NAME ] as const
 export const DISPATCH_ERROR_TOOL = '__cv_tool_error'
 
 export const ASK_TOOL_PART_TYPE = `tool-${ASK_TOOL_NAME}` as const
@@ -47,4 +47,4 @@ export const READ_FILE_TOOL_PART_TYPE = `tool-${READ_FILE_TOOL_NAME}` as const
 export const WRITE_FILE_TOOL_PART_TYPE = `tool-${WRITE_FILE_TOOL_NAME}` as const
 export const EDIT_FILE_TOOL_PART_TYPE = `tool-${EDIT_FILE_TOOL_NAME}` as const // dprint-ignore
 export const LIST_SKILLS_TOOL_PART_TYPE = `tool-${LIST_SKILLS_TOOL_NAME}` as const
-export const PROGRAM_PART = `tool-${EXECUTE_TOOL_NAME}` as const
+export const EXEC_TOOL_PART_TYPE = `tool-${EXEC_TOOL_NAME}` as const

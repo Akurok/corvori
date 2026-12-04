@@ -1,7 +1,7 @@
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 
-import { acceptsProgramApproval, hasRunnableProgramDecision } from '@cv/core/workspace/program'
+import { acceptsExecApproval, hasRunnableScriptDecision } from '@cv/core/workspace/exec'
 import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
@@ -15,7 +15,7 @@ import * as Memberships from '../session/memberships'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolNames } from '../tool/selection'
-import { publishReview } from '../workspaceProgram/approval'
+import { publishReview } from '../workspaceExec/approval'
 import { type ApprovedTool, rememberApproval } from './approvalMemory'
 import { recheckChatPaths } from './pendingPathApprovals'
 
@@ -41,7 +41,7 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   const stream = await Memberships.getActiveStream(ctx, session._id)
   if (!stream) error('No tool approval is pending', 409)
   const parked = stream.state.phase === 'awaiting_approval'
-  if (!parked && !acceptsProgramApproval(stream)) {
+  if (!parked && !acceptsExecApproval(stream)) {
     error('No tool approval is pending', 409)
   }
 
@@ -54,8 +54,8 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
 
   if (
     !parked && !row.parts.some(part => {
-      const child = part as { programId?: string; toolCallId?: string }
-      return !!child.programId && child.toolCallId === args.toolCallId
+      const child = part as { scriptId?: string; toolCallId?: string }
+      return !!child.scriptId && child.toolCallId === args.toolCallId
     })
   ) error('No workspace approval is pending', 409)
 
@@ -65,7 +65,7 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   )
 
   await patchSegmentParts(ctx, message._id, row, parts)
-  if (stream.programApprovalPending) {
+  if (stream.execApprovalPending) {
     await publishReview(ctx, stream, row, parts)
   }
   await settleRequest(ctx, {
@@ -94,11 +94,11 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   if (!parked) {
     if (
       stream.state.phase === 'awaiting_input'
-      && hasRunnableProgramDecision(parts)
+      && hasRunnableScriptDecision(parts)
     ) await resumeIfSettled(ctx, stream, parts)
     return
   }
-  if (hasPendingApprovals && !hasRunnableProgramDecision(parts)) {
+  if (hasPendingApprovals && !hasRunnableScriptDecision(parts)) {
     await ctx.db.patch(stream._id, {
       attempt: 0,
       leaseExpiresAt: Date.now() + APPROVAL_LEASE_MS,

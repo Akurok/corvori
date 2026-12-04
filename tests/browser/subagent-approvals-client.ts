@@ -1,7 +1,7 @@
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import { workspaceChatPart } from '@cv/core/workspace/program'
+import { hideExecScriptPart } from '@cv/core/workspace/exec'
 import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
@@ -20,15 +20,15 @@ type Part = {
 
 const part = (id: string): Part => ({
   type: 'tool-shell',
-  toolCallId: workspaceProgram ? 'cell/workspace/' + id : id,
+  toolCallId: workspaceExec ? 'cell/workspace/' + id : id,
   ...(pathOverlap && { approvalPathStatus: 'paths' }),
   input: { cmd: `git push origin ${id}` },
   state: 'approval-requested',
   approval: { id },
 })
 
-const workspaceProgram = new URLSearchParams(location.search).has(
-  'workspaceProgram',
+const workspaceExec = new URLSearchParams(location.search).has(
+  'workspaceExec',
 )
 const hasLocalApproval = new URLSearchParams(location.search).has('localApproval') // prettier-ignore
 const hasQuestion = new URLSearchParams(location.search).has('question')
@@ -256,19 +256,19 @@ function query(name: string, args: Record<string, unknown>) {
     let parts: unknown[] | undefined = sessionId === 'parent' && hasQuestion
       ? [questionPart]
       : request?.parts
-    if (workspaceProgram && sessionId === 'parent' && parts) {
+    if (workspaceExec && sessionId === 'parent' && parts) {
       parts = [
-        { type: 'tool-execute', input: { code: 'PRIVATE_PROGRAM_SOURCE' } },
+        { type: 'tool-exec', input: { code: 'PRIVATE_SCRIPT_SOURCE' } },
         {
           type: 'tool-read_file',
           toolCallId: 'cell/workspace/read',
-          programId: 'cell',
+          scriptId: 'cell',
           input: { path: 'package.json' },
           state: 'output-available',
           output: 'workspace file contents',
         },
         ...parts,
-      ].map(workspaceChatPart)
+      ].map(hideExecScriptPart)
     }
     return parts
       ? [

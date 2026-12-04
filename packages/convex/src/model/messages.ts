@@ -1,6 +1,6 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { CONTEXT_NOTE_TYPES } from '@cv/core/context-notes'
 import { hasInterpolation, parse } from '@cv/core/interpreter/parse'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   limitPreview,
   readMarkdownPreview,
@@ -137,7 +137,7 @@ export function searchTextFromParts(parts: unknown[]): string {
     }
 
     if (
-      type !== 'tool-execute' && typeof type === 'string'
+      type !== ToolNames.EXEC_TOOL_PART_TYPE && typeof type === 'string'
       && type.startsWith('tool-')
     ) {
       const input = toolInputText(type, part.input)

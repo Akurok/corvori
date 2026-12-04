@@ -1,4 +1,4 @@
-import { acceptsProgramApproval } from '@cv/core/workspace/program'
+import { acceptsExecApproval } from '@cv/core/workspace/exec'
 import type { Doc } from '../../_generated/dataModel'
 import type { ActiveStream, YieldRequest } from '../../validators/streams'
 
@@ -12,9 +12,9 @@ export function activeStreamView(
   return {
     _id: stream._id,
     invokedBy: stream.invokedBy,
-    status: acceptsProgramApproval(stream) ? 'awaiting_approval' : state.phase,
-    ...(stream.programInputPending && state.phase !== 'stopping'
-      && { programInputPending: true }),
+    status: acceptsExecApproval(stream) ? 'awaiting_approval' : state.phase,
+    ...(stream.execInputPending && state.phase !== 'stopping'
+      && { execInputPending: true }),
     generation: stream.generation,
     attempt: stream.attempt,
     processingMessageId: state.processingMessageId,

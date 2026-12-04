@@ -1,7 +1,7 @@
 import { type Infer, v } from 'convex/values'
 import { streamExecutionArgsValidator } from './streams'
 
-export const programResultSchema = v.object({
+export const execResultSchema = v.object({
   sessionId: v.id('sessions'),
   number: v.number(),
   messageId: v.id('messages'),
@@ -13,7 +13,7 @@ export const programResultSchema = v.object({
   bytes: v.number(),
 })
 
-export const commitProgramResultValidator = streamExecutionArgsValidator.extend(
+export const commitExecResultValidator = streamExecutionArgsValidator.extend(
   {
     toolCallId: v.string(),
     cellId: v.string(),
@@ -24,10 +24,10 @@ export const commitProgramResultValidator = streamExecutionArgsValidator.extend(
   },
 )
 
-export type CommitProgramResultArgs = Infer<typeof commitProgramResultValidator>
+export type CommitExecResultArgs = Infer<typeof commitExecResultValidator>
 
-export const loadProgramResultValidator = streamExecutionArgsValidator.extend({
+export const loadExecResultValidator = streamExecutionArgsValidator.extend({
   id: v.string(),
 })
 
-export type LoadProgramResultArgs = Infer<typeof loadProgramResultValidator>
+export type LoadExecResultArgs = Infer<typeof loadExecResultValidator>

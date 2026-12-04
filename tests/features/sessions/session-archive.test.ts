@@ -94,10 +94,10 @@ describe('session archive import', () => {
     rows('sessions').push({ _id: sessionId, ownerId })
     rows('userSessions').push({ _id: 'member', sessionId, userId: ownerId })
     const result = {
-      type: 'tool-execute',
+      type: 'tool-exec',
       toolCallId: 'call',
       state: 'output-available',
-      programResultNumber: 1,
+      execResultNumber: 1,
       outputRef: 'saved-blob',
       output: JSON.stringify({
         status: 'result_saved',
@@ -116,7 +116,7 @@ describe('session archive import', () => {
     const [exportedPart] = exported.session.messages[0].parts
     expect(JSON.stringify(exportedPart)).not.toContain('saved-blob')
     expect(exportedPart).toHaveProperty('output', expect.stringContaining('result_unavailable'))
-    expect(exportedPart).not.toHaveProperty('programResultNumber')
+    expect(exportedPart).not.toHaveProperty('execResultNumber')
 
     await importOne(ctx, {
       subject: 'sub_1',

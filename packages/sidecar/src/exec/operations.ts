@@ -1,11 +1,11 @@
-import { PROGRAM_LIMITS, type ProgramInput, type ProgramReply, type ProgramState } from '@cv/core/workspace/program'
+import { EXEC_LIMITS, type ScriptInput, type ScriptReply, type ScriptState } from '@cv/core/workspace/exec'
 import { Worker } from 'node:worker_threads'
 
-export type WorkerResult = { state: ProgramState; resultJson?: string }
+export type WorkerResult = { state: ScriptState; resultJson?: string }
 
 type Cell = {
   worker: Worker
-  state: ProgramState
+  state: ScriptState
   resultJson?: string
   idle: Promise<void>
   ready?: () => void
@@ -49,17 +49,17 @@ function update(id: string, cell: Cell, { state, resultJson }: WorkerResult) {
   }
 }
 
-export async function startCell(id: string, input: ProgramInput) {
+export async function startCell(id: string, input: ScriptInput) {
   const existing = cells.get(id)
   if (existing) {
     await existing.idle
     return existing.state
   }
-  if (cells.size >= PROGRAM_LIMITS.calls) {
-    throw new Error('Workspace program capacity reached')
+  if (cells.size >= EXEC_LIMITS.calls) {
+    throw new Error('Workspace script capacity reached')
   }
 
-  const worker = new Worker(new URL('./program-worker.js', import.meta.url), {
+  const worker = new Worker(new URL('./script-worker.js', import.meta.url), {
     workerData: input,
     env: {},
     resourceLimits: { maxOldGenerationSizeMb: 128, stackSizeMb: 4 },
@@ -75,12 +75,12 @@ export async function startCell(id: string, input: ProgramInput) {
   expire(id, cell, ordinaryLease)
   worker.on('message', (result: WorkerResult) => update(id, cell, result))
   worker.once('error', () => update(id, cell, {
-    state: { state: 'failed', error: 'Workspace program failed' },
+    state: { state: 'failed', error: 'Workspace script failed' },
   }))
   worker.once('exit', () => {
     if (cells.get(id) === cell && cell.state.state === 'running') {
       update(id, cell, {
-        state: { state: 'failed', error: 'Workspace program stopped' },
+        state: { state: 'failed', error: 'Workspace script stopped' },
       })
     }
   })
@@ -91,9 +91,9 @@ export async function startCell(id: string, input: ProgramInput) {
 
 export async function advanceCell(
   id: string,
-  replies: ProgramReply[],
+  replies: ScriptReply[],
   parked: boolean,
-): Promise<ProgramState> {
+): Promise<ScriptState> {
   const cell = cells.get(id)
   if (!cell) return { state: 'lost' }
   while (cell.ready) await cell.idle
@@ -115,7 +115,7 @@ export async function cancelCell(id: string) {
   clearTimeout(cell.timer)
   clearTimeout(cell.watchdog)
   cells.delete(id)
-  cell.state = { state: 'failed', error: 'Workspace program cancelled' }
+  cell.state = { state: 'failed', error: 'Workspace script cancelled' }
   cell.ready?.()
   cell.ready = undefined
   await cell.worker.terminate()

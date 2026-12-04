@@ -33,7 +33,7 @@ export async function prepareCapabilities(
         content,
       },
       'capabilities',
-      programGuidance(cache.tools, args.manifest),
+      execGuidance(cache.tools, args.manifest),
     )
     if (!prepared) return false
   }
@@ -66,7 +66,7 @@ function capabilityNote(previous: ToolManifest, next: ToolManifest) {
   ].join('\n')
 }
 
-function programGuidance(frozen: ToolManifest, current: ToolManifest) {
+function execGuidance(frozen: ToolManifest, current: ToolManifest) {
   const native = new Map(
     frozen.definitions?.map((entry) => [entry.name, entry]),
   )
@@ -76,8 +76,8 @@ function programGuidance(frozen: ToolManifest, current: ToolManifest) {
     ) ?? []
   if (!changed.length) return undefined
   return [
-    'For newly enabled or updated tools, call info or use tools.info(name) inside execute for the current schema.',
-    'Inside execute, use tools.tool_name(args) or tools[name](args) for a dynamic name.',
+    'For newly enabled or updated tools, call info or use tools.info(name) inside exec for the current schema.',
+    'Inside exec, use tools.tool_name(args) or tools[name](args) for a dynamic name.',
   ].join(' ')
 }
 

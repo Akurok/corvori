@@ -78,7 +78,7 @@ test('a fresh session with a direct MCP tool omits the catalog note until broker
     expect(direct.toolRuntime!.wireDefinitions.map(entry => entry.name))
       .toEqual([
         'web_fetch_js',
-        'execute',
+        'exec',
         'list',
         'info',
       ])

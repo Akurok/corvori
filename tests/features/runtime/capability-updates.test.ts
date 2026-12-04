@@ -80,7 +80,7 @@ test('live selections append updates while OpenAI and Anthropic keep their tool 
     const first = (await f.nextTurn())!
     const frozen = structuredClone(first.toolRuntime!.frozen)
     expect(first.toolRuntime!.wireDefinitions.map(entry => entry.name)).toEqual(
-      ['ask', 'execute', 'list', 'info'],
+      ['ask', 'exec', 'list', 'info'],
     )
     expect(first.tools).not.toHaveProperty('get_tool')
     expect(first.tools).not.toHaveProperty('call_tool')
@@ -209,7 +209,7 @@ test('live shell contract changes preserve provider tool prefixes and refresh di
     const disabled = (await f.repeat())!
     for (const provider of ['openai', 'anthropic']) {
       const original = await captureRequest(provider, first)
-      expect(JSON.stringify(original.tools)).toContain('"name":"execute"')
+      expect(JSON.stringify(original.tools)).toContain('"name":"exec"')
       for (const step of [updated, restored, disabled]) {
         expect((await captureRequest(provider, step)).tools).toEqual(
           original.tools,
@@ -228,15 +228,15 @@ test('crossing the zero tool boundary rebuilds definitions for OpenAI and Anthro
     f.agent.tools = ['read_file']
     const enabled = (await f.repeat())!
     expect(enabled.toolRuntime!.wireDefinitions.map(({ name }) => name))
-      .toEqual(['read_file', 'execute', 'list', 'info'])
-    expect(enabled.tools.execute).toBeDefined()
+      .toEqual(['read_file', 'exec', 'list', 'info'])
+    expect(enabled.tools.exec).toBeDefined()
     expect(enabled.tools.list).toBeDefined()
     expect(enabled.tools.info).toBeDefined()
 
     f.agent.tools = []
     const disabled = (await f.repeat())!
     expect(disabled.toolRuntime!.wireDefinitions).toEqual([])
-    expect(disabled.tools.execute).toBeUndefined()
+    expect(disabled.tools.exec).toBeUndefined()
     expect(disabled.tools.list).toBeUndefined()
     expect(disabled.tools.info).toBeUndefined()
     for (const provider of ['openai', 'anthropic']) {

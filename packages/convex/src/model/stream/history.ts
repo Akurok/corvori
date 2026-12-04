@@ -13,7 +13,7 @@ import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import type { MessageWithParts } from '../messageContents'
 import { buildPrompts } from '../prompt/prompts'
-import { programHistory, programHistoryTools } from '../workspaceProgram/history'
+import { execHistory, execHistoryTools } from '../workspaceExec/history'
 import { activeAttachmentMessages } from './attachmentHistory'
 import { collectApprovalNotes } from './historyApprovals'
 import { insertApprovalNoteMessages } from './historyApprovals'
@@ -106,7 +106,7 @@ export async function buildProviderHistory(
     const omitToolMedia = data.stream.omitActiveMedia
       || message._id !== data.stream.state.processingMessageId
     const parts = role === 'assistant'
-      ? programHistory(original, omitToolMedia)
+      ? execHistory(original, omitToolMedia)
       : original
     messages.push({
       id: message._id,
@@ -151,7 +151,7 @@ export async function buildProviderHistory(
     ignoreIncompleteToolCalls: true,
     // Maps shell outputs so replayed history never contains terminal scrollback
     tools: {
-      ...programHistoryTools(),
+      ...execHistoryTools(),
       ...shellHistoryTools(),
       ...attachmentHistoryTools(),
       ...readFileHistoryTools(),

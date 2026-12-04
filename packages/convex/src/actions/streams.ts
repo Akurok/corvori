@@ -5,18 +5,18 @@ import { internalAction } from '../_generated/server'
 import { pathRecheckValidator } from '../validators/approvals'
 import { streamExecutionArgsValidator } from '../validators/streams'
 
-export const _releaseProgram = internalAction({
+export const _releaseExecScript = internalAction({
   args: { id: v.string(), bootId: v.string() },
   handler: async (_ctx, ref) => {
     const { postSidecar } = await import('../model/sidecar')
-    await postSidecar('/workspace/programs/cancel', ref)
+    await postSidecar('/workspace/exec/cancel', ref)
   },
 })
 
-export const _probePrograms = internalAction({
+export const _probeExecScripts = internalAction({
   args: streamExecutionArgsValidator.fields,
   handler: async (ctx, args) => {
-    const { probe } = await import('../model/workspaceProgram/probe')
+    const { probe } = await import('../model/workspaceExec/probe')
     await probe(ctx, args)
   },
 })

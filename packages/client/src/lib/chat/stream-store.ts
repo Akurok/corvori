@@ -30,7 +30,7 @@ export function createStreamStore() {
     getInvokedBy: (): Id<'users'> | undefined => stream?.invokedBy,
     getStreamId: (): Id<'streams'> | undefined => stream?._id,
     getFireAt: (): number | undefined => stream?.fireAt,
-    getProgramInputPending: () => stream?.programInputPending === true,
+    getExecInputPending: () => stream?.execInputPending === true,
     getYield: (): ActiveStream['yield'] => stream?.yield,
     getRetryAt: (): number | undefined => stream?.retryAt,
     getRetryError: (): string | undefined => stream?.retryError,

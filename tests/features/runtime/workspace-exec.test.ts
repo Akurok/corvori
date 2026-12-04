@@ -4,17 +4,17 @@ import { consumeProviderStep } from '@cv/convex/model/stream/engineStep'
 import { reserveDirectSleeps } from '@cv/convex/model/stream/sleep'
 import { createAskTool } from '@cv/convex/model/tool/ask'
 import { toolDefinitions } from '@cv/convex/model/tool/definitions'
+import { createExecTools, execDefinitions } from '@cv/convex/model/tool/execDefinition'
 import { createEditFileTool, createReadFileTool } from '@cv/convex/model/tool/files'
 import { McpWatcherDetached } from '@cv/convex/model/tool/mcpOperation'
-import { createProgramTools, programDefinitions } from '@cv/convex/model/tool/programDefinition'
 import type { SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellFields } from '@cv/convex/model/tool/shellFields'
 import { createSleepTool } from '@cv/convex/model/tool/sleep'
 import { createYieldTool } from '@cv/convex/model/tool/yieldTurn'
-import { mergeProgramDecisions } from '@cv/convex/model/workspaceProgram/approval'
-import { resumeWorkspaceProgram } from '@cv/convex/model/workspaceProgram/engine'
-import { programHistory, programHistoryTools } from '@cv/convex/model/workspaceProgram/history'
-import type { CellPart } from '@cv/convex/model/workspaceProgram/parts'
+import { mergeScriptDecisions } from '@cv/convex/model/workspaceExec/approval'
+import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
+import { execHistory, execHistoryTools } from '@cv/convex/model/workspaceExec/history'
+import type { ScriptPart } from '@cv/convex/model/workspaceExec/parts'
 import { mcpResult } from '@cv/core/types/mcp-result'
 import { convertToModelMessages, tool, type ToolSet, type UIMessage } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
@@ -24,15 +24,15 @@ import { convexToJson, jsonToConvex, type Value } from 'convex/values'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { startProgramSidecar } from '~/tests/helpers/program-sidecar'
+import { startExecSidecar } from '~/tests/helpers/exec-sidecar'
 
-type Setup = Parameters<typeof resumeWorkspaceProgram>[2]
-type Ctx = Parameters<typeof resumeWorkspaceProgram>[0]
-let server: Awaited<ReturnType<typeof startProgramSidecar>>
+type Setup = Parameters<typeof resumeExecScript>[2]
+type Ctx = Parameters<typeof resumeExecScript>[0]
+let server: Awaited<ReturnType<typeof startExecSidecar>>
 const previousSecret = process.env.SIDECAR_SECRET
 const previous = process.env.SIDECAR_URL
 beforeAll(async () => {
-  server = await startProgramSidecar()
+  server = await startExecSidecar()
   process.env.SIDECAR_URL = server.url
   process.env.SIDECAR_SECRET = server.secret
 })
@@ -48,13 +48,13 @@ async function fixture(
   code: string,
   tools: ToolSet,
   overrides: Partial<Setup> = {},
-  onSave?: (parts: CellPart[]) => void,
+  onSave?: (parts: ScriptPart[]) => void,
   siblings: { toolName: string; input: unknown }[] = [],
 ) {
   const id = crypto.randomUUID()
   const definitions = await toolDefinitions(tools)
-  const wireDefinitions = programDefinitions(definitions)
-  const names = [...Object.keys(tools), 'execute', 'list', 'info']
+  const wireDefinitions = execDefinitions(definitions)
+  const names = [...Object.keys(tools), 'exec', 'list', 'info']
   expect(wireDefinitions.map(entry => entry.name)).toEqual(names)
   const runtime: SessionTools = {
     tools: { ...tools },
@@ -64,26 +64,28 @@ async function fixture(
     rejectedCalls: new Map(),
     assertAccess: async () => {},
   }
-  Object.assign(runtime.tools, await createProgramTools(async () => runtime))
-  const snapshots: CellPart[][] = []
-  let parts: CellPart[] = []
+  Object.assign(runtime.tools, await createExecTools(async () => runtime))
+  const snapshots: ScriptPart[][] = []
+  let parts: ScriptPart[] = []
   const ctx = {
     runQuery: async (ref: Parameters<typeof getFunctionName>[0]) =>
-      getFunctionName(ref) === 'streams:_programDecisions'
+      getFunctionName(ref) === 'streams:_execScriptDecisions'
         ? parts.filter(part =>
           part.state === 'approval-responded' || part.state === 'output-denied'
-          || (part.programWaitingForInput && part.state === 'output-available')
+          || (part.scriptWaitingForInput && part.state === 'output-available')
         )
         : true,
     runMutation: async (
       ref: Parameters<typeof getFunctionName>[0],
-      args: { parts?: CellPart[] },
+      args: { parts?: ScriptPart[] },
     ) => {
       if (getFunctionName(ref) === 'streams:_patchMessage') {
         parts = jsonToConvex(
-          convexToJson(reserveDirectSleeps(parts,
-            mergeProgramDecisions(parts, args.parts!)) as Value),
-        ) as CellPart[]
+          convexToJson(
+            reserveDirectSleeps(parts,
+              mergeScriptDecisions(parts, args.parts!)) as Value,
+          ),
+        ) as ScriptPart[]
         snapshots.push(parts)
         onSave?.(parts)
       }
@@ -100,7 +102,7 @@ async function fixture(
             c.enqueue({ type: 'stream-start', warnings: [] })
             c.enqueue({
               type: 'tool-call',
-              toolName: 'execute',
+              toolName: 'exec',
               toolCallId: id,
               input: JSON.stringify({ code }),
             })
@@ -150,7 +152,7 @@ async function fixture(
     id,
     snapshots,
     parts: () => parts,
-    program: () => parts.find(part => part.type === 'tool-execute')!,
+    script: () => parts.find(part => part.type === 'tool-exec')!,
     runtime,
     decide(name: string, approved: boolean) {
       const part = parts.find(part =>
@@ -159,13 +161,13 @@ async function fixture(
       parts = patchToolApproval(parts, {
         toolCallId: part.toolCallId!,
         approved,
-      }).parts as CellPart[]
+      }).parts as ScriptPart[]
     },
     async resumeApprovals() {
       const messages = await convertToModelMessages([
         {
           role: 'assistant',
-          parts: programHistory(parts as UIMessage['parts']),
+          parts: execHistory(parts as UIMessage['parts']),
         },
       ], { tools: runtime.tools })
       return consumeProviderStep(ctx, execution, {
@@ -187,13 +189,13 @@ async function fixture(
     },
     answer(output: unknown) {
       parts = parts.map(part =>
-        part.programWaitingForInput && part.state === 'input-available'
+        part.scriptWaitingForInput && part.state === 'input-available'
           ? { ...part, state: 'output-available', output }
           : part
       )
     },
     run: () =>
-      resumeWorkspaceProgram(ctx, execution, {
+      resumeExecScript(ctx, execution, {
         ...setup,
         output: { ...setup.output, parts },
       }, Date.now() + 30_000),
@@ -201,7 +203,7 @@ async function fixture(
 }
 
 const input = z.object({ path: z.string() })
-test('streams normal children, parks and resumes independent decisions, and replays only the program result', async () => {
+test('streams normal children, parks and resumes independent decisions, and replays only the script result', async () => {
   const writes: string[] = []
   const tools = {
     read_file: tool({
@@ -247,10 +249,10 @@ test('streams normal children, parks and resumes independent decisions, and repl
   const message: UIMessage = {
     id: 'm',
     role: 'assistant',
-    parts: programHistory(f.parts() as UIMessage['parts']),
+    parts: execHistory(f.parts() as UIMessage['parts']),
   }
   const replay = await convertToModelMessages([message], {
-    tools: programHistoryTools(),
+    tools: execHistoryTools(),
   })
   expect(message.parts.filter(part => part.type.startsWith('tool-')))
     .toHaveLength(1)
@@ -273,8 +275,8 @@ test('revocation and boot loss after approval do not dispatch or repeat a write'
     expect(await f.run()).toBe('blocked')
     f.decide('write_file', true)
     if (lost) {
-      const parent = f.parts().find(part => part.type === 'tool-execute')!
-      await fetch(server.url + '/workspace/programs/cancel', {
+      const parent = f.parts().find(part => part.type === 'tool-exec')!
+      await fetch(server.url + '/workspace/exec/cancel', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -291,7 +293,7 @@ test('revocation and boot loss after approval do not dispatch or repeat a write'
       }
     }
     expect(await f.run()).toBe('settled')
-    expect(f.parts().find(part => part.type === 'tool-execute')?.state).toBe(
+    expect(f.parts().find(part => part.type === 'tool-exec')?.state).toBe(
       'output-error',
     )
   }
@@ -319,9 +321,9 @@ test('caps concurrent dispatches and preserves issue order', async () => {
   expect(await f.run()).toBe('settled')
   expect(peak).toBe(8)
   const paths = Array.from({ length: 12 }, (_, i) => String(i))
-  expect(f.parts().filter(part => part.programId).map(part => part.input))
+  expect(f.parts().filter(part => part.scriptId).map(part => part.input))
     .toEqual(paths.map(path => ({ path })))
-  expect(f.program().output).toBe(JSON.stringify(paths))
+  expect(f.script().output).toBe(JSON.stringify(paths))
 })
 
 test('keeps host APIs out of the guest and bounds invalid, detached and excess calls', async () => {
@@ -335,7 +337,7 @@ test('keeps host APIs out of the guest and bounds invalid, detached and excess c
     { read_file },
   )
   expect(await safe.run()).toBe('settled')
-  expect(JSON.parse(String(safe.program().output))).toEqual(
+  expect(JSON.parse(String(safe.script().output))).toEqual(
     [...Array(4).fill('undefined'), 'function'],
   )
   for (const code of [
@@ -347,7 +349,7 @@ test('keeps host APIs out of the guest and bounds invalid, detached and excess c
   ]) {
     const invalid = await fixture(code, { read_file })
     expect(await invalid.run()).toBe('settled')
-    expect(invalid.program().state).toBe('output-error')
+    expect(invalid.script().state).toBe('output-error')
   }
   expect(dispatched).toBe(0)
 })
@@ -355,7 +357,7 @@ test('keeps host APIs out of the guest and bounds invalid, detached and excess c
 test('replays nested images and notes without manufacturing an outer approval', async () => {
   const source = [
     {
-      type: 'tool-execute',
+      type: 'tool-exec',
       bootId: 'boot',
       toolCallId: 'p',
       state: 'output-available',
@@ -365,7 +367,7 @@ test('replays nested images and notes without manufacturing an outer approval', 
     {
       type: 'tool-read_file',
       toolCallId: 'c',
-      programId: 'p',
+      scriptId: 'p',
       state: 'output-available',
       output: { kind: 'image', mediaType: 'image/png', base64: 'cGl4ZWxz' },
       approval: { id: 'a', approved: true, note: 'Inspect the chart' },
@@ -374,14 +376,14 @@ test('replays nested images and notes without manufacturing an outer approval', 
   const message: UIMessage = {
     id: 'm',
     role: 'assistant',
-    parts: programHistory(source),
+    parts: execHistory(source),
   }
   const { collectApprovalNotes } = await import(
     '@cv/convex/model/stream/historyApprovals'
   )
   expect(collectApprovalNotes([message]).get('p')).toBe('Inspect the chart')
   const replay = await convertToModelMessages([message], {
-    tools: programHistoryTools(),
+    tools: execHistoryTools(),
   })
   const serialized = JSON.stringify(replay)
   expect(serialized).toContain('cGl4ZWxz')
@@ -421,7 +423,7 @@ test('reads a real workspace file and applies its previewed edit only after appr
   })
   f.decide('edit_file', true)
   expect(await f.run()).toBe('settled')
-  expect(f.program().output).toBe('true')
+  expect(f.script().output).toBe('true')
   expect(await readFile(join(path, 'note.txt'), 'utf8')).toBe('second line\n')
 })
 
@@ -462,10 +464,10 @@ test('a child can be approved while an independent read is still running', async
   }
   expect(await running).toBe('settled')
   expect(count).toBe(1)
-  expect(f.program().output).toBe('["read","edited"]')
+  expect(f.script().output).toBe('["read","edited"]')
 })
 
-test('a new sidecar instance interrupts a parked program without replaying completed work', async () => {
+test('a new sidecar instance interrupts a parked script without replaying completed work', async () => {
   let reads = 0
   let edits = 0
   const f = await fixture(
@@ -482,13 +484,14 @@ test('a new sidecar instance interrupts a parked program without replaying compl
   expect(await f.run()).toBe('blocked')
   const original = server
   await original.close()
-  server = await startProgramSidecar()
+  server = await startExecSidecar()
   process.env.SIDECAR_URL = server.url
   process.env.SIDECAR_SECRET = server.secret
   f.decide('edit_file', true)
   expect(await f.run()).toBe('settled')
-  expect(f.program().errorText).toContain('sidecar loss')
-  expect(f.program().errorText).toContain('output-available')
+  expect(f.script().errorText).toContain('full result unavailable')
+  expect(f.script().errorText).toContain('Completed tools may already have run')
+  expect(f.script().errorText).toContain('output-available')
   expect(await f.run()).toBe('none')
   expect([reads, edits]).toEqual([1, 0])
 })
@@ -500,7 +503,7 @@ test('discovers and invokes an enabled non-workspace tool and enforces the host 
     const result = await tools.web_fetch_js({ path: 'example' })
     const dynamicResult = await tools[definition.name]({ path: 'variable' })
     const blocked = await Promise.allSettled([
-      tools.execute({code:'return 1'}), tools.info('disabled'), tools.info(null),
+      tools.exec({code:'return 1'}), tools.info('disabled'), tools.info(null),
     ])
     return { list, definition, result, dynamicResult, blocked: blocked.map(entry => entry.status) }
   `, {
@@ -512,7 +515,7 @@ test('discovers and invokes an enabled non-workspace tool and enforces the host 
   })
 
   expect(await f.run()).toBe('settled')
-  expect(JSON.parse(String(f.program().output))).toEqual({
+  expect(JSON.parse(String(f.script().output))).toEqual({
     list: [{ name: 'web_fetch_js', description: 'Fetch an example' }],
     definition: {
       name: 'web_fetch_js',
@@ -523,7 +526,7 @@ test('discovers and invokes an enabled non-workspace tool and enforces the host 
     dynamicResult: 'VARIABLE',
     blocked: ['rejected', 'rejected', 'rejected'],
   })
-  expect(f.parts().filter(part => part.programId).map(part => part.type))
+  expect(f.parts().filter(part => part.scriptId).map(part => part.type))
     .toEqual([
       'tool-web_fetch_js',
       'tool-web_fetch_js',
@@ -553,11 +556,11 @@ test('queues yield while a timer, question, and approval settle independently', 
 
   expect(await f.run()).toBe('blocked')
   expect(f.parts().find(part => part.type === 'tool-yield')).toMatchObject({
-    programYieldQueued: true,
+    scriptYieldQueued: true,
     state: 'input-available',
   })
   expect(f.parts().find(part => part.type === 'tool-ask')).toMatchObject({
-    programWaitingForInput: true,
+    scriptWaitingForInput: true,
     state: 'input-available',
   })
   f.decide('write_file', true)
@@ -578,7 +581,7 @@ test('queues yield while a timer, question, and approval settle independently', 
     .toMatchObject({ state: 'output-available', output: { wakeAt } })
   f.answer(reply)
   expect(await f.run()).toBe('settled')
-  expect(JSON.parse(String(f.program().output))).toEqual({
+  expect(JSON.parse(String(f.script().output))).toEqual({
     queued: { queued: true },
     reply,
     count: 1,
@@ -587,7 +590,7 @@ test('queues yield while a timer, question, and approval settle independently', 
   expect(writes).toBe(1)
 })
 
-test('rejects duplicate yields and cancels the queued request if its program fails', async () => {
+test('rejects duplicate yields and cancels the queued request if its script fails', async () => {
   const f = await fixture(`
     await tools.yield({ name: 'Ada' })
     const [duplicate] = await Promise.allSettled([tools.yield({ name: 'Bob' })])
@@ -595,7 +598,7 @@ test('rejects duplicate yields and cancels the queued request if its program fai
   `, { yield: await createYieldTool() })
 
   expect(await f.run()).toBe('settled')
-  expect(f.program().errorText).toContain('Second yield was rejected')
+  expect(f.script().errorText).toContain('Second yield was rejected')
   const yields = f.parts().filter(part => part.type === 'tool-yield')
   expect(yields).toHaveLength(2)
   expect(yields.every(part => part.state === 'output-error')).toBe(true)
@@ -636,7 +639,9 @@ test('direct and nested timers coexist while independent work runs once', async 
   expect(f.providerRequests()).toBe(1)
   expect(await f.run()).toBe('blocked')
   expect(writes).toBe(1)
-  const nested = f.parts().find(part => part.programId && part.type === 'tool-sleep')
+  const nested = f.parts().find(part =>
+    part.scriptId && part.type === 'tool-sleep'
+  )
   expect(nested?.state).toBe('input-available')
   const wakeAt = nested!.sleepUntil!
   expect(wakeAt).toBeGreaterThan(directDeadline)
@@ -648,14 +653,14 @@ test('direct and nested timers coexist while independent work runs once', async 
   } finally {
     clock.mockRestore()
   }
-  expect(JSON.parse(String(f.program().output))).toEqual({
+  expect(JSON.parse(String(f.script().output))).toEqual({
     wait: { wakeAt },
     count: 1,
   })
   expect(writes).toBe(1)
 })
 
-test('settles parallel direct calls and resumed approvals before processing queued programs', async () => {
+test('settles parallel direct calls and resumed approvals before processing queued scripts', async () => {
   const events: string[] = []
   let unblock!: () => void
   const bothStarted = new Promise<void>(resolve => {
@@ -671,14 +676,14 @@ test('settles parallel direct calls and resumed approvals before processing queu
       return path
     },
   })
-  const f = await fixture('return await tools.read_file({ path: "program-1" })',
+  const f = await fixture('return await tools.read_file({ path: "script-1" })',
     { read_file: worker }, {}, undefined, [
     { toolName: 'read_file', input: { path: 'first' } },
     { toolName: 'read_file', input: { path: 'second' } },
     { toolName: 'read_file', input: { path: 'approved' } },
     {
-      toolName: 'execute',
-      input: { code: 'return await tools.read_file({ path: "program-2" })' },
+      toolName: 'exec',
+      input: { code: 'return await tools.read_file({ path: "script-2" })' },
     },
   ])
 
@@ -693,8 +698,8 @@ test('settles parallel direct calls and resumed approvals before processing queu
     'first',
     'second',
     'approved',
-    'program-1',
-    'program-2',
+    'script-1',
+    'script-2',
   ])
 })
 
@@ -712,7 +717,7 @@ test('keeps the answer and completed writes when a parked ask loses its worker',
   expect(await f.run()).toBe('blocked')
   const original = server
   await original.close()
-  server = await startProgramSidecar()
+  server = await startExecSidecar()
   process.env.SIDECAR_URL = server.url
   process.env.SIDECAR_SECRET = server.secret
   const answer = {
@@ -722,9 +727,9 @@ test('keeps the answer and completed writes when a parked ask loses its worker',
   f.answer(answer)
   expect(await f.run()).toBe('settled')
   expect(writes).toBe(1)
-  expect(f.program().errorText).toContain('sidecar loss')
-  const replay = programHistory(f.parts() as UIMessage['parts'])
-  const result = (replay.find(part => part.type === 'tool-execute') as CellPart)
+  expect(f.script().errorText).toContain('full result unavailable')
+  const replay = execHistory(f.parts() as UIMessage['parts'])
+  const result = (replay.find(part => part.type === 'tool-exec') as ScriptPart)
     .output as { text: string }
   expect(JSON.parse(result.text).recoveredAnswers).toContainEqual(
     expect.objectContaining({ answer }),
@@ -745,17 +750,19 @@ test('reports the timer deadline when worker loss interrupts a sleep', async () 
   const wakeAt = f.parts().find(part => part.type === 'tool-sleep')!.sleepUntil
   expect(wakeAt).toEqual(expect.any(Number))
   await server.close()
-  server = await startProgramSidecar()
+  server = await startExecSidecar()
   process.env.SIDECAR_URL = server.url
   process.env.SIDECAR_SECRET = server.secret
 
   expect(await f.run()).toBe('settled')
-  expect(f.program().errorText).toContain('sidecar loss')
-  expect(f.program().errorText).toContain(JSON.stringify({ wakeAt }).slice(1, -1))
+  expect(f.script().errorText).toContain('full result unavailable')
+  expect(f.script().errorText).toContain(
+    JSON.stringify({ wakeAt }).slice(1, -1),
+  )
   expect(writes).toBe(1)
 })
 
-test('keeps MCP media in the provider result and exposes a readable reference to the program', async () => {
+test('keeps MCP media in the provider result and exposes a readable reference to the script', async () => {
   const full = mcpResult({
     content: [
       { type: 'text', text: 'Diagram' },
@@ -778,18 +785,18 @@ test('keeps MCP media in the provider result and exposes a readable reference to
     },
   )
   expect(await f.run()).toBe('settled')
-  const output = String(f.program().output)
+  const output = String(f.script().output)
   expect(output).toContain('output-ref')
   expect(output).not.toContain('private-id')
   expect(output).not.toContain('Client only')
   expect(output).not.toContain('cGl4ZWxz')
 
-  const replay = programHistory(f.parts() as UIMessage['parts'])
+  const replay = execHistory(f.parts() as UIMessage['parts'])
   const prompt = await convertToModelMessages([{
     role: 'assistant',
     parts: replay,
   }], {
-    tools: programHistoryTools(),
+    tools: execHistoryTools(),
   })
   expect(JSON.stringify(prompt)).toContain('cGl4ZWxz')
 })
@@ -825,5 +832,5 @@ test('resumes nested MCP calls from their durable result without redispatch', as
 
   expect(await f.run()).toBe('settled')
   expect(invocations).toBe(1)
-  expect(f.program().output).toContain('Recovered diagram')
+  expect(f.script().output).toContain('Recovered diagram')
 })
