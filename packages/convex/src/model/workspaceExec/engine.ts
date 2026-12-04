@@ -1,7 +1,7 @@
 'use node'
 
 import * as ToolNames from '@cv/core/tool-names'
-import { EXEC_LIMITS, isExecDiscoveryTool, isExecTool, pendingExecScript, type ScriptCall, type ScriptRef, type ScriptReply, type ScriptState } from '@cv/core/workspace/exec'
+import { EXEC_LIMITS, isExecDiscoveryTool, isExecTool, pendingExecScript, type ScriptCall, type ScriptInput, type ScriptRef, type ScriptReply, type ScriptState } from '@cv/core/workspace/exec'
 import type { ActionCtx } from '../../_generated/server'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { postSidecar } from '../sidecar'
@@ -10,7 +10,7 @@ import { STEP_DEADLINE_REASON, watchForStop } from '../stream/engineWatchdog'
 import { isPendingSleep, nextSleepDeadline } from '../stream/sleep'
 import { type ChildResult, discoverTools, runChild, unknownOutcome } from './children'
 import { childId, type Invocation, type Journal, scriptJournal, type ScriptPart } from './parts'
-import { loadExecResult, saveExecResult, storeExecResult } from './resultTransfer'
+import { loadExecResult, reserveExecStores, saveExecResult, storeExecResult } from './resultTransfer'
 import { savedShell } from './shell'
 
 type Outcome = 'none' | 'settled' | 'blocked' | 'handoff'
@@ -57,7 +57,7 @@ async function open(
   )
   const ref = { id, bootId }
   await journal.put({ ...parent, bootId, cellId: id })
-  const code = (parent.input as { code: string }).code
+  const { code } = parent.input as ScriptInput
   const state = await postSidecar<ScriptState>(endpoint + 'start', {
     ...ref,
     code,
@@ -228,16 +228,20 @@ async function drive(
     while (state.state === 'running') {
       handoff ||= Date.now() >= deadline
       const now = Date.now()
+      // Each load must see the budget after earlier replies reach the worker.
+      const firstLoad = state.calls.find(call => call.loadResult)
       const available = handoff
         ? []
         : state.calls.filter(call =>
           !active.has(call.sequence)
+          && (!call.loadResult || call === firstLoad)
           && !waitingForUser(journal, parent, call)
           && !waitingForTimer(journal, parent, call, now)
         )
       const next = available.slice(0, EXEC_LIMITS.concurrent - active.size)
 
       await journal.reserve(next.filter(call => !guestOnlyCall(call)))
+      await reserveExecStores(childRun, ref, parent.toolCallId!, next)
 
       for (const call of next) {
         const dispatch = guestOnlyCall(call)
@@ -314,7 +318,9 @@ export async function resumeExecScript(
   const stop = watchForStop(ctx, execution, controller, {
     deadlineAt: deadline + 30_000,
   })
-  const run = { ctx, execution, setup, signal: controller.signal }
+  const input = parent.input as ScriptInput | undefined
+  const structured = input?.structured !== false
+  const run = { ctx, execution, setup, signal: controller.signal, structured }
   const journal = scriptJournal(run, parent)
 
   try {

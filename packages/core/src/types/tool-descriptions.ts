@@ -169,27 +169,30 @@ const readMcpOutput = inline`
   complete JSON.`
 
 const exec = inline`
-  Run an async JavaScript function and return its JSON result. Call any available
-  tool with await tools.tool_name(args) or await tools[name](args). Use Promise.all
-  or Promise.allSettled to run independent operations in parallel.
-  Returns over ${EXEC_LIMITS.payload / 1024} KiB are saved up to
-  ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB. Use await results.store(value)
-  to save a JSON snapshot of any size within that limit and get a short ID.
-  Use await results.load(id) to read it in this session. Each exec call can
-  load up to ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB and explicitly store
-  up to ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB in total.` + '\n\n'
-  + dedent`
-  Example, assuming the first call returns "r1":
+  Run an async JavaScript function and return its JSON result. Call tools with
+  await tools.tool_name(args) or await tools[name](args). Use Promise.all or
+  Promise.allSettled for independent operations. try/catch can catch tool errors
+  as Error objects with a defined message. By default, tool outputs are objects.
+  MCP output includes structuredContent when the server supplies it and it
+  fits within the size limit. Pass structured: false with code to keep
+  JSON-encoded replies as text. Returns over ${EXEC_LIMITS.payload / 1024} KiB
+  are saved up to ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB. Use await
+  results.store(value) to save a JSON snapshot, and await results.load(id) to
+  read it in this session. Pass objects and arrays directly. To store JSON text
+  as an object, parse it first.`
+  + '\n\n' + dedent`
+  Save rows from a JSON file.
   ${'```'}js
-  // First exec
-  return await results.store([3, 5, 8]);
+  const { content } = await tools.read_file({ path: "items.json" });
+  return await results.store(JSON.parse(content));
+  ${'```'}
 
-  // Later exec in the same session
-  const values = await results.load("r1");
-  return values.reduce((sum, value) => sum + value, 0);
-  ${'```'}` + '\n\n'
-  + dedent`
-  Another example:
+  Example response.
+  ${'```'}json
+  { "result": "r1", "savedResultIds": ["r1"] }
+  ${'```'}
+
+  Load and filter those rows in a later exec call in the same session.
   ${'```'}js
   const rows = await results.load("r1");
   const overdue = rows.filter(row => row.daysOverdue > 0);

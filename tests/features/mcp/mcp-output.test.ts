@@ -6,6 +6,7 @@ import {
   hasToolResultMedia,
   mcpHistoryTools,
   mcpToModelOutput,
+  mcpToScriptOutput,
 } from '@cv/convex/model/tool/mcpOutput'
 import { mcpResult, mcpResultPreview } from '@cv/core/types/mcp-result'
 import { type UIMessage, convertToModelMessages } from 'ai'
@@ -95,6 +96,20 @@ test('bounded previews explicitly refer back to full output', () => {
   expect(makeOutputPreview(output)).toEqual(mcpResultPreview(output))
   expect(JSON.stringify(makeOutputPreview(output))).not.toContain('AAAA')
   expect(output.result.content.at(-1)?.data).toHaveLength(300_000)
+})
+
+test('script previews expose complete structured content within the text budget', () => {
+  const output = result()
+  const full = mcpToScriptOutput(output, true, true)
+  expect(full.structuredContent).toEqual({ value: 42 })
+  expect(full.value).not.toContainEqual({ type: 'text', text: '{"value":42}' })
+
+  output.result.structuredContent = { value: 'λ'.repeat(100_000) }
+  const preview = mcpToScriptOutput(output, true, true)
+  expect(preview.structuredContent).toBeUndefined()
+  const text = JSON.stringify(preview)
+  expect(text.length).toBeLessThan(40_000)
+  expect(text).toContain('read_mcp_output')
 })
 
 test('offloading, reconstruction and removed-server history use identical result conversion', async () => {

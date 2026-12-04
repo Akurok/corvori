@@ -5,7 +5,7 @@ import { reserveDirectSleeps } from '@cv/convex/model/stream/sleep'
 import { createAskTool } from '@cv/convex/model/tool/ask'
 import { toolDefinitions } from '@cv/convex/model/tool/definitions'
 import { createExecTools, execDefinitions } from '@cv/convex/model/tool/execDefinition'
-import { createEditFileTool, createReadFileTool } from '@cv/convex/model/tool/files'
+import { createEditFileTool, createReadFileTool, createWriteFileTool } from '@cv/convex/model/tool/files'
 import { McpWatcherDetached } from '@cv/convex/model/tool/mcpOperation'
 import type { SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellFields } from '@cv/convex/model/tool/shellFields'
@@ -16,6 +16,7 @@ import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
 import { execHistory, execHistoryTools } from '@cv/convex/model/workspaceExec/history'
 import type { ScriptPart } from '@cv/convex/model/workspaceExec/parts'
 import { mcpResult } from '@cv/core/types/mcp-result'
+import type { ScriptInput } from '@cv/core/workspace/exec'
 import { convertToModelMessages, tool, type ToolSet, type UIMessage } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
@@ -45,7 +46,7 @@ afterAll(async () => {
 })
 
 async function fixture(
-  code: string,
+  scriptInput: string | ScriptInput,
   tools: ToolSet,
   overrides: Partial<Setup> = {},
   onSave?: (parts: ScriptPart[]) => void,
@@ -104,7 +105,9 @@ async function fixture(
               type: 'tool-call',
               toolName: 'exec',
               toolCallId: id,
-              input: JSON.stringify({ code }),
+              input: JSON.stringify(typeof scriptInput === 'string'
+                ? { code: scriptInput }
+                : scriptInput),
             })
             siblings.forEach(({ toolName, input }, index) => {
               c.enqueue({
@@ -407,12 +410,15 @@ test('reads a real workspace file and applies its previewed edit only after appr
     workspaceId: 'project',
     workspace,
   }
-  const f = await fixture(`
-    const text = await tools.read_file({path:'note.txt'})
-    if (!text.includes('first line')) throw Error('Missing input')
-    await tools.edit_file({path:'note.txt', edits:[{oldText:'first line', newText:'second line'}]})
-    return (await tools.read_file({path:'note.txt'})).includes('second line')
-  `, {
+  const f = await fixture({
+    structured: false,
+    code: `
+      const { content } = JSON.parse(await tools.read_file({path:'note.txt'}))
+      if (!content.includes('first line')) throw Error('Missing input')
+      await tools.edit_file({path:'note.txt', edits:[{oldText:'first line', newText:'second line'}]})
+      return JSON.parse(await tools.read_file({path:'note.txt'})).content.includes('second line')
+    `,
+  }, {
     read_file: await createReadFileTool(context),
     edit_file: await createEditFileTool(context),
   }, { workspace, workspaceSessionId: context.sessionId })
@@ -425,6 +431,62 @@ test('reads a real workspace file and applies its previewed edit only after appr
   expect(await f.run()).toBe('settled')
   expect(f.script().output).toBe('true')
   expect(await readFile(join(path, 'note.txt'), 'utf8')).toBe('second line\n')
+})
+
+test('returns structured file replies by default across approval resumes', async () => {
+  const path = join(server.dir, 'structured-project')
+  await mkdir(path)
+  const workspace = {
+    workspaceId: 'structured-project',
+    path,
+    label: 'Project',
+    sources: [{ id: 'structured-project', label: 'Project', path }],
+  }
+  const context = {
+    sessionId: 'session' as never,
+    ownerId: 'session' as never,
+    workspaceId: workspace.workspaceId,
+    workspace,
+  }
+  const f = await fixture(`
+    const path = 'note.txt';
+    const { bytes } = await tools.write_file({path, content:'first' + 'x'.repeat(8100)});
+    const { edits } = await tools.edit_file({path, edits:[{oldText:'first', newText:'café'}]});
+    const [{ content }, text] = await Promise.all([
+      tools.read_file({path}), tools.web_fetch({}),
+    ]);
+    return { bytes, edits, length: content.length, prefix: content.slice(0, 4), text };
+  `, {
+    read_file: await createReadFileTool(context),
+    write_file: await createWriteFileTool(context),
+    edit_file: await createEditFileTool(context),
+    web_fetch: tool({
+      inputSchema: z.object({}),
+      execute: async () => '{"kind":"plain text"}',
+    }),
+  }, { workspace, workspaceSessionId: context.sessionId })
+
+  expect(await f.run()).toBe('blocked')
+  f.decide('write_file', true)
+  expect(await f.run()).toBe('blocked')
+  const suffix = 'x'.repeat(8100)
+  expect(await readFile(join(path, 'note.txt'), 'utf8')).toBe('first' + suffix)
+  f.decide('edit_file', true)
+  expect(await f.run()).toBe('settled')
+  expect(JSON.parse(String(f.script().output))).toEqual({
+    bytes: 8105,
+    edits: 1,
+    length: 8104,
+    prefix: 'café',
+    text: '{"kind":"plain text"}',
+  })
+  expect(await readFile(join(path, 'note.txt'), 'utf8')).toBe('café' + suffix)
+  expect(f.parts().find(part => part.type === 'tool-read_file')?.outputRef)
+    .toBeDefined()
+  for (const name of ['read_file', 'write_file', 'edit_file']) {
+    expect(typeof f.parts().find(part => part.type === 'tool-' + name)?.output)
+      .toBe('string')
+  }
 })
 
 test('a child can be approved while an independent read is still running', async () => {
@@ -762,9 +824,12 @@ test('reports the timer deadline when worker loss interrupts a sleep', async () 
   expect(writes).toBe(1)
 })
 
-test('keeps MCP media in the provider result and exposes a readable reference to the script', async () => {
+test('exposes native MCP JSON to scripts and keeps media in provider history', async () => {
+  const structuredContent = { findings: [{ count: 42 }] }
   const full = mcpResult({
+    structuredContent,
     content: [
+      { type: 'text', text: JSON.stringify(structuredContent) },
       { type: 'text', text: 'Diagram' },
       { type: 'image', data: 'cGl4ZWxz', mimeType: 'image/png' },
       {
@@ -778,14 +843,23 @@ test('keeps MCP media in the provider result and exposes a readable reference to
     name: 'diagram',
     display: { server: 'Sketch', name: 'diagram', output: 'output-ref' },
   })
-  const f = await fixture(
-    'return await tools.sketch_diagram({ path: "example" })',
-    {
-      sketch_diagram: tool({ inputSchema: input, execute: async () => full }),
-    },
-  )
+  const definition = { definition: { inputSchema: { type: 'object' } } }
+  const tools = {
+    sketch_diagram: tool({ inputSchema: input, execute: async () => full }),
+    search_mcp_tools: tool({
+      inputSchema: z.object({ tool: z.string() }),
+      execute: async () => JSON.stringify(definition),
+    }),
+  }
+  const code = `
+    const result = await tools.sketch_diagram({ path: 'example' });
+    const page = await tools.search_mcp_tools({ tool: 'diagram' });
+    return { result, page };
+  `
+  const f = await fixture(code, tools)
   expect(await f.run()).toBe('settled')
   const output = String(f.script().output)
+  expect(JSON.parse(output)).toMatchObject({ page: definition, result: { structuredContent } })
   expect(output).toContain('output-ref')
   expect(output).not.toContain('private-id')
   expect(output).not.toContain('Client only')
@@ -799,6 +873,16 @@ test('keeps MCP media in the provider result and exposes a readable reference to
     tools: execHistoryTools(),
   })
   expect(JSON.stringify(prompt)).toContain('cGl4ZWxz')
+
+  const raw = await fixture({ code, structured: false }, tools)
+  expect(await raw.run()).toBe('settled')
+  const rawOutput = JSON.parse(String(raw.script().output))
+  expect(rawOutput.page).toBe(JSON.stringify(definition))
+  expect(rawOutput.result.structuredContent).toBeUndefined()
+  expect(rawOutput.result.value).toContainEqual({
+    type: 'text',
+    text: JSON.stringify(structuredContent),
+  })
 })
 
 test('resumes nested MCP calls from their durable result without redispatch', async () => {

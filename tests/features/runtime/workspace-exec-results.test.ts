@@ -5,7 +5,7 @@ import { execHistory, execHistoryTools } from '@cv/convex/model/workspaceExec/hi
 import { savedExecResult } from '@cv/convex/model/workspaceExec/resultRecords'
 import { EXEC_LIMITS } from '@cv/core/workspace/exec'
 import { convertToModelMessages, tool, type UIMessage } from 'ai'
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { z } from 'zod'
 import { startExecSidecar } from '~/tests/helpers/exec-sidecar'
 import { execResultFixture } from '~/tests/helpers/workspace-exec-results'
@@ -133,6 +133,82 @@ test(
   30_000,
 )
 
+test('budgets parallel loads in request order and skips reads that exceed it', async () => {
+  const f = execResultFixture()
+  const length = (EXEC_LIMITS.savedResult - 2) / 2
+  const full = f.run(`return await results.store('é'.repeat(${length}))`)
+  expect(await full.result).toBe('settled')
+  const small = f.run('return await results.store("small")')
+  expect(await small.result).toBe('settled')
+  const fullBlob = full.parent().storedExecResults![0]!.storageId
+  const smallBlob = small.parent().storedExecResults![0]!.storageId
+  const [historyPart] = execHistory(full.content.parts as UIMessage['parts'])
+  expect(historyPart).toMatchObject({
+    output: { text: JSON.stringify({ result: 'r1', savedResultIds: ['r1'] }) },
+  })
+
+  const started = Promise.withResolvers<void>()
+  const unblock = Promise.withResolvers<void>()
+  const independent = Promise.withResolvers<void>()
+  const read = f.storage.get
+  const get = spyOn(f.storage, 'get').mockImplementation(async id => {
+    if (id === fullBlob) {
+      started.resolve()
+      await unblock.promise
+    }
+    return read(id)
+  })
+  const parallel = `
+    const describe = ({status, value, reason}) => status === 'fulfilled'
+      ? value.length : [reason instanceof Error, reason.message];
+  `
+  try {
+    const first = f.run(`${parallel}
+      const pending = Promise.allSettled([results.load('r1'), results.load('r2')]);
+      await tools.web_fetch({});
+      return (await pending).map(describe);
+    `, {
+      web_fetch: tool({
+        inputSchema: z.object({}),
+        execute: async () => independent.resolve(),
+      }),
+    })
+    try {
+      await Promise.race([
+        Promise.all([started.promise, independent.promise]),
+        first.result.then(() => { throw new Error('Script settled before both calls started') }),
+      ])
+      expect(get.mock.calls).toEqual([[fullBlob]])
+    } finally {
+      unblock.resolve()
+      await first.result
+    }
+    const overBudget = [true, 'Saved exec results exceed the 4 MiB load limit']
+    expect(JSON.parse(String(first.parent().output))).toEqual([length, overBudget])
+    expect(get.mock.calls).toEqual([[fullBlob]])
+
+    get.mockClear()
+    const reverse = f.run(`${parallel}
+      const values = await Promise.allSettled([results.load('r2'), results.load('r1')]);
+      return values.map(describe);
+    `)
+    expect(await reverse.result).toBe('settled')
+    expect(JSON.parse(String(reverse.parent().output))).toEqual([5, overBudget])
+    expect(get.mock.calls).toEqual([[smallBlob]])
+
+    f.blobs.delete(fullBlob)
+    const missing = f.run(`${parallel}
+      const values = await Promise.allSettled([results.load('r1'), results.load('r2')]);
+      return values.map(describe);
+    `)
+    expect(await missing.result).toBe('settled')
+    expect(JSON.parse(String(missing.parent().output)))
+      .toEqual([[true, 'Saved exec result is unavailable'], 5])
+  } finally {
+    get.mockRestore()
+  }
+})
+
 test('returns inline JSON at the exact limit and reports results over the save limit', async () => {
   const f = execResultFixture()
   const inline = f.run(`return 'x'.repeat(${EXEC_LIMITS.payload - 2})`)
@@ -231,13 +307,80 @@ test('stores snapshots, retries once per call, and preserves IDs after a later s
   expect(await savedExecResult(f.ctx, { ...later.execution, id: 'r1' })).toBeNull()
 })
 
-test('enforces the cumulative UTF-8 store budget and publishes no ID for a failed save', async () => {
+test.each(['success', 'failure'] as const)(
+  'allows the second store to finish first when the first ends in %s',
+  async outcome => {
+    const f = execResultFixture()
+    const release = Promise.withResolvers<void>()
+    const secondSaved = Promise.withResolvers<string>()
+    const write = f.storage.store
+    const store = spyOn(f.storage, 'store').mockImplementation(async blob => {
+      if (await blob.text() === '"first"') {
+        await release.promise
+        if (outcome === 'failure') throw new Error('Simulated unavailable storage')
+      }
+      return write(blob)
+    })
+    const script = f.run(`
+      const first = results.store('first').then(async id => [id, await results.load(id)]);
+      const second = results.store('second').then(async id => {
+        await tools.web_fetch({ id });
+        return [id, await results.load(id)];
+      });
+      const settled = await Promise.allSettled([first, second]);
+      return settled.map(({ status, value, reason }) => status === 'fulfilled'
+        ? value : [reason instanceof Error, reason.message]);
+    `, {
+      web_fetch: tool({
+        inputSchema: z.object({ id: z.string() }),
+        execute: async ({ id }) => secondSaved.resolve(id),
+      }),
+    })
+    const timeout = setTimeout(() => {
+      secondSaved.reject(new Error('The second store did not finish in parallel'))
+    }, 5000)
+    try {
+      const id = await Promise.race([
+        secondSaved.promise,
+        script.result.then(() => { throw new Error('Script settled before the second save') }),
+      ])
+      expect(id).toBe('r2')
+      expect(await savedExecResult(f.ctx, { ...script.execution, id: 'r1' })).toBeNull()
+    } finally {
+      clearTimeout(timeout)
+      release.resolve()
+      await script.result.finally(() => store.mockRestore())
+    }
+
+    const first = outcome === 'success' ? ['r1', 'first'] : [true, 'Could not save the exec result']
+    const savedResultIds = outcome === 'success' ? ['r1', 'r2'] : ['r2']
+    const [historyPart] = execHistory(script.content.parts as UIMessage['parts'])
+    expect(historyPart).toMatchObject({
+      output: { text: JSON.stringify({ result: [first, ['r2', 'second']], savedResultIds }) },
+    })
+    expect(f.rows('execResults')).toHaveLength(savedResultIds.length)
+  },
+  15_000,
+)
+
+test('enforces the cumulative UTF-8 store budget and leaves a gap for a failed save', async () => {
   const f = execResultFixture()
   f.faults.store = 2
   const value = `'é'.repeat(${(EXEC_LIMITS.savedResult - 2) / 2})`
-  const failed = f.run(`return await results.store(${value})`)
+  const failed = f.run(`
+    const errors = await Promise.allSettled([
+      results.load('bad'), results.load('r999'), results.store(${value}),
+      tools.unavailable({}),
+    ]);
+    return errors.map(({ reason }) => [reason instanceof Error, reason?.message]);
+  `)
   expect(await failed.result).toBe('settled')
-  expect(failed.parent().errorText).toContain('Could not save the exec result')
+  expect(JSON.parse(String(failed.parent().output))).toEqual([
+    [true, 'Saved exec result is unavailable'],
+    [true, 'Saved exec result is unavailable'],
+    [true, 'Could not save the exec result'],
+    [true, 'Tool is no longer available'],
+  ])
   expect(f.rows('execResults')).toHaveLength(0)
 
   const script = f.run(`
@@ -248,7 +391,7 @@ test('enforces the cumulative UTF-8 store budget and publishes no ID for a faile
   `)
   expect(await script.result).toBe('settled')
   expect(JSON.parse(String(script.parent().output))).toEqual({
-    id: 'r1', error: 'Stored exec results exceed the 4 MiB store limit',
+    id: 'r2', error: 'Stored exec results exceed the 4 MiB store limit',
   })
   expect(f.rows('execResults')).toHaveLength(1)
   expect(f.blobs.get(script.parent().storedExecResults![0]!.storageId)?.size)

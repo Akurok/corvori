@@ -35,7 +35,10 @@ export type ScriptState =
   | { state: 'failed'; error: string }
   | { state: 'lost' }
 
-export type ScriptInput = { code: string }
+export type ScriptInput = {
+  code: string
+  structured?: boolean
+}
 
 export type ScriptRef = {
   id: string

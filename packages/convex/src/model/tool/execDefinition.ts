@@ -9,18 +9,10 @@ import { ToolError } from '../../errors'
 import type { ToolDefinition } from './manifest'
 import type { SessionTools } from './sessionTools'
 
-const execSchema = {
-  type: 'object' as const,
-  properties: {
-    code: {
-      type: 'string' as const,
-      minLength: 1,
-      maxLength: EXEC_LIMITS.source,
-    },
-  },
-  required: ['code'],
-  additionalProperties: false,
-}
+const execInputSchema = z.strictObject({
+  code: z.string().min(1).max(EXEC_LIMITS.source),
+  structured: z.boolean().optional(),
+})
 
 const listTool = {
   description: TOOL_DESCRIPTIONS[ToolNames.LIST_TOOL_NAME],
@@ -41,7 +33,9 @@ const execWireDefinitions: ToolDefinition[] = [
   {
     name: ToolNames.EXEC_TOOL_NAME,
     description: TOOL_DESCRIPTIONS[ToolNames.EXEC_TOOL_NAME],
-    inputSchema: JSON.stringify(execSchema),
+    inputSchema: JSON.stringify(
+      z.toJSONSchema(execInputSchema, { target: 'draft-7' }),
+    ),
   },
   ...Object.entries(discovery).map(([name, { description, inputSchema }]) => ({
     name,
@@ -64,9 +58,7 @@ export async function createExecTools(
   return {
     [ToolNames.EXEC_TOOL_NAME]: tool({
       description: TOOL_DESCRIPTIONS[ToolNames.EXEC_TOOL_NAME],
-      inputSchema: z.strictObject({
-        code: z.string().min(1).max(EXEC_LIMITS.source),
-      }),
+      inputSchema: execInputSchema,
     }),
     [ToolNames.LIST_TOOL_NAME]: tool({
       ...listTool,

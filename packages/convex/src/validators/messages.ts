@@ -390,6 +390,8 @@ export const messageContentSchema = v.object({
   /** This segment's index, starting from 0. Gaps allowed after part deletion. */
   segmentIndex: v.number(),
   parts: v.array(v.any()),
+  /** Reserved store numbers keyed by exec cell and call sequence. */
+  execResultReservations: v.optional(v.record(v.string(), v.record(v.string(), v.number()))),
   linkPreviews: v.optional(v.array(linkPreviewRecord)),
   linkPreviewGeneration: v.optional(v.number()),
   /** This segment's slice of the turn metadata. */

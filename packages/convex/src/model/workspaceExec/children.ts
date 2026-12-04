@@ -16,7 +16,7 @@ import { isPendingSleep, startSleep } from '../stream/sleep'
 import { hasOutputRef, withoutFileImageBytes } from '../stream/toolOutput'
 import { discoverExecTool } from '../tool/execDefinition'
 import { McpWatcherDetached } from '../tool/mcpOperation'
-import { mcpToModelOutput } from '../tool/mcpOutput'
+import { mcpToScriptOutput } from '../tool/mcpOutput'
 import { liveToolRuntime } from '../tool/sessionTools'
 import { SHELL_DESCRIPTION_REQUIRED } from '../tool/shellApproval'
 import { childId, type Invocation, type Journal, type ScriptPart } from './parts'
@@ -39,6 +39,32 @@ export type ChildResult =
   | 'sleep'
   | 'handoff'
 
+const fileResultParts = new Set<string>([
+  ToolNames.READ_FILE_TOOL_PART_TYPE,
+  ToolNames.WRITE_FILE_TOOL_PART_TYPE,
+  ToolNames.EDIT_FILE_TOOL_PART_TYPE,
+])
+
+function childOutput(run: Invocation, part: ScriptPart) {
+  const value = withoutFileImageBytes(part).output ?? null
+  if (!run.structured || typeof value !== 'string') return value
+
+  const isDefinition = part.type === `tool-${ToolNames.SEARCH_MCP_TOOLS_NAME}`
+  if (!isDefinition && !fileResultParts.has(part.type)) return value
+
+  try {
+    const decoded: unknown = JSON.parse(value)
+    if (decoded && typeof decoded === 'object') {
+      if (isDefinition || ('path' in decoded && typeof decoded.path === 'string')) {
+        return decoded
+      }
+    }
+  } catch {
+    // Leave text replies intact.
+  }
+  return value
+}
+
 async function completed(
   run: Invocation,
   sequence: number,
@@ -48,10 +74,11 @@ async function completed(
   const full = hasOutputRef(part)
     ? await resolveOffloadedOutput(run.ctx, part)
     : part
-  let value = withoutFileImageBytes(full as ScriptPart).output ?? null
+  let value = childOutput(run, full as ScriptPart)
   if (isMcpResult(value)) {
-    value = mcpToModelOutput({ output: value }, true,
-      run.setup.toolRuntime?.current.names.includes('read_mcp_output'))
+    const names = run.setup.toolRuntime?.current.names
+    const canReadOutput = names?.includes(ToolNames.READ_MCP_OUTPUT_TOOL_NAME)
+    value = mcpToScriptOutput(value, canReadOutput ?? true, run.structured)
   } else if (
     part.type === ToolNames.READ_ATTACHMENT_TOOL_PART_TYPE
     && typeof value === 'object'

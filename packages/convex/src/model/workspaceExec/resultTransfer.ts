@@ -8,6 +8,27 @@ import { sidecarRequest } from '../sidecarTransport'
 import { storeTrackedToolOutput } from '../stream/engineOutput'
 import type { Invocation } from './parts'
 
+/** Reserves the batch before any of its stores can publish a result. */
+export async function reserveExecStores(
+  run: Invocation,
+  ref: ScriptRef,
+  toolCallId: string,
+  calls: ScriptCall[],
+) {
+  const sequences = calls.filter(call => call.storeResult).map(call => call.sequence)
+  if (!sequences.length) return
+
+  run.signal.throwIfAborted()
+  const reserved = await run.ctx.runMutation(internal.streams._reserveExecResults, {
+    ...run.execution,
+    toolCallId,
+    cellId: ref.id,
+    bootId: ref.bootId,
+    sequences,
+  })
+  if (!reserved) throw new Error('Workspace turn ended')
+}
+
 /** Retries transferring a result without restarting its cell. */
 export async function saveExecResult(
   run: Invocation,

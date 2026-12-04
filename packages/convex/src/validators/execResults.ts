@@ -14,17 +14,26 @@ export const execResultSchema = v.object({
   bytes: v.number(),
 })
 
-export const commitExecResultValidator = streamExecutionArgsValidator.extend(
-  {
-    toolCallId: v.string(),
-    cellId: v.string(),
-    bootId: v.string(),
-    sequence: v.optional(v.number()),
-    storageId: v.optional(v.id('_storage')),
-    bytes: v.number(),
-    preview: v.string(),
-  },
-)
+const execResultCellValidator = streamExecutionArgsValidator.extend({
+  toolCallId: v.string(),
+  cellId: v.string(),
+  bootId: v.string(),
+})
+
+export type ExecResultCell = Infer<typeof execResultCellValidator>
+
+export const reserveExecResultsValidator = execResultCellValidator.extend({
+  sequences: v.array(v.number()),
+})
+
+export type ReserveExecResultsArgs = Infer<typeof reserveExecResultsValidator>
+
+export const commitExecResultValidator = execResultCellValidator.extend({
+  sequence: v.optional(v.number()),
+  storageId: v.optional(v.id('_storage')),
+  bytes: v.number(),
+  preview: v.string(),
+})
 
 export type CommitExecResultArgs = Infer<typeof commitExecResultValidator>
 

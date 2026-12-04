@@ -6,6 +6,8 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from 'quickjs-emscripten'
 import type { WorkerResult } from './operations'
 
+type PendingCall = Omit<ScriptCall, 'loadResult'> & { loadResult?: true }
+
 const input: ScriptInput = workerData
 const port = parentPort!
 const runtime = (await getQuickJS()).newRuntime()
@@ -15,14 +17,14 @@ let deadline = Date.now() + EVAL_LIMITS.executionMs
 runtime.setInterruptHandler(() => Date.now() >= deadline)
 const vm = runtime.newContext()
 const pending = new Map<number, QuickJSDeferredPromise>()
-const requests = new Map<number, ScriptCall>()
+const requests = new Map<number, PendingCall>()
 const unpublishedStores = new Map<number, string>()
 let sequence = 0
 let totalInputBytes = 0
 let loadedResultBytes = 0
 let storedResultBytes = 0
 
-function queueCall(call: Omit<ScriptCall, 'sequence'>) {
+function queueCall(call: Omit<PendingCall, 'sequence'>) {
   if (++sequence > EXEC_LIMITS.calls) {
     throw new Error('Tool call limit exceeded')
   }
@@ -35,7 +37,7 @@ function queueCall(call: Omit<ScriptCall, 'sequence'>) {
 function dispatch(
   name: string,
   json: string,
-  loadResult?: ScriptCall['loadResult'],
+  loadResult?: true,
 ) {
   totalInputBytes += Buffer.byteLength(json)
   if (totalInputBytes > EXEC_LIMITS.payload) {
@@ -58,9 +60,10 @@ vm.newFunction('dispatchResult', inputArg => {
   if (!execResultNumber(id)) {
     throw new Error('Saved exec result is unavailable')
   }
-  const remainingBytes = EXEC_LIMITS.savedResult - loadedResultBytes
-  if (!remainingBytes) throw new Error(EXEC_RESULT_LOAD_LIMIT_ERROR)
-  return dispatch('results.load', JSON.stringify(id), { remainingBytes })
+  if (loadedResultBytes === EXEC_LIMITS.savedResult) {
+    throw new Error(EXEC_RESULT_LOAD_LIMIT_ERROR)
+  }
+  return dispatch('results.load', JSON.stringify(id), true)
 }).consume((fn) => vm.setProp(vm.global, 'dispatchResult', fn))
 
 vm.newFunction('storeResult', inputArg => {
@@ -78,7 +81,7 @@ vm.newFunction('storeResult', inputArg => {
   return ticket
 }).consume(fn => vm.setProp(vm.global, 'storeResult', fn))
 
-// Capture JSON primitives before guest code runs. Only strings cross this bridge.
+// Capture JSON primitives before guest code runs.
 const bindings = `(() => {
   const { parse, stringify } = JSON;
   const list = ${JSON.stringify(ToolNames.LIST_TOOL_NAME)};
@@ -138,9 +141,11 @@ function deliver(reply: ScriptReply) {
   const load = requests.get(reply.sequence)?.loadResult
   const json = load ? reply.resultJson : JSON.stringify(reply.value ?? null)
   const error = reply.error ?? (load ? loadError(json) : toolReplyError(json))
-  vm.newString(error ?? json ?? '').consume((value) =>
-    error !== undefined ? ticket.reject(value) : ticket.resolve(value)
-  )
+  if (error !== undefined) {
+    vm.newError(error).consume(value => ticket.reject(value))
+  } else {
+    vm.newString(json ?? '').consume(value => ticket.resolve(value))
+  }
   requests.delete(reply.sequence)
   pending.delete(reply.sequence)
 }
@@ -199,7 +204,11 @@ function inspect(): WorkerResult {
     if (!pending.size) {
       throw new Error('Script is waiting without a pending tool')
     }
-    return { state: { state: 'running', calls: [...requests.values()] } }
+    const remainingBytes = EXEC_LIMITS.savedResult - loadedResultBytes
+    const calls = [...requests.values()].map(({ loadResult, ...call }) =>
+      loadResult ? { ...call, loadResult: { remainingBytes } } : call
+    )
+    return { state: { state: 'running', calls } }
   }
   if (state.type === 'rejected') {
     throw new Error(state.error.consume(errorText))

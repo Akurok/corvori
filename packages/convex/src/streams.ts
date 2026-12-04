@@ -21,15 +21,20 @@ import { filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
 import { readDecisions } from './model/workspaceExec/approval'
 import { checkAgain, parkedCells } from './model/workspaceExec/lifecycle'
-import { commitExecResult } from './model/workspaceExec/resultCommit'
+import { commitExecResult, reserveExecResults } from './model/workspaceExec/resultCommit'
 import { savedExecResult } from './model/workspaceExec/resultRecords'
-import { commitExecResultValidator, loadExecResultValidator } from './validators/execResults'
+import { commitExecResultValidator, loadExecResultValidator, reserveExecResultsValidator } from './validators/execResults'
 import * as V from './validators/streams'
 import { saveStreamMetaArgsValidator, scheduleStreamRetryArgsValidator } from './validators/streams'
 
 export const _execScriptDecisions = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: readDecisions,
+})
+
+export const _reserveExecResults = internalMutation({
+  args: reserveExecResultsValidator.fields,
+  handler: reserveExecResults,
 })
 
 export const _commitExecResult = internalMutation({

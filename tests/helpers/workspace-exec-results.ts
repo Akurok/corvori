@@ -3,7 +3,7 @@ import { patchSegmentParts } from '@cv/convex/model/messageContents'
 import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
 import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
 import type { ScriptPart } from '@cv/convex/model/workspaceExec/parts'
-import { commitExecResult } from '@cv/convex/model/workspaceExec/resultCommit'
+import { commitExecResult, reserveExecResults } from '@cv/convex/model/workspaceExec/resultCommit'
 import { savedExecResult } from '@cv/convex/model/workspaceExec/resultRecords'
 import { EXEC_LIMITS } from '@cv/core/workspace/exec'
 import type { ToolSet } from 'ai'
@@ -24,6 +24,19 @@ export function execResultFixture() {
   let nextBlob = 0
   let mutationTail = Promise.resolve()
   const faults = { store: 0, afterCommit: 0 }
+  const storage = {
+    store: async (blob: Blob) => {
+      if (faults.store > 0 && blob.size > EXEC_LIMITS.payload) {
+        faults.store--
+        throw new Error('Simulated unavailable storage')
+      }
+      const id = `blob-${++nextBlob}`
+      blobs.set(id, blob)
+      return id
+    },
+    get: async (id: string) => blobs.get(id) ?? null,
+    delete: async (id: string) => blobs.delete(id),
+  }
 
   function run(code: string, tools: ToolSet = {}, sessionId = 'main') {
     const toolCallId = `call-${++nextCall}`
@@ -88,6 +101,8 @@ export function execResultFixture() {
               return true
             case 'streams:_trackOffloadedOutput':
               return _trackOffloadedOutput(db.ctx, args)
+            case 'streams:_reserveExecResults':
+              return reserveExecResults(db.ctx, args)
             case 'streams:_commitExecResult': {
               const result = await commitExecResult(db.ctx, args)
               if (faults.afterCommit > 0) {
@@ -112,21 +127,9 @@ export function execResultFixture() {
         }
         return true
       },
-      storage: {
-        store: async (blob: Blob) => {
-          if (faults.store > 0 && blob.size > EXEC_LIMITS.payload) {
-            faults.store--
-            throw new Error('Simulated unavailable storage')
-          }
-          const id = `blob-${++nextBlob}`
-          blobs.set(id, blob)
-          return id
-        },
-        get: async (id: string) => blobs.get(id) ?? null,
-        delete: async (id: string) => blobs.delete(id),
-      },
+      storage,
     } as unknown as ActionCtx
   }
 
-  return { ...db, faults, context, run, blobs }
+  return { ...db, faults, context, run, blobs, storage }
 }

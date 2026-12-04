@@ -18,6 +18,7 @@ export type Invocation = {
   execution: StreamExecutionArgs
   setup: PreparedStreamStep
   signal: AbortSignal
+  structured: boolean
 }
 
 export type ScriptPart = {
