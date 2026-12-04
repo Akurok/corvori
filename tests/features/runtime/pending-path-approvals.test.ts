@@ -7,6 +7,7 @@ import { pendingPathCall } from '@cv/convex/model/chat/pendingPathApprovals'
 import { withApprovalActions } from '@cv/convex/model/notifications/approvals'
 import { notifyToolApprovals, respondApproval } from '@cv/convex/model/notifications/records'
 import { setApprovals } from '@cv/convex/model/session/state'
+import { _patchMessage } from '@cv/convex/model/stream/lifecycleProgress'
 import { resumeIfSettled } from '@cv/convex/model/stream/subagents'
 import { createReadFileTool } from '@cv/convex/model/tool/files'
 import { callMcpTool } from '@cv/convex/model/tool/mcp'
@@ -282,6 +283,80 @@ test('an interrupted check releases review, and its delayed result cannot settle
   })
   expect(f.streams[0]!.generation).toBe(1)
 })
+
+test.each([false, true])(
+  'exec rechecks a late sibling across resume and publishes only if still needed (revoked: %s)',
+  async (revoked) => {
+    const f = fixture()
+    const stream = f.streams[0]!
+    const row = f.contents[0]!
+    stream.state.phase = 'streaming'
+    row.parts = []
+    const parent = {
+      type: 'tool-exec',
+      toolCallId: 'batch',
+      state: 'input-available',
+    }
+    const origin = { ...pending('shell', f.grant), scriptId: 'batch' }
+    const sibling = {
+      ...pending('read_file', join(f.grant, 'note')),
+      scriptId: 'batch',
+    }
+    const db = (f.ctx as { db: { get: (id: string) => Promise<object> } }).db
+    // Convex reads return snapshots, even if this mutation later patches the row.
+    const ctx = {
+      ...f.ctx as object,
+      db: {
+        ...db,
+        get: async (id: string) => structuredClone(await db.get(id)),
+      },
+    } as unknown as Parameters<typeof _patchMessage>[0]
+    const action = {
+      ...f.action,
+      runMutation: (_: unknown, args: FinishPathRecheck) =>
+        finishPathRecheck(ctx, args),
+    } as unknown as ActionCtx
+    const publish = (parts: unknown[]) =>
+      _patchMessage(ctx, {
+        streamId: stream._id as never,
+        generation: 1,
+        parts,
+      })
+    const noticesForSibling = () =>
+      [...f.byId.values()].filter((item) =>
+        (item.approval as { toolCallId?: string })?.toolCallId
+          === sibling.toolCallId
+        && item.sessionId === 'root'
+      )
+    await publish([parent, origin])
+    await f.remember()
+    await publish([parent, origin, sibling])
+
+    const job = f.jobs().find((queued) => queued.streamId === stream._id)!
+    expect(row.parts[1]?.state).toBe('approval-responded')
+    expect(row.parts[2]).toMatchObject({ approvalRecheck: job.token })
+    expect(noticesForSibling()).toHaveLength(0)
+
+    stream.state.phase = 'awaiting_approval'
+    await resumeIfSettled(f.ctx, stream as never, row.parts)
+    expect(stream.generation).toBe(2)
+    if (revoked) await setApprovals(f.ctx, sessionId('root'), 'paths', [])
+    await recheckPaths(action, job)
+    await recheckPaths(action, job)
+    if (revoked) {
+      expect(row.parts[2]).toMatchObject({ state: 'approval-requested' })
+      expect(noticesForSibling()).toHaveLength(1)
+    } else {
+      expect(row.parts[2]).toMatchObject({
+        state: 'approval-responded',
+        approval: { approved: true, source: 'path' },
+      })
+      expect(noticesForSibling()).toHaveLength(0)
+    }
+    expect(row.parts[2]).not.toHaveProperty('approvalRecheck')
+    expect(stream.generation).toBe(2)
+  },
+)
 
 function workspaceContext() {
   const grant = join(base, 'outside')

@@ -42,14 +42,14 @@ describe('approval choices', () => {
     expect(approvalHold('shell', input, 'plan')).toBe('plan')
   })
 
-  test('file session choices preserve ordinary edits and require resolved paths', () => {
-    for (const toolName of ['read_file', 'write_file', 'edit_file']) {
+  test('file mutation requests only offer a remembered grant for resolved external paths', () => {
+    for (const toolName of ['write_file', 'edit_file']) {
       const input = { path: 'src/file.ts' }
       const label = alwaysLabel(toolName, input, {})
       const ordinary = approvalHold(toolName, input, undefined, null)
       expect(
         buildApprovalActions(true, label, ordinary).map((action) => action.id),
-      ).toContain('remember-patterns')
+      ).not.toContain('remember-patterns')
 
       const unresolved = approvalHold(toolName, input, undefined, 'analysis')
       expect(
@@ -57,6 +57,11 @@ describe('approval choices', () => {
           (action) => action.remember,
         ),
       ).toBe(false)
+
+      expect(
+        buildApprovalActions(true, label, 'paths').map(action => action.id),
+      )
+        .toContain('remember-paths')
     }
   })
 

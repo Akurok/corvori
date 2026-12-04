@@ -189,7 +189,7 @@ function withPathApprovalResult(
   part: UIMessage['parts'][number],
   result: PathCheckResult | null,
 ) {
-  // Ordinary workspace edits can also be covered by a shell directory grant.
+  // Keep the resolved targets for grants saved while this request was prepared.
   const candidates = result?.complete
     ? result.resolved.filter((item, index) => index === 0 || item.allowed)
       .map((item) => item.absolutePath)

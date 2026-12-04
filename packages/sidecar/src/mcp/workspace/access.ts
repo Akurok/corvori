@@ -141,6 +141,7 @@ export async function resolveToolPath(
     )
   return {
     allowed: target.allowed,
+    forbidden: target.forbidden,
     absolutePath: target.absolutePath,
     relativePath: target.path,
     external: isOutside(root, target.absolutePath),

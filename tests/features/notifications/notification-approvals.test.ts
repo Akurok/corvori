@@ -15,9 +15,8 @@ const call = (toolCallId: string, type = 'tool-shell') => ({
   toolCallId,
   state: 'approval-requested',
   input: {
-    command: 'git push origin main',
-    description: 'Push changes to the main branch',
-    path: 'src/file.ts',
+    cmd: 'git push origin main',
+    desc: 'Push changes to the main branch',
   },
   approval: { id: `approval_${toolCallId}` },
 })

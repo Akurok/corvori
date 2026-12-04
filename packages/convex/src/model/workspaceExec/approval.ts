@@ -1,11 +1,14 @@
 import { isPendingAskPart } from '@cv/core/utils/ask'
+import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 import type { Doc } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import { pendingPathCall, queuePathRecheck } from '../chat/pendingPathApprovals'
 import { getProcessingSegmentRow } from '../messageContents'
 import { notifyQuestions, notifyToolApprovals } from '../notifications/records'
 import { settleRequest } from '../notifications/requests'
+import { getApprovals } from '../session/state'
 import { ownsExecution } from '../stream/execution'
 
 type Child = {
@@ -100,8 +103,8 @@ export async function publishReview(
       execApprovalPending: pending.length ? true : undefined,
     })
   }
-  const known = new Set(
-    row.parts.filter(pendingChild).map(part => part.toolCallId),
+  const known = new Map(
+    row.parts.filter(pendingChild).map(part => [part.toolCallId, part]),
   )
   for (const item of next) {
     const part = item as Partial<Child> | null
@@ -117,7 +120,22 @@ export async function publishReview(
       }, 'unavailable')
     }
   }
-  if (!pending.some(part => !known.has(part.toolCallId))) return
+  const freshPaths = pending.filter(part =>
+    !known.has(part.toolCallId) && pendingPathCall(part)
+  )
+  if (freshPaths.length) {
+    const { paths } = await getApprovals(ctx, stream.sessionId)
+    if (paths?.length) {
+      await queuePathRecheck(ctx, stream, paths, {
+        callIds: new Set(freshPaths.map(part => part.toolCallId)),
+      })
+    }
+  }
+  const reviewable = pending.some(part =>
+    isReviewableToolApproval(part)
+    && !isReviewableToolApproval(known.get(part.toolCallId))
+  )
+  if (!reviewable) return
   const session = await ctx.db.get(stream.sessionId)
   if (session) await notifyToolApprovals(ctx, stream, sharedSessionId(session))
 }

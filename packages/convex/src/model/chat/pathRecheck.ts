@@ -16,7 +16,7 @@ import { resumeIfSettled } from '../stream/subagents'
 import { streamApprovalPolicy } from '../tool/executionApprovals'
 import { sessionToolNames } from '../tool/selection'
 import { publishReview } from '../workspaceExec/approval'
-import { type PendingPart, pendingPathCall, queuePathRecheck, recheckSegment } from './pendingPathApprovals'
+import { type PendingPart, queuePathRecheck, recheckSegment } from './pendingPathApprovals'
 
 /** Captures the live policy without moving the stream out of its parked state. */
 async function approvalScope(ctx: QueryCtx, stream: Doc<'streams'>) {
@@ -114,20 +114,22 @@ export async function finishPathRecheck(
 ) {
   const segment = await recheckSegment(ctx, args)
   if (!segment) return
-  const { stream, row } = segment
+  const { stream, row, calls } = segment
 
   const scope = args.decisions && await approvalScope(ctx, stream)
   const current = scope
     && await sha256(stableStringify(scope)) === args.policyKey
   if (scope && !current) {
-    await queuePathRecheck(ctx, stream, scope.policy.sessionPaths, args.token)
+    await queuePathRecheck(ctx, stream, scope.policy.sessionPaths, {
+      previousToken: args.token,
+      callIds: new Set(calls.map((part) => part.toolCallId)),
+    })
     return
   }
 
   const decisions = current ? args.decisions : undefined
   const parts = [...row.parts]
-  for (const [index, part] of parts.entries()) {
-    if (!pendingPathCall(part) || part.approvalRecheck !== args.token) continue
+  for (const part of calls) {
     const decision = decisions?.find((item) =>
       item.id === part.toolCallId && item.approvalId === part.approval.id
     )
@@ -135,7 +137,7 @@ export async function finishPathRecheck(
       && decision.inputKey
         === await sha256(stableStringify([part.type, part.input]))
     const verified = matches ? decision : undefined
-    parts[index] = applyDecision(part, verified)
+    parts[parts.indexOf(part)] = applyDecision(part, verified)
     if (verified?.approved) {
       await settleRequest(ctx, {
         streamId: stream._id,

@@ -63,6 +63,19 @@ function assertRequiredGrant(
   }
 }
 
+/** Checks path access on the canonical target that will be written. */
+function assertFileMutationAccess(
+  input: Parameters<typeof assertRequiredGrant>[0] & {
+    allowOutsideWorkspace?: boolean
+  },
+  target: Awaited<ReturnType<typeof resolveFileToolPath>>,
+) {
+  assertRequiredGrant(input, target)
+  if (target.forbidden && !target.allowed && !input.allowOutsideWorkspace) {
+    throw new Error('Editing this .git path requires explicit path approval.')
+  }
+}
+
 async function readWorkspaceFileImpl(input: {
   sessionId: string
   workspaceId: string
@@ -123,7 +136,7 @@ async function writeWorkspaceFileImpl(input: {
     workspace.grantRoot,
     input.allowOutsideWorkspace,
   )
-  assertRequiredGrant(input, target)
+  assertFileMutationAccess(input, target)
 
   return checkpoints().write(
     input.sessionId,
@@ -196,7 +209,7 @@ async function editWorkspaceFileImpl(input: {
     workspace.grantRoot,
     input.allowOutsideWorkspace,
   )
-  assertRequiredGrant(input, target)
+  assertFileMutationAccess(input, target)
 
   return checkpoints().write(
     input.sessionId,

@@ -62,12 +62,6 @@ describe('merged approvals through the approval checks', () => {
     ).toBe(true)
   })
 
-  test('write_file and edit_file share one approval', () => {
-    const merged = mergeToolApprovals(undefined, { tools: ['write_file'] })
-    expect(isToolAutoApproved('edit_file', undefined, merged)).toBe(true)
-    expect(isToolAutoApproved('write_file', undefined, merged)).toBe(true)
-  })
-
   test('agent shell patterns extend the session allowlist', () => {
     const merged = mergeToolApprovals(
       { shell: ['git push'] },

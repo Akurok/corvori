@@ -5,23 +5,12 @@ import { useController } from 'react-hook-form'
 
 import type { AgentFormValues } from './agent-form'
 import { PathApprovalList, ShellApprovalList } from './approval-list'
-import { EDIT_FILE_TOOL_NAME, WRITE_FILE_TOOL_NAME } from '@cv/core/tool-names'
-
-/** Approval-gated tools an agent can be trusted to run unprompted. */
-const APPROVAL_GATED_TOOLS = [
-  { name: WRITE_FILE_TOOL_NAME, description: 'Create or overwrite files.' },
-  { name: EDIT_FILE_TOOL_NAME, description: 'Edit files.' },
-]
 
 export function AutoApproveSettings({
   control,
 }: {
   control: Control<AgentFormValues>
 }) {
-  const { field: toolsField } = useController({
-    control,
-    name: 'autoApproveTools',
-  })
   const { field: shellField } = useController({
     control,
     name: 'autoApproveShell',
@@ -31,16 +20,6 @@ export function AutoApproveSettings({
     name: 'autoApprovePaths',
   })
 
-  const tools = toolsField.value
-
-  function toggleTool(name: string) {
-    toolsField.onChange(
-      tools.includes(name)
-        ? tools.filter((tool) => tool !== name)
-        : [...tools, name],
-    )
-  }
-
   return (
     <SettingsList>
       <SettingsList.Item
@@ -49,16 +28,6 @@ export function AutoApproveSettings({
         unclickable
         unhoverable
       />
-      {APPROVAL_GATED_TOOLS.map((meta) => (
-        <SettingsList.Checkbox
-          key={meta.name}
-          className='pl-8'
-          label={meta.name}
-          description={meta.description}
-          checked={tools.includes(meta.name)}
-          onCheckedChange={() => toggleTool(meta.name)}
-        />
-      ))}
       <ShellApprovalList
         className='pl-8'
         values={shellField.value}

@@ -237,14 +237,13 @@ describe('isToolAutoApproved', () => {
   })
 
   test('other tools match by name', () => {
-    expect(isToolAutoApproved('edit_file', undefined, undefined)).toBe(false)
+    expect(isToolAutoApproved('lookup', undefined, undefined)).toBe(false)
     expect(
-      isToolAutoApproved('edit_file', undefined, { tools: ['edit_file'] }),
+      isToolAutoApproved('lookup', undefined, { tools: ['lookup'] }),
     ).toBe(true)
-    // write_file and edit_file share one approval grant
     expect(
-      isToolAutoApproved('write_file', undefined, { tools: ['edit_file'] }),
-    ).toBe(true)
+      isToolAutoApproved('lookup', undefined, { tools: ['update'] }),
+    ).toBe(false)
   })
 })
 

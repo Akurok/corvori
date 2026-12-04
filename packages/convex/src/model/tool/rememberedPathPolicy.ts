@@ -6,7 +6,7 @@ import { analyzeShellPathCandidates, isReadOnlyShellCommand } from '../../lib/to
 import type { PathDecision } from '../../validators/approvals'
 import type { WorkspaceToolContext } from './context'
 import type { FilesystemCall } from './executionApprovals'
-import { checkShellToolPaths, checkToolPaths, fileApprovalRequired } from './paths'
+import { checkShellToolPaths, checkToolPaths } from './paths'
 import type { ShellJobInput } from './shell'
 import { shellLaunchPolicy, workspaceSandbox } from './shellLaunchPolicy'
 
@@ -50,11 +50,7 @@ export async function rememberedPathDecision(
   if (call.name !== ToolNames.READ_FILE_TOOL_NAME && await context.isPlanMode?.()) {
     return { ...decision, approved: false, hold: 'plan' }
   }
-  return {
-    ...decision,
-    approved: decision.approved
-      && !fileApprovalRequired(call.name, result, approvals),
-  }
+  return decision
 }
 
 async function reviewShell(

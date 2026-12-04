@@ -1884,7 +1884,9 @@ Failure durations and tool errors are accumulated into turn metadata.
 
 Tool approval is enforced in Convex:
 
-- `write_file` and `edit_file` require approval unless their tool or target path is auto-approved.
+- `write_file` and `edit_file` apply ordinary workspace edits immediately and
+  record them in the turn checkpoint. Outside paths and `.git` metadata still
+  use the file path approval policy.
 - `shell` requires approval unless the command and referenced paths are
   allowed. Safe-listed programs with mutating arguments (`find -delete`,
   `sed -i`, sed exec/write scripts) are argument-gated back to approval.
@@ -1895,7 +1897,7 @@ Tool approval is enforced in Convex:
   requests.
 - The sidecar reports paths that are git-ignored or outside the workspace so
   Convex can require approval for risky commands.
-- File mutation approval requests ask the sidecar for a simulated
+- File mutation requests requiring path approval ask the sidecar for a simulated
   `/workspace/preview-diff` result, then attach the diff to the tool part so
   the UI shows the exact proposed change before approval.
 - An approval can be remembered at `patterns` or `paths` scope, writing into
@@ -1912,8 +1914,9 @@ Tool approval is enforced in Convex:
   grant access to sibling directories and follow workspace rebinds too.
 - Path checks and file execution share sidecar canonicalization, including
   symlinks and new-file parents. Unresolvable targets never establish a grant.
-  Dedicated file tools accept external paths only with a matching grant, even
-  in unrestricted mode. Browsing, mentions, and prompt helpers remain confined.
+  Dedicated file tools can access external paths with a matching grant, a
+  one-time approval, or unrestricted mode. Browsing, mentions, and prompt
+  helpers remain confined.
 - External edits support absolute display paths, diff previews, and checkpoints.
   Undo is authorized for the recorded canonical target and rejects substituted
   symlinks. New path-list writes are capped at 500 entries and 128 KiB of UTF-8

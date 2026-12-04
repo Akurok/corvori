@@ -38,11 +38,12 @@ export type { ShellPathAnalysis } from './shellPathAnalysis'
 
 /** Identifies file calls whose approval can grant access to a resolved path. */
 export function isFileTool(name: string): boolean {
-  return (
-    name === ToolNames.READ_FILE_TOOL_NAME ||
-    name === ToolNames.WRITE_FILE_TOOL_NAME ||
-    name === ToolNames.EDIT_FILE_TOOL_NAME
-  )
+  return name === ToolNames.READ_FILE_TOOL_NAME || isFileMutationTool(name)
+}
+
+export function isFileMutationTool(name: string): boolean {
+  return name === ToolNames.WRITE_FILE_TOOL_NAME
+    || name === ToolNames.EDIT_FILE_TOOL_NAME
 }
 
 /**
@@ -212,20 +213,7 @@ export function isToolAutoApproved(
     )
   }
 
-  return toolNamesForApproval(name).some((toolName) =>
-    (approvals?.tools ?? []).includes(toolName),
-  )
-}
-
-/**
- * Tools that share one approval grant. Approving one of these remembers
- * (and covers) the whole group.
- */
-const FILE_EDIT_TOOLS = [ToolNames.WRITE_FILE_TOOL_NAME, ToolNames.EDIT_FILE_TOOL_NAME]
-
-/** All tool names covered by approving `name`. */
-export function toolNamesForApproval(name: string): string[] {
-  return FILE_EDIT_TOOLS.includes(name) ? FILE_EDIT_TOOLS : [name]
+  return approvals?.tools?.includes(name) ?? false
 }
 
 /** Whether an explicit path operand references a forbidden path. */

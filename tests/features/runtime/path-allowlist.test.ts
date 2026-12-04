@@ -1,4 +1,3 @@
-import { mergeToolApprovals } from '@cv/convex/lib/tool/approval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import {
   createEditFileTool,
@@ -41,17 +40,12 @@ describe('tool path approvals', () => {
     await sidecar.close()
   })
 
-  test('file edits use combined grants while unmatched files retain tool approvals', async () => {
-    const write = await createWriteFileTool(context)
-    live = mergeToolApprovals({ paths: ['from-session'] }, { paths: ['src'] })!
-    expect(await needs(write, { path: 'src/file.txt' })).toBe(false)
-    expect(await needs(write, { path: 'from-session/new.txt' })).toBe(false)
-    expect(await needs(write, { path: 'other/new.txt' })).toBe(true)
-    live = { tools: ['write_file'] }
-    expect(await needs(write, { path: 'other/new.txt' })).toBe(false)
-    expect(
-      await needs(await createReadFileTool(context), { path: 'src/file.txt' }),
-    ).toBe(false)
+  test('workspace writes and edits need neither a tool nor a path grant', async () => {
+    live = {}
+    for (const create of [createWriteFileTool, createEditFileTool]) {
+      expect(await needs(await create(context), { path: 'src/file.txt' }))
+        .toBe(false)
+    }
   })
 
   test('all file tools honor explicit .git grants', async () => {

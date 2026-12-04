@@ -1,13 +1,8 @@
 import * as ToolNames from '@cv/core/tool-names'
-import type { ToolApprovals } from '@cv/core/types/tools'
 import type { PathCheckResult } from '@cv/core/workspace/path-policy'
 import { defaultShellDirectory } from '@cv/core/workspace/personal'
 
-import {
-  analyzeShellPathCandidates,
-  isToolAutoApproved,
-  isUnrestrictedAccess,
-} from '../../lib/tool/approval'
+import { analyzeShellPathCandidates, isUnrestrictedAccess } from '../../lib/tool/approval'
 import type { WorkspaceToolContext } from './context'
 import { callMcpTool } from './mcp'
 
@@ -65,7 +60,6 @@ export async function checkShellToolPaths(
 }
 
 export async function fileNeedsApproval(
-  name: string,
   path: string,
   context: WorkspaceToolContext,
 ): Promise<boolean> {
@@ -74,18 +68,7 @@ export async function fileNeedsApproval(
   const result = await checkToolPaths([path], context, approvals?.paths, {
     literal: true,
   })
-  return fileApprovalRequired(name, result, approvals)
-}
-
-export function fileApprovalRequired(
-  name: string, result: PathCheckResult | null, approvals?: ToolApprovals,
-) {
   const target = result?.resolved[0]
   if (!result?.complete || !target) return true
-  if (target.allowed) return false
-  if (target.forbidden || target.outside) return true
-  return (
-    name !== ToolNames.READ_FILE_TOOL_NAME &&
-    !isToolAutoApproved(name, undefined, approvals)
-  )
+  return !target.allowed && (target.forbidden || target.outside)
 }

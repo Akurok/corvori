@@ -5,7 +5,7 @@ import { shellRetry } from '@cv/core/shell/retry'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
-import { analyzeShellCommand, isFileTool, isPathForbidden, isReadOnlyShellCommand, toolNamesForApproval } from './approval'
+import { analyzeShellCommand, isFileMutationTool, isFileTool, isPathForbidden, isReadOnlyShellCommand } from './approval'
 
 export function alwaysLabel(
   toolName: string,
@@ -15,10 +15,9 @@ export function alwaysLabel(
   if (toolName === ToolNames.CALL_MCP_TOOL_NAME) {
     return 'Always allow this MCP target for this session'
   }
+  if (isFileMutationTool(toolName)) return null
   if (toolName !== ToolNames.SHELL_TOOL_NAME) {
-    return toolNamesForApproval(toolName).length > 1
-      ? 'Allow edits for this session'
-      : 'Always allow for this session'
+    return 'Always allow for this session'
   }
 
   if (shellRetry(input)) return null

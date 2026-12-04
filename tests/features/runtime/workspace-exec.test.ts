@@ -1,5 +1,6 @@
 import { patchToolApproval } from '@cv/convex/model/chat/approvals'
 import { operationPart } from '@cv/convex/model/mcp/operations/parts'
+import { postSidecar } from '@cv/convex/model/sidecar'
 import { consumeProviderStep } from '@cv/convex/model/stream/engineStep'
 import { reserveDirectSleeps } from '@cv/convex/model/stream/sleep'
 import { createAskTool } from '@cv/convex/model/tool/ask'
@@ -394,10 +395,11 @@ test('replays nested images and notes without manufacturing an outer approval', 
   expect(serialized).not.toContain('tool-approval-request')
 })
 
-test('reads a real workspace file and applies its previewed edit only after approval', async () => {
+test('parallel workspace edits run without review and can be reverted together', async () => {
   const path = join(server.dir, 'project')
   await mkdir(path)
-  await writeFile(join(path, 'note.txt'), 'first line\n')
+  const original = 'first line\nsecond line\n'
+  await writeFile(join(path, 'note.txt'), original)
   const workspace = {
     workspaceId: 'project',
     path,
@@ -405,35 +407,67 @@ test('reads a real workspace file and applies its previewed edit only after appr
     sources: [{ id: 'project', label: 'Project', path }],
   }
   const context = {
-    sessionId: 'session' as never,
-    ownerId: 'session' as never,
+    sessionId: 'checkpoint-session' as never,
+    ownerId: 'checkpoint-session' as never,
     workspaceId: 'project',
     workspace,
   }
+  const capture = {
+    groupId: 'parallel-edits',
+    participantId: 'turn',
+    root: true,
+  }
+  await postSidecar('/checkpoints/begin', {
+    ...capture,
+    workspace,
+    sessionId: context.sessionId,
+  })
   const f = await fixture({
     structured: false,
     code: `
       const { content } = JSON.parse(await tools.read_file({path:'note.txt'}))
       if (!content.includes('first line')) throw Error('Missing input')
-      await tools.edit_file({path:'note.txt', edits:[{oldText:'first line', newText:'second line'}]})
-      return JSON.parse(await tools.read_file({path:'note.txt'})).content.includes('second line')
+      await Promise.all([
+        tools.edit_file({path:'note.txt', edits:[{oldText:'first line', newText:'edited first'}]}),
+        tools.edit_file({path:'note.txt', edits:[{oldText:'second line', newText:'edited second'}]}),
+      ])
+      return JSON.parse(await tools.read_file({path:'note.txt'})).content
     `,
   }, {
     read_file: await createReadFileTool(context),
     edit_file: await createEditFileTool(context),
-  }, { workspace, workspaceSessionId: context.sessionId })
-  expect(await f.run()).toBe('blocked')
-  expect(await readFile(join(path, 'note.txt'), 'utf8')).toBe('first line\n')
-  expect(f.parts().find(part => part.type === 'tool-edit_file')).toMatchObject({
-    previewDiff: expect.stringContaining('+second line'),
-  })
-  f.decide('edit_file', true)
+    write_file: await createWriteFileTool(context),
+  }, { workspace, workspaceSessionId: context.sessionId }, undefined, [
+    { toolName: 'write_file', input: { path: 'created.txt', content: 'new' } },
+  ])
   expect(await f.run()).toBe('settled')
-  expect(f.script().output).toBe('true')
-  expect(await readFile(join(path, 'note.txt'), 'utf8')).toBe('second line\n')
+  expect(f.snapshots.flat().some(part => part.state === 'approval-requested'))
+    .toBe(false)
+  expect(f.script().output).toBe(
+    JSON.stringify('edited first\nedited second\n'),
+  )
+  expect(await readFile(join(path, 'created.txt'), 'utf8')).toBe('new')
+
+  const checkpointId = 'parallel-edits'
+  const result = await postSidecar<{ publication: { files: unknown[] } }>(
+    '/checkpoints/finish',
+    { ...capture, checkpointId },
+  )
+  expect(result.publication.files).toHaveLength(2)
+  await postSidecar('/checkpoints/restore', {
+    checkpointId,
+    sessionId: context.sessionId,
+    operationId: 'undo-parallel-edits',
+    revision: 0,
+    direction: 'revert',
+    workspace,
+    allowedPaths: [],
+  })
+  expect(await readFile(join(path, 'note.txt'), 'utf8')).toBe(original)
+  expect(await Bun.file(join(path, 'created.txt')).exists()).toBe(false)
 })
 
-test('returns structured file replies by default across approval resumes', async () => {
+test('returns structured file replies by default', async () => {
   const path = join(server.dir, 'structured-project')
   await mkdir(path)
   const workspace = {
@@ -466,12 +500,7 @@ test('returns structured file replies by default across approval resumes', async
     }),
   }, { workspace, workspaceSessionId: context.sessionId })
 
-  expect(await f.run()).toBe('blocked')
-  f.decide('write_file', true)
-  expect(await f.run()).toBe('blocked')
   const suffix = 'x'.repeat(8100)
-  expect(await readFile(join(path, 'note.txt'), 'utf8')).toBe('first' + suffix)
-  f.decide('edit_file', true)
   expect(await f.run()).toBe('settled')
   expect(JSON.parse(String(f.script().output))).toEqual({
     bytes: 8105,

@@ -5,7 +5,7 @@ import { mcpProtocolApprovalKey } from '@cv/core/types/mcp-protocol'
 import type { RememberScope } from '@cv/core/types/tools'
 
 import type { AuthMutationCtx } from '../../functions'
-import { analyzeShellCommand, isFileTool, toolNamesForApproval } from '../../lib/tool/approval'
+import { analyzeShellCommand, isFileMutationTool, isFileTool } from '../../lib/tool/approval'
 import { approvalTarget, findName } from '../mcp/brokerNames'
 import { allowToolPaths } from '../session/sessionWorkspace'
 import { appendApprovals, getApprovals } from '../session/state'
@@ -32,6 +32,7 @@ export async function rememberApproval(
   if (scope === 'paths') {
     return rememberPaths(ctx, session, matched)
   }
+  if (isFileMutationTool(matched.toolName)) return
 
   const approvals = await getApprovals(ctx, session._id)
 
@@ -56,11 +57,10 @@ export async function rememberApproval(
 
   if (matched.toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME && !targetKey) return
 
-  const names = targetKey ? [targetKey] : toolNamesForApproval(matched.toolName)
-  const additions = names.filter((toolName) => !tools.includes(toolName))
-  if (additions.length === 0) return
+  const name = targetKey ?? matched.toolName
+  if (tools.includes(name)) return
 
-  await appendApprovals(ctx, session._id, 'tools', additions)
+  await appendApprovals(ctx, session._id, 'tools', [name])
 }
 
 async function protocolApproval(

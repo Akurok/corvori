@@ -8,7 +8,8 @@ import {
 } from '@cv/core/types'
 
 import { ToolError } from '../../errors'
-import { type WorkspaceToolContext, fileWorkspaceArgs } from './context'
+import { isUnrestrictedAccess } from '../../lib/tool/approval'
+import { fileWorkspaceArgs, type WorkspaceToolContext } from './context'
 import type { FilesystemCall } from './executionApprovals'
 import { approvalsForFilesystemCall } from './filesystemApprovals'
 import { callMcpTool, callSidecarMcpTool, sidecarMcpText } from './mcp'
@@ -27,8 +28,7 @@ export async function createReadFileTool(
       context.workspace?.sessionFiles,
     ),
     inputSchema: z.strictObject(readFileFields),
-    needsApproval: ({ path }) =>
-      fileNeedsApproval(ToolNames.READ_FILE_TOOL_NAME, path, context),
+    needsApproval: ({ path }) => fileNeedsApproval(path, context),
     execute: async (input, { toolCallId, abortSignal }) => {
       const args = await approvedFileArgs(context, {
         id: toolCallId,
@@ -60,21 +60,24 @@ async function assertNotPlanMode(context: WorkspaceToolContext) {
   }
 }
 
-/** Carries this invocation's passed approval gate without saving a path grant. */
+/** Passes the current path grants and any one-time authorization to the sidecar. */
 async function approvedFileArgs(
   context: WorkspaceToolContext,
   call: FilesystemCall & { input: { path: string } },
 ) {
-  const approvals = await approvalsForFilesystemCall(context, call, (current) =>
-    fileNeedsApproval(call.name, call.input.path, current),
-  )
-  return {
+  const approvals = await approvalsForFilesystemCall(context, call,
+    (current) => fileNeedsApproval(call.input.path, current))
+  const args = {
     ...fileWorkspaceArgs(context),
     allowedPaths: approvals?.paths,
-    ...(context.pathApprovedCalls?.has(call.id)
-      ? { requirePathGrant: true }
-      : { allowOutsideWorkspace: true }),
   }
+  if (context.pathApprovedCalls?.has(call.id)) {
+    return { ...args, requirePathGrant: true }
+  }
+  const allowOutsideWorkspace = call.name === ToolNames.READ_FILE_TOOL_NAME
+    || isUnrestrictedAccess(approvals)
+    || await context.manuallyApproved?.(call) === true
+  return { ...args, allowOutsideWorkspace }
 }
 
 export async function createWriteFileTool(context: WorkspaceToolContext) {
@@ -86,8 +89,7 @@ export async function createWriteFileTool(context: WorkspaceToolContext) {
       context.workspace?.sessionFiles,
     ),
     inputSchema: z.strictObject(writeFileFields),
-    needsApproval: ({ path }) =>
-      fileNeedsApproval(ToolNames.WRITE_FILE_TOOL_NAME, path, context),
+    needsApproval: ({ path }) => fileNeedsApproval(path, context),
     execute: async (input, { toolCallId }) => {
       await assertNotPlanMode(context)
       return callMcpTool(ToolNames.WRITE_FILE_TOOL_NAME, {
@@ -112,8 +114,7 @@ export async function createEditFileTool(context: WorkspaceToolContext) {
       context.workspace?.sessionFiles,
     ),
     inputSchema: z.strictObject(editFileFields),
-    needsApproval: ({ path }) =>
-      fileNeedsApproval(ToolNames.EDIT_FILE_TOOL_NAME, path, context),
+    needsApproval: ({ path }) => fileNeedsApproval(path, context),
     execute: async (input, { toolCallId }) => {
       await assertNotPlanMode(context)
       return callMcpTool(ToolNames.EDIT_FILE_TOOL_NAME, {
