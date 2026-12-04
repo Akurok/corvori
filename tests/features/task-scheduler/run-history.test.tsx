@@ -1,12 +1,20 @@
-import { TaskRunHistory } from '@/components/chat/tasks/task-run-history'
+import type { TaskRunHistory as TaskRunHistoryComponent } from '@/components/chat/tasks/task-run-history'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { expect, spyOn, test } from 'bun:test'
+import { beforeAll, expect, spyOn, test } from 'bun:test'
 import { ConvexProvider, ConvexReactClient } from 'convex/react'
 import type { PaginationOptions } from 'convex/server'
 import { act, useRef } from 'react'
 import { setupReactDom } from '~/tests/setup/dom'
 
 setupReactDom()
+
+let TaskRunHistory: typeof TaskRunHistoryComponent
+
+beforeAll(async () => {
+  // Load shared UI modules after Happy DOM has installed window and document.
+  const history = await import('@/components/chat/tasks/task-run-history')
+  TaskRunHistory = history.TaskRunHistory
+})
 
 const task = { _id: 'task' as Id<'scheduledTasks'>, prompt: 'Check mail' }
 const runs = Array.from({ length: 23 }, (_, index) => ({

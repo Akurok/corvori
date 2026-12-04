@@ -393,10 +393,29 @@ test('parent and subagent calls resolve their own folders without leaking author
 })
 
 test('real MCP tools agree with execution for prefixed files and external cwd approvals', async () => {
-  const server = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) })
+  let sandboxReady = true
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      switch (new URL(request.url).pathname) {
+        case '/shell/info':
+          return Response.json({
+            sandbox: {
+              platform: process.platform,
+              automaticShellExecution: true,
+            },
+          })
+        case '/shell/sandbox/check':
+          return Response.json({ ready: sandboxReady })
+        default:
+          return app.fetch(request)
+      }
+    },
+  })
   const url = process.env.SIDECAR_URL
   const secret = process.env.SIDECAR_SECRET
-  process.env.SIDECAR_URL = `http://127.0.0.1:${server.port}`
+  process.env.SIDECAR_URL = server.url.origin
   process.env.SIDECAR_SECRET = 'test-secret'
   try {
     const { createShellTool } = await import('@cv/convex/model/tool/shellTools')
@@ -405,7 +424,6 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
     const input = {
       ...context(),
       ownerId: 'scoped',
-      approvals: async () => ({ tools: ['write_file'] }),
     } as unknown as WorkspaceToolContext
     const needs = (tool: unknown, args: unknown) =>
       (
@@ -454,19 +472,37 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
       { toolCallId: 'write', messages: [], context: undefined as never },
     )
     expect(JSON.parse(written as string)).toMatchObject({ path: 'agent://new' })
-    const shell = await createShellTool(input)
-    expect(await needs(shell, { cmd: 'pwd', cwd: outside })).toBe(true)
-    expect(await needs(shell, { cmd: 'pwd', cwd: 'workspace://sub' })).toBe(
+    const execution = {
+      toolCallId: 'shell',
+      messages: [],
+      context: undefined as never,
+    }
+    let approved = false
+    const shell = await createShellTool({
+      ...input,
+      findShell: async () => null,
+      manuallyApproved: async ({ id }) =>
+        approved && id === execution.toolCallId,
+    })
+    const check = shell.needsApproval
+    if (typeof check !== 'function') {
+      throw new Error('Missing shell approval check')
+    }
+    expect(await check({ cmd: 'pwd', cwd: 'workspace://sub' }, execution)).toBe(
       false,
     )
-    expect(
-      await needs(shell, { cmd: 'pwd', cwd: 'workspace://.git' }),
-    ).toBe(true)
-    // This execute call models a once-approved request, without saving a path grant.
-    const result = shell.execute!(
-      { cmd: 'pwd', cwd: outside },
-      { toolCallId: 'shell', messages: [], context: undefined as never },
-    ) as AsyncIterable<{ text: string }>
+    expect(await check({ cmd: 'pwd', cwd: 'workspace://.git' }, execution))
+      .toBe(true)
+    const external = { cmd: 'pwd', cwd: outside }
+    expect(await check(external, execution)).toBe(true)
+
+    // A failed launch preflight requires approval for the host fallback.
+    sandboxReady = false
+    expect(await check(external, execution)).toBe(true)
+    approved = true
+    const result = shell.execute!(external, execution) as AsyncIterable<
+      { text: string }
+    >
     let text = ''
     for await (const output of result) text += output.text
     expect(text).toContain(outside)
