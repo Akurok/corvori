@@ -142,7 +142,10 @@ describe('plan mode transitions', () => {
 
     expect(patches).toEqual([
       { id: 'plan_1', patch: { status: 'approved' } },
-      { id: 'session_1', patch: { mode: undefined } },
+      {
+        id: 'session_1',
+        patch: { mode: undefined, modeNotePendingSend: undefined },
+      },
       {
         id: 'stream_1',
         patch: { command: { kind: 'invoke', mode: undefined } },
@@ -160,7 +163,10 @@ describe('plan mode transitions', () => {
 
     expect(patches).toEqual([
       { id: 'plan_1', patch: { status: 'draft' } },
-      { id: 'session_1', patch: { mode: 'plan' } },
+      {
+        id: 'session_1',
+        patch: { mode: 'plan', modeNotePendingSend: undefined },
+      },
       { id: 'stream_1', patch: { command: { kind: 'invoke', mode: 'plan' } } },
     ])
   })

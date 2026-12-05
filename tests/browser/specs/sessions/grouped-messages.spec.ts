@@ -2,6 +2,29 @@ import { type Locator, expect, test } from '@playwright/test'
 
 import { expectAnchoredExpansion } from '../../transcript-expansion'
 
+test('shows plan snapshots and the presented plan with work collapsed', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 950 })
+  await page.goto('/?fixture=notes&id=notes&planTranscript&composer')
+  const work = page.getByRole('button', { name: 'Expand work: Read 1 file' })
+  await expect(work).toHaveAttribute('aria-expanded', 'false')
+  const prompt = page.getByText('Content for plan-request', { exact: true })
+  const draft = page.getByText('Plan (draft)', { exact: true })
+  const presented = page.locator('[data-slot="plan-block"]')
+  const approved = page.getByText('Plan (approved)', { exact: true })
+  const mode = page.getByRole('button', { name: 'Plan mode', exact: true })
+  await expect(draft).toBeVisible()
+  await expect(prompt).toBeVisible()
+  await expect(mode).toBeVisible()
+  expect((await mode.boundingBox())!.y).toBeGreaterThan(
+    (await prompt.boundingBox())!.y,
+  )
+  await expect(page.getByRole('button', { name: 'Skills updated' }))
+    .toBeVisible()
+  await expect(presented).toHaveText('Original plan')
+  await expect(presented).toBeVisible()
+  await expect(approved).toBeVisible()
+})
+
 test('keeps old names in the transcript and search while avatars update', async ({
   page,
 }) => {

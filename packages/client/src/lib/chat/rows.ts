@@ -397,12 +397,11 @@ export function buildRows(
     getPartMetadata,
     resolveWorkId,
   })
-  return groupNoteRows(
-    folded,
-    (id) =>
-      messageExtra(getMessageMetadata(id), 'command')?.source ===
-      'contextWindow',
-  )
+  return groupNoteRows(folded, (id) => {
+    const record = getMessageMetadata(id)
+    return messageExtra(record, 'mode')?.afterUserSend === true
+      || messageExtra(record, 'command')?.source === 'contextWindow'
+  })
 }
 
 /**

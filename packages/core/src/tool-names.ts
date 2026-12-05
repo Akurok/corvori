@@ -48,3 +48,7 @@ export const WRITE_FILE_TOOL_PART_TYPE = `tool-${WRITE_FILE_TOOL_NAME}` as const
 export const EDIT_FILE_TOOL_PART_TYPE = `tool-${EDIT_FILE_TOOL_NAME}` as const // dprint-ignore
 export const LIST_SKILLS_TOOL_PART_TYPE = `tool-${LIST_SKILLS_TOOL_NAME}` as const
 export const EXEC_TOOL_PART_TYPE = `tool-${EXEC_TOOL_NAME}` as const
+export const WRITE_PLAN_PART_TYPE = `tool-${WRITE_PLAN_TOOL_NAME}` as const
+export const EDIT_PLAN_PART_TYPE = `tool-${EDIT_PLAN_TOOL_NAME}` as const
+export const ENTER_PLAN_PART_TYPE = `tool-${ENTER_PLAN_MODE_TOOL_NAME}` as const
+export const EXIT_PLAN_PART_TYPE = `tool-${EXIT_PLAN_MODE_TOOL_NAME}` as const

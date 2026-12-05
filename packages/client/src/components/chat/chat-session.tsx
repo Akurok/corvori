@@ -94,7 +94,7 @@ function ChatSessionContent({
   const editMessagePart = useEditMessagePart()
   const messageStore = useMessageStore()
   const compact = useCompact()
-  const { toggleMode } = useSessionMode()
+  const { toggleMode } = useSessionMode(session)
   const invokeAgent = useMutation(api.chat.invokeAgent)
   const resumeAgentMessage = useMutation(api.chat.resumeAgentMessage)
   const impersonate = useMutation(api.chat.impersonate)

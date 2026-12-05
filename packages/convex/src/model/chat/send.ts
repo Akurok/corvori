@@ -30,6 +30,7 @@ import {
   requireAttachmentSend,
 } from './attachmentSendRecords'
 import { resolveSender } from './identities'
+import { injectModeNote } from './notes'
 import { injectDueReminders } from './reminders'
 import { quoteMessage } from './replies'
 import {
@@ -185,9 +186,12 @@ export async function sendMessage(
     await ctx.db.patch(membership._id, { lastSendAt: now })
   }
 
+  const modeNoteId = role === 'user' && !taskRunId
+    ? await injectModeNote(ctx, session, ctx.userId, { afterUserSend: true })
+    : undefined
   await reserveOrDebounceTurn(ctx, {
     session,
-    messageId,
+    messageId: modeNoteId ?? messageId,
     invokedBy: ctx.userId,
     silent,
     activeStream,

@@ -1,5 +1,7 @@
 import { NotebookPenIcon } from 'lucide-react'
 
+import { CollapsibleBlock } from './collapsible-block'
+
 export type PlanLinkBlockProps = {
   status: 'draft' | 'approved'
 }
@@ -7,13 +9,17 @@ export type PlanLinkBlockProps = {
 /** Compact chip for a plan snapshot carried into the transcript. */
 export function PlanLinkBlock({ status }: PlanLinkBlockProps) {
   return (
-    <span
-      data-slot="plan-link-block"
-      className="bg-m3-surface-container text-muted-foreground inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 align-middle font-mono text-xs"
-      title="Session plan snapshot"
-    >
-      <NotebookPenIcon className="size-3.5 shrink-0" />
-      <span className="truncate">Plan ({status})</span>
-    </span>
+    <CollapsibleBlock
+      data-slot='plan-link-block'
+      title='Session plan snapshot'
+      label={`Plan (${status})`}
+      leadingIcon={
+        <NotebookPenIcon className='text-muted-foreground size-3.5 shrink-0' />
+      }
+      collapsible={false}
+      dense
+      className='border-0'
+      headerClassName='px-0'
+    />
   )
 }

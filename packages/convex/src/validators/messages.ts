@@ -87,6 +87,8 @@ export const skillsExtraValidator = v.object({
 export const modeExtraValidator = v.object({
   from: sessionModeValidator,
   to: sessionModeValidator,
+  /** Keeps the note visible after the user message that released it. */
+  afterUserSend: v.optional(v.boolean()),
 })
 
 export const shellReportExtraValidator = v.object({

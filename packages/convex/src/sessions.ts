@@ -100,6 +100,11 @@ export const setReasoningEffort = authMutation({
   handler: Sessions.setReasoningEffort,
 })
 
+export const getMode = authQuery({
+  args: { sessionId: v.id('sessions') },
+  handler: Sessions.getMemberMode,
+})
+
 export const setMode = authMutation({
   args: { sessionId: v.id('sessions'), mode: sessionModeValidator },
   handler: Sessions.setMode,

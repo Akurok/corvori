@@ -147,7 +147,7 @@ export function ChatSessionView({
   const awaitingApproval = useStreamAwaitingApproval()
   const awaitingAnswer = useStreamAwaitingAnswer()
   const canApproveTools = useIsAdmin()
-  const { mode, setMode } = useSessionMode()
+  const { mode, setMode } = useSessionMode(session)
   const approval = useSessionApprovalMode()
   const canUseWorkspace = canApproveTools && workspaceAvailable
 

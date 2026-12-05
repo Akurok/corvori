@@ -58,6 +58,10 @@ describe('work stretches', () => {
   test.each([
     tool('ask', 'q'),
     tool('task', 't'),
+    tool('write_plan', 'write'),
+    tool('edit_plan', 'edit'),
+    tool('enter_plan_mode', 'enter'),
+    tool('exit_plan_mode', 'exit'),
     { type: 'file', mediaType: 'image/png', url: 'attachment:image' } as Part,
     { type: 'plan-link', snapshot: { status: 'draft' } } as unknown as Part,
     { type: 'file-link', path: 'a.ts' } as unknown as Part,

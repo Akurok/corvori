@@ -1,16 +1,7 @@
 import * as ToolNames from '@cv/core/tool-names'
-import {
-  type ToolUIPart,
-  type UIMessage,
-  isReasoningUIPart,
-  isToolUIPart,
-} from 'ai'
+import { isReasoningUIPart, isToolUIPart, type ToolUIPart, type UIMessage } from 'ai'
 
-import {
-  type PartGroup,
-  type ShellReportPart,
-  isRenderablePartGroup,
-} from './parts'
+import { isRenderablePartGroup, type PartGroup, type ShellReportPart } from './parts'
 import type { SegmentGroups } from './rows'
 import type { MessageRecord } from './types'
 
@@ -47,12 +38,11 @@ export function createWorkIdentity(): ResolveWorkId {
   const ids = new Map<string, string>()
   return (scope, activityKeys, claimed, initialId) => {
     const keys = activityKeys.map((key) => JSON.stringify([scope, key]))
-    let id =
-      keys
-        .map((key) => ids.get(key))
-        .find((id) => id !== undefined && !claimed?.has(id)) ??
-      initialId ??
-      keys[0]
+    let id = keys
+      .map((key) => ids.get(key))
+      .find((id) => id !== undefined && !claimed?.has(id))
+      ?? initialId
+      ?? keys[0]
     // Prepending older work can give an earlier stretch the later one's ID.
     while (claimed?.has(id)) id = JSON.stringify([id])
     for (const key of keys) ids.set(key, id)
@@ -67,19 +57,23 @@ export function toolsInGroup(group: PartGroup): ToolUIPart[] {
     : []
 }
 
-/** Tool calls people act on, which stay visible outside collapsed work. */
-const INTERACTIVE_TOOL_TYPES: ReadonlySet<string> = new Set([
+/** Tool blocks that stay visible outside collapsed work. */
+const STANDALONE_TOOL_TYPES: ReadonlySet<string> = new Set([
   ToolNames.ASK_TOOL_PART_TYPE,
   ToolNames.TASK_TOOL_PART_TYPE,
   ToolNames.YIELD_TOOL_PART_TYPE,
+  ToolNames.WRITE_PLAN_PART_TYPE,
+  ToolNames.EDIT_PLAN_PART_TYPE,
+  ToolNames.ENTER_PLAN_PART_TYPE,
+  ToolNames.EXIT_PLAN_PART_TYPE,
 ])
 
 function isWorkContent(group: PartGroup): boolean {
   if (group.type === 'single' && isReasoningUIPart(group.part)) return true
   const tools = toolsInGroup(group)
   return (
-    tools.length > 0 &&
-    tools.every((part) => !INTERACTIVE_TOOL_TYPES.has(part.type))
+    tools.length > 0
+    && tools.every((part) => !STANDALONE_TOOL_TYPES.has(part.type))
   )
 }
 
@@ -117,8 +111,8 @@ export function buildWorkLayout(
     }
 
     const partial = Boolean(
-      (start === 0 && record?.hasOlderSegments) ||
-      (end === all.length && record?.hasNewerSegments),
+      (start === 0 && record?.hasOlderSegments)
+        || (end === all.length && record?.hasNewerSegments),
     )
 
     const work = describeWork(entries, scope, partial, claimed, resolveId)
@@ -154,8 +148,8 @@ function renderableGroups(slices: SegmentGroups[]): LayoutGroup[] {
     slice.groups.flatMap((group, groupIndex) =>
       isRenderablePartGroup(group)
         ? [{ group, groupIndex, segmentIndex: slice.segmentIndex }]
-        : [],
-    ),
+        : []
+    )
   )
 }
 
@@ -181,12 +175,12 @@ function describeWork(
   resolveId: ResolveWorkId,
 ): WorkGroup {
   const toolCallIds = entries.flatMap(({ group }) =>
-    toolsInGroup(group).map((part) => part.toolCallId),
+    toolsInGroup(group).map((part) => part.toolCallId)
   )
   const thinkingKeys = entries.flatMap(({ group, segmentIndex, groupIndex }) =>
     group.type === 'single' && isReasoningUIPart(group.part)
       ? [`thinking:${segmentIndex}:${groupIndex}`]
-      : [],
+      : []
   )
   return {
     id: resolveId(scope, [...toolCallIds, ...thinkingKeys], claimed),

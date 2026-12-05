@@ -18,6 +18,7 @@ export { update } from './sessionSettings'
 export { setModel } from './sessionSettings'
 export { setReasoningEffort } from './sessionSettings'
 export { getMode } from './sessionQueries'
+export { getMemberMode } from './sessionQueries'
 export { setMode } from './sessionSettings'
 export { setApprovalMode } from './sessionSettings'
 export { setDisabled } from './sessionSettings'
@@ -51,6 +52,7 @@ export async function create(
   const folder = args.folderId
     ? await requireFolder(ctx, args.folderId, ctx.userId)
     : null
+  const mode = folder?.workspace && args.mode === 'plan' ? args.mode : undefined
   const now = Date.now()
   const sessionId = await ctx.db.insert('sessions', {
     ownerId: ctx.userId,
@@ -66,7 +68,8 @@ export async function create(
     ),
     reasoningEffort: args.reasoningEffort ?? settings?.recentReasoning,
     lastMessageAt: now,
-    mode: folder?.workspace && args.mode === 'plan' ? args.mode : undefined,
+    mode,
+    modeNotePendingSend: mode && !args.taskRunId ? true : undefined,
   })
 
   await ctx.db.insert('userSessions', {

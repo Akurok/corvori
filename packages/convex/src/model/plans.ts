@@ -83,7 +83,7 @@ export async function applyModeTransition(
   if (mode) await demoteToDraft(ctx, sessionId)
   else await setStatus(ctx, sessionId, 'approved')
 
-  await ctx.db.patch(sessionId, { mode })
+  await ctx.db.patch(sessionId, { mode, modeNotePendingSend: undefined })
 
   const stream = streamId
     ? await ctx.db.get(streamId)

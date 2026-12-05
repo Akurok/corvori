@@ -27,13 +27,19 @@ import { messagePosition } from '@cv/core/message-position'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
 import { type UIMessage, isFileUIPart } from 'ai'
-import type { ConvexReactClient } from 'convex/react'
+import { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 import { readMessageWindow } from '~/tests/helpers/message-window-client'
 
 type NoteType =
-  'skills' | 'mcp' | 'workspace' | 'command' | 'todo' | 'contextReset'
+  | 'skills'
+  | 'mcp'
+  | 'workspace'
+  | 'command'
+  | 'todo'
+  | 'contextReset'
+  | 'mode'
 
 function message(id: string, time: number, type?: NoteType) {
   const text = noteText(id)
@@ -104,6 +110,9 @@ function noteText(id: string) {
 }
 
 function noteExtra(type?: NoteType) {
+  if (type === 'mode') {
+    return { from: 'normal', to: 'plan', afterUserSend: true } as const
+  }
   return type === 'workspace'
     ? { label: 'Reverse Engineering' }
     : type === 'command'
@@ -117,6 +126,9 @@ function noteExtra(type?: NoteType) {
 }
 
 const params = new URLSearchParams(location.search)
+const planModeClient = params.has('planMode')
+  ? new ConvexReactClient('https://plan-mode.fixture.test')
+  : undefined
 const attachmentActions = params.has('attachmentActions')
 const attachmentGuest = params.has('attachmentGuest')
 const replyQuoteEditing = params.has('replyQuoteEditing')
@@ -275,6 +287,7 @@ function deletionMessages(): ReturnType<typeof message>[] {
 function initialMessages() {
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
+  if (params.has('planTranscript')) return planTranscriptMessages()
   if (params.has('selectionAvatarPath')) return selectionAvatarMessages()
   if (params.has('selectionNotes')) {
     return [
@@ -391,6 +404,36 @@ function initialMessages() {
       message(`note${i}`, 44 + i / 1000, 'skills'),
     ),
     ...Array.from({ length: 35 }, (_, i) => message(`after${i}`, 50 + i)),
+  ]
+}
+
+function planTranscriptMessages() {
+  const prompt = message('plan-request', 1)
+  const work = message('work', 2)
+  work.segments[0].parts.push({
+    type: 'tool-exit_plan_mode',
+    toolCallId: 'present-plan',
+    state: 'output-available',
+    input: {},
+    output: 'Plan presented',
+  })
+  const followup = message('plan-followup', 3)
+  const snapshots = [
+    [prompt, 'draft'],
+    [followup, 'approved'],
+  ] as const
+  for (const [entry, status] of snapshots) {
+    entry.segments[0].parts.unshift({
+      type: 'plan-link',
+      snapshot: { status },
+    } as unknown as UIMessage['parts'][number])
+  }
+  return [
+    prompt,
+    message('plan-mode', 1.1, 'mode'),
+    message('skills', 1.2, 'skills'),
+    work,
+    followup,
   ]
 }
 
@@ -989,11 +1032,12 @@ function query(name: string, args: Record<string, unknown>) {
       _id: 'notes',
       ownerId: 'owner',
       settings: { disabled: readOnly },
-      ...(params.has('shellComposer') && {
+      ...((params.has('shellComposer') || planModeClient) && {
         workspace: { workspaceId: 'workspace', folderId: 'folder' },
       }),
     }
-  if (name === 'plans:get' && params.has('plan')) {
+  const hasPlan = params.has('plan') || params.has('planTranscript')
+  if (name === 'plans:get' && hasPlan) {
     return { status: 'draft', content: planContent }
   }
   if (
@@ -1085,6 +1129,8 @@ export const notesClient = {
     args: Record<string, unknown>,
   ) {
     const name = getFunctionName(reference)
+    if (planModeClient && name === 'sessions:getMode')
+      return planModeClient.watchQuery(reference, args)
     const key = `${name}:${JSON.stringify(args)}`
     return {
       onUpdate(callback: () => void) {
@@ -1121,9 +1167,13 @@ export const notesClient = {
       clientSendId?: string
       replyToId?: Id<'messages'>
       replyToPart?: PartAddress
+      mode?: 'normal' | 'plan'
     },
+    options?: Parameters<ConvexReactClient['mutation']>[2],
   ) {
     const name = getFunctionName(reference)
+    if (planModeClient && name === 'sessions:setMode')
+      return planModeClient.mutation(reference, args, options)
     if (
       params.has('deleteSteps') &&
       (name === 'chat:deleteMessagesFrom' ||

@@ -1,9 +1,17 @@
 /// <reference types="bun-types" />
+import type { Id } from '@cv/convex/_generated/dataModel'
 import {
   buildModeNoteContent,
   decideModeNote,
 } from '@cv/convex/model/chat/notes'
+import { invokeAgent, sendMessage } from '@cv/convex/model/chat/send'
+import { getMemberMode } from '@cv/convex/model/session/sessionQueries'
+import { setMode } from '@cv/convex/model/session/sessionSettings'
+import { _claim } from '@cv/convex/model/stream/lifecycleClaims'
+import { _recordStep } from '@cv/convex/model/stream/lifecycleProgress'
+import { _getProviderHistory } from '@cv/convex/model/stream/reads'
 import { describe, expect, test } from 'bun:test'
+import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 const withTools = { planTools: true, subagent: false }
 
@@ -84,4 +92,88 @@ describe('decideModeNote', () => {
       }),
     ).toEqual({ remove: false, insert: null })
   })
+})
+
+const sessionId = 'session' as Id<'sessions'>
+
+function transcript() {
+  const { ctx, db, rows } = skillsDatabase()
+  let time = 0
+  const insert = db.insert
+  db.insert = (table, fields) =>
+    insert(table, { _creationTime: ++time, ...fields })
+  rows('sessions').push({
+    _id: sessionId,
+    ownerId: ctx.userId,
+    activeAgentId: 'agent',
+    title: 'Planning chat',
+  })
+  rows('agents').push({ _id: 'agent', ownerId: ctx.userId, name: 'Agent' })
+  rows('sessionAgents').push({ _id: 'link', sessionId, agentId: 'agent' })
+  rows('userSessions').push({
+    _id: 'owner',
+    sessionId,
+    userId: ctx.userId,
+    role: 'owner',
+  })
+  return { ctx, rows }
+}
+
+test('exposes composer mode only to session members', async () => {
+  const { ctx } = transcript()
+  await expect(getMemberMode(ctx, { sessionId })).resolves.toBe('normal')
+  await setMode(ctx, { sessionId, mode: 'plan' })
+  await expect(getMemberMode(ctx, { sessionId })).resolves.toBe('plan')
+  const outsider = { ...ctx, userId: 'outsider' as Id<'users'> }
+  await expect(getMemberMode(outsider, { sessionId })).resolves.toBeNull()
+})
+
+test('announces manual plan mode after the next user message and within its turn', async () => {
+  const { ctx, rows } = transcript()
+  await setMode(ctx, { sessionId, mode: 'plan' })
+  expect(rows('sessions')[0]?.mode).toBe('plan')
+  await expect(sendMessage(ctx, { sessionId, content: ' ' })).rejects.toThrow(
+    'Message is empty',
+  )
+  expect(rows('messages')).toHaveLength(0)
+
+  const prompt = await sendMessage(ctx, { sessionId, content: 'Make a plan' })
+  const [user, note] = rows('messages')
+  expect(rows('messages')).toHaveLength(2)
+  expect(user?._id).toBe(prompt)
+  expect(note).toMatchObject({
+    type: 'mode',
+    hidden: true,
+    extra: { from: 'normal', to: 'plan', afterUserSend: true },
+  })
+  const noteId = note!._id as Id<'messages'>
+
+  const stream = rows('streams')[0]!
+  const execution = {
+    streamId: stream._id as Id<'streams'>,
+    generation: stream.generation as number,
+  }
+  const claimed = await _claim(ctx, execution)
+  expect(claimed?.contextBoundaryMessageId).toBe(noteId)
+  expect(claimed?.command).toMatchObject({ kind: 'invoke', mode: 'plan' })
+  const history = await _getProviderHistory(ctx, execution)
+  expect(history.map(({ _id }) => _id)).toEqual([prompt, noteId])
+  expect(rows('messages').filter(({ type }) => type === 'mode')).toHaveLength(1)
+})
+
+test('an invocation or continuation alone does not announce a manual mode toggle', async () => {
+  const { ctx, rows } = transcript()
+  await setMode(ctx, { sessionId, mode: 'plan' })
+  const streamId = (await invokeAgent(ctx, { sessionId }))!
+  const generation = rows('streams')[0]!.generation as number
+  const execution = { streamId, generation }
+  expect(await _claim(ctx, execution)).toBeTruthy()
+  expect(await _recordStep(ctx, { ...execution, interruptible: true })).toBe(
+    true,
+  )
+  expect(rows('messages').filter(({ type }) => type === 'mode')).toHaveLength(0)
+
+  await setMode(ctx, { sessionId, mode: 'normal' })
+  await sendMessage(ctx, { sessionId, content: 'Hello', silent: true })
+  expect(rows('messages').filter(({ type }) => type === 'mode')).toHaveLength(0)
 })

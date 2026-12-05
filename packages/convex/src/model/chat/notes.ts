@@ -47,7 +47,7 @@ export async function resolveNoteSender(
 
 /**
  * Persists a note the agent reads as history but the user only sees as a chip.
- * Call before inserting the triggering message or computing a fresh boundary.
+ * Call before computing a fresh history boundary that should include it.
  */
 export async function insertHiddenNote(
   ctx: MutationCtx,
@@ -189,15 +189,18 @@ export function decideModeNote({
     : { remove: false, insert: { from: announced, to: next } }
 }
 
-/**
- * Announces the session mode to the agent when it effectively changes.
- * Call before inserting the triggering message or computing a fresh boundary.
- */
+/** Announces a mode transition, deferring manual changes to a user send. */
 export async function injectModeNote(
   ctx: MutationCtx,
   session: Session,
   invokerId: Id<'users'>,
+  { afterUserSend = false } = {},
 ) {
+  if (session.modeNotePendingSend) {
+    if (!afterUserSend) return
+    await ctx.db.patch(session._id, { modeNotePendingSend: undefined })
+  }
+
   const next = session.mode ?? 'normal'
   const announced = session.announcedMode ?? 'normal'
   if (announced === next) return
@@ -221,6 +224,7 @@ export async function injectModeNote(
     await ctx.db.delete(trailing._id)
   }
 
+  let noteId: Id<'messages'> | undefined
   if (insert && sender) {
     const tools = await sessionToolNames(
       ctx,
@@ -228,18 +232,19 @@ export async function injectModeNote(
       sender.agent,
       invokerId,
     )
-    await insertHiddenNote(ctx, session, invokerId, sender, {
+    noteId = await insertHiddenNote(ctx, session, invokerId, sender, {
       type: 'mode',
       role: 'system',
       content: buildModeNoteContent(next, {
         planTools: Array.isArray(tools) && tools.includes(ToolNames.WRITE_PLAN_TOOL_NAME),
         subagent: !!session.parent,
       }),
-      extra: insert satisfies MessageExtra['mode'],
+      extra: afterUserSend ? { ...insert, afterUserSend } : insert,
     })
   }
 
   await ctx.db.patch(session._id, { announcedMode: next })
+  return noteId
 }
 
 /** Marks the mode as unannounced so the next turn states it again. */

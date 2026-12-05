@@ -27,6 +27,7 @@ import { getSessionWithWorkspace } from '../session/folderContext'
 import * as Memberships from '../session/memberships'
 import type { Session } from '../session/types'
 import * as Settings from '../settings'
+import { injectModeNote } from './notes'
 import { reserveOrDebounceTurn } from './reserve'
 
 /**
@@ -105,6 +106,7 @@ export async function runShellCommand(
   })
   await ctx.db.patch(membership._id, { lastSendAt: Date.now() })
 
+  await injectModeNote(ctx, session, ctx.userId, { afterUserSend: true })
   await ctx.scheduler.runAfter(0, internal.actions.userShell._run, {
     messageId,
     invokedBy: ctx.userId,
