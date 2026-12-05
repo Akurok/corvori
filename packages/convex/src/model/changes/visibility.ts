@@ -17,5 +17,8 @@ export async function visibleMessageChangeSet(
   // Capture is reserved before tools run and can finish without any edits.
   const pending = row.phase === 'capturing' || row.phase === 'queued'
   if (!row.fileCount && (pending || row.phase === 'ready')) return null
+
+  // Publication can finish before the turn's terminal mutation commits.
+  if (await ctx.db.get(row.streamId)) return null
   return row
 }

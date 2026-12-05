@@ -374,6 +374,7 @@ export const messageSchema = v.object({
   summaryBoundaryCreationTime: v.optional(v.number()),
   selectedVersion: v.number(),
   versionCount: v.number(),
+  /** Marks a message that may have an associated file-change checkpoint. */
   hasChanges: v.optional(v.boolean()),
   /** Mutable tail while processing; lets history queries skip hot content. */
   activeSegmentIndex: v.optional(v.number()),

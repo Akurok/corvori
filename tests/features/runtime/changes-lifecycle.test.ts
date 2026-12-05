@@ -81,6 +81,11 @@ const file = (key: string) => ({
 })
 const prepareArgs = { streamId: 'stream' as never, generation: 1, workspace }
 
+async function endTurn(f: ReturnType<typeof fixture>) {
+  await finishChanges(f.ctx, prepareArgs.streamId)
+  f.rows('streams').pop()
+}
+
 function finalizerAction(f: ReturnType<typeof fixture>) {
   const mutations = {
     'chat:_appendChanges': appendChanges,
@@ -177,14 +182,10 @@ describe('changes lifecycle', () => {
     })
     f.rows('changeSets')[0].issues = ['Skipped an unreadable file']
     await releaseChangeGroup(f.ctx, { groupId: row.groupId })
-    expect(
-      (
-        await changeSummary(f.ctx, {
-          messageId: 'message' as never,
-          version: 1,
-        })
-      )?.canRestore,
-    ).toBe(true)
+    const summaryArgs = { messageId: 'message' as never, version: 1 }
+    expect(await changeSummary(f.ctx, summaryArgs)).toBeNull()
+    await endTurn(f)
+    expect((await changeSummary(f.ctx, summaryArgs))?.canRestore).toBe(true)
     const args = {
       changeSetId: row._id,
       revision: 0,
@@ -339,6 +340,7 @@ describe('changes lifecycle', () => {
       issues: [],
     })
     await releaseChangeGroup(f.ctx, { groupId: row.groupId })
+    await endTurn(f)
     const summaryArgs = { messageId: 'message' as never, version: 1 }
     const ready = (await changeSummary(f.ctx, summaryArgs))!
     const args = { changeSetId: row._id, subject: 'owner-subject' }
@@ -376,6 +378,7 @@ describe('changes lifecycle', () => {
       deletions: 0,
       issues: ['Permission denied in an unrelated directory'],
     })
+    await endTurn(f)
     expect(f.rows('changeSets')[0].phase).toBe('empty')
     const args = { messageId: 'message' as never, version: 1 }
     expect(await changeSummary(f.ctx, args)).toBeNull()
@@ -386,7 +389,7 @@ describe('changes lifecycle', () => {
   test('hides pending captures until files are recorded', async () => {
     const f = fixture()
     const row = (await prepareChanges(f.ctx, prepareArgs))!
-    await finishChanges(f.ctx, prepareArgs.streamId)
+    await endTurn(f)
 
     const args = { messageId: 'message' as never, version: 1 }
     expect(await changeSummary(f.ctx, args)).toBeNull()
@@ -413,7 +416,7 @@ describe('changes lifecycle', () => {
     })
   })
 
-  test('keeps capture failures visible instead of publishing a false empty summary', async () => {
+  test('shows capture failures after the owning turn ends', async () => {
     const f = fixture()
     const row = (await prepareChanges(f.ctx, prepareArgs))!
     await captureIssue(f.ctx, {
@@ -424,9 +427,13 @@ describe('changes lifecycle', () => {
       phase: 'unavailable',
       error: 'Storage unavailable',
     })
-    expect(
-      await changeSummary(f.ctx, { messageId: 'message' as never, version: 1 }),
-    ).toMatchObject({ phase: 'unavailable', error: 'Storage unavailable' })
+    const args = { messageId: 'message' as never, version: 1 }
+    expect(await changeSummary(f.ctx, args)).toBeNull()
+    await endTurn(f)
+    expect(await changeSummary(f.ctx, args)).toMatchObject({
+      phase: 'unavailable',
+      error: 'Storage unavailable',
+    })
     await expect(
       restoreChanges(f.ctx, {
         changeSetId: row._id,

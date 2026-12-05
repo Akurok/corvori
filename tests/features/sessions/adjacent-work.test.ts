@@ -128,7 +128,7 @@ test('respects separate sender headers, visible footers, and note chips', () => 
   ).toHaveLength(2)
 })
 
-test('only visible checkpoint summaries divide adjacent work', async () => {
+test('checkpoint summaries divide adjacent work only after the turn ends', async () => {
   const messages = ['a', 'b', 'c'].map((id, index): Doc<'messages'> => ({
     _id: id as Id<'messages'>,
     _creationTime: index,
@@ -137,12 +137,16 @@ test('only visible checkpoint summaries divide adjacent work', async () => {
     sender: agent.sender,
     senderName: null,
     role: 'assistant',
-    status: 'done',
+    status: id === 'c' ? 'processing' : 'done',
     selectedVersion: 1,
     versionCount: 1,
     hasChanges: true,
   }))
   const db = lifecycleDatabase({
+    streams: [{
+      _id: 'turn',
+      state: { phase: 'streaming', processingMessageId: 'c' },
+    }],
     messageContents: messages.map(({ _id }) => ({
       _id: `content:${_id}`,
       messageId: _id,
@@ -153,6 +157,7 @@ test('only visible checkpoint summaries divide adjacent work', async () => {
     changeSets: [
       {
         _id: 'capture',
+        streamId: 'turn',
         messageId: 'b',
         version: 1,
         phase: 'capturing',
@@ -174,6 +179,10 @@ test('only visible checkpoint summaries divide adjacent work', async () => {
   expect(otherWork).toHaveLength(0)
   expect(combined.combined?.summary.label).toBe('Ran 3 commands')
 
-  db.rows('changeSets')[0].fileCount = 1
+  Object.assign(db.rows('changeSets')[0], { phase: 'ready', fileCount: 1 })
+  expect(await loadWork()).toHaveLength(1)
+
+  db.rows('streams').pop()
+  messages[2].status = 'done'
   expect((await loadWork()).map((row) => row.messageId)).toEqual(['a', 'c'])
 })
