@@ -350,6 +350,7 @@ function NotesSession() {
         ) : composerParams.has('contextReset') ||
           composerParams.has('editHistory') ||
           composerParams.has('keyboardEdit') ||
+          composerParams.has('activeAgent') ||
           composerParams.has('replyQuoteEditing') ? (
           <ChatSearchProvider>
             <ChatSession

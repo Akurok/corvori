@@ -71,3 +71,31 @@ test('message caret has a consistent height across text and hard breaks', async 
   await page.keyboard.insertText('X')
   await expect(editor.locator('p')).toContainText('TXhird')
 })
+
+test('the painted caret stays visible while typing and blinks after a pause', async ({ page }) => {
+  await page.clock.install()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/?fixture=script-menus&message=First%0ASecond')
+  await page.getByRole('button', { name: 'Start editing' }).click()
+  const editor = page.locator('[data-slot="text-block"] .ProseMirror')
+  await expect(editor).toHaveAttribute('data-prose-caret')
+  await page.clock.pauseAt(new Date(Date.now() + 1_000))
+
+  const animation = () => editor.evaluate(element => {
+    const style = getComputedStyle(element, '::after')
+    return {
+      name: style.animationName,
+      duration: style.animationDuration,
+      opacity: style.opacity,
+    }
+  })
+  expect(await animation()).toMatchObject({ name: 'blink', duration: '1.2s' })
+
+  for (const letter of 'abc') {
+    await page.keyboard.insertText(letter)
+    await page.clock.runFor(250)
+    expect(await animation()).toMatchObject({ name: 'none', opacity: '1' })
+  }
+  await page.clock.runFor(250)
+  expect(await animation()).toMatchObject({ name: 'blink', duration: '1.2s' })
+})

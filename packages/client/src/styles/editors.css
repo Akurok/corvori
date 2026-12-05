@@ -48,8 +48,8 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .ProseMirror[data-prose-caret]:focus::after {
-      animation: blink 1s step-end infinite;
+    .ProseMirror[data-prose-caret]:focus:not([data-prose-caret-steady])::after {
+      animation: blink 1.2s step-end infinite;
     }
   }
 }

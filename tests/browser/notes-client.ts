@@ -1032,6 +1032,7 @@ function query(name: string, args: Record<string, unknown>) {
       _id: 'notes',
       ownerId: 'owner',
       settings: { disabled: readOnly },
+      ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
       ...((params.has('shellComposer') || planModeClient) && {
         workspace: { workspaceId: 'workspace', folderId: 'folder' },
       }),
@@ -1174,6 +1175,10 @@ export const notesClient = {
     const name = getFunctionName(reference)
     if (planModeClient && name === 'sessions:setMode')
       return planModeClient.mutation(reference, args, options)
+    if (name === 'chat:invokeAgent' && params.has('activeAgent')) {
+      document.body.dataset.agentInvoked = 'true'
+      return
+    }
     if (
       params.has('deleteSteps') &&
       (name === 'chat:deleteMessagesFrom' ||

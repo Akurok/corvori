@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core'
-import { Plugin, TextSelection } from '@tiptap/pm/state'
+import { Plugin, type PluginView, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 
 /** Paints a text-height caret where native hard-break caret heights vary. */
@@ -12,14 +12,37 @@ export const ProseCaret = Extension.create({
 })
 
 const caretAttribute = 'data-prose-caret'
+const steadyAttribute = 'data-prose-caret-steady'
 const caretX = '--prose-caret-x'
 const caretY = '--prose-caret-y'
 const caretHeight = '--prose-caret-height'
+const BLINK_IDLE_MS = 500
 
-function trackCaret(view: EditorView) {
+/** Keeps the painted caret visible until editing activity settles. */
+function trackBlink(dom: HTMLElement, window: Window) {
+  let timeout: number | undefined
+
+  function reset() {
+    window.clearTimeout(timeout)
+    timeout = undefined
+    dom.removeAttribute(steadyAttribute)
+  }
+
+  return {
+    hold() {
+      window.clearTimeout(timeout)
+      dom.setAttribute(steadyAttribute, '')
+      timeout = window.setTimeout(reset, BLINK_IDLE_MS)
+    },
+    reset,
+  }
+}
+
+function trackCaret(view: EditorView): PluginView {
   const { dom } = view
   const document = dom.ownerDocument
   const window = document.defaultView!
+  const blink = trackBlink(dom, window)
   const events = new AbortController()
   const options = { signal: events.signal }
   const resize = typeof ResizeObserver === 'undefined'
@@ -36,14 +59,21 @@ function trackCaret(view: EditorView) {
     })
   }
 
-  dom.addEventListener('focus', schedule, options)
-  dom.addEventListener('blur', () => dom.removeAttribute(caretAttribute), options)
+  dom.addEventListener('focus', () => {
+    blink.hold()
+    schedule()
+  }, options)
+  dom.addEventListener('blur', () => {
+    blink.reset()
+    dom.removeAttribute(caretAttribute)
+  }, options)
   dom.addEventListener('compositionstart', () => {
     composing = true
     dom.removeAttribute(caretAttribute)
   }, options)
   dom.addEventListener('compositionend', () => {
     composing = false
+    if (view.hasFocus()) blink.hold()
     schedule()
   }, options)
   dom.addEventListener('scroll', schedule, {
@@ -54,11 +84,17 @@ function trackCaret(view: EditorView) {
   document.addEventListener('selectionchange', schedule, options)
   resize?.observe(dom)
   return {
-    update: schedule,
+    update(current, previous) {
+      const { doc, selection } = current.state
+      const edited = doc !== previous.doc || !selection.eq(previous.selection)
+      if (edited && !composing && current.hasFocus()) blink.hold()
+      schedule()
+    },
     destroy() {
       events.abort()
       resize?.disconnect()
       if (frame !== undefined) window.cancelAnimationFrame(frame)
+      blink.reset()
       dom.removeAttribute(caretAttribute)
       for (const property of [caretX, caretY, caretHeight]) {
         dom.style.removeProperty(property)

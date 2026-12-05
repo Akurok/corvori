@@ -364,8 +364,8 @@ export function ChatComposer({
       return true
     }
 
-    // Enter continues the agent when the composer has no content
-    if (!hasContent && canContinue) {
+    // Keep plain Enter available for continuation when send is inverted.
+    if (!e.shiftKey && !hasContent && canContinue) {
       handleSubmit()
       return true
     }
@@ -507,6 +507,7 @@ export function ChatComposer({
             />
             <FullscreenEditor.Toolbar className="mr-1 self-stretch group-data-fullscreen/fullscreen:mr-0" />
             <div
+              data-slot="composer-scroll-viewport"
               className={cn(
                 'max-h-60 min-h-9 w-full overflow-y-auto px-5',
                 fullscreenFill,

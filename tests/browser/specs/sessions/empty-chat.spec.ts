@@ -372,7 +372,16 @@ test('restored drafts disable task cards and delayed settings do not flash setup
       localStorage.setItem(
         key,
         JSON.stringify({
-          '@new-chat': { text: 'Recovered draft', updatedAt: Date.now() },
+          '@new-chat': {
+            document: {
+              type: 'doc',
+              content: [{
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'Recovered draft' }],
+              }],
+            },
+            updatedAt: Date.now(),
+          },
         }),
       ),
     `${APP_ID}-composer-drafts:owner`,

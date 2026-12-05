@@ -22,25 +22,26 @@ export async function sleep(ms: number): Promise<void> {
 export function debounce<TArgs extends unknown[]>(
   fn: (...args: TArgs) => void,
   wait: number,
-): ((...args: TArgs) => void) & { cancel: () => void } {
+): ((...args: TArgs) => void) & { cancel: () => void; flush: () => void } {
   let timeout: ReturnType<typeof setTimeout> | undefined
+  let pending: TArgs | undefined
 
   function debounced(...args: TArgs) {
-    if (timeout) {
-      clearTimeout(timeout)
-    }
-
-    timeout = setTimeout(() => {
-      timeout = undefined
-      fn(...args)
-    }, wait)
+    debounced.cancel()
+    pending = args
+    timeout = setTimeout(debounced.flush, wait)
   }
 
   debounced.cancel = () => {
-    if (timeout) {
-      clearTimeout(timeout)
-      timeout = undefined
-    }
+    clearTimeout(timeout)
+    timeout = undefined
+    pending = undefined
+  }
+
+  debounced.flush = () => {
+    const args = pending
+    debounced.cancel()
+    if (args) fn(...args)
   }
 
   return debounced

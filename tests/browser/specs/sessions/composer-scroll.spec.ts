@@ -35,6 +35,53 @@ function waitForBottom(page: Page) {
     .toBeLessThanOrEqual(1)
 }
 
+async function loadLongComposer(page: Page) {
+  await page.setViewportSize({ width: 1100, height: 640 })
+  await page.goto('/?fixture=notes&id=notes&composer')
+  const viewport = page.locator('[data-slot="composer-scroll-viewport"]')
+  const editor = viewport.locator('[contenteditable="true"]')
+  const scrollTop = () => viewport.evaluate((el) => el.scrollTop)
+  await editor.fill(
+    [
+      'First composer line',
+      'Second composer line',
+      ...Array(23).fill('Another line'),
+    ].join('\n'),
+  )
+  await expect.poll(scrollTop).toBeGreaterThan(100)
+  return { editor, viewport, scrollTop }
+}
+
+test('scrolls to the top of the composer with Ctrl+Home', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'Linux WebKit does not bind Ctrl+Home')
+  const { viewport, scrollTop } = await loadLongComposer(page)
+  await page.keyboard.press('Control+Home')
+  await expect.poll(scrollTop).toBe(0)
+  expect(await page.evaluate(() => getSelection()?.anchorOffset)).toBe(0)
+  expect(await page.evaluate(() => getSelection()?.anchorNode?.textContent))
+    .toBe('First composer line')
+
+  await viewport.evaluate((el) => {
+    el.scrollTop = 100
+  })
+  await page.keyboard.press('Control+Home')
+  await expect.poll(scrollTop).toBe(0)
+})
+
+test('scrolls to the top when the caret moves up to the first composer line', async ({ page }) => {
+  const { editor, viewport, scrollTop } = await loadLongComposer(page)
+  await editor.getByText('Second composer line', { exact: true }).click()
+  expect(await page.evaluate(() => getSelection()?.anchorNode?.textContent))
+    .toBe('Second composer line')
+  await viewport.evaluate((el) => {
+    el.scrollTop = 26
+  })
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(scrollTop).toBe(0)
+  expect(await page.evaluate(() => getSelection()?.anchorNode?.textContent))
+    .toBe('First composer line')
+})
+
 test('keeps the transcript against the dock when discarding a pending attachment send', async ({
   page,
 }) => {

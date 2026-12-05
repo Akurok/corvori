@@ -390,7 +390,16 @@ test('keeps the fullscreen draft open until the user chooses to review', async (
     localStorage.setItem(
       'corvori-composer-drafts:owner',
       JSON.stringify({
-        parent: { text: 'Keep this draft', updatedAt: Date.now() },
+        parent: {
+          document: {
+            type: 'doc',
+            content: [{
+              type: 'paragraph',
+              content: [{ type: 'text', text: 'Keep this draft' }],
+            }],
+          },
+          updatedAt: Date.now(),
+        },
       }),
     )
   })
