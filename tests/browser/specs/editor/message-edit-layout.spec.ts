@@ -61,6 +61,51 @@ test('message edit mode matches the viewed paragraph and table spacing', async (
   expect(edited.tableHeight).toBeCloseTo(viewed.tableHeight, 0)
 })
 
+test('message quotes end on the next unprefixed line', async ({ page }) => {
+  const source = '>First quoted line\n> Second quoted line\nOutside the quote'
+  await page.goto(
+    `/?fixture=script-menus&message=${encodeURIComponent(source)}`,
+  )
+  const message = page.locator('[data-slot="text-block"]')
+  const outside = message.locator('blockquote + p')
+  await expect(outside).toHaveText('Outside the quote')
+  await expect(message.locator('blockquote')).toContainText(
+    'Second quoted line',
+  )
+
+  await page.getByRole('button', { name: 'Start editing' }).click()
+  await expect(outside).toHaveText('Outside the quote')
+  await expect(message.locator('blockquote')).toContainText(
+    'Second quoted line',
+  )
+})
+
+test('quoted code has the same row spacing as standalone code', async ({
+  page,
+}) => {
+  const code = ['```ts', 'const one = 1', '', 'const two = 2', '```']
+  const source = [...code, '', ...code.map((line) => `> ${line}`)].join('\n')
+  await page.goto(
+    `/?fixture=script-menus&message=${encodeURIComponent(source)}`,
+  )
+  const message = page.locator('[data-slot="text-block"]')
+  const height = (code: Locator) =>
+    code.evaluate((element) => element.getBoundingClientRect().height)
+  const viewed = message.locator('[data-slot="code-surface"] pre')
+  await expect(viewed).toHaveCount(2)
+  for (const block of await viewed.all()) {
+    await expect(block.locator('.line')).toHaveCount(3)
+  }
+  const viewedHeight = await height(viewed.first())
+  expect(await height(viewed.last())).toBeCloseTo(viewedHeight, 0)
+
+  await page.getByRole('button', { name: 'Start editing' }).click()
+  const edited = message.locator('.ProseMirror pre')
+  await expect(edited).toHaveCount(2)
+  const editedHeight = await height(edited.first())
+  expect(await height(edited.last())).toBeCloseTo(editedHeight, 0)
+})
+
 test('the caret can still type on the blank line between paragraphs', async ({
   page,
 }) => {
@@ -83,6 +128,55 @@ test('the caret can still type on the blank line between paragraphs', async ({
   const saved = page.getByLabel('Saved message markdown')
   await expect.poll(() => saved.textContent()).toBe('First\nInserted\nSecond')
 })
+
+for (const source of ['test', 'Earlier\n\ntest']) {
+  test(`successive blank lines keep their height after ${JSON.stringify(source)}`, async ({ page }) => {
+    await page.goto(
+      `/?fixture=script-menus&message=${encodeURIComponent(source)}`,
+    )
+    await page.getByRole('button', { name: 'Start editing' }).click()
+    const editor = page.locator('[data-slot="text-block"] .ProseMirror')
+    await expect(editor).toBeFocused()
+    await page.evaluate(() => document.fonts.ready)
+    const lastLine = editor.getByText('test', { exact: true })
+    await lastLine.click()
+    await editor.press('End')
+
+    const { lineHeight, textTop } = await lastLine.evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const origin = element.closest('.ProseMirror')!.getBoundingClientRect()
+      return {
+        lineHeight: parseFloat(getComputedStyle(element).lineHeight),
+        textTop: range.getBoundingClientRect().top - origin.top,
+      }
+    })
+    const height = () =>
+      editor.evaluate(
+        (element) => element.getBoundingClientRect().height,
+      )
+    const caretTop = () =>
+      editor.evaluate((element) =>
+        parseFloat(element.style.getPropertyValue('--prose-caret-y'))
+      )
+    const initialHeight = await height()
+    for (let count = 1; count <= 3; count++) {
+      await editor.press('Enter')
+      expect(await height()).toBeCloseTo(initialHeight + count * lineHeight, 0)
+      await expect.poll(caretTop).toBeCloseTo(textTop + count * lineHeight, 0)
+    }
+
+    await page.keyboard.press('ArrowUp')
+    const middleBlankTop = textTop + 2 * lineHeight
+    await expect.poll(caretTop).toBeCloseTo(middleBlankTop, 0)
+    await page.keyboard.insertText('New text')
+    await expect.poll(caretTop).toBeCloseTo(middleBlankTop, 0)
+    expect(await height()).toBeCloseTo(initialHeight + 3 * lineHeight, 0)
+    await editor.press('ControlOrMeta+s')
+    const saved = page.getByLabel('Saved message markdown')
+    await expect.poll(() => saved.textContent()).toBe(`${source}\n\nNew text`)
+  })
+}
 
 test('preserves the caret and selection when scrolling away from an edited message', async ({
   page,

@@ -68,15 +68,24 @@ function trackCaret(view: EditorView) {
 }
 
 function caretRect(view: EditorView, composing: boolean) {
-  const { dom, state } = view
+  const { state } = view
   const selection = state.selection
-  if (!view.editable || composing || view.composing || !view.hasFocus()) return
-  if (!(selection instanceof TextSelection) || !selection.empty) return
+  if (composing) return
 
   const { parent } = selection.$head
   if (parent.type.name !== 'paragraph') return
   const hardBreak = state.schema.nodes.hardBreak
   if (!parent.content.content.some(node => node.type === hardBreak)) return
+
+  return readTextCaretRect(view)
+}
+
+/** Reads the geometry shared by caret painting and caret scrolling. */
+export function readTextCaretRect(view: EditorView) {
+  const { dom, state } = view
+  const { selection } = state
+  if (!view.editable || view.composing || !view.hasFocus()) return
+  if (!(selection instanceof TextSelection) || !selection.empty) return
 
   const native = dom.ownerDocument.getSelection()
   if (!native?.isCollapsed || !native.rangeCount) return

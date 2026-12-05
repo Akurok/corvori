@@ -109,7 +109,7 @@ export function GrowOnly({
   }, [])
 
   useLayoutEffect(() => {
-    grow(measure())
+    if (!shrinkOperationsRef.current.size) grow(measure())
   }, [grow])
 
   const prevKeyRef = useRef(growKey)

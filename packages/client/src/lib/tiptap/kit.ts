@@ -41,6 +41,8 @@ export type EditorKitOptions = {
   placeholder?: string
   /** Highlight delay for code blocks while typing. */
   debounce?: number
+  /** Keeps loaded trailing blank lines and appends space after terminal blocks. */
+  trailingLines?: boolean
   /**
    * Stores a block break as a single newline rather than a blank line, which
    * copied text follows (see `serializeBlocksToMarkdown`).
@@ -55,6 +57,7 @@ export function editorKit({
   sourceLinks = false,
   placeholder,
   debounce,
+  trailingLines = true,
   collapseBlocks = false,
 }: EditorKitOptions = {}): Extensions {
   return [
@@ -62,7 +65,9 @@ export function editorKit({
       codeBlock: false,
       hardBreak: false,
       // Enter can create a paragraph after these blocks as needed.
-      trailingNode: { notAfter: ['bulletList', 'orderedList', 'heading'] },
+      trailingNode: trailingLines && {
+        notAfter: ['bulletList', 'orderedList', 'heading'],
+      },
       sourceLinks,
       link: {
         protocols: ['attachment'],
@@ -79,7 +84,10 @@ export function editorKit({
     }),
     SourceMarkdown,
     InlineSource.configure({ sourceLinks }),
-    EditableLines.configure({ collapseBlocks }),
+    EditableLines.configure({
+      collapseBlocks,
+      trimTrailingBlankLinesOnLoad: !trailingLines,
+    }),
     ProseCaret,
     ...(math
       ? [MarkdownMath, MathDecoration.configure({ mathMode: math })]

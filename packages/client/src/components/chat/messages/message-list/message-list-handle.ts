@@ -11,7 +11,8 @@ export type MessageListHandle = {
   revealSentMessage: (id: string, options?: { intoView?: boolean }) => void
   lockScroll: () => void
   scrollByPage: (direction: 1 | -1) => void
-  scrollToMessage: (id: string) => void
+  /** Opens and reveals a note when it is hidden in a collapsed group. */
+  revealCollapsedNote: (id: string) => void
   capturePosition: () => ScrollSnapshot | undefined
   restoreHistoryPosition: (
     position: ScrollSnapshot,
@@ -37,7 +38,7 @@ export function useMessageListHandle(
     revealSentMessage,
     lockScroll,
     scrollByPage,
-    scrollToMessage,
+    revealCollapsedNote,
     capturePosition,
     restoreHistoryPosition,
     requestScrollToMessage,
@@ -56,7 +57,7 @@ export function useMessageListHandle(
       revealSentMessage,
       lockScroll,
       scrollByPage: navigate(scrollByPage),
-      scrollToMessage: navigate(scrollToMessage),
+      revealCollapsedNote: navigate(revealCollapsedNote),
       capturePosition,
       restoreHistoryPosition: navigate(restoreHistoryPosition),
       requestScrollToMessage: navigate(requestScrollToMessage),
@@ -67,7 +68,7 @@ export function useMessageListHandle(
     revealSentMessage,
     lockScroll,
     scrollByPage,
-    scrollToMessage,
+    revealCollapsedNote,
     capturePosition,
     restoreHistoryPosition,
     requestScrollToMessage,

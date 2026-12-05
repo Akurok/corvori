@@ -1,4 +1,34 @@
 import type { Editor } from '@tiptap/react'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
+
+const pasteParser = unified().use(remarkParse).use(remarkGfm)
+const BLANK_LINE = /\n[\t ]*\n/
+const EDGE_BREAK = /^[\t ]*\n|\n[\t ]*$/
+
+/** Preserves pasted blank lines when the composer collapses block gaps. */
+function expandPastedBlockGaps(markdown: string): string {
+  if (!BLANK_LINE.test(markdown) && !EDGE_BREAK.test(markdown)) return markdown
+
+  const { children } = pasteParser.parse(markdown)
+  let result = ''
+  let end = 0
+  for (const { position } of children) {
+    const start = position?.start.offset
+    const nextEnd = position?.end.offset
+    if (start === undefined || nextEnd === undefined) continue
+    const gap = markdown.slice(end, start)
+    result += end === 0 || BLANK_LINE.test(gap) ? doubleNewlines(gap) : gap
+    result += markdown.slice(start, nextEnd)
+    end = nextEnd
+  }
+  return result + doubleNewlines(markdown.slice(end))
+}
+
+function doubleNewlines(gap: string): string {
+  return gap.replaceAll('\n', '\n\n')
+}
 
 /** Whether the clipboard contains a slice written by an editor. */
 function hasEditorSlice(event: ClipboardEvent): boolean {
@@ -31,7 +61,7 @@ export function pasteCollapsedText(
   const text = multilinePasteText(editor, event)
   if (text === null) return false
 
-  editor.commands.insertContent(text.replace(/\n/g, '\n\n'), {
+  editor.commands.insertContent(expandPastedBlockGaps(text), {
     contentType: 'markdown',
   })
   return true

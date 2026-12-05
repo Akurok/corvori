@@ -286,7 +286,7 @@ export function MessageList({
 
   const { scrollByPage } = usePageScroll(deps, slide)
 
-  const { scrollToMessage, requestScrollToMessage } = useSeek(deps, {
+  const { revealCollapsedNote, requestScrollToMessage } = useSeek(deps, {
     anchorAround,
     rows,
     unavailableSeek: windowMeta.unavailableSeek,
@@ -329,7 +329,7 @@ export function MessageList({
       revealSentMessage: handleSentMessage,
       lockScroll,
       scrollByPage,
-      scrollToMessage,
+      revealCollapsedNote,
       capturePosition: capture,
       restoreHistoryPosition,
       requestScrollToMessage,

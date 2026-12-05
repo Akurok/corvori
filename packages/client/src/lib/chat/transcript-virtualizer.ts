@@ -12,6 +12,12 @@ import type { MessageRow } from './rows'
 type ItemRange = [start: number, end: number]
 type ItemResize = readonly [index: number, size: number]
 
+type StoreUpdate = (
+  action: number,
+  payload?: number | readonly ItemResize[],
+  option?: number | boolean,
+) => void
+
 // Virtua's core entry point does not publish the internal layout types.
 type ListLayout = {
   $getRange: (start: number, end: number) => ItemRange
@@ -36,7 +42,7 @@ type WindowStore = {
   $getViewportSize: () => number
   $getStartSpacerSize: () => number
   $getTotalSize: () => number
-  $update: (action: number, length: number, shift: boolean) => void
+  $update: StoreUpdate
   $subscribe: (event: number, callback: (sync?: boolean) => void) => () => void
   $dispose: () => void
 }
@@ -87,9 +93,15 @@ function detailGroupId(row: MessageRow) {
 export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
   const layout = createTranscriptLayout(initialRows)
   const store: WindowStore = createVirtualStore(layout)
-  const driver: WindowDriver = createWindowDriver(store, layout, false)
+  let editingIndex = -1
+  const driver: WindowDriver = createWindowDriver(
+    createEditingStore(store, () => editingIndex),
+    layout,
+    false,
+  )
 
-  function update(rows: readonly LayoutRow[], shift: boolean) {
+  function update(rows: readonly LayoutRow[], shift: boolean, editing = -1) {
+    editingIndex = editing
     if (layout.reconcile(rows, shift)) return
     store.$update(ACTION_ITEMS_LENGTH_CHANGE, rows.length, shift)
   }
@@ -112,6 +124,33 @@ export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
   }
 
   return { layout, store, driver, update, visibleIndices }
+}
+
+/** Measures the edited row without anchoring the next row to its old offset. */
+function createEditingStore(store: WindowStore, editingIndex: () => number) {
+  const update: StoreUpdate = (action, payload, option) => {
+    const index = editingIndex()
+    // Row resize is Virtua's only array-valued store action.
+    if (!Array.isArray(payload) || option || index < 0) {
+      store.$update(action, payload, option)
+      return
+    }
+
+    const resizes: readonly ItemResize[] = payload
+    const edited = resizes.find(([row]) => row === index)
+    if (!edited) {
+      store.$update(action, resizes)
+      return
+    }
+
+    store.$update(action, resizes.filter(([row]) => row !== index))
+    // Virtua's reindex path records measurements without a scroll jump.
+    store.$update(action, [edited], true)
+  }
+  return {
+    ...store,
+    $update: update,
+  }
 }
 
 function createTranscriptLayout(initialRows: readonly LayoutRow[]) {

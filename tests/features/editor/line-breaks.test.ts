@@ -125,6 +125,25 @@ describe('LineBreaks', () => {
   })
 })
 
+for (const key of ['Enter', 'Shift-Enter']) {
+  test(`${key} twice exits a quote without leaving an empty block`, () => {
+    editor = new Editor({
+      extensions: editorKit({ collapseBlocks: true }),
+      content: '> quoted',
+      contentType: 'markdown',
+    })
+    const e = editor
+    e.commands.selectTextblockEnd()
+    e.commands.keyboardShortcut(key)
+    e.commands.keyboardShortcut(key)
+    e.commands.insertContent('outside')
+
+    expect(e.state.doc.firstChild?.childCount).toBe(1)
+    expect(e.state.doc.child(1).textContent).toBe('outside')
+    expect(e.state.doc.child(1).type.name).toBe('paragraph')
+  })
+}
+
 // Whichever chord sends, the other must escape headers and lists exactly like
 // plain Enter would instead of trapping the caret with a break inside them
 describe('Shift+Enter', () => {

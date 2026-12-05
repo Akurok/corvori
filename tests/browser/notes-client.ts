@@ -71,6 +71,10 @@ function message(id: string, time: number, type?: NoteType) {
 
 function noteText(id: string) {
   if (id === 'keyboard-edit') {
+    if (params.get('keyboardEdit') === 'newlines') {
+      return Array.from({ length: 16 }, (_, index) => `Test line ${index + 1}`)
+        .join('\n')
+    }
     if (params.has('selectionFooter')) {
       return 'Start of the message.\n\n' +
         'Last paragraph with `inline code`.  \nFinal line of the message.'

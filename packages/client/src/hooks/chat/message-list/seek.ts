@@ -197,36 +197,12 @@ export function useSeek(
     setSeekTick((tick) => tick + 1)
   }, [holdPosition, clearNotFoundTimer, coordinator])
 
-  const scrollToMessage = useCallback((id: string) => {
-    const isNote = messageStore
+  const revealCollapsedNote = useCallback((id: string) => {
+    const collapsed = messageStore
       .getRows()
       .some((row) => row.kind === 'hidden' && row.messageId === id)
-    if (isNote) {
-      requestScrollToMessage(id)
-      return
-    }
-    const operation = coordinator.begin('navigate')
-    if (!operation) return
-    holdPosition()
-    const index = findVisibleMessageRowIndex(rows, id)
-    if (index < 0) {
-      operation.finish()
-      return
-    }
-    virtuaRef.current?.scrollToIndex(index, {
-      align: 'nearest',
-      offset: -getNavPaddingPx(topPadding),
-    })
-    operation.finish()
-  }, [
-    rows,
-    topPadding,
-    virtuaRef,
-    coordinator,
-    holdPosition,
-    messageStore,
-    requestScrollToMessage,
-  ])
+    if (collapsed) requestScrollToMessage(id)
+  }, [messageStore, requestScrollToMessage])
 
   // Scroll to a target until its top settles at the offset below the nav padding
   const scrollToTargetSettled = useCallback((
@@ -426,5 +402,5 @@ export function useSeek(
     messageStore,
   ])
 
-  return { scrollToMessage, requestScrollToMessage }
+  return { revealCollapsedNote, requestScrollToMessage }
 }

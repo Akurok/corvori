@@ -64,7 +64,7 @@ export function TranscriptWindow({
   )
   const [transcript] = useState(() => createTranscriptVirtualizer(entries))
   const { store, driver, layout } = transcript
-  transcript.update(entries, shift)
+  transcript.update(entries, shift, editingRowIndex)
   const [version, rerender] = useReducer(
     store.$getStateVersion,
     undefined,

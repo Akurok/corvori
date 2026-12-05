@@ -175,11 +175,50 @@ test('the composer keeps its single-newline paragraph serialization', () => {
 test('multiline composer paste preserves its blank lines', () => {
   const e = open('', { collapseBlocks: true })
   const clipboardData = new DataTransfer()
-  clipboardData.setData('text/plain', 'one\n\ntwo')
+  clipboardData.setData('text/plain', 'one\n\ntwo\n\n\nthree')
   expect(
     pasteCollapsedText(e, new ClipboardEvent('paste', { clipboardData })),
   ).toBe(true)
-  expect(serializeBlocksToMarkdown(e)).toBe('one\n\ntwo')
+  expect(serializeBlocksToMarkdown(e)).toBe('one\n\ntwo\n\n\nthree')
+})
+
+test('composer paste keeps quote boundaries and code rows when reopened', () => {
+  const e = open('', { collapseBlocks: true })
+  const source = [
+    '> Quote',
+    '> ```ts',
+    '> const one = 1',
+    '>',
+    '> const two = 2',
+    '> ```',
+    '> Quoted ending',
+    'Outside',
+    '',
+    '```ts',
+    'const one = 1',
+    '',
+    'const two = 2',
+    '```',
+  ].join('\n')
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', source)
+
+  expect(
+    pasteCollapsedText(e, new ClipboardEvent('paste', { clipboardData })),
+  ).toBe(true)
+  const saved = serializeBlocksToMarkdown(e)
+  expect(saved).toContain('> Quoted ending\nOutside')
+  e.commands.setContent(saved, { contentType: 'markdown' })
+  const quote = e.state.doc.firstChild!
+  expect(quote.type.name).toBe('blockquote')
+  const code = 'const one = 1\n\nconst two = 2'
+  expect(quote.child(1).textContent).toBe(code)
+  expect(quote.lastChild?.textContent).toBe('Quoted ending')
+  expect(e.state.doc.child(1).textContent).toBe('Outside')
+  const standalone = e.state.doc.children.find((node) =>
+    node.type.name === 'codeBlock'
+  )
+  expect(standalone?.textContent).toBe(code)
 })
 
 test('single-line public attachment URL stays with the native paste handler', () => {
