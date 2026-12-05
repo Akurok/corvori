@@ -19,6 +19,7 @@ import { ChatSearchProvider } from '@/components/chat/search/chat-search-context
 import { SessionAgentList } from '@/components/chat/sessions/session-agent-list'
 import { SessionMemberList } from '@/components/chat/sessions/session-member-list'
 import { SessionPlanSection } from '@/components/chat/sessions/session-plan-section'
+import { LightboxProvider } from '@/components/ui/lightbox'
 import { Toaster } from '@/components/ui/sonner'
 import '@/globals.css'
 import { AttachmentUrlProvider } from '@/hooks/chat/attachment-urls'
@@ -323,6 +324,14 @@ function Composer() {
 
 /** Uses production note rendering, row projection, virtualization, and seeking. */
 export function NotesFixture() {
+  return (
+    <LightboxProvider>
+      <NotesSession />
+    </LightboxProvider>
+  )
+}
+
+function NotesSession() {
   return (
     <ConvexProvider client={notesClient}>
       {composerParams.has('rejectQuoteRemoval') && <Toaster />}

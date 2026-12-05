@@ -4,7 +4,6 @@ import { isMessageContent, matchesPartSelection, partRemovalFilter } from '@cv/c
 import type { Doc, Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
-import { minRole } from '../../lib/roles'
 import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs, EditMessageArgs, EditMessagePartArgs } from '../../validators/messages'
 import * as Attachments from '../attachments/files'
 import { deleteLinkPreviewImages } from '../linkPreviews/records'
@@ -17,9 +16,13 @@ import { refreshMessagePreviews } from '../session/messagePreviews'
 import { removeDeliveriesForParts } from '../shell/outputDeliveries'
 import { collectToolOutputStorageIds } from '../stream/toolOutput'
 import { removeExecResultForBlob } from '../workspaceExec/resultRecords'
+import { assertRangeDeletable, requireEditable, requireMessageMutation } from './messageMutationGuards'
 import { clearAnnouncedMode } from './notes'
 import { forgetQuotedMessage } from './replies'
 
+export { assertRangeDeletable } from './messageMutationGuards'
+
+/** @returns true when the edit deleted the message. */
 export async function editMessage(ctx: AuthMutationCtx, args: EditMessageArgs) {
   const { message } = await requireMessageMutation(ctx, args.messageId)
   requireEditable(message)
@@ -28,7 +31,11 @@ export async function editMessage(ctx: AuthMutationCtx, args: EditMessageArgs) {
     if (await clearReplyQuote(ctx, message)) {
       await invalidateCompletedHistory(ctx, message)
     }
-    return
+    return false
+  }
+  if (!args.content.trim()) {
+    await deleteMessagesAndRefresh(ctx, message.sessionId, [message])
+    return true
   }
 
   const parts = [{ type: 'text', text: args.content }]
@@ -47,8 +54,10 @@ export async function editMessage(ctx: AuthMutationCtx, args: EditMessageArgs) {
     version: message.selectedVersion,
     segmentIndex: 0,
   })
+  return false
 }
 
+/** @returns true when the edit deleted the message. */
 export async function editMessagePart(
   ctx: AuthMutationCtx,
   args: EditMessagePartArgs,
@@ -65,6 +74,7 @@ export async function editMessagePart(
 
   const part = row.parts[args.partIndex]
   if (!isEditablePart(part)) error('Part is not editable', 400)
+  if (!args.text.trim()) return removeEditedPart(ctx, message, args)
 
   const parts = [...row.parts]
   const {
@@ -84,6 +94,23 @@ export async function editMessagePart(
     version: message.selectedVersion,
     segmentIndex: args.segmentIndex,
   })
+  return false
+}
+
+async function removeEditedPart(
+  ctx: AuthMutationCtx,
+  message: Doc<'messages'>,
+  args: EditMessagePartArgs,
+) {
+  const segments = await listSelectedSegments(ctx, message)
+  const deleted = await deleteSelectedParts(
+    ctx,
+    message,
+    segments,
+    partRemovalFilter([args]),
+  )
+  if (!deleted && args.removeReplyQuote) await clearReplyQuote(ctx, message)
+  return deleted
 }
 
 /** Clears the quote metadata. Content writes already invalidate history. */
@@ -281,9 +308,17 @@ export async function deleteMessage(
     }
     assertRangeDeletable(ctx, selected, session)
   }
-  for (const member of selected) await deleteMessageDoc(ctx, member)
-  await forgetDeletedModeNotes(ctx, message.sessionId, selected)
-  await refreshMessagePreviews(ctx, message.sessionId)
+  await deleteMessagesAndRefresh(ctx, message.sessionId, selected)
+}
+
+async function deleteMessagesAndRefresh(
+  ctx: AuthMutationCtx,
+  sessionId: Id<'sessions'>,
+  messages: Doc<'messages'>[],
+) {
+  for (const message of messages) await deleteMessageDoc(ctx, message)
+  await forgetDeletedModeNotes(ctx, sessionId, messages)
+  await refreshMessagePreviews(ctx, sessionId)
 }
 
 export async function deleteMessagesFrom(
@@ -337,19 +372,6 @@ async function forgetDeletedModeNotes(
 ) {
   if (deleted.some((doc) => doc.type === 'mode')) {
     await clearAnnouncedMode(ctx, sessionId)
-  }
-}
-
-export function assertRangeDeletable(
-  ctx: Pick<AuthMutationCtx, 'userId' | 'role'>,
-  range: Doc<'messages'>[],
-  session: Doc<'sessions'>,
-) {
-  for (const message of range) {
-    if (message.status === 'processing') {
-      error('Message is being processed', 409)
-    }
-    requireDeletableSender(ctx, message, session)
   }
 }
 
@@ -412,73 +434,4 @@ function isEditablePart(part: unknown): part is {
     && 'type' in part
     && (part.type === 'text' || part.type === 'reasoning')
   )
-}
-
-async function requireMessageMutation(
-  ctx: AuthMutationCtx,
-  messageId: Id<'messages'>,
-  options?: { allowResetCancellation?: boolean },
-) {
-  const message = await ctx.db.get(messageId)
-  if (!message) error('Not found', 404)
-
-  const { session } = await Memberships.requireMember(
-    ctx,
-    message.sessionId,
-    ctx.userId,
-  )
-
-  if (!options?.allowResetCancellation || !isQueuedContextReset(message)) {
-    await Memberships.requireNonBlockingStream(ctx, message.sessionId)
-  }
-
-  if (session.settings?.disabled && session.ownerId !== ctx.userId) {
-    error('Session is disabled', 409)
-  }
-
-  if (message.status === 'processing') {
-    error('Message is being processed', 409)
-  }
-
-  requireDeletableSender(ctx, message, session)
-
-  return { message, session }
-}
-
-function isQueuedContextReset({ type, extra }: Doc<'messages'>) {
-  return (
-    type === 'command'
-    && extra
-    && 'status' in extra
-    && extra.name === 'new'
-    && extra.status === 'queued'
-  )
-}
-
-type Caller = Pick<AuthMutationCtx, 'userId' | 'role'>
-
-/** Session owners and moderators may remove anyone's messages. */
-function canModerate(caller: Caller, session: Doc<'sessions'>) {
-  return session.ownerId === caller.userId || minRole(caller.role, 'moderator')
-}
-
-function requireDeletableSender(
-  ctx: Caller,
-  message: Doc<'messages'>,
-  session: Doc<'sessions'>,
-) {
-  if (canModerate(ctx, session)) return
-
-  // Join/leave notices are a session record, not their participant's message
-  if (message.type === 'presence' || message.sender.type === 'archived') {
-    error('Forbidden', 403)
-  }
-
-  const othersMessage = message.sender.type === 'user'
-    && message.sender.id !== ctx.userId
-  if (othersMessage) error('Forbidden', 403)
-}
-
-function requireEditable(message: Doc<'messages'>) {
-  if (message.type === 'presence') error('Message is not editable', 400)
 }

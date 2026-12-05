@@ -7,6 +7,7 @@ const selectableText = '.chat-markdown, pre, .select-text'
 const messageRow = '[data-slot="virtualized-item"][data-message-id]'
 const transcriptColumn = '.chat-transcript-column'
 const headingDivider = '.markdown-heading-divider'
+const gutterAvatar = '.chat-message-gutter-avatar'
 
 type MessageBoundary = {
   node: Element
@@ -32,16 +33,17 @@ function rowHitAtPointer(root: HTMLElement, event: PointerEvent) {
   const { left, right, width } = column.getBoundingClientRect()
   const inGutter = event.clientX < left || event.clientX > right
   const row = target.closest(messageRow)
-  if (row) return { row, target, inGutter }
-  if (!inGutter) return
 
-  // Match a gutter hit to the row at that height in the transcript.
-  const projected = root.ownerDocument
-    .elementFromPoint(left + width / 2, event.clientY)
-    ?.closest(messageRow)
-  if (projected && column.contains(projected)) {
-    return { row: projected, target, inGutter }
+  // An avatar can overhang its header and intercept hits beside the body row.
+  if (inGutter && (!row || target.closest(gutterAvatar))) {
+    const projected = root.ownerDocument
+      .elementFromPoint(left + width / 2, event.clientY)
+      ?.closest(messageRow)
+    if (projected && column.contains(projected)) {
+      return { row: projected, target, inGutter }
+    }
   }
+  if (row) return { row, target, inGutter }
 }
 
 function rowSurfaces(row: Element) {

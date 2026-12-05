@@ -137,9 +137,15 @@ export function useDeleteMessagesFrom() {
 }
 
 export function useEditMessage() {
+  const messageStore = useMessageStore()
   const editMutation = useMutation(api.chat.editMessage).withOptimisticUpdate(
     (store, { messageId, content }) => {
       if (content === undefined) return
+      if (!content.trim()) {
+        updateMessagePages(store,
+          (page) => page.filter((message) => message._id !== messageId))
+        return
+      }
 
       updateMessagePages(store, (page) =>
         page.map((message) => {
@@ -174,21 +180,31 @@ export function useEditMessage() {
   )
 
   return useCallback(
-    (id: string, content?: string, removeReplyQuote?: true) =>
-      editMutation({
+    async (id: string, content?: string, removeReplyQuote?: true) => {
+      const deleted = await editMutation({
         messageId: id as Id<'messages'>,
         content,
         removeReplyQuote,
-      }),
-    [editMutation],
+      })
+      if (deleted) messageStore.evict(id)
+    },
+    [editMutation, messageStore],
   )
 }
 
 export function useEditMessagePart() {
+  const messageStore = useMessageStore()
   const editMutation = useMutation(
     api.chat.editMessagePart,
   ).withOptimisticUpdate(
     (store, { messageId, segmentIndex, partIndex, text }) => {
+      if (!text.trim()) {
+        removeMessagePartsFromPages(store, {
+          messageId,
+          addresses: [{ segmentIndex, partIndex }],
+        })
+        return
+      }
       updateMessagePages(store,
         (page) =>
           page.map((message) =>
@@ -214,15 +230,22 @@ export function useEditMessagePart() {
   )
 
   return useCallback(
-    (id: string, address: PartAddress, text: string, removeReplyQuote?: true) =>
-      editMutation({
+    async (
+      id: string,
+      address: PartAddress,
+      text: string,
+      removeReplyQuote?: true,
+    ) => {
+      const deleted = await editMutation({
         messageId: id as Id<'messages'>,
         segmentIndex: address.segmentIndex,
         partIndex: address.partIndex,
         text,
         removeReplyQuote,
-      }),
-    [editMutation],
+      })
+      if (deleted) messageStore.evict(id)
+    },
+    [editMutation, messageStore],
   )
 }
 
@@ -230,25 +253,7 @@ export function useDeleteMessageParts() {
   const messageStore = useMessageStore()
   const deleteMutation = useMutation(
     api.chat.deleteMessageParts,
-  ).withOptimisticUpdate((store, { messageId, addresses, from, expected }) => {
-    const remove = partRemovalFilter(addresses, from)
-    updateMessagePages(store, (page) =>
-      page.flatMap((message) => {
-        if (message._id !== messageId) return [message]
-        if (
-          expected
-          && !matchesPartSelection(
-            message.selectedVersion,
-            message.segments,
-            addresses,
-            expected,
-          )
-        ) {
-          return [message]
-        }
-        return retainedMessageParts(message, remove, message.hasNewerSegments)
-      }))
-  })
+  ).withOptimisticUpdate(removeMessagePartsFromPages)
 
   return useCallback(
     async (args: DeleteMessagePartsArgs) => {
@@ -304,6 +309,27 @@ export function useSelectMessageVersion() {
   )
 }
 
+function removeMessagePartsFromPages(
+  store: OptimisticLocalStore,
+  { messageId, addresses, from, expected }: DeleteMessagePartsArgs,
+) {
+  const remove = partRemovalFilter(addresses, from)
+  updateMessagePages(store, (page) =>
+    page.flatMap((message) => {
+      if (message._id !== messageId) return [message]
+      if (
+        expected
+        && !matchesPartSelection(
+          message.selectedVersion,
+          message.segments,
+          addresses,
+          expected,
+        )
+      ) return [message]
+      return retainedMessageParts(message, remove, message.hasNewerSegments)
+    }))
+}
+
 function retainedMessageParts(
   message: WindowMessage,
   remove: (segment: number, index: number) => boolean,
@@ -328,9 +354,7 @@ function retainedMessageParts(
     !message.hasOlderSegments
     && !hasNewerSegments
     && !segments.some((s) => s.parts.some(isMessageContent))
-  ) {
-    return []
-  }
+  ) return []
   return [
     {
       ...message,

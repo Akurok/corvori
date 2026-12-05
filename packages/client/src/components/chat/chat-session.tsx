@@ -283,7 +283,7 @@ function ChatSessionContent({
           },
         )
       } else {
-        save.catch(console.error)
+        save.catch((error) => toastError(error, 'Could not save message edit'))
       }
     },
     [editMessage, editMessagePart, messageStore],

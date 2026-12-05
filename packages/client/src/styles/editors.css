@@ -82,15 +82,11 @@
   --markdown-selection-gutter: var(--message-surface-outset);
 }
 
-/* Use the full chat gutter only while the primary mouse button is held. */
-[data-transcript-selection]:active .chat-transcript-column .chat-markdown {
-  --markdown-selection-gutter: var(--message-column-margin, 0px);
-}
-
-/* Let the browser find the closest line when the pointer crosses a block gap. */
-[data-transcript-selection]:active
+/* Extend drag hit areas through the gutters and the gaps between blocks. */
+[data-transcript-selecting]:active
   .chat-transcript-column
   .chat-markdown:not(.ProseMirror) {
+  --markdown-selection-gutter: var(--message-column-margin, 0px);
   margin-inline: calc(-1 * var(--markdown-selection-gutter));
   padding-inline: var(--markdown-selection-gutter);
 }

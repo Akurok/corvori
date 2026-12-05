@@ -108,6 +108,7 @@ import type * as model_chat_commands from "../model/chat/commands.js";
 import type * as model_chat_controls from "../model/chat/controls.js";
 import type * as model_chat_identities from "../model/chat/identities.js";
 import type * as model_chat_index from "../model/chat/index.js";
+import type * as model_chat_messageMutationGuards from "../model/chat/messageMutationGuards.js";
 import type * as model_chat_mutations from "../model/chat/mutations.js";
 import type * as model_chat_notes from "../model/chat/notes.js";
 import type * as model_chat_pathRecheck from "../model/chat/pathRecheck.js";
@@ -657,6 +658,7 @@ declare const fullApi: ApiFromModules<{
   "model/chat/controls": typeof model_chat_controls;
   "model/chat/identities": typeof model_chat_identities;
   "model/chat/index": typeof model_chat_index;
+  "model/chat/messageMutationGuards": typeof model_chat_messageMutationGuards;
   "model/chat/mutations": typeof model_chat_mutations;
   "model/chat/notes": typeof model_chat_notes;
   "model/chat/pathRecheck": typeof model_chat_pathRecheck;

@@ -11,6 +11,7 @@ import {
 
 const nativeDragTarget = 'a[href], audio, video, [draggable="true"]'
 const clickTolerance = 4
+const selectingAttribute = 'data-transcript-selecting'
 
 type Press = {
   x: number
@@ -65,12 +66,12 @@ function selectBetween(
   )
 }
 
-function componentFocusCorrection(
+function selectionCorrection(
   root: HTMLElement,
   focus: CaretPoint,
   start: Press,
 ) {
-  let anchor = start.nativeAnchor
+  let anchor = start.componentAnchor ?? start.nativeAnchor
   let applied: ReturnType<typeof selectionEndpoints> | undefined
   return () => {
     const selection = root.ownerDocument.getSelection()
@@ -117,18 +118,6 @@ function initialClickRange(root: HTMLElement, anchor?: CaretPoint) {
   }
 }
 
-function extendSelectionFromComponent(
-  root: HTMLElement,
-  anchor: CaretPoint,
-  event: PointerEvent,
-) {
-  const selection = root.ownerDocument.getSelection()
-  if (!selection || !root.contains(anchor.node)) return
-  const focus = messagePointAtPointer(root, event)
-  if (!focus) return
-  selectBetween(selection, anchor, focus)
-}
-
 /** Handles blank clicks and non-text components alongside native selection. */
 export function trackTranscriptSelection(root: HTMLElement) {
   const document = root.ownerDocument
@@ -144,10 +133,15 @@ export function trackTranscriptSelection(root: HTMLElement) {
     correctFocus = undefined
   }
 
-  function onDown(event: PointerEvent) {
-    if (!event.isPrimary) return
+  function resetPress() {
+    root.removeAttribute(selectingAttribute)
     clearCorrection()
     press = undefined
+  }
+
+  function onDown(event: PointerEvent) {
+    if (!event.isPrimary) return
+    resetPress()
     if (event.pointerType !== 'mouse' || event.button !== 0) return
     if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return
     const target = event.target
@@ -181,17 +175,27 @@ export function trackTranscriptSelection(root: HTMLElement) {
       press.readInitialRange = false
       press.initialRange = initialClickRange(root, press.nativeAnchor)
     }
-    press.moved ||= movedPastTolerance(event, press)
-    if (!press.moved || !press.canExtendSelection || event.buttons !== 1) return
-    if (press.componentAnchor) {
-      extendSelectionFromComponent(root, press.componentAnchor, event)
-      return
+    if (!press.moved && movedPastTolerance(event, press)) {
+      press.moved = true
+      if (press.canExtendSelection && event.buttons === 1) {
+        const start = press
+        // Keep hit areas stable through the browser's first selection update.
+        requestAnimationFrame(() => {
+          if (press === start && !start.released) {
+            root.setAttribute(selectingAttribute, '')
+          }
+        })
+      }
     }
-    const focus = componentPointAtPointer(root, event)
+    if (!press.moved || !press.canExtendSelection || event.buttons !== 1) return
+    const focus = press.componentAnchor
+      ? messagePointAtPointer(root, event)
+      : componentPointAtPointer(root, event)
     if (!focus) return
 
     // Native selection can replace the range after pointermove or painting.
-    correctFocus = componentFocusCorrection(root, focus, press)
+    correctFocus = selectionCorrection(root, focus, press)
+    if (press.componentAnchor) correctFocus()
     frame = requestAnimationFrame(() => {
       frame = undefined
       correctFocus?.()
@@ -231,6 +235,7 @@ export function trackTranscriptSelection(root: HTMLElement) {
   document.addEventListener('pointerup', (event) => {
     if (press?.pointerId !== event.pointerId) return
     press.released = true
+    root.removeAttribute(selectingAttribute)
     if (!correctFocus) return
     if (frame !== undefined) cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
@@ -238,13 +243,10 @@ export function trackTranscriptSelection(root: HTMLElement) {
       clearCorrection()
     })
   }, options)
-  document.addEventListener('pointercancel', () => {
-    clearCorrection()
-    press = undefined
-  }, options)
+  document.addEventListener('pointercancel', resetPress, options)
   document.addEventListener('click', onClick, options)
   return () => {
-    clearCorrection()
+    resetPress()
     listeners.abort()
   }
 }

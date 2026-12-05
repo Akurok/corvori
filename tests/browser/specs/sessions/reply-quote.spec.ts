@@ -183,6 +183,24 @@ test('restores the reply quote and reports a rejected save', async ({
   await expect(page.getByText('Quote removal rejected')).toBeVisible()
 })
 
+test('saving a cleared reply removes its transcript rows', async ({ page }) => {
+  await page.goto(editFixture)
+  await expect(replyQuoteRow(page)).toBeVisible()
+  const composer = page.locator('[data-slot="chat-box"] .ProseMirror')
+  await composer.click()
+  await page.keyboard.press('ArrowUp')
+
+  const rows = page.locator('[data-row-key][data-message-id="reply"]')
+  const editor = rows.locator('.ProseMirror')
+  await expect(editor).toBeFocused()
+  await editor.fill('')
+  await page.getByRole('button', { name: 'Save edit' }).click()
+
+  await expect(rows).toHaveCount(0)
+  await expect(page.getByText('Content for answer', { exact: true }))
+    .toBeVisible()
+})
+
 test('message links replay on Forward and direct open and Back restores the origin', async ({
   page,
   context,

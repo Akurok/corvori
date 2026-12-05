@@ -11,6 +11,7 @@ import {
 } from '@cv/convex/model/chat/mutations'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { quoteMessage } from '@cv/convex/model/chat/replies'
+import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type {
   DeleteMessageAttachmentArgs,
@@ -81,6 +82,11 @@ function noteText(id: string) {
     }
     if (params.has('selectionDividers')) {
       return '# Wide heading\n\n## Second heading\n\n---\n\nThe next paragraph.'
+    }
+    if (params.has('selectionInlineCode')) {
+      return '- `fileResults: "structured"` returned objects from `write_file`, ' +
+        '`edit_file`, and `read_file`. Malformed IDs produced ' +
+        'JavaScript `Error` objects.'
     }
     return Array.from(
       { length: 36 },
@@ -269,6 +275,7 @@ function deletionMessages(): ReturnType<typeof message>[] {
 function initialMessages() {
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
+  if (params.has('selectionAvatarPath')) return selectionAvatarMessages()
   if (params.has('selectionNotes')) {
     return [
       message('earlier', 0),
@@ -384,6 +391,44 @@ function initialMessages() {
       message(`note${i}`, 44 + i / 1000, 'skills'),
     ),
     ...Array.from({ length: 35 }, (_, i) => message(`after${i}`, 50 + i)),
+  ]
+}
+
+function selectionAvatarMessages() {
+  const work = message('work', 3)
+  const reasoning: ReasoningPart = {
+    type: 'reasoning',
+    text: 'Checking the context.',
+    duration: 3900,
+  }
+  const read = {
+    type: 'tool-read_file' as const,
+    toolCallId: 'read-first',
+    state: 'output-available' as const,
+    input: { path: 'example.md' },
+    output: 'Example contents',
+  }
+  work.segments[0].parts = [
+    reasoning,
+    {
+      type: 'text',
+      text: 'First paragraph checks the `example` and describes the next steps ' +
+        'with enough text to wrap onto another line in the transcript.',
+    },
+    read,
+    {
+      type: 'text',
+      text: 'Second paragraph describes the findings from `example` in enough ' +
+        'detail to wrap onto another line in the transcript.',
+    },
+    { ...read, toolCallId: 'read-again' },
+    { type: 'text', text: 'Final paragraph explains what to check next.' },
+  ]
+  return [
+    message('earlier', 0),
+    message('mcp', 1, 'mcp'),
+    message('workspace', 2, 'workspace'),
+    { ...work, metadata: { duration: 8300 } },
   ]
 }
 
@@ -1146,7 +1191,12 @@ export const notesClient = {
       if (params.has('rejectQuoteRemoval'))
         throw new Error('Quote removal rejected')
       const { ctx, rows } = messageDb()
-      await editMessage(ctx, args as EditMessageArgs)
+      const deleted = await editMessage(ctx, args as EditMessageArgs)
+      if (deleted) {
+        messages = messages.filter((row) => row._id !== args.messageId)
+        refresh()
+        return deleted
+      }
       const saved = rows('messages').find((row) => row._id === args.messageId)
       const parts = rows('messageContents').find(
         (segment) => segment.messageId === args.messageId,
@@ -1161,7 +1211,7 @@ export const notesClient = {
           : row,
       )
       refresh()
-      return
+      return deleted
     }
     if (backgrounds && name === 'settings:update') {
       localStorage.setItem(

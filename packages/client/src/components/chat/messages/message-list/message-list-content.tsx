@@ -10,7 +10,7 @@ import type { WindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'motion/react'
-import { createContext, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, type CSSProperties, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { CustomItemComponentProps, WindowVirtualizerHandle } from 'virtua'
 
 import { EmptyMessage } from '../../empty-message'
@@ -74,15 +74,6 @@ function TranscriptContent({
     )
   }
 
-  function handleSelection(event: PointerEvent<HTMLDivElement>): void {
-    const isSelectionGesture = event.pointerType === 'mouse'
-      && event.button === 0 && !event.ctrlKey
-    event.currentTarget.toggleAttribute(
-      'data-transcript-selection',
-      isSelectionGesture,
-    )
-  }
-
   return (
     <>
       <AnimatePresence>
@@ -98,7 +89,6 @@ function TranscriptContent({
         ref={selectionRoot}
         // Let native selection start in the gutter while text opts in per surface.
         className='@container w-full select-text *:select-none'
-        onPointerDownCapture={handleSelection}
         initial={{ opacity: 0 }}
         animate={{ opacity: revealed ? 1 : 0 }}
         transition={CONTENT_FADE_TRANSITION}
