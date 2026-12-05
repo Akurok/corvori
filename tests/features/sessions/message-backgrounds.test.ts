@@ -50,7 +50,7 @@ function transcript(groupBySender: boolean) {
 }
 
 test.each([false, true])(
-  'keeps intervening notes inside the sender surface (expanded=%s)',
+  'includes nearby notes in each sender surface (expanded=%s)',
   (expanded) => {
     const rows = projectNoteRows(
       transcript(true),
@@ -64,10 +64,11 @@ test.each([false, true])(
     ])
     expect(
       ranges.map(({ first, last }) =>
-        rows.slice(first, last + 1).map((row) => row.messageId),
+        rows.slice(first, last + 1).map((row) => row.messageId)
       ),
     ).toEqual([
       [
+        'noteLeading',
         'first',
         'first',
         'first',
@@ -75,9 +76,10 @@ test.each([false, true])(
         ...(expanded ? ['note1', 'note2'] : []),
         'second',
         'third',
+        'noteBetweenSenders',
       ],
-      ['other', 'other'],
-      ['last', 'last'],
+      ['other', 'other', 'noteBeforeSummary'],
+      ['noteAfterReset', 'last', 'last', 'noteTrailing'],
     ])
     const selection = avatarGroupSelection(transcript(true), ids, 'first')
     expect(selection).toEqual({
@@ -85,9 +87,12 @@ test.each([false, true])(
       includesGap: false,
       noteCount: 2,
     })
-    expect(
-      messageBackgroundRanges(rows, new Set(selection!.messageIds)),
-    ).toEqual([ranges[0]])
+    expect(messageBackgroundRanges(rows, new Set(selection!.messageIds)))
+      .toMatchObject([{
+        first: ranges[0].first + 1,
+        last: ranges[0].last - 1,
+        paletteMessageId: 'first',
+      }])
     expect(rows.some((row) => row.key === 'f:summary')).toBe(false)
   },
 )

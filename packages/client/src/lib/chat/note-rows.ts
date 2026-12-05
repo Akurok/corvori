@@ -1,16 +1,19 @@
 import type { RowTransition } from './row-expansion-state'
 import type { MessageRow } from './rows'
+import { isTranscriptDividerRow } from './sender-groups'
 
-/** Assigns chip placement and groups uninterrupted runs of hidden messages. */
+type NoteRow = Extract<MessageRow, { kind: 'hidden' | 'note-group' }>
+
+/** Groups consecutive notes and attaches them to nearby message surfaces. */
 export function groupNoteRows(
   rows: MessageRow[],
-  isStandalone: (messageId: string) => boolean,
+  keepIndividual: (messageId: string) => boolean,
 ): MessageRow[] {
   const result: MessageRow[] = []
   let index = 0
   while (index < rows.length) {
     const first = rows[index]
-    if (first.kind !== 'hidden' || isStandalone(first.messageId)) {
+    if (first.kind !== 'hidden' || keepIndividual(first.messageId)) {
       result.push(first)
       index++
       continue
@@ -19,16 +22,13 @@ export function groupNoteRows(
     while (
       rows[end]?.kind === 'hidden'
       && rows[end].senderGroupId === first.senderGroupId
-      && !isStandalone(rows[end].messageId)
+      && !keepIndividual(rows[end].messageId)
     ) {
       end++
     }
     const count = end - index
     if (count === 1) {
-      result.push({
-        ...first,
-        placement: first.senderGroupId ? 'inline' : 'standalone',
-      })
+      result.push(first)
     } else {
       const key = `notes:${first.messageId}`
       result.push({
@@ -47,7 +47,35 @@ export function groupNoteRows(
     }
     index = end
   }
-  return result
+  return attachNoteRows(result)
+}
+
+/** Keeps transcript order and uses the next message for leading notes. */
+function attachNoteRows(rows: MessageRow[]): MessageRow[] {
+  for (let start = 0; start < rows.length; start++) {
+    if (!isNoteBoundaryRow(rows[start])) continue
+
+    let end = start + 1
+    while (isNoteBoundaryRow(rows[end])) end++
+
+    const surfaceId = noteSurface(rows[start - 1]) ?? noteSurface(rows[end])
+    if (surfaceId) {
+      for (let index = start; index < end; index++) {
+        const row = rows[index]
+        if (!isNoteBoundaryRow(row)) continue
+        rows[index] = row.kind === 'hidden' && !row.noteGroupId
+          ? { ...row, noteSurfaceId: surfaceId, placement: 'inline' }
+          : { ...row, noteSurfaceId: surfaceId }
+      }
+    }
+    start = end - 1
+  }
+  return rows
+}
+
+function noteSurface(row?: MessageRow) {
+  if (!row || row.summary || isTranscriptDividerRow(row)) return
+  return row.senderGroupId ?? row.messageId
 }
 
 /** Hides collapsed groups' children while retaining individual message rows. */
@@ -66,6 +94,6 @@ export function projectNoteRows(
   })
 }
 
-export function isNoteBoundaryRow(row?: MessageRow) {
+export function isNoteBoundaryRow(row?: MessageRow): row is NoteRow {
   return row?.kind === 'hidden' || row?.kind === 'note-group'
 }

@@ -208,7 +208,7 @@ function Transcript() {
       </nav>
       <main
         ref={scrollRef as React.RefObject<HTMLDivElement | null>}
-        className="mx-auto w-full max-w-xl px-3 pb-24"
+        className="mx-auto w-full max-w-xl px-4 pb-24 sm:px-3"
       >
         <MessageListContent
           revealed

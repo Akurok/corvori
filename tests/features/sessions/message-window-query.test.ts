@@ -1,5 +1,7 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { messagesWindow } from '@cv/convex/model/chat/queries'
+import { autoCompact } from '@cv/convex/model/chat/scheduling'
+import { insertMessage } from '@cv/convex/model/messageContents'
 import { messagePosition } from '@cv/core/message-position'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -115,6 +117,46 @@ test('pages across the chip and summary in both directions using persisted posit
     summaryId,
     queuedId,
   ])
+})
+
+test('a queued autoCompact stays where it was sent as newer output arrives', async () => {
+  const { ctx, db, sessionId } = await fixture()
+  const agentId = (await db.insert('agents', {
+    name: 'Code',
+  })) as Id<'agents'>
+  await db.patch(sessionId, { activeAgentId: agentId })
+  let time = 3
+  const insert = db.insert
+  db.insert = (table, fields) =>
+    insert(table, { ...fields, _creationTime: ++time })
+  await autoCompact(ctx, { sessionId })
+
+  const laterMessages = []
+  for (const text of ['Later work', 'More work']) {
+    const { messageId } = await insertMessage(
+      ctx,
+      {
+        sessionId,
+        sender: { type: 'agent', id: agentId },
+        role: 'assistant',
+        status: 'done',
+      },
+      [{ type: 'text', text }],
+    )
+    laterMessages.push(messageId)
+  }
+  const newest = await messagesWindow(ctx, {
+    sessionId,
+    anchor: null,
+    direction: 'older',
+    limit: 3,
+  })
+  expect(newest.atTail).toBe(true)
+  expect(newest.page[0].extra).toMatchObject({
+    name: 'autoCompact',
+    status: 'queued',
+  })
+  expect(newest.page.slice(1).map(({ _id }) => _id)).toEqual(laterMessages)
 })
 
 test('keeps tied messages and multiple notes in deterministic transcript order', () => {

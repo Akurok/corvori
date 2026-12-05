@@ -96,7 +96,7 @@ describe('note rows', () => {
   })
 
   test.each([true, false])(
-    'only chips within a continuing sender group are inline (groupBySender=%s)',
+    'attaches leading, intervening and trailing chips (groupBySender=%s)',
     (groupBySender) => {
       const rows = rowsFor(
         ['start', 'before', 'middle', 'after', 'end'],
@@ -105,9 +105,14 @@ describe('note rows', () => {
       )
       const chips = rows.filter((row) => row.kind === 'hidden')
       expect(chips.map((row) => row.placement)).toEqual([
-        'standalone',
-        groupBySender ? 'inline' : 'standalone',
-        'standalone',
+        'inline',
+        'inline',
+        'inline',
+      ])
+      expect(chips.map((row) => row.noteSurfaceId)).toEqual([
+        'before',
+        'before',
+        groupBySender ? 'before' : 'after',
       ])
     },
   )

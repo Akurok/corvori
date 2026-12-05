@@ -494,7 +494,8 @@ describe('sender grouping', () => {
         kind: 'hidden',
         key: 'hid:message-2',
         messageId: 'message-2',
-        placement: 'standalone',
+        placement: 'inline',
+        noteSurfaceId: 'message-1',
       },
     ])
   })

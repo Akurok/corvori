@@ -322,6 +322,7 @@ function VirtualizedItem({
   const nextRow = rows[index + 1]
   const precedesNote = isNoteBoundaryRow(nextRow)
   const precedesDivider = isTranscriptDividerRow(nextRow)
+  const noteGroupId = row?.kind === 'hidden' ? row.noteGroupId : undefined
   const spacing = getRowSpacing(row, previousRow)
   const workDetailTrailingSpacing = getWorkDetailTrailingSpacing(row, nextRow)
 
@@ -333,18 +334,22 @@ function VirtualizedItem({
   const endsBackground = backgroundGroup
     && messageBackgroundGroup(nextRow) !== backgroundGroup
 
+  const gap = spacing && (
+    <MessageMenuGap height={spacing} row={row} adjacent={previousRow} />
+  )
+  const backgroundEnd = endsBackground && (
+    <MessageMenuSpace className='h-(--message-background-padding-block-end)' />
+  )
+  const needsTrailingNoteGap = nextRow
+    && !precedesNote && !precedesDivider && !endsBackground
   const content = (
     <>
-      {spacing && (
-        <MessageMenuGap height={spacing} row={row} adjacent={previousRow} />
-      )}
+      {gap}
       {startsBackground && (
         <MessageMenuSpace className='h-(--message-background-padding-block-start)' />
       )}
       {children}
-      {endsBackground && (
-        <MessageMenuSpace className='h-(--message-background-padding-block-end)' />
-      )}
+      {backgroundEnd}
     </>
   )
 
@@ -360,7 +365,7 @@ function VirtualizedItem({
       data-row-kind={row?.kind}
       data-message-id={row?.messageId}
       data-row-key={row?.key}
-      data-note-group-id={row?.kind === 'hidden' ? row.noteGroupId : undefined}
+      data-note-group-id={noteGroupId}
       data-work-id={row?.kind === 'group' ? row.workId : undefined}
       data-segment-index={row?.kind === 'group' ? row.segmentIndex : undefined}
       style={overhang}
@@ -392,18 +397,22 @@ function VirtualizedItem({
             )}
           </VirtualizedRowTransition>
         )
-        : row?.kind === 'hidden' && row.noteGroupId
+        : noteGroupId
         ? (
-          <VirtualizedRowTransition
-            state={transitions.get(row.noteGroupId)?.phase}
-          >
-            <div className='border-border/60 border-l pl-(--message-group-inset)'>
-              {content}
-            </div>
-            {nextRow && !precedesNote && !precedesDivider && (
-              <div aria-hidden className='h-(--message-compact-block-gap)' />
-            )}
-          </VirtualizedRowTransition>
+          <>
+            <VirtualizedRowTransition
+              state={transitions.get(noteGroupId)?.phase}
+            >
+              <div className='border-border/60 border-l pl-(--message-group-inset)'>
+                {gap}
+                {children}
+              </div>
+              {needsTrailingNoteGap && (
+                <div aria-hidden className='h-(--message-compact-block-gap)' />
+              )}
+            </VirtualizedRowTransition>
+            {backgroundEnd}
+          </>
         )
         : content}
     </div>

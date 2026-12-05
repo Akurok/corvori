@@ -119,11 +119,21 @@ function closingRowSettled(
 ) {
   if (index === undefined) return true
 
-  const row = root.querySelector(
-    `[data-row-key="${CSS.escape(key)}"] > [data-slot="virtualized-row-transition"][data-state="closing"]`,
+  const item = root.querySelector(`[data-row-key="${CSS.escape(key)}"]`)
+  const row = item?.querySelector(
+    ':scope > [data-slot="virtualized-row-transition"][data-state="closing"]',
   )
-  if (!row) return true
-  if (virtualizer.getItemSize(index) > MAX_COLLAPSED_ROW_HEIGHT) return false
+  if (!item || !row) return true
+
+  const collapsedHeight = row.getBoundingClientRect().height
+  if (collapsedHeight > MAX_COLLAPSED_ROW_HEIGHT) return false
+
+  // The measured item can include fixed message padding below the transition.
+  const itemHeight = item.getBoundingClientRect().height
+  const measured = Math.abs(virtualizer.getItemSize(index) - itemHeight)
+    <= MAX_COLLAPSED_ROW_HEIGHT
+  if (!measured) return false
+
   return row
     .getAnimations()
     .every((animation) => animation.playState === 'finished')

@@ -96,6 +96,8 @@ type MessageRowKind =
 export type MessageRow = MessageRowKind & {
   /** The message ID of the shared sender header for a grouped message. */
   senderGroupId?: string
+  /** The message background shared by a visually attached note. */
+  noteSurfaceId?: string
   /** This row belongs to a compaction summary. */
   summary?: boolean
 }

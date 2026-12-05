@@ -236,6 +236,74 @@ test('the avatar menu highlights the full sender group with backgrounds on and o
   )
 })
 
+test('leading, intervening and trailing chips share nearby message backgrounds', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await page.goto('/?fixture=notes&id=notes&groupedReply=notes&backgrounds')
+
+  const surfaces = page.locator('[data-slot="message-background"]')
+  const surface = (id: string) =>
+    surfaces.and(page.locator(`[data-palette-message-id="${id}"]`))
+  const answerSurface = surface('answer')
+  const nextSurface = surface('next')
+  const chip = (id: string) =>
+    page.locator(`[data-slot="hidden-chip"][data-message-id="${id}"]`)
+  const stack = page.locator('[data-slot="note-group-block"]')
+  await expect(surfaces).toHaveCount(2)
+  await expectInsideSurface(chip('leading-note'), answerSurface)
+  await expectInsideSurface(chip('middle-note'), answerSurface)
+  await expectInsideSurface(stack, nextSurface)
+
+  const surfaceSelector = '[data-palette-message-id="next"]'
+  const opening = await sampleNoteGroupPadding(stack, surfaceSelector)
+  expect(opening.length).toBeGreaterThan(1)
+  expect(Math.min(...opening)).toBeGreaterThanOrEqual(opening[0]! - 1)
+  await expectInsideSurface(chip('trailing-note'), nextSurface)
+  await expectInsideSurface(chip('last-note'), nextSurface)
+  await chip('last-note').getByRole('button').click()
+  await expectInsideSurface(
+    chip('last-note').getByText('Content for last-note'),
+    nextSurface,
+  )
+
+  const closing = await sampleNoteGroupPadding(stack, surfaceSelector)
+  expect(Math.min(...closing)).toBeGreaterThanOrEqual(opening[0]! - 1)
+  expect(closing.at(-1)).toBeCloseTo(opening[0]!, 0)
+  await expect(chip('last-note')).toHaveCount(0)
+})
+
+async function sampleNoteGroupPadding(trigger: Locator, surfaceSelector: string) {
+  return trigger.evaluate(async (element, selector) => {
+    const surface = document.querySelector(selector)!
+    const transcript = element.closest('[data-slot="transcript-window"]')!
+    const gap = () => surface.getBoundingClientRect().bottom
+      - element.getBoundingClientRect().bottom
+    const samples = [gap()]
+    ;(element as HTMLButtonElement).click()
+    do {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 0))
+      })
+      samples.push(gap())
+    } while (transcript.querySelector(
+      '[data-note-group-id] [data-slot="virtualized-row-transition"][data-state]',
+    ))
+    return samples
+  }, surfaceSelector)
+}
+
+async function expectInsideSurface(content: Locator, surface: Locator) {
+  await expect(content).toBeVisible()
+  await expect.poll(async () => {
+    const box = await content.boundingBox()
+    const background = await surface.boundingBox()
+    if (!box || !background) return false
+    const bottom = box.y + box.height
+    return box.y > background.y && bottom < background.y + background.height
+  }).toBe(true)
+}
+
 test('a gap within a sender group opens the nearest message menu', async ({
   page,
 }) => {

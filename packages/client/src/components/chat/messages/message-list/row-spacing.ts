@@ -1,3 +1,4 @@
+import { messageBackgroundGroup } from '@/lib/chat/message-backgrounds'
 import { isNoteBoundaryRow } from '@/lib/chat/note-rows'
 import type { MessageRow } from '@/lib/chat/rows'
 import { isTranscriptDividerRow } from '@/lib/chat/sender-groups'
@@ -36,13 +37,16 @@ export function getRowSpacing(row?: MessageRow, previousRow?: MessageRow) {
     return 'var(--note-group-row-gap)'
   }
 
-  if (previousRow && isNoteBoundaryRow(row)) {
-    return 'var(--message-note-gap)'
+  const isSummary = row.kind === 'group' && row.summary
+  const isBesideNote = isNoteBoundaryRow(row) || isNoteBoundaryRow(previousRow)
+  if (previousRow && isBesideNote) {
+    const hasAttachedNote = row.noteSurfaceId || previousRow.noteSurfaceId
+    const sharesSurface = messageBackgroundGroup(row)
+      === messageBackgroundGroup(previousRow)
+    if (!hasAttachedNote || sharesSurface) return 'var(--message-note-gap)'
   }
 
-  const followsNote = isNoteBoundaryRow(previousRow)
-  const isSummary = row.kind === 'group' && row.summary
-  if (previousRow && startsSenderGroup(row, previousRow) && !followsNote) {
+  if (previousRow && (isBesideNote || startsSenderGroup(row, previousRow))) {
     return isSummary
       ? 'var(--message-compaction-gap)'
       : 'var(--message-sender-gap)'
@@ -50,7 +54,6 @@ export function getRowSpacing(row?: MessageRow, previousRow?: MessageRow) {
 
   if (isCollapsibleWorkDetail(row)) return 'var(--work-row-gap)'
   if (!previousRow) return
-  if (followsNote) return 'var(--message-note-gap)'
   if (isSummary) return 'var(--message-compact-block-gap)'
 
   // Work summaries use header padding and any gap carried by the preceding details.

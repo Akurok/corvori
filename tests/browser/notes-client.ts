@@ -41,6 +41,8 @@ type NoteType =
   | 'contextReset'
   | 'mode'
 
+const NOTE_TAIL_COUNT = 35
+
 function message(id: string, time: number, type?: NoteType) {
   const text = noteText(id)
   const parts: UIMessage['parts'] =
@@ -403,7 +405,9 @@ function initialMessages() {
     ...Array.from({ length: Number(params.get('extraNotes') ?? 0) }, (_, i) =>
       message(`note${i}`, 44 + i / 1000, 'skills'),
     ),
-    ...Array.from({ length: 35 }, (_, i) => message(`after${i}`, 50 + i)),
+    ...Array.from({ length: NOTE_TAIL_COUNT }, (_, i) =>
+      message(`after${i}`, 50 + i),
+    ),
   ]
 }
 
@@ -819,10 +823,16 @@ function groupedWorkMessages() {
 }
 
 function groupedReplyMessages() {
+  const withNotes = params.get('groupedReply') === 'notes'
   return [
+    ...(withNotes ? [message('leading-note', -1, 'skills')] : []),
     { ...message('answer', 0), role: 'assistant' },
+    ...(withNotes ? [message('middle-note', 0.5, 'skills')] : []),
     { ...message('followup', 1), role: 'assistant' },
     message('next', 2),
+    ...(withNotes
+      ? [message('trailing-note', 3, 'skills'), message('last-note', 4, 'mcp')]
+      : []),
   ]
 }
 
@@ -1089,26 +1099,25 @@ function query(name: string, args: Record<string, unknown>) {
         return { page: sent, hasOlder: true, hasNewer: false, atTail: true }
       }
     }
-    if (params.has('unloadedShell')) {
+    const unloadedShell = params.has('unloadedShell')
+    if (unloadedShell || params.has('unloaded')) {
       const windowArgs = args as MessageWindowArgs
       const history = messages.map((message) => ({
         ...message,
         position: messagePosition(message),
       })) as WindowMessage[]
-      // Limit the initial tail. A seek and its subsequent range subscription
-      // must both see the original command.
+      // Limit the initial tail so a seek has to load the target's range.
       const initialTail =
         !windowArgs.anchor && !windowArgs.range && windowArgs.direction === 'older'
+      const tailLimit = unloadedShell ? 1 : NOTE_TAIL_COUNT
       return readMessageWindow(
         history,
-        initialTail ? { ...windowArgs, limit: 1 } : windowArgs,
+        initialTail ? { ...windowArgs, limit: tailLimit } : windowArgs,
       )
     }
-    const unloaded =
-      new URLSearchParams(location.search).has('unloaded') && !args.anchor
     return {
-      page: unloaded ? messages.filter((m) => !m.hidden) : messages,
-      hasOlder: unloaded,
+      page: messages,
+      hasOlder: false,
       hasNewer: false,
       atTail: !args.anchor,
     }
