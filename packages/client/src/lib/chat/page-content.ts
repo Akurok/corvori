@@ -1,4 +1,4 @@
-import type { MessageStore, WindowBoundary } from './message-store'
+import type { MessageStore } from './message-store'
 import { isOptimisticMessageId } from './message-uploads'
 import { isRenderablePartGroup } from './parts'
 import { type MessageRow, segmentGroupsFor } from './rows'
@@ -6,45 +6,62 @@ import type { MessageRecord } from './types'
 
 type MessageReader = Pick<MessageStore, 'getMessage' | 'getMessageMetadata'>
 type GroupRow = Extract<MessageRow, { kind: 'group' }>
+export type PageDirection = 'older' | 'newer'
 
-/** Compares transcript positions, including segments within the same message. */
-export function compareBoundaries(
-  a: WindowBoundary,
-  b: WindowBoundary,
-): number {
-  if (a.position !== b.position) return a.position < b.position ? -1 : 1
-  return a.segmentIndex - b.segmentIndex
+export type PageBoundary = {
+  id: string
+  position: string
+  segmentIndex: number
+}
+
+/** Checks whether a transcript position lies beyond an edge in this direction. */
+export function isBeyondBoundary(
+  candidate: PageBoundary,
+  edge: PageBoundary,
+  direction: PageDirection,
+): boolean {
+  const order = candidate.position === edge.position
+    ? candidate.segmentIndex - edge.segmentIndex
+    : candidate.position < edge.position
+    ? -1
+    : 1
+  return direction === 'older' ? order < 0 : order > 0
 }
 
 /** Finds the transcript edge even when work grouping moves individual rows. */
-export function oldestLoadedBoundary(
+export function loadedBoundary(
   records: ReadonlyMap<string, MessageRecord>,
-): WindowBoundary | null {
-  let oldest: WindowBoundary | null = null
-  for (const [_id, record] of records) {
-    if (isOptimisticMessageId(_id)) continue
+  direction: PageDirection,
+): PageBoundary | null {
+  let edge: PageBoundary | null = null
+  for (const [id, record] of records) {
+    if (isOptimisticMessageId(id)) continue
+    const segment = direction === 'older'
+      ? record.segments[0]
+      : record.segments.at(-1)
     const boundary = {
-      _id,
+      id,
       position: record.position,
-      segmentIndex: record.segments[0]?.index ?? 0,
-      selectedVersion: record.selectedVersion,
-      hasOlderSegments: record.hasOlderSegments,
+      segmentIndex: segment?.index ?? 0,
     }
-    if (!oldest || compareBoundaries(boundary, oldest) < 0) oldest = boundary
+    if (!edge || isBeyondBoundary(boundary, edge, direction)) edge = boundary
   }
-  return oldest
+  return edge
 }
 
 /** Detects newly fetched body content using the transcript's projected rows. */
-export function hasVisibleOlderContent(
+export function hasVisiblePageContent(
   rows: readonly MessageRow[],
-  before: WindowBoundary,
+  edge: PageBoundary,
+  direction: PageDirection,
   reader: MessageReader,
   openWork: ReadonlySet<string>,
 ): boolean {
   return rows.some((row) => {
     const record = reader.getMessageMetadata(row.messageId)
-    if (!record || !rowPrecedesBoundary(row, record, before)) return false
+    if (!record || !rowIsBeyondBoundary(row, record, edge, direction)) {
+      return false
+    }
     switch (row.kind) {
       case 'group':
         return isExposedGroup(row, record, reader, openWork)
@@ -75,23 +92,22 @@ function isExposedGroup(
     (slice) => slice.segmentIndex === row.segmentIndex,
   )
   const group = slice?.groups[row.groupIndex]
-  const exposed =
-    !row.workId || openWork.has(row.workId) || row.promotedToolCallIds?.length
+  const exposed = !row.workId || openWork.has(row.workId)
+    || row.promotedToolCallIds?.length
   return Boolean(group && isRenderablePartGroup(group) && exposed)
 }
 
-function rowPrecedesBoundary(
+function rowIsBeyondBoundary(
   row: MessageRow,
   record: MessageRecord,
-  before: WindowBoundary,
+  edge: PageBoundary,
+  direction: PageDirection,
 ): boolean {
+  if (row.messageId === edge.id && row.kind !== 'group') return false
   const position = {
-    _id: row.messageId,
+    id: row.messageId,
     position: record.position,
     segmentIndex: row.kind === 'group' ? row.segmentIndex : 0,
-    selectedVersion: record.selectedVersion,
-    hasOlderSegments: record.hasOlderSegments,
   }
-  if (row.messageId === before._id && row.kind !== 'group') return false
-  return compareBoundaries(position, before) < 0
+  return isBeyondBoundary(position, edge, direction)
 }

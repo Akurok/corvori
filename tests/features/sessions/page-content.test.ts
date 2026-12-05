@@ -1,8 +1,5 @@
 import { createMessageStore } from '@/lib/chat/message-store'
-import {
-  hasVisibleOlderContent,
-  oldestLoadedBoundary,
-} from '@/lib/chat/older-content'
+import { hasVisiblePageContent, loadedBoundary } from '@/lib/chat/page-content'
 import { projectWorkRows } from '@/lib/chat/work-rows'
 import type { ShellJobSummary } from '@cv/core/types/tools'
 import { expect, test } from 'bun:test'
@@ -12,7 +9,7 @@ import { type Part, text, thinking, tool } from '~/tests/helpers/work-layout'
 const store = createMessageStore()
 const boundaryEntry = entry(9, [text('already visible')], 4)
 syncPage(store, [boundaryEntry])
-const before = oldestLoadedBoundary(store.getMessageMetaMap())!
+const before = loadedBoundary(store.getMessageMetaMap(), 'older')!
 
 function visible(
   older: ReturnType<typeof entry>[],
@@ -31,7 +28,7 @@ function visible(
     getMessage: store.getMessage,
     getMetadata: store.getMessageMetadata,
   })
-  return hasVisibleOlderContent(rows, before, store, open)
+  return hasVisiblePageContent(rows, before, 'older', store, open)
 }
 
 test('skips collapsed work across messages, senders, and invisible parts', () => {
@@ -115,5 +112,35 @@ test('ignores overlapping text and compares segments inside one message', () => 
 
 test('uses database order rather than map insertion or display order', () => {
   syncPage(store, [entry(2, [text()]), entry(1, [text()])])
-  expect(oldestLoadedBoundary(store.getMessageMetaMap())?._id).toBe('m1')
+  expect(loadedBoundary(store.getMessageMetaMap(), 'older')?.id).toBe('m1')
+  expect(loadedBoundary(store.getMessageMetaMap(), 'newer')?.id).toBe('m2')
+})
+
+test('newer pages compare against the last loaded segment of a message', () => {
+  const overlap = [
+    text('existing first segment'),
+    text('existing last segment'),
+  ]
+  syncPage(store, [entry(9, overlap, 3)])
+  const edge = loadedBoundary(store.getMessageMetaMap(), 'newer')!
+  expect(edge.segmentIndex).toBe(4)
+
+  const open = new Set<string>()
+  for (
+    const [part, expected] of [
+      [tool('shell', 'newer'), false],
+      [text('newer text'), true],
+    ] as const
+  ) {
+    syncPage(store, [entry(9, [...overlap, part], 3)])
+    const rows = projectWorkRows(store.getRows(), {
+      open,
+      jobs: [],
+      getMessage: store.getMessage,
+      getMetadata: store.getMessageMetadata,
+    })
+    expect(hasVisiblePageContent(rows, edge, 'newer', store, open)).toBe(
+      expected,
+    )
+  }
 })

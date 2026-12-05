@@ -1,5 +1,6 @@
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
+import type { PageDirection } from '@/lib/chat/page-content'
 import {
   type WindowScrollAnchor,
   captureWindowScrollAnchor,
@@ -15,6 +16,11 @@ import {
   useRef,
   useState,
 } from 'react'
+
+type WindowPosition = {
+  direction: PageDirection
+  anchors: WindowScrollAnchor
+}
 
 /** Compensates page layout changes before paint, including virtualizer measurements. */
 function watchLayout(root: HTMLElement, compensate: () => number | null) {
@@ -48,7 +54,7 @@ export function useWindowPosition({
   docScrollRef,
   topPadding,
 }: ScrollDeps) {
-  const { coordinator, setShiftInProgress } = scroller
+  const { coordinator, holdPosition, setShiftInProgress } = scroller
   const anchorRef = useRef<WindowScrollAnchor | null>(null)
   const currentRef = useRef<() => boolean>(() => false)
   const watchRef = useRef<(() => void) | null>(null)
@@ -56,10 +62,7 @@ export function useWindowPosition({
   const pageShiftRef = useRef(0)
   const slidePendingRef = useRef(false)
   const pendingPageRef = useRef<1 | -1 | null>(null)
-  const [position, setPosition] = useState<{
-    direction: 'older' | 'newer'
-    anchors: WindowScrollAnchor
-  } | null>(null)
+  const [position, setPosition] = useState<WindowPosition | null>(null)
 
   const stop = useCallback(() => {
     watchRef.current?.()
@@ -107,10 +110,12 @@ export function useWindowPosition({
   }, [rowsRef, virtuaRef])
 
   const start = useCallback(
-    (direction: 'older' | 'newer') => {
+    (direction: PageDirection) => {
       stop()
       const container = docScrollRef.current
       if (!container) return
+      coordinator.interrupt()
+      holdPosition()
       currentRef.current = coordinator.checkpoint()
       const anchors = captureWindowScrollAnchor(
         container,
@@ -137,6 +142,7 @@ export function useWindowPosition({
       stop,
       docScrollRef,
       coordinator,
+      holdPosition,
       rowsRef,
       topPadding,
       setShiftInProgress,
@@ -186,6 +192,6 @@ export function useWindowPosition({
     pendingPageRef,
     anchors: position?.anchors,
     isPositioning: position !== null,
-    isPositioningOlder: position?.direction === 'older',
+    positioningDirection: position?.direction,
   }
 }

@@ -290,6 +290,76 @@ test('Page Down extends a historical window and keeps its older rows reachable',
   await expect(page.locator('[data-row-key="h:m2"]')).toBeInViewport()
 })
 
+test('Load newer skips collapsed pages and holds the viewport with follow enabled', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=message-pagination&long&pagingNewer&slow')
+  const main = page.locator('main')
+  await expect(main).toHaveAttribute('data-position-ready', 'true')
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('anchor-pagination')),
+  )
+  await expect(main).toHaveAttribute('data-window-requests', '2')
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('resolve-pagination-page')),
+  )
+  const load = page.getByRole('button', { name: 'Load newer messages' })
+  await expect(load).toBeAttached()
+  await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight)
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 80 }))
+  })
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const bottom = document.documentElement.scrollHeight - innerHeight
+        return bottom - scrollY
+      }),
+    )
+    .toBeLessThanOrEqual(1)
+
+  const selector = '[data-work-anchor="call9:0"]'
+  const anchor = page.locator(selector)
+  await expect(anchor).toBeInViewport()
+  const top = await anchor.evaluate((el) => el.getBoundingClientRect().top)
+  const stopRecording = await recordPaginationFrames(page, selector)
+  // Use keyboard-style activation to avoid pointer events pausing follow first.
+  await load.evaluate((el) => (el as HTMLButtonElement).click())
+  await expect(load).toHaveAttribute('aria-busy', 'true')
+  await expect(load).toBeDisabled()
+  await expect(main).toHaveAttribute('data-window-requests', '3')
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('resolve-pagination-page')),
+  )
+  await expect(main).toHaveAttribute('data-window-requests', '4')
+  await expect(load).toHaveAttribute('aria-busy', 'true')
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('resolve-pagination-page')),
+  )
+  await expect(main).toHaveAttribute('data-newer-loading', 'false')
+  await expect(load).toHaveCount(0)
+  const frames = await stopRecording()
+  expect(frames.length).toBeGreaterThan(0)
+  const maxShift = Math.max(
+    ...frames.map((frame) =>
+      frame.top === null ? Infinity : Math.abs(frame.top - top),
+    ),
+  )
+  expect(maxShift).toBeLessThanOrEqual(1)
+
+  // Programmatic movement near the new tail must leave follow paused.
+  const movement = await page.evaluate(async () => {
+    window.scrollTo(0, document.documentElement.scrollHeight - innerHeight - 60)
+    const start = scrollY
+    for (let frame = 0; frame < 6; frame++) {
+      await new Promise(requestAnimationFrame)
+    }
+    return scrollY - start
+  })
+  expect(movement).toBe(0)
+  await expect(page.getByText('Existing visible message')).toBeInViewport()
+})
+
 test('keeps the older button busy until deferred loading and continuation finish', async ({
   page,
 }) => {

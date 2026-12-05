@@ -179,6 +179,7 @@ type MessageRowsProps = {
   hasMore: boolean
   isLoadingOlder?: boolean
   hasNewer: boolean
+  isLoadingNewer?: boolean
   /** Whether virtua should shift to preserve position. */
   shiftItems: boolean
   scrollAnchors?: WindowScrollAnchor
@@ -200,6 +201,7 @@ function MessageRows({
   hasMore,
   isLoadingOlder,
   hasNewer,
+  isLoadingNewer,
   shiftItems,
   scrollAnchors,
   onLoadMore,
@@ -277,7 +279,11 @@ function MessageRows({
       </div>
       {hasNewer && (
         <div className='mx-auto w-full pt-8' style={innerStyle}>
-          <LoadWindowButton onClick={onLoadNewer} label='Load newer messages' />
+          <LoadWindowButton
+            onClick={onLoadNewer}
+            label='Load newer messages'
+            loading={isLoadingNewer}
+          />
         </div>
       )}
     </>
@@ -300,7 +306,7 @@ function LoadWindowButton({
         onClick={onClick}
         disabled={loading}
         aria-busy={loading}
-        data-load-older={label === 'Load older messages' ? '' : undefined}
+        data-load-page=''
       >
         {loading && <WavyProgressCircle size={16} />}
         {label}

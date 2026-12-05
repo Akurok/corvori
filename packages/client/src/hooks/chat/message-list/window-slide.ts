@@ -1,74 +1,50 @@
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { useCallback, useLayoutEffect, useRef } from 'react'
 
-import { type OlderPagesOptions, useOlderMessagePages } from './older-pages'
+import { type MessagePagesOptions, useMessagePages } from './message-pages'
 import { useWindowPosition } from './window-position'
 
-type WindowSlideOptions = {
-  extendOlder: OlderPagesOptions['extendOlder']
-  extendNewer: () => boolean
-  older: Omit<OlderPagesOptions, 'extendOlder' | 'coordinator' | 'onCancel'>
-}
+type WindowSlideOptions = Omit<
+  MessagePagesOptions,
+  'coordinator' | 'onStart' | 'onCancel'
+>
 
 /** Loads bounded pages while preserving visible content throughout the operation. */
 export function useWindowSlide(
   deps: ScrollDeps,
-  { extendOlder, extendNewer, older: olderOptions }: WindowSlideOptions,
+  options: WindowSlideOptions,
 ) {
-  const {
-    metaRef,
-    scroller: { coordinator },
-  } = deps
+  const { coordinator } = deps.scroller
   const position = useWindowPosition(deps)
-  const { start, finish, cancel: cancelPosition, slidePendingRef } = position
-  const {
-    loadOlder: requestOlder,
-    cancel: cancelOlder,
-    isLoadingOlder: olderLoading,
-  } = useOlderMessagePages({
-    ...olderOptions,
-    extendOlder,
+  const { start, finish, cancel, slidePendingRef, positioningDirection } =
+    position
+  const { load, direction } = useMessagePages({
+    ...options,
     coordinator,
-    onCancel: cancelPosition,
+    onStart: start,
+    onCancel: cancel,
   })
 
-  const loadOlder = useCallback(() => {
-    const meta = metaRef.current
-    if (!meta.canLoadOlder || meta.isLoadingOlder || meta.isLoadingNewer) return
-    if (requestOlder()) start('older')
-  }, [metaRef, requestOlder, start])
+  const loadOlder = useCallback(() => load('older'), [load])
+  const loadNewer = useCallback(() => load('newer'), [load])
 
-  const loadNewer = useCallback(() => {
-    const meta = metaRef.current
-    if (!meta.canLoadNewer || meta.isLoadingNewer) return
-    cancelOlder()
-    if (extendNewer()) start('newer')
-  }, [metaRef, cancelOlder, extendNewer, start])
-
-  const { isLoadingNewer } = olderOptions.meta
-  const prevNewerRef = useRef(isLoadingNewer)
-  const prevOlderRef = useRef(olderLoading)
+  const previousDirection = useRef(direction)
   useLayoutEffect(() => {
-    const wasNewer = prevNewerRef.current
-    const wasOlder = prevOlderRef.current
-    prevNewerRef.current = isLoadingNewer
-    prevOlderRef.current = olderLoading
-    const completed =
-      (wasOlder && !olderLoading) || (wasNewer && !isLoadingNewer)
-    if (completed && !olderLoading && slidePendingRef.current) finish()
-  }, [isLoadingNewer, olderLoading, slidePendingRef, finish])
+    const completed = previousDirection.current !== null && direction === null
+    previousDirection.current = direction
+    if (completed && slidePendingRef.current) finish()
+  }, [direction, slidePendingRef, finish])
 
   return {
     loadOlder,
     loadNewer,
-    slidePendingRef,
     pendingPageRef: position.pendingPageRef,
     anchors: position.anchors,
     isPositioning: position.isPositioning,
-    isLoadingOlder:
-      olderLoading ||
-      olderOptions.meta.isLoadingOlder ||
-      position.isPositioningOlder,
+    isLoadingOlder: options.meta.isLoadingOlder || direction === 'older'
+      || positioningDirection === 'older',
+    isLoadingNewer: options.meta.isLoadingNewer || direction === 'newer'
+      || positioningDirection === 'newer',
   }
 }
 

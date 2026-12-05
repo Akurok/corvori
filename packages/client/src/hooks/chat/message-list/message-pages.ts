@@ -1,33 +1,27 @@
-import type {
-  MessageStore,
-  MessageWindowMetadata,
-  WindowBoundary,
-  WindowControls,
-} from '@/lib/chat/message-store'
-import {
-  compareBoundaries,
-  hasVisibleOlderContent,
-  oldestLoadedBoundary,
-} from '@/lib/chat/older-content'
+import type { MessageStore, MessageWindowMetadata, WindowControls } from '@/lib/chat/message-store'
+import { hasVisiblePageContent, isBeyondBoundary, loadedBoundary, type PageBoundary, type PageDirection } from '@/lib/chat/page-content'
 import type { MessageRow } from '@/lib/chat/rows'
 import { workExpansion } from '@/lib/chat/work-state'
 import type { ScrollCoordinator } from '@/lib/scroll-coordinator'
 import { scrollDebug } from '@/lib/scroll-debug'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-export type OlderPagesOptions = {
+export type MessagePagesOptions = {
   sessionId: string | undefined
   rows: readonly MessageRow[]
   store: MessageStore
   meta: MessageWindowMetadata
   extendOlder: WindowControls['extendOlder']
+  extendNewer: WindowControls['extendNewer']
   coordinator: ScrollCoordinator
+  onStart: (direction: PageDirection) => void
   onCancel: () => void
 }
 
-type PendingOlderPages = {
+type PendingPages = {
   sessionId: string | undefined
-  before: WindowBoundary
+  direction: PageDirection
+  edge: PageBoundary
   revision: number
   navigation: number
   versions: Map<string, number>
@@ -43,33 +37,35 @@ function loadedVersions(store: MessageStore) {
   )
 }
 
-function versionsChanged(pending: PendingOlderPages, store: MessageStore) {
+function versionsChanged(pending: PendingPages, store: MessageStore) {
   return [...pending.versions].some(([id, version]) => {
     const record = store.getMessageMetadata(id)
     return record !== undefined && record.selectedVersion !== version
   })
 }
 
-/** Continues bounded older requests until newly loaded body content is exposed. */
-export function useOlderMessagePages({
+/** Continues bounded requests until newly loaded body content is exposed. */
+export function useMessagePages({
   sessionId,
   rows,
   store,
   meta,
   extendOlder,
+  extendNewer,
   coordinator,
+  onStart,
   onCancel,
-}: OlderPagesOptions) {
-  const pending = useRef<PendingOlderPages | null>(null)
-  const [active, setActive] = useState(false)
+}: MessagePagesOptions) {
+  const pending = useRef<PendingPages | null>(null)
+  const [direction, setDirection] = useState<PageDirection | null>(null)
 
   const finish = useCallback(() => {
-    scrollDebug('older.done', () => ({
-      before: pending.current?.before,
-      revision: pending.current?.revision,
+    scrollDebug('pagination.done', () => ({
+      direction: pending.current?.direction,
+      edge: pending.current?.edge,
     }))
     pending.current = null
-    setActive(false)
+    setDirection(null)
   }, [])
   const cancel = useCallback(() => {
     if (!pending.current) return
@@ -77,35 +73,40 @@ export function useOlderMessagePages({
     finish()
   }, [finish, onCancel])
 
-  const loadOlder = useCallback(() => {
-    const busy = pending.current || meta.isLoadingOlder || meta.isLoadingNewer
-    const before = oldestLoadedBoundary(store.getMessageMetaMap())
-    if (busy || !meta.canLoadOlder || !before) return false
-    scrollDebug('older.start', () => ({
-      before,
-      revision: meta.pageRevision,
-    }))
-    if (!extendOlder()) return false
+  const extend = useCallback((direction: PageDirection) => {
+    return direction === 'older'
+      ? meta.canLoadOlder && extendOlder()
+      : meta.canLoadNewer && extendNewer()
+  }, [meta.canLoadOlder, meta.canLoadNewer, extendOlder, extendNewer])
+
+  const load = useCallback((direction: PageDirection) => {
+    if (pending.current || meta.isLoadingOlder || meta.isLoadingNewer) {
+      return false
+    }
+    const edge = loadedBoundary(store.getMessageMetaMap(), direction)
+    if (!edge || !extend(direction)) return false
+    onStart(direction)
     pending.current = {
       sessionId,
-      before,
+      direction,
+      edge,
       revision: meta.pageRevision,
       navigation: meta.navigationRevision,
       versions: loadedVersions(store),
       isCurrent: coordinator.checkpoint(),
     }
-    setActive(true)
+    scrollDebug('pagination.start', () => ({ direction, edge }))
+    setDirection(direction)
     return true
-  }, [meta, store, sessionId, coordinator, extendOlder])
+  }, [meta, store, sessionId, coordinator, extend, onStart])
 
   useEffect(() => {
     const request = pending.current
     if (!request) return
-    const navigated =
-      request.sessionId !== sessionId ||
-      request.navigation !== meta.navigationRevision
+    const navigated = request.sessionId !== sessionId
+      || request.navigation !== meta.navigationRevision
     if (navigated || !request.isCurrent() || versionsChanged(request, store)) {
-      scrollDebug('older.cancel', () => ({
+      scrollDebug('pagination.cancel', () => ({
         navigated,
         current: request.isCurrent(),
         versionsChanged: versionsChanged(request, store),
@@ -118,40 +119,43 @@ export function useOlderMessagePages({
   useEffect(() => {
     const request = pending.current
     if (!request) return
-    if (meta.isLoadingOlder || meta.pageRevision === request.revision) return
-    const visible = hasVisibleOlderContent(
+    if (meta.isLoadingOlder || meta.isLoadingNewer) return
+    if (meta.pageRevision === request.revision) return
+    const { direction, edge } = request
+    const visible = hasVisiblePageContent(
       rows,
-      request.before,
+      edge,
+      direction,
       store,
       workExpansion.getSnapshot(),
     )
-    scrollDebug('older.page', () => ({
-      before: request.before,
-      oldest: oldestLoadedBoundary(store.getMessageMetaMap()),
+    scrollDebug('pagination.page', () => ({
+      direction,
+      edge,
       visible,
       revision: meta.pageRevision,
-      hasOlder: meta.canLoadOlder,
     }))
     if (visible) {
       finish()
       return
     }
-    const before = oldestLoadedBoundary(store.getMessageMetaMap())
-    const advanced = before && compareBoundaries(before, request.before) < 0
-    if (!meta.canLoadOlder || !advanced || !extendOlder()) {
+    const next = loadedBoundary(store.getMessageMetaMap(), direction)
+    if (
+      !next || !isBeyondBoundary(next, edge, direction) || !extend(direction)
+    ) {
       finish()
       return
     }
-    request.before = before
+    request.edge = next
     request.revision = meta.pageRevision
     request.versions = loadedVersions(store)
-  }, [rows, store, meta, extendOlder, finish])
+  }, [rows, store, meta, extend, finish])
 
   useEffect(() => {
-    if (!active) return
+    if (!direction) return
     const interrupt = (event: Event) => {
       const target = event.target
-      if (target instanceof Element && target.closest('[data-load-older]')) {
+      if (target instanceof Element && target.closest('[data-load-page]')) {
         return
       }
       coordinator.interrupt()
@@ -164,7 +168,7 @@ export function useOlderMessagePages({
         window.removeEventListener(event, interrupt, true)
       }
     }
-  }, [active, coordinator, cancel])
+  }, [direction, coordinator, cancel])
 
   useEffect(
     () => () => {
@@ -173,5 +177,5 @@ export function useOlderMessagePages({
     [],
   )
 
-  return { loadOlder, cancel, isLoadingOlder: active }
+  return { load, direction }
 }

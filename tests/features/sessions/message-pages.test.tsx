@@ -1,13 +1,11 @@
-import { useOlderMessagePages } from '@/hooks/chat/message-list/older-pages'
-import {
-  type MessageWindowMetadata,
-  createMessageStore,
-} from '@/lib/chat/message-store'
+import { useMessagePages } from '@/hooks/chat/message-list/message-pages'
+import { createMessageStore, type MessageWindowMetadata } from '@/lib/chat/message-store'
+import type { PageDirection } from '@/lib/chat/page-content'
 import { projectWorkRows } from '@/lib/chat/work-rows'
 import { ScrollCoordinator } from '@/lib/scroll-coordinator'
 import { afterEach, expect, mock, test } from 'bun:test'
-import { StrictMode, act, useLayoutEffect } from 'react'
-import { type Root, createRoot } from 'react-dom/client'
+import { act, StrictMode, useLayoutEffect } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import { entry, syncPage } from '~/tests/helpers/older-pages'
 import { text, tool } from '~/tests/helpers/work-layout'
 import { setupReactDom } from '~/tests/setup/dom'
@@ -18,8 +16,10 @@ let store = createMessageStore()
 let coordinator = new ScrollCoordinator()
 let sessionId = 'session'
 let revision = 0
-let view: ReturnType<typeof useOlderMessagePages>
-const request = mock(() => true)
+let view: ReturnType<typeof useMessagePages>
+const requestOlder = mock(() => true)
+const requestNewer = mock(() => true)
+const started = mock(() => {})
 const cancelled = mock(() => {})
 
 afterEach(() => {
@@ -30,7 +30,9 @@ afterEach(() => {
   coordinator = new ScrollCoordinator()
   sessionId = 'session'
   revision = 0
-  request.mockClear()
+  requestOlder.mockClear()
+  requestNewer.mockClear()
+  started.mockClear()
   cancelled.mockClear()
 })
 
@@ -41,13 +43,15 @@ function Harness() {
     getMessage: store.getMessage,
     getMetadata: store.getMessageMetadata,
   })
-  const result = useOlderMessagePages({
+  const result = useMessagePages({
     sessionId,
     rows,
     store,
     coordinator,
     meta: store.getWindowMetadata(),
-    extendOlder: request,
+    extendOlder: requestOlder,
+    extendNewer: requestNewer,
+    onStart: started,
     onCancel: cancelled,
   })
   useLayoutEffect(() => {
@@ -75,14 +79,17 @@ async function renderPage(
   })
 }
 
-async function start() {
+async function start(direction: PageDirection = 'older') {
   await renderPage([entry(5, [text('existing text')])])
   await act(async () => {
-    view.loadOlder()
-    view.loadOlder()
+    view.load(direction)
+    view.load('older')
+    view.load('newer')
   })
-  expect(request).toHaveBeenCalledTimes(1)
-  expect(view.isLoadingOlder).toBe(true)
+  expect(requestOlder).toHaveBeenCalledTimes(direction === 'older' ? 1 : 0)
+  expect(requestNewer).toHaveBeenCalledTimes(direction === 'newer' ? 1 : 0)
+  expect(started).toHaveBeenCalledTimes(1)
+  expect(view.direction).toBe(direction)
 }
 
 async function resolve(
@@ -93,41 +100,46 @@ async function resolve(
   await renderPage(entries, meta)
 }
 
-test('one action continues across collapsed pages and stops at new visible content', async () => {
-  await start()
-  await resolve([
-    entry(4, [tool('shell', 'a')]),
-    entry(5, [text('existing text')]),
-  ])
-  expect(view.isLoadingOlder).toBe(true)
-  await resolve([entry(3, [tool('read_file', 'b')])])
-  expect(request).toHaveBeenCalledTimes(3)
-  await resolve([entry(2, [text('older content')])])
-  expect(view.isLoadingOlder).toBe(false)
-  expect(request).toHaveBeenCalledTimes(3)
-})
+test.each(['older', 'newer'] as const)(
+  'one action continues across collapsed %s pages and stops at new visible content',
+  async (direction) => {
+    const request = direction === 'older' ? requestOlder : requestNewer
+    const step = direction === 'older' ? -1 : 1
+    await start(direction)
+    await resolve([
+      entry(5 + step, [tool('shell', 'a')]),
+      entry(5, [text('existing text')]),
+    ])
+    expect(view.direction).toBe(direction)
+    await resolve([entry(5 + step * 2, [tool('read_file', 'b')])])
+    expect(request).toHaveBeenCalledTimes(3)
+    await resolve([entry(5 + step * 3, [text('new body content')])])
+    expect(view.direction).toBeNull()
+    expect(request).toHaveBeenCalledTimes(3)
+  },
+)
 
 test('stops if the requested edge cannot advance', async () => {
   await start()
   await resolve([entry(5, [text('existing text')])])
-  expect(request).toHaveBeenCalledTimes(1)
-  expect(view.isLoadingOlder).toBe(false)
+  expect(requestOlder).toHaveBeenCalledTimes(1)
+  expect(view.direction).toBeNull()
 })
 
 test('stops at exhaustion even when only collapsed work was loaded', async () => {
   await start()
   await resolve([entry(1, [tool('shell', 'a')])], { canLoadOlder: false })
-  expect(view.isLoadingOlder).toBe(false)
-  expect(request).toHaveBeenCalledTimes(1)
+  expect(view.direction).toBeNull()
+  expect(requestOlder).toHaveBeenCalledTimes(1)
 })
 
 test('live updates and pending requests do not trigger extra loads', async () => {
   await start()
   await renderPage([entry(5, [text('updated text')])])
   await renderPage([entry(4, [tool('shell', 'a')])], { isLoadingOlder: true })
-  expect(request).toHaveBeenCalledTimes(1)
+  expect(requestOlder).toHaveBeenCalledTimes(1)
   await resolve([entry(4, [tool('shell', 'a')])])
-  expect(request).toHaveBeenCalledTimes(2)
+  expect(requestOlder).toHaveBeenCalledTimes(2)
 })
 
 test.each([
@@ -151,8 +163,8 @@ test.each([
     })
   }
   await renderPage(entries, meta)
-  expect(view.isLoadingOlder).toBe(false)
+  expect(view.direction).toBeNull()
   expect(cancelled).toHaveBeenCalledTimes(1)
   await resolve([entry(4, [tool('shell', 'a')])], meta)
-  expect(request).toHaveBeenCalledTimes(1)
+  expect(requestOlder).toHaveBeenCalledTimes(1)
 })

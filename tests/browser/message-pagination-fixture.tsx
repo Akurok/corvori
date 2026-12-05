@@ -249,7 +249,10 @@ function Transcript({
   }
   const slide = useWindowSlide(deps, {
     ...window.controls,
-    older: { sessionId: 'pagination', rows, store, meta: window.meta },
+    sessionId: 'pagination',
+    rows,
+    store,
+    meta: window.meta,
   })
   const { scrollByPage } = usePageScroll(deps, slide)
   const { requestScrollToMessage } = useSeek(deps, {
@@ -281,10 +284,9 @@ function Transcript({
     markRevealed,
   })
   useLayoutEffect(() => {
-    metaRef.current = { ...window.meta, isLoadingOlder: slide.isLoadingOlder }
-    scroller.setShiftInProgress(
-      slide.isPositioning || slide.isLoadingOlder || window.meta.isLoadingNewer,
-    )
+    const { isLoadingOlder, isLoadingNewer } = slide
+    metaRef.current = { ...window.meta, isLoadingOlder, isLoadingNewer }
+    scroller.setShiftInProgress(isLoadingOlder || isLoadingNewer)
   })
   useEffect(() => {
     if (persist || replies) return
@@ -310,6 +312,7 @@ function Transcript({
         className="mx-auto w-full max-w-xl pt-16"
         style={{ paddingBottom: clamped ? 200 : undefined }}
         data-pagination-loading={slide.isLoadingOlder}
+        data-newer-loading={slide.isLoadingNewer}
         data-window-positioning={slide.isPositioning}
         data-position-ready={revealed}
         data-window-requests={
@@ -336,6 +339,7 @@ function Transcript({
             hasMore: window.meta.canLoadOlder,
             hasNewer: window.meta.canLoadNewer,
             isLoadingOlder: slide.isLoadingOlder,
+            isLoadingNewer: slide.isLoadingNewer,
             shiftItems: false,
             scrollAnchors: slide.anchors,
             onLoadMore: slide.loadOlder,

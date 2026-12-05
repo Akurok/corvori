@@ -104,7 +104,6 @@ export function MessageList({
     canLoadOlder,
     canLoadNewer,
     isAtLiveTail,
-    isLoadingNewer,
   } = windowMeta // prettier-ignore
 
   const {
@@ -249,11 +248,14 @@ export function MessageList({
   const slide = useWindowSlide(deps, {
     extendOlder,
     extendNewer,
-    older: { sessionId, rows, store: messageStore, meta: windowMeta },
+    sessionId,
+    rows,
+    store: messageStore,
+    meta: windowMeta,
   })
-  const { loadOlder, loadNewer, isLoadingOlder } = slide
+  const { loadOlder, loadNewer, isLoadingOlder, isLoadingNewer } = slide
   useLayoutEffect(() => {
-    metaRef.current = { ...windowMeta, isLoadingOlder }
+    metaRef.current = { ...windowMeta, isLoadingOlder, isLoadingNewer }
   })
 
   const { followToBottom, followToTop } = useFollowEdges(deps, {
@@ -351,8 +353,9 @@ export function MessageList({
     handleScrollChange()
   }, [messageIds, handleScrollChange])
 
+  const isPaging = isLoadingOlder || isLoadingNewer
   const shouldRevealStream = isAtBottom === true && isAtLiveTail
-    && !isMidListStream
+    && !isMidListStream && !isPaging
 
   useConditionalFollow(
     visibleActivityMessageId,
@@ -370,16 +373,8 @@ export function MessageList({
   })
 
   useLayoutEffect(() => {
-    const shiftInProgress = isLoadingOlder || isLoadingNewer
-      || slide.isPositioning || !!editingId
-    setShiftInProgress(shiftInProgress)
-  }, [
-    isLoadingOlder,
-    isLoadingNewer,
-    slide.isPositioning,
-    editingId,
-    setShiftInProgress,
-  ])
+    setShiftInProgress(isPaging || !!editingId)
+  }, [isPaging, editingId, setShiftInProgress])
 
   const hasHeaderContainer = !!(header || canLoadOlder)
 
@@ -477,6 +472,7 @@ export function MessageList({
               hasMore: canLoadOlder,
               hasNewer: canLoadNewer,
               isLoadingOlder,
+              isLoadingNewer,
               shiftItems: false,
               scrollAnchors: slide.anchors,
               onLoadMore: loadOlder,
