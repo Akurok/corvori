@@ -26,6 +26,12 @@ import { TableCell } from '@tiptap/extension-table-cell'
 import { TableHeader } from '@tiptap/extension-table-header'
 import { TableRow } from '@tiptap/extension-table-row'
 
+/** Require a URL prefix or email address before linking a Linkify match. */
+function shouldAutoLink(text: string): boolean {
+  return /^(?:[a-z][a-z\d+.-]*:\/\/|www\.|mailto:)/i.test(text)
+    || /^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/.test(text)
+}
+
 export type EditorKitOptions = {
   /**
    * Adds math tokenizing and preview. Pass the current mode even when it is
@@ -72,6 +78,7 @@ export function editorKit({
       link: {
         protocols: ['attachment'],
         openOnClick: false,
+        shouldAutoLink,
         ...(sourceLinks ? { autolink: false, linkOnPaste: false } : {}),
       },
     }),

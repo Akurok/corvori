@@ -130,3 +130,46 @@ test('preserves consecutive and trailing newlines when reloading a draft', async
   await page.clock.resume()
   await expect.poll(readDocument).toEqual(withPendingBreak)
 })
+
+test('only autolinks typed text with a clear URL or email pattern', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&composer')
+  const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
+  await editor.click()
+
+  for (const word of ['results.store', 'notes.zip', 'example.com']) {
+    await page.keyboard.insertText(word)
+    await page.keyboard.press('Space')
+  }
+  await expect(editor.locator('a')).toHaveCount(0)
+
+  for (const [label, href] of [
+    ['http://localhost:3000/docs', 'http://localhost:3000/docs'],
+    ['www.example.com', 'http://www.example.com'],
+    ['dev+tools@example.com', 'mailto:dev+tools@example.com'],
+  ]) {
+    await page.keyboard.insertText(label)
+    await page.keyboard.press('Space')
+    await expect(editor.getByRole('link', { name: label })).toHaveAttribute(
+      'href',
+      href,
+    )
+  }
+})
+
+test('pasting dotted text replaces the selection without creating a link', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&composer')
+  const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
+  await editor.click()
+  await page.keyboard.insertText('replace me')
+  await editor.evaluate((element: HTMLElement & { editor: Editor }) => {
+    element.editor.commands.selectAll()
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', 'results.store')
+    element.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, clipboardData }),
+    )
+  })
+
+  await expect(editor).toHaveText('results.store')
+  await expect(editor.locator('a')).toHaveCount(0)
+})
