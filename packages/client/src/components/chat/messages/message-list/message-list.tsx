@@ -263,7 +263,6 @@ export function MessageList({
     returnToOldest,
     status,
     isAtLiveTail,
-    canLoadOlder,
     rows,
     setFollowOverride,
   })

@@ -179,6 +179,30 @@ test('bottom navigation blocks competing corrections until following takes over'
     .toBeGreaterThan(200)
 })
 
+test('top navigation supersedes a pending automatic plan reveal', async ({ page }) => {
+  await page.goto('/?fixture=scroll&plan')
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(
+    1000,
+  )
+  await page.getByRole('button', { name: 'Reveal plan' }).evaluate(
+    async (button) => {
+      ;(button as HTMLButtonElement).click()
+      await new Promise(requestAnimationFrame)
+      document.querySelector<HTMLButtonElement>('[data-jump-to-top]')!.click()
+      const plan = document.querySelector<HTMLElement>('section')!
+      for (let frame = 0; frame < 8; frame++) {
+        plan.style.height = `${1600 + frame * 16}px`
+        await new Promise(requestAnimationFrame)
+      }
+      // Let the pending reveal and any resulting smooth scroll run.
+      for (let frame = 0; frame < 24; frame++) {
+        await new Promise(requestAnimationFrame)
+      }
+    },
+  )
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+})
+
 test('bottom navigation waits for delayed summaries and file lists without bouncing', async ({
   page,
 }) => {

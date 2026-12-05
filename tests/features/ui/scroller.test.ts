@@ -332,7 +332,7 @@ describe('bottom navigation ownership', () => {
   test.each(['mutation', 'resize'] as const)(
     'compensates late content growth before the next frame on %s',
     (event) => {
-      scroller.coordinator.begin('navigate', { exclusive: true })
+      scroller.coordinator.begin('navigate', { edge: 'bottom' })
       scroller.scrollToBottom(true)
       scrollHeight += 320
       if (event === 'mutation') mutate()
@@ -347,7 +347,7 @@ describe('bottom navigation ownership', () => {
     (enabled) => {
       scroller.enabled = enabled
       const operation = scroller.coordinator.begin('navigate', {
-        exclusive: true,
+        edge: 'bottom',
       })!
       scroller.scrollToBottom(true)
       expect(content.scrollTop).toBe(1200)
@@ -368,7 +368,7 @@ describe('bottom navigation ownership', () => {
     'wheel input (%d) releases exclusive navigation and browser anchoring',
     (deltaY) => {
       const operation = scroller.coordinator.begin('navigate', {
-        exclusive: true,
+        edge: 'bottom',
       })!
       scroller.scrollToBottom(true)
       content.dispatchEvent(new WheelEvent('wheel', { deltaY }))

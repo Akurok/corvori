@@ -24,7 +24,7 @@ export function useScrollIntoView({ active, blockRef }: ScrollIntoViewParams) {
     const wasActive = prevActive.current
     prevActive.current = active
 
-    if (!active || wasActive) return
+    if (!active || wasActive || coordinator?.kind === 'navigate') return
 
     const scrollEl = scrollRef?.current
     const blockEl = blockRef.current
@@ -32,9 +32,7 @@ export function useScrollIntoView({ active, blockRef }: ScrollIntoViewParams) {
 
     listRef.current?.releaseFollow()
 
-    // The layout hold owns the viewport until the expansion settles.
-    const layoutIsCurrent =
-      coordinator?.kind === 'layout' ? coordinator.checkpoint() : null
+    const isCurrent = coordinator?.checkpoint()
     const isDocScroll = scrollEl === document.documentElement
 
     const getScrollHeight = () =>
@@ -80,8 +78,8 @@ export function useScrollIntoView({ active, blockRef }: ScrollIntoViewParams) {
     }
 
     const waitForSettle = () => {
-      if (cancelled || layoutIsCurrent?.() === false) return cleanup()
-      if (layoutIsCurrent && coordinator?.kind === 'layout') {
+      if (cancelled || isCurrent?.() === false) return cleanup()
+      if (coordinator?.kind === 'layout') {
         rafId = requestAnimationFrame(waitForSettle)
         return
       }

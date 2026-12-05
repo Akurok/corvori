@@ -199,6 +199,7 @@ export function useMessageWindow(
   const hasFreshData = bootstrap !== undefined || state.pages.length > 0
   const atTail =
     hasFreshData && (data.at(-1)?.atTail ?? state.jump.kind === 'live')
+  const waitingForJump = !hasFreshData && state.held.length > 0
   const canLoadOlder = hasFreshData && (data[0]?.hasOlder ?? false)
   const canLoadNewer = hasFreshData && (data.at(-1)?.hasNewer ?? false)
 
@@ -277,15 +278,18 @@ export function useMessageWindow(
       canLoadOlder,
       canLoadNewer,
       isAtLiveTail: atTail,
-      isLoadingOlder: state.pending?.direction === 'older',
+      isLoadingOlder:
+        state.pending?.direction === 'older' ||
+        (waitingForJump && state.jump.kind === 'head'),
       isLoadingNewer:
         state.pending?.direction === 'newer' ||
-        (!hasFreshData && state.jump.kind === 'live' && state.held.length > 0),
+        (waitingForJump && state.jump.kind === 'live'),
     }),
     [
       state,
       bootstrap,
       hasFreshData,
+      waitingForJump,
       data.length,
       canLoadOlder,
       canLoadNewer,

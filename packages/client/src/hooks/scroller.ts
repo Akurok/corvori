@@ -44,6 +44,10 @@ export function useScroller(
     scrollerRef.current?.scrollToBottom(immediate)
   }, [])
 
+  const scrollToTop = useCallback(() => {
+    scrollerRef.current?.scrollToTop()
+  }, [])
+
   const holdPosition = useCallback(() => {
     scrollerRef.current?.holdPosition()
   }, [])
@@ -145,6 +149,7 @@ export function useScroller(
     setImmediate,
     scrollToElementTop,
     scrollToBottom,
+    scrollToTop,
     holdPosition,
     holdLayoutPosition,
     syncLayoutPosition,

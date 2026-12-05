@@ -23,7 +23,6 @@ function Harness() {
     returnToOldest: noop,
     status: 'ready',
     isAtLiveTail: deps.metaRef.current.isAtLiveTail,
-    canLoadOlder: false,
     rows: [],
     setFollowOverride: noop,
   })

@@ -447,6 +447,11 @@ export class Scroller {
     if (this._ownsScroll()) this.animation.syncLayout(heightShrank)
   }
 
+  scrollToTop = () => {
+    this.holdPosition()
+    this.target?.scrollTo({ top: 0, behavior: 'instant' })
+  }
+
   scrollToBottom = (immediate = false) => {
     const target = this.target
     if (!target) return
@@ -517,8 +522,10 @@ export class Scroller {
             this.layoutPosition.restore()
             return
           }
-          if (this.coordinator.exclusive) {
-            this.scrollToBottom(true)
+          const edge = this.coordinator.navigationEdge
+          if (edge) {
+            if (edge === 'bottom') this.scrollToBottom(true)
+            else if (target.getScrollTop() > 0) this.scrollToTop()
             this.onPositionChange?.(this.autoScrolling)
             return
           }

@@ -232,6 +232,34 @@ test('cancels viewport compensation when the user interrupts a pending page', as
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(80)
 })
 
+test('Home keeps control of the viewport while fetching the first message', async ({ page }) => {
+  await page.goto('/?fixture=message-pagination&long&slow')
+  const main = page.locator('main')
+  await expect(main).toHaveAttribute('data-position-ready', 'true')
+  await main.evaluate((element) => {
+    element.tabIndex = -1
+    element.focus({ preventScroll: true })
+    window.scrollTo({ top: document.documentElement.scrollHeight })
+  })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  await page.keyboard.press('Home')
+  await expect(main).toHaveAttribute('data-window-requests', '2')
+  await page.keyboard.press('Home')
+  const after = await page.evaluate(async () => {
+    for (let frame = 0; frame < 8; frame++) {
+      await new Promise(requestAnimationFrame)
+    }
+    window.scrollBy({ top: 120, behavior: 'instant' })
+    return window.scrollY
+  })
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('resolve-pagination'))
+  )
+  await expect(page.getByText('Older visible message')).toBeInViewport()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  expect(after).toBe(0)
+})
+
 test('Page Up at the older edge continues across collapsed pages', async ({
   page,
 }) => {

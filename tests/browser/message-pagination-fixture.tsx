@@ -11,6 +11,7 @@ import {
 } from '@/components/chat/messages/message-seek-context'
 import { ReplyQuoteCard } from '@/components/chat/messages/reply-quote'
 import '@/globals.css'
+import { useFollowEdges } from '@/hooks/chat/message-list/follow-edges'
 import { useInitialPosition } from '@/hooks/chat/message-list/initial-position'
 import { usePageScroll } from '@/hooks/chat/message-list/page-scroll'
 import { useScrollPersistence } from '@/hooks/chat/message-list/scroll-persistence'
@@ -255,6 +256,13 @@ function Transcript({
     meta: window.meta,
   })
   const { scrollByPage } = usePageScroll(deps, slide)
+  const { followToTop } = useFollowEdges(deps, {
+    ...window.controls,
+    status: 'ready',
+    isAtLiveTail: window.meta.isAtLiveTail,
+    rows,
+    setFollowOverride: () => {},
+  })
   const { requestScrollToMessage } = useSeek(deps, {
     rows,
     messageStore: store,
@@ -324,6 +332,10 @@ function Transcript({
           if (event.key === 'PageUp' || event.key === 'PageDown') {
             event.preventDefault()
             scrollByPage(event.key === 'PageUp' ? -1 : 1)
+          }
+          if (event.key === 'Home') {
+            event.preventDefault()
+            followToTop()
           }
         }}
       >
