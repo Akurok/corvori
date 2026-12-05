@@ -27,6 +27,7 @@ import {
   checkpointLocationKey,
   checkpointLocations,
 } from './locations'
+import { visibleMessageChangeSet } from './visibility'
 
 /** Reserves one capture identity across retries, handoffs and split segments. */
 export async function prepareChanges(
@@ -314,17 +315,8 @@ export async function changeSummary(
 
   const { session } = await requireMember(ctx, message.sessionId, ctx.userId)
 
-  const row = await ctx.db
-    .query('changeSets')
-    .withIndex('by_messageId_version', (q) =>
-      q.eq('messageId', args.messageId).eq('version', args.version),
-    )
-    .first()
-  if (!row || row.phase === 'empty') return null
-  const pending = row.phase === 'capturing' || row.phase === 'queued'
-  // Capture starts before any tool runs. Show a summary once it has files
-  // to report, or if capture failed.
-  if (!row.fileCount && (pending || row.phase === 'ready')) return null
+  const row = await visibleMessageChangeSet(ctx, args.messageId, args.version)
+  if (!row) return null
 
   const group = await ctx.db
     .query('changeSets')

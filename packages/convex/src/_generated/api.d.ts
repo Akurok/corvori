@@ -98,6 +98,7 @@ import type * as model_changes_actions from "../model/changes/actions.js";
 import type * as model_changes_finalization from "../model/changes/finalization.js";
 import type * as model_changes_locations from "../model/changes/locations.js";
 import type * as model_changes_sets from "../model/changes/sets.js";
+import type * as model_changes_visibility from "../model/changes/visibility.js";
 import type * as model_chat_approvalMemory from "../model/chat/approvalMemory.js";
 import type * as model_chat_approvals from "../model/chat/approvals.js";
 import type * as model_chat_ask from "../model/chat/ask.js";
@@ -648,6 +649,7 @@ declare const fullApi: ApiFromModules<{
   "model/changes/finalization": typeof model_changes_finalization;
   "model/changes/locations": typeof model_changes_locations;
   "model/changes/sets": typeof model_changes_sets;
+  "model/changes/visibility": typeof model_changes_visibility;
   "model/chat/approvalMemory": typeof model_chat_approvalMemory;
   "model/chat/approvals": typeof model_chat_approvals;
   "model/chat/ask": typeof model_chat_ask;

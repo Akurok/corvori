@@ -1,11 +1,15 @@
 import { resolveWorkDeletion } from '@/components/chat/messages/context-menu/work-deletion'
+import { convertMessages } from '@/lib/chat/messages'
 import { buildRows, findToolRow } from '@/lib/chat/rows'
 import { findScrollContentRow } from '@/lib/chat/scroll-address'
 import type { MessageRecord, PartMetadata } from '@/lib/chat/types'
 import { createWorkIdentity } from '@/lib/chat/work-layout'
 import { projectWorkRows } from '@/lib/chat/work-rows'
+import type { Doc, Id } from '@cv/convex/_generated/dataModel'
+import { joinSegmentsWithinBudget } from '@cv/convex/model/chat/queries'
 import type { UIMessage } from 'ai'
 import { expect, test } from 'bun:test'
+import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 import { message, text, thinking, tool } from '~/tests/helpers/work-layout'
 
 const agent = {
@@ -122,4 +126,54 @@ test('respects separate sender headers, visible footers, and note chips', () => 
   expect(
     transcript([first, message([text()], 'note'), second], { records }).works,
   ).toHaveLength(2)
+})
+
+test('only visible checkpoint summaries divide adjacent work', async () => {
+  const messages = ['a', 'b', 'c'].map((id, index): Doc<'messages'> => ({
+    _id: id as Id<'messages'>,
+    _creationTime: index,
+    position: String(index),
+    sessionId: 'session' as Id<'sessions'>,
+    sender: agent.sender,
+    senderName: null,
+    role: 'assistant',
+    status: 'done',
+    selectedVersion: 1,
+    versionCount: 1,
+    hasChanges: true,
+  }))
+  const db = lifecycleDatabase({
+    messageContents: messages.map(({ _id }) => ({
+      _id: `content:${_id}`,
+      messageId: _id,
+      version: 1,
+      segmentIndex: 0,
+      parts: [tool('shell', _id)],
+    })),
+    changeSets: [
+      {
+        _id: 'capture',
+        messageId: 'b',
+        version: 1,
+        phase: 'capturing',
+        fileCount: 0,
+      },
+    ],
+  })
+  const loadWork = async () => {
+    const window = await joinSegmentsWithinBudget(db.ctx, messages, undefined, {
+      direction: 'newer',
+    })
+    const loaded = convertMessages(window.messages)
+    return transcript(loaded.messages, {
+      records: Object.fromEntries(loaded.byId),
+    }).works
+  }
+
+  const [combined, ...otherWork] = await loadWork()
+  expect(otherWork).toHaveLength(0)
+  expect(combined.combined?.summary.label).toBe('Ran 3 commands')
+
+  db.rows('changeSets')[0].fileCount = 1
+  expect((await loadWork()).map((row) => row.messageId)).toEqual(['a', 'c'])
 })

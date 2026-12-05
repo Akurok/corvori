@@ -13,6 +13,7 @@ import type { AuthQueryCtx } from '../../functions'
 import schema from '../../schema'
 import type { TranscriptLinkPreview } from '../../validators/linkPreviews'
 import type { MessageWindowArgs } from '../../validators/messages'
+import { visibleMessageChangeSet } from '../changes/visibility'
 import { transcriptLinkPreviews } from '../linkPreviews/records'
 import {
   getActiveSegmentRow,
@@ -457,8 +458,13 @@ export async function joinSegmentsWithinBudget(
 
     const minLoaded = segments[0].segmentIndex
     const maxLoaded = segments[segments.length - 1].segmentIndex
+    // The stored flag can outlive a capture or refer to another version.
+    const changeSet = row.hasChanges
+      ? await visibleMessageChangeSet(ctx, row._id, row.selectedVersion)
+      : null
     messages.push({
       ...row,
+      ...(row.hasChanges && { hasChanges: changeSet !== null }),
       segments,
       attachmentReplyCount: attachmentReplyCount(
         stableSegments.map(({ parts }) => parts),
