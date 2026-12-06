@@ -149,6 +149,12 @@
     padding-bottom: var(--work-body-padding);
   }
 
+  [data-slot='virtualized-row-transition'][data-state]
+    [data-slot='virtualized-row-content'] {
+    translate: 0 var(--transition-content-offset, 0px);
+    clip-path: var(--transition-content-clip, inset(100%));
+  }
+
   @media (hover: hover) {
     .chat-collapsible-chevron {
       opacity: 0;

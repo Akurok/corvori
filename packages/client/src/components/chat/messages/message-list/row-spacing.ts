@@ -4,7 +4,12 @@ import type { MessageRow } from '@/lib/chat/rows'
 import { isTranscriptDividerRow } from '@/lib/chat/sender-groups'
 
 function startsSenderGroup(row: MessageRow, previousRow: MessageRow) {
-  return !row.grouped && previousRow.messageId !== row.messageId
+  if (row.grouped || row.messageId === previousRow.messageId) return false
+
+  // A collapsed summary can represent several messages from the same sender.
+  const group = row.senderGroupId ?? row.messageId
+  const previousGroup = previousRow.senderGroupId ?? previousRow.messageId
+  return group !== previousGroup
 }
 
 function isCollapsibleWorkDetail(row: MessageRow) {

@@ -15,7 +15,7 @@ import type { WindowVirtualizerHandle } from 'virtua'
 
 import { usePendingMessageLayout } from './message-list/message-list-context'
 
-/** Animates each measured child without adding another scrolling container. */
+/** Animates reserved height while the transcript positions the content layer. */
 export function VirtualizedRowTransition({
   state,
   children,
@@ -33,13 +33,14 @@ export function VirtualizedRowTransition({
       className={cn(
         'grid',
         (state === 'opening' || state === 'closing') &&
-          'transition-[grid-template-rows,opacity,translate] duration-200 ease-in-out motion-reduce:transition-none',
+          'transition-[grid-template-rows,opacity] duration-200 ease-in-out motion-reduce:transition-none',
         collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
-        state === 'preparing' && '-translate-y-2 opacity-0',
       )}
     >
-      <div className={cn('min-h-0', state && 'overflow-hidden')}>
-        {children}
+      <div className="min-h-0">
+        <div data-slot="virtualized-row-content" className="flow-root">
+          {children}
+        </div>
       </div>
     </div>
   )

@@ -388,6 +388,12 @@ function initialMessages() {
   if (params.has('tailWork') || backgrounds) return tailWorkMessages()
   if (params.has('groupedWork')) {
     const [first, second] = groupedWorkMessages()
+    if (params.get('groupedWork') === 'reply') {
+      second.segments[0].parts.push({
+        type: 'text',
+        text: 'Reply after combined work.',
+      })
+    }
     if (params.get('groupedWork') === 'separated') {
       return [
         first,

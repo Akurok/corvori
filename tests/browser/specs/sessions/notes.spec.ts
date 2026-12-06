@@ -275,6 +275,61 @@ test('virtualizes expanded notes and makes closing rows inert', async ({
   )
 })
 
+test('keeps note rows at their open spacing while the group changes height', async ({ page }) => {
+  await showGroup(page)
+  const { expanded, opening, closing } = await group(page).evaluate(
+    async (button: HTMLButtonElement) => {
+      const sample = () => {
+        const panels = document.querySelectorAll<HTMLElement>(
+          '[data-note-group-id="notes:mcp"] [data-slot="virtualized-row-transition"]',
+        )
+        const [first, second] = panels
+        if (!first || !second) return
+        const firstNote = first.querySelector('[data-slot="hidden-chip"]')!
+        const secondNote = second.querySelector('[data-slot="hidden-chip"]')!
+        return {
+          phase: first.dataset.state,
+          height: second.getBoundingClientRect().bottom
+            - first.getBoundingClientRect().top,
+          spacing: secondNote.getBoundingClientRect().top
+            - firstNote.getBoundingClientRect().top,
+        }
+      }
+
+      async function record(phase: 'opening' | 'closing') {
+        const frames: NonNullable<ReturnType<typeof sample>>[] = []
+        const deadline = performance.now() + 5000
+        button.click()
+        while (performance.now() < deadline) {
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => setTimeout(resolve, 0))
+          })
+          const frame = sample()
+          if (frame?.phase === phase) frames.push(frame)
+          if (phase === 'opening' && frame && !frame.phase) return frames
+          if (phase === 'closing' && !frame) return frames
+        }
+        throw new Error(`The note group did not finish ${phase}`)
+      }
+
+      const opening = await record('opening')
+      const expanded = sample()!
+      const closing = await record('closing')
+      return { expanded, opening, closing }
+    },
+  )
+
+  for (const frames of [opening, closing]) {
+    const moving = frames.filter(({ height }) =>
+      height > 1 && height < expanded.height - 1
+    )
+    expect(moving.length).toBeGreaterThan(0)
+    for (const frame of moving) {
+      expect(Math.abs(frame.spacing - expanded.spacing)).toBeLessThanOrEqual(1)
+    }
+  }
+})
+
 test('restores a collapsed header without expanding it', async ({ page }) => {
   await showGroup(page)
   await expectAligned(page, 'notes:mcp')

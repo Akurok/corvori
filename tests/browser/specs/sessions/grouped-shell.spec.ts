@@ -121,6 +121,51 @@ for (const anchor of ['top', 'bottom'] as const) {
   })
 }
 
+test('keeps shell output visible as the panel collapses', async ({ page }) => {
+  const { shell, trigger } = await showShellAtBottom(page, 760)
+  const output = shell.locator('[data-slot="terminal-wrapper"]')
+  await trigger.click()
+  await expect(output).toContainText('All checks passed.')
+
+  const collapse = await trigger.evaluate(async (button: HTMLButtonElement) => {
+    const panel = document.getElementById(
+      button.getAttribute('aria-controls')!,
+    )!
+    await Promise.all(
+      panel.getAnimations().map((animation) => animation.finished),
+    )
+    const terminal = panel.querySelector('[data-slot="terminal-wrapper"]')!
+    const openHeight = panel.getBoundingClientRect().height
+
+    const shrinking = new Promise<CSSTransition>((resolve) => {
+      panel.addEventListener('transitionrun', function onTransition(event) {
+        if (
+          event.target !== panel || event.propertyName !== 'grid-template-rows'
+        ) return
+        panel.removeEventListener('transitionrun', onTransition)
+        const transition = (panel.getAnimations() as CSSTransition[]).find(
+          (animation) => animation.transitionProperty === event.propertyName,
+        )!
+        resolve(transition)
+      })
+    })
+    button.click()
+    const transition = await shrinking
+    const endTime = Number(transition.effect?.getComputedTiming().endTime)
+    transition.currentTime = endTime / 2
+    return {
+      openHeight,
+      closingHeight: panel.getBoundingClientRect().height,
+      outputRetained: panel.contains(terminal),
+    }
+  })
+
+  expect(collapse.outputRetained).toBe(true)
+  expect(collapse.closingHeight).toBeGreaterThan(0)
+  expect(collapse.closingHeight).toBeLessThan(collapse.openHeight)
+  await expect(output).toHaveCount(0)
+})
+
 test('a live shell waiting for input opens and can receive focus when in view', async ({
   page,
 }) => {

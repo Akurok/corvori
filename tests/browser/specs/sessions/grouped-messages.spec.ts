@@ -734,16 +734,40 @@ test('preparing a work summary keeps the existing reply visible in place', async
   await expect(work).toBeInViewport({ ratio: 1 })
   await expect(reply).toBeInViewport()
 
+  const { before, preparing } = await samplePreparingWork(work, reply)
+  expect(before.visible).toBe(true)
+  expect(preparing.visible).toBe(true)
+  expect(Math.abs(preparing.top! - before.top!)).toBeLessThanOrEqual(1)
+  expect(Math.abs(preparing.scroll - before.scroll)).toBeLessThanOrEqual(1)
+  expect(Math.abs(preparing.height - before.height)).toBeLessThanOrEqual(1)
+})
+
+test('opening combined work keeps the gap above its reply in place', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&groupedWork=reply')
+  const work = page.getByRole('button', { name: 'Expand work: Read 1 file' })
+  const reply = page.getByText('Reply after combined work.')
+  await expect(work).toBeInViewport()
+  await expect(reply).toBeInViewport()
+
+  const { before, preparing } = await samplePreparingWork(work, reply)
+  expect(preparing.gap).toBeCloseTo(before.gap!, 0)
+})
+
+async function samplePreparingWork(work: Locator, reply: Locator) {
   const replyKey = await reply.evaluate((element) =>
-    element.closest('[data-row-key]')!.getAttribute('data-row-key')!,
+    element.closest('[data-row-key]')!.getAttribute('data-row-key')!
   )
-  const { before, preparing } = await work.evaluate(async (trigger, key) => {
+  return work.evaluate(async (trigger, key) => {
     const list = trigger.closest('[data-row-key]')!.parentElement!
     const sample = () => {
       const row = list.querySelector(`[data-row-key="${CSS.escape(key)}"]`)
+      const content = row?.querySelector('[data-slot="message-group"]')
+      const contentTop = content?.getBoundingClientRect().top
+      const summaryBottom = trigger.getBoundingClientRect().bottom
       return {
         visible: !!row && getComputedStyle(row).visibility === 'visible',
         top: row?.getBoundingClientRect().top ?? null,
+        gap: contentTop === undefined ? null : contentTop - summaryBottom,
         scroll: scrollY,
         height: document.documentElement.scrollHeight,
       }
@@ -763,13 +787,7 @@ test('preparing a work summary keeps the existing reply visible in place', async
     )
     return { before, preparing }
   }, replyKey)
-
-  expect(before.visible).toBe(true)
-  expect(preparing.visible).toBe(true)
-  expect(Math.abs(preparing.top! - before.top!)).toBeLessThanOrEqual(1)
-  expect(Math.abs(preparing.scroll - before.scroll)).toBeLessThanOrEqual(1)
-  expect(Math.abs(preparing.height - before.height)).toBeLessThanOrEqual(1)
-})
+}
 
 for (const phase of ['preparing', 'opening', 'open'] as const) {
   test(`collapsing work at the tail preserves position without bouncing (phase=${phase})`, async ({

@@ -11,24 +11,21 @@ type DeferredShellOutputProps = {
 }
 
 /** Lets the command paint before mounting output close to the viewport. */
-export function DeferredShellOutput(props: DeferredShellOutputProps) {
-  const { isOpen } = useCollapsible()
-  return isOpen ? <VisibleShellOutput {...props} /> : null
-}
-
-function VisibleShellOutput({
+export function DeferredShellOutput({
   children,
   priority,
   fixedHeight,
 }: DeferredShellOutputProps) {
+  const { isOpen } = useCollapsible()
   const placeholder = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const trackPendingLayout = useMessageList()?.trackPendingLayout
-  if (priority && !ready) setReady(true)
+  if (isOpen && priority && !ready) setReady(true)
 
   useEffect(() => {
     const element = placeholder.current
-    if (!element || ready) return
+    // Stop scheduling output while the panel retains its body during collapse.
+    if (!isOpen || !element || ready) return
     // Measure the shell itself so a reversing body animation can't clip the target.
     const shell = element.closest('[data-open]') ?? element
     let active = true
@@ -57,7 +54,7 @@ function VisibleShellOutput({
       cancelAnimationFrame(frame)
       release?.()
     }
-  }, [ready, trackPendingLayout])
+  }, [isOpen, ready, trackPendingLayout])
 
   if (ready) return children
   return (

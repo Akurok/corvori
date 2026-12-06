@@ -28,6 +28,7 @@ import { UPDATE_SIZE_EVENT, UPDATE_VIRTUAL_STATE } from 'virtua/unstable_core'
 import { MessageBackgroundLayer } from './message-background-layer'
 import { useMessageList } from './message-list-context'
 import { MessageMenuHitArea, useNearbyMessageMenu } from './nearby-message-menu'
+import { positionTransitionContent } from './transition-content'
 
 type ItemComponent = ComponentType<CustomItemComponentProps>
 
@@ -95,6 +96,10 @@ export function TranscriptWindow({
   useLayoutEffect(() => {
     onRowsMeasured?.()
   }, [onRowsMeasured, totalSize])
+
+  useLayoutEffect(() => {
+    if (transitions.size) positionTransitionContent(root.current!)
+  })
 
   useImperativeHandle(
     ref,
@@ -167,6 +172,8 @@ export function TranscriptWindow({
         position: 'relative',
         width: '100%',
         height: totalSize,
+        // The clipped content must not contribute overflow to window scrolling.
+        overflowY: transitions.size ? 'clip' : undefined,
         pointerEvents: store.$isScrolling() ? 'none' : undefined,
       }}
     >
