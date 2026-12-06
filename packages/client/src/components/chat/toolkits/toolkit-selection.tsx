@@ -107,7 +107,7 @@ export function ToolkitSelection({
         )}
         {rows?.length === 0 && (
           <p className="text-muted-foreground text-sm">
-            Link a toolkit in Settings → Toolkits.
+            No toolkits found. Link one in your User Settings → Toolkits.
           </p>
         )}
         {!!rows?.length && matches?.length === 0 && (
