@@ -1,14 +1,14 @@
 import { WindowsSandboxError } from '@anthropic-ai/sandbox-runtime'
 import { buildShellCommandLine, joinWindowsCommandLine } from '@anthropic-ai/sandbox-runtime/dist/sandbox/mxc-sandbox-utils.js'
 import type { ContainerRequest } from '@microsoft/mxc-sdk/v1'
-import { realpath, writeFile } from 'node:fs/promises'
+import { realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, parse, resolve } from 'node:path'
 
 import { isOutside } from '../../mcp/workspace/access'
 import type { PreparedShell } from '../launch'
 import { shellInvocation } from '../system-shell'
 import { windowsTerminal } from './windows-terminal'
-import { mountedDrives } from './windows-volumes'
+import { mountedVolumes } from './windows-volumes'
 
 export function windowsWorker() {
   return resolve(
@@ -53,7 +53,7 @@ export async function windowsRequest(
     : shellInvocation(input.command, input.shell)
   const executable = await realpath(shell?.file ?? input.argv![0])
   const name = basename(executable).toLowerCase()
-  const drives = await mountedDrives()
+  const { drives, denied } = await mountedVolumes()
   const required = [
     input.cwd,
     input.runtime,
@@ -73,10 +73,18 @@ export async function windowsRequest(
         + unsupported)
   }
 
+  const system = input.env.SystemRoot
+  if (!system) throw new Error('Missing Windows system directory')
+  const components = ['System32', 'SysWOW64', 'WinSxS']
+  const systemReads = await Promise.all(components.map(async (directory) => {
+    const path = join(system, directory)
+    if (await stat(path).then((info) => info.isDirectory(), () => false)) {
+      return path
+    }
+  }))
   const reads = [
-    ...drives,
-    ...input.roots.map((root) => parse(root).root),
     ...input.readonly,
+    ...systemReads.filter((path) => path !== undefined),
   ]
 
   if (shell) {
@@ -91,6 +99,7 @@ export async function windowsRequest(
     ) {
       throw new Error('The Windows shell installation overlaps the workspace')
     }
+    reads.push(shellHome)
   }
 
   const command = shell && name === 'cmd.exe'
@@ -112,7 +121,7 @@ export async function windowsRequest(
         (path) => !input.writable.includes(path) && readable(path, input),
       ),
       readwritePaths: input.writable,
-      deniedPaths: input.hidden,
+      deniedPaths: [...denied, ...input.hidden],
     },
     network: {
       egress: { default: 'deny' },

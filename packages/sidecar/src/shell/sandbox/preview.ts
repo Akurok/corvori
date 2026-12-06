@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { basename, delimiter, dirname, join, win32 } from 'node:path'
-import { promisify } from 'node:util'
 
 import { isOutside } from '../../mcp/workspace/access'
 import type { StartShellJobInput } from '../job-protocol'
@@ -13,44 +11,73 @@ import { type DockerEngine, prepareDockerPreview, windowsDockerFallback } from '
 import type { TrackDockerEdit } from './docker-projection'
 import { prepareGitQuery } from './git'
 import { snapshotGitPaths } from './ignore-snapshot'
-import { linuxPaths, previewAvailable, wrapPreview } from './preview-platform'
+import { previewAvailable, runtimeReadPaths, wrapPreview } from './preview-platform'
 import { ensureSystemScratchRoot, privateShellPaths, shellJobDirectory } from './private-paths'
 import { sandboxRoots } from './roots'
-import { systemTools } from './system-tools'
+import { sandboxGit, systemTools } from './system-tools'
 import { stageWindowsGitStatus } from './windows-plan-git'
 import { windowsRequest } from './windows-request'
+import { linkedWorktrees, linuxWorktreeReads } from './worktrees'
 
-const execute = promisify(execFile)
+type FilesystemPolicyInput = Awaited<ReturnType<typeof sandboxRoots>> & {
+  temporary: string
+  scratch: string
+  readOnly: boolean
+  privatePaths: string[]
+  grants: string[]
+  projectRoots: string[]
+  systemReads: string[]
+}
 
-async function filesystemPolicy(
-  scope: Awaited<ReturnType<typeof sandboxRoots>> & {
-    runtime: string
-    temporary: string
-  },
-  scratch: string,
-  readOnly: boolean,
-  privatePaths: string[],
-  grants: string[],
+async function snapshotsFor(
+  roots: string[],
+  personal: string[],
+  emptyRepo: string,
 ) {
-  const { roots, personal, runtime, runtimeReadOnly, temporary } = scope
-  const emptyRepo = join(temporary, 'empty.git')
-  const { git: executable } = await systemTools()
-  await execute(executable, ['init', '--bare', '--quiet', emptyRepo])
-  const workspaceRoots = [...new Set([...roots, ...personal])]
-
   const directories = await Promise.all(
-    workspaceRoots.map(async (root) =>
+    roots.map(async (root) =>
       (await stat(root)).isDirectory() ? root : undefined
     ),
   )
+  return Promise.all(directories.filter((root) => root !== undefined).map(
+    (root) => snapshotGitPaths(root, emptyRepo, personal.includes(root)),
+  ))
+}
 
-  const snapshots = await Promise.all(
-    directories
-      .filter((root): root is string => !!root)
-      .map((root) =>
-        snapshotGitPaths(root, emptyRepo, personal.includes(root))
-      ),
+async function filesystemPolicy(input: FilesystemPolicyInput) {
+  const {
+    roots,
+    personal,
+    runtimeReadOnly,
+    scratch,
+    readOnly,
+    privatePaths,
+    grants,
+  } = input
+  const emptyRepo = join(input.temporary, 'empty.git')
+  await sandboxGit(input.temporary, [
+    'init', '--bare', '--template=', '--quiet', emptyRepo,
+  ])
+  const workspaceRoots = [...new Set([...roots, ...personal])]
+  const workspaceSnapshots = await snapshotsFor(workspaceRoots, personal,
+    emptyRepo)
+  const workspaceHidden = workspaceSnapshots.flatMap((snapshot) =>
+    snapshot.hidden
   )
+  const worktrees = await linkedWorktrees(
+    input.projectRoots,
+    [...privatePaths, ...workspaceHidden],
+  )
+  const covered = (path: string) =>
+    workspaceRoots.some((root) => !isOutside(root, path))
+  const linkedRoots = [...new Set(worktrees.map(({ root }) => root))].filter(
+    (root) => !covered(root),
+  )
+  const metadata = [...new Set(worktrees.map(({ commonDir }) => commonDir))]
+  const snapshots = [
+    ...workspaceSnapshots,
+    ...await snapshotsFor(linkedRoots, [], emptyRepo),
+  ]
 
   const granted = (path: string) =>
     grants.some((grant) => !isOutside(grant, path))
@@ -87,19 +114,32 @@ async function filesystemPolicy(
   const protectedWrites = [...hidden, ...privateWrites].filter(
     (path) => !directoryMasks.includes(path),
   )
-  const linux = process.platform === 'linux' ? linuxPaths() : undefined
-  const executables = [runtime, ...(linux ? [linux.seccomp, linux.socat] : [])]
+  const checkoutReads = [
+    ...new Set([...workspaceRoots, ...linkedRoots, ...metadata]),
+  ]
+  const writableRoots = readOnly
+    ? []
+    : workspaceRoots.filter((root) => !runtimeReadOnly.includes(root))
+  const readableCheckouts = process.platform === 'linux'
+    ? [
+      ...workspaceRoots,
+      ...metadata,
+      ...(await Promise.all(linkedRoots.map(
+        (root) => linuxWorktreeReads(root, writableRoots, blockedReads),
+      ))).flat(),
+    ]
+    : checkoutReads
 
   return {
+    checkoutReads,
+    worktrees,
     readConfig: {
       denyOnly: [],
       literalDenyOnly: blockedReads,
       literalAllowWithinDeny: [
-        ...workspaceRoots,
+        ...readableCheckouts,
+        ...input.systemReads,
         scratch,
-        ...executables.filter((path) =>
-          blockedReads.some((parent) => !isOutside(parent, path))
-        ),
       ],
     },
     writeConfig: {
@@ -107,15 +147,14 @@ async function filesystemPolicy(
       literalAllowOnly: [
         ...(process.platform === 'win32' ? [] : ['/dev/null']),
         scratch,
-        ...(readOnly
-          ? []
-          : workspaceRoots.filter((root) => !runtimeReadOnly.includes(root))),
+        ...writableRoots,
       ],
       denyWithinAllow: process.platform === 'darwin'
         ? ['**/.gitignore', '**/.git', '**/node_modules', '**/.venv']
         : [],
       literalDenyWithinAllow: [
         ...runtimeReadOnly,
+        ...metadata,
         ...protectedWrites,
         ...rules,
         ...snapshots
@@ -257,15 +296,26 @@ export async function preparePreview(
       input.command,
       docker ? '/usr/bin/git' : tools.git,
     )
-    const permissions = await filesystemPolicy(
-      { ...scope, runtime, temporary },
-      scratch,
-      !!input.readOnlyWorkspace || (!windows && !!git),
-      await privateShellPaths(
-        [...workspaceRoots, ...scope.personal],
-        input.environment,
-      ),
-      grants,
+    const { checkoutReads, worktrees, ...permissions } = await filesystemPolicy(
+      {
+        ...scope,
+        temporary,
+        scratch,
+        readOnly: !!input.readOnlyWorkspace || (!windows && !!git),
+        privatePaths: await privateShellPaths(
+          [...workspaceRoots, ...scope.personal],
+          input.environment,
+        ),
+        grants,
+        projectRoots: (input.projectRoots ?? []).filter((root) =>
+          roots.some((allowed) => !isOutside(allowed, root))
+        ),
+        systemReads: [
+          ...runtimeReadPaths(runtime, engine?.path ?? binShell),
+          ...tools.reads,
+          tools.git,
+        ],
+      },
     )
 
     if (docker) {
@@ -279,9 +329,10 @@ export async function preparePreview(
         temporary,
         readOnly: !!input.readOnlyWorkspace,
         policy: {
-          roots: workspaceRoots,
+          roots: checkoutReads,
           readExceptions: scope.personal,
           hidden: permissions.readConfig.literalDenyOnly,
+          worktrees,
           writable: permissions.writeConfig.literalAllowOnly.filter(
             (target) => target !== scratch,
           ),
@@ -311,7 +362,7 @@ export async function preparePreview(
       removeGitAlias = status?.cleanup
 
       const prepared = await windowsRequest({
-        roots: workspaceRoots,
+        roots: checkoutReads,
         runtime,
         env,
         temporary,
@@ -347,6 +398,10 @@ export async function preparePreview(
       binShell,
       needsNetworkRestriction: true,
       ...permissions,
+      readConfig: {
+        ...permissions.readConfig,
+        literalDenyOnly: ['/', ...permissions.readConfig.literalDenyOnly],
+      },
     }
     const prepared = await wrapPreview(policy, temporary, runtime, env)
     const tag = process.platform === 'darwin'

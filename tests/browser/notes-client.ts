@@ -1064,7 +1064,9 @@ function query(name: string, args: Record<string, unknown>) {
   if (name === 'users:getProfile')
     return {
       _id: attachmentGuest ? 'guest' : readOnly ? 'viewer' : 'owner',
-      role: params.has('shellComposer') ? 'admin' : 'user',
+      role: params.has('shellComposer') && !params.has('nonAdmin')
+        ? 'admin'
+        : 'user',
     }
   if (name === 'sessions:get')
     return {
@@ -1072,7 +1074,7 @@ function query(name: string, args: Record<string, unknown>) {
       ownerId: 'owner',
       settings: { disabled: readOnly },
       ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
-      ...((params.has('shellComposer') || planModeClient) && {
+      ...(planModeClient && {
         workspace: { workspaceId: 'workspace', folderId: 'folder' },
       }),
     }

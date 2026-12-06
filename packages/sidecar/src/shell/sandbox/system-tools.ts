@@ -85,3 +85,20 @@ async function findSystemTools() {
 export function systemTools() {
   return (tools ??= findSystemTools())
 }
+
+/** Run sidecar-owned Git commands with a clean environment. */
+export async function sandboxGit(cwd: string, args: string[]) {
+  const { git } = await systemTools()
+  const { stdout } = await execute(git, args, {
+    cwd,
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      LC_ALL: 'C',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+    },
+    timeout: 10000,
+  })
+  return stdout
+}

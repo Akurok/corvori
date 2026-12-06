@@ -491,9 +491,16 @@ test('sending the first message still creates a session and hands it off for sen
   await expect(page.getByLabel('Opening message')).toHaveText('Send this now')
 })
 
-test('a later session visit wins over an in-flight first message', async ({
-  page,
-}) => {
+test('accepts a user shell command as the first message without a workspace', async ({ page }) => {
+  await page.goto('/?fixture=empty-chat&createSession')
+  const editor = page.locator('[data-slot="editor"]')
+  await editor.fill('$ pwd')
+  await editor.press('Enter')
+  await expect(page).toHaveURL(/\?id=created-session$/)
+  await expect(page.getByLabel('Opening message')).toHaveText('$ pwd')
+})
+
+test('a later session visit wins over an in-flight first message', async ({ page }) => {
   await page.goto(
     '/?fixture=empty-chat&createSession&folder=workspace&deferCreate',
   )

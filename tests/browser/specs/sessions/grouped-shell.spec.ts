@@ -308,9 +308,15 @@ async function submitShell(page: Page) {
   return { composer, editor, shell, trigger }
 }
 
-test('pastes a URL into a shell command without adding a Markdown link', async ({
-  page,
-}) => {
+test('requires admin access for user shell commands without a workspace', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&shellComposer&nonAdmin')
+  const composer = page.locator('[data-slot="chat-box"]')
+  await composer.locator('[contenteditable="true"]').fill('$ pwd')
+  await expect(composer.getByRole('button', { name: 'Send', exact: true }))
+    .toBeDisabled()
+})
+
+test('pastes a URL into a shell command without adding a Markdown link', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&shellComposer')
   const composer = page.locator('[data-slot="chat-box"]')
   const editor = composer.locator('[contenteditable="true"]')

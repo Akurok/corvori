@@ -49,7 +49,6 @@ export const authoredEvaluationSchema = requestSchema.extend({
   texts: z.array(z.string()).max(MAX_SCOPE_PROMPTS * 4),
   kind: z.enum(['prompt', 'message']),
   shell: evaluationShellSchema.optional(),
-  shellWorkspaceRequired: z.literal(true).optional(),
 })
 
 export const evaluationOperationSchema = z.object({

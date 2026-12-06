@@ -49,6 +49,7 @@ try {
     script,
   )
   for (const online of [false, true]) {
+    const volumes = [...new Set([parse(workspace).root, parse(runtime).root])]
     const request = {
       command: joinWindowsCommandLine([
         runtime,
@@ -60,11 +61,13 @@ try {
       containment: { type: 'processcontainer' },
       filesystem: {
         readonlyPaths: [
-          ...new Set([parse(workspace).root, parse(runtime).root]),
+          runtime,
+          opensslConfig,
           dependency,
+          join(process.env.SystemRoot, 'System32'),
         ],
         readwritePaths: [workspace],
-        deniedPaths: [ignored, protectedSibling],
+        deniedPaths: [...volumes, ignored, protectedSibling],
       },
       network: {
         egress: { default: online ? 'allow' : 'deny' },
@@ -101,12 +104,12 @@ try {
         dependencyRead: true,
         dependencyWrite: false,
         ignored: false,
-        outside: true,
+        outside: false,
         outsideWrite: false,
         linkedWrite: false,
-        listSibling: true,
-        shared: true,
-        linked: true,
+        listSibling: false,
+        shared: false,
+        linked: false,
         linkedProtected: false,
         online,
       })

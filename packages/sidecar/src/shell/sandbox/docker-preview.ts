@@ -108,7 +108,7 @@ async function mountArgs(
   for (const root of launch.policy.roots) {
     await lstat(staged(root))
     const readOnly = !!launch.readOnly
-      || !launch.policy.writable.some((target) => !isOutside(root, target))
+      || !launch.policy.writable.some((target) => !isOutside(target, root))
     args.push(
       '--mount',
       bindMount(staged(root), dockerGuestPath(root), readOnly),

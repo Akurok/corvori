@@ -12,15 +12,15 @@ export function withAgentHome(
   return project
     ? { ...project, agentHome: home }
     : {
-        workspaceId: `agent:${home.agentId}`,
-        path: home.path,
-        label: 'Personal folder',
-        sources: [
-          { id: home.agentId, path: home.path, label: 'Personal folder' },
-        ],
-        agentHome: home,
-        agentOnly: true,
-      }
+      workspaceId: `agent:${home.agentId}`,
+      path: home.path,
+      label: 'Personal folder',
+      sources: [
+        { id: home.agentId, path: home.path, label: 'Personal folder' },
+      ],
+      agentHome: home,
+      agentOnly: true,
+    }
 }
 
 /** Keeps approval entries relative to their original base when a tool selects the home. */
@@ -30,8 +30,9 @@ export function selectFileWorkspace(
 ): FolderWorkspace {
   const { scope, path, explicit } = parseScopedPath(filePath)
   if (scope === 'session' || (workspace.sessionOnly && !explicit)) {
-    if (!workspace.sessionFiles)
+    if (!workspace.sessionFiles) {
       throw new Error('Session directory is not available')
+    }
     return { ...workspace, fileScope: 'session' }
   }
   if (workspace.sessionOnly && scope === 'workspace') {
@@ -81,8 +82,9 @@ export function assertPersonalScope(
     isRelativeFilePath(filePath) ? `${workspace.path}/${filePath}` : filePath,
   )
   const home = normalizePath(workspace.agentHome.path)
-  if (target === home || target.startsWith(`${home}/`))
+  if (target === home || target.startsWith(`${home}/`)) {
     throw new Error('Personal files require an agent:// path')
+  }
 }
 
 function normalizePath(value: string) {
@@ -97,9 +99,8 @@ function normalizePath(value: string) {
 }
 
 /** Applies the same default to shell execution and approval inspection. */
-export function defaultShellDirectory(workspace?: FolderWorkspace) {
-  if (workspace?.sessionOnly) return 'session://'
-  return workspace?.agentOnly && workspace.sessionFiles
-    ? 'agent://'
-    : 'workspace://'
+export function defaultShellDirectory(workspace?: FolderWorkspace) { // dprint-ignore
+  if (workspace?.sessionFiles && (workspace.sessionOnly || workspace.agentOnly))
+    return 'session://'
+  return 'workspace://'
 }

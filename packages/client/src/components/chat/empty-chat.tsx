@@ -277,7 +277,7 @@ export function EmptyChat({
             restoreFailedDraft
             inputRef={composerRef}
             onContentChange={handleContentChange}
-            shellAvailable={isAdmin && Boolean(workspaceRoot)}
+            shellAvailable={isAdmin}
             hideTokenWidget
             commandAvailability={{
               hasActiveSession: false,

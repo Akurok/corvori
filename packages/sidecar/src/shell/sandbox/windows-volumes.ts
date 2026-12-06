@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
 const DRIVE_ROOT_PATTERN = /^[ \t]*([a-z]:\\)[ \t]*\r?$/gim
+const MOUNT_POINT_PATTERN = /^[a-z]:\\(?:.*\\)?$/i
 
 const NTFS_DRIVES = `
 foreach ($drive in [IO.DriveInfo]::GetDrives()) {
@@ -14,8 +15,8 @@ foreach ($drive in [IO.DriveInfo]::GetDrives()) {
 `
 let cached: { mounts: string; ntfs: Promise<string[]> } | undefined
 
-/** Mount only volumes known to the Windows mount manager in BaseContainer. */
-export async function mountedDrives() {
+/** Distinguish supported grants from the mount points that need default denies. */
+export async function mountedVolumes() {
   const system = join(process.env.SystemRoot!, 'System32')
   // Session-specific network mappings and SUBST letters can pass stat() but
   // do not exist when the kernel creates the process security environment.
@@ -46,5 +47,8 @@ export async function mountedDrives() {
       if (cached?.ntfs === ntfs) cached = undefined
     })
   }
-  return cached.ntfs
+  const denied = stdout.split(/\r?\n/).map((line) => line.trim()).filter(
+    (line) => MOUNT_POINT_PATTERN.test(line),
+  )
+  return { drives: await cached.ntfs, denied }
 }

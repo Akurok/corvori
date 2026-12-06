@@ -180,6 +180,20 @@ describe('_finishUserShell', () => {
 })
 
 describe('_beginUserShellWindow', () => {
+  test('claims a user command in the managed session directory without a workspace', async () => {
+    const { ctx } = mutationCtx([shellPart()], {}, false)
+    const claim = await _beginUserShellWindow(ctx as never, {
+      messageId: 'msg-1' as never,
+    })
+
+    expect(claim).toMatchObject({
+      sessionId: 'session-1',
+      workspaceId: 'session-1',
+      workspace: { sessionFiles: true, sessionOnly: true },
+      allowInteractiveShells: true,
+    })
+  })
+
   test('claims the command and leaves a heartbeat for the reaper', async () => {
     const { ctx, row } = mutationCtx([shellPart()])
 

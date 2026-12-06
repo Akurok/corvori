@@ -9,9 +9,8 @@ import { z, ZodError } from 'zod'
 import { withAgentFiles } from '../agent-files/access'
 import { workspaceRoots } from '../checkpoints/group'
 import { checkpoints } from '../checkpoints/manager'
-import { resolvePathGrants } from '../mcp/workspace/access'
 import { withWorkspaceOperation, workspaceContextSchema } from '../mcp/workspace/context'
-import { resolveShellDirectory } from './directory'
+import { resolveShellDirectory, sandboxDirectoryScope } from './directory'
 import { qualifiedPipelineEngines } from './pipeline-qualification'
 import { backgroundShellJob, checkShellRetry, killSessionShellJobs, killShellJob, listShellJobs, pollShellJob, resizeShellJob, shellJobPids, type ShellJobStream, startShellJob, subscribeShellJob, terminalShellEvidence, writeStdin } from './registry'
 import { windowsDockerFallback } from './sandbox/docker-preview'
@@ -132,14 +131,14 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
     ]),
   ]
 
-  const grants = sandbox
-    ? await resolvePathGrants(directory.grantRoot, input.allowedPaths ?? [])
-    : []
+  const scope = sandbox
+    ? await sandboxDirectoryScope(input, directory)
+    : { grantedPaths: [] }
 
   const launch = {
     ...input,
     sandbox: sandbox ? (true as const) : undefined,
-    grantedPaths: grants.map((grant) => grant.absolutePath),
+    ...scope,
     agentId: input.workspace.agentHome?.agentId,
     homeId: input.workspace.agentHome?.homeId,
     revision: input.workspace.revision,

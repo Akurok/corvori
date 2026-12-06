@@ -33,6 +33,7 @@ export function output(
 export function mutationCtx(
   parts: Part[],
   message: Record<string, unknown> = {},
+  workspace = true,
 ) {
   const doc: Record<string, unknown> = {
     _id: 'msg-1',
@@ -48,7 +49,7 @@ export function mutationCtx(
   const session = {
     _id: 'session-1',
     title: 'Session',
-    folderId: 'folder-1',
+    ...(workspace && { folderId: 'folder-1' }),
   }
   const scheduled: unknown[] = []
 

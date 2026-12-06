@@ -8,13 +8,12 @@ import { promisify } from 'node:util'
 
 import { initializeBackend, workspaceProbePolicy } from './backend'
 import { prepareProbeCommand } from './diagnostic-command'
-import { sandboxReady } from './readiness'
+import { probeSandbox, sandboxReady, sandboxSetupDetail } from './readiness'
 
 const vendor = resolve(process.argv[2])
 const dataDir = resolve(process.env.CHAT_DATA_DIR || '.data')
 const mxcOnly = process.argv.includes('--mxc-only')
 process.env.CHAT_DATA_DIR = dataDir
-const automaticShellExecution = mxcOnly || await sandboxReady()
 const original = process.cwd()
 
 // dprint-ignore
@@ -32,6 +31,15 @@ const cwd = await realpath(
 )
 
 try {
+  const automaticShellExecution = mxcOnly
+    ? await probeSandbox().catch((cause: unknown) => {
+      throw new WindowsSandboxError(
+        'backend_unsupported',
+        'MXC could not qualify scoped worktree access: ' + String(cause),
+      )
+    })
+    : await sandboxReady()
+  if (!automaticShellExecution) throw new Error(sandboxSetupDetail())
   process.chdir(cwd)
   await promisify(execFile)('git', ['init', '--quiet'], { cwd })
   await writeFile('.gitignore', '*.private\n')

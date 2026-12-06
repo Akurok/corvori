@@ -7,6 +7,22 @@ const policy: LinuxSandboxParams = JSON.parse(
   await readFile(process.argv[2]!, 'utf8'),
 )
 
+// The Linux launcher consumes already resolved literal paths.
+const { readConfig, writeConfig } = policy
+if (readConfig) {
+  readConfig.denyOnly.push(...(readConfig.literalDenyOnly ?? []))
+  readConfig.allowWithinDeny = [
+    ...(readConfig.allowWithinDeny ?? []),
+    ...(readConfig.literalAllowWithinDeny ?? []),
+  ]
+}
+if (writeConfig) {
+  writeConfig.allowOnly.push(...(writeConfig.literalAllowOnly ?? []))
+  writeConfig.denyWithinAllow.push(
+    ...(writeConfig.literalDenyWithinAllow ?? []),
+  )
+}
+
 let child: ChildProcess | undefined
 let cancelled = false
 

@@ -27,6 +27,7 @@ import { getSessionWithWorkspace } from '../session/folderContext'
 import * as Memberships from '../session/memberships'
 import type { Session } from '../session/types'
 import * as Settings from '../settings'
+import { filesystemWorkspace } from '../tool/sessionFilesystem'
 import { injectModeNote } from './notes'
 import { reserveOrDebounceTurn } from './reserve'
 
@@ -64,9 +65,6 @@ export async function runShellCommand(
     args
 
   requireRole(ctx.role, 'admin')
-  if (!session.workspace) {
-    error('A workspace is required to run shell commands', 409)
-  }
   if (hasAttachments) {
     error('Shell commands cannot carry attachments', 400)
   }
@@ -134,7 +132,7 @@ export async function _beginUserShellWindow(
   if (!message || message.status !== 'processing') return null
 
   const session = await getSessionWithWorkspace(ctx, message.sessionId)
-  if (!session?.workspace) return null
+  if (!session) return null
 
   const row = await getSegmentRow(ctx, messageId, 1, 0)
   const part = row?.parts.find(isShellToolPart)
@@ -156,12 +154,13 @@ export async function _beginUserShellWindow(
       : null
 
   const output = part.output
+  const workspace = session.workspace ?? filesystemWorkspace(session)
   return {
     sessionId: sharedSessionId(session),
     owner: messageId, // guards against agent turn abort
     messageId,
-    workspaceId: session.workspace.workspaceId,
-    workspace: session.workspace,
+    workspaceId: workspace.workspaceId,
+    workspace,
     shell: sender?.shell || undefined,
     allowInteractiveShells: true,
     command: part.input.cmd,

@@ -20,7 +20,7 @@ import { checkpoints } from '../../checkpoints/manager'
 import { readImagePreview } from '../../files/read-image'
 import { readOptionalEditSnapshot } from '../../files/read-snapshot'
 import { readTextPage } from '../../files/read-text'
-import { resolveShellDirectory } from '../../shell/directory'
+import { resolveShellDirectory, sandboxDirectoryScope } from '../../shell/directory'
 import { prepareAuxiliaryShell } from '../../shell/sandbox/auxiliary'
 import { assertCheckpointTarget, resolveToolPath } from './access'
 import { runCommand } from './command'
@@ -342,7 +342,12 @@ async function runWorkspaceCommandImpl(input: {
     [...roots, directory.cwd],
     async (writer) => {
       const job = await prepareAuxiliaryShell(
-        { ...input, cwd: directory.cwd, environment: directory.environment },
+        {
+          ...input,
+          ...await sandboxDirectoryScope(input, directory),
+          cwd: directory.cwd,
+          environment: directory.environment,
+        },
         roots,
       )
       try {

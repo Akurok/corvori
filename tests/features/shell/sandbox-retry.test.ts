@@ -9,6 +9,7 @@ import { approvalRememberOption, approvalSummary, HOLD_HINTS } from '@cv/core/ap
 import { hasShellPrefixGrant } from '@cv/core/shell/direct-command'
 import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
 import type { ShellToolOutput } from '@cv/core/types/tools'
+import { withAgentHome } from '@cv/core/workspace/personal'
 import { streamText, type ToolSet } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -461,36 +462,76 @@ nativeSuite('native shell retry approval', () => {
     }
   })
 
-  test('scripts can read siblings and a saved file grant permits only that write', async () => {
+  test('an external file grant permits only that file', async () => {
     const target = join(root, 'outside')
     await writeFile(join(root, 'sibling'), 'public fixture')
-    const read = await execute(
+    const denied = await execute(
       { cmd: windows ? 'type ..\\sibling' : 'cat ../sibling' },
-      'broad-read',
+      'unapproved-read',
     )
-    expect(read.text.trim()).toBe('public fixture')
+    expect(denied.exitCode).not.toBe(0)
     context.approvals = async () => ({ paths: [target] })
     try {
       const command = 'echo updated > ../outside'
+      const read = await execute(
+        { cmd: windows ? 'type ..\\outside' : 'cat ../outside' },
+        'approved-read',
+      )
+      expect(read.text.trim()).toBe('fixture')
       expect(await approveRequest({ cmd: command }, 'file-grant')).toBe(
         'not-applicable',
       )
       expect((await execute({ cmd: command }, 'file-grant')).exitCode).toBe(0)
       expect((await readFile(target, 'utf8')).trim()).toBe('updated')
-      expect(
-        (
-          await execute(
-            { cmd: 'echo changed > ../sibling' },
-            'sibling-write',
-          )
-        ).exitCode,
-      ).not.toBe(0)
+      await execute({ cmd: 'echo changed > ../sibling' }, 'sibling-write')
       expect(await readFile(join(root, 'sibling'), 'utf8')).toBe(
         'public fixture',
       )
     } finally {
       delete context.approvals
     }
+  })
+
+  test('a workspace-less agent starts in its session and sees only its granted files', async () => {
+    const sessionId = 'without-workspace'
+    const session = join(sidecarData, 'sessions', sessionId)
+    const home = join(sidecarData, 'personal')
+    const granted = join(root, 'granted-file')
+    await mkdir(session, { recursive: true })
+    await mkdir(home, { recursive: true })
+    await writeFile(join(home, 'notes'), 'agent fixture')
+    await writeFile(granted, 'approved fixture')
+    await writeFile(
+      join(session, 'check.cjs'),
+      [
+        "const fs = require('node:fs'), path = require('node:path')",
+        'if (process.cwd() !== process.env.SESSION_DIR || process.env.WORKSPACE_DIR) process.exit(1)',
+        "if (fs.readFileSync(path.join(process.env.AGENT_DIR, 'notes'), 'utf8') !== 'agent fixture') process.exit(2)",
+        `if (fs.readFileSync(${
+          JSON.stringify(granted)
+        }, 'utf8') !== 'approved fixture') process.exit(3)`,
+      ].join('\n'),
+    )
+    const workspace = withAgentHome(undefined, {
+      ownerId: 'owner',
+      agentId: 'agent',
+      path: home,
+      revision: 1,
+    })
+    const tool = await createShellTool({
+      ...context,
+      sessionId,
+      workspaceId: workspace.workspaceId,
+      workspace: { ...workspace, sessionFiles: true },
+      approvals: async () => ({ paths: [granted] }),
+    } as WorkspaceToolContext)
+    const outputs = tool.execute!({ cmd: 'node check.cjs' }, {
+      toolCallId: 'session-default',
+      messages: [],
+      context: undefined as never,
+    }) as AsyncIterable<ShellToolOutput>
+    const result = (await Array.fromAsync(outputs)).at(-1)
+    expect(result).toMatchObject({ exitCode: 0 })
   })
 
   test('only the authorized session is visible inside private sidecar storage', async () => {

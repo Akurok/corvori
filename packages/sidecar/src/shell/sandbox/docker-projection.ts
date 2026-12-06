@@ -1,5 +1,5 @@
 import { constants, createWriteStream, type Stats } from 'node:fs'
-import { lstat, mkdir, open, readdir } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
@@ -9,6 +9,7 @@ import { captureFile, sameFile } from '../../checkpoints/snapshot'
 import { CheckpointStorage } from '../../checkpoints/storage'
 import type { FileState } from '../../checkpoints/types'
 import { canonicalPath, isOutside } from '../../mcp/workspace/access'
+import type { GitWorktree } from './worktrees'
 
 export type ProjectionPolicy = {
   roots: string[]
@@ -16,6 +17,7 @@ export type ProjectionPolicy = {
   hidden: string[]
   writable: string[]
   readonly: string[]
+  worktrees?: GitWorktree[]
 }
 
 type Entry = { target: string; state: FileState }
@@ -42,6 +44,25 @@ export function dockerGuestPath(target: string) {
   return `/mnt/${target[0]!.toLowerCase()}${
     target.slice(2).replaceAll('\\', '/')
   }`
+}
+
+function worktreeLinks(worktrees: GitWorktree[]) {
+  const links = new Map<string, string>()
+  for (const { root, gitDir, commonDir } of worktrees) {
+    const pointer = path.join(root, '.git')
+    if (gitDir !== pointer) {
+      links.set(hostPathKey(pointer), 'gitdir: ' + dockerGuestPath(gitDir))
+    }
+    if (gitDir !== commonDir) {
+      links.set(hostPathKey(path.join(gitDir, 'gitdir')),
+        dockerGuestPath(pointer))
+      links.set(
+        hostPathKey(path.join(gitDir, 'commondir')),
+        dockerGuestPath(commonDir),
+      )
+    }
+  }
+  return links
 }
 
 function contained(roots: string[], target: string) {
@@ -244,6 +265,7 @@ export async function projectDockerWorkspace(
   const original: Manifest = new Map()
   const copied = new Set<string>()
   const roots = [...new Set([...policy.roots, ...policy.readExceptions])]
+  const links = worktreeLinks(policy.worktrees ?? [])
 
   const staged = (target: string) =>
     path.join(view, ...dockerGuestPath(target).split('/').slice(2))
@@ -270,6 +292,14 @@ export async function projectDockerWorkspace(
         bytes += info.size
         if (bytes > MAX_BYTES) {
           throw new Error('Docker workspace exceeds the byte limit')
+        }
+        const pointer = links.get(key)
+        if (pointer !== undefined) {
+          await mkdir(path.dirname(copy), { recursive: true })
+          await writeFile(copy, pointer + '\n', { flag: 'wx' })
+          if (!discardChanges) await capture(storage, copy, target, original)
+          copied.add(key)
+          return
         }
         if (discardChanges) {
           await copyInput(source, copy, info)

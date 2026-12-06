@@ -55,6 +55,50 @@ export function previewAvailable() {
   }
 }
 
+/** Expose the installed shell and runtime without opening host user directories. */
+export function runtimeReadPaths(runtime: string, shell: string) {
+  if (process.platform === 'win32') return [runtime]
+  const linux = linuxPaths()
+  const common = [
+    runtime,
+    shell,
+    '/bin',
+    '/usr/bin',
+    '/usr/lib',
+    '/usr/libexec',
+  ]
+  if (process.platform === 'darwin') {
+    return [
+      ...common,
+      '/System/Library',
+      '/private/etc/ssl/openssl.cnf',
+      '/private/etc/ssl/cert.pem',
+      '/private/var/select/sh',
+      ...['/opt/homebrew', '/usr/local'].flatMap((base) =>
+        ['bin', 'lib', 'Cellar', 'opt', 'share/terminfo'].map((dir) =>
+          join(base, dir)
+        )
+      ),
+      '/dev/null',
+      '/dev/urandom',
+      '/dev/random',
+      '/dev/tty',
+    ]
+  }
+  return [
+    ...common,
+    '/lib',
+    '/lib64',
+    '/usr/lib64',
+    '/sbin',
+    '/usr/sbin',
+    '/etc/ld.so.cache',
+    '/etc/ssl/certs',
+    '/usr/share/terminfo',
+    ...(linux ? [linux.seccomp] : []),
+  ]
+}
+
 export async function wrapPreview(
   policy: LinuxSandboxParams,
   temporary: string,

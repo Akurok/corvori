@@ -27,6 +27,7 @@ export type StartShellJobInput = {
   revision?: number
   authority?: string
   grantedPaths?: string[]
+  projectRoots?: string[]
   readOnlyWorkspace?: true
   sandbox?: true
   mixedPipelinePrefixes?: string[]

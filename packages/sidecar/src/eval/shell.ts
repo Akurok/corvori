@@ -8,13 +8,15 @@ import { withAgentFiles } from '../agent-files/access'
 import { workspaceRoots } from '../checkpoints/group'
 import { checkpoints, finishCheckpointJob } from '../checkpoints/manager'
 import { withWorkspaceOperation } from '../mcp/workspace/context'
-import { resolveShellDirectory } from '../shell/directory'
+import { resolveShellDirectory, sandboxDirectoryScope } from '../shell/directory'
 import { shellWord, spawnShellPipes } from '../shell/launch'
 import { prepareAuxiliaryShell } from '../shell/sandbox/auxiliary'
 import { killProcessTree } from '../shell/system-shell'
 import type { evaluationShellSchema } from './schemas'
 
-export type EvaluationShell = z.infer<typeof evaluationShellSchema>
+export type EvaluationShell = z.infer<typeof evaluationShellSchema> & {
+  allowedPaths?: string[]
+}
 
 export async function runEvaluationShell(
   input: EvaluationShell,
@@ -87,6 +89,7 @@ async function launch(
     : await prepareAuxiliaryShell(
       {
         ...input,
+        ...await sandboxDirectoryScope(input, directory),
         cwd: directory.cwd,
         environment: directory.environment,
         command: typeof command === 'string'

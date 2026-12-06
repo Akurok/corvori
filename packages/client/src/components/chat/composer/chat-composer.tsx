@@ -103,7 +103,7 @@ export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
   sendDisabled?: boolean
   /** Whether another interaction temporarily owns the chat surface. */
   fileDropDisabled?: boolean
-  /** Whether shell commands can run (admin with a bound workspace). */
+  /** Whether the sender may run shell commands. */
   shellAvailable?: boolean
   /**
    * Draft key: a session id, or `NO_SESSION_DRAFT_KEY` outside of a session.
@@ -428,7 +428,7 @@ export function ChatComposer({
   const shellHint = shellBlocked
     ? attachments.fileParts.length > 0
       ? 'Shell commands cannot carry attachments'
-      : 'Shell commands require admin access and a bound workspace'
+      : 'Shell commands require admin access'
     : null
 
   return (

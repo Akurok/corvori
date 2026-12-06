@@ -134,16 +134,26 @@ async function watch(
 
     const grant = status.call === undefined
       ? undefined
-      : {
-        call: status.call,
-        allowed: state.allowed,
-      }
+      : await shellGrant(ctx, state.evaluation.sessionId, status.call,
+        state.allowed)
     if (!grant) await sleep(pollMs)
 
     status = await request<Status>('status', { ...ref, grant })
   }
 
   return { ref, status }
+}
+
+async function shellGrant(
+  ctx: ActionCtx,
+  sessionId: Id<'sessions'>,
+  call: number,
+  allowed: boolean,
+) {
+  const approvals = allowed
+    ? await ctx.runQuery(internal.sessions._getApprovals, { sessionId })
+    : undefined
+  return { call, allowed, allowedPaths: approvals?.paths }
 }
 
 async function openOperation(
@@ -227,7 +237,6 @@ function shellInput(
   sessionWorkspace: NonNullable<EvaluationInput>['session']['workspace'],
 ) {
   if (!data.allowed) return {}
-  if (userSend && !sessionWorkspace) return { shellWorkspaceRequired: true }
 
   const { session, agent, invokerSettings, ownerSettings } = data
   const workspace = filesystemWorkspace(userSend

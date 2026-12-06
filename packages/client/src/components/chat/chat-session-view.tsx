@@ -149,7 +149,6 @@ export function ChatSessionView({
   const canApproveTools = useIsAdmin()
   const { mode, setMode } = useSessionMode(session)
   const approval = useSessionApprovalMode()
-  const canUseWorkspace = canApproveTools && workspaceAvailable
 
   // Search
   const { open: openSearch } = useChatSearch()
@@ -551,7 +550,7 @@ export function ChatSessionView({
                       passiveSend={passiveSend}
                       sendDisabled={sendDisabled}
                       fileDropDisabled={isEditing || showInteractionPicker}
-                      shellAvailable={canUseWorkspace}
+                      shellAvailable={canApproveTools}
                       draftKey={session?._id}
                       className={cn(
                         'w-full',
