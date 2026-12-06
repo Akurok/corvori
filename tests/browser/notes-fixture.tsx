@@ -334,7 +334,8 @@ export function NotesFixture() {
 function NotesSession() {
   return (
     <ConvexProvider client={notesClient}>
-      {composerParams.has('rejectQuoteRemoval') && <Toaster />}
+      {(composerParams.has('rejectQuoteRemoval') ||
+        composerParams.has('holdAttachmentDeletion')) && <Toaster />}
       {composerParams.has('liveAuthors') && <AvatarUrlProvider />}
       {composerParams.has('attachmentActions') && <AttachmentUrlProvider />}
       {composerParams.has('liveAuthors') && (

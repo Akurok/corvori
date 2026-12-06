@@ -27,6 +27,7 @@ import { messagePosition } from '@cv/core/message-position'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
 import { type UIMessage, isFileUIPart } from 'ai'
+import type { OptimisticLocalStore } from 'convex/browser'
 import { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
@@ -938,6 +939,34 @@ function shellMessages() {
 const cache = new Map<string, unknown>()
 const listeners = new Set<() => void>()
 
+function queryKey(name: string, args: Record<string, unknown>) {
+  return `${name}:${JSON.stringify(args)}`
+}
+
+const optimisticStore = {
+  getQuery(
+    reference: FunctionReference<'query'>,
+    args: Record<string, unknown>,
+  ) {
+    return cache.get(queryKey(getFunctionName(reference), args))
+  },
+  getAllQueries(reference: FunctionReference<'query'>) {
+    const prefix = `${getFunctionName(reference)}:`
+    return [...cache].flatMap(([key, value]) =>
+      key.startsWith(prefix)
+        ? [{ args: JSON.parse(key.slice(prefix.length)), value }]
+        : [],
+    )
+  },
+  setQuery(
+    reference: FunctionReference<'query'>,
+    args: Record<string, unknown>,
+    value: unknown,
+  ) {
+    cache.set(queryKey(getFunctionName(reference), args), value)
+  },
+} as OptimisticLocalStore
+
 function query(name: string, args: Record<string, unknown>) {
   if (attachmentActions && name === 'chat:replyAttachment') {
     const original = messages.find((message) => message._id === args.messageId)
@@ -1141,7 +1170,7 @@ export const notesClient = {
     const name = getFunctionName(reference)
     if (planModeClient && name === 'sessions:getMode')
       return planModeClient.watchQuery(reference, args)
-    const key = `${name}:${JSON.stringify(args)}`
+    const key = queryKey(name, args)
     return {
       onUpdate(callback: () => void) {
         listeners.add(callback)
@@ -1228,28 +1257,19 @@ export const notesClient = {
       return deleted
     }
     if (attachmentActions && name === 'chat:deleteMessageAttachment') {
-      const { ctx, rows } = messageDb()
-      const deleted = await deleteMessageAttachment(
-        ctx,
-        args as DeleteMessageAttachmentArgs,
-      )
-      if (deleted) {
-        messages = messages.filter((row) => row._id !== args.messageId)
-      } else {
-        const parts = rows('messageContents').find(
-          (segment) => segment.messageId === args.messageId,
-        )?.parts as UIMessage['parts']
-        messages = messages.map((row) =>
-          row._id === args.messageId
-            ? ({
-                ...row,
-                segments: [{ ...row.segments[0], parts }],
-              } as typeof row)
-            : row,
+      options?.optimisticUpdate?.(optimisticStore, args)
+      listeners.forEach((listener) => listener())
+      try {
+        if (params.has('holdAttachmentDeletion')) {
+          const response = await fetch('/fixture-attachment-deletion')
+          if (!response.ok) throw new Error('Attachment deletion rejected')
+        }
+        return await deleteFixtureAttachment(
+          args as DeleteMessageAttachmentArgs,
         )
+      } finally {
+        refresh()
       }
-      refresh()
-      return deleted
     }
     if (replyQuoteEditing && name === 'chat:editMessage') {
       if (params.has('rejectQuoteRemoval'))
@@ -1455,6 +1475,24 @@ export function publishSubmittedShellOutput(event: Event) {
   submittedShell = updated
   messages = messages.map((entry) => (entry === shell ? updated : entry))
   refresh()
+}
+
+async function deleteFixtureAttachment(args: DeleteMessageAttachmentArgs) {
+  const { ctx, rows } = messageDb()
+  const deleted = await deleteMessageAttachment(ctx, args)
+  if (deleted) {
+    messages = messages.filter((row) => row._id !== args.messageId)
+  } else {
+    const parts = rows('messageContents').find(
+      (segment) => segment.messageId === args.messageId,
+    )?.parts as UIMessage['parts']
+    messages = messages.map((row) =>
+      row._id === args.messageId
+        ? ({ ...row, segments: [{ ...row.segments[0], parts }] } as typeof row)
+        : row,
+    )
+  }
+  return deleted
 }
 
 function refresh() {

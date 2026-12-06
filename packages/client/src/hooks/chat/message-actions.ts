@@ -1,7 +1,7 @@
 import { useMessageStore } from '@/hooks/chat/messages'
 import { useActiveSession } from '@/hooks/chat/session'
 import { useStreamStore } from '@/hooks/chat/stream'
-import type { PartAddress } from '@/lib/chat/parts'
+import { attachmentPartSelection, type PartAddress } from '@/lib/chat/parts'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs } from '@cv/convex/validators/messages'
@@ -265,7 +265,14 @@ export function useDeleteMessageParts() {
 
 export function useDeleteMessageAttachment() {
   const messageStore = useMessageStore()
-  const remove = useMutation(api.chat.deleteMessageAttachment)
+  const remove = useMutation(
+    api.chat.deleteMessageAttachment,
+  ).withOptimisticUpdate((store, args) => {
+    removeMessagePartsFromPages(store, {
+      messageId: args.messageId,
+      ...attachmentPartSelection(args),
+    })
+  })
 
   return useCallback(
     async (args: DeleteMessageAttachmentArgs) => {

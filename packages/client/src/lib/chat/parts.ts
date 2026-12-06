@@ -1,5 +1,6 @@
 import type { FileItem } from '@/hooks'
 import type { Id } from '@cv/convex/_generated/dataModel'
+import type { DeleteMessageAttachmentArgs } from '@cv/convex/validators/messages'
 import * as ToolNames from '@cv/core/tool-names'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { collapseToolError } from '@cv/core/utils/tool-errors'
@@ -207,6 +208,23 @@ export function groupPartIndices(
 
 /** Addresses one part within a message's selected version. */
 export type PartAddress = { segmentIndex: number; partIndex: number }
+
+/** Expresses a selected attachment as a checked transcript part selection. */
+export function attachmentPartSelection({
+  address,
+  expectedVersion,
+  expectedSegmentPartCount,
+  expectedFileKey,
+}: DeleteMessageAttachmentArgs) {
+  return {
+    addresses: [address],
+    expected: {
+      version: expectedVersion,
+      partCount: expectedSegmentPartCount,
+      keys: [expectedFileKey],
+    },
+  }
+}
 
 /** Addresses of a group's parts within its segment. */
 export function groupPartAddresses(

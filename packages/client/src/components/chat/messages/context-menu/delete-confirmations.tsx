@@ -1,7 +1,9 @@
 import { AlertDialog } from '@/components/ui'
 import { useDeleteMessage, useDeleteMessageAttachment, useDeleteMessageParts, useDeleteMessagesFrom, useDeleteWorkGroup, useHasNewerMessages } from '@/hooks/chat'
 import { createUsableContext } from '@/hooks/context'
+import { attachmentPartSelection } from '@/lib/chat/parts'
 import { extractErrorMessage } from '@/lib/errors'
+import { toastError } from '@/lib/notifications'
 import { useState } from 'react'
 
 import type { DeletionTarget } from './deletion-target'
@@ -54,7 +56,10 @@ function DeleteConfirmation({
     : `Delete this ${target.noun}?`
 
   async function remove(all: boolean) {
-    setPending(true)
+    const closeImmediately = target.kind === 'attachment'
+    if (closeImmediately) onClose()
+    else setPending(true)
+
     try {
       if (all) {
         await deleteFrom(target.messageId, rangeStart(target))
@@ -69,9 +74,14 @@ function DeleteConfirmation({
       } else {
         await deleteMessage(target.messageId)
       }
-      onClose()
+      if (!closeImmediately) onClose()
     } catch (cause) {
-      setError(extractErrorMessage(cause, 'Could not delete the selection.'))
+      const fallback = 'Could not delete the selection.'
+      if (closeImmediately) {
+        toastError(cause, fallback)
+        return
+      }
+      setError(extractErrorMessage(cause, fallback))
       setPending(false)
     }
   }
@@ -144,22 +154,7 @@ function DeleteConfirmation({
 function rangeStart(target: DeletionTarget) {
   if (target.kind === 'message' || target.kind === 'group') return
   if (target.kind === 'work') return target.from
-  if (target.kind === 'attachment') {
-    const {
-      address,
-      expectedVersion,
-      expectedSegmentPartCount,
-      expectedFileKey,
-    } = target.args
-    return {
-      addresses: [address],
-      expected: {
-        version: expectedVersion,
-        partCount: expectedSegmentPartCount,
-        keys: [expectedFileKey],
-      },
-    }
-  }
+  if (target.kind === 'attachment') return attachmentPartSelection(target.args)
   const { addresses, expected } = target.args
   return { addresses, expected }
 }
