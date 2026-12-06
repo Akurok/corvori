@@ -9,6 +9,8 @@ export const VirtualizedRowsContext = createContext<{
   showBackgrounds: boolean
 }>({ rows: [], showBackgrounds: false })
 
+export const RowRevealContext = createContext(false)
+
 type MessageListContextValue = {
   scrollRef: React.RefObject<HTMLElement | null>
   scrollCoordinator?: ScrollCoordinator

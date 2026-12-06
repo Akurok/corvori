@@ -352,7 +352,9 @@ function GroupRow({
   messageMeta,
   partMeta,
 }: GroupRowProps) {
-  const attachmentIds = useAttachmentIds(message)
+  const attachmentIds = useAttachmentIds(
+    group?.type === 'files' ? message : null,
+  )
   const segment = messageMeta?.segments.find(
     ({ index }) => index === row.segmentIndex,
   )

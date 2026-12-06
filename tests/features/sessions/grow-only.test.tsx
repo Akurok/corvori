@@ -86,6 +86,7 @@ function flushFrame() {
 
 test('shrink completion measures the committed content and restores growth protection', () => {
   const row = render()
+  act(() => resize())
   expect(row.style.minHeight).toBe('100px')
   act(() => controls.release())
   expect(frames.size).toBe(1)

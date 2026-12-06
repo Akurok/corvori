@@ -2,7 +2,6 @@ import { createOptionalContext } from '@/hooks/context'
 import { cn } from '@/lib/utils'
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -55,7 +54,7 @@ export function GrowOnly({
   }, [])
 
   const release = useCallback(() => {
-    if (shrinkOperationsRef.current.size) return
+    if (!floorRef.current || shrinkOperationsRef.current.size) return
     followingRef.current = true
     cancelRef.current?.()
 
@@ -108,10 +107,6 @@ export function GrowOnly({
     }
   }, [])
 
-  useLayoutEffect(() => {
-    if (!shrinkOperationsRef.current.size) grow(measure())
-  }, [grow])
-
   const prevKeyRef = useRef(growKey)
   useLayoutEffect(() => {
     if (prevKeyRef.current === growKey) return
@@ -119,14 +114,15 @@ export function GrowOnly({
     release()
   }, [growKey, release])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = contentRef.current
     if (!el) return
 
     const widthElement = widthRef?.current ?? el
     const shrinkFrames = shrinkFramesRef.current
-    let lastWidth = widthElement.getBoundingClientRect().width
+    let lastWidth: number | undefined
 
+    // The first observation establishes the floor without forcing mount layout.
     const observer = new ResizeObserver(() => {
       if (followingRef.current || shrinkOperationsRef.current.size) return
 
@@ -135,7 +131,8 @@ export function GrowOnly({
         widthElement === el
           ? rect.width
           : widthElement.getBoundingClientRect().width
-      const widthChanged = Math.abs(width - lastWidth) > 0.5
+      const widthChanged = lastWidth !== undefined
+        && Math.abs(width - lastWidth) > 0.5
       lastWidth = width
 
       if (widthChanged && widthElement !== el) {

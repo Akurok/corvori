@@ -57,13 +57,18 @@ type WindowDriver = {
 
 type LayoutRow = {
   key: string
-  detail?: { index: number; phase?: RowTransition['phase'] }
+  detail?: { index: number; phase?: RowTransition['phase']; staged?: boolean }
 }
 
 // Virtua's snapshot uses -1 for items that fall back to the size estimate.
 const UNMEASURED = -1
-const BUFFER_PX = 200
+export const TRANSCRIPT_OVERSCAN = 200
 const MIN_DETAIL_HEIGHT = 16
+
+function transcriptDetailLimit(viewportSize: number) {
+  const budget = viewportSize + 2 * TRANSCRIPT_OVERSCAN
+  return Math.ceil(budget / MIN_DETAIL_HEIGHT)
+}
 
 /** Describes work and note detail rows that can be inserted inside the list. */
 export function describeTranscriptRows(
@@ -79,7 +84,11 @@ export function describeTranscriptRows(
     groupCounts.set(id, index + 1)
     return {
       key: row.key,
-      detail: { index, phase: transitions.get(id)?.phase },
+      detail: {
+        index,
+        phase: transitions.get(id)?.phase,
+        staged: !!transitions.get(id)?.detailWindow,
+      },
     }
   })
 }
@@ -107,15 +116,15 @@ export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
   }
 
   function visibleIndices(rows: readonly LayoutRow[]) {
-    const [start, end] = store.$getRange(BUFFER_PX)
-    const budget = store.$getViewportSize() + 2 * BUFFER_PX
-    const detailLimit = Math.ceil(budget / MIN_DETAIL_HEIGHT)
+    const [start, end] = store.$getRange(TRANSCRIPT_OVERSCAN)
+    const detailLimit = transcriptDetailLimit(store.$getViewportSize())
     const indices: number[] = []
     for (let index = start; index <= end; index++) {
       const detail = rows[index]!.detail
       // Collapsed details share an offset. Only mount the portion that can
       // animate into the viewport and overscan before the group finishes opening.
-      if (detail && isOpening(detail.phase) && detail.index >= detailLimit) {
+      const defer = detail && !detail.staged && isOpening(detail.phase)
+      if (defer && detail.index >= detailLimit) {
         continue
       }
       indices.push(index)

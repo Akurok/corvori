@@ -1,6 +1,7 @@
 import { useToolExpansion } from '@/hooks/chat/tool-expansion'
 import type { ShellReportPart } from '@/lib/chat/parts'
 import { reportBlockKey } from '@/lib/chat/tool-expansion'
+import { memo } from 'react'
 
 import { CollapsibleBlock } from './collapsible-block'
 import { DeferredShellOutput } from './tools/deferred-shell-output'
@@ -15,7 +16,7 @@ const STATUS_LABELS: Record<ShellReportPart['status'], string> = {
 }
 
 /** A background shell job's result, shown after its tool call settled. */
-export function ShellReportBlock({
+export const ShellReportBlock = memo(function ShellReportBlock({
   part,
   messageId,
 }: {
@@ -54,4 +55,4 @@ export function ShellReportBlock({
       </DeferredShellOutput>
     </CollapsibleBlock>
   )
-}
+})

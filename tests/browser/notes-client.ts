@@ -351,6 +351,8 @@ function initialMessages() {
     ]
   }
   if (params.has('thinkingWork')) return thinkingWorkMessages()
+  if (params.has('mixedWork')) return mixedWorkMessages()
+  if (params.has('largeWork')) return largeWorkMessages()
   if (continuationActive) {
     const [earlier, current] = groupedWorkMessages()
     return [
@@ -827,6 +829,147 @@ function groupedWorkMessages() {
     _id: id,
     metadata: { duration: 8300 },
   }))
+}
+
+function mixedWorkMessages() {
+  const work = message('work', 1)
+  const payload = Number(params.get('payload') ?? 200)
+  const parts: UIMessage['parts'] = []
+  for (let index = 0; index < 9; index++) {
+    if (index === 0 || index === 4) {
+      parts.push({
+        type: 'tool-edit_todo',
+        state: 'output-available',
+        toolCallId: `mixed-todo-${index}`,
+        input: { edits: [{ task: 'Check the implementation', status: 'done' }] },
+        output: 'Updated todos',
+      })
+    }
+    if (index === 0 || index === 4 || index === 7) {
+      parts.push(...mixedWorkEdits(index, payload))
+    }
+    const thought: ReasoningPart = {
+      type: 'reasoning',
+      state: 'done',
+      text: 'Consider how this change affects the surrounding code. '.repeat(40),
+      duration: 1830,
+    }
+    parts.push(thought)
+    if (index < 8) parts.push(...mixedWorkCommands(index, payload))
+  }
+  parts.push({ type: 'text', text: 'The checks finished.' })
+  work.segments[0].parts = parts
+  return workWithHistory(work)
+}
+
+function mixedWorkOutput(output: object) {
+  return params.has('serializedWork') ? JSON.stringify(output) : output
+}
+
+function mixedWorkEdits(index: number, payload: number): UIMessage['parts'] {
+  const diff = '-Earlier source line\n+Updated source line\n'.repeat(payload)
+  return Array.from({ length: 5 }, (_, file) => {
+    const path = `packages/client/src/components/chat/mixed-${index}-${file}.tsx`
+    return {
+      type: 'tool-edit_file',
+      state: 'output-available',
+      toolCallId: `mixed-edit-${index}-${file}`,
+      input: { path },
+      output: mixedWorkOutput({ path, diff }),
+    }
+  })
+}
+
+function mixedWorkCommands(index: number, payload: number): UIMessage['parts'] {
+  const term = '\x1b[32mChecks passed.\x1b[0m\r\n'.repeat(payload)
+  const args = './tests/features/sessions/transcript-layout.test.ts '
+    .repeat(index % 4 + 1)
+  return Array.from({ length: index === 4 ? 3 : 1 }, (_, command) => {
+    const id = `mixed-shell-${index}-${command}`
+    return {
+      type: 'tool-shell',
+      state: 'output-available',
+      toolCallId: id,
+      input: {
+        cmd: `bun test ${args}--reporter dots`,
+        desc: 'Verify the transcript layout and scroll behavior',
+      },
+      output: mixedWorkOutput({
+        jobId: id,
+        jobNumber: index * 3 + command + 1,
+        status: index === 4 ? 'background' : 'done',
+        term,
+        termOffset: 0,
+      }),
+    }
+  })
+}
+
+function workWithHistory(work: ReturnType<typeof message>) {
+  return [
+    ...Array.from({ length: 10 }, (_, index) =>
+      message(`before${index}`, index - 10)
+    ),
+    work,
+    ...(params.has('tail') ? [] : Array.from({ length: 10 }, (_, index) =>
+      message(`after${index}`, index + 2)
+    )),
+  ]
+}
+
+function largeWorkMessages() {
+  const count = Number(params.get('largeWork'))
+  const work = message('work', 1)
+  const shellWork = params.has('shellWork')
+  const parts: UIMessage['parts'] = Array.from({ length: count }, (_, index) => {
+    if (shellWork) {
+      return {
+        type: 'tool-shell',
+        toolCallId: `shell-work-${index}`,
+        state: 'output-available',
+        input: { cmd: `printf '%s\\n' "Command ${index}"` },
+        output: `Command ${index}`,
+      }
+    }
+    if (!params.has('longToolList') && index % 2 === 1) {
+      return { type: 'reasoning', text: `Thinking ${index}`, state: 'done' }
+    }
+    return {
+      type: 'tool-read_file',
+      toolCallId: `large-work-${index}`,
+      state: 'output-available',
+      input: { path: `large-work-${index}.ts` },
+      output: 'File contents',
+    }
+  })
+  if (shellWork) {
+    parts.splice(Math.ceil(count / 2), 0, {
+      type: 'reasoning',
+      text: 'Checking the command results.',
+      state: 'done',
+    })
+  }
+  work.segments[0].parts = parts
+  return workWithHistory(work)
+}
+
+export function appendWorkDetail() {
+  const tool: UIMessage['parts'][number] = {
+    type: 'tool-read_file',
+    toolCallId: 'large-work-appended',
+    state: 'output-available',
+    input: { path: 'appended.ts' },
+    output: 'File contents',
+  }
+  messages = messages.map((entry) => {
+    if (entry._id !== 'work') return entry
+    const [segment] = entry.segments
+    return {
+      ...entry,
+      segments: [{ ...segment, parts: [...segment.parts, tool] }],
+    } as typeof entry
+  })
+  refresh()
 }
 
 function groupedReplyMessages() {

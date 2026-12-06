@@ -23,6 +23,19 @@
   initial-value: 0;
 }
 
+/* Per-frame clip updates only affect the content layer, including during mount. */
+@property --transition-content-offset {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --transition-content-clip {
+  syntax: '*';
+  inherits: false;
+  initial-value: inset(100%);
+}
+
 @layer components {
   :root {
     --work-row-gap: --spacing(1);
@@ -137,7 +150,11 @@
     inset: 0;
     border: 1px solid var(--base-border);
     border-radius: inherit;
-    background: color-mix(in oklab, var(--surface-container-low) 50%, var(--surface));
+    background: color-mix(
+      in oklab,
+      var(--surface-container-low) 50%,
+      var(--surface)
+    );
   }
 
   .chat-work-header {
@@ -167,7 +184,9 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .chat-collapsible-chevron {
-      transition: opacity 150ms ease-out, rotate 150ms ease-out;
+      transition:
+        opacity 150ms ease-out,
+        rotate 150ms ease-out;
     }
   }
 
@@ -260,7 +279,10 @@
   }
 
   /* Each stem spans its row and the gap, except where the last branch ends it. */
-  .chat-tool-list-item:not(:last-child)::before {
+  .chat-tool-list-item:is(
+      [data-tool-list-last='false'],
+      :not([data-tool-list-last]):not(:last-child)
+    )::before {
     content: '';
     bottom: calc(-1 * var(--tool-list-gap));
     width: 1px;
@@ -274,7 +296,10 @@
     border-bottom: 1px solid var(--base-border);
   }
 
-  .chat-tool-list-item:last-child::after {
+  .chat-tool-list-item:is(
+      [data-tool-list-last='true'],
+      :not([data-tool-list-last]):last-child
+    )::after {
     border-left: 1px solid var(--base-border);
   }
 

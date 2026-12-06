@@ -38,6 +38,7 @@ type TranscriptWindowProps = {
   editingRowIndex?: number
   showBackgrounds: boolean
   transitions: ReadonlyMap<string, RowTransition>
+  projection: ReadonlyMap<string, RowTransition>
   shift: boolean
   scrollAnchors?: WindowScrollAnchor
   item: ItemComponent
@@ -52,6 +53,7 @@ export function TranscriptWindow({
   editingRowIndex = -1,
   showBackgrounds,
   transitions,
+  projection,
   shift,
   scrollAnchors,
   item,
@@ -60,8 +62,8 @@ export function TranscriptWindow({
 }: TranscriptWindowProps) {
   const root = useRef<HTMLDivElement>(null)
   const entries = useMemo(
-    () => describeTranscriptRows(rows, transitions),
-    [rows, transitions],
+    () => describeTranscriptRows(rows, projection),
+    [rows, projection],
   )
   const [transcript] = useState(() => createTranscriptVirtualizer(entries))
   const { store, driver, layout } = transcript
@@ -98,7 +100,7 @@ export function TranscriptWindow({
   }, [onRowsMeasured, totalSize])
 
   useLayoutEffect(() => {
-    if (transitions.size) positionTransitionContent(root.current!)
+    if (transitions.size) positionTransitionContent(root.current!, transitions)
   })
 
   useImperativeHandle(

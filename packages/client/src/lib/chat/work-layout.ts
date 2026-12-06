@@ -26,6 +26,15 @@ export type LayoutGroup = GroupAddress & { group: PartGroup; workId?: string }
 
 export type WorkLayout = { groups: LayoutGroup[]; work: WorkGroup[] }
 
+export const ESTIMATED_WORK_ROW_HEIGHT = 36
+
+/** Estimates the space a work detail will take with its tools collapsed. */
+export function estimateWorkDetailHeight(group: PartGroup) {
+  if (group.type !== 'tools') return ESTIMATED_WORK_ROW_HEIGHT
+  const toolHeight = group.toolName === ToolNames.SHELL_TOOL_NAME ? 56 : 28
+  return ESTIMATED_WORK_ROW_HEIGHT + group.parts.length * toolHeight
+}
+
 export type ResolveWorkId = (
   scope: string,
   activityKeys: string[],

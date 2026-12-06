@@ -2,6 +2,90 @@ import { type Locator, type Page, expect, test } from '@playwright/test'
 
 import { expectAnchoredExpansion } from '../../transcript-expansion'
 
+test('reveals plain shell commands before coloring visible labels', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 720 })
+  const workerRequested = Promise.withResolvers<void>()
+  const allowWorker = Promise.withResolvers<void>()
+  let started = false
+  await page.route('**/shiki.worker-*.js', async (route) => {
+    started = true
+    workerRequested.resolve()
+    await allowWorker.promise
+    await route.continue()
+  })
+
+  const header = page.locator('[data-slot="work-block"]')
+  const groups = page.locator('[data-slot="shell-group"]')
+  const labels = groups.first().locator('[data-slot="shell-command"]')
+  const first = labels.first()
+  const offscreen = labels.last()
+  const opening =
+    '[data-work-id] [data-slot="virtualized-row-transition"][data-state="opening"]'
+
+  try {
+    await page.goto('/?fixture=notes&id=notes&largeWork=40&shellWork')
+    await header.scrollIntoViewIfNeeded()
+    await page.mouse.move(550, 250)
+    await page.mouse.wheel(0, -120)
+    await expect.poll(() =>
+      page.evaluate(() => document.documentElement.scrollHeight - scrollY - innerHeight)
+    ).toBeGreaterThan(30)
+    await header.evaluate(async (button: HTMLButtonElement, selector) => {
+      button.click()
+      while (!document.querySelector(selector)?.getAnimations().length) {
+        await new Promise(requestAnimationFrame)
+      }
+      for (const panel of document.querySelectorAll(selector)) {
+        for (const animation of panel.getAnimations()) animation.pause()
+      }
+    }, opening)
+
+    await expect(first).toContainText('Command 0')
+    await expect(first.locator('.line')).toHaveCount(0)
+    expect(started).toBe(false)
+    await page.locator(opening).evaluateAll((panels) => {
+      for (const panel of panels) {
+        for (const animation of panel.getAnimations()) animation.finish()
+      }
+    })
+    await workerRequested.promise
+    await expect(first).toBeInViewport()
+    const before = await first.boundingBox()
+    allowWorker.resolve()
+
+    await expect(first.locator('.line')).toContainText('Command 0')
+    const after = await first.boundingBox()
+    expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after!.height - before!.height)).toBeLessThanOrEqual(1)
+    await expect(offscreen).toContainText('Command 19')
+    await expect(offscreen).not.toBeInViewport()
+    await expect(offscreen.locator('.line')).toHaveCount(0)
+    await offscreen.scrollIntoViewIfNeeded()
+    await expect(offscreen.locator('.line')).toContainText('Command 19')
+  } finally {
+    allowWorker.resolve()
+  }
+})
+
+test('windows completed shell groups and opens a command reached by a deep seek', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&largeWork=2000&shellWork')
+  const header = page.locator('[data-slot="work-block"]')
+  const blocks = page.locator('[data-slot="shell-block"]')
+  const last = blocks.filter({ hasText: 'Command 1999' })
+  await header.click()
+  await expect(page.getByText('1000 commands', { exact: true }).first())
+    .toBeVisible()
+  await expect.poll(() => blocks.count()).toBeLessThan(80)
+  await expect(last).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Seek last work detail' }).click()
+  await expect(last.getByRole('button')).toBeInViewport()
+  await expect(last.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
+  await expect(last.locator('pre')).toHaveText('Command 1999')
+  await expect(last.locator('[data-slot="shell-command"] .line')).toBeInViewport()
+  await expect.poll(() => blocks.count()).toBeLessThan(80)
+})
+
 test('forwards input for a user shell without a wait signal', async ({
   page,
 }) => {
@@ -81,12 +165,12 @@ async function showShellAtBottom(page: Page, height: number) {
   await page.setViewportSize({ width: 1100, height })
   await page.goto('/?fixture=notes&id=notes&fileChanges&longShell')
   await page.locator('[data-slot="work-block"]').click()
-  await expect(
-    page.locator('[data-slot="virtualized-row-transition"][data-state]'),
-  ).toHaveCount(0)
   const shell = page.locator('[data-slot="shell-block"]')
   const trigger = shell.locator('[data-block-trigger]')
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect(
+    page.locator('[data-slot="virtualized-row-transition"][data-state]'),
+  ).toHaveCount(0)
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -239,6 +323,7 @@ test('loads offscreen shell output on approach and cancels replay on summary col
   await work.click()
   const shell = page.locator('[data-tool-call-id="replay-39"]')
   const trigger = shell.locator('[data-block-trigger]')
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   await expect(
     page.locator('[data-slot="virtualized-row-transition"][data-state]'),
   ).toHaveCount(0)

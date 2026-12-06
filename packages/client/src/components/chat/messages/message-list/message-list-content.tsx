@@ -218,6 +218,12 @@ function MessageRows({
     () => new Map([...workTransitions, ...noteTransitions]),
     [workTransitions, noteTransitions],
   )
+  const workProjection = workExpansion.getProjection()
+  const noteProjection = noteExpansion.getProjection()
+  const projection = useMemo(
+    () => new Map([...workProjection, ...noteProjection]),
+    [workProjection, noteProjection],
+  )
 
   const rowOptions = useMemo(
     () => ({ rows, showBackgrounds }),
@@ -225,7 +231,7 @@ function MessageRows({
   )
   const layout = useVirtualizedLayout({
     rows,
-    transitions,
+    transitions: projection,
     virtualizer: virtuaRef,
   })
 
@@ -268,6 +274,7 @@ function MessageRows({
               editingRowIndex={editingRowIndex}
               showBackgrounds={showBackgrounds}
               transitions={transitions}
+              projection={projection}
               item={VirtualizedItem}
               shift={shiftItems || layout.shift}
               scrollAnchors={scrollAnchors}

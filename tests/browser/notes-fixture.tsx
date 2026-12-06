@@ -56,6 +56,7 @@ import type { WindowVirtualizerHandle } from 'virtua'
 import {
   appendNote,
   appendWaitingShellOutput,
+  appendWorkDetail,
   finishShellInput,
   isNoteRow,
   notesClient,
@@ -76,6 +77,7 @@ const longShell = new URLSearchParams(location.search).has('longShell')
 const compaction = new URLSearchParams(location.search).has('compaction')
 const thinkingWork = new URLSearchParams(location.search).has('thinkingWork')
 const composerParams = new URLSearchParams(location.search)
+const largeWork = Number(composerParams.get('largeWork') ?? 0)
 const backgrounds = composerParams.has('backgrounds')
 const showComposer =
   backgrounds ||
@@ -182,6 +184,21 @@ function Transcript() {
             Seek report
           </button>
         )}
+        {largeWork > 0 && (
+          <>
+            <button
+              onClick={() =>
+                requestScrollToMessage('work', 1, 0, {
+                  toolCallId: composerParams.has('shellWork')
+                    ? `shell-work-${largeWork - 1}`
+                    : `large-work-${largeWork - 2}`,
+                })}
+            >
+              Seek last work detail
+            </button>
+            <button onClick={appendWorkDetail}>Append work detail</button>
+          </>
+        )}
         <button
           data-seek-settled={groupSettled}
           onClick={() => {
@@ -235,6 +252,8 @@ function Transcript() {
               fileChanges ||
               todoWork ||
               compaction ||
+              largeWork > 0 ||
+              composerParams.has('mixedWork') ||
               thinkingWork ? (
                 <MessageRowView row={row} />
               ) : isNoteRow(row) || row.kind === 'work' ? (

@@ -13,6 +13,7 @@ import { workExpansion } from '@/lib/chat/work-state'
 import type { ScrollOperation } from '@/lib/scroll-coordinator'
 import { trackUntilSettled } from '@/lib/scroll-settle'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { WindowVirtualizerHandle } from 'virtua'
 
 type SeekOptions = {
   anchorAround: (target: WindowAnchor) => void
@@ -111,6 +112,19 @@ function findAlignElement(
       `[data-tool-call-id="${CSS.escape(toolCallId)}"]`,
     ) ?? row
   )
+}
+
+function approachToolRow(
+  virtualizer: WindowVirtualizerHandle | null,
+  index: number,
+  topPadding: number,
+) {
+  const transcript = document.querySelector('[data-slot="transcript-window"]')
+  if (!transcript || !virtualizer) return
+  const top = transcript.getBoundingClientRect().top
+    + virtualizer.getItemOffset(index) - topPadding
+  // The seek loop will align the exact tool once it mounts.
+  window.scrollBy({ top })
 }
 
 /** How long to wait for an anchored window to surface the target before giving up. */
@@ -233,10 +247,15 @@ export function useSeek(
         const el = findAlignElement(resolved, target.toolCallId)
         // Bring it closer if it's not mounted yet
         if (!el) {
-          virtuaRef.current?.scrollToIndex(resolved.index, {
-            align: 'start',
-            offset: -topPaddingPx,
-          })
+          const virtualizer = virtuaRef.current
+          if (target.toolCallId) {
+            approachToolRow(virtualizer, resolved.index, topPaddingPx)
+          } else {
+            virtualizer?.scrollToIndex(resolved.index, {
+              align: 'start',
+              offset: -topPaddingPx,
+            })
+          }
           return null
         }
 
@@ -247,6 +266,7 @@ export function useSeek(
         return delta
       },
       {
+        pending: () => !!target.toolCallId && coordinator.layoutPending,
         onDone: () => {
           if (!operationRef.current?.isCurrent()) return
           operationRef.current.finish()
@@ -254,7 +274,7 @@ export function useSeek(
         },
       },
     )
-  }, [topPadding, rowsRef, virtuaRef])
+  }, [topPadding, rowsRef, virtuaRef, coordinator])
 
   useEffect(
     () => () => {
@@ -341,8 +361,10 @@ export function useSeek(
         : undefined
       const workCollapsed = hiddenWorkId
         && !workExpansion.getSnapshot().has(hiddenWorkId)
+      const stagedWork = hiddenWorkId
+        && workExpansion.getProjection().get(hiddenWorkId)?.detailWindow
 
-      if (workCollapsed) {
+      if (hiddenWorkId && (workCollapsed || stagedWork)) {
         workExpansion.setOpen(hiddenWorkId, true)
         return
       }

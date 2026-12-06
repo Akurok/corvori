@@ -26,6 +26,7 @@ import {
   type ResolveWorkId,
   type WorkGroup,
   buildWorkLayout,
+  estimateWorkDetailHeight,
   latestReasoning,
 } from './work-layout'
 
@@ -53,6 +54,7 @@ type MessageRowKind =
       segmentIndex: number
       groupIndex: number
       workId?: string
+      estimatedWorkDetailHeight?: number
       promotedToolCallIds?: string[]
       grouped?: boolean
     }
@@ -361,7 +363,10 @@ export function buildRows(
         groupIndex: entry.groupIndex,
         ...senderGroup,
         ...summary,
-        ...(work && { workId: work.id }),
+        ...(work && {
+          workId: work.id,
+          estimatedWorkDetailHeight: estimateWorkDetailHeight(entry.group),
+        }),
         ...(first && grouped && { grouped }),
       })
       first = false

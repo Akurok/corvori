@@ -1,4 +1,5 @@
 const openStates = new Map<string, boolean>()
+let openKeys = new Set<string>()
 const listeners = new Set<() => void>()
 
 export const toolExpansion = {
@@ -11,14 +12,20 @@ export const toolExpansion = {
   get(key: string) {
     return openStates.get(key)
   },
+  getOpenKeys: () => openKeys as ReadonlySet<string>,
   set(keys: Iterable<string>, open: boolean) {
-    let changed = false
+    let next: Set<string> | undefined
     for (const key of keys) {
       if (openStates.get(key) === open) continue
       openStates.set(key, open)
-      changed = true
+      next ??= new Set(openKeys)
+      if (open) next.add(key)
+      else next.delete(key)
     }
-    if (changed) listeners.forEach((listener) => listener())
+    if (next) {
+      openKeys = next
+      listeners.forEach((listener) => listener())
+    }
   },
 }
 

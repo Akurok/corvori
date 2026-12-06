@@ -14,7 +14,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 import { useAction, useQuery } from 'convex/react'
 import { ArrowDownFromLineIcon, BanIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 
 import { useMessageList } from '../message-list/message-list-context'
 import { DeferredShellOutput } from './deferred-shell-output'
@@ -35,13 +35,13 @@ type ShellBlockProps = {
   alwaysExpand?: boolean
 }
 
-export function ShellBlock(props: ShellBlockProps) {
+export const ShellBlock = memo(function ShellBlock(props: ShellBlockProps) {
   return props.part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE ? (
     <ShellReadBlock {...props} />
   ) : (
     <ShellCommandBlock {...props} />
   )
-}
+})
 
 function ShellCommandBlock({
   part,
@@ -137,10 +137,13 @@ function ShellCommandBlock({
   const confirmedLive =
     attestedStatus === 'running' || attestedStatus === 'background'
 
-  const shellGroup = useShellGroup()
+  const reportRunning = useShellGroup()?.reportRunning
+  const { toolCallId } = part
   useEffect(() => {
-    shellGroup?.reportRunning(part.toolCallId, confirmedLive)
-  }, [shellGroup, part.toolCallId, confirmedLive])
+    if (!confirmedLive || !reportRunning) return
+    reportRunning(toolCallId, true)
+    return () => reportRunning(toolCallId, false)
+  }, [reportRunning, toolCallId, confirmedLive])
 
   const attestedWaiting =
     tailing && terminalMounted ? tail.waiting : liveJob?.waiting

@@ -1,3 +1,5 @@
+import type { RowTransition } from '@/lib/chat/row-expansion-state'
+
 type TransitionRow = {
   item: HTMLElement
   content: HTMLElement
@@ -9,7 +11,10 @@ type TransitionRow = {
 }
 
 /** Keeps each mounted run at its open spacing behind one moving clip edge. */
-export function positionTransitionContent(root: HTMLElement) {
+export function positionTransitionContent(
+  root: HTMLElement,
+  transitions: ReadonlyMap<string, RowTransition>,
+) {
   const panels = root.querySelectorAll<HTMLElement>(
     ':scope > [data-slot="virtualized-item"] > [data-slot="virtualized-row-transition"][data-state]',
   )
@@ -26,7 +31,11 @@ export function positionTransitionContent(root: HTMLElement) {
   }
 
   // Read every row before applying translations to the visible layers.
-  for (const rows of runs) positionRun(rows)
+  for (const rows of runs) {
+    const group = rows[0]!.group
+    const transition = group ? transitions.get(group) : undefined
+    positionRun(rows, transition?.detailWindow?.edge)
+  }
 }
 
 function sharesClip(previous: TransitionRow, row: TransitionRow) {
@@ -53,13 +62,12 @@ function measureTransitionRow(panel: HTMLElement): TransitionRow {
   }
 }
 
-function positionRun(rows: TransitionRow[]) {
-  const start = rows[0]!.top
-  const end = rows.at(-1)!.bottom
+function positionRun(rows: TransitionRow[], edge?: 'start' | 'end') {
+  const { top: start, clipStart, clipEnd } = revealBounds(rows, edge)
   let top = start
   for (const row of rows) {
-    const clipTop = start - top
-    const clipBottom = top + row.height - end
+    const clipTop = clipStart - top
+    const clipBottom = top + row.height - clipEnd
     row.content.style.setProperty(
       '--transition-content-offset',
       `${top - row.top}px`,
@@ -70,4 +78,33 @@ function positionRun(rows: TransitionRow[]) {
     )
     top += row.height + row.trailingSpace
   }
+}
+
+function revealBounds(rows: TransitionRow[], edge?: 'start' | 'end') {
+  const first = rows[0]!
+  const last = rows.at(-1)!
+  const start = first.top
+  const end = last.bottom
+  if (!edge) return { top: start, clipStart: start, clipEnd: end }
+
+  const fullHeight = rows.reduce(
+    (height, row) => height + row.height + row.trailingSpace,
+    -last.trailingSpace,
+  )
+  const reserved = rows.reduce(
+    (height, row) => height + row.bottom - row.top + row.trailingSpace,
+    -last.trailingSpace,
+  )
+  const available = Math.max(0, end - start)
+  const progress = fullHeight
+    ? Math.max(0, Math.min(1, reserved / fullHeight))
+    : 0
+  // Keep the reveal visible even when one detail reserves many viewports.
+  const reveal = fullHeight > innerHeight
+    ? Math.min(available, progress * innerHeight)
+    : available
+
+  return edge === 'end'
+    ? { top: end - fullHeight, clipStart: end - reveal, clipEnd: end }
+    : { top: start, clipStart: start, clipEnd: start + reveal }
 }

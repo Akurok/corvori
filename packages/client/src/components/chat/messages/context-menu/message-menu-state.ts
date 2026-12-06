@@ -18,6 +18,8 @@ type TextBlock = {
   address: PartAddress
 }
 
+const multipleRenderableGroups = new WeakMap<SegmentGroups[], boolean>()
+
 export type MenuState = {
   edit: {
     block?: TextBlock
@@ -55,11 +57,7 @@ export function resolveMessageMenuScope(
   const blockPart = group?.type === 'single' ? group.part : undefined
   const isReasoningBlock = Boolean(blockPart && isReasoningUIPart(blockPart))
   const hasBlockLevelStructure = hasBlockLevelParts(parts)
-  const renderableGroupCount = slices.reduce(
-    (sum, slice) => sum + slice.groups.filter(isRenderablePartGroup).length,
-    0,
-  )
-  const multiGroup = renderableGroupCount > 1
+  const multiGroup = hasMultipleRenderableGroups(slices)
   const hasDistinctBlock =
     multiGroup &&
     group !== undefined &&
@@ -73,6 +71,22 @@ export function resolveMessageMenuScope(
     hasBlockLevelStructure,
     hasDistinctBlock,
   }
+}
+
+function hasMultipleRenderableGroups(slices: SegmentGroups[]) {
+  const cached = multipleRenderableGroups.get(slices)
+  if (cached !== undefined) return cached
+
+  let count = 0
+  for (const slice of slices) {
+    for (const group of slice.groups) {
+      if (!isRenderablePartGroup(group) || ++count < 2) continue
+      multipleRenderableGroups.set(slices, true)
+      return true
+    }
+  }
+  multipleRenderableGroups.set(slices, false)
+  return false
 }
 
 export function getMessageContextMenuState(

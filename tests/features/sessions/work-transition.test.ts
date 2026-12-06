@@ -1,5 +1,5 @@
 import type { MessageRow } from '@/lib/chat/rows'
-import { projectWorkRows } from '@/lib/chat/work-rows'
+import { indexWorkRows, projectWorkRows } from '@/lib/chat/work-rows'
 import {
   WORK_TRANSITION_MS,
   createWorkExpansionStore,
@@ -97,4 +97,86 @@ test('a delayed preparation callback cannot reopen canceled work', () => {
   store.startOpening('work', preparing)
   expect(project(store)).toEqual([])
   expect(store.getTransitions().size).toBe(0)
+})
+
+test('projects only the opening prefix until the visible reveal finishes', () => {
+  const store = createWorkExpansionStore()
+  const footer = { kind: 'footer', messageId: 'm', key: 'footer' } as const
+  const tail = { ...rows[0]!, key: 'tail', messageId: 'later' }
+  const index = indexWorkRows([rows[0]!, footer, tail])
+  const project = () =>
+    index.project(
+      store.getSnapshot(),
+      store.getProjection(),
+      new Map(),
+    )
+
+  store.setOpen('work', true, new Set(), { pixels: 36, edge: 'start' })
+  const preparing = store.getProjection()
+  expect(project()).toEqual([rows[0], footer])
+  store.startOpening('work', preparing.get('work')!)
+  expect(store.getProjection()).toBe(preparing)
+  expect(project()).toEqual([rows[0], footer])
+
+  store.finishOpening('work', store.getTransitions().get('work')!)
+  expect(project()).toEqual([rows[0], footer, tail])
+  expect(project()[0]).toBe(rows[0]!)
+})
+
+test('cancels a staged handoff when work closes and bypasses staging on seek', () => {
+  const store = createWorkExpansionStore()
+  store.setOpen('work', true, new Set(), { pixels: 36, edge: 'end' })
+  store.startOpening('work', store.getProjection().get('work')!)
+  const stale = store.getTransitions().get('work')!
+  store.setOpen('work', false)
+  expect(store.getSnapshot().has('work')).toBe(false)
+  expect(store.getProjection().size).toBe(0)
+
+  store.setOpen('work', true, new Set(), { pixels: 36, edge: 'start' })
+  const reopened = store.getProjection()
+  store.finishOpening('work', stale)
+  expect(store.getProjection()).toBe(reopened)
+  store.setOpen('work', true)
+  expect(store.getSnapshot().has('work')).toBe(true)
+  expect(store.getProjection().size).toBe(0)
+})
+
+test('budgets tall grouped details from either edge of a work summary', () => {
+  const tall = { ...rows[0]!, key: 'tall', estimatedWorkDetailHeight: 160 }
+  const first = { ...rows[0]!, key: 'first' }
+  const last = { ...rows[0]!, key: 'last' }
+  const index = indexWorkRows([first, tall, last])
+
+  for (const edge of ['start', 'end'] as const) {
+    const store = createWorkExpansionStore()
+    store.setOpen('work', true, new Set(), { pixels: 108, edge })
+    const projected = index.project(
+      store.getSnapshot(),
+      store.getProjection(),
+      new Map(),
+    )
+    expect(projected).toEqual(edge === 'start' ? [first, tall] : [tall, last])
+  }
+})
+
+test('reversing a close keeps mounted details in a staged opening', () => {
+  const store = createWorkExpansionStore()
+  const middle = { ...rows[0]!, key: 'middle' }
+  const tail = { ...rows[0]!, key: 'tail' }
+  const index = indexWorkRows([rows[0]!, middle, tail])
+  const mounted = new Set([tail.key])
+  store.setOpen('work', true)
+  store.setOpen('work', false, mounted)
+  const closing = store.getTransitions().get('work')!
+  store.setOpen('work', true, mounted, { pixels: 36, edge: 'start' })
+  store.finishClosing('work', closing)
+
+  const projected = index.project(
+    store.getSnapshot(),
+    store.getProjection(),
+    new Map(),
+  )
+  expect(projected).toEqual([rows[0], tail])
+  expect(store.getTransitions().get('work')?.phase).toBe('opening')
+  store.setOpen('work', true)
 })

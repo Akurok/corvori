@@ -259,6 +259,8 @@ export function messageActivitySignature(message: UIMessage): string {
     .join('|')
 }
 
+const structureSignatures = new WeakMap<UIMessage['parts'], string>()
+
 /**
  * Signature of a message's structure that intentionally ignores text growth.
  * It changes on structural transitions such as a part being added or a tool
@@ -266,13 +268,19 @@ export function messageActivitySignature(message: UIMessage): string {
  * shrink, but stays stable while text/markdown merely streams in.
  */
 export function messageStructureSignature(message: UIMessage): string {
-  return message.parts
+  const cached = structureSignatures.get(message.parts)
+  if (cached !== undefined) return cached
+
+  const signature = message.parts
     .map((part) => {
-      const state =
-        'state' in part ? ((part as { state?: string }).state ?? '') : ''
+      const state = 'state' in part
+        ? ((part as { state?: string }).state ?? '')
+        : ''
       return `${part.type}:${state}`
     })
     .join('|')
+  structureSignatures.set(message.parts, signature)
+  return signature
 }
 
 export function sanitizeMessages(messages: UIMessage[]): UIMessage[] {
@@ -290,18 +298,36 @@ export function finalizeMessageParts<T extends UIMessage>(message: T): T {
   return { ...message, parts: parts as UIMessage['parts'] }
 }
 
+const messageText = new WeakMap<
+  UIMessage['parts'],
+  { text: string; count: number }
+>()
+
+function getMessageText(parts: UIMessage['parts']) {
+  const cached = messageText.get(parts)
+  if (cached) return cached
+
+  let text = ''
+  let count = 0
+  for (const part of parts) {
+    if (!isTextUIPart(part)) continue
+    text += part.text
+    count++
+  }
+  const result = { text, count }
+  messageText.set(parts, result)
+  return result
+}
+
 export function extractTextFromMessage(message: UIMessage): string {
-  return message.parts.reduce(
-    (acc, part) => (isTextUIPart(part) ? acc + part.text : acc),
-    '',
-  )
+  return getMessageText(message.parts).text
 }
 
 /** A message can be inline-edited when it is a single plain text part. */
 export function isEditableMessage(message: UIMessage): boolean {
   return (
-    !isOptimisticMessageId(message.id) &&
-    message.parts.filter(isTextUIPart).length === 1
+    !isOptimisticMessageId(message.id)
+    && getMessageText(message.parts).count === 1
   )
 }
 

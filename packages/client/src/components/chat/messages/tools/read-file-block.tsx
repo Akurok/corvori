@@ -5,8 +5,8 @@ import type { ToolUIPart } from 'ai'
 
 import { CollapsibleBlock } from '../collapsible-block'
 import { ToolIcon } from './tool-icon'
-import { ToolList, ToolListItem } from './tool-list'
 import { ToolShell } from './tool-shell'
+import { WindowedToolList } from './windowed-tool-list'
 
 type ReadFileInput = {
   path?: string
@@ -41,19 +41,25 @@ export function ReadFileBlock({
       leadingIcon={<ToolIcon name={ToolNames.READ_FILE_TOOL_NAME} />}
       label={label}
     >
-      <ToolList>
-        {parts.map((part) => (
-          <ToolListItem key={part.toolCallId}>
-            <ReadFileRow
-              part={part}
-              messageId={messageId}
-              forceError={toolErrors?.includes(part.toolCallId)}
-            />
-          </ToolListItem>
-        ))}
-      </ToolList>
+      <WindowedToolList
+        items={parts}
+        messageId={messageId}
+        itemHeight={20}
+        isActionable={isActionableRead}
+        renderItem={(part) => (
+          <ReadFileRow
+            part={part}
+            messageId={messageId}
+            forceError={toolErrors?.includes(part.toolCallId)}
+          />
+        )}
+      />
     </CollapsibleBlock>
   )
+}
+
+function isActionableRead(part: ToolUIPart) {
+  return part.state === 'approval-requested'
 }
 
 type ReadFileRowProps = {
