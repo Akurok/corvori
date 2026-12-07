@@ -25,6 +25,7 @@ import type { McpManifestEntry, ToolManifest } from './manifest'
 import { createExternalMcpTool } from './mcp'
 import { guardMcpApproval } from './mcpApproval'
 import { createMcpBrokerTools } from './mcpBroker'
+import type { McpConnected, McpFailed } from './mcpConnection'
 import type { McpOperationContext } from './mcpOperation'
 import { createMcpProtocolTools } from './mcpProtocol'
 import { createEditPlanTool, createEnterPlanModeTool, createExitPlanModeTool, createWritePlanTool, isPlanMode, withPlanModeReminders } from './plan'
@@ -192,12 +193,13 @@ export async function getEnabledTools(
         }
         : undefined,
       mcpFailed: ctx
-        ? async (runtimeId, key, reason) => {
+        ? async (runtimeId, key, reason, startupStderr) => {
           await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
             runtimeId,
             key,
             state: 'lost',
             reason,
+            startupStderr,
           })
         }
         : undefined,
@@ -293,20 +295,10 @@ type BuildContext = {
   planContext?: PlanToolContext
   execution?: StreamExecutionArgs
   omitActiveMedia?: boolean
-  mcpFailed?: (
-    runtimeId: Id<'mcpRuntimes'>,
-    key: string,
-    reason: string,
-  ) => Promise<void>
+  mcpFailed?: McpFailed
   mcpApprovals?: () => Promise<ToolApprovals | undefined>
   mcpOperation?: McpOperationContext
-  mcpConnected?: (
-    runtimeId: Id<'mcpRuntimes'>,
-    key: string,
-    bootId: string,
-    generation: string,
-    initialization?: string,
-  ) => Promise<boolean>
+  mcpConnected?: McpConnected
   mcpExecution?: McpExecution
 }
 

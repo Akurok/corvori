@@ -1,13 +1,14 @@
 import { validateToolkitManifest } from '@cv/core/types/toolkit'
 import type { ToolkitManifest } from '@cv/core/types/toolkit'
 
+import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { ToolkitPublishArgs } from '../../validators/toolkits'
 import { toolkitActor } from './access'
 import { assertConfigurationCapacity } from './capacity'
-import { publishComponents } from './components'
+import { componentRows, publishComponents } from './components'
 
 /** Publishes a validated snapshot and replaces affected runtime configurations. */
 export async function publish(ctx: MutationCtx, args: ToolkitPublishArgs) {
@@ -28,6 +29,14 @@ export async function publish(ctx: MutationCtx, args: ToolkitPublishArgs) {
   const id = await saveToolkit(ctx, row, args, actor._id, manifest)
   if (!row || revisionChanged) await publishComponents(ctx, id, args)
   await assertConfigurationCapacity(ctx, actor._id)
+  if (!row && args.connections.length) {
+    const servers = await componentRows(ctx, id)
+    await ctx.scheduler.runAfter(
+      0,
+      internal.actions.mcpCatalogs._probeToolkitQueue,
+      { serverIds: servers.map((server) => server._id), toolkitRevision: args.revision },
+    )
+  }
 
   return id
 }

@@ -81,6 +81,13 @@ export function validateToolkitManifest(value: unknown): ToolkitManifest {
   return manifest
 }
 
+/** Checks whether launch settings need a workspace before opening a connection. */
+export function toolkitRequiresWorkspace({ cwd, args, env }: WorkspaceSettings) {
+  return [cwd, ...(args ?? []), ...Object.values(env ?? {})].some((value) =>
+    value?.includes('${workspace}'),
+  )
+}
+
 /** Substitutes only the explicit workspace token; never interprets shell syntax. */
 export function toolkitWorkspaceSettings<T extends WorkspaceSettings>(
   settings: T,

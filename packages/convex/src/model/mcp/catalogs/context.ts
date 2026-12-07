@@ -17,6 +17,7 @@ type ServerSummary = {
   enabled: boolean
   count?: number
   error?: string
+  startupError?: string
   availableTools?: number
 }
 
@@ -44,21 +45,34 @@ export function mcpContextNote(
 
 function serverListItem(server: ServerSummary) {
   const status = server.enabled ? 'enabled' : 'disabled'
-  const item = `- ${inlineCode(server.name)} (${status}, ${toolCount(server)})`
-  return server.error
-    ? `${item}\n  - Catalog error: ${inlineCode(server.error)}`
-    : item
+  const lines = [
+    `- ${inlineCode(server.name)} (${status}, ${toolCount(server)})`,
+  ]
+  if (server.startupError) {
+    lines.push(`  - Startup failed: ${inlineCode(server.startupError)}`)
+  }
+  if (server.error) {
+    lines.push(`  - Catalog error: ${inlineCode(server.error)}`)
+  }
+  return lines.join('\n')
 }
 
-function toolCount({ count, availableTools }: ServerSummary) {
-  if (availableTools === undefined) {
-    if (count === undefined) return 'tool count unknown'
-    return `${count} ${count === 1 ? 'tool' : 'tools'} cataloged`
+function toolCount({
+  count,
+  error,
+  startupError,
+  availableTools,
+}: ServerSummary) {
+  if (count === undefined) {
+    if (startupError) return 'startup failed'
+    if (error) return 'catalog discovery failed'
+    return 'catalog not yet discovered'
   }
-  if (count !== undefined) {
-    return `${availableTools} of ${count} ${count === 1 ? 'tool' : 'tools'} available`
+  const tools = count === 1 ? 'tool' : 'tools'
+  if (availableTools === undefined || count === 0) {
+    return `${count} ${tools} cataloged`
   }
-  return `${availableTools} ${availableTools === 1 ? 'tool' : 'tools'} available`
+  return `${availableTools} of ${count} ${tools} available`
 }
 
 /** Keeps server labels and diagnostics on one line as literal Markdown. */
@@ -121,6 +135,7 @@ export async function prepareMcpCatalogContext(
         enabled: server.enabled,
         count: server.catalogCount,
         error: server.catalogError,
+        startupError: server.startupError,
         availableTools: server.enabled
           ? server.tools?.filter((tool) =>
               isMcpToolSelected(data.agent, server, tool),

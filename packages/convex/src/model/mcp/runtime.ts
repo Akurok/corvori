@@ -1,6 +1,6 @@
 import type { McpRuntimeScope } from '@cv/core/types'
 import type { McpServer } from '@cv/core/types'
-import { mcpConnectionSchema } from '@cv/core/types'
+import { MAX_MCP_STDERR_CHARS, mcpConnectionSchema } from '@cv/core/types'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -203,6 +203,8 @@ export async function connected(
     bootId: args.bootId,
     generation: args.generation,
     initialization,
+    reason: undefined,
+    startupStderr: undefined,
     updatedAt: Date.now(),
   })
 
@@ -339,6 +341,7 @@ async function reconnectRuntime(
     key: `${row._id}:${(row.epoch ?? 0) + 1}`,
     state: 'connecting',
     reason: undefined,
+    startupStderr: undefined,
     bootId: undefined,
     generation: undefined,
     initialization: undefined,
@@ -358,6 +361,8 @@ export async function updateStatus(
   await ctx.db.patch(row._id, {
     state: args.state,
     reason: args.reason,
+    startupStderr:
+      args.startupStderr?.slice(-MAX_MCP_STDERR_CHARS) ?? row.startupStderr,
     updatedAt: Date.now(),
   })
 }

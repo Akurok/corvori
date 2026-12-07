@@ -1,8 +1,11 @@
 import { RippleButton } from '@/components/ui'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
+import { capitalize } from '@cv/core/utils/strings'
 import { useAction, useMutation, usePaginatedQuery } from 'convex/react'
 import { useState } from 'react'
+
+type Operation = 'inspect' | 'disconnect' | 'reconnect'
 
 /** Shows saved session connections; reconnect starts lazily on the next tool call. */
 export function McpRuntimes({ serverKey }: { serverKey: string }) {
@@ -20,13 +23,15 @@ export function McpRuntimes({ serverKey }: { serverKey: string }) {
   const [details, setDetails] = useState('')
   const [busy, setBusy] = useState(false)
 
-  async function act(
-    runtimeId: Id<'mcpRuntimes'>,
-    operation: 'inspect' | 'disconnect' | 'reconnect',
-  ) {
+  async function act(runtimeId: Id<'mcpRuntimes'>, operation: Operation) {
     setBusy(true)
     try {
       if (operation === 'inspect') {
+        const row = rows.find((row) => row._id === runtimeId)
+        if (row?.startupStderr) {
+          setDetails([row.reason, row.startupStderr].filter(Boolean).join('\n'))
+          return
+        }
         const status = await inspect({ runtimeId })
         setDetails(
           status
@@ -63,7 +68,8 @@ export function McpRuntimes({ serverKey }: { serverKey: string }) {
           className="flex flex-wrap items-center gap-2 text-xs"
         >
           <span className="min-w-0 flex-1 truncate" title={row.sessionId}>
-            {row.sessionId}: {row.state}
+            {row.sessionId}:{' '}
+            {row.state === 'lost' && !row.bootId ? 'Startup failed' : row.state}
           </span>
           {(['inspect', 'disconnect', 'reconnect'] as const).map(
             (operation) => (
@@ -75,7 +81,7 @@ export function McpRuntimes({ serverKey }: { serverKey: string }) {
                 disabled={busy}
                 onClick={() => act(row._id, operation)}
               >
-                {operation}
+                {capitalize(operation)}
               </RippleButton>
             ),
           )}
@@ -90,7 +96,7 @@ export function McpRuntimes({ serverKey }: { serverKey: string }) {
         </RippleButton>
       )}
       {details && (
-        <pre className="max-h-40 overflow-auto text-xs whitespace-pre-wrap">
+        <pre className="max-h-40 min-w-0 overflow-auto text-xs break-words whitespace-pre-wrap">
           {details}
         </pre>
       )}

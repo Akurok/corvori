@@ -15,23 +15,24 @@ type Feedback = {
 export function useToolkitBindings(toolkitId: Id<'toolkits'>) {
   const servers = useQuery(api.toolkits.bindings, { toolkitId })
   const configure = useMutation(api.toolkits.component)
+  const testConnection = useMutation(api.mcpCatalogs.testToolkitConnection)
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback>()
 
-  async function save(args: FunctionArgs<typeof api.toolkits.component>) {
+  async function run(
+    serverId: Id<'mcpServers'>,
+    operation: () => Promise<unknown>,
+    message?: string,
+  ) {
     setBusy(true)
     setFeedback(undefined)
     try {
-      await configure(args)
-      setFeedback({
-        serverId: args.serverId,
-        message:
-          'Server settings saved. Existing connections were replaced if credentials changed.',
-      })
+      await operation()
+      if (message) setFeedback({ serverId, message })
       return true
     } catch (cause) {
       setFeedback({
-        serverId: args.serverId,
+        serverId,
         message: extractErrorMessage(cause),
         error: true,
       })
@@ -41,5 +42,17 @@ export function useToolkitBindings(toolkitId: Id<'toolkits'>) {
     }
   }
 
-  return { servers, busy, feedback, save }
+  function save(args: FunctionArgs<typeof api.toolkits.component>) {
+    return run(
+      args.serverId,
+      () => configure(args),
+      'Server settings saved.',
+    )
+  }
+
+  function test(serverId: Id<'mcpServers'>) {
+    return run(serverId, () => testConnection({ serverId }))
+  }
+
+  return { servers, busy, feedback, save, test }
 }

@@ -1,18 +1,15 @@
-import { MAX_TOOLKITS, toolkitManifestSchema } from '@cv/core/types/toolkit'
+import { MAX_TOOLKITS, toolkitManifestSchema, toolkitRequiresWorkspace } from '@cv/core/types/toolkit'
 
-import type { Id } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthQueryCtx } from '../../functions'
 import { requireRole } from '../../functions'
 import type { ToolkitListArgs } from '../../validators/toolkits'
 import * as Credentials from '../credentials'
+import { currentCatalogId } from '../mcp/servers'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { getMembership } from '../session/memberships'
-import {
-  availableToolkits,
-  ownedToolkit,
-  requireSelectionAccess,
-} from './access'
+import { availableToolkits, ownedToolkit, requireSelectionAccess } from './access'
 import { componentRows } from './components'
 
 export async function list(ctx: AuthQueryCtx, args: ToolkitListArgs) {
@@ -29,26 +26,37 @@ export async function list(ctx: AuthQueryCtx, args: ToolkitListArgs) {
   const agent = args.agentId ? await ctx.db.get(args.agentId) : null
 
   return Promise.all(
-    rows.map(async (row) => ({
-      ...row,
-      description: toolkitManifestSchema.shape.description.parse(
-        JSON.parse(row.manifest).description,
-      ),
-      selected: !!agent?.toolkitIds?.includes(row._id),
-      effective: active.some((item) => item._id === row._id),
-      cleanupPending: await pendingCleanupCount(ctx, row._id),
-    })),
+    rows.map(async (row) => {
+      const servers = await componentRows(ctx, row._id)
+      return {
+        ...row,
+        description: toolkitManifestSchema.shape.description.parse(
+          JSON.parse(row.manifest).description,
+        ),
+        selected: !!agent?.toolkitIds?.includes(row._id),
+        effective: active.some((item) => item._id === row._id),
+        catalogFailed: servers.some(
+          (server) => server.enabled && server.catalogError,
+        ),
+        catalogChecking: servers.some((server) => !!server.pendingCatalogId),
+        cleanupPending: await pendingCleanupCount(ctx, servers),
+      }
+    }),
   )
 }
 
-async function pendingCleanupCount(ctx: AuthQueryCtx, id: Id<'toolkits'>) {
+async function pendingCleanupCount(
+  ctx: AuthQueryCtx,
+  servers: Doc<'mcpServers'>[],
+) {
   let count = 0
-  for (const server of await componentRows(ctx, id)) {
+  for (const server of servers) {
     const pending = await ctx.db
       .query('mcpCleanups')
-      .withIndex('by_ownerId_serverKey', (q) =>
-        q.eq('scope.ownerId', server.ownerId).eq('scope.serverId', server.key),
-      )
+      .withIndex('by_ownerId_serverKey',
+        (q) =>
+          q.eq('scope.ownerId', server.ownerId).eq('scope.serverId',
+            server.key))
       .take(65 - count)
     count += pending.length
     if (count >= 65) return count
@@ -87,7 +95,7 @@ export async function sources(
   )
 }
 
-/** Lists credential names and component controls without exposing secret values or catalogs. */
+/** Lists component controls, credential names, and catalog summaries. */
 export async function bindings(
   ctx: AuthQueryCtx,
   args: { toolkitId: Id<'toolkits'> },
@@ -97,12 +105,25 @@ export async function bindings(
   const secrets = await Credentials.map(ctx, toolkit.ownerId, 'mcp-env')
   const servers = await componentRows(ctx, toolkit._id)
 
-  return servers.map((server) => ({
-    _id: server._id,
-    name: server.componentName!,
-    transport: server.transport,
-    enabled: server.enabled,
-    hasKey: keys.has(server.key),
-    secretEnvNames: Object.keys(JSON.parse(secrets.get(server.key) ?? '{}')),
-  }))
+  return Promise.all(
+    servers.map(async (server) => {
+      const catalogId = await currentCatalogId(ctx, server)
+      return {
+        _id: server._id,
+        name: server.componentName!,
+        serverKey: server.key,
+        transport: server.transport,
+        enabled: server.enabled,
+        catalogCount: catalogId ? server.catalogCount : undefined,
+        catalogError: server.catalogError,
+        catalogStartupStderr: server.catalogStartupStderr,
+        catalogChecking: !!server.pendingCatalogId,
+        requiresWorkspace: toolkitRequiresWorkspace(server),
+        hasKey: keys.has(server.key),
+        secretEnvNames: Object.keys(
+          JSON.parse(secrets.get(server.key) ?? '{}'),
+        ),
+      }
+    }),
+  )
 }

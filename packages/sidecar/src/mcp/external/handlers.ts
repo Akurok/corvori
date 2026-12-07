@@ -8,7 +8,7 @@ import { mcpCatalogRoutes } from './catalog-routes'
 import { listExternalTools } from './client'
 import { mcpOperationRoutes } from './operation-routes'
 import { mcpProtocolRoutes } from './protocol-routes'
-import { mcpRegistry } from './registry'
+import { McpStartupError, mcpRegistry } from './registry'
 import { assertMcpLease, mcpScopeSchema } from './scope'
 
 const scopedSchema = z.object({
@@ -51,6 +51,12 @@ export function externalMcpRoutes() {
       )
       return c.json(status)
     } catch (error) {
+      if (error instanceof McpStartupError) {
+        return c.json(
+          { error: error.message, startupStderr: error.stderr },
+          500,
+        )
+      }
       return ioError(c, error)
     }
   })

@@ -451,6 +451,7 @@ import type * as model_tool_yieldTurn from "../model/tool/yieldTurn.js";
 import type * as model_toolkits_access from "../model/toolkits/access.js";
 import type * as model_toolkits_actions from "../model/toolkits/actions.js";
 import type * as model_toolkits_capacity from "../model/toolkits/capacity.js";
+import type * as model_toolkits_catalogs from "../model/toolkits/catalogs.js";
 import type * as model_toolkits_components from "../model/toolkits/components.js";
 import type * as model_toolkits_execution from "../model/toolkits/execution.js";
 import type * as model_toolkits_observation from "../model/toolkits/observation.js";
@@ -1004,6 +1005,7 @@ declare const fullApi: ApiFromModules<{
   "model/toolkits/access": typeof model_toolkits_access;
   "model/toolkits/actions": typeof model_toolkits_actions;
   "model/toolkits/capacity": typeof model_toolkits_capacity;
+  "model/toolkits/catalogs": typeof model_toolkits_catalogs;
   "model/toolkits/components": typeof model_toolkits_components;
   "model/toolkits/execution": typeof model_toolkits_execution;
   "model/toolkits/observation": typeof model_toolkits_observation;

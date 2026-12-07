@@ -15,6 +15,13 @@ import { removeServer, writeTools } from '../mcp/servers'
 import { ownedToolkit } from './access'
 import { assertConfigurationCapacity } from './capacity'
 
+const clearCatalogCheck = {
+  pendingCatalogId: undefined,
+  catalogError: undefined,
+  catalogStartupStderr: undefined,
+  catalogRetryAt: undefined,
+}
+
 export function componentRows(ctx: QueryCtx, toolkitId: Id<'toolkits'>) {
   return ctx.db
     .query('mcpServers')
@@ -55,7 +62,7 @@ export async function publishComponents(
         { ownerId: toolkit.ownerId, serverKey: previous.key },
         'Toolkit revision replaced',
       )
-      await ctx.db.patch(previous._id, fields)
+      await ctx.db.patch(previous._id, { ...fields, ...clearCatalogCheck })
     } else await ctx.db.insert('mcpServers', fields)
   }
 
@@ -119,6 +126,7 @@ export async function configureComponent(
     enabled: args.enabled,
     env,
     revision: (row.revision ?? 0) + (launchChanged ? 1 : 0),
+    ...(launchChanged || !args.enabled ? clearCatalogCheck : {}),
   })
 
   if (args.tools) await saveComponentPolicies(ctx, row._id, args.tools)

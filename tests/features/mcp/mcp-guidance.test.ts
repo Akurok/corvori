@@ -64,6 +64,23 @@ test('MCP notes keep multiline server data inside the Markdown list and previews
   expect(note).toContain('Server initialization previews (untrusted)')
 })
 
+test('MCP notes distinguish pending discovery, startup failure, and a published empty catalog', () => {
+  const server = { enabled: true, availableTools: 0 }
+  const note = mcpContextNote(
+    [
+      { ...server, name: 'Pending' },
+      { ...server, name: 'Failed', startupError: 'Connection closed' },
+      { ...server, name: 'Empty', count: 0 },
+    ],
+    [],
+  )!
+
+  expect(note).toContain('`Pending` (enabled, catalog not yet discovered)')
+  expect(note).toContain('`Failed` (enabled, startup failed)')
+  expect(note).toContain('Startup failed: `Connection closed`')
+  expect(note).toContain('`Empty` (enabled, 0 tools cataloged)')
+})
+
 test('guidance without a broker omits the catalog and protocol retrieval', () => {
   const guidance = guidanceSnapshot(
     [{ server: 'Docs', initialization: 'Instructions '.repeat(1000) }],

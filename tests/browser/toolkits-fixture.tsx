@@ -8,8 +8,11 @@ import { useState } from 'react'
 
 import {
   changeManifest,
+  completeConnectionCheck,
   completeNextSkillSave,
+  failConnectionCheck,
   failNextToolkitOperation,
+  failToolkitStartup,
   holdSkillSaves,
   observeManifestChanges,
   toolkitEvents,
@@ -44,6 +47,11 @@ export function ToolkitsFixture() {
           <button onClick={holdSkillSaves}>Hold skill saves</button>
           <button onClick={completeNextSkillSave}>
             Complete next skill save
+          </button>
+          <button onClick={failToolkitStartup}>Fail toolkit startup</button>
+          <button onClick={failConnectionCheck}>Fail connection check</button>
+          <button onClick={completeConnectionCheck}>
+            Complete connection check
           </button>
           <button onClick={failNextToolkitOperation}>
             Fail next toolkit operation

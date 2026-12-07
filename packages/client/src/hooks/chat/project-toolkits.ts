@@ -37,7 +37,7 @@ export function useProjectToolkits(sessionId: Id<'sessions'>) {
     try {
       await link({ root })
       setMessage(
-        'Linked disabled. Enable and review it in Settings → Toolkits.',
+        'Toolkit linked. Review it in Settings → Toolkits.',
       )
     } catch (cause) {
       setMessage(extractErrorMessage(cause))

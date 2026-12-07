@@ -3,18 +3,12 @@
 import { api, internal } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx } from '@cv/convex/_generated/server'
-import type {
-  McpCatalogAppendArgs,
-  McpCatalogIdArgs,
-} from '@cv/convex/validators/mcpCatalogs'
+import { extractErrorMessage } from '@cv/convex/errors'
+import type { McpCatalogAppendArgs, McpCatalogIdArgs, ToolkitCatalogQueueArgs } from '@cv/convex/validators/mcpCatalogs'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import type { McpRuntimeScope } from '@cv/core/types'
-import {
-  MCP_DEFINITION_CONTENT_TYPE,
-  type McpCatalogSnapshot,
-  type McpDefinition,
-  mcpDefinitionSchema,
-} from '@cv/core/types/mcp-catalog'
+import { MAX_MCP_STDERR_CHARS } from '@cv/core/types/mcp'
+import { MCP_DEFINITION_CONTENT_TYPE, type McpCatalogSnapshot, type McpDefinition, mcpDefinitionSchema } from '@cv/core/types/mcp-catalog'
 
 import { sidecarUrl } from '../../sidecar'
 import { sidecarRequest } from '../../sidecarTransport'
@@ -24,6 +18,12 @@ type ActiveRefresh = {
   bootId: string
   generation: string
   expiresAt: number
+}
+
+class CatalogProbeError extends Error {
+  constructor(message: string, readonly startupStderr: string) {
+    super(message)
+  }
 }
 
 /** Bounds all refresh HTTP requests independently of the toolkit operation watcher. */
@@ -37,13 +37,21 @@ export async function catalogRequest<T>(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(route === 'probe' ? 65_000 : 60_000),
     }),
   )
 
-  const result = (await response.json()) as T & { error?: string }
-  if (!response.ok || result.error)
-    throw new Error(result.error ?? `MCP catalog HTTP ${response.status}`)
+  const result = (await response.json()) as T & {
+    error?: string
+    startupStderr?: string
+  }
+  if (!response.ok || result.error) {
+    const message = result.error ?? `MCP catalog HTTP ${response.status}`
+    if (typeof result.startupStderr === 'string') {
+      throw new CatalogProbeError(message, result.startupStderr)
+    }
+    throw new Error(message)
+  }
 
   return result
 }
@@ -92,18 +100,25 @@ export async function refreshCatalog(
       transport: snapshot.transport,
     }
   } catch (error) {
-    let message = error instanceof Error ? error.message : String(error)
-    for (const secret of secrets)
-      message = message.split(secret).join('[redacted]')
+    const redact = (text: string) =>
+      secrets.reduce(
+        (value, secret) => value.replaceAll(secret, '[redacted]'),
+        text,
+      )
+    const message = redact(extractErrorMessage(error))
     await ctx.runMutation(internal.mcpCatalogs._fail, {
       catalogId,
       error: message,
+      startupStderr: error instanceof CatalogProbeError
+        ? redact(error.startupStderr).slice(-MAX_MCP_STDERR_CHARS)
+        : undefined,
     })
     // eslint-disable-next-line preserve-caught-error
     throw new Error(message)
   } finally {
-    if (snapshot)
+    if (snapshot) {
       await catalogRequest('release', { id: snapshot.id }).catch(() => {})
+    }
   }
 }
 
@@ -118,8 +133,9 @@ async function copySnapshot(
   while (cursor !== null) {
     const page: { tools: McpDefinition[]; nextCursor: number | null } =
       await catalogRequest('page', { id: snapshot.id, cursor })
-    if (page.nextCursor !== null && page.nextCursor <= cursor)
+    if (page.nextCursor !== null && page.nextCursor <= cursor) {
       throw new Error('Invalid MCP snapshot cursor')
+    }
 
     const rows: McpCatalogAppendArgs['tools'] = []
     try {
@@ -152,15 +168,17 @@ async function copySnapshot(
         { catalogId },
       )
       for (const row of rows) {
-        if (!owned.includes(row.definitionRef))
+        if (!owned.includes(row.definitionRef)) {
           await ctx.storage.delete(row.definitionRef)
+        }
       }
       throw error
     }
     cursor = page.nextCursor
   }
-  if (count !== snapshot.count)
+  if (count !== snapshot.count) {
     throw new Error('Incomplete MCP discovery snapshot')
+  }
 }
 
 export async function expireCatalog(
@@ -168,8 +186,33 @@ export async function expireCatalog(
   args: McpCatalogIdArgs,
 ): Promise<void> {
   const more = await ctx.runMutation(internal.mcpCatalogs._expire, args)
-  if (more)
+  if (more) {
     await ctx.scheduler.runAfter(0, internal.actions.mcpCatalogs._expire, args)
+  }
+}
+
+/** Runs one probe at a time for the newly linked toolkit. */
+export async function probeToolkitQueue(
+  ctx: ActionCtx,
+  args: ToolkitCatalogQueueArgs,
+) {
+  const [serverId, ...remaining] = args.serverIds
+  if (!serverId) return
+  try {
+    const catalogId = await ctx.runMutation(
+      internal.mcpCatalogs._beginToolkitProbe,
+      { serverId, toolkitRevision: args.toolkitRevision },
+    )
+    if (catalogId) await refreshCatalog(ctx, catalogId)
+  } finally {
+    if (remaining.length) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.actions.mcpCatalogs._probeToolkitQueue,
+        { ...args, serverIds: remaining },
+      )
+    }
+  }
 }
 
 /** Starts settings discovery only after the existing saved configuration is accepted. */
@@ -216,10 +259,9 @@ export async function refreshStaleCatalogs(
         .runMutation(internal.mcpCatalogs._activeFailure, {
           ...execution,
           serverId: runtime.serverId as Id<'mcpServers'>,
-          error:
-            error instanceof Error
-              ? error.message
-              : 'MCP catalog refresh unavailable',
+          error: error instanceof Error
+            ? error.message
+            : 'MCP catalog refresh unavailable',
         })
         .catch(() => {})
     }

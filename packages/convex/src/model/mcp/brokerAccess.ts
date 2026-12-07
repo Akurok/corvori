@@ -11,6 +11,7 @@ import type { StreamExecutionArgs } from '../../validators/streams'
 import { assignName, findName } from './brokerNames'
 import {
   available,
+  catalogStartupFailures,
   target as catalogTarget,
   search as searchCatalog,
 } from './catalogs/access'
@@ -18,7 +19,13 @@ import { outputAccess, requireExecution } from './operations/access'
 
 /** Registers server labels without launching their processes. */
 export async function servers(ctx: MutationCtx, args: StreamExecutionArgs) {
-  const { stream, servers } = await available(ctx, args)
+  const { stream, servers, workspaceKey } = await available(ctx, args)
+  const startupFailures = await catalogStartupFailures(
+    ctx,
+    { sessionId: stream.sessionId, agentId: stream.agentId, workspaceKey },
+    servers,
+  )
+
   const named = []
   for (const server of servers) {
     const name = await assignName(
@@ -28,8 +35,13 @@ export async function servers(ctx: MutationCtx, args: StreamExecutionArgs) {
       server.recordId!,
       server.label || 'MCP server',
     )
-    named.push({ ...server, name })
+    named.push({
+      ...server,
+      name,
+      startupError: startupFailures.get(server.id),
+    })
   }
+
   return named
 }
 

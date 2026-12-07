@@ -341,9 +341,10 @@ test('feedback stays beside its control and inside the affected toolkit', async 
     name: 'Fixture Toolkit toolkit',
   })
   const other = page.getByRole('article', { name: 'Other Toolkit toolkit' })
-  await first
-    .getByRole('button', { name: /^(Expand|Collapse) Fixture Toolkit$/ })
-    .click()
+  const trigger = first.getByRole('button', {
+    name: /^(Expand|Collapse) Fixture Toolkit$/,
+  })
+  await trigger.click()
   await other
     .getByRole('button', { name: /^(Expand|Collapse) Other Toolkit$/ })
     .click()
@@ -359,25 +360,91 @@ test('feedback stays beside its control and inside the affected toolkit', async 
   await expect(refresh.locator('..').getByRole('status')).toHaveText(
     'Manifest refreshed.',
   )
-  await expect(other.getByRole('status')).toHaveCount(0)
-  await first
-    .getByRole('button', { name: /^(Expand|Collapse) Fixture Toolkit$/ })
-    .click()
+  const otherRefresh = other.getByRole('button', { name: 'Refresh manifest' })
+  await expect(otherRefresh.locator('..').getByRole('status')).toHaveCount(0)
+  await trigger.click()
   const remove = first.getByRole('button', {
     name: 'Remove Fixture Toolkit link',
   })
   await failNext.click()
   await remove.click()
-  await expect(remove.locator('..').getByRole('alert')).toHaveText(
-    'Fixture operation failed.',
+  const removeFeedback = first.getByText('Fixture operation failed.', {
+    exact: true,
+  })
+  await expect(removeFeedback).toHaveCount(1)
+  await expect(first.getByRole('alert')).toHaveCount(0)
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  const triggerBox = (await trigger.boundingBox())!
+  const removeBox = (await remove.boundingBox())!
+  expect(removeBox.y + removeBox.height / 2).toBeCloseTo(
+    triggerBox.y + triggerBox.height / 2,
+    0,
   )
-  await expect(
-    first.getByRole('button', { name: /^(Expand|Collapse) Fixture Toolkit$/ }),
-  ).toHaveAttribute('aria-expanded', 'false')
+  await trigger.click()
+  await expect(first.getByRole('alert')).toHaveText('Fixture operation failed.')
+  await expect(removeFeedback).toBeVisible()
+  await expect(other.getByRole('alert')).toHaveCount(0)
   await remove.click()
   await expect(first).toHaveCount(0)
   await expect(other).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('toolkit settings show saved startup diagnostics and prepare a reconnect', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=toolkits')
+  await page
+    .getByLabel('Toolkit directory', { exact: true })
+    .fill('/fixture/toolkit')
+  await page.getByRole('button', { name: 'Link', exact: true }).click()
+  const card = page.getByRole('article', { name: 'Fixture Toolkit toolkit' })
+  await card
+    .getByRole('button', {
+      name: 'Expand Fixture Toolkit',
+      exact: true,
+    })
+    .click()
+  await card.getByRole('button', { name: 'Expand Server settings' }).click()
+  await expect(card.getByText('Catalog not yet discovered')).toBeVisible()
+  await page.getByRole('button', { name: 'Fail toolkit startup' }).click()
+  await expect(card.getByText('fixture-chat: Startup failed')).toBeVisible()
+  await card.getByRole('button', { name: 'Inspect', exact: true }).click()
+  const diagnostic = card.getByText('Fixture startup prerequisite missing', {
+    exact: false,
+  })
+  await expect(diagnostic).toBeVisible()
+  await card.getByRole('button', { name: 'Reconnect', exact: true }).click()
+  await expect(card.getByText('fixture-chat: connecting')).toBeVisible()
+  await expect(
+    card.getByText('Reconnect prepared for the next tool call.'),
+  ).toBeVisible()
+  await expect(diagnostic).toHaveCount(0)
+  await page.getByRole('button', { name: 'Inspect toolkit events' }).click()
+  await expect(page.getByLabel('Toolkit events')).toContainText('"launches":0')
+})
+
+test('toolkit connection checks surface startup output and can be retried', async ({ page }) => {
+  await page.goto('/?fixture=toolkits')
+  await page.getByLabel('Toolkit directory', { exact: true }).fill('/fixture/toolkit')
+  await page.getByRole('button', { name: 'Link', exact: true }).click()
+  const card = page.getByRole('article', { name: 'Fixture Toolkit toolkit' })
+  await page.getByRole('button', { name: 'Fail connection check' }).click()
+  await expect(card.getByText('Connection check failed', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Expand Fixture Toolkit', exact: true }).click()
+  await card.getByRole('button', { name: 'Expand Server settings' }).click()
+  await expect(card.getByRole('alert')).toContainText('Connection closed')
+  await card.getByText('Startup output', { exact: true }).click()
+  await expect(card.getByText('Fixture build missing')).toBeVisible()
+
+  const check = card.getByRole('button', { name: 'Test connection' })
+  await check.click()
+  await expect(card.getByText('Testing connection…')).toBeVisible()
+  await expect(check).toBeDisabled()
+  await page.getByRole('button', { name: 'Complete connection check' }).click()
+  await expect(card.getByText('0 tools cataloged')).toBeVisible()
+  await expect(card.getByRole('alert')).toHaveCount(0)
+  await expect(check).toBeEnabled()
 })
 
 test('toolkit credential settings save hidden values without launching tools', async ({

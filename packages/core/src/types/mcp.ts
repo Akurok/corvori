@@ -117,6 +117,8 @@ export type McpRuntimeScope = {
   revision: string
 }
 
+export const MAX_MCP_STDERR_CHARS = 8192
+
 export type McpRuntimeStatus = {
   scope: McpRuntimeScope
   bootId: string

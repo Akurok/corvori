@@ -5,12 +5,23 @@ import { authMutation, authQuery } from './functions'
 import * as Access from './model/mcp/catalogs/access'
 import { sweepOrphanDefinitions } from './model/mcp/catalogs/cleanup'
 import * as Catalogs from './model/mcp/catalogs/records'
+import * as ToolkitCatalogs from './model/toolkits/catalogs'
 import * as V from './validators/mcpCatalogs'
 import { streamExecutionArgsValidator } from './validators/streams'
 
 export const begin = authMutation({
   args: V.catalogBeginValidator.fields,
   handler: Catalogs.begin,
+})
+
+export const testToolkitConnection = authMutation({
+  args: V.catalogBeginValidator.fields,
+  handler: ToolkitCatalogs.testConnection,
+})
+
+export const _beginToolkitProbe = internalMutation({
+  args: V.toolkitCatalogProbeValidator.fields,
+  handler: ToolkitCatalogs.beginProbe,
 })
 
 export const _sweepOrphans = internalMutation({

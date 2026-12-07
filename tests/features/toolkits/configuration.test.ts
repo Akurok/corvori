@@ -119,13 +119,13 @@ test('project discovery is per source, defaults off, and never changes activatio
   expect(f.rows('toolkits')).toHaveLength(0)
 })
 
-test('toolkit settings cannot launch catalog or protocol probes', async () => {
+test('standalone MCP settings reject toolkit catalog and protocol probes', async () => {
   const f = await fixture()
   const serverId = f.server._id as Id<'mcpServers'>
   await expect(beginCatalog(f.ctx, { serverId })).rejects.toMatchObject({
     data: {
       code: 403,
-      message: 'Toolkit servers are discovered by agents',
+      message: 'Use Test connection in Toolkits settings',
     },
   })
   const ctx = {

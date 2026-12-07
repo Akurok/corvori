@@ -28,6 +28,8 @@ type MutationOptions = {
 const optimisticSaves = new Set<OptimisticSave>()
 const pendingSaves: (() => void)[] = []
 let holdSaves = false
+let runtimeState: 'lost' | 'connecting' | undefined
+let catalogState: 'failed' | 'checking' | 'ready' | undefined
 let nextFailure = ''
 let selected = false
 let status = 'ready'
@@ -65,6 +67,18 @@ export function observeManifestChanges() {
 export function toolkitEvents() {
   return JSON.stringify({ events, launches })
 }
+export function failConnectionCheck() {
+  catalogState = 'failed'
+  update()
+}
+export function completeConnectionCheck() {
+  catalogState = 'ready'
+  update()
+}
+export function failToolkitStartup() {
+  runtimeState = 'lost'
+  update()
+}
 export function failNextToolkitOperation() {
   nextFailure = 'Fixture operation failed.'
 }
@@ -80,12 +94,36 @@ function query(name: string, args: Record<string, unknown>) {
       {
         _id: `${args.toolkitId}:engine`,
         name: 'engine',
+        serverKey: `${args.toolkitId}:engine`,
         transport: 'stdio',
         enabled: true,
         hasKey: false,
+        catalogChecking: catalogState === 'checking',
+        catalogCount: catalogState === 'ready' ? 0 : undefined,
+        catalogError: catalogState === 'failed' ? 'Connection closed' : undefined,
+        catalogStartupStderr:
+          catalogState === 'failed' ? 'Fixture build missing' : undefined,
         secretEnvNames: [...bindingNames],
       },
     ]
+  if (name === 'mcp:runtimes') {
+    const page =
+      runtimeState && args.serverKey === 'toolkit:engine'
+        ? [
+            {
+              _id: 'runtime',
+              sessionId: 'fixture-chat',
+              state: runtimeState,
+              reason: runtimeState === 'lost' ? 'Connection closed' : undefined,
+              startupStderr:
+                runtimeState === 'lost'
+                  ? 'Fixture startup prerequisite missing'
+                  : undefined,
+            },
+          ]
+        : []
+    return { page, isDone: true, continueCursor: '' }
+  }
   if (name === 'users:getProfile') return { _id: 'owner', role: 'admin' }
   if (name === 'toolkits:list')
     return [...linkedRoots].map(([toolkitId, root]) => ({
@@ -116,17 +154,27 @@ function query(name: string, args: Record<string, unknown>) {
           ? 'Manifest changed. Refresh to apply the updated configuration.'
           : undefined,
       cleanupPending: 0,
+      catalogFailed: catalogState === 'failed',
+      catalogChecking: catalogState === 'checking',
     }))
   return null
 }
 function mutate(name: string, args: Record<string, unknown>) {
   events.push(name)
   checkFailure(name)
+  if (name === 'mcpCatalogs:testToolkitConnection') catalogState = 'checking'
   if (name === 'toolkits:component') {
     for (const [name, value] of Object.entries(args.secretEnv ?? {})) {
       if (value) bindingNames.add(name)
       else bindingNames.delete(name)
     }
+  }
+  if (
+    name === 'mcp:controlRuntime' &&
+    args.runtimeId === 'runtime' &&
+    args.reconnect
+  ) {
+    runtimeState = 'connecting'
   }
   if (name === 'toolkits:select') {
     selected = Boolean(args.enabled)

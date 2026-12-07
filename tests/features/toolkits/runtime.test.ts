@@ -1,14 +1,24 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { connected } from '@cv/convex/model/mcp/runtime'
+import {
+  connected,
+  control,
+  owned,
+  runtimeScope,
+  updateStatus,
+} from '@cv/convex/model/mcp/runtime'
 import { _getExecution } from '@cv/convex/model/mcp/servers'
-import { createMcpBrokerTools } from '@cv/convex/model/tool/mcpBroker'
 import type { McpBrokerContext } from '@cv/convex/model/tool/mcpBroker'
+import { createMcpBrokerTools } from '@cv/convex/model/tool/mcpBroker'
 import { createMcpProtocolTools } from '@cv/convex/model/tool/mcpProtocol'
+import { configureComponent } from '@cv/convex/model/toolkits/components'
 import { publish } from '@cv/convex/model/toolkits/publication'
 import { select } from '@cv/convex/model/toolkits/selection'
+import { bindings } from '@cv/convex/model/toolkits/views'
 import { mcpCatalogRoutes } from '@cv/sidecar/mcp/external/catalog-routes'
 import { CatalogSnapshots } from '@cv/sidecar/mcp/external/catalog-snapshots'
+import { externalMcpRoutes } from '@cv/sidecar/mcp/external/handlers'
 import { mcpOperationRoutes } from '@cv/sidecar/mcp/external/operation-routes'
+import { mcpRegistry } from '@cv/sidecar/mcp/external/registry'
 import {
   inspectToolkit,
   toolkitConnections,
@@ -228,6 +238,176 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     ).toHaveLength(0)
   } finally {
     globalThis.fetch = original
+    await f.sidecar.close()
+    await rm(root, { recursive: true, force: true })
+  }
+}, 30_000)
+
+test('toolkit startup diagnostics survive cleanup and reconnect can publish an empty catalog', async () => {
+  const f = await mcpBackendFixture()
+  const root = await createTempDirectory('cv-toolkit-startup-')
+  const original = globalThis.fetch
+  const app = new Hono()
+  app.route('/mcp-ext', externalMcpRoutes())
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      app.fetch(new Request(input, init)),
+    { preconnect: original.preconnect },
+  )
+  const launcher = path.join(root, 'launch.mjs')
+  let serverKey: string | undefined
+  try {
+    await f.db.patch('owner', { subject: 'owner' })
+    await mkdir(path.join(root, '.agents'))
+    await writeFile(
+      path.join(root, '.agents/toolkit.json'),
+      JSON.stringify({
+        name: 'Repairable',
+        mcpServers: {
+          main: {
+            command: process.execPath,
+            args: ['--no-env-file', launcher, 'resource-only'],
+          },
+        },
+      }),
+    )
+    await writeFile(
+      launcher,
+      `
+      console.error('Missing build:', process.env.TEST_TOKEN)
+      process.exitCode = 1
+    `,
+    )
+    const snapshot = await inspectToolkit(root)
+    const toolkitId = await publish(f.ctx, {
+      subject: 'owner',
+      root,
+      revision: snapshot.revision,
+      manifest: JSON.stringify(snapshot.manifest),
+      connections: toolkitConnections(snapshot),
+    })
+    await select(f.ctx, { toolkitId, agentId: f.agentId, enabled: true })
+    const [binding] = await bindings(f.ctx, { toolkitId })
+    expect(binding.catalogCount).toBeUndefined()
+    serverKey = binding.serverKey
+    await configureComponent(f.ctx, {
+      serverId: binding._id,
+      enabled: true,
+      secretEnv: { TEST_TOKEN: 'synthetic-private-token' },
+    })
+    const broker = await createMcpBrokerTools({
+      operation: {
+        ctx: f.action,
+        execution: f.execution,
+        messageId: f.messageId,
+      },
+      current: (serverKey) =>
+        _getExecution(f.ctx, {
+          ...f.execution,
+          sessionId: f.sessionId,
+          agentId: f.agentId,
+          serverKey,
+        }),
+      connected: (runtimeId, key, bootId, generation) =>
+        connected(f.ctx, { runtimeId, key, bootId, generation }),
+      failed: (runtimeId, key, reason, startupStderr) =>
+        updateStatus(f.ctx, {
+          runtimeId,
+          key,
+          state: 'lost',
+          reason,
+          startupStderr,
+        }),
+    })
+    const criteria = {
+      query: '',
+      view: 'input' as const,
+      limit: 25,
+      offset: 0,
+      length: 1_000,
+    }
+    const options = { toolCallId: 'find-toolkit', messages: [], context: {} }
+    async function listToolkitServer() {
+      const page = (await broker.search_mcp_tools.execute!(
+        criteria,
+        options,
+      )) as {
+        servers: { name: string; count?: number; diagnostic?: string }[]
+      }
+      return page.servers.find((row) => row.name === 'Repairable: main')!
+    }
+
+    const pending = await listToolkitServer()
+    expect(pending.count).toBeUndefined()
+    expect(pending.diagnostic).toContain('Catalog not yet discovered')
+    expect(pending.diagnostic).not.toContain('MCP settings')
+    const input = { ...criteria, server: pending.name }
+    const startupError = Promise.resolve(
+      broker.search_mcp_tools.execute!(input, options),
+    ).catch((error: unknown) => error)
+    const failure = await startupError
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toContain('Connection closed')
+    expect((failure as Error).message).toContain('Toolkits settings')
+    expect(failure).not.toHaveProperty('stderr')
+    const failed = await listToolkitServer()
+    expect(failed.count).toBeUndefined()
+    expect(failed.diagnostic).toContain('Startup failed')
+    expect(failed.diagnostic).toContain('Toolkits settings')
+    expect(failed.diagnostic).not.toContain('Missing build')
+
+    const runtimeId = f
+      .rows('mcpRuntimes')
+      .find((row) => row.serverKey === serverKey)!._id as Id<'mcpRuntimes'>
+    const failedScope = runtimeScope(await owned(f.ctx, { runtimeId }))
+    await mcpRegistry.disconnect(failedScope)
+    expect(await owned(f.ctx, { runtimeId })).toMatchObject({
+      state: 'lost',
+      startupStderr: 'Missing build: [redacted]\n',
+    })
+    const otherOwner = { ...f.ctx, userId: 'other' as Id<'users'> }
+    await expect(owned(otherOwner, { runtimeId })).rejects.toThrow('Not found')
+
+    const recovered = new URL(
+      '../../fixtures/mcp/protocol.mjs',
+      import.meta.url,
+    )
+    await writeFile(launcher, `import ${JSON.stringify(recovered.href)}`)
+    await control(f.ctx, { runtimeId, reconnect: true })
+    const reconnecting = await owned(f.ctx, { runtimeId })
+    expect(reconnecting).toMatchObject({
+      state: 'connecting',
+      sessionId: f.sessionId,
+    })
+    expect(reconnecting.key).not.toBe(failedScope.key)
+    expect(reconnecting.startupStderr).toBeUndefined()
+    expect((await listToolkitServer()).diagnostic).toContain(
+      'Catalog not yet discovered',
+    )
+    expect(
+      await broker.search_mcp_tools.execute!(input, options),
+    ).toMatchObject({ tools: [], total: 0 })
+    expect(await listToolkitServer()).toMatchObject({ count: 0 })
+    expect((await listToolkitServer()).diagnostic).toBeUndefined()
+    expect(await bindings(f.ctx, { toolkitId })).toMatchObject([
+      { catalogCount: 0 },
+    ])
+
+    await configureComponent(f.ctx, {
+      serverId: binding._id,
+      enabled: true,
+      secretEnv: { TEST_TOKEN: 'updated-synthetic-token' },
+    })
+    expect((await listToolkitServer()).count).toBeUndefined()
+    const [updated] = await bindings(f.ctx, { toolkitId })
+    expect(updated.catalogCount).toBeUndefined()
+  } finally {
+    globalThis.fetch = original
+    for (const status of mcpRegistry.list()) {
+      if (status.scope.serverId === serverKey) {
+        await mcpRegistry.disconnect(status.scope)
+      }
+    }
     await f.sidecar.close()
     await rm(root, { recursive: true, force: true })
   }

@@ -161,6 +161,7 @@ export async function resolve(
           enabled = false
         }
       }
+      const catalogId = await currentCatalogId(ctx, server)
       return {
         toolkitId: server.toolkitId,
         recordId: server._id,
@@ -169,8 +170,8 @@ export async function resolve(
         ...launch,
         transport: server.transport,
         enabled,
-        catalogId: await currentCatalogId(ctx, server),
-        catalogCount: server.catalogCount,
+        catalogId,
+        catalogCount: catalogId ? server.catalogCount : undefined,
         catalogError: server.catalogError,
         brokerEnabled: server.brokerEnabled,
         apiKey: keys.get(server.key),
@@ -419,7 +420,10 @@ async function resolvedTools(
   }))
 }
 
-async function currentCatalogId(ctx: QueryCtx, server: Doc<'mcpServers'>) {
+export async function currentCatalogId(
+  ctx: QueryCtx,
+  server: Doc<'mcpServers'>,
+) {
   if (!server.catalogId) return undefined
   const catalog = await ctx.db.get(server.catalogId)
   return catalog?.configRevision === (server.revision ?? 0)

@@ -30,9 +30,19 @@ export type McpFailed = (
   runtimeId: Id<'mcpRuntimes'>,
   key: string,
   reason: string,
+  startupStderr?: string,
 ) => Promise<void>
 
 type Callbacks = { connected?: McpConnected; failed?: McpFailed }
+
+class McpStartupError extends ToolError {
+  constructor(
+    message: string,
+    readonly stderr: string,
+  ) {
+    super(message)
+  }
+}
 
 export function getSidecarUrl(path: string, root = sidecarUrl()) {
   return new URL(path, root).toString()
@@ -52,9 +62,17 @@ export async function externalRequest<T>(
       signal,
     }),
   )
-  const data = (await response.json()) as T & { error?: string }
-  if (!response.ok || data.error)
-    throw new ToolError(data.error ?? `HTTP ${response.status}`)
+  const data = (await response.json()) as T & {
+    error?: string
+    startupStderr?: string
+  }
+  if (!response.ok || data.error) {
+    const message = data.error ?? `HTTP ${response.status}`
+    if (typeof data.startupStderr === 'string') {
+      throw new McpStartupError(message, data.startupStderr)
+    }
+    throw new ToolError(message)
+  }
   return data
 }
 
@@ -77,8 +95,13 @@ export async function connectMcpRuntime(
       runtime.runtimeId,
       runtime.scope.key,
       error instanceof Error ? error.message : 'MCP connection lost',
+      error instanceof McpStartupError ? error.stderr : undefined,
     )
-    throw error
+    if (!(error instanceof McpStartupError)) throw error
+    const guidance = server.toolkitId
+      ? ' Reconnect this session in Toolkits settings after fixing the startup failure.'
+      : ''
+    throw new ToolError(`${error.message}${guidance}`)
   }
   const accepted = await callbacks.connected?.(
     runtime.runtimeId,
