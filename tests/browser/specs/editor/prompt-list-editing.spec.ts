@@ -96,3 +96,60 @@ test('Backspace removes an empty paragraph after a prompt list', async ({
   await editor.press('Backspace')
   await expect(editor.locator(':scope > p')).toHaveText(['Rules:', 'Request'])
 })
+
+test('Backspace clears an empty bullet list before deleting the prompt line', async ({
+  page,
+}) => {
+  const editor = await openTitlePrompt(page)
+  await editor.fill('A few things:')
+  await editor.press('End')
+  await editor.press('Enter')
+  await editor.pressSequentially('- x')
+  const list = editor.locator('ul')
+  await expect(list).toContainText('x')
+
+  await editor.press('Backspace')
+  await expect(list).toHaveCount(1)
+  await editor.press('Backspace')
+  await expect(list).toHaveCount(0)
+  const paragraphs = editor.locator(':scope > p')
+  await expect(paragraphs).toHaveText(['A few things:', ''])
+
+  await editor.press('Backspace')
+  await expect(paragraphs).toHaveText(['A few things:'])
+  await editor.pressSequentially(' next')
+  await expect(paragraphs).toHaveText(['A few things: next'])
+})
+
+test('Backspace edits heading markers before deleting the prompt line', async ({
+  page,
+}) => {
+  const editor = await openTitlePrompt(page)
+  await editor.fill('A few things:')
+  await editor.press('End')
+  await editor.press('Enter')
+  await editor.pressSequentially('## x')
+  const heading = editor.locator('h2')
+  await expect(heading).toHaveText('## x')
+
+  await editor.press('Backspace')
+  await expect(heading).toHaveText('##')
+  await editor.press('Backspace')
+  const paragraphs = editor.locator(':scope > p')
+  await expect(paragraphs).toHaveText(['A few things:', '##'])
+
+  await editor.pressSequentially('# ')
+  await expect(editor.locator('h3')).toHaveText('###')
+  await editor.press('ArrowLeft')
+  await editor.press('Backspace')
+  await expect(heading).toHaveText('##')
+
+  await editor.press('End')
+  await editor.press('Backspace')
+  await editor.press('Backspace')
+  await expect(paragraphs).toHaveText(['A few things:', '#'])
+  await editor.press('Backspace')
+  await expect(paragraphs).toHaveText(['A few things:', ''])
+  await editor.press('Backspace')
+  await expect(paragraphs).toHaveText(['A few things:'])
+})

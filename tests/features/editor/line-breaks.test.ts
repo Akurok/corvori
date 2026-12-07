@@ -44,6 +44,12 @@ function caretAtLineStart(e: Editor, needle: string): void {
   e.commands.setTextSelection(pos)
 }
 
+/** Presses Backspace through the editor's key handlers. */
+function pressBackspace({ view }: Editor): void {
+  const event = new KeyboardEvent('keydown', { key: 'Backspace' })
+  view.someProp('handleKeyDown', (handle) => handle(view, event))
+}
+
 describe('LineBreaks', () => {
   test('Enter inserts a line break, not a paragraph break', () => {
     const e = open('a')
@@ -88,6 +94,34 @@ describe('LineBreaks', () => {
     expect(serializeDocumentToMarkdown(e)).toBe(afterFirst)
   })
 
+  test('Backspace clears the bullet before removing its blank line', () => {
+    const prose = 'A few things:'
+    const item = 'item'
+    editor = new Editor({
+      extensions: editorKit({ collapseBlocks: true }),
+      content: `${prose}\n\n- ${item}`,
+      contentType: 'markdown',
+    })
+    const e = editor
+    caretAtLineStart(e, item)
+    const { from } = e.state.selection
+    e.commands.deleteRange({ from, to: from + item.length })
+    expect(e.state.selection.$from.parent.content.size).toBe(0)
+    expect(e.state.doc.lastChild?.type.name).toBe('bulletList')
+
+    pressBackspace(e)
+
+    expect(e.state.doc.childCount).toBe(2)
+    expect(e.state.doc.lastChild?.type.name).toBe('paragraph')
+    expect(e.state.selection.$from.parent.content.size).toBe(0)
+
+    pressBackspace(e)
+
+    expect(e.state.doc.childCount).toBe(1)
+    expect(e.state.doc.firstChild?.textContent).toBe(prose)
+    expect(e.state.selection.from).toBe(prose.length + 1)
+  })
+
   test.each([
     ['# Head', 1],
     ['- one', 2],
@@ -109,9 +143,7 @@ describe('LineBreaks', () => {
       expect(e.state.selection.$from.depth).toBe(1)
       expect(e.state.selection.$from.parent.content.size).toBe(0)
 
-      const event = new KeyboardEvent('keydown', { key: 'Backspace' })
-      const { view } = e
-      view.someProp('handleKeyDown', (handle) => handle(view, event))
+      pressBackspace(e)
 
       expect(e.state.doc.toJSON()).toEqual(original)
       expect(e.state.selection.from).toBe(blockEnd)

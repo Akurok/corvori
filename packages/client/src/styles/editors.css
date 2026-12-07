@@ -174,11 +174,12 @@
 .ProseMirror li + li,
 .ProseMirror li > :is(ul, ol),
 .ProseMirror :is(ul, ol) + :is(ul, ol) {
-  --message-block-gap: --spacing(2);
+  --message-block-gap: --spacing(0);
   margin-block-start: var(--message-block-gap);
 }
 
-.ProseMirror li > p {
+.ProseMirror li > p,
+[data-slot='chat-box'] .ProseMirror[data-slot='editor'] > p {
   @apply my-0 leading-normal;
 }
 
