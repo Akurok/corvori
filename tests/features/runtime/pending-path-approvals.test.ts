@@ -39,7 +39,7 @@ beforeAll(async () => {
   const { handleMcpRequest } = await import('@cv/sidecar/mcp/mcp')
   const app = new Hono()
     .all('/mcp',
-      (c) =>
+      async (c) =>
         pathServiceReady ? handleMcpRequest(c) : c.text('Unavailable', 503))
     .get('/shell/info', (c) =>
       c.json({

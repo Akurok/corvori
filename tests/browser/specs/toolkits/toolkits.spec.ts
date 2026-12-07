@@ -136,7 +136,7 @@ test('skill switches update immediately without disabling cards and roll back fa
   await complete.click()
   await expect(review).not.toBeChecked()
   await expect(include).not.toBeChecked()
-  await expect(card.getByRole('status')).toHaveCount(0)
+  await expect(card.getByRole('status')).toHaveText(['Catalog not yet discovered'])
   await page
     .getByRole('button', { name: 'Fail next toolkit operation' })
     .click()
@@ -405,7 +405,6 @@ test('toolkit settings show saved startup diagnostics and prepare a reconnect', 
       exact: true,
     })
     .click()
-  await card.getByRole('button', { name: 'Expand Server settings' }).click()
   await expect(card.getByText('Catalog not yet discovered')).toBeVisible()
   await page.getByRole('button', { name: 'Fail toolkit startup' }).click()
   await expect(card.getByText('fixture-chat: Startup failed')).toBeVisible()
@@ -432,9 +431,8 @@ test('toolkit connection checks surface startup output and can be retried', asyn
   await page.getByRole('button', { name: 'Fail connection check' }).click()
   await expect(card.getByText('Connection check failed', { exact: true })).toBeVisible()
   await card.getByRole('button', { name: 'Expand Fixture Toolkit', exact: true }).click()
-  await card.getByRole('button', { name: 'Expand Server settings' }).click()
   await expect(card.getByRole('alert')).toContainText('Connection closed')
-  await card.getByText('Startup output', { exact: true }).click()
+  await card.getByRole('button', { name: 'Expand Error output', exact: true }).click()
   await expect(card.getByText('Fixture build missing')).toBeVisible()
 
   const check = card.getByRole('button', { name: 'Test connection' })
@@ -442,7 +440,7 @@ test('toolkit connection checks surface startup output and can be retried', asyn
   await expect(card.getByText('Testing connection…')).toBeVisible()
   await expect(check).toBeDisabled()
   await page.getByRole('button', { name: 'Complete connection check' }).click()
-  await expect(card.getByText('0 tools cataloged')).toBeVisible()
+  await expect(card.getByText('0 tools discovered')).toBeVisible()
   await expect(card.getByRole('alert')).toHaveCount(0)
   await expect(check).toBeEnabled()
 })
@@ -461,7 +459,6 @@ test('toolkit credential settings save hidden values without launching tools', a
   await card
     .getByRole('button', { name: 'Expand Fixture Toolkit', exact: true })
     .click()
-  await card.getByRole('button', { name: 'Expand Server settings' }).click()
   await card
     .getByLabel('engine environment variable', { exact: true })
     .fill('TOKEN')
@@ -469,7 +466,7 @@ test('toolkit credential settings save hidden values without launching tools', a
     .getByLabel('engine credential value', { exact: true })
     .fill('private-credential')
   await card
-    .getByRole('button', { name: 'Save credential', exact: true })
+    .getByRole('button', { name: 'Add', exact: true })
     .click()
   await expect(
     card.getByText('TOKEN (value hidden)', { exact: true }),

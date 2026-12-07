@@ -18,8 +18,8 @@ The `package.json` contains most scripts you will need, including running tests.
 
 ## Scripts
 
-- `bun lint` - ESLint linting
-- `bun typecheck` - TypeScript type checking
+- `bun lint [paths]` - ESLint linting; pass paths for a focused run
+- `bun typecheck` - TypeScript 7 type checking
 - `bun format <paths>` - dprint formatting (requires args)
 - `bun test` - Run the small smoke suite
 - `bun run tests <feature>` - Run a feature's Bun tests (see `tests/README.md`)

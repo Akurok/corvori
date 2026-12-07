@@ -124,7 +124,7 @@ export function WorkBlock({
         )}
       >
         {summary.label}
-        {row.work.partial && ' · loaded portion'}
+        {row.work.partial && ' · partially loaded'}
       </span>
       <Accordion.Icon
         aria-hidden

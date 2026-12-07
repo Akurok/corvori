@@ -121,7 +121,7 @@ describe('shell approval through scoped MCP path checks', () => {
       process.env[key] = value
     }
     const { handleMcpRequest } = await import('@cv/sidecar/mcp/mcp')
-    const app = new Hono().all('/mcp', (c) =>
+    const app = new Hono().all('/mcp', async (c) =>
       available ? handleMcpRequest(c) : c.text('Unavailable', 503),
     )
     server = Bun.serve({ port: 0, fetch: app.fetch })

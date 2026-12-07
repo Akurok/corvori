@@ -242,6 +242,15 @@ Server processes use their normal garbage collection. The benchmark
 keeps the generated sessions and checkpoint records during the run, so
 retained process memory can include caches. Values are report-only.
 
+## Editor performance
+
+Run `bun run test:perf editor` to measure native TypeScript completion and
+diagnostics, plus ESLint diagnostics, after unsaved TSX edits. The probes cover
+toolkit bindings and the chat session view. The report at
+`test-results/perf/editor.json` gives the first request and warm p50/p95 for each
+operation. The run verifies that the expected completions and diagnostics
+arrive. Timing is report-only.
+
 ## CI
 
 PRs run smoke, lint, typecheck, and build. Manual CI dispatch selects a Bun suite

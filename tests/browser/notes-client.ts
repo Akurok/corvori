@@ -192,15 +192,12 @@ if (params.has('liveAuthors')) {
     refresh()
   })
   window.addEventListener('send-fixture-author-message', () => {
-    messages = [
-      messages[0],
-      {
-        ...message('new', 1.5),
-        role: 'assistant',
-        senderName: currentAuthorName(),
-      },
-      ...messages.slice(1),
-    ]
+    const reply = {
+      ...message('new', 1.5),
+      role: 'assistant',
+      senderName: currentAuthorName(),
+    }
+    messages = [messages[0], reply, ...messages.slice(1)]
     refresh()
   })
 }
@@ -1119,10 +1116,10 @@ const optimisticStore = {
 function query(name: string, args: Record<string, unknown>) {
   if (attachmentActions && name === 'chat:replyAttachment') {
     const original = messages.find((message) => message._id === args.messageId)
-    return (
-      original?.segments.flatMap(({ parts }) => parts).find(isFileUIPart) ??
-      null
+    const parts = original?.segments.flatMap<UIMessage['parts'][number]>(
+      ({ parts }) => parts,
     )
+    return parts?.find(isFileUIPart) ?? null
   }
   if (attachmentActions && name === 'attachments:getUrlMap') {
     const url = 'https://storage.example.test/first.png'
