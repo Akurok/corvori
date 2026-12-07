@@ -36,9 +36,14 @@ export const DEFAULT_YIELD_CONFIRM_MS = 5000
 /** Large plain text pastes become attachments at this UTF-8 byte size. */
 export const LARGE_PASTE_BYTES = 16 * 1024
 
-/** Default and maximum byte windows returned by read_attachment. */
-export const ATTACHMENT_READ_MAX_BYTES = 8 * 1024
+/** Byte budget for text file embedding and paging. */
+export const FILE_TEXT_MAX_BYTES = 50_000
+export const ATTACHMENT_READ_MAX_BYTES = FILE_TEXT_MAX_BYTES
 export const ATTACHMENT_READ_DEFAULT_BYTES = ATTACHMENT_READ_MAX_BYTES
+
+/** Limits for attaching image previews to provider requests. */
+export const ATTACHMENT_IMAGE_BYTE_LIMIT = 1024 * 1024
+export const ATTACHMENT_IMAGE_MAX_DIMENSION = 1000
 
 /** Compact edit_todo statuses mapped to their stored counterparts. */
 export const TODO_EDIT_STATUSES = {

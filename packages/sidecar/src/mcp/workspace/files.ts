@@ -1,26 +1,18 @@
-import type {
-  WorkspaceFileLink,
-  WorkspaceFileListing,
-} from '@cv/core/types/workspace'
-import {
-  MAX_DIR_ENTRIES,
-  MAX_TEXT_SNAPSHOT_CHARS,
-  detectWorkspaceMediaType,
-  isKnownTextMediaType,
-} from '@cv/core/workspace/files'
+import { FILE_TEXT_MAX_BYTES } from '@cv/core/const'
+import type { WorkspaceFileLink, WorkspaceFileListing } from '@cv/core/types/workspace'
+import { detectWorkspaceMediaType, isKnownTextMediaType, MAX_DIR_ENTRIES, WORKSPACE_BINARY_LINK_REASON, WORKSPACE_TEXT_LIMIT_REASON } from '@cv/core/workspace/files'
 import { spawn } from 'node:child_process'
 import { readdir, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { glob } from 'tinyglobby'
 import { z } from 'zod'
 
-import { readFilePrefix, utf8PrefixLength } from '../../files/read-text'
+import { readFilePrefix } from '../../files/read-text'
 import { withWorkspaceOperation, workspaceContextSchema } from './context'
 import { expandHome } from './paths'
 import { requireWorkspace, resolveExistingPath } from './workspace'
 
 const MAX_INDEX_FILES = 10_000
-const MAX_LINK_BINARY_BYTES = 5_000_000
 const GLOB_IGNORES = ['**/.git/**', '**/node_modules/**']
 
 export const listWorkspaceFilesSchema = z.object({
@@ -109,33 +101,30 @@ async function readWorkspaceFileLinkImpl(
   if (!target.isFile) throw new Error('Path is not a file')
 
   const mediaType = detectWorkspaceMediaType(target.relativePath)
-  const sample = await readFilePrefix(target.absolutePath, 4096)
-  const text = isTextContent(mediaType, sample.buffer)
-  const prefix = await readFilePrefix(
-    target.absolutePath,
-    text ? MAX_TEXT_SNAPSHOT_CHARS : MAX_LINK_BINARY_BYTES,
-  )
-  const buffer = prefix.buffer
+  return readTextLink(target.absolutePath, target.relativePath, mediaType)
+}
 
-  if (text) {
-    const raw = buffer.subarray(0, utf8PrefixLength(buffer)).toString('utf-8')
-    const truncated = prefix.truncated
-    const content = truncated
-      ? `${raw.slice(0, MAX_TEXT_SNAPSHOT_CHARS)}\n[truncated]`
-      : raw
-    return { kind: 'text', path: target.relativePath, content, truncated }
+async function readTextLink(filename: string, path: string, mediaType: string) {
+  const skipped = {
+    kind: 'skipped' as const,
+    path,
+    reason: WORKSPACE_BINARY_LINK_REASON,
   }
-
-  if (prefix.truncated) {
-    throw new Error('Linked file is too large')
+  if (
+    !isKnownTextMediaType(mediaType) && mediaType !== 'application/octet-stream'
+  ) {
+    return skipped
   }
+  const { buffer, truncated } = await readFilePrefix(filename,
+    FILE_TEXT_MAX_BYTES)
+  if (buffer.includes(0)) return skipped
+  if (truncated) return { ...skipped, reason: WORKSPACE_TEXT_LIMIT_REASON }
 
-  return {
-    kind: 'binary',
-    path: target.relativePath,
-    base64: buffer.toString('base64'),
-    mediaType,
-    filename: path.basename(target.relativePath),
+  try {
+    const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+    return { kind: 'text' as const, path, content, truncated: false }
+  } catch {
+    return skipped
   }
 }
 
@@ -193,15 +182,6 @@ async function globListFiles(root: string): Promise<string[]> {
   } catch {
     return []
   }
-}
-
-function isTextContent(mediaType: string, buffer: Buffer): boolean {
-  if (isKnownTextMediaType(mediaType)) return true
-  // Treat as text only if there's no NUL byte in a sample
-  if (mediaType === 'application/octet-stream') {
-    return !buffer.subarray(0, 4096).includes(0)
-  }
-  return false
 }
 
 export function listWorkspaceFiles(

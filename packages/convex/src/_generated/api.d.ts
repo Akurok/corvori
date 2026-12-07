@@ -87,6 +87,7 @@ import type * as model_attachments_files from "../model/attachments/files.js";
 import type * as model_attachments_imageDimensions from "../model/attachments/imageDimensions.js";
 import type * as model_attachments_media from "../model/attachments/media.js";
 import type * as model_attachments_names from "../model/attachments/names.js";
+import type * as model_attachments_providerContent from "../model/attachments/providerContent.js";
 import type * as model_attachments_transfers from "../model/attachments/transfers.js";
 import type * as model_auth_http from "../model/auth/http.js";
 import type * as model_avatars from "../model/avatars.js";
@@ -639,6 +640,7 @@ declare const fullApi: ApiFromModules<{
   "model/attachments/imageDimensions": typeof model_attachments_imageDimensions;
   "model/attachments/media": typeof model_attachments_media;
   "model/attachments/names": typeof model_attachments_names;
+  "model/attachments/providerContent": typeof model_attachments_providerContent;
   "model/attachments/transfers": typeof model_attachments_transfers;
   "model/auth/http": typeof model_auth_http;
   "model/avatars": typeof model_avatars;

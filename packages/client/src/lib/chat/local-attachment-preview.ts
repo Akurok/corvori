@@ -1,7 +1,8 @@
 import type { LocalFilePreview } from '@/hooks/file-previews'
 import { ACCEPTED_IMAGE_TYPES, ACCEPTED_VIDEO_TYPES } from '@/lib/io'
+import { ATTACHMENT_IMAGE_MAX_DIMENSION } from '@cv/core/const'
 
-const MAX_IMAGE_DIMENSION = 640
+const VIDEO_POSTER_MAX_DIMENSION = 640
 const thumbnails = new WeakMap<Blob, Promise<Blob | null>>()
 
 function localAttachmentKind(type: string, filename: string) {
@@ -35,7 +36,12 @@ export function getAttachmentThumbnail(file: Blob) {
 async function resizeImage(file: Blob) {
   const bitmap = await createImageBitmap(file)
   try {
-    return await drawThumbnail(bitmap, bitmap.width, bitmap.height)
+    return await drawThumbnail(
+      bitmap,
+      bitmap.width,
+      bitmap.height,
+      ATTACHMENT_IMAGE_MAX_DIMENSION,
+    )
   } finally {
     bitmap.close()
   }
@@ -45,8 +51,9 @@ async function drawThumbnail(
   source: CanvasImageSource,
   width: number,
   height: number,
+  maxDimension: number,
 ) {
-  const scale = Math.min(MAX_IMAGE_DIMENSION / Math.max(width, height), 1)
+  const scale = Math.min(maxDimension / Math.max(width, height), 1)
   const canvas = new OffscreenCanvas(
     Math.max(1, Math.round(width * scale)),
     Math.max(1, Math.round(height * scale)),
@@ -80,7 +87,12 @@ async function readVideoPoster(url: string, signal: AbortSignal) {
       video.src = url
     })
     signal.throwIfAborted()
-    return await drawThumbnail(video, video.videoWidth, video.videoHeight)
+    return await drawThumbnail(
+      video,
+      video.videoWidth,
+      video.videoHeight,
+      VIDEO_POSTER_MAX_DIMENSION,
+    )
   } finally {
     video.removeAttribute('src')
     video.load()

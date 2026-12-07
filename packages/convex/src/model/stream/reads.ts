@@ -1,7 +1,6 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { sha256 } from '@cv/core/sha256'
 import { SIDEBAR_STREAM_BATCH_SIZE } from '@cv/core/sidebar-streams'
-import { isKnownTextFile } from '@cv/core/workspace/files'
+import * as ToolNames from '@cv/core/tool-names'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
@@ -11,10 +10,7 @@ import { minRole } from '../../lib/roles'
 import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
-import {
-  activeAttachmentMessages,
-  hasLoadedAttachmentMedia,
-} from '../attachments/media'
+import { activeAttachmentMessages, hasLoadedAttachmentMedia, isAttachmentImage } from '../attachments/media'
 import { resolve as resolveMcpServers } from '../mcp/servers'
 import { getProcessingSegmentRow, withParts } from '../messageContents'
 import { getBySession as getPlan } from '../plans'
@@ -204,12 +200,9 @@ async function getActiveMediaState(ctx: QueryCtx, stream: Doc<'streams'>) {
     ),
   )
 
-  return attachments
-    .flat()
-    .some(
-      (attachment) =>
-        !isKnownTextFile(attachment.mediaType, attachment.filename),
-    )
+  return attachments.flat().some((attachment) =>
+    isAttachmentImage(attachment.mediaType)
+  )
 }
 
 export async function _hasActiveMedia(

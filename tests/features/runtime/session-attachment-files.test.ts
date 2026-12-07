@@ -1,4 +1,5 @@
 import { resolveAttachmentHistoryParts } from '@cv/convex/model/stream/attachmentHistory'
+import { FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import { canReplayToolContext } from '@cv/core/tool-context'
 import * as checkpointModule from '@cv/sidecar/checkpoints/manager'
 import { CheckpointManager } from '@cv/sidecar/checkpoints/manager'
@@ -247,7 +248,7 @@ test('duplicates working files and permanently fences a deleted root', async () 
   )
 })
 
-test('provides the original PDF reference alongside an active preview', async () => {
+test('keeps a PDF and its preview local while offering the original reference', async () => {
   const ctx = {
     runQuery: async () => ({
       storageId: 'original',
@@ -257,7 +258,11 @@ test('provides the original PDF reference alongside an active preview', async ()
       mediaType: 'application/pdf',
       byteLength: 99,
     }),
-    storage: { get: async () => new Blob(['preview']) },
+    storage: {
+      get: async () => {
+        throw new Error('unexpected blob read')
+      },
+    },
   } as never
   const part = {
     type: 'file',
@@ -275,13 +280,42 @@ test('provides the original PDF reference alongside an active preview', async ()
       type: 'text',
       text: expect.stringContaining('attachment:original/scan.pdf'),
     },
-    {
-      type: 'file',
-      url: 'data:image/jpeg;base64,cHJldmlldw==',
-      mediaType: 'image/jpeg',
-      filename: 'scan.pdf',
-    },
   ])
+})
+
+test('workspace links snapshot only complete text within the shared byte limit', async () => {
+  const context = workspace('file-link-limit')
+  const { cwd } = await resolveShellDirectory(context)
+  const text = 'é'.repeat(FILE_TEXT_MAX_BYTES / 2)
+  await writeFile(path.join(cwd, 'at-limit.ts'), text)
+  await writeFile(path.join(cwd, 'over-limit.ts'), text + 'x')
+  await writeFile(path.join(cwd, 'fixture.pdf'), '%PDF-1.7')
+
+  async function snapshot(file: string) {
+    const response = await app.request('/workspace/read-file', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...context, path: file }),
+    })
+    expect(response.ok).toBe(true)
+    return response.json()
+  }
+
+  expect(await snapshot('at-limit.ts')).toMatchObject({
+    kind: 'text',
+    truncated: false,
+    content: text,
+  })
+  expect(await snapshot('over-limit.ts')).toEqual({
+    kind: 'skipped',
+    path: 'over-limit.ts',
+    reason: 'text exceeds 50000 bytes',
+  })
+  expect(await snapshot('fixture.pdf')).toEqual({
+    kind: 'skipped',
+    path: 'fixture.pdf',
+    reason: 'only UTF-8 text files are included',
+  })
 })
 
 test('replays session notes only to agents with an effective file tool', () => {

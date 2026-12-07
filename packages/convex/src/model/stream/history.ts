@@ -1,9 +1,9 @@
 'use node'
 
-import * as ToolNames from '@cv/core/tool-names'
 import { contextNoteSegments } from '@cv/core/context-notes'
 import { selectedBuiltinTools } from '@cv/core/tool-capabilities'
 import { canReplayToolContext, TOOL_CONTEXT_POLICY_VERSION } from '@cv/core/tool-context'
+import * as ToolNames from '@cv/core/tool-names'
 import type { MessageRole } from '@cv/core/types/roles'
 import { block } from '@cv/core/utils/blocks'
 import { settleUnansweredToolParts } from '@cv/core/utils/tool-parts'
@@ -77,9 +77,7 @@ export async function buildProviderHistory(
   )
   const activeMediaMessages = activeAttachmentMessages(
     history,
-    data.stream.omitActiveMedia
-      ? undefined
-      : data.stream.contextBoundaryMessageId,
+    data.stream.contextBoundaryMessageId,
   )
   const readerEnabled = names.includes(ToolNames.READ_ATTACHMENT_TOOL_NAME)
   const archivedKindFor = await readArchivedAuthorKinds(
@@ -96,6 +94,7 @@ export async function buildProviderHistory(
       historyAgent,
       await resolveParts(ctx, message.parts, message.role, {
         mediaActive: activeMediaMessages.has(message._id),
+        omitMedia: data.stream.omitActiveMedia,
         readerEnabled,
         copyEnabled: names.includes(ToolNames.COPY_ATTACHMENT_TOOL_NAME),
         toolMediaActive: !data.stream.omitActiveMedia
@@ -153,7 +152,7 @@ export async function buildProviderHistory(
     tools: {
       ...execHistoryTools(),
       ...shellHistoryTools(),
-      ...attachmentHistoryTools(),
+      ...attachmentHistoryTools(ctx),
       ...readFileHistoryTools(),
       ...mcpHistoryTools(
         attributed,

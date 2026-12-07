@@ -100,6 +100,10 @@ function fixture(sessionId = 'session') {
   }
 
   const reads: boolean[] = []
+  const pixel = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  )
   const action = {
     runQuery: async (ref: never, args: StreamExecutionArgs) => {
       const name = getFunctionName(ref)
@@ -108,6 +112,7 @@ function fixture(sessionId = 'session') {
           storageId: 'preview',
           mediaType: 'image/png',
           filename: 'pixel.png',
+          byteLength: pixel.length,
         }
       }
       if (name === 'streams:_getProviderHistory') {
@@ -119,7 +124,7 @@ function fixture(sessionId = 'session') {
       )
       return result
     },
-    storage: { get: async () => new Blob([new Uint8Array([1, 2, 3])]) },
+    storage: { get: async () => new Blob([pixel]) },
   } as unknown as ActionCtx
   const snapshot: ProviderHistorySnapshot = {}
 

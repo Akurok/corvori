@@ -2,6 +2,11 @@ import * as ToolNames from '@cv/core/tool-names'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 
+export function isAttachmentImage(mediaType: string | undefined) {
+  const type = mediaType?.split(';', 1)[0]?.trim().toLowerCase()
+  return !!type?.startsWith('image/') && type !== 'image/svg+xml'
+}
+
 /** Finds user messages whose media belongs to the current response turn. */
 export function activeAttachmentMessages(
   history: Array<Pick<Doc<'messages'>, '_id' | 'role'>>,
@@ -36,9 +41,9 @@ export function hasLoadedAttachmentMedia(parts: unknown[]): boolean {
     }
     const output = (part as { output?: unknown }).output
     return (
-      typeof output === 'object' &&
-      output !== null &&
-      (output as { kind?: unknown }).kind === 'media'
+      typeof output === 'object'
+      && output !== null
+      && (output as { kind?: unknown }).kind === 'image'
     )
   })
 }

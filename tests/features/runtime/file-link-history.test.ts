@@ -1,4 +1,5 @@
 import { buildProviderHistory } from '@cv/convex/model/stream/history'
+import { FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import { describe, expect, test } from 'bun:test'
 import {
   providerData,
@@ -124,5 +125,48 @@ describe('provider file-link history', () => {
         ],
       },
     ])
+  })
+
+  test('skips legacy binary snapshots without fetching their blobs', async () => {
+    const message = userMessage([{
+      type: 'file-link',
+      path: 'doc.pdf',
+      snapshot: { kind: 'binary-ref', path: 'doc.pdf', storageId: 'blob_pdf' },
+    }])
+    const ctx = {
+      runQuery: async () => [message],
+      storage: {
+        get: async () => {
+          throw new Error('unexpected blob read')
+        },
+      },
+    } as never
+
+    const history = await buildProviderHistory(ctx, providerData(), [])
+    expect(history[0]?.content).toEqual([
+      { type: 'text', text: expect.stringContaining('status="skipped"') },
+    ])
+  })
+
+  test('does not inject text snapshots over the UTF-8 byte limit or already truncated', async () => {
+    const path = 'src/a.ts'
+    for (
+      const [content, truncated] of [
+        ['é'.repeat(FILE_TEXT_MAX_BYTES / 2) + 'x', false],
+        ['partial file', true],
+      ] as const
+    ) {
+      const message = userMessage([{
+        type: 'file-link',
+        path,
+        snapshot: { kind: 'text', path, content, truncated },
+      }])
+      const ctx = { runQuery: async () => [message] } as never
+
+      const history = await buildProviderHistory(ctx, providerData(), [])
+      expect(history[0]?.content).toEqual([
+        { type: 'text', text: expect.stringContaining('status="skipped"') },
+      ])
+    }
   })
 })

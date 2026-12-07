@@ -354,6 +354,7 @@ async function createManifestTool(
         && (createReadAttachmentTool(
           planContext.ctx,
           build.execution,
+          build.omitActiveMedia,
         ) as Promise<AnyTool>)
       )
     case ToolNames.READ_SKILL_TOOL_NAME:

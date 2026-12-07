@@ -138,11 +138,15 @@ export async function _get(
 
   const file = await ctx.db.get(attachment.fileId)
   if (!file) return null
+  const preview = file.previewStorageId
+    ? await ctx.db.system.get('_storage', file.previewStorageId)
+    : null
 
   return {
     storageId: file.storageId,
     previewStorageId: file.previewStorageId,
     previewMediaType: file.previewMediaType,
+    previewByteLength: preview?.size,
     mediaType: file.mediaType,
     filename: file.filename,
     byteLength: file.byteLength,

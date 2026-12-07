@@ -1,7 +1,6 @@
+import { FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import { open } from 'node:fs/promises'
 
-/** Bounds allocation and output, independently of the stored file's size. */
-export const TEXT_READ_BYTES = 50_000
 const SCAN_BYTES = 8 * 1024 * 1024
 const CHUNK_BYTES = 16 * 1024
 
@@ -25,7 +24,10 @@ export async function readTextPage(
     let position = Math.max(0, options.byteOffset ?? 0)
     let line = options.byteOffset === undefined ? 1 : (options.offset ?? 1)
     const offset = Math.max(1, options.offset ?? 1)
-    const budget = Math.min(TEXT_READ_BYTES, Math.max(1, options.maxBytes ?? TEXT_READ_BYTES)) // prettier-ignore
+    const budget = Math.min(
+      FILE_TEXT_MAX_BYTES,
+      Math.max(1, options.maxBytes ?? FILE_TEXT_MAX_BYTES),
+    )
     const output = Buffer.alloc(budget + 4)
     const chunk = Buffer.alloc(CHUNK_BYTES)
     let size = 0
