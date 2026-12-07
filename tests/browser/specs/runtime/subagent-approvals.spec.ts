@@ -63,6 +63,7 @@ test('approves locally with a note and keeps the parent queue synchronized', asy
   await page.goto('/?fixture=subagent-approvals&id=child')
   await expect(picker(page)).toBeVisible()
   await expect(picker(page)).toContainText('git push origin first')
+  await expect(picker(page)).not.toContainText('cwd:')
   await expect(
     page.getByRole('status', { name: 'Explore is waiting' }),
   ).toBeVisible()
@@ -100,6 +101,22 @@ test('approves locally with a note and keeps the parent queue synchronized', asy
     toolCallId: 'second',
     approved: false,
   })
+})
+
+test('displays the shared session alias in shell approvals', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=child&sessionApprovalPaths')
+  await expect(picker(page).getByText('cwd: session://', { exact: true }))
+    .toBeVisible()
+  await expect(
+    picker(page).getByText('session://tasks/report.txt', { exact: true }),
+  )
+    .toBeVisible()
+  await expect(
+    picker(page).getByText('/data/sidecar/sessions/parent-other/report.txt', {
+      exact: true,
+    }),
+  )
+    .toBeVisible()
 })
 
 test('shows a nested shell approval and restores it on reload', async ({ page }) => {

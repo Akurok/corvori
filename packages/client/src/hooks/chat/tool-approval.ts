@@ -31,6 +31,7 @@ export type PendingToolApproval = {
     approvalRecheckHold?: 'sandbox' | 'plan'
     approvalPaths?: string[]
     approvalPathStatus?: PathApprovalStatus
+    approvalSessionRoot?: string
     sandboxDenials?: ShellDenial[]
   }
 }

@@ -1,9 +1,10 @@
 'use node'
 
-import * as ToolNames from '@cv/core/tool-names'
 import type { PollResult } from '@cv/core/shell/job-protocol'
 import { shellRetry } from '@cv/core/shell/retry'
+import * as ToolNames from '@cv/core/tool-names'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
+import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
 import { pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
 import type { UIMessage } from 'ai'
 
@@ -16,11 +17,7 @@ import { checkShellToolPaths, checkToolPaths } from '../tool/paths'
 import { type prepare } from './engineSetup'
 
 export function hasAwaitingApproval(parts: UIMessage['parts']) {
-  return parts.some((part) => {
-    if (!part.type.startsWith('tool-')) return false
-    const toolPart = part as { state?: string }
-    return toolPart.state === 'approval-requested'
-  })
+  return parts.some(isPendingToolApproval)
 }
 
 export const FILE_MUTATION_TOOL_TYPES = new Set<string>([
@@ -48,17 +45,43 @@ export async function attachApprovalPreviews(
   const workspaceId = setup.workspace?.workspaceId
   if (!workspaceId) return parts
 
+  const [allowedPaths, approvalSessionRoot] = await Promise.all([
+    previewPaths(ctx, setup),
+    shellApprovalSessionRoot(setup, parts),
+  ])
   const context = {
     sessionId: setup.workspaceSessionId,
     workspaceId,
     workspace: setup.workspace,
     shell: setup.toolRuntime?.current.shell,
-    allowedPaths: await previewPaths(ctx, setup),
+    allowedPaths,
   }
-  const result = await Promise
-    .all(parts.map((part) => withApprovalPreview(ctx, context, part)))
+  const result = await Promise.all(parts.map(async (part) => {
+    const preview = await withApprovalPreview(ctx, context, part)
+    return approvalSessionRoot && isShellApproval(part)
+      ? { ...preview, approvalSessionRoot }
+      : preview
+  }))
 
   return result as UIMessage['parts']
+}
+
+function isShellApproval(part: UIMessage['parts'][number]) {
+  return part.type === ToolNames.SHELL_TOOL_PART_TYPE
+    && isPendingToolApproval(part)
+}
+
+async function shellApprovalSessionRoot(
+  setup: NonNullable<Awaited<ReturnType<typeof prepare>>>,
+  parts: UIMessage['parts'],
+) {
+  if (!setup.workspace?.sessionFiles || !parts.some(isShellApproval)) return
+
+  const location = await postSidecar<{ root: string }>('/session-files/root', {
+    sessionId: setup.workspaceSessionId,
+  }).catch(() => undefined)
+
+  return location?.root
 }
 
 async function previewPaths(
@@ -86,9 +109,7 @@ async function withApprovalPreview(
   context: ApprovalContext,
   part: UIMessage['parts'][number],
 ) {
-  if ((part as { state?: string }).state !== 'approval-requested') {
-    return part
-  }
+  if (!isPendingToolApproval(part)) return part
 
   const retry = part.type === ToolNames.SHELL_TOOL_PART_TYPE
     && shellRetry((part as { input?: unknown }).input)

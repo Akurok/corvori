@@ -7,13 +7,19 @@ import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
 const pathOverlap = new URLSearchParams(location.search).has('pathOverlap')
+const sessionApprovalPaths = new URLSearchParams(location.search).has(
+  'sessionApprovalPaths',
+)
+const sessionRoot = '/data/sidecar/sessions/parent'
 
 type Part = {
   approvalPathStatus?: 'paths'
+  approvalPaths?: string[]
+  approvalSessionRoot?: string
   approvalRecheck?: string
   type: 'tool-shell'
   toolCallId: string
-  input: { cmd: string }
+  input: { cmd: string; cwd?: string }
   state: string
   approval: { id: string; approved?: boolean; note?: string }
 }
@@ -22,7 +28,18 @@ const part = (id: string): Part => ({
   type: 'tool-shell',
   toolCallId: workspaceExec ? 'cell/workspace/' + id : id,
   ...(pathOverlap && { approvalPathStatus: 'paths' }),
-  input: { cmd: `git push origin ${id}` },
+  ...(sessionApprovalPaths && {
+    approvalPathStatus: 'paths',
+    approvalPaths: [
+      `${sessionRoot}/tasks/report.txt`,
+      `${sessionRoot}-other/report.txt`,
+    ],
+    approvalSessionRoot: sessionRoot,
+  }),
+  input: {
+    cmd: `git push origin ${id}`,
+    ...(sessionApprovalPaths && { cwd: sessionRoot }),
+  },
   state: 'approval-requested',
   approval: { id },
 })

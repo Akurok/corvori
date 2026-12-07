@@ -37,3 +37,19 @@ export function scopedDisplayPath(input: string, relativePath: string): string {
   if (!parsed.explicit) return relativePath
   return `${parsed.scope}://${relativePath === '.' ? '' : relativePath}`
 }
+
+/** Displays absolute paths under the managed session root using its alias. */
+export function aliasSessionPath(value: string, root?: string): string {
+  if (!root) return value
+
+  const windows = /^(?:[a-z]:[\\/]|\\\\)/i.test(root)
+  const target = windows ? value.replaceAll('\\', '/') : value
+  const base = (windows ? root.replaceAll('\\', '/') : root).replace(/\/+$/, '')
+  const comparable = windows ? target.toLowerCase() : target
+  const prefix = windows ? base.toLowerCase() : base
+  if (comparable === prefix) return 'session://'
+  if (!comparable.startsWith(`${prefix}/`)) return value
+
+  const relative = target.slice(base.length + 1).replace(/^\/+/, '')
+  return `session://${relative}`
+}

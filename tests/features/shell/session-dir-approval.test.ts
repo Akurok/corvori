@@ -1,5 +1,5 @@
 import { analyzeShellPathCandidates } from '@cv/convex/lib/tool/approval'
-import { withApprovalPaths } from '@cv/convex/model/stream/engineApproval'
+import { attachApprovalPreviews } from '@cv/convex/model/stream/engineApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import type { ShellToolOutput } from '@cv/core/types/tools'
@@ -60,13 +60,22 @@ async function needsApproval(
   return predicate({ cmd: command, cwd })
 }
 
-function approvalPreview(
+async function approvalPreview(
   command: string,
   overrides: Partial<WorkspaceToolContext> = {},
   cwd?: string,
 ) {
-  return withApprovalPaths(
-    { ...context, ...overrides },
+  const setup = {
+    stream: { sessionId: 'invoking-child' },
+    agent: {},
+    workspace: overrides.workspace ?? context.workspace,
+    workspaceSessionId: context.sessionId,
+    toolRuntime: { current: { shell: overrides.shell } },
+  } as Parameters<typeof attachApprovalPreviews>[1]
+  const action = {
+    runQuery: async () => undefined,
+  } as unknown as Parameters<typeof attachApprovalPreviews>[0]
+  const [preview] = await attachApprovalPreviews(action, setup, [
     {
       type: 'tool-shell',
       state: 'approval-requested',
@@ -74,7 +83,8 @@ function approvalPreview(
       approval: { id: 'test' },
       input: { cmd: command, cwd },
     },
-  )
+  ])
+  return preview
 }
 
 describe.skipIf(process.platform === 'win32')(
@@ -132,6 +142,8 @@ describe.skipIf(process.platform === 'win32')(
       expect(await approvalPreview(command, {}, cwd)).toMatchObject({
         approvalPathStatus: 'paths',
         approvalPaths: [external, ignored],
+        approvalSessionRoot: sessionRoot,
+        input: { cmd: command, cwd },
       })
       expect(await needsApproval(command, {}, cwd)).toBe(true)
       const approved = {

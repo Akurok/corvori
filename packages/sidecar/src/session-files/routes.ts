@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { checkpoints } from '../checkpoints/manager'
 import { withWorkspaceOperation } from '../mcp/workspace/context'
 import { duplicateDirectory, removeDirectory } from './lifecycle'
-import { assertSessionDirectoryLive, sessionFilePath } from './storage'
+import { assertSessionDirectoryLive, sessionDirectory, sessionFilePath } from './storage'
 import {
   commitCopy,
   publishSnapshot,
@@ -84,6 +84,13 @@ function writeTransfer<T>(
 
 export function sessionFileRoutes() {
   const app = new Hono()
+
+  app.post('/root', async (c) => {
+    const { sessionId } = z.object({ sessionId: z.string() }).parse(
+      await c.req.json(),
+    )
+    return c.json({ root: sessionDirectory(sessionId) })
+  })
 
   app.post('/stage-copy', async (c) => {
     const input = copy.parse(await c.req.json())
