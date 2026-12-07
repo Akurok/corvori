@@ -4,7 +4,7 @@ import { normalizeReasoningEffort } from '@cv/core/model-reasoning'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
 import type { ModelReasoning, ReasoningEffort } from '@cv/core/types'
 
-import { omitLargeStrings } from '../stream/transformers'
+import { writePayloadLog } from '../stream/payloadLog'
 import { providerReasoningField, resolveModelReasoning } from './known'
 import {
   type ProviderPlaceholderResolvers,
@@ -84,7 +84,7 @@ export function createProviderFetch({
       ? await transformRequest(combined, parameters, resolvePlaceholder)
       : { ...combined, ...parameters }
     if (onRequest) {
-      await onRequest(JSON.stringify(omitLargeStrings(merged), null, 2))
+      await writePayloadLog(merged, onRequest)
     }
 
     return adaptResponse(

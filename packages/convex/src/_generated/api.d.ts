@@ -352,6 +352,7 @@ import type * as model_stream_lifecycleProgress from "../model/stream/lifecycleP
 import type * as model_stream_lifecycleReservations from "../model/stream/lifecycleReservations.js";
 import type * as model_stream_lifecycleTerminal from "../model/stream/lifecycleTerminal.js";
 import type * as model_stream_operations from "../model/stream/operations.js";
+import type * as model_stream_payloadLog from "../model/stream/payloadLog.js";
 import type * as model_stream_providerCacheId from "../model/stream/providerCacheId.js";
 import type * as model_stream_providerHistory from "../model/stream/providerHistory.js";
 import type * as model_stream_providerRequests from "../model/stream/providerRequests.js";
@@ -903,6 +904,7 @@ declare const fullApi: ApiFromModules<{
   "model/stream/lifecycleReservations": typeof model_stream_lifecycleReservations;
   "model/stream/lifecycleTerminal": typeof model_stream_lifecycleTerminal;
   "model/stream/operations": typeof model_stream_operations;
+  "model/stream/payloadLog": typeof model_stream_payloadLog;
   "model/stream/providerCacheId": typeof model_stream_providerCacheId;
   "model/stream/providerHistory": typeof model_stream_providerHistory;
   "model/stream/providerRequests": typeof model_stream_providerRequests;

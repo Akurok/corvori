@@ -1,8 +1,9 @@
 /// <reference types="bun-types" />
+import { fileURLToPath } from 'node:url'
+import { omitLargeStrings } from '@cv/convex/model/stream/payloadLog'
 import {
   formatStreamWarnings,
   normalizeUnsupportedWarnings,
-  omitLargeStrings,
   stripProviderMetadata,
 } from '@cv/convex/model/stream/transformers'
 import { describe, expect, test } from 'bun:test'
@@ -215,6 +216,35 @@ describe('omitLargeStrings', () => {
     expect(result.dataUrl).toBe(
       `data:image/png;base64,[omitted binary data ${base64.length} chars]`,
     )
+  })
+
+  test('redacts multi-megabyte base64 runs in the Node runtime', async () => {
+    const entrypoint = new URL(
+      '../../../packages/convex/src/model/stream/payloadLog.ts',
+      import.meta.url,
+    )
+    const { outputs } = await Bun.build({
+      entrypoints: [fileURLToPath(entrypoint)],
+      target: 'node',
+    })
+    const script = new Blob([
+      await outputs[0].text(),
+      `
+      import assert from 'node:assert/strict';
+      const base64 = 'A'.repeat(12 * 1024 * 1024) + 'AA==';
+      const prefix = 'data:application/octet-stream;name=test;base64,';
+      const redacted = '[omitted binary data ' + base64.length + ' chars]';
+      assert.equal(omitLargeStrings(prefix + base64), prefix + redacted);
+      assert.equal(omitLargeStrings('before ' + base64 + ' after'),
+        'before ' + redacted + ' after');
+    `,
+    ])
+    const node = Bun.spawnSync(['node', '--input-type=module'], {
+      stdin: script,
+    })
+
+    expect(node.stderr.toString()).toBe('')
+    expect(node.exitCode).toBe(0)
   })
 
   test('preserves structure and stays JSON-serializable', () => {

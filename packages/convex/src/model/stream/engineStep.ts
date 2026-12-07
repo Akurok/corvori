@@ -25,6 +25,7 @@ import { STEP_DEADLINE_GRACE_MS } from './engineWatchdog'
 import { STEP_DEADLINE_REASON } from './engineWatchdog'
 import { watchForStop } from './engineWatchdog'
 import { collectRespondedApprovalNotes, insertApprovalNoteMessages } from './history'
+import { writePayloadLog } from './payloadLog'
 import { assertProviderStepOutput, hasReplayableToolOutputSince } from './retry'
 import { isPendingSleep } from './sleep'
 import { toolStateSignature, withoutFileImageBytes } from './toolOutput'
@@ -85,7 +86,6 @@ export async function consumeProviderStep(
     },
     {
       deduplicateToolCallIds,
-      omitLargeStrings,
       formatStreamWarnings,
       normalizeUnsupportedWarnings,
       stripProviderMetadata,
@@ -321,19 +321,16 @@ export async function consumeProviderStep(
     const lastStep = steps.at(-1)
     const finishReason = lastStep?.finishReason
 
-    const lastResponseBody = JSON.stringify(
-      omitLargeStrings({ parts: latestParts, usage, finishReason }),
-      null,
-      2,
+    const response = { parts: latestParts, usage, finishReason }
+    await writePayloadLog(response, (responseBody) =>
+      patchSessionLogBody(ctx, {
+        body: buildSessionLogBody({
+          requestBody: setup.requestLog.body,
+          responseBody,
+        }),
+        execution,
+      })
     )
-
-    await patchSessionLogBody(ctx, {
-      body: buildSessionLogBody({
-        requestBody: setup.requestLog.body,
-        responseBody: lastResponseBody,
-      }),
-      execution,
-    })
 
     const needsSummaryText = command.kind === 'compact'
       && command.thresholdResume
