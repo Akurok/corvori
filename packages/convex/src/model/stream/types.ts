@@ -19,6 +19,7 @@ export type StreamContext = {
   stream: RunningStream
   session: Session
   environment: Record<string, unknown>
+  manualCompactionQueued: boolean
   toolApprovals?: ToolApprovals
   agent: AgentWithHome
   hasStoredMcpOutput?: boolean

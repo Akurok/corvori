@@ -9,6 +9,7 @@ import { prepareCapabilities } from './model/stream/capabilities'
 import { prepareMcpContext, prepareWorkspaceContext } from './model/stream/contextNotes'
 import * as StreamLifecycle from './model/stream/lifecycle'
 import * as StreamMeta from './model/stream/lifecycleMeta'
+import { _startManualCompaction as startManualCompaction } from './model/stream/manualCompaction'
 import * as ProviderHistory from './model/stream/providerHistory'
 import * as ProviderRequests from './model/stream/providerRequests'
 import * as StreamReads from './model/stream/reads'
@@ -110,6 +111,11 @@ export const _continue = internalMutation({
 export const _compactAtThreshold = internalMutation({
   args: V.compactAtThresholdArgsValidator.fields,
   handler: compactAtThreshold,
+})
+
+export const _startManualCompaction = internalMutation({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: startManualCompaction,
 })
 
 export const _recordStep = internalMutation({

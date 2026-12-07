@@ -1,7 +1,7 @@
 'use node'
 
 import { hasPendingYield } from '@cv/core/utils/yield'
-import { isScriptChild, pendingExecScript } from '@cv/core/workspace/exec'
+import { isScriptChild } from '@cv/core/workspace/exec'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
@@ -44,12 +44,11 @@ export async function resumeToolBatch(
   const parts = setup.output.parts
   const awaitingSleep = parts.some(isPendingSleep)
   const awaitingYield = hasPendingYield(parts) // dprint-ignore
-  const pendingBatch = parts.some(pendingExecScript) || awaitingYield || awaitingSleep
 
-  const approvedDirectCall = pendingBatch
-    && parts.some(part =>
-      !isScriptChild(part) && isApprovedToolAwaitingExecution(part)
-    )
+  // Give queued compaction a boundary between approval settlement and dispatch.
+  const approvedDirectCall = parts.some(part =>
+    !isScriptChild(part) && isApprovedToolAwaitingExecution(part)
+  )
   if (approvedDirectCall) {
     const result = await consumeProviderStep(ctx, execution, setup,
       windowDeadline, true)

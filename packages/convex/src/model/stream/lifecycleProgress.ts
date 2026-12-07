@@ -23,6 +23,7 @@ import { interruptRun } from '../tasks/outcomes'
 import { ownsExecution } from './execution'
 import { isHistoricalTurn } from './historyBoundary'
 import { renewStreamLease, STREAM_LEASE_MS } from './lease'
+import { startQueuedStepCompaction } from './manualCompaction'
 import { isPendingSleep, reserveDirectSleeps } from './sleep'
 
 export async function _patchMessage(
@@ -150,6 +151,7 @@ export async function _continue(
     && (row.parts.some(pendingExecScript) || hasPendingYield(row.parts)
       || hasPendingQuestions(row.parts) || row.parts.some(isPendingSleep))
   ) return true
+  if (await startQueuedStepCompaction(ctx, stream)) return false
   if (await consumeInterjections(ctx, stream)) return true
 
   // Split a large turn: seal the active segment and stream into a fresh

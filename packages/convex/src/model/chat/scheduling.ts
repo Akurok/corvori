@@ -8,6 +8,7 @@ import * as Events from '../scheduledEvents'
 import * as Memberships from '../session/memberships'
 import { requestImmediateStop } from '../stream/stop'
 import { insertCommandChip } from './commandChips'
+import { clearQueuedCompactions, readQueuedCompaction, startQueuedCompaction } from './compactionQueue'
 import { executeCompact } from './send'
 
 export async function timeout(
@@ -156,6 +157,7 @@ export async function handleStreamEnd(
   ctx: MutationCtx,
   stream: Doc<'streams'>,
   outcome: StreamEndOutcome,
+  handOff = false,
 ): Promise<boolean> {
   const targeted = await Events.listByTarget(ctx, stream._id)
   for (const event of targeted) {
@@ -164,17 +166,49 @@ export async function handleStreamEnd(
     }
   }
 
-  if (stream.command.kind !== 'invoke') return false
+  if (stream.command.kind === 'compact') {
+    await clearQueuedCompactions(ctx, stream.sessionId)
+    return false
+  }
+
+  // Let the successor claim the handoff, then compact before its provider call.
+  if (handOff && (await readQueuedCompaction(ctx, stream.sessionId)).entry) {
+    return false
+  }
+
+  const session = await ctx.db.get(stream.sessionId)
+  const followUp = outcome === 'complete' && stream.command.kind === 'invoke'
+    && !stream.suppressFollowUp
+  const startedManual = session
+    ? await startQueuedCompaction(ctx, session, followUp ? stream : undefined)
+    : false
+  if (stream.command.kind !== 'invoke') return startedManual
 
   const event = await scheduledCompactForStream(ctx, stream)
+  if (event && startedManual) {
+    await Events.cancel(ctx, event, 'Replaced by /compact')
+  }
+  if (startedManual) return true
   if (!event) return false
+  return runScheduledCompaction(ctx, { event, stream, session, outcome })
+}
 
+type ScheduledCompaction = {
+  event: NonNullable<Awaited<ReturnType<typeof scheduledCompactForStream>>>
+  stream: Doc<'streams'>
+  session: Doc<'sessions'> | null
+  outcome: StreamEndOutcome
+}
+
+async function runScheduledCompaction(
+  ctx: MutationCtx,
+  { event, stream, session, outcome }: ScheduledCompaction,
+) {
   if (outcome === 'stopped' && !stream.stopAt) {
     await Events.cancel(ctx, event, 'Turn was stopped')
     return false
   }
 
-  const session = await ctx.db.get(stream.sessionId)
   if (!session) {
     await Events.cancel(ctx, event, 'Session no longer exists')
     return false
@@ -189,8 +223,8 @@ export async function handleStreamEnd(
       {
         boundaryId: stream.state.processingMessageId,
         preserveContextBoundary: Boolean(stream.state.processingMessageId),
-        followUpAfterCompact:
-          outcome === 'complete' && !stream.suppressFollowUp,
+        followUpAfterCompact: outcome === 'complete'
+          && !stream.suppressFollowUp,
         autoCompact: true,
       },
     )

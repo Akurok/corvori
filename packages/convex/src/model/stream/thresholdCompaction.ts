@@ -3,37 +3,32 @@ import { messagePosition } from '@cv/core/message-position'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 import { hasPendingYield } from '@cv/core/utils/yield'
+import { pendingExecScript } from '@cv/core/workspace/exec'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { hasUnsettledTaskParts } from '../../lib/subagent'
+import type { QueuedCommand } from '../../validators/commands'
 import type { SessionMode } from '../../validators/sessionModes'
-import type {
-  StreamExecutionArgs,
-  ThresholdCompactionArgs,
-} from '../../validators/streams'
+import type { ThresholdCompactionArgs } from '../../validators/streams'
 import { effectiveAgentSelection } from '../agent/modelOverride'
-import { insertCommandChip } from '../chat/commandChips'
+import { insertCommandChip, markCommandChip } from '../chat/commandChips'
+import { readQueuedCompaction, removeQueuedCompactions } from '../chat/compactionQueue'
 import { scheduledCompactForStream } from '../chat/scheduling'
 import { pending as pendingMcp } from '../mcp/operations/records'
-import {
-  finalizeTurn,
-  getProcessingSegmentRow,
-  insertMessage,
-} from '../messageContents'
+import { finalizeTurn, getProcessingSegmentRow, insertMessage } from '../messageContents'
 import { finalizeMessageParts } from '../messages'
 import { releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { getSavedModel } from '../provider/providers'
-import { consume as consumeEvent } from '../scheduledEvents'
+import { cancel as cancelEvent, consume as consumeEvent } from '../scheduledEvents'
 import { patchState } from '../session/state'
+import { hasPendingShellWait } from '../shell/waits'
 import { ownsExecution, scheduleStream } from './execution'
-import {
-  canCheckCompactionThreshold,
-  resolveHistoryBoundary,
-} from './historyBoundary'
+import { canCheckCompactionThreshold, resolveHistoryBoundary } from './historyBoundary'
 import { isApprovedToolAwaitingExecution } from './lifecycleProgress'
+import { isPendingSleep } from './sleep'
 import { honorSoftStop } from './stop'
 import type { RunningStream } from './types'
 
@@ -55,12 +50,19 @@ export async function _compactAtThreshold(
     return true
   }
 
-  const snapshot = await compactionSnapshot(ctx, stream, args)
+  const output = await settledCompactionOutput(ctx, stream)
+  const snapshot = output && await compactionSnapshot(ctx, stream, output)
   if (!snapshot) return false
 
-  if (args.environment)
+  if (args.environment) {
     await patchState(ctx, stream.sessionId, { environment: args.environment })
-  await startThresholdCompaction(ctx, stream, snapshot, command.mode)
+  }
+  const { queue, entry: manual } = await readQueuedCompaction(ctx,
+    stream.sessionId)
+  if (manual) {
+    await removeQueuedCompactions(ctx, stream.sessionId, queue, manual)
+  }
+  await startStepCompaction(ctx, stream, snapshot, command.mode, manual)
 
   return true
 }
@@ -75,60 +77,77 @@ async function matchesPreparedModel(
     ctx.db.get(stream.agentId),
   ])
   if (!agent || !session) return false
-  if (effectiveAgentSelection(session, agent.modelOverride).modelId !== modelId)
+  if (
+    effectiveAgentSelection(session, agent.modelOverride).modelId !== modelId
+  ) {
     return false
+  }
 
   const saved = await getSavedModel(ctx, agent.ownerId, modelId)
   return (
-    saved?.model.available !== false &&
-    !saved?.model.trimContext &&
-    usableContextWindow(saved?.model.contextWindow) === contextWindow
+    saved?.model.available !== false
+    && !saved?.model.trimContext
+    && usableContextWindow(saved?.model.contextWindow) === contextWindow
   )
 }
 
 function hasUnsettledWork(parts: unknown[]) {
   return (
-    parts.some(isApprovedToolAwaitingExecution) ||
-    hasPendingToolApprovals(parts) ||
-    hasPendingQuestions(parts) ||
-    hasPendingYield(parts) ||
-    hasUnsettledTaskParts(parts)
+    parts.some(isApprovedToolAwaitingExecution)
+    || hasPendingToolApprovals(parts)
+    || hasPendingQuestions(parts)
+    || hasPendingYield(parts)
+    || hasUnsettledTaskParts(parts)
+    || parts.some(pendingExecScript)
+    || parts.some(isPendingSleep)
   )
 }
 
-async function compactionSnapshot(
+export async function settledCompactionOutput(
   ctx: MutationCtx,
   stream: RunningStream,
-  execution: StreamExecutionArgs,
 ) {
   const [message, row] = await Promise.all([
     ctx.db.get(stream.state.processingMessageId),
     getProcessingSegmentRow(ctx, stream),
   ])
   if (!message || !row || hasUnsettledWork(row.parts)) return null
+  if (hasPendingShellWait(row)) return null
+  const execution = { streamId: stream._id, generation: stream.generation }
   if ((await pendingMcp(ctx, execution)).length) return null
 
   const hasOutput = row.parts.length > 0 || row.segmentIndex > 0
-  const boundary = await findCompactionBoundary(ctx, stream, message, hasOutput)
-  return boundary ? { message, row, hasOutput, boundary } : null
+  return { message, row, hasOutput }
+}
+
+type CompactionOutput = NonNullable<
+  Awaited<ReturnType<typeof settledCompactionOutput>>
+>
+
+export async function compactionSnapshot(
+  ctx: MutationCtx,
+  stream: RunningStream,
+  output: CompactionOutput,
+) {
+  const boundary = await findCompactionBoundary(ctx, stream, output)
+  return boundary ? { ...output, boundary } : null
 }
 
 async function findCompactionBoundary(
   ctx: MutationCtx,
   stream: RunningStream,
-  output: Doc<'messages'>,
-  hasOutput: boolean,
+  { message, hasOutput }: CompactionOutput,
 ) {
   const { floor } = await resolveHistoryBoundary(ctx, stream)
-  if (hasOutput && output._creationTime > floor) {
+  if (hasOutput && message._creationTime > floor) {
     const inputBoundary = stream.contextBoundaryMessageId
     if (
-      inputBoundary &&
-      (stream.contextBoundaryCreationTime ?? 0) > output._creationTime
+      inputBoundary
+      && (stream.contextBoundaryCreationTime ?? 0) > message._creationTime
     ) {
-      return (await ctx.db.get(inputBoundary)) ?? output
+      return (await ctx.db.get(inputBoundary)) ?? message
     }
-    return output
+    return message
   }
 
   const upper = stream.contextBoundaryCreationTime
@@ -142,13 +161,12 @@ async function findCompactionBoundary(
         .eq('status', 'done')
         .eq('contextEligible', true)
         .gt('_creationTime', floor)
-        .lte('_creationTime', upper),
-    )
+        .lte('_creationTime', upper))
     .filter((q) =>
       q.and(
         q.eq(q.field('role'), 'assistant'),
         q.neq(q.field('type'), 'summary'),
-      ),
+      )
     )
     .order('desc')
     .first()
@@ -158,20 +176,21 @@ type CompactionSnapshot = NonNullable<
   Awaited<ReturnType<typeof compactionSnapshot>>
 >
 
-async function startThresholdCompaction(
+export async function startStepCompaction(
   ctx: MutationCtx,
   stream: RunningStream,
   snapshot: CompactionSnapshot,
   mode: SessionMode | undefined,
+  manual?: QueuedCommand,
 ) {
   const { boundary } = snapshot
   const output = await prepareSummaryOutput(ctx, snapshot, stream)
-  await announceThresholdCompaction(ctx, stream, output.processingMessageId)
+  await announceStepCompaction(ctx, stream, output.processingMessageId, manual)
 
   await ctx.db.patch(stream._id, {
     command: {
       kind: 'compact',
-      autoCompact: true,
+      ...(manual ? { instructions: manual.argument } : { autoCompact: true }),
       preserveContextBoundary: true,
       thresholdResume: { mode, omitActiveMedia: stream.omitActiveMedia },
     },
@@ -187,12 +206,18 @@ async function startThresholdCompaction(
   await scheduleStream(ctx, stream._id, { resetAttempt: true })
 }
 
-async function announceThresholdCompaction(
+async function announceStepCompaction(
   ctx: MutationCtx,
   stream: RunningStream,
   summaryMessageId: Id<'messages'>,
+  manual?: QueuedCommand,
 ) {
   const event = await scheduledCompactForStream(ctx, stream)
+  if (manual) {
+    if (event) await cancelEvent(ctx, event, 'Replaced by /compact')
+    if (manual.messageId) await markCommandChip(ctx, manual.messageId, 'ran')
+    return
+  }
   if (event) {
     await consumeEvent(ctx, event)
     return
@@ -258,8 +283,7 @@ async function detachContextNotes(ctx: MutationCtx, message: Doc<'messages'>) {
     .withIndex('by_sessionId_contextAnchor', (q) =>
       q
         .eq('sessionId', message.sessionId)
-        .eq('extra.anchorMessageId', message._id),
-    )
+        .eq('extra.anchorMessageId', message._id))
     .collect()
   for (const note of notes) {
     if (note.extra && 'anchorMessageId' in note.extra) {
@@ -276,12 +300,13 @@ async function detachContextNotes(ctx: MutationCtx, message: Doc<'messages'>) {
 }
 
 /** Re-enters the same invocation after the summary has been committed. */
-export async function resumeAfterThresholdCompaction(
+export async function resumeAfterStepCompaction(
   ctx: MutationCtx,
   stream: Doc<'streams'>,
 ) {
-  if (stream.command.kind !== 'compact' || !stream.command.thresholdResume)
+  if (stream.command.kind !== 'compact' || !stream.command.thresholdResume) {
     return
+  }
   await releaseEvaluation(ctx, stream.promptEvaluationId)
   await ctx.db.patch(stream._id, {
     promptEvaluationId: undefined,

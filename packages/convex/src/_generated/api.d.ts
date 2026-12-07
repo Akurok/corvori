@@ -107,6 +107,7 @@ import type * as model_chat_attachmentSendRecords from "../model/chat/attachment
 import type * as model_chat_attachmentSends from "../model/chat/attachmentSends.js";
 import type * as model_chat_commandChips from "../model/chat/commandChips.js";
 import type * as model_chat_commands from "../model/chat/commands.js";
+import type * as model_chat_compactionQueue from "../model/chat/compactionQueue.js";
 import type * as model_chat_controls from "../model/chat/controls.js";
 import type * as model_chat_identities from "../model/chat/identities.js";
 import type * as model_chat_index from "../model/chat/index.js";
@@ -352,6 +353,7 @@ import type * as model_stream_lifecycleMeta from "../model/stream/lifecycleMeta.
 import type * as model_stream_lifecycleProgress from "../model/stream/lifecycleProgress.js";
 import type * as model_stream_lifecycleReservations from "../model/stream/lifecycleReservations.js";
 import type * as model_stream_lifecycleTerminal from "../model/stream/lifecycleTerminal.js";
+import type * as model_stream_manualCompaction from "../model/stream/manualCompaction.js";
 import type * as model_stream_operations from "../model/stream/operations.js";
 import type * as model_stream_payloadLog from "../model/stream/payloadLog.js";
 import type * as model_stream_providerCacheId from "../model/stream/providerCacheId.js";
@@ -661,6 +663,7 @@ declare const fullApi: ApiFromModules<{
   "model/chat/attachmentSends": typeof model_chat_attachmentSends;
   "model/chat/commandChips": typeof model_chat_commandChips;
   "model/chat/commands": typeof model_chat_commands;
+  "model/chat/compactionQueue": typeof model_chat_compactionQueue;
   "model/chat/controls": typeof model_chat_controls;
   "model/chat/identities": typeof model_chat_identities;
   "model/chat/index": typeof model_chat_index;
@@ -906,6 +909,7 @@ declare const fullApi: ApiFromModules<{
   "model/stream/lifecycleProgress": typeof model_stream_lifecycleProgress;
   "model/stream/lifecycleReservations": typeof model_stream_lifecycleReservations;
   "model/stream/lifecycleTerminal": typeof model_stream_lifecycleTerminal;
+  "model/stream/manualCompaction": typeof model_stream_manualCompaction;
   "model/stream/operations": typeof model_stream_operations;
   "model/stream/payloadLog": typeof model_stream_payloadLog;
   "model/stream/providerCacheId": typeof model_stream_providerCacheId;

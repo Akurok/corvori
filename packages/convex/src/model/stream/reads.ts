@@ -124,6 +124,8 @@ export async function _getContext(
 
   return {
     sessionCache,
+    manualCompactionQueued:
+      state?.commandQueue?.some(({ name }) => name === 'compact') ?? false,
     environment: state?.environment ?? {},
     toolApprovals: await getApprovals(ctx, stream.sessionId),
     spawnableAgents,

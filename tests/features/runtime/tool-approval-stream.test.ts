@@ -1,5 +1,8 @@
 /// <reference types="bun-types" />
+import type { ActionCtx } from '@cv/convex/_generated/server'
 import { getProviderOptions } from '@cv/convex/model/provider/options'
+import type { PreparedStreamStep } from '@cv/convex/model/stream/engineSetup'
+import { resumeToolBatch } from '@cv/convex/model/stream/engineToolBatch'
 import {
   collectRespondedApprovalNotes,
   insertApprovalNoteMessages,
@@ -12,7 +15,8 @@ import {
   streamText,
   tool,
 } from 'ai'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
+import { getFunctionName } from 'convex/server'
 import { z } from 'zod'
 
 describe('tool approval stream resume', () => {
@@ -57,6 +61,67 @@ describe('tool approval stream resume', () => {
       state: 'output-available',
       output: 'README.md',
     })
+  })
+
+  test('settles an approved tool before allowing another provider request', async () => {
+    const approval = {
+      id: 'approval',
+      approved: true as const,
+      note: 'Keep this with the result.',
+    }
+    const assistant = {
+      id: 'assistant',
+      role: 'assistant',
+      parts: [{
+        type: 'tool-lookup',
+        toolCallId: 'approved-call',
+        state: 'approval-responded',
+        input: {},
+        approval,
+      }],
+    } satisfies UIMessage
+    const tools = {
+      lookup: tool({
+        inputSchema: z.object({}),
+        execute: async () => 'result',
+      }),
+    }
+    const doStream = mock(() => {
+      throw new Error('Approval settlement must finish before model dispatch')
+    })
+    let parts: unknown[] = []
+    const action = {
+      runQuery: async () => true,
+      runMutation: async (
+        ref: Parameters<typeof getFunctionName>[0],
+        args: { parts: unknown[] },
+      ) => {
+        switch (getFunctionName(ref)) {
+          case 'streams:_patchMessage':
+            parts = args.parts
+            return true
+          case 'streams:_suspendStep':
+            return 'continue'
+        }
+      },
+    } as unknown as ActionCtx
+    const setup = {
+      output: { _id: assistant.id, ...assistant },
+      stream: { command: { kind: 'invoke' } },
+      resolved: { languageModel: { doStream } },
+      messages: await convertToModelMessages([assistant], { tools }),
+      tools,
+    } as unknown as PreparedStreamStep
+
+    const execution = { streamId: 'stream' as never, generation: 1 }
+    expect(await resumeToolBatch(action, execution, setup, Date.now() + 5000))
+      .toBe('reload')
+    expect(doStream).not.toHaveBeenCalled()
+    expect(parts).toContainEqual(
+      expect.objectContaining({
+        state: 'output-available', output: 'result', approval,
+      }),
+    )
   })
 
   test('sends the approval note separately from the tool output', async () => {

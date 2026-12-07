@@ -9,6 +9,7 @@ import type { FailStreamArgs, StreamExecutionArgs, StreamState } from '../../val
 import { cleanUpGeneratedAttachments } from '../attachments/files'
 import { expireStreamTransfers } from '../attachments/transfers'
 import { finishChanges } from '../changes/sets'
+import { clearQueuedCompactions } from '../chat/compactionQueue'
 import { refreshHistoryContext } from '../chat/notes'
 import { handleStreamEnd } from '../chat/scheduling'
 import { cancelForStream } from '../mcp/operations/records'
@@ -28,7 +29,7 @@ import { reserveFollowUp, reserveHandOff } from './lifecycleReservations'
 import { honorSoftStop } from './stop'
 import { restoreEmptyRetry } from './stoppedRetry'
 import { deliverChildReport } from './subagents'
-import { resumeAfterThresholdCompaction } from './thresholdCompaction'
+import { resumeAfterStepCompaction } from './thresholdCompaction'
 
 /** A stream that has materialized the message it writes into. */
 export type OutputStream = Omit<Doc<'streams'>, 'state'> & {
@@ -91,10 +92,12 @@ export async function completeStream(
     await refreshHistoryContext(ctx, stream.sessionId)
   }
 
-  let scheduledCompact = false
+  let compactionReserved = false
   if (!resumesInvocation) {
     await discardStream(ctx, streamId)
-    scheduledCompact = await handleStreamEnd(ctx, stream, 'complete')
+    compactionReserved = await handleStreamEnd(
+      ctx, stream, 'complete', Boolean(options?.handOff),
+    )
   }
 
   await reserveSegmentEvaluation(ctx, {
@@ -106,17 +109,18 @@ export async function completeStream(
   })
 
   if (resumesInvocation) {
-    await resumeAfterThresholdCompaction(ctx, stream)
+    await clearQueuedCompactions(ctx, stream.sessionId)
+    await resumeAfterStepCompaction(ctx, stream)
     return
   }
 
   const compactionNeedsFollowUp = stream.command.kind === 'compact'
     && stream.command.followUpAfterCompact
-  let followUpReserved = scheduledCompact
+  let followUpReserved = compactionReserved
   if (stream.command.kind === 'invoke') {
     await syncActivity(ctx, stream.sessionId, parts)
     await scheduleTitle(ctx, stream.sessionId)
-    if (!scheduledCompact && !stream.suppressFollowUp) {
+    if (!compactionReserved && !stream.suppressFollowUp) {
       followUpReserved = await reserveFollowUp(ctx, stream)
     }
   } else if (compactionNeedsFollowUp) {

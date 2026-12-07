@@ -1,73 +1,17 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { executeCompact, sendMessage } from '@cv/convex/model/chat/send'
+import { sendMessage } from '@cv/convex/model/chat/send'
 import { _claim, _handoff } from '@cv/convex/model/stream/lifecycleClaims'
 import { _continue } from '@cv/convex/model/stream/lifecycleProgress'
-import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
 import { _getProviderHistory } from '@cv/convex/model/stream/reads'
-import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import { expect, test } from 'bun:test'
-import { skillsDatabase } from '~/tests/helpers/skills-db'
-
-const sessionId = 'session' as Id<'sessions'>
-const userId = 'owner' as Id<'users'>
-
-function fixture() {
-  const state = skillsDatabase()
-  const { db, rows } = state
-  let clock = 10
-  const insert = db.insert
-  db.insert = (table, fields) =>
-    insert(table, { _creationTime: clock++, ...fields })
-
-  rows('sessions').push({
-    _id: sessionId,
-    ownerId: userId,
-    activeAgentId: 'agent',
-  })
-  rows('agents').push({ _id: 'agent', ownerId: userId, name: 'Agent' })
-  rows('sessionAgents').push({
-    _id: 'link',
-    sessionId,
-    agentId: 'agent',
-  })
-  rows('userSessions').push({
-    _id: 'member',
-    sessionId,
-    userId,
-    role: 'owner',
-  })
-  rows('messages').push({
-    _id: 'history',
-    _creationTime: 1,
-    sessionId,
-    sender: { type: 'user', id: userId },
-    role: 'user',
-    status: 'done',
-    contextEligible: true,
-  })
-  return state
-}
-
-type Fixture = ReturnType<typeof fixture>
-
-async function compact(state: Fixture) {
-  const session = await state.ctx.db.get(sessionId)
-  const streamId = await executeCompact(state.ctx, session!, userId)
-  const stream = await state.ctx.db.get(streamId!)
-  return { streamId: streamId!, generation: stream!.generation }
-}
-
-async function send(state: Fixture, silent = false) {
-  return sendMessage(state.ctx, { sessionId, content: 'Next question', silent })
-}
-
-async function finish(state: Fixture, execution: StreamExecutionArgs) {
-  const stream = await state.ctx.db.get(execution.streamId)
-  await state.ctx.db.patch(stream!.state.processingContentId!, {
-    parts: [{ type: 'text', text: 'Compacted history' }],
-  })
-  await _complete(state.ctx, execution)
-}
+import {
+  beginCompaction as compact,
+  compactionFixture as fixture,
+  finishTestStream as finish,
+  sendTestMessage as send,
+  sessionId,
+  userId,
+} from '~/tests/helpers/compaction'
 
 test('accepts messages during compaction and reserves exactly one reply after completion', async () => {
   const state = fixture()
