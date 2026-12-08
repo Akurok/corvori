@@ -68,7 +68,8 @@ export async function readJobDenials(
         '--predicate',
         predicate,
       ],
-      { timeout: 2500, maxBuffer: 256 * 1024 },
+      // A cold unified-log store can take several seconds to answer.
+      { timeout: 6000, maxBuffer: 256 * 1024 },
     ).catch(() => undefined)
 
     if (!result) return []
@@ -79,7 +80,7 @@ export async function readJobDenials(
 }
 
 function parseJobDenials(output: string, tags: Set<string>) {
-  const denials: ShellDenial[] = []
+  const denials = new Map<string, ShellDenial>()
   for (const line of output.split('\n')) {
     if (!line.startsWith('{')) continue
     let event
@@ -90,15 +91,8 @@ function parseJobDenials(output: string, tags: Set<string>) {
     }
     if (!event || !tags.has(event.tag)) continue
     const { denial } = event
-    if (
-      !denials.some(
-        (d) => d.operation === denial.operation && d.target === denial.target,
-      )
-    ) {
-      denials.push(denial)
-    }
-    if (denials.length >= 4) break
+    denials.set(denial.operation + '\0' + (denial.target ?? ''), denial)
   }
 
-  return denials
+  return [...denials.values()]
 }

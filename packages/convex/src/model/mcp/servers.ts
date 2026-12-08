@@ -1,7 +1,7 @@
 import { limitError } from '@cv/core/limit-errors'
 import { MAX_MCP_SERVERS } from '@cv/core/limits'
 import type { McpServer, McpToolMeta } from '@cv/core/types'
-import { mcpConnectionSchema, validateMcpTools } from '@cv/core/types'
+import { mcpConnectionSchema, mcpToolName, validateMcpTools } from '@cv/core/types'
 import { toolkitWorkspaceSettings } from '@cv/core/types/toolkit'
 
 import { internal } from '../../_generated/api'
@@ -19,6 +19,7 @@ import { ownsExecution } from '../stream/execution'
 import { availableToolkits } from '../toolkits/access'
 import { catalogRows } from './catalogs/records'
 import { launchFields, parseSecrets, saveCredentials } from './configuration'
+import { assertUniqueServerNames, duplicateMcpNames } from './nameConflicts'
 import { revokeRestrictedTargets } from './policyRevocation'
 import { authorizeRuntime, revoke } from './runtime'
 import { isMcpServerSelected, isMcpToolSelected } from './toolPolicy'
@@ -51,11 +52,12 @@ export async function _getExecution(
 
   const selectedTool = server.tools?.some(
     (meta) =>
-      (!toolName || meta.name === toolName) &&
-      isMcpToolSelected(agent, server, meta),
+      (!toolName || meta.name === toolName)
+      && isMcpToolSelected(agent, server, meta),
   )
-  if (toolName ? !selectedTool : !isMcpServerSelected(agent, server))
+  if (toolName ? !selectedTool : !isMcpServerSelected(agent, server)) {
     return null
+  }
 
   const stream = streamId ? await ctx.db.get(streamId) : null
   if (!stream) return null
@@ -66,8 +68,8 @@ export async function _getExecution(
   const invoker = await ctx.db.get(stream.invokedBy)
   if (!invoker) return null
 
-  const localExecutionForbidden =
-    server.transport === 'stdio' && !minRole(invoker.role, 'admin')
+  const localExecutionForbidden = server.transport === 'stdio'
+    && !minRole(invoker.role, 'admin')
   if (localExecutionForbidden) return null
 
   const runtime = await authorizeRuntime(ctx, {
@@ -149,7 +151,7 @@ export async function resolve(
     ? await Credentials.map(ctx, ownerId, 'mcp-env')
     : new Map<string, string>()
 
-  return Promise.all(
+  const resolved = await Promise.all(
     servers.map(async (server) => {
       let launch = launchFields(server)
       let enabled = server.enabled
@@ -182,6 +184,18 @@ export async function resolve(
       }
     }),
   )
+  // dprint-ignore
+  const duplicates = duplicateMcpNames(resolved.filter(server => !server.toolkitId))
+  if (!duplicates.size) return resolved
+
+  return resolved.map(server => ({
+    ...server,
+    tools: server.tools.map(tool => ({
+      ...tool,
+      ...(!server.toolkitId && duplicates.has(mcpToolName(server, tool))
+        && { nameClash: true }),
+    })),
+  }))
 }
 
 /**
@@ -200,16 +214,19 @@ export async function replaceAll(
   const toolkitKeys = new Set(
     stored.filter((row) => row.toolkitId).map((row) => row.key),
   )
-  if (servers.length + toolkitKeys.size > MAX_MCP_SERVERS)
+  if (servers.length + toolkitKeys.size > MAX_MCP_SERVERS) {
     error(limitError('mcpServers'), 400)
+  }
 
   const existing = stored.filter((server) => !server.toolkitId)
   const byKey = new Map(existing.map((server) => [server.key, server]))
+  await assertUniqueServerNames(ctx, servers, byKey)
   const seen = new Set<string>()
 
   for (const [order, input] of servers.entries()) {
-    if (toolkitKeys.has(input.key))
+    if (toolkitKeys.has(input.key)) {
       error('Toolkit servers use Toolkits settings', 400)
+    }
     if (seen.has(input.key)) continue
     seen.add(input.key)
     await saveServer(ctx, input, byKey.get(input.key), order)
@@ -233,12 +250,12 @@ async function saveServer(
     error(parsed.error.issues[0]?.message ?? 'Invalid MCP connection', 400)
   }
 
-  const localChange = fields.transport === 'stdio' || server?.transport === 'stdio' // prettier-ignore
+  const localChange = fields.transport === 'stdio'
+    || server?.transport === 'stdio' // prettier-ignore
   const changed = connectionChanged(server, input)
-  const toolsChanged =
-    tools !== undefined &&
-    server &&
-    !sameTools(await toolRows(ctx, server._id), validateMcpTools(tools))
+  const toolsChanged = tools !== undefined
+    && server
+    && !sameTools(await toolRows(ctx, server._id), validateMcpTools(tools))
   const localConfigurationChanged = localChange && (changed || toolsChanged)
   if (localConfigurationChanged && !minRole(ctx.role, 'admin')) {
     error('Local MCP configuration requires admin access', 403)
@@ -273,11 +290,9 @@ async function saveServer(
   await saveCredentials(ctx, fields.key, apiKey, secretEnv)
   if (tools) await writeTools(ctx, serverId, tools)
   if (
-    server &&
-    (toolsChanged || server.brokerEnabled !== fields.brokerEnabled)
-  ) {
-    await revokeRestrictedTargets(ctx, ctx.userId, server.key)
-  }
+    server
+    && (toolsChanged || server.brokerEnabled !== fields.brokerEnabled)
+  ) await revokeRestrictedTargets(ctx, ctx.userId, server.key)
 }
 
 /** Compares connection authority separately from presentation-only tool metadata. */
@@ -289,11 +304,11 @@ function connectionChanged(
   const previous = { transport: server.transport, ...launchFields(server) }
   const next = { transport: input.transport, ...launchFields(input) }
   return (
-    JSON.stringify(previous) !== JSON.stringify(next) ||
-    server.enabled !== input.enabled ||
-    server.label !== input.label ||
-    input.apiKey !== undefined ||
-    input.secretEnv !== undefined
+    JSON.stringify(previous) !== JSON.stringify(next)
+    || server.enabled !== input.enabled
+    || server.label !== input.label
+    || input.apiKey !== undefined
+    || input.secretEnv !== undefined
   )
 }
 
@@ -342,18 +357,18 @@ export async function writeTools(
 
 function sameTools(existing: Doc<'mcpTools'>[], next: McpToolMeta[]): boolean {
   return (
-    existing.length === next.length &&
-    existing.every(
+    existing.length === next.length
+    && existing.every(
       (row, index) =>
-        row.name === next[index].name &&
-        row.allowInReadOnly === next[index].allowInReadOnly &&
-        row.nameOverride === next[index].nameOverride &&
-        row.description === next[index].description &&
-        row.descriptionOverride === next[index].descriptionOverride &&
-        row.inputSchema === next[index].inputSchema &&
-        row.enabled === next[index].enabled &&
-        row.diagnostic === next[index].diagnostic &&
-        row.definitionRef === next[index].definitionRef,
+        row.name === next[index].name
+        && row.allowInReadOnly === next[index].allowInReadOnly
+        && row.nameOverride === next[index].nameOverride
+        && row.description === next[index].description
+        && row.descriptionOverride === next[index].descriptionOverride
+        && row.inputSchema === next[index].inputSchema
+        && row.enabled === next[index].enabled
+        && row.diagnostic === next[index].diagnostic
+        && row.definitionRef === next[index].definitionRef,
     )
   )
 }

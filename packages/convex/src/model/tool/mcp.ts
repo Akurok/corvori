@@ -1,3 +1,4 @@
+import { mcpExecutionAlias, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import type { McpServer } from '@cv/core/types'
 import { mcpApprovalKey, parseMcpInputSchema } from '@cv/core/types/mcp-catalog'
 import { mcpArgumentShape, mcpPathAliases } from '@cv/core/types/mcp-paths'
@@ -261,7 +262,7 @@ export async function createExternalMcpTool(
           serverId: server.recordId,
           toolId: operationContext.catalogToolId,
         })!
-        : entry.name
+        : mcpToolSelectionKey(server, { name: entry.toolName })
       const needsApproval = !isToolAutoApproved(approvalName, prepared.args,
         await approvals?.())
       await bind(input, prepared, server, toolCallId, needsApproval)
@@ -283,7 +284,7 @@ export async function createExternalMcpTool(
       const server = live?.server
       if (!server) {
         throw new ToolError(
-          `The MCP server providing "${entry.name}" is no longer configured.`,
+          `The MCP server providing "${mcpExecutionAlias(entry.name) ?? entry.name}" is no longer configured.`,
         )
       }
 

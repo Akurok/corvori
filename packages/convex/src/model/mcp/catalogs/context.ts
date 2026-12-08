@@ -3,13 +3,14 @@
 import { internal } from '@cv/convex/_generated/api'
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
-import * as ToolNames from '@cv/core/tool-names'
+import { directMcpExecutionName } from '@cv/core/mcp-tool-selection'
 import { sha256 } from '@cv/core/sha256'
+import { selectedBuiltinTools } from '@cv/core/tool-capabilities'
 import { contextDependencies } from '@cv/core/tool-context'
-import { mcpToolName } from '@cv/core/types'
+import * as ToolNames from '@cv/core/tool-names'
 
 import type { StreamContext } from '../../stream/types'
-import { isMcpToolSelected } from '../toolPolicy'
+import { canCallDirectMcpTool, isMcpToolSelected } from '../toolPolicy'
 import { refreshStaleCatalogs } from './actions'
 
 type ServerSummary = {
@@ -123,10 +124,13 @@ export async function prepareMcpCatalogContext(
   const hasBrokerAccess =
     names.includes(ToolNames.SEARCH_MCP_TOOLS_NAME) ||
     names.includes(ToolNames.MCP_PROTOCOL_TOOL_NAME)
-  const visibleServers = available.filter(
-    (server) =>
-      hasBrokerAccess ||
-      server.tools?.some((tool) => names.includes(mcpToolName(server, tool))),
+  const selected = new Set(data.agent.tools)
+  const builtins = new Set(selectedBuiltinTools(data.agent.tools))
+  const visibleServers = available.filter(server =>
+    hasBrokerAccess || server.tools?.some(tool =>
+      canCallDirectMcpTool(selected, builtins, server, tool)
+      && names.includes(directMcpExecutionName(server, tool))
+    )
   )
   await refreshStaleCatalogs(
     ctx,

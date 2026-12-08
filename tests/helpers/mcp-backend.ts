@@ -17,6 +17,7 @@ import {
 import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
 import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
 import { trackStreamOutputArgsValidator } from '@cv/convex/validators/streams'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { mcpConnectionSchema } from '@cv/core/types'
 import { validate } from 'convex-helpers/validators'
 import { getFunctionName } from 'convex/server'
@@ -50,7 +51,7 @@ export async function mcpBackendFixture(fixture?: URL) {
   const agentId = (await db.insert('agents', {
     ownerId: 'owner',
     name: 'Agent',
-    tools: ['local_work'],
+    tools: [],
   })) as Id<'agents'>
   const sessionId = (await db.insert('sessions', {
     ownerId: 'owner',
@@ -98,6 +99,12 @@ export async function mcpBackendFixture(fixture?: URL) {
         tools: [{ name: 'work' }],
       },
     ],
+  })
+  await db.patch(agentId, {
+    tools: [mcpToolSelectionKey(
+      { id: 'local', recordId: database.rows('mcpServers')[0]._id },
+      { name: 'work' },
+    )],
   })
   const execution = { streamId, generation: 1 }
   const live = (await _getExecution(ctx, {

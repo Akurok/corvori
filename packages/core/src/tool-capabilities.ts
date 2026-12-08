@@ -138,6 +138,11 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = TOOL_CAPABILITIES.flatMap(
 const capabilityNames = new Set<string>(
   TOOL_CAPABILITIES.map((row) => row.name),
 )
+export function isToolInfrastructureName(name: string) {
+  return (ToolNames.EXEC_TOOLS as readonly string[]).includes(name)
+    || name === ToolNames.DISPATCH_ERROR_TOOL
+}
+
 const reserved = new Set<string>([
   ...ToolNames.EXEC_TOOLS,
   ...BUILTIN_TOOL_NAMES,

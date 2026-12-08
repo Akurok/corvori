@@ -6,7 +6,7 @@ import { EXEC_LIMITS } from '@cv/core/workspace/exec'
 import { z } from 'zod'
 
 import { ToolError } from '../../errors'
-import type { ToolDefinition } from './manifest'
+import { providerToolName, type ToolDefinition } from './manifest'
 import type { SessionTools } from './sessionTools'
 
 const execInputSchema = z.strictObject({
@@ -86,15 +86,17 @@ export async function discoverExecTool(
   if (toolName === ToolNames.LIST_TOOL_NAME) {
     listTool.inputSchema.parse(input)
     return definitions.map(({ name, description }) => ({
-      name,
+      name: providerToolName(name),
       description: description?.split('\n')[0]?.slice(0, 240),
     }))
   }
 
   const { name } = infoTool.inputSchema.parse(input)
-  const definition = definitions.find(entry => entry.name === name)
+  const definition = definitions.find(entry =>
+    providerToolName(entry.name) === name
+  )
   if (!definition) throw new ToolError('Unknown or disabled tool')
-  await runtime.assertAccess(name)
+  await runtime.assertAccess(definition.name)
   return {
     name,
     description: definition.description,

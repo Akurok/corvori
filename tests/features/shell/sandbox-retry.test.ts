@@ -281,8 +281,16 @@ nativeSuite('native shell retry approval', () => {
         context.approvals = async () => ({ shell: ['Measure-Object'] })
         shell = await createShellTool(context)
         const marker = 'boundary-replays'
-        const command = 'Write-Output x | Tee-Object -FilePath ' + marker
-          + ' -Append | ConvertTo-SecureString -AsPlainText -Force | Measure-Object'
+        const producer = join(sandbox, 'boundary-producer.cjs')
+        await writeFile(producer, [
+          "const path = require('node:path')",
+          "require('node:fs').appendFileSync(path.join(__dirname, 'boundary-replays'), 'x\\n')",
+          "console.log('x')",
+        ].join('\n'))
+        // Address the fixture directly because the MXC PowerShell provider
+        // cannot traverse the drive root to initialize its current location.
+        const command = "node '" + producer.replaceAll("'", "''") + "'"
+          + ' | ConvertTo-SecureString -AsPlainText -Force | Measure-Object'
         const first = await execute({ cmd: command }, 'ps-boundary')
         expect(first.text).toContain('boundary 1 failed')
         expect(first.exitCode).toBe(93)
@@ -373,25 +381,48 @@ nativeSuite('native shell retry approval', () => {
     }
   })
 
-  test('Python writes an ordinary workspace file', async () => {
-    const python = await execute(
-      {
-        cmd: (windows ? 'python' : 'python3')
-          + " -c \"open('from-python', 'w').write('ok')\"",
-      },
-      'python',
+  test('Python writes a workspace file or requires approval on MXC', async () => {
+    const cmd = (windows ? 'python' : 'python3')
+      + " -c \"open('from-python', 'w').write('ok')\""
+    const file = join(sandbox, 'from-python')
+    let python = await execute({ cmd }, 'python')
+    const windowsArmCI = windows && process.arch === 'arm64'
+      && process.env.GITHUB_ACTIONS === 'true'
+    const missingAssembly = python.text.includes(
+      'side-by-side configuration is incorrect',
     )
+    if (windowsArmCI && missingAssembly) {
+      // The hosted MXC runner cannot load Common Controls for this Python build.
+      expect(python.sandboxed).toBe(true)
+      expect(python.exitCode).not.toBe(0)
+      expect(existsSync(file)).toBe(false)
+      const retry = {
+        cmd,
+        cwd: python.retryCwd,
+        desc: 'Run Python with its Windows runtime dependencies',
+        retry: { jobId: String(python.jobNumber) },
+      }
+      const call = 'python-approved'
+      expect(await approveRequest(retry, call)).toBe('user-approval')
+      python = await execute(retry, call)
+    }
+
     expect({ code: python.exitCode, text: python.text.trim() }).toEqual({
       code: 0,
       text: '',
     })
-    expect(await readFile(join(sandbox, 'from-python'), 'utf8')).toBe('ok')
+    expect(await readFile(file, 'utf8')).toBe('ok')
   })
 
   test('Node can import a workspace dependency', async () => {
+    await writeFile(join(sandbox, 'package.json'), '{}')
     await mkdir(join(sandbox, 'node_modules', 'sample'), {
       recursive: true,
     })
+    await writeFile(
+      join(sandbox, 'node_modules/sample/package.json'),
+      '{"main":"index.js"}',
+    )
     await writeFile(
       join(sandbox, 'node_modules/sample/index.js'),
       'module.exports = 17',
@@ -464,17 +495,24 @@ nativeSuite('native shell retry approval', () => {
 
   test('an external file grant permits only that file', async () => {
     const target = join(root, 'outside')
-    await writeFile(join(root, 'sibling'), 'public fixture')
+    const sibling = join(root, 'sibling')
+    await writeFile(sibling, 'public fixture')
+    const readFileCommand = (name: string) => windows
+      ? `node -p "require('fs').readFileSync(process.argv[1], 'utf8')" "${join(root, name)}"`
+      : 'cat ../' + name
+    const writeFileCommand = (name: string, value: string) => windows
+      ? `node -e "require('fs').writeFileSync(process.argv[1], process.argv[2])" "${join(root, name)}" ${value}`
+      : 'echo ' + value + ' > ../' + name
     const denied = await execute(
-      { cmd: windows ? 'type ..\\sibling' : 'cat ../sibling' },
+      { cmd: readFileCommand('sibling') },
       'unapproved-read',
     )
     expect(denied.exitCode).not.toBe(0)
     context.approvals = async () => ({ paths: [target] })
     try {
-      const command = 'echo updated > ../outside'
+      const command = writeFileCommand('outside', 'updated')
       const read = await execute(
-        { cmd: windows ? 'type ..\\outside' : 'cat ../outside' },
+        { cmd: readFileCommand('outside') },
         'approved-read',
       )
       expect(read.text.trim()).toBe('fixture')
@@ -483,10 +521,11 @@ nativeSuite('native shell retry approval', () => {
       )
       expect((await execute({ cmd: command }, 'file-grant')).exitCode).toBe(0)
       expect((await readFile(target, 'utf8')).trim()).toBe('updated')
-      await execute({ cmd: 'echo changed > ../sibling' }, 'sibling-write')
-      expect(await readFile(join(root, 'sibling'), 'utf8')).toBe(
-        'public fixture',
+      await execute(
+        { cmd: writeFileCommand('sibling', 'changed') },
+        'sibling-write',
       )
+      expect(await readFile(sibling, 'utf8')).toBe('public fixture')
     } finally {
       delete context.approvals
     }

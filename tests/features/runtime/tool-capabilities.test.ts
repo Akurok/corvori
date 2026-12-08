@@ -2,6 +2,7 @@ import { createOperationPlan } from '@cv/convex/model/stream/operations'
 import { getEnabledTools } from '@cv/convex/model/tool/build'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
 import type { ManifestInput } from '@cv/convex/model/tool/manifest'
+import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import {
   BUILTIN_TOOL_NAMES,
   TOOL_CAPABILITIES,
@@ -148,11 +149,11 @@ test('explicit direct tools remain independent and cannot shadow capability keys
   }
   expect(
     resolveToolManifest(
-      input(['docs_work'], {
+      input([mcpToolSelectionKey(direct, direct.tools[0]!)], {
         resources: { settings: null, mcpServers: [direct] } as never,
       }),
     ).names,
-  ).toEqual(['docs_work'])
+  ).toEqual([directMcpExecutionName(direct, direct.tools[0]!)])
   for (const name of [
     ...BUILTIN_TOOL_NAMES,
     ...TOOL_CAPABILITIES.map((row) => row.name),

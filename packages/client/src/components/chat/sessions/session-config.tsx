@@ -12,8 +12,10 @@ export function SessionConfig() {
   const { tools } = useTools()
   const canUseWorkspace = tools.some(
     (tool) =>
-      tool.name === 'edit_files' ||
-      FILESYSTEM_TOOL_NAMES.some((name) => name === tool.name),
+      tool.category !== 'mcp' && (
+        tool.name === 'edit_files'
+        || FILESYSTEM_TOOL_NAMES.some((name) => name === tool.name)
+      ),
   )
 
   return (

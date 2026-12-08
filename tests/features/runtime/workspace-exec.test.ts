@@ -7,6 +7,7 @@ import { createAskTool } from '@cv/convex/model/tool/ask'
 import { toolDefinitions } from '@cv/convex/model/tool/definitions'
 import { createExecTools, execDefinitions } from '@cv/convex/model/tool/execDefinition'
 import { createEditFileTool, createReadFileTool, createWriteFileTool } from '@cv/convex/model/tool/files'
+import { providerToolName } from '@cv/convex/model/tool/manifest'
 import { McpWatcherDetached } from '@cv/convex/model/tool/mcpOperation'
 import type { SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellFields } from '@cv/convex/model/tool/shellFields'
@@ -16,11 +17,12 @@ import { mergeScriptDecisions } from '@cv/convex/model/workspaceExec/approval'
 import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
 import { execHistory, execHistoryTools } from '@cv/convex/model/workspaceExec/history'
 import type { ScriptPart } from '@cv/convex/model/workspaceExec/parts'
+import { directMcpExecutionName } from '@cv/core/mcp-tool-selection'
 import { mcpResult } from '@cv/core/types/mcp-result'
 import type { ScriptInput } from '@cv/core/workspace/exec'
 import { convertToModelMessages, tool, type ToolSet, type UIMessage } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
-import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeAll, expect, mock, spyOn, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
 import { convexToJson, jsonToConvex, type Value } from 'convex/values'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -55,8 +57,11 @@ async function fixture(
 ) {
   const id = crypto.randomUUID()
   const definitions = await toolDefinitions(tools)
-  const wireDefinitions = execDefinitions(definitions)
-  const names = [...Object.keys(tools), 'exec', 'list', 'info']
+  const wireDefinitions = execDefinitions(definitions.map(definition => ({
+    ...definition,
+    name: providerToolName(definition.name),
+  })))
+  const names = [...Object.keys(tools).map(providerToolName), 'exec', 'list', 'info']
   expect(wireDefinitions.map(entry => entry.name)).toEqual(names)
   const runtime: SessionTools = {
     tools: { ...tools },
@@ -946,4 +951,40 @@ test('resumes nested MCP calls from their durable result without redispatch', as
   expect(await f.run()).toBe('settled')
   expect(invocations).toBe(1)
   expect(f.script().output).toContain('Recovered diagram')
+})
+
+test('exec binds a colliding alias to the pending MCP approval', async () => {
+  const meta = { name: 'external_shell', nameOverride: 'shell' }
+  const server = { id: 'mcp', label: '' }
+  const name = directMcpExecutionName(server, meta)
+  const executeExternal = mock(async () => 'external shell')
+  const executeReplacement = mock(async () => 'replacement')
+  const schema = z.object({})
+  const external = tool({
+    inputSchema: schema,
+    needsApproval: true,
+    execute: executeExternal,
+  })
+
+  for (const replace of [false, true]) {
+    const f = await fixture('return await tools.shell({})', { [name]: external })
+    expect(await f.run()).toBe('blocked')
+    expect(f.parts()).toContainEqual(expect.objectContaining({
+      type: `tool-${name}`,
+      state: 'approval-requested',
+    }))
+    f.decide(name, true)
+    if (replace) {
+      f.runtime.current.names = ['shell']
+      f.runtime.tools.shell = tool({ inputSchema: schema, execute: executeReplacement })
+    }
+    expect(await f.run()).toBe('settled')
+    if (replace) {
+      expect(f.script().errorText).toContain('Tool is no longer available')
+    } else {
+      expect(f.script().output).toBe('"external shell"')
+    }
+  }
+  expect(executeExternal).toHaveBeenCalledTimes(1)
+  expect(executeReplacement).not.toHaveBeenCalled()
 })

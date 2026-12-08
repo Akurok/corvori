@@ -8,6 +8,8 @@ import { postSidecar } from '../sidecar'
 import type { PreparedStreamStep } from '../stream/engineSetup'
 import { STEP_DEADLINE_REASON, watchForStop } from '../stream/engineWatchdog'
 import { isPendingSleep, nextSleepDeadline } from '../stream/sleep'
+import { findToolName } from '../tool/manifest'
+import { liveToolRuntime } from '../tool/sessionTools'
 import { type ChildResult, discoverTools, runChild, unknownOutcome } from './children'
 import { childId, type Invocation, type Journal, scriptJournal, type ScriptPart } from './parts'
 import { loadExecResult, reserveExecStores, saveExecResult, storeExecResult } from './resultTransfer'
@@ -161,13 +163,31 @@ function dispatchGuestCall(
   call: ScriptCall,
 ) {
   if (call.loadResult) return loadExecResult(run, call)
-  if (call.storeResult) return storeExecResult(run, ref, parent.toolCallId!, call)
+  if (call.storeResult) {
+    return storeExecResult(run, ref, parent.toolCallId!, call)
+  }
   return isExecDiscoveryTool(call.name)
     ? discoverTools(run, call)
     : Promise.resolve({
       sequence: call.sequence,
       error: 'Tool is not callable inside exec',
     })
+}
+
+async function reserveChildCalls(
+  run: Invocation,
+  journal: Journal,
+  parent: ScriptPart,
+  calls: ScriptCall[],
+) {
+  const fresh = calls.filter(call =>
+    !guestOnlyCall(call) && !journal.byId(childId(call, parent))
+  )
+  if (!fresh.length) return
+
+  const runtime = await liveToolRuntime(run.setup.toolRuntime)
+  await journal.reserve(fresh,
+    alias => runtime && findToolName(runtime.current, alias))
 }
 
 function waitingForUser(
@@ -240,7 +260,7 @@ async function drive(
         )
       const next = available.slice(0, EXEC_LIMITS.concurrent - active.size)
 
-      await journal.reserve(next.filter(call => !guestOnlyCall(call)))
+      await reserveChildCalls(childRun, journal, parent, next)
       await reserveExecStores(childRun, ref, parent.toolCallId!, next)
 
       for (const call of next) {

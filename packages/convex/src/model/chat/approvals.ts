@@ -14,7 +14,7 @@ import { getSessionWithWorkspace } from '../session/folderContext'
 import * as Memberships from '../session/memberships'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
-import { sessionToolNames } from '../tool/selection'
+import { sessionToolEnabled } from '../tool/selection'
 import { publishReview } from '../workspaceExec/approval'
 import { type ApprovedTool, rememberApproval } from './approvalMemory'
 import { recheckChatPaths } from './pendingPathApprovals'
@@ -76,10 +76,14 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   })
 
   const agent = await ctx.db.get(stream.agentId)
-  const names = agent
-    ? await sessionToolNames(ctx, session._id, agent, stream.invokedBy)
-    : []
-  const approvedEnabledTool = args.approved && names.includes(matched.toolName)
+  const approvedEnabledTool = args.approved && agent
+    && await sessionToolEnabled(
+      ctx,
+      session._id,
+      agent,
+      stream.invokedBy,
+      matched.toolName,
+    )
   if (approvedEnabledTool) {
     await applyPlanModeTransition(ctx, stream, matched.toolName)
   }

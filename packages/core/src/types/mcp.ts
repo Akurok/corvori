@@ -37,6 +37,7 @@ export function mcpTransportCandidates(
 
 /** A tool discovered from an external MCP server. */
 export const mcpToolMetaSchema = z.object({
+  nameClash: z.boolean().optional(),
   name: z.string(),
   allowInReadOnly: z.boolean().optional(),
   nameOverride: z.string().optional(), // user's custom alias

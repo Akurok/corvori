@@ -178,7 +178,7 @@ function runtimeEnvironment(runtime: string, path: string, scratch: string) {
   if (!systemRoot) throw new Error('Missing Windows system directory')
 
   return {
-    PATH: [dirname(runtime), path, join(systemRoot, 'System32')].join(
+    PATH: [path, join(systemRoot, 'System32')].join(
       delimiter,
     ),
     SystemRoot: systemRoot,
@@ -255,10 +255,8 @@ export async function preparePreview(
   const temporary = await realpath(await mkdtemp(join(jobs, 'job-')))
 
   let detachedScratch: string | undefined
-  let removeGitAlias: (() => Promise<void>) | undefined
 
   async function cleanup() {
-    await removeGitAlias?.()
     const paths = detachedScratch ? [temporary, detachedScratch] : [temporary] // dprint-ignore
     await Promise.all(paths.map((path) => rm(path, { recursive: true, force: true })))
   }
@@ -311,7 +309,7 @@ export async function preparePreview(
           roots.some((allowed) => !isOutside(allowed, root))
         ),
         systemReads: [
-          ...runtimeReadPaths(runtime, engine?.path ?? binShell),
+          ...runtimeReadPaths(runtime, engine?.executable ?? binShell),
           ...tools.reads,
           tools.git,
         ],
@@ -359,7 +357,6 @@ export async function preparePreview(
           permissions.readConfig.literalDenyOnly,
         )
         : undefined
-      removeGitAlias = status?.cleanup
 
       const prepared = await windowsRequest({
         roots: checkoutReads,
@@ -389,7 +386,8 @@ export async function preparePreview(
 
     const invocation = engine && shellInvocation(original, engine.path)
     const command = git?.command ?? (invocation
-      ? 'exec ' + [invocation.file, ...invocation.args].map(shellWord).join(' ')
+      ? 'exec '
+        + [engine.executable, ...invocation.args].map(shellWord).join(' ')
       : original)
     const policy = {
       // Override the library's default TMPDIR inside the sandbox.

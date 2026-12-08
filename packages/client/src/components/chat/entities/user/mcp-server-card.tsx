@@ -110,7 +110,7 @@ export function McpServerCard({
   }
 
   const isClashing = (tool: McpToolMetaFormValues) =>
-    item.enabled && conflicts.has(mcpToolName(item, tool))
+    conflicts.has(mcpToolName(item, tool))
 
   return (
     <SettingsCollapsible

@@ -1,5 +1,22 @@
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
+import { isToolInfrastructureName, selectedBuiltinTools } from '@cv/core/tool-capabilities'
 import { type McpServer, type McpToolMeta, mcpToolName } from '@cv/core/types'
 import { mcpServerSelection } from '@cv/core/types/mcp-catalog'
+
+/** Checks the direct selection independently of server-wide broker access. */
+export function canCallDirectMcpTool(
+  selection: ReadonlySet<string>,
+  builtinNames: ReadonlySet<string>,
+  server: McpServer,
+  tool: McpToolMeta,
+) {
+  if (tool.enabled === false || tool.diagnostic) return false
+  const name = mcpToolName(server, tool)
+  if (
+    tool.nameClash || isToolInfrastructureName(name) || builtinNames.has(name)
+  ) return false
+  return selection.has(mcpToolSelectionKey(server, tool))
+}
 
 /** Applies server selection and per-target restrictions equally to broker and direct calls. */
 export function isMcpToolSelected(
@@ -10,10 +27,15 @@ export function isMcpToolSelected(
   if (!server.enabled) return false
   if (tool.enabled === false || tool.diagnostic) return false
   if (server.toolkitId) return server.brokerEnabled === true
-  if (agent.tools?.includes(mcpToolName(server, tool))) return true
-  return (
-    server.brokerEnabled === true &&
-    !!agent.tools?.includes(mcpServerSelection(server))
+  if (
+    server.brokerEnabled === true
+    && agent.tools?.includes(mcpServerSelection(server))
+  ) return true
+  return canCallDirectMcpTool(
+    new Set(agent.tools),
+    new Set(selectedBuiltinTools(agent.tools)),
+    server,
+    tool,
   )
 }
 
@@ -33,7 +55,8 @@ export function isMcpServerSelected(
 ) {
   if (!server.enabled) return false
   if (server.toolkitId) return server.brokerEnabled === true
-  if (server.brokerEnabled && agent.tools?.includes(mcpServerSelection(server)))
-    return true
+  if (
+    server.brokerEnabled && agent.tools?.includes(mcpServerSelection(server))
+  ) return true
   return !!server.tools?.some((tool) => isMcpToolSelected(agent, server, tool))
 }

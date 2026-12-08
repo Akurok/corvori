@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 import { getEnabledTools } from '@cv/convex/model/tool/build'
-import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
+import { providerToolName, resolveToolManifest } from '@cv/convex/model/tool/manifest'
+import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { describe, expect, test } from 'bun:test'
 
 const session = {
@@ -24,10 +25,13 @@ const mcpServer = {
   ],
 }
 
+const docsSelection = mcpToolSelectionKey(mcpServer, mcpServer.tools[0]!)
+const docsExecution = directMcpExecutionName(mcpServer, mcpServer.tools[0]!)
+
 const manifestFor = (over: Record<string, unknown> = {}) => {
   const { settings = null, mcpServers = [], ...rest } = over
   return resolveToolManifest({
-    agent: { tools: ['web_fetch', 'web_search', 'docs_search'] } as never,
+    agent: { tools: ['web_fetch', 'web_search', docsSelection] } as never,
     invoker: { role: 'admin' } as never,
     session,
     resources: { settings, mcpServers },
@@ -53,16 +57,27 @@ describe('tool manifest', () => {
   test('external MCP tools are captured with their wire metadata', () => {
     const manifest = manifestFor({ mcpServers: [mcpServer] })
 
-    expect(manifest.names).toContain('docs_search')
+    expect(manifest.names).toContain(docsExecution)
+    expect(manifest.names.map(providerToolName)).toContain('docs_search')
     expect(manifest.mcp).toEqual([
       {
-        name: 'docs_search',
+        name: docsExecution,
         serverId: 'srv_1',
         toolName: 'search',
         description: 'Search the docs',
         inputSchema: '{"type":"object"}',
       },
     ])
+  })
+
+  test('a provider alias alone does not select a direct MCP tool', () => {
+    const manifest = manifestFor({
+      agent: { tools: ['docs_search'] },
+      mcpServers: [mcpServer],
+    })
+
+    expect(manifest.names).toEqual([])
+    expect(manifest.mcp).toBeUndefined()
   })
 
   test('an MCP alias changes the provider name but keeps the wire name', () => {
@@ -77,16 +92,16 @@ describe('tool manifest', () => {
       ],
     }
     const manifest = resolveToolManifest({
-      agent: { tools: ['docs_find'] } as never,
+      agent: { tools: [mcpToolSelectionKey(aliased, aliased.tools[0]!)] } as never,
       invoker: { role: 'admin' } as never,
       session,
       resources: { settings: null, mcpServers: [aliased] },
       spawnableAgents: [],
     } as never)
 
-    expect(manifest.names).toContain('docs_find')
+    expect(manifest.names.map(providerToolName)).toContain('docs_find')
     expect(manifest.mcp?.[0]).toMatchObject({
-      name: 'docs_find',
+      name: directMcpExecutionName(aliased, aliased.tools[0]!),
       toolName: 'search',
     })
   })
@@ -96,7 +111,7 @@ describe('tool manifest', () => {
       mcpServers: [{ ...mcpServer, enabled: false }],
     })
 
-    expect(manifest.names).not.toContain('docs_search')
+    expect(manifest.names).not.toContain(docsExecution)
     expect(manifest.mcp).toBeUndefined()
   })
 
@@ -107,7 +122,9 @@ describe('tool manifest', () => {
       tools: [{ name: 'read_file' }],
     }
     const manifest = resolveToolManifest({
-      agent: { tools: ['read_file'] } as never,
+      agent: {
+        tools: ['read_file', mcpToolSelectionKey(shadowing, shadowing.tools[0]!)],
+      } as never,
       invoker: { role: 'admin' } as never,
       session,
       resources: { settings: null, mcpServers: [shadowing] },
@@ -201,16 +218,16 @@ describe('tool manifest', () => {
       ctx: { runQuery: async () => null } as never,
     })
 
-    expect(tools.docs_search).toBeDefined()
+    expect(tools[docsExecution]).toBeDefined()
     expect(
-      tools.docs_search.execute?.({ query: 'x' }, {} as never),
+      tools[docsExecution].execute?.({ query: 'x' }, {} as never),
     ).rejects.toThrow('no longer configured')
   })
 })
 
 test('toolkit tools stay behind the broker when an unrelated direct alias has the same name', () => {
   const manifest = resolveToolManifest({
-    agent: { tools: ['docs_search'] },
+    agent: { tools: [docsSelection] },
     invoker: { role: 'admin' },
     session: {},
     resources: {
@@ -293,4 +310,34 @@ test('frozen MCP contracts retain immutable references and reauthorize their mat
       generation: 1,
     }),
   ).rejects.toThrow('Access revoked')
+})
+
+test('a qualified alias of an admin-only grouped built-in uses only MCP behavior', async () => {
+  const meta = {
+    name: 'status',
+    nameOverride: 'shell_output',
+    inputSchema: '{"type":"object","properties":{"id":{"type":"string"}}}',
+  }
+  const server = { ...mcpServer, label: '', tools: [meta] }
+  const key = mcpToolSelectionKey(server, meta)
+  const invoker = { role: 'user' }
+  const manifest = manifestFor({
+    agent: { tools: [key] },
+    invoker,
+    mcpServers: [server],
+  })
+  expect(manifest.names.map(providerToolName)).toEqual(['shell_output'])
+  expect(manifest.shell).toBeUndefined()
+  expect(manifest.mcp?.[0]?.toolName).toBe('status')
+  const tools = await getEnabledTools(manifest, session,
+    { settings: null, mcpServers: [server] } as never)
+  expect(Object.keys(tools)).toEqual(manifest.names)
+  expect(tools.shell_output).toBeUndefined()
+
+  const stale = manifestFor({
+    agent: { tools: ['shell', key] },
+    invoker,
+    mcpServers: [server],
+  })
+  expect(stale.names).toEqual([])
 })

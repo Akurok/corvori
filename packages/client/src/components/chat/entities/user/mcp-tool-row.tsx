@@ -61,8 +61,7 @@ export function McpToolRow({
           </p>
           {clashing && (
             <span className="text-destructive text-sm">
-              Conflict: another enabled tool resolves to the same name. Only one
-              will be used.
+              Another MCP tool resolves to this name. Rename one before saving.
             </span>
           )}
           <div className="flex items-center justify-between">

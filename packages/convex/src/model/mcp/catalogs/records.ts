@@ -22,6 +22,7 @@ import {
 } from '@cv/core/types/mcp-catalog'
 
 import { launchConnection } from '../launch'
+import { assertUniquePublishedNames } from '../nameConflicts'
 import { revokeRestrictedTargets } from '../policyRevocation'
 import { isAuthorized, runtimeScope } from '../runtime'
 import { available } from './access'
@@ -214,6 +215,12 @@ export async function publish(ctx: MutationCtx, args: McpCatalogPublishArgs) {
     previous?.fingerprint === args.fingerprint &&
     previous.configRevision === catalog.configRevision
 
+  const servers = await ctx.db
+    .query('mcpServers')
+    .withIndex('by_ownerId_order', (q) => q.eq('ownerId', catalog.ownerId))
+    .collect()
+  await assertUniquePublishedNames(ctx, catalog, servers)
+
   if (unchangedDefinitions) {
     await ctx.db.patch(catalog._id, { state: 'redundant' })
     await ctx.db.patch(catalog.serverId, {
@@ -227,7 +234,7 @@ export async function publish(ctx: MutationCtx, args: McpCatalogPublishArgs) {
     return previous._id
   }
 
-  await assertActiveCapacity(ctx, catalog)
+  assertActiveCapacity(servers, catalog)
   await ctx.db.patch(catalog._id, {
     state: 'ready',
     fingerprint: args.fingerprint,
@@ -458,14 +465,10 @@ async function assertRuntimeCurrent(
   }
 }
 
-async function assertActiveCapacity(
-  ctx: QueryCtx,
+function assertActiveCapacity(
+  servers: Doc<'mcpServers'>[],
   catalog: Doc<'mcpCatalogs'>,
 ) {
-  const servers = await ctx.db
-    .query('mcpServers')
-    .withIndex('by_ownerId_order', (q) => q.eq('ownerId', catalog.ownerId))
-    .collect()
   const otherCount = servers
     .filter((server) => server._id !== catalog.serverId)
     .reduce((sum, server) => sum + (server.catalogCount ?? 0), 0)

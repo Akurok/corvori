@@ -50,6 +50,34 @@ export function useUserSettingsPersistence({
   return async function persist(values: SettingsFormValues) {
     const connections = values.providers.map(providerSaveInput)
 
+    await saveMcpServers({
+      servers: values.mcpServers.map((server) => ({
+        key: server.id,
+        label: server.label,
+        url: server.url,
+        ...(server.transport === 'stdio' ? parseMcpLaunch(server) : {}),
+        command: server.transport === 'stdio' ? server.command : undefined,
+        cwd: server.transport === 'stdio' ? server.cwd : undefined,
+        startupTimeoutMs: server.startupTimeoutMs,
+        requestTimeoutMs: server.requestTimeoutMs,
+        maxTotalTimeoutMs: server.maxTotalTimeoutMs,
+        transport: server.transport,
+        enabled: server.enabled,
+        brokerEnabled: server.brokerEnabled,
+        apiKey: server.apiKey,
+        tools: server.tools?.map((tool) => ({
+          name: tool.name,
+          allowInReadOnly: tool.allowInReadOnly,
+          nameOverride: tool.nameOverride,
+          description: tool.description,
+          descriptionOverride: tool.descriptionOverride,
+          inputSchema: tool.inputSchema,
+          enabled: tool.enabled,
+          diagnostic: tool.diagnostic,
+        })),
+      })),
+    })
+
     if (pendingAvatar) {
       await uploadAvatar(pendingAvatar)
       setPendingAvatar(null)
@@ -98,34 +126,6 @@ export function useUserSettingsPersistence({
       compactionPrompts: values.compactionPrompts,
       impersonationPrompts: values.impersonationPrompts,
     })
-    await saveMcpServers({
-      servers: values.mcpServers.map((server) => ({
-        key: server.id,
-        label: server.label,
-        url: server.url,
-        ...(server.transport === 'stdio' ? parseMcpLaunch(server) : {}),
-        command: server.transport === 'stdio' ? server.command : undefined,
-        cwd: server.transport === 'stdio' ? server.cwd : undefined,
-        startupTimeoutMs: server.startupTimeoutMs,
-        requestTimeoutMs: server.requestTimeoutMs,
-        maxTotalTimeoutMs: server.maxTotalTimeoutMs,
-        transport: server.transport,
-        enabled: server.enabled,
-        brokerEnabled: server.brokerEnabled,
-        apiKey: server.apiKey,
-        tools: server.tools?.map((tool) => ({
-          name: tool.name,
-          allowInReadOnly: tool.allowInReadOnly,
-          nameOverride: tool.nameOverride,
-          description: tool.description,
-          descriptionOverride: tool.descriptionOverride,
-          inputSchema: tool.inputSchema,
-          enabled: tool.enabled,
-          diagnostic: tool.diagnostic,
-        })),
-      })),
-    })
-
     const { enabled, ...fontOverride } = values.override.fonts
 
     setSettingsOverride(userId, enabled ? fontOverride : undefined)
