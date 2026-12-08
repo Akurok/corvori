@@ -44,13 +44,16 @@ function readable(path: string, hidden: string[], exceptions: string[]) {
   })
 }
 
-/** Give PATH lookup a readable directory containing only the Node executable. */
-async function stageWindowsNode(runtime: string, temporary: string) {
+/** Keep Node startup within the job's read-only runtime directory. */
+async function stageWindowsRuntime(runtime: string, temporary: string) {
   const bin = join(temporary, 'bin')
   await mkdir(bin)
   const node = join(bin, 'node.exe')
   await link(runtime, node).catch(() => copyFile(runtime, node))
-  return bin
+  // Use OpenSSL defaults without reading a host-wide configuration file.
+  const opensslConfig = join(bin, 'openssl.cnf')
+  await writeFile(opensslConfig, '', { flag: 'wx' })
+  return { bin, opensslConfig }
 }
 
 /** Compile a per-command BaseContainer request with explicit filesystem grants. */
@@ -121,7 +124,10 @@ export async function windowsRequest(
       ...(shell?.args ?? input.argv!.slice(1)),
     ])
 
-  const bin = await stageWindowsNode(input.runtime, input.temporary)
+  const { bin, opensslConfig } = await stageWindowsRuntime(
+    input.runtime,
+    input.temporary,
+  )
   const exceptions = [...input.exceptions, bin]
   const request: ContainerRequest = {
     command,
@@ -146,6 +152,7 @@ export async function windowsRequest(
     environment: {
       ...input.env,
       PATH: [bin, input.env.PATH].filter(Boolean).join(delimiter),
+      OPENSSL_CONF: opensslConfig,
     },
     inheritDefaultEnvironment: false,
     ui: { disable: false, clipboard: 'none', allowInputInjection: false },
