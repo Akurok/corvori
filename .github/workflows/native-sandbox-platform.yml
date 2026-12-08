@@ -108,6 +108,13 @@ jobs:
         run: |
           $env:NODE_BINARY = (Get-Command node.exe).Source
           bun --no-env-file test --timeout 30000 --path-ignore-patterns '**/browser/**' ./tests/features/shell/powershell-pipeline.test.ts
+      - name: Start Windows ARM assembly diagnostics
+        id: sxstrace
+        if: inputs.os == 'windows-11-arm'
+        run: |
+          sxstrace.exe trace "-logfile:$env:RUNNER_TEMP\corvori-sxs.etl" -nostop
+          if ($LASTEXITCODE -eq 0) { "started=true" >> $env:GITHUB_OUTPUT }
+          exit 0
       - name: Verify mixed pipelines and agent-requested retries
         if: ${{ !cancelled() && (runner.os != 'Windows' || steps.mxc.outputs.setup != 'true') }}
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
@@ -116,15 +123,16 @@ jobs:
           CORVORI_REQUIRED_PIPELINE_ENGINES: ${{ runner.os == 'Windows' && 'powershell,pwsh' || 'dash,ksh,fish' }}
         run: |
           node -e "require('node:child_process').execFileSync('bun',['--no-env-file','test','--timeout','60000','--path-ignore-patterns','**/browser/**','./tests/features/shell/sandbox-retry.test.ts','./tests/features/shell/mixed-pipeline.test.ts'],{stdio:'inherit',env:{...process.env,NODE_BINARY:process.execPath}})"
-      - name: Report Windows assembly activation errors
-        if: runner.os == 'Windows' && failure()
+      - name: Report Windows ARM Python assembly diagnostics
+        if: ${{ always() && steps.sxstrace.outputs.started == 'true' }}
         run: |
-          Get-WinEvent -FilterHashtable @{
-            LogName = 'Application'
-            ProviderName = 'SideBySide'
-            StartTime = (Get-Date).AddMinutes(-10)
-          } -MaxEvents 10 -ErrorAction SilentlyContinue |
-            Format-List TimeCreated, Id, Message
+          sxstrace.exe stoptrace
+          if ('${{ job.status }}' -eq 'failure') {
+            $log = "$env:RUNNER_TEMP\corvori-sxs.log"
+            sxstrace.exe parse "-logfile:$env:RUNNER_TEMP\corvori-sxs.etl" "-outfile:$log" '-filter:python.exe'
+            if (Test-Path $log) { Get-Content $log -Tail 100 }
+          }
+          exit 0
       - name: Verify the projected workspace on Windows
         if: runner.os == 'Windows'
         working-directory: ${{ steps.project.outputs.root || github.workspace }}

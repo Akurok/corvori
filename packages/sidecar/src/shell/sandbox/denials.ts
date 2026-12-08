@@ -68,7 +68,8 @@ export async function readJobDenials(
         '--predicate',
         predicate,
       ],
-      { timeout: 2500, maxBuffer: 256 * 1024 },
+      // A cold unified-log store can take several seconds to answer.
+      { timeout: 6000, maxBuffer: 256 * 1024 },
     ).catch(() => undefined)
 
     if (!result) return []
