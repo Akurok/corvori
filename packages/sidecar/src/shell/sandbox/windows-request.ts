@@ -6,7 +6,7 @@ import { basename, delimiter, dirname, join, parse, resolve } from 'node:path'
 
 import { isOutside } from '../../mcp/workspace/access'
 import type { PreparedShell } from '../launch'
-import { shellInvocation, shellPath } from '../system-shell'
+import { shellInvocation } from '../system-shell'
 import { windowsTerminal } from './windows-terminal'
 import { mountedVolumes } from './windows-volumes'
 
@@ -56,35 +56,14 @@ async function stageWindowsRuntime(runtime: string, temporary: string) {
   return { bin, opensslConfig }
 }
 
-function windowsCommand(
-  input: WindowsLaunch,
-  executable: string,
-  name: string,
-  shell?: string,
-) {
-  if (!shell) return joinWindowsCommandLine([executable, ...input.argv!.slice(1)])
-  if (name === 'cmd.exe') {
-    const { args } = shellInvocation(input.command, shell)
-    return buildShellCommandLine(
-      { exe: executable, args: args.slice(0, -1) },
-      input.command,
-    )
-  }
-
-  // PowerShell can start at the denied drive root even with a process cwd.
-  const cwd = input.cwd.replaceAll("'", "''")
-  const script = `Set-Location -LiteralPath '${cwd}' -ErrorAction Stop\n`
-    + input.command
-  const { args } = shellInvocation(script, shell)
-  return joinWindowsCommandLine([executable, ...args])
-}
-
 /** Compile a per-command BaseContainer request with explicit filesystem grants. */
 export async function windowsRequest(
   input: WindowsLaunch,
 ): Promise<PreparedShell> {
-  const shell = input.argv ? undefined : shellPath(input.shell)
-  const executable = await realpath(shell ?? input.argv![0])
+  const shell = input.argv
+    ? undefined
+    : shellInvocation(input.command, input.shell)
+  const executable = await realpath(shell?.file ?? input.argv![0])
   const name = basename(executable).toLowerCase()
   const { drives, denied } = await mountedVolumes()
   const required = [
@@ -108,18 +87,7 @@ export async function windowsRequest(
 
   const system = input.env.SystemRoot
   if (!system) throw new Error('Missing Windows system directory')
-  const components = [
-    'System32',
-    'SysWOW64',
-    'WinSxS',
-    'WinSxS/Manifests',
-    'WinSxS/Policies',
-    'Globalization/ICU',
-    'Microsoft.NET',
-    'Microsoft.NET/assembly/GAC_MSIL',
-    'Microsoft.NET/assembly/GAC_64',
-    'assembly',
-  ]
+  const components = ['System32', 'SysWOW64', 'WinSxS', 'Globalization/ICU']
   const systemReads = await Promise.all(components.map(async (directory) => {
     const path = join(system, directory)
     if (await stat(path).then((info) => info.isDirectory(), () => false)) {
@@ -146,7 +114,15 @@ export async function windowsRequest(
     reads.push(shellHome)
   }
 
-  const command = windowsCommand(input, executable, name, shell)
+  const command = shell && name === 'cmd.exe'
+    ? buildShellCommandLine(
+      { exe: executable, args: shell.args.slice(0, -1) },
+      input.command,
+    )
+    : joinWindowsCommandLine([
+      executable,
+      ...(shell?.args ?? input.argv!.slice(1)),
+    ])
   const { bin, opensslConfig } = await stageWindowsRuntime(
     input.runtime,
     input.temporary,

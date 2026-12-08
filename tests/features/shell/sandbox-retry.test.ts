@@ -281,8 +281,16 @@ nativeSuite('native shell retry approval', () => {
         context.approvals = async () => ({ shell: ['Measure-Object'] })
         shell = await createShellTool(context)
         const marker = 'boundary-replays'
-        const command = 'Write-Output x | Tee-Object -FilePath ' + marker
-          + ' -Append | ConvertTo-SecureString -AsPlainText -Force | Measure-Object'
+        const producer = join(sandbox, 'boundary-producer.cjs')
+        await writeFile(producer, [
+          "const path = require('node:path')",
+          "require('node:fs').appendFileSync(path.join(__dirname, 'boundary-replays'), 'x\\n')",
+          "console.log('x')",
+        ].join('\n'))
+        // Address the fixture directly because the MXC PowerShell provider
+        // cannot traverse the drive root to initialize its current location.
+        const command = "node '" + producer.replaceAll("'", "''") + "'"
+          + ' | ConvertTo-SecureString -AsPlainText -Force | Measure-Object'
         const first = await execute({ cmd: command }, 'ps-boundary')
         expect(first.text).toContain('boundary 1 failed')
         expect(first.exitCode).toBe(93)
@@ -373,19 +381,37 @@ nativeSuite('native shell retry approval', () => {
     }
   })
 
-  test('Python writes an ordinary workspace file', async () => {
-    const python = await execute(
-      {
-        cmd: (windows ? 'python' : 'python3')
-          + " -c \"open('from-python', 'w').write('ok')\"",
-      },
-      'python',
+  test('Python writes a workspace file or requires approval on MXC', async () => {
+    const cmd = (windows ? 'python' : 'python3')
+      + " -c \"open('from-python', 'w').write('ok')\""
+    const file = join(sandbox, 'from-python')
+    let python = await execute({ cmd }, 'python')
+    const windowsArmCI = windows && process.arch === 'arm64'
+      && process.env.GITHUB_ACTIONS === 'true'
+    const missingAssembly = python.text.includes(
+      'side-by-side configuration is incorrect',
     )
+    if (windowsArmCI && missingAssembly) {
+      // The hosted MXC runner cannot load Common Controls for this Python build.
+      expect(python.sandboxed).toBe(true)
+      expect(python.exitCode).not.toBe(0)
+      expect(existsSync(file)).toBe(false)
+      const retry = {
+        cmd,
+        cwd: python.retryCwd,
+        desc: 'Run Python with its Windows runtime dependencies',
+        retry: { jobId: String(python.jobNumber) },
+      }
+      const call = 'python-approved'
+      expect(await approveRequest(retry, call)).toBe('user-approval')
+      python = await execute(retry, call)
+    }
+
     expect({ code: python.exitCode, text: python.text.trim() }).toEqual({
       code: 0,
       text: '',
     })
-    expect(await readFile(join(sandbox, 'from-python'), 'utf8')).toBe('ok')
+    expect(await readFile(file, 'utf8')).toBe('ok')
   })
 
   test('Node can import a workspace dependency', async () => {
