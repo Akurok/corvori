@@ -16,8 +16,6 @@ export type WorkspaceToolContext = {
   messageCreatedAt?: number
   workspaceId: string
   workspace?: FolderWorkspace
-  /** Frozen description guidance, separate from live personal folder access. */
-  hasAgentHome?: boolean
   /** Shell used to execute commands (system's default when absent). */
   shell?: string
   allowInteractiveShells?: boolean
@@ -39,13 +37,18 @@ export type WorkspaceToolContext = {
     toolCallId: string,
     command: string,
   ) => Promise<number | null | undefined>
-  findShell?: (jobId: string) => Promise<{
-    jobId: string
-    number: number
-    command: string
-    toolCallId: string
-  } | null>
-  readShellPosition?: (jobId: string, offset?: number) => Promise<ShellReadPosition> // prettier-ignore
+  findShell?: (jobId: string) => Promise<
+    {
+      jobId: string
+      number: number
+      command: string
+      toolCallId: string
+    } | null
+  >
+  readShellPosition?: (
+    jobId: string,
+    offset?: number,
+  ) => Promise<ShellReadPosition> // prettier-ignore
 }
 
 export type WatchedJobRef = {

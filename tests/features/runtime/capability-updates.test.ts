@@ -152,6 +152,11 @@ test('introduces session paths on live enablement and drops guidance when access
     expect(JSON.parse(definition!.inputSchema)).toMatchObject({
       type: 'object',
     })
+    const request = await captureRequest('openai', enabled)
+    expect(JSON.stringify(request.tools)).toContain('attachments/ directory')
+    expect(JSON.stringify(request.tools)).not.toMatch(
+      /(?:agent|session|workspace):\/\//,
+    )
 
     f.agent.tools = ['read_attachment']
     const disabled = (await f.repeat())!

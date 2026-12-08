@@ -1,11 +1,5 @@
 import * as ToolNames from '@cv/core/tool-names'
-import {
-  TOOL_DESCRIPTIONS,
-  editFileFields,
-  fileToolDescription,
-  readFileFields,
-  writeFileFields,
-} from '@cv/core/types'
+import { editFileFields, readFileFields, TOOL_DESCRIPTIONS, writeFileFields } from '@cv/core/types'
 
 import { ToolError } from '../../errors'
 import { isUnrestrictedAccess } from '../../lib/tool/approval'
@@ -22,11 +16,7 @@ export async function createReadFileTool(
 ) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: fileToolDescription(
-      TOOL_DESCRIPTIONS[ToolNames.READ_FILE_TOOL_NAME],
-      context.hasAgentHome ?? !!context.workspace?.agentHome,
-      context.workspace?.sessionFiles,
-    ),
+    description: TOOL_DESCRIPTIONS[ToolNames.READ_FILE_TOOL_NAME],
     inputSchema: z.strictObject(readFileFields),
     needsApproval: ({ path }) => fileNeedsApproval(path, context),
     execute: async (input, { toolCallId, abortSignal }) => {
@@ -83,11 +73,7 @@ async function approvedFileArgs(
 export async function createWriteFileTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: fileToolDescription(
-      TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
-      context.hasAgentHome ?? !!context.workspace?.agentHome,
-      context.workspace?.sessionFiles,
-    ),
+    description: TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
     inputSchema: z.strictObject(writeFileFields),
     needsApproval: ({ path }) => fileNeedsApproval(path, context),
     execute: async (input, { toolCallId }) => {
@@ -108,11 +94,7 @@ export async function createWriteFileTool(context: WorkspaceToolContext) {
 export async function createEditFileTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: fileToolDescription(
-      TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
-      context.hasAgentHome ?? !!context.workspace?.agentHome,
-      context.workspace?.sessionFiles,
-    ),
+    description: TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
     inputSchema: z.strictObject(editFileFields),
     needsApproval: ({ path }) => fileNeedsApproval(path, context),
     execute: async (input, { toolCallId }) => {

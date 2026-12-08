@@ -360,6 +360,7 @@ import type * as model_stream_trimHistory from "../model/stream/trimHistory.js";
 import type * as model_stream_types from "../model/stream/types.js";
 import type * as model_stream_usage from "../model/stream/usage.js";
 import type * as model_stream_view from "../model/stream/view.js";
+import type * as model_stream_workspaceContext from "../model/stream/workspaceContext.js";
 import type * as model_stream_yieldRequest from "../model/stream/yieldRequest.js";
 import type * as model_subagent_approvals from "../model/subagent/approvals.js";
 import type * as model_subagent_manage from "../model/subagent/manage.js";
@@ -902,6 +903,7 @@ declare const fullApi: ApiFromModules<{
   "model/stream/types": typeof model_stream_types;
   "model/stream/usage": typeof model_stream_usage;
   "model/stream/view": typeof model_stream_view;
+  "model/stream/workspaceContext": typeof model_stream_workspaceContext;
   "model/stream/yieldRequest": typeof model_stream_yieldRequest;
   "model/subagent/approvals": typeof model_subagent_approvals;
   "model/subagent/manage": typeof model_subagent_manage;

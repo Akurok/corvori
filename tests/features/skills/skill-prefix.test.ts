@@ -305,7 +305,7 @@ test('folder renames, source changes, and personal-folder changes preserve the f
     const originalNote = structuredClone(fixture.rows('messageContents')[2])
     expect(previous.systemPrompt).toBe('Frozen instructions')
     expect((previous.messages[1] as { content: string }).content).toContain(
-      'Folder: "Repo"',
+      'Linked source directories for "Repo"',
     )
 
     await rename({ ...fixture.ctx, userId: 'owner' } as never, {
@@ -384,17 +384,15 @@ test('folder renames, source changes, and personal-folder changes preserve the f
   }
 })
 
-test('tools captured with personal-folder guidance retain it after the home disappears', async () => {
+test('removing the personal folder updates the note without changing the tool prefix', async () => {
   const root = await createTempDirectory('workspace-prefix-')
   const fixture = skillRequests(root)
   try {
     fixture.agent.home = { path: '/fixture-personal-home', revision: 1 }
     const first = (await fixture.nextTurn())!
-    expect(
-      first.toolRuntime!.frozen.definitions!.find(
-        (tool) => tool.name === 'read_file',
-      )!.description,
-    ).toContain('agent://')
+    expect(JSON.stringify(first.messages)).toContain('agent://')
+    expect(JSON.stringify(first.toolRuntime!.frozen.definitions))
+      .not.toContain('agent://')
     fixture.agent.home = null
     const second = (await fixture.nextTurn())!
     expect(second.toolRuntime!.frozen.definitions).toEqual(
@@ -403,6 +401,12 @@ test('tools captured with personal-folder guidance retain it after the home disa
     expect(second.messages.slice(0, first.messages.length)).toEqual(
       first.messages,
     )
+    const updatedContext = JSON.stringify(
+      second.messages.slice(first.messages.length),
+    )
+    expect(updatedContext).toContain('session://')
+    expect(updatedContext).toContain('The filesystem context changed.')
+    expect(updatedContext).not.toContain('agent://')
   } finally {
     fixture.restore()
     await rm(root, { recursive: true, force: true })

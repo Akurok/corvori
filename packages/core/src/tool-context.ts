@@ -1,11 +1,6 @@
-import * as ToolNames from './tool-names'
 import { isContextNote } from './context-notes'
-import {
-  BUILTIN_TOOL_NAMES,
-  FILESYSTEM_TOOL_NAMES,
-  SESSION_FILE_TOOL_NAMES,
-  hasSessionFileTools,
-} from './tool-capabilities'
+import { BUILTIN_TOOL_NAMES, hasSessionFileTools, SESSION_FILE_TOOL_NAMES } from './tool-capabilities'
+import * as ToolNames from './tool-names'
 import { MCP_BROKER_TOOLS } from './types/mcp-catalog'
 
 export type ToolContextType = 'workspace' | 'skills' | 'mcp'
@@ -18,21 +13,20 @@ export function contextDependencies(
 ) {
   if (type === 'workspace') {
     return names.filter((name) =>
-      [...FILESYSTEM_TOOL_NAMES, ...SESSION_FILE_TOOL_NAMES].some(
-        (tool) => tool === name,
-      ),
+      SESSION_FILE_TOOL_NAMES.some((tool) => tool === name)
     )
   }
   if (type === 'skills') {
     return names.filter((name) =>
-      [ToolNames.LIST_SKILLS_TOOL_NAME, ToolNames.READ_SKILL_TOOL_NAME].includes(name),
+      [ToolNames.LIST_SKILLS_TOOL_NAME, ToolNames.READ_SKILL_TOOL_NAME]
+        .includes(name)
     )
   }
   return names
     .filter(
       (name) =>
-        !BUILTIN_TOOL_NAMES.includes(name) ||
-        MCP_BROKER_TOOLS.includes(name as (typeof MCP_BROKER_TOOLS)[number]),
+        !BUILTIN_TOOL_NAMES.includes(name)
+        || MCP_BROKER_TOOLS.includes(name as (typeof MCP_BROKER_TOOLS)[number]),
     )
     .sort()
 }
@@ -61,22 +55,23 @@ export function canReplayToolContext(
   agentId: string,
   version = 1,
   contextId?: string,
+  hasWorkspacePaths = hasSessionFileTools(names),
 ) {
   if (
-    note.type === 'workspace' &&
-    note.extra &&
-    'sessionFiles' in note.extra &&
-    note.extra.sessionFiles &&
-    !hasSessionFileTools(names)
+    note.type === 'workspace'
+    && note.extra
+    && 'sessionFiles' in note.extra
+    && note.extra.sessionFiles
+    && !hasWorkspacePaths
   ) {
     return false
   }
   if (contextId && isContextNote(note.type)) {
     return (
-      note.sender.id === agentId &&
-      !!note.extra &&
-      'contextId' in note.extra &&
-      note.extra.contextId === contextId
+      note.sender.id === agentId
+      && !!note.extra
+      && 'contextId' in note.extra
+      && note.extra.contextId === contextId
     )
   }
   if (!['workspace', 'skills', 'mcp'].includes(note.type ?? '')) {
@@ -89,15 +84,15 @@ export function canReplayToolContext(
     return false
   }
 
-  const dependencies =
-    note.extra && 'capabilities' in note.extra
-      ? note.extra.capabilities
-      : undefined
+  const dependencies = note.extra && 'capabilities' in note.extra
+    ? note.extra.capabilities
+    : undefined
 
   if (!Array.isArray(dependencies) || !dependencies.length) return false
-  if (note.type === 'workspace' && !hasSessionFileTools(names)) return false
-  if (note.type === 'skills' && !names.includes(ToolNames.LIST_SKILLS_TOOL_NAME))
-    return false
+  if (note.type === 'workspace' && !hasWorkspacePaths) return false
+  if (
+    note.type === 'skills' && !names.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
+  ) return false
 
   return dependencies.every(
     (name) => typeof name === 'string' && names.includes(name),

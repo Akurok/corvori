@@ -6,15 +6,8 @@ import { inline } from '@cv/core/utils/strings'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { SessionMode } from '../../validators/sessionModes'
-import {
-  deleteVersions,
-  insertMessage,
-  invalidateCompletedHistory,
-} from '../messageContents'
-import {
-  reserveMessageEvaluation,
-  reserveSegmentEvaluation,
-} from '../promptEvaluation/reserve'
+import { deleteVersions, insertMessage, invalidateCompletedHistory } from '../messageContents'
+import { reserveMessageEvaluation, reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { removeForSession as removeSessionCache } from '../session/cache'
 import type { Session } from '../session/types'
 import { sessionToolNames } from '../tool/selection'
@@ -236,7 +229,8 @@ export async function injectModeNote(
       type: 'mode',
       role: 'system',
       content: buildModeNoteContent(next, {
-        planTools: Array.isArray(tools) && tools.includes(ToolNames.WRITE_PLAN_TOOL_NAME),
+        planTools: Array.isArray(tools)
+          && tools.includes(ToolNames.WRITE_PLAN_TOOL_NAME),
         subagent: !!session.parent,
       }),
       extra: afterUserSend ? { ...insert, afterUserSend } : insert,
@@ -273,80 +267,4 @@ async function trailingModeNote(ctx: MutationCtx, sessionId: Id<'sessions'>) {
     .first()
 
   return newest?.type === 'mode' ? newest : null
-}
-
-type Workspace = Session['workspace']
-
-export const WORKSPACE_CHANGE_GUIDANCE =
-  'The filesystem context changed. Re-read files you need; do not rely on earlier paths or file contents.'
-
-export function buildWorkspaceNoteContent(
-  previous: Workspace,
-  next: Workspace,
-  names?: readonly string[],
-) {
-  if (!previous && !next) return ''
-  return workspaceNoteBody(previous, next, names).join('\n')
-}
-
-function workspaceNoteBody(
-  previous: Workspace,
-  next: Workspace,
-  names?: readonly string[],
-): string[] {
-  const shell = !names || names.includes(ToolNames.SHELL_TOOL_NAME)
-
-  const files =
-    !names ||
-    names.some((name) =>
-      [
-        ToolNames.READ_FILE_TOOL_NAME,
-        ToolNames.WRITE_FILE_TOOL_NAME,
-        ToolNames.EDIT_FILE_TOOL_NAME,
-      ].includes(name),
-    )
-
-  if (!next) {
-    return [
-      'This session has no folder source directories.',
-      'Earlier filesystem context no longer applies.',
-    ]
-  }
-
-  const personalFileGuidance = next.agentOnly
-    ? 'Use agent:// paths, relative paths, or absolute paths for personal files.'
-    : 'Use agent:// paths for personal files.'
-  const personal = next.agentHome
-    ? [
-        'Your persistent personal folder is agent://.',
-        ...(files ? [personalFileGuidance] : []),
-        ...(shell ? ['Use cwd: "agent://" for shell commands.'] : []),
-      ]
-    : ['No personal folder is currently available.']
-
-  if (next.agentOnly) return personal
-
-  const otherSources = (next.sources ?? []).filter(
-    (source) => source.path !== next.path,
-  )
-
-  return [
-    ...personal,
-    ...(previous?.agentHome && !next.agentHome
-      ? ['Your personal folder is no longer available.']
-      : []),
-    `Folder: "${next.label}". Primary source: ${next.path}.`,
-    ...(files ? ['Relative file paths resolve from the primary source.'] : []),
-    ...(shell
-      ? ['The shell working directory defaults to the primary source.']
-      : []),
-    ...(otherSources.length
-      ? [
-          'Other accessible source directories:',
-          ...otherSources.map((source) => `- ${source.path}`),
-          'Use absolute paths for other source directories.',
-        ]
-      : []),
-    ...(previous ? [WORKSPACE_CHANGE_GUIDANCE] : []),
-  ]
 }

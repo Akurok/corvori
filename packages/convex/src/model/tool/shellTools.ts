@@ -1,8 +1,4 @@
-import {
-  hasShellPrefixGrant,
-  literalPowerShellCandidate,
-  mixedShellPipeline,
-} from '@cv/core/shell/direct-command'
+import { hasShellPrefixGrant, literalPowerShellCandidate, mixedShellPipeline } from '@cv/core/shell/direct-command'
 import { scopedShellOperands } from '@cv/core/shell/scoped-operands'
 import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
@@ -203,10 +199,7 @@ export async function createShellTool(
     }
   }
 
-  const description = shellToolDescription(
-    docker ? '/bin/bash' : context.shell,
-    context.hasAgentHome ?? !!context.workspace?.agentHome,
-  )
+  const description = shellToolDescription(docker ? '/bin/bash' : context.shell)
 
   return tool<ShellJobInput, ShellToolOutput, never>({
     description: docker ? description + dockerDescription : description,
@@ -271,8 +264,7 @@ export async function createShellTool(
             scopedPaths: aliases?.targets,
             windowDeadline: context.shellWindowDeadline,
             onStarted: context.bindShell
-              && ((jobId) =>
-                context.bindShell!(jobId, toolCallId, input.cmd)),
+              && ((jobId) => context.bindShell!(jobId, toolCallId, input.cmd)),
           },
         ),
         context,

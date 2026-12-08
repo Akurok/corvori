@@ -1,9 +1,5 @@
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
-import {
-  createEditFileTool,
-  createReadFileTool,
-  createWriteFileTool,
-} from '@cv/convex/model/tool/files'
+import { createEditFileTool, createReadFileTool, createWriteFileTool } from '@cv/convex/model/tool/files'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { withAgentHome } from '@cv/core/workspace/personal'
 import { expect, test } from 'bun:test'
@@ -17,7 +13,7 @@ const home = {
   revision: 0,
 }
 
-test('file and shell descriptions follow home availability without leaking between agents', async () => {
+test('file and shell contracts leave scoped path guidance to the workspace note', async () => {
   // Rebuild in both directions, including a session with only a personal home.
   for (const workspace of [
     project,
@@ -33,12 +29,12 @@ test('file and shell descriptions follow home availability without leaking betwe
       createEditFileTool(context),
       createShellTool(context),
     ])
-    const available = !!workspace && 'agentHome' in workspace
     for (const tool of tools) {
       const schema = z.toJSONSchema(tool.inputSchema as z.ZodObject)
       expect(schema.properties?.scope).toBeUndefined()
       expect(typeof tool.description).toBe('string')
-      expect((tool.description as string).includes('agent://')).toBe(available)
+      expect(JSON.stringify({ description: tool.description, schema }))
+        .not.toMatch(/(?:agent|session|workspace):\/\//)
       expect(
         (tool.inputSchema as z.ZodObject).safeParse({
           path: 'file',

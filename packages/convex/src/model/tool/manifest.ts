@@ -6,23 +6,12 @@ import { MCP_MANIFEST_VERSION } from '@cv/core/types/mcp-catalog'
 import type { Infer } from 'convex/values'
 
 import type { Doc } from '../../_generated/dataModel'
-import { type Role, minRole } from '../../lib/roles'
-import type {
-  toolDefinitionValidator,
-  toolkitContextValidator,
-} from '../../validators/tools'
+import { minRole, type Role } from '../../lib/roles'
+import type { toolDefinitionValidator, toolkitContextValidator } from '../../validators/tools'
 import type { SpawnableAgent } from '../agent/subagents'
-import {
-  canCallDirectMcpTool,
-  isMcpServerSelected,
-  isMcpToolSelected,
-} from '../mcp/toolPolicy'
+import { canCallDirectMcpTool, canCallMcpServer, isMcpServerSelected } from '../mcp/toolPolicy'
 import type { Session } from '../session/types'
-import {
-  type ToolResources,
-  enabledMcpServers,
-  normalizeWebSearchInstances,
-} from './settings'
+import { enabledMcpServers, normalizeWebSearchInstances, type ToolResources } from './settings'
 
 /**
  * The cached shape of a session's tool set the provider sees.
@@ -38,8 +27,6 @@ export type ToolManifest = {
   version?: number
   /** Exact tool names, in the order they are sent. */
   names: string[]
-  /** Personal-folder guidance captured with file and shell descriptions. */
-  hasAgentHome?: boolean
   /** Agent roster baked into the task tool description. */
   taskRoster?: string
   /** Shell used to execute commands. Absent only on sidecar errors. */
@@ -111,10 +98,8 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
   const authorized = servers.filter((server) =>
     isMcpServerSelected(data.agent, server)
   )
-  const canCall = authorized.some(
-    (server) =>
-      !server.catalogId ||
-      server.tools?.some((tool) => isMcpToolSelected(data.agent, server, tool)),
+  const canCall = authorized.some((server) =>
+    canCallMcpServer(data.agent, server)
   )
 
   const eligible = (name: string) =>
@@ -132,7 +117,9 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
   const roster = names.includes(ToolNames.TASK_TOOL_NAME)
     ? buildTaskRoster(data.spawnableAgents)
     : undefined
-  const shell = names.includes(ToolNames.SHELL_TOOL_NAME) ? resolveShell(data) : undefined
+  const shell = names.includes(ToolNames.SHELL_TOOL_NAME)
+    ? resolveShell(data)
+    : undefined
 
   return {
     version: MCP_MANIFEST_VERSION,
@@ -140,7 +127,6 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
       toolkits: data.toolkitContext,
     }),
     names,
-    ...(data.session.workspace?.agentHome && { hasAgentHome: true }),
     ...(roster && { taskRoster: roster }),
     ...(shell && { shell }),
     ...(mcp.length && { mcp }),

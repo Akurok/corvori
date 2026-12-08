@@ -25,6 +25,7 @@ import { readArchivedAuthorKinds } from './historySenders'
 import { removeOrphanToolCalls } from './historyTools'
 import { type TrimHistoryOptions, trimProviderHistory } from './trimHistory'
 import type { StreamContext } from './types'
+import { workspacePathTools } from './workspaceContext'
 
 export { collectApprovalNotes } from './historyApprovals'
 export { collectRespondedApprovalNotes } from './historyApprovals'
@@ -70,9 +71,17 @@ export async function buildProviderHistory(
   const version = manifestVersion
     ?? data.sessionCache?.tools?.version
     ?? TOOL_CONTEXT_POLICY_VERSION
+  const hasWorkspacePaths = workspacePathTools(data, names).length > 0
   const history = contextNoteSegments(
     rows.filter((message) =>
-      canReplayToolContext(message, names, data.agent._id, version, contextId)
+      canReplayToolContext(
+        message,
+        names,
+        data.agent._id,
+        version,
+        contextId,
+        hasWorkspacePaths,
+      )
     ),
   )
   const activeMediaMessages = activeAttachmentMessages(

@@ -60,3 +60,12 @@ export function isMcpServerSelected(
   ) return true
   return !!server.tools?.some((tool) => isMcpToolSelected(agent, server, tool))
 }
+
+/** Checks for an available tool or a server that can discover its own tools. */
+export function canCallMcpServer(
+  agent: { tools?: string[] },
+  server: McpServer,
+) {
+  return !server.catalogId
+    || !!server.tools?.some((tool) => isMcpToolSelected(agent, server, tool))
+}

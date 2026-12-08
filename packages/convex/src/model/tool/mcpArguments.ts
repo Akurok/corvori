@@ -9,10 +9,6 @@ import { ToolError } from '../../errors'
 import type { McpOperationContext } from './mcpOperation'
 import { resolveScopedArguments } from './scopedArguments'
 
-export const MCP_PATH_GUIDANCE =
-  'Local MCP accepts session://, workspace:// and agent:// paths. '
-  + 'For a literal URI, escape the prefix as session:\\//path (double the backslash in JSON).'
-
 export async function prepareMcpArguments(
   context: McpOperationContext | undefined,
   server: Pick<McpServer, 'transport'> | undefined,

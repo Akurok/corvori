@@ -102,7 +102,6 @@ export async function getEnabledTools(
       workspace: hasFilesystemTools(manifest.names)
         ? filesystemWorkspace(session)
         : session.workspace,
-      hasAgentHome: manifest.hasAgentHome ?? false,
       shell: manifest.shell,
       allowInteractiveShells: resources?.settings?.allowInteractiveShells
         ?? false,

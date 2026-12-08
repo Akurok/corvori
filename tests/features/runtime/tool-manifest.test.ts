@@ -92,7 +92,9 @@ describe('tool manifest', () => {
       ],
     }
     const manifest = resolveToolManifest({
-      agent: { tools: [mcpToolSelectionKey(aliased, aliased.tools[0]!)] } as never,
+      agent: {
+        tools: [mcpToolSelectionKey(aliased, aliased.tools[0]!)],
+      } as never,
       invoker: { role: 'admin' } as never,
       session,
       resources: { settings: null, mcpServers: [aliased] },
@@ -123,7 +125,10 @@ describe('tool manifest', () => {
     }
     const manifest = resolveToolManifest({
       agent: {
-        tools: ['read_file', mcpToolSelectionKey(shadowing, shadowing.tools[0]!)],
+        tools: [
+          'read_file',
+          mcpToolSelectionKey(shadowing, shadowing.tools[0]!),
+        ],
       } as never,
       invoker: { role: 'admin' } as never,
       session,
@@ -171,7 +176,8 @@ describe('tool manifest', () => {
       } as never).shell
 
     expect(shellFor({ defaultShell: '/bin/bash' })).toBe('/bin/bash')
-    expect(shellFor({ settings: { shell: 'zsh' }, defaultShell: '/bin/bash' })).toBe('zsh') // prettier-ignore
+    expect(shellFor({ settings: { shell: 'zsh' }, defaultShell: '/bin/bash' }))
+      .toBe('zsh') // prettier-ignore
     expect(
       shellFor({
         agent: { shell: 'pwsh' },
@@ -181,7 +187,8 @@ describe('tool manifest', () => {
     ).toBe('pwsh')
 
     // Empty means "not set" in both forms, so it must not win over the default
-    expect(shellFor({ settings: { shell: '' }, defaultShell: '/bin/bash' })).toBe('/bin/bash') // prettier-ignore
+    expect(shellFor({ settings: { shell: '' }, defaultShell: '/bin/bash' }))
+      .toBe('/bin/bash') // prettier-ignore
 
     // Nothing to describe when the agent cannot run commands at all
     expect(
@@ -202,7 +209,8 @@ describe('tool manifest', () => {
       session,
       resources: { settings: null, mcpServers: [] },
       spawnableAgents: [],
-      defaultShell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', // prettier-ignore
+      defaultShell:
+        'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', // prettier-ignore
     } as never)
 
     const tools = await getEnabledTools(manifest, session, null)
@@ -241,8 +249,9 @@ test('toolkit tools stay behind the broker when an unrelated direct alias has th
 })
 
 test('frozen MCP contracts retain immutable references and reauthorize their materialization', async () => {
-  const { compactDefinitions, frozenDefinitions } =
-    await import('@cv/convex/model/tool/definitions')
+  const { compactDefinitions, frozenDefinitions } = await import(
+    '@cv/convex/model/tool/definitions'
+  )
   const { sameDefinition } = await import('@cv/convex/model/tool/manifest')
   const oldSchema = JSON.stringify({
     type: 'object',
@@ -292,12 +301,7 @@ test('frozen MCP contracts retain immutable references and reauthorize their mat
       streamId: 'stream' as never,
       generation: 1,
     }),
-  ).toEqual([{
-    ...definition,
-    description: expect.stringContaining(
-      'Original instructions\nLocal MCP accepts',
-    ),
-  }])
+  ).toEqual([definition])
   const updated = compactDefinitions(
     { ...manifest, mcp: [{ ...manifest.mcp[0]!, definitionRef: 'new' }] },
     [definition],

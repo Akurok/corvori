@@ -10,7 +10,7 @@ import { isToolAutoApproved } from '../../lib/tool/approval'
 import { sidecarUrl as defaultSidecarUrl } from '../sidecar'
 import { sidecarRequest } from '../sidecarTransport'
 import type { McpManifestEntry } from './manifest'
-import { bindPathArguments, MCP_PATH_GUIDANCE, prepareMcpArguments } from './mcpArguments'
+import { bindPathArguments, prepareMcpArguments } from './mcpArguments'
 import type { McpConnected as Connected, McpFailed as Failed, RuntimeAuthorization } from './mcpConnection'
 import { connectMcpRuntime } from './mcpConnection'
 import { loadMcpDefinition } from './mcpDefinition'
@@ -218,7 +218,7 @@ export async function createExternalMcpTool(
   const description = entry.description ?? definition?.description
 
   return tool({
-    description: [description, MCP_PATH_GUIDANCE].filter(Boolean).join('\n'),
+    description,
     toModelOutput: (options) =>
       mcpToModelOutput(
         options,
@@ -284,7 +284,9 @@ export async function createExternalMcpTool(
       const server = live?.server
       if (!server) {
         throw new ToolError(
-          `The MCP server providing "${mcpExecutionAlias(entry.name) ?? entry.name}" is no longer configured.`,
+          `The MCP server providing "${
+            mcpExecutionAlias(entry.name) ?? entry.name
+          }" is no longer configured.`,
         )
       }
 

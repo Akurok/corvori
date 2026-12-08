@@ -20,12 +20,11 @@ const readAttachment = inline`
   plain read with reference and set offset to lineStartOffset.`
 
 const copyAttachment = inline`
-  Copy an attachment to a session://, workspace:// or agent:// file.
-  An omitted destination uses session://attachments/.`
+  Copy an attachment to a file. An omitted destination uses session://attachments.`
 
 const attachFile = inline`
-  Publish a snapshot of a regular session://, workspace:// or agent:// file as a
-  downloadable attachment in your response.`
+  Publish a snapshot of a regular file as a downloadable attachment in your
+  response.`
 
 const writeFile = inline`
   Create or overwrite a text file in the selected filesystem scope. Prefer
@@ -38,34 +37,16 @@ const editFile = inline`
   unique; include surrounding context if there are multiple occurrences. Merge
   nearby or overlapping changes into one edit.`
 
-/** Adds personal file guidance only when a home is available for this turn. */
-export function fileToolDescription(
-  description: string,
-  hasAgentHome = false,
-  hasSessionFiles = false,
-) {
-  const home = hasAgentHome ? ' Use agent:// paths for personal files.' : ''
-  const session = hasSessionFiles ? ' Use session:// paths for chat files.' : ''
-  return description + home + session
-}
-
-export function shellToolDescription(
-  shell?: string,
-  hasAgentHome = false,
-): string {
+export function shellToolDescription(shell?: string): string {
   const where = shell ? ` with ${shellLabel(shell)}` : ''
-  const personal = hasAgentHome
-    ? ' Set cwd to agent:// or an agent:// subdirectory to run in your personal folder.'
-      + ' AGENT_DIR and WORKSPACE_DIR environment variables provide available absolute roots'
-    : ' The WORKSPACE_DIR environment variable provides the absolute root'
   return inline`
-    Run a shell command${where} in cwd (default: primary project source).${personal}.
-    Use scoped aliases in cwd or as complete literal path operands in simple commands.
-    For scripts, use the shell root variables such as SESSION_DIR.
-    Returns recent output after at most wait seconds. A job still
-    running at the deadline continues in the background and reports when it
-    exits. Pass desc whenever the command isn't self-explanatory, so
-    the user can review it at a glance.`
+    Run a shell command${where} in cwd. The default is the primary workspace source
+    or the session:// directory when no project is bound. For scripts, you can
+    use the WORKSPACE_DIR, SESSION_DIR, and AGENT_DIR environment variables when
+    available. Returns recent output after at most wait seconds. A job still
+    running at the deadline continues in the background and reports when it exits.
+    Pass desc whenever the command isn't self-explanatory, so the user can review
+    it at a glance.`
 }
 
 const shellOutput = inline`
@@ -156,9 +137,7 @@ const callMcpTool = inline`
   Use the server name shown in the server catalog and the exact native tool name.
   You can also use the callable name from search_mcp_tools, including any numeric
   suffix. Set arguments to a JSON object matching the input schema. Search when
-  you need the tool's schema or are unsure of its name. Local servers accept
-  session://, workspace:// and agent:// in argument values. For a literal URI,
-  put one backslash before // (write two backslashes in JSON).`
+  you need the tool's schema or are unsure of its name.`
 
 const mcpProtocol = inline`
   Access an authorized MCP server's information, prompt templates, and resources.
@@ -170,8 +149,6 @@ const mcpProtocol = inline`
   patterns; read_resource reads a resource by URI through the selected server.
   Lists follow every continuation page. Get prompts only when explicitly
   requested by the user. Resource reads do not fetch web links automatically.
-  Local prompt arguments and resource reads accept scoped paths. For a literal
-  URI, put one backslash before // (write two backslashes in JSON).
   Use read_mcp_output for complete large results.`
 
 const readMcpOutput = inline`

@@ -4,17 +4,15 @@ import { systemNote, systemReminder } from '@cv/core/utils/blocks'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { PrepareContextNoteArgs } from '../../validators/streams'
-import { WORKSPACE_CHANGE_GUIDANCE } from '../chat/notes'
 import { insertMessage, withParts } from '../messageContents'
 import { ownsExecution } from '../stream/execution'
-import {
-  historyUpperBound,
-  latestContextReset,
-  resolveHistoryBoundary,
-} from './historyBoundary'
+import { historyUpperBound, latestContextReset, resolveHistoryBoundary } from './historyBoundary'
 import type { RunningStream } from './types'
 
 type ContextType = 'skills' | 'workspace' | 'mcp' | 'capabilities'
+
+const WORKSPACE_CHANGE_GUIDANCE =
+  'The filesystem context changed. Re-read files you need; do not rely on earlier paths or file contents.'
 
 /** Records immutable context while deduplicating retries and unchanged snapshots. */
 export async function prepareContextNote(
@@ -63,8 +61,8 @@ function contextPrepared(
 ) {
   if (type === 'mcp') return stream.mcpContextFingerprint === args.fingerprint
   return type === 'skills'
-    ? stream.skillContextPrepared &&
-        stream.skillToolkitFingerprint === args.toolkitFingerprint
+    ? stream.skillContextPrepared
+      && stream.skillToolkitFingerprint === args.toolkitFingerprint
     : stream.workspaceContextPrepared
 }
 
@@ -101,12 +99,11 @@ function contextNoteContent(
 
   if (!previous) return note
 
-  const guidance =
-    type === 'workspace'
-      ? WORKSPACE_CHANGE_GUIDANCE
-      : type === 'skills'
-        ? 'Skill availability or content changed. Only use skills from the current catalog. Re-read the SKILL.md files you need; previously loaded instructions may be stale.'
-        : undefined
+  const guidance = type === 'workspace'
+    ? WORKSPACE_CHANGE_GUIDANCE
+    : type === 'skills'
+    ? 'Skill availability or content changed. Only use skills from the current catalog. Re-read the SKILL.md files you need; previously loaded instructions may be stale.'
+    : undefined
 
   return guidance ? `${note}\n\n${systemReminder(guidance)}` : note
 }
@@ -118,8 +115,8 @@ function matchesContext(
 ) {
   if (previous?.sender.id !== agentId || !previous.extra) return false
   return (
-    'fingerprint' in previous.extra &&
-    previous.extra.fingerprint === fingerprint
+    'fingerprint' in previous.extra
+    && previous.extra.fingerprint === fingerprint
   )
 }
 
@@ -130,7 +127,9 @@ async function insertContextNote(
   type: ContextType,
 ) {
   const anchor = await ctx.db.get(stream.state.processingMessageId)
-  const anchorPartCount = anchor ? (await withParts(ctx, anchor)).parts.length : 0 // prettier-ignore
+  const anchorPartCount = anchor
+    ? (await withParts(ctx, anchor)).parts.length
+    : 0 // prettier-ignore
 
   const placement = anchor
     ? { anchor, kind: 'contextNote' as const }
@@ -179,14 +178,13 @@ async function latestContext(
           .eq('sessionId', stream.sessionId)
           .eq('type', type)
           .eq('status', 'done')
-          .gt('_creationTime', reset?._creationTime ?? 0),
-      )
+          .gt('_creationTime', reset?._creationTime ?? 0))
       .filter((q) =>
         q.and(
           q.eq(q.field('contextEligible'), true),
           q.eq(q.field('sender.id'), stream.agentId),
           q.eq(q.field('extra.contextId'), contextId),
-        ),
+        )
       )
       .order('desc')
       .first()
@@ -197,15 +195,16 @@ async function latestContext(
 
   return ctx.db
     .query('messages')
-    .withIndex('by_sessionId_type_status', (q) =>
-      q.eq('sessionId', stream.sessionId).eq('type', type).eq('status', 'done'),
-    )
+    .withIndex('by_sessionId_type_status',
+      (q) =>
+        q.eq('sessionId', stream.sessionId).eq('type', type).eq('status',
+          'done'))
     .filter((q) =>
       q.and(
         q.eq(q.field('contextEligible'), true),
         q.gt(q.field('_creationTime'), floor),
         q.lte(q.field('_creationTime'), upper),
-      ),
+      )
     )
     .order('desc')
     .first()
@@ -216,11 +215,12 @@ export function portableContextExtra(
   message: Pick<Doc<'messages'>, 'type' | 'extra'>,
 ) {
   if (
-    !isContextNote(message.type) ||
-    !message.extra ||
-    !('anchorMessageId' in message.extra)
-  )
+    !isContextNote(message.type)
+    || !message.extra
+    || !('anchorMessageId' in message.extra)
+  ) {
     return message.extra
+  }
   const { anchorMessageId: _anchor, ...extra } = message.extra
   return extra
 }
