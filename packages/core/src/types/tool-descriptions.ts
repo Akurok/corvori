@@ -20,7 +20,8 @@ const readAttachment = inline`
   plain read with reference and set offset to lineStartOffset.`
 
 const copyAttachment = inline`
-  Copy an attachment to a file. An omitted destination uses session://attachments.`
+  Copy an attachment to a file. Relative destinations are rooted at session://.
+  An omitted destination uses session://attachments.`
 
 const attachFile = inline`
   Publish a snapshot of a regular file as a downloadable attachment in your

@@ -125,7 +125,7 @@ export const copyAttachmentFields = {
     .string()
     .min(1)
     .optional()
-    .describe('Relative or absolute path to the destination file'),
+    .describe('Relative, absolute, or scoped destination file path'),
 } as const
 
 export const attachFileFields = {

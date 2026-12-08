@@ -125,6 +125,43 @@ test('file tools and prompt helpers share prefixed paths without URL decoding', 
   expect(() => read(path.join(home, 'note'))).toThrow()
 })
 
+test('bare file paths use session storage in a chat with only an agent folder', async () => {
+  const personal = personalContext('session-file-default')
+  const input = {
+    ...personal,
+    workspace: { ...personal.workspace, sessionFiles: true },
+    filePath: 'note',
+  }
+  const expectedPath = 'session://note'
+  const target = path.join(root, 'data', 'sessions', input.sessionId, 'note')
+  const checks = { ...input, paths: [input.filePath], literal: true }
+  expect(await files.checkFlaggedPaths(checks)).toMatchObject({
+    complete: true,
+    uncovered: [],
+    resolved: [{ path: expectedPath, absolutePath: target }],
+  })
+  expect(await files.writeWorkspaceFile({ ...input, content: 'session note' }))
+    .toMatchObject({ path: expectedPath })
+  const edit = { ...input, edits: [{ oldText: 'session', newText: 'edited' }] }
+  expect(await files.previewWorkspaceDiff(edit)).toMatchObject({
+    path: expectedPath,
+  })
+  expect(await files.editWorkspaceFile(edit)).toMatchObject({
+    path: expectedPath,
+  })
+  expect(await files.readWorkspaceFile(input)).toMatchObject({
+    path: expectedPath,
+    content: 'edited note',
+  })
+  expect(await readFile(path.join(home, 'note'), 'utf8')).toBe('personal note')
+
+  const attachment = await request('/workspace/resolve-aliases', {
+    ...checks,
+    allowUnscoped: true,
+  })
+  expect(await attachment.json()).toMatchObject([{ path: target }])
+})
+
 test.each([
   ['agent://draft', context],
   ['draft', personalContext],
@@ -442,11 +479,11 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
     const { workspace, workspaceId } = personalContext()
     const personalRead = await createReadFileTool({
       ...input,
-      workspace,
+      workspace: { ...workspace, sessionFiles: true },
       workspaceId,
     })
     for (const [filePath, displayPath] of [
-      ['note', 'agent://note'],
+      ['agent://note', 'agent://note'],
       [path.join(home, 'note'), 'note'],
     ] as const) {
       expect(await needs(personalRead, { path: filePath })).toBe(false)

@@ -44,21 +44,26 @@ export function buildWorkspaceNoteContent(
   taskDirectory?: string,
 ) {
   const lines: string[] = []
+  const project = workspace && !workspace.agentOnly && !workspace.sessionOnly
+    ? workspace
+    : undefined
+
   if (workspace?.agentHome) {
     lines.push('Use `agent://` for long-term, cross-session storage.')
   }
   lines.push(
     'Prefer `session://` for temporary storage specific to this session.',
   )
+  if (!project) {
+    lines.push('Built-in file tools resolve relative paths under `session://`.')
+  }
   if (taskDirectory) {
     lines.push(
       `Use \`tasks/${taskDirectory}/\` under the session root for your task files.`,
     )
   }
 
-  if (workspace && !workspace.agentOnly && !workspace.sessionOnly) {
-    lines.push(...linkedSources(workspace))
-  }
+  if (project) lines.push(...linkedSources(project))
   return lines.join('\n')
 }
 

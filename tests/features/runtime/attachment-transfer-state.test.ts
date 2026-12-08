@@ -214,7 +214,14 @@ test('returns original image dimensions with the published attachment URL', asyn
   expect(urls[attachmentId]?.imageDimensions).toEqual(imageDimensions)
 })
 
-test('automatic copies advance on collision and retry an uncertain write at the same path', async () => {
+const copyReference = 'attachment:local/report.txt'
+const copyOptions = {
+  toolCallId: 'copy',
+  messages: [],
+  context: undefined as never,
+}
+
+function copyFixture() {
   const { ctx, rows } = fixture()
   rows('attachments').push({ _id: 'local', sessionId: 'child', fileId: 'file' })
   rows('attachmentFiles').push({
@@ -229,23 +236,11 @@ test('automatic copies advance on collision and retry an uncertain write at the 
     sessionId: 'child',
     userId: 'owner',
   })
-  const writes: string[] = []
-  const fetcher = spyOn(globalThis, 'fetch').mockImplementation(
-    Object.assign(
-      async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-        if (!String(url).endsWith('/commit-copy')) return Response.json({})
-        const { path } = JSON.parse(String(init?.body))
-        writes.push(path)
-        if (writes.length === 1) return Response.json({ status: 'occupied' })
-        if (writes.length === 2) {
-          throw new TypeError('Connection lost after commit')
-        }
-        return Response.json({ status: 'committed' })
-      },
-      { preconnect: fetch.preconnect },
-    ),
-  )
-  const toolCtx = {
+  return { rows, toolCtx: copyToolContext(ctx) }
+}
+
+function copyToolContext(ctx: ReturnType<typeof fixture>['ctx']) {
+  return {
     storage: { getUrl: async () => 'https://storage.example.test/file' },
     runQuery: async (
       ref: FunctionReference<'query', 'internal'>,
@@ -278,24 +273,75 @@ test('automatic copies advance on collision and retry an uncertain write at the 
       }
     },
   }
+}
+
+test('a relative copy destination uses the managed session root', async () => {
+  const { rows, toolCtx } = copyFixture()
+  const writes: unknown[] = []
+  const fetcher = spyOn(globalThis, 'fetch').mockImplementation(
+    Object.assign(
+      async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        if (!String(url).endsWith('/commit-copy')) return Response.json({})
+        writes.push(JSON.parse(String(init?.body)))
+        return Response.json({ status: 'committed' })
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  )
+
   try {
     const tool = await createAttachmentTransferTool(
       'copy_attachment',
       toolCtx as never,
       execution,
     )
-    const input = { reference: 'attachment:local/report.txt' } as never
-    const options = {
-      toolCallId: 'copy',
-      messages: [],
-      context: undefined as never,
-    }
-    const result = await tool.execute!(input, options)
+    const input = { reference: copyReference, destination: 'out/video.mp4' }
+    const result = await tool.execute!(input as never, copyOptions)
+
+    expect(result).toMatchObject({ path: 'session://out/video.mp4' })
+    expect(rows('attachmentTransfers')[0]?.binding).toBeUndefined()
+    expect(writes).toEqual([expect.objectContaining({
+      sessionId: 'root',
+      path: 'session://out/video.mp4',
+    })])
+    expect(await tool.execute!(input as never, copyOptions)).toEqual(result)
+    expect(writes).toHaveLength(1)
+  } finally {
+    fetcher.mockRestore()
+  }
+})
+
+test('automatic copies advance on collision and retry an uncertain write at the same path', async () => {
+  const { rows, toolCtx } = copyFixture()
+  const writes: string[] = []
+  const fetcher = spyOn(globalThis, 'fetch').mockImplementation(
+    Object.assign(
+      async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        if (!String(url).endsWith('/commit-copy')) return Response.json({})
+        const { path } = JSON.parse(String(init?.body))
+        writes.push(path)
+        if (writes.length === 1) return Response.json({ status: 'occupied' })
+        if (writes.length === 2) {
+          throw new TypeError('Connection lost after commit')
+        }
+        return Response.json({ status: 'committed' })
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  )
+  try {
+    const tool = await createAttachmentTransferTool(
+      'copy_attachment',
+      toolCtx as never,
+      execution,
+    )
+    const input = { reference: copyReference } as never
+    const result = await tool.execute!(input, copyOptions)
     expect(result).toMatchObject({ path: 'session://attachments/report-2.txt' })
     expect(rows('attachmentTransfers')[0].path).toBe(
       'session://attachments/report-2.txt',
     )
-    expect(await tool.execute!(input, options)).toEqual(result)
+    expect(await tool.execute!(input, copyOptions)).toEqual(result)
     expect(writes).toEqual([
       'session://attachments/report.txt',
       'session://attachments/report-2.txt',

@@ -3,6 +3,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { AgentAutoApprove } from '@cv/core/types/agents'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import { isPathForbidden } from '@cv/core/workspace/path-policy'
+import { isRelativeFilePath } from '@cv/core/workspace/personal'
 
 import { gitSubcommandIndex } from '@cv/core/shell/inspection/gitReadOnly'
 import { hasReadOnlyArguments } from '@cv/core/shell/inspection/readOnlyArgs'
@@ -40,10 +41,17 @@ export function isFileMutationTool(name: string): boolean {
 
 export function fileToolPath(name: string, input: unknown) {
   const fields = input as { path?: unknown; destination?: unknown } | null
-  const value = name === ToolNames.COPY_ATTACHMENT_TOOL_NAME
-    ? fields?.destination
-    : fields?.path
-  return typeof value === 'string' ? value : undefined
+  if (name !== ToolNames.COPY_ATTACHMENT_TOOL_NAME) {
+    return typeof fields?.path === 'string' ? fields.path : undefined
+  }
+
+  const destination = fields?.destination
+  if (typeof destination !== 'string') return
+
+  // Keep malformed scope prefixes visible to the path parser.
+  const useSession = isRelativeFilePath(destination)
+    && !/^(?:agent|workspace|session):/.test(destination)
+  return useSession ? `session://${destination}` : destination
 }
 
 /**

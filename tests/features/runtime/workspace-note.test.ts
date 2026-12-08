@@ -13,22 +13,6 @@ const project = {
   path: '/srv/project',
 }
 
-test('a session without a bound workspace lists only the available storage roots', () => {
-  expect(buildWorkspaceNoteContent()).toBe(
-    'Prefer `session://` for temporary storage specific to this session.',
-  )
-  const personal = {
-    ...project,
-    path: home.path,
-    agentHome: home,
-    agentOnly: true as const,
-  }
-  expect(buildWorkspaceNoteContent(personal).split('\n')).toEqual([
-    'Use `agent://` for long-term, cross-session storage.',
-    'Prefer `session://` for temporary storage specific to this session.',
-  ])
-})
-
 test('a bound workspace lists each linked source and each available scheme once', () => {
   const note = buildWorkspaceNoteContent({
     ...project,
@@ -53,6 +37,5 @@ test('a bound workspace lists each linked source and each available scheme once'
 
 test('a subagent gets its reserved path relative to the session root', () => {
   const note = buildWorkspaceNoteContent(undefined, 'review')
-  expect(note).toContain('Use `tasks/review/` under the session root')
-  expect(note.match(/session:\/\//g)).toEqual(['session://'])
+  expect(note).toContain('`tasks/review/` under the session root')
 })

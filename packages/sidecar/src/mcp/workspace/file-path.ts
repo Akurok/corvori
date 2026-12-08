@@ -1,12 +1,6 @@
 import type { FolderWorkspace } from '@cv/core/types/workspace'
-import {
-  isRelativeFilePath,
-  selectFileWorkspace,
-} from '@cv/core/workspace/personal'
-import {
-  parseScopedPath,
-  scopedDisplayPath,
-} from '@cv/core/workspace/scoped-path'
+import { defaultsToSessionDirectory, isRelativeFilePath, selectFileWorkspace } from '@cv/core/workspace/personal'
+import { parseScopedPath, scopedDisplayPath } from '@cv/core/workspace/scoped-path'
 import { isAbsolute } from 'node:path'
 
 import { assertPlainPath } from '../../agent-files/storage'
@@ -18,29 +12,30 @@ type FileToolInput = {
   filePath: string
 }
 
-/** Uses the personal folder as the approval base when it is the only root. */
+/** Resolves the file scope for execution, previews, and path approvals. */
 export function selectFileToolScope<T extends FileToolInput>(input: T): T {
-  const { workspace } = input
+  const { workspace, filePath } = input
   if (!workspace) return input
 
-  let { filePath } = input
-  if (workspace.sessionOnly && isRelativeFilePath(filePath)) {
-    filePath = `session://${filePath}`
-  }
-  if (workspace.agentOnly && workspace.agentHome) {
-    if (isAbsolute(filePath)) {
-      // Keep the path unprefixed so normal external path approvals apply.
-      return { ...input, workspace: selectFileWorkspace(workspace, 'agent://') }
-    }
-    const { explicit, path } = parseScopedPath(filePath)
-    if (!explicit && isRelativeFilePath(path)) filePath = `agent://${path}`
+  if (workspace.agentOnly && workspace.agentHome && isAbsolute(filePath)) {
+    // Keep the path unprefixed so normal external path approvals apply.
+    return { ...input, workspace: selectFileWorkspace(workspace, 'agent://') }
   }
 
+  const scopedPath = defaultFilePath(workspace, filePath)
   return {
     ...input,
-    filePath,
-    workspace: selectFileWorkspace(workspace, filePath),
+    filePath: scopedPath,
+    workspace: selectFileWorkspace(workspace, scopedPath),
   }
+}
+
+function defaultFilePath(workspace: FolderWorkspace, filePath: string) {
+  const { explicit, path } = parseScopedPath(filePath)
+  if (explicit || !isRelativeFilePath(path)) return filePath
+  if (defaultsToSessionDirectory(workspace)) return `session://${path}`
+  if (workspace.agentOnly && workspace.agentHome) return `agent://${path}`
+  return filePath
 }
 
 /** Resolves a file prefix and enforces its boundary after symlink resolution. */

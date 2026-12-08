@@ -181,11 +181,12 @@ async function copyAttachment(
     execution,
   )
   const filename = safeFilename(file.filename)
+  const destination = fileToolPath(ToolNames.COPY_ATTACHMENT_TOOL_NAME, input)
   const operation = await begin(
     call,
     ToolNames.COPY_ATTACHMENT_TOOL_NAME,
     [reference, input.destination],
-    input.destination ?? DEFAULT_COPY_DIRECTORY + filename,
+    destination ?? DEFAULT_COPY_DIRECTORY + filename,
   )
   if (operation.result) return operation.result
 

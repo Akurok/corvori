@@ -98,9 +98,13 @@ function normalizePath(value: string) {
   return /^[a-z]:/i.test(result) ? result.toLowerCase() : result
 }
 
+/** Use the managed session directory for tools without a project workspace. */
+export function defaultsToSessionDirectory(workspace?: FolderWorkspace) {
+  return !!workspace?.sessionFiles
+    && (workspace.sessionOnly === true || workspace.agentOnly === true)
+}
+
 /** Applies the same default to shell execution and approval inspection. */
-export function defaultShellDirectory(workspace?: FolderWorkspace) { // dprint-ignore
-  if (workspace?.sessionFiles && (workspace.sessionOnly || workspace.agentOnly))
-    return 'session://'
-  return 'workspace://'
+export function defaultShellDirectory(workspace?: FolderWorkspace) {
+  return defaultsToSessionDirectory(workspace) ? 'session://' : 'workspace://'
 }
