@@ -1,3 +1,4 @@
+import { mcpExecutionSelectionKey } from '@cv/core/mcp-tool-selection'
 import { getCommand } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
 import { mcpApprovalKey } from '@cv/core/types/mcp-catalog'
@@ -52,7 +53,7 @@ export async function rememberApproval(
     ? mcpApprovalKey(await approvalTarget(ctx, session._id, matched.input))
     : matched.toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME
     ? await protocolApproval(ctx, session, matched.input)
-    : undefined
+    : mcpExecutionSelectionKey(matched.toolName)
   if (matched.toolName === ToolNames.CALL_MCP_TOOL_NAME && !targetKey) return
 
   if (matched.toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME && !targetKey) return

@@ -15,7 +15,9 @@ export function useTools() {
 
 export function useIsWorkspaceAdmin(): boolean {
   const { tools } = useTools()
-  return tools.some((tool) => tool.name === ToolNames.SHELL_TOOL_NAME)
+  return tools.some((tool) =>
+    tool.category !== 'mcp' && tool.name === ToolNames.SHELL_TOOL_NAME
+  )
 }
 
 export function useIsAdmin(): boolean {

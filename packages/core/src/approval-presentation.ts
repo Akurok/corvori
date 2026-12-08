@@ -1,5 +1,6 @@
-import * as ToolNames from './tool-names'
+import { mcpExecutionAlias } from './mcp-tool-selection'
 import { shellRetry } from './shell/retry'
+import * as ToolNames from './tool-names'
 import type { RememberScope } from './types/tools'
 
 /** Explains why an otherwise remembered call still needs approval. */
@@ -110,7 +111,9 @@ export function toolDisplayName(
   input: unknown,
   title?: string,
 ) {
-  if (toolName !== ToolNames.CALL_MCP_TOOL_NAME) return title || toolName
+  if (toolName !== ToolNames.CALL_MCP_TOOL_NAME) {
+    return title || mcpExecutionAlias(toolName) || toolName
+  }
   const tool = input && typeof input === 'object'
     ? (input as { tool?: unknown }).tool
     : undefined

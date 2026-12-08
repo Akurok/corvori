@@ -1,11 +1,7 @@
 import { SearchInput, Tabs } from '@/components/ui'
 import { useTools } from '@/hooks/chat'
-import type { ToolMetadata } from '@/lib/chat'
-import {
-  TOOL_CAPABILITIES,
-  normalizeToolSelection,
-  toggleToolSelection,
-} from '@cv/core/tool-capabilities'
+import { upgradeLegacyMcpSelections } from '@cv/core/mcp-tool-selection'
+import { toggleToolSelection } from '@cv/core/tool-capabilities'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Control } from 'react-hook-form'
 import { useController } from 'react-hook-form'
@@ -14,6 +10,7 @@ import { ShellSettings } from '../shell-settings'
 import type { AgentFormValues } from './agent-form'
 import { AutoApproveSettings } from './auto-approve-settings'
 import { ToolSelectionList } from './tool-selection-list'
+import { selectionName, type ToolSelectionRow, toolSelectionState } from './tool-selection-state'
 
 export function ToolSettings({
   control,
@@ -30,16 +27,18 @@ export function ToolSettings({
   const { tools: availableTools, isLoading } = useTools()
   const { field: toolsField } = useController({ control, name: 'tools' })
   const { field: shellField } = useController({ control, name: 'shell' })
-  const enabled = new Set(normalizeToolSelection(toolsField.value))
-  const builtinTools = availableTools.filter((tool) => tool.category !== 'mcp')
-  const mcpTools = availableTools.filter((tool) => tool.category === 'mcp')
+  const { choices, enabled, builtinTools, mcpTools } = toolSelectionState(
+    toolsField.value,
+    availableTools,
+  )
 
-  function toggleTools(tools: readonly ToolMetadata[]) {
+  function toggleTools(tools: readonly ToolSelectionRow[]) {
+    const targets = tools.filter(tool => !tool.warning)
     toolsField.onChange(
       toggleToolSelection(
-        toolsField.value,
-        tools.map((tool) => tool.name),
-        availableTools,
+        upgradeLegacyMcpSelections(choices, targets),
+        targets.map(selectionName),
+        availableTools.map(tool => ({ name: selectionName(tool) })),
       ),
     )
   }
@@ -66,7 +65,6 @@ export function ToolSettings({
         >
           <ToolSelectionList
             tools={builtinTools}
-            allTools={TOOL_CAPABILITIES}
             enabled={enabled}
             onToggle={toggleTools}
             label="All built-in tools"
@@ -103,15 +101,15 @@ function McpToolSettings({
   onToggle,
   isLoading,
 }: {
-  tools: ToolMetadata[]
+  tools: ToolSelectionRow[]
   enabled: Set<string>
-  onToggle: (tools: readonly ToolMetadata[]) => void
+  onToggle: (tools: readonly ToolSelectionRow[]) => void
   isLoading: boolean
 }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
   const filtered = tools.filter((tool) =>
-    `${tool.name} ${tool.description ?? ''}`.toLowerCase().includes(query),
+    `${tool.name} ${tool.description ?? ''}`.toLowerCase().includes(query)
   )
 
   return (

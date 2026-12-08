@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 import { getEnabledTools } from '@cv/convex/model/tool/build'
-import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
+import { providerToolName, resolveToolManifest } from '@cv/convex/model/tool/manifest'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { describe, expect, test } from 'bun:test'
 
 const session = {
@@ -293,4 +294,34 @@ test('frozen MCP contracts retain immutable references and reauthorize their mat
       generation: 1,
     }),
   ).rejects.toThrow('Access revoked')
+})
+
+test('a qualified alias of an admin-only grouped built-in uses only MCP behavior', async () => {
+  const meta = {
+    name: 'status',
+    nameOverride: 'shell_output',
+    inputSchema: '{"type":"object","properties":{"id":{"type":"string"}}}',
+  }
+  const server = { ...mcpServer, label: '', tools: [meta] }
+  const key = mcpToolSelectionKey(server, meta)
+  const invoker = { role: 'user' }
+  const manifest = manifestFor({
+    agent: { tools: [key] },
+    invoker,
+    mcpServers: [server],
+  })
+  expect(manifest.names.map(providerToolName)).toEqual(['shell_output'])
+  expect(manifest.shell).toBeUndefined()
+  expect(manifest.mcp?.[0]?.toolName).toBe('status')
+  const tools = await getEnabledTools(manifest, session,
+    { settings: null, mcpServers: [server] } as never)
+  expect(Object.keys(tools)).toEqual(manifest.names)
+  expect(tools.shell_output).toBeUndefined()
+
+  const stale = manifestFor({
+    agent: { tools: ['shell', key] },
+    invoker,
+    mcpServers: [server],
+  })
+  expect(stale.names).toEqual([])
 })

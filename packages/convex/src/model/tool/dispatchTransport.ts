@@ -1,13 +1,13 @@
 'use node'
 
-import type { LanguageModelV4StreamPart, LanguageModelV4ToolCall } from '@ai-sdk/provider'
+import type { LanguageModelV4Prompt, LanguageModelV4StreamPart, LanguageModelV4ToolCall } from '@ai-sdk/provider'
 import * as ToolNames from '@cv/core/tool-names'
 import { isExecTool } from '@cv/core/workspace/exec'
 import type { LanguageModel, LanguageModelMiddleware, UIMessage } from 'ai'
 
 import { extractErrorMessage } from '../../errors'
 import { placeFileImagesInPrompt } from './fileImageTransport'
-import { sameDefinition } from './manifest'
+import { findToolName, providerToolName, sameDefinition } from './manifest'
 import type { SessionTools, ToolReplay } from './sessionTools'
 
 /** Keeps provider contracts frozen and checks direct calls before SDK validation. */
@@ -64,7 +64,9 @@ function replayMiddleware(replay: ToolReplay): LanguageModelMiddleware {
         description: definition.description,
         inputSchema: JSON.parse(definition.inputSchema),
       })),
-      prompt: placeFileImagesInPrompt(params.prompt, model.provider),
+      prompt: restoreProviderToolNames(
+        placeFileImagesInPrompt(params.prompt, model.provider),
+      ),
     }),
   }
 }
@@ -99,7 +101,12 @@ function dispatchStream(runtime: SessionTools) {
   >({
     async transform(chunk, controller) {
       const toolStart = chunk.type === 'tool-input-start'
-      if (toolStart && needsRouting(chunk.toolName, runtime)) {
+      if (
+        toolStart && (
+          needsRouting(chunk.toolName, runtime)
+          || routedName(chunk.toolName, runtime) !== chunk.toolName
+        )
+      ) {
         suppressed.add(chunk.id)
         return
       }
@@ -119,9 +126,31 @@ function needsRouting(name: string, runtime: SessionTools) {
   if (!runtime.wireDefinitions.some(entry => entry.name === name)) return true
   if (isExecTool(name)) return runtime.current.names.length === 0
   return !sameDefinition(
-    runtime.frozen.definitions?.find(entry => entry.name === name),
-    runtime.current.definitions?.find(entry => entry.name === name),
+    runtime.frozen.definitions?.find(entry =>
+      providerToolName(entry.name) === name
+    ),
+    runtime.current.definitions?.find(entry =>
+      providerToolName(entry.name) === name
+    ),
   )
+}
+
+function routedName(alias: string, runtime: SessionTools) {
+  return findToolName(runtime.current, alias) ?? alias
+}
+
+/** Keeps recorded targets distinct internally while replaying their original aliases. */
+function restoreProviderToolNames(
+  prompt: LanguageModelV4Prompt,
+): LanguageModelV4Prompt {
+  return prompt.map(message => {
+    if (message.role !== 'assistant' && message.role !== 'tool') return message
+    const content = message.content.map(part => {
+      if (part.type !== 'tool-call' && part.type !== 'tool-result') return part
+      return { ...part, toolName: providerToolName(part.toolName) }
+    })
+    return { ...message, content } as typeof message
+  })
 }
 
 async function routeToolCall(
@@ -139,11 +168,12 @@ async function routeToolCall(
         'Native tool is unavailable or changed. Call info for its current schema. If enabled, call it by name inside exec (e.g. tools.tool_name(args)).',
       )
     }
-    await runtime.assertAccess(name)
-    return call
+    const target = routedName(name, runtime)
+    await runtime.assertAccess(target)
+    return target === name ? call : { ...call, toolName: target }
   } catch (cause) {
     runtime.rejectedCalls.set(call.toolCallId, {
-      name,
+      name: findToolName(runtime.frozen, name) ?? name,
       input: rejectedInput(call.input),
     })
     return {

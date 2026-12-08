@@ -1,8 +1,6 @@
+import { directMcpExecutionName, mcpExecutionAlias } from '@cv/core/mcp-tool-selection'
+import { selectedBuiltinTools, TOOL_CAPABILITIES } from '@cv/core/tool-capabilities'
 import * as ToolNames from '@cv/core/tool-names'
-import {
-  TOOL_CAPABILITIES,
-  isReservedToolName,
-} from '@cv/core/tool-capabilities'
 import { mcpToolDescription, mcpToolName } from '@cv/core/types'
 import { MCP_MANIFEST_VERSION } from '@cv/core/types/mcp-catalog'
 import type { Infer } from 'convex/values'
@@ -14,7 +12,11 @@ import type {
   toolkitContextValidator,
 } from '../../validators/tools'
 import type { SpawnableAgent } from '../agent/subagents'
-import { isMcpServerSelected, isMcpToolSelected } from '../mcp/toolPolicy'
+import {
+  canCallDirectMcpTool,
+  isMcpServerSelected,
+  isMcpToolSelected,
+} from '../mcp/toolPolicy'
 import type { Session } from '../session/types'
 import {
   type ToolResources,
@@ -107,7 +109,7 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
     (server) => server.transport !== 'stdio' || admin,
   )
   const authorized = servers.filter((server) =>
-    isMcpServerSelected(data.agent, server),
+    isMcpServerSelected(data.agent, server)
   )
   const canCall = authorized.some(
     (server) =>
@@ -187,18 +189,18 @@ function directMcpEntries(
   servers: ReturnType<typeof enabledMcpServers>,
 ) {
   const selected = new Set(data.agent.tools ?? [])
+  const builtins = new Set(selectedBuiltinTools(data.agent.tools))
   const seen = new Set<string>()
   const entries: McpManifestEntry[] = []
   for (const server of servers) {
     if (server.toolkitId) continue
     for (const meta of server.tools ?? []) {
-      const name = mcpToolName(server, meta)
-      if (isReservedToolName(name) || seen.has(name)) continue
-      seen.add(name)
-      if (!selected.has(name)) continue
-      if (meta.enabled === false || meta.diagnostic) continue
+      const alias = mcpToolName(server, meta)
+      if (seen.has(alias)) continue
+      seen.add(alias)
+      if (!canCallDirectMcpTool(selected, builtins, server, meta)) continue
       entries.push({
-        name,
+        name: directMcpExecutionName(selected, server, meta),
         serverId: server.id,
         toolName: meta.name,
         description: meta.definitionRef
@@ -213,16 +215,26 @@ function directMcpEntries(
   return entries
 }
 
+/** Returns the provider-visible name of a built-in or direct MCP tool. */
+export function providerToolName(name: string) {
+  return mcpExecutionAlias(name) ?? name
+}
+
+export function findToolName(manifest: ToolManifest, alias: string) {
+  return manifest.names.find(name => providerToolName(name) === alias)
+}
+
 /** Compares callable contracts, including description changes that need new guidance. */
 export function sameDefinition(
   previous: ToolDefinition | undefined,
   next: ToolDefinition | undefined,
 ): boolean {
   return (
-    !!previous &&
-    !!next &&
-    previous.definitionRef === next.definitionRef &&
-    previous.description === next.description &&
-    previous.inputSchema === next.inputSchema
+    !!previous
+    && !!next
+    && previous.name === next.name
+    && previous.definitionRef === next.definitionRef
+    && previous.description === next.description
+    && previous.inputSchema === next.inputSchema
   )
 }

@@ -3,15 +3,17 @@ import { createAskTool } from '@cv/convex/model/tool/ask'
 import { toolDefinitions } from '@cv/convex/model/tool/definitions'
 import { dispatchLanguageModel, restoreRejectedCalls } from '@cv/convex/model/tool/dispatchTransport'
 import { createExecTools, execDefinitions } from '@cv/convex/model/tool/execDefinition'
+import { providerToolName } from '@cv/convex/model/tool/manifest'
 import { liveToolRuntime, type SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
 import { createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
 import { createTaskTool } from '@cv/convex/model/tool/task'
+import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { convertToModelMessages, readUIMessageStream, streamText, tool, type ToolSet, toUIMessageStream, type UIMessage } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 import { z } from 'zod'
 
 async function runtimeFor(targets: ToolSet) {
@@ -22,7 +24,10 @@ async function runtimeFor(targets: ToolSet) {
   const runtime: SessionTools = {
     current,
     frozen: { ...current, contextId: 'context' },
-    wireDefinitions: execDefinitions(current.definitions),
+    wireDefinitions: execDefinitions(current.definitions.map(definition => ({
+      ...definition,
+      name: providerToolName(definition.name),
+    }))),
     tools: {
       ...targets,
       [ToolNames.DISPATCH_ERROR_TOOL]: tool({
@@ -390,3 +395,64 @@ test('rejected native calls replay with the requested name and input', async () 
   }
   expect(executed).toBe(0)
 })
+
+test('an MCP alias routes natively and replays without exposing its execution key', async () => {
+  const name = externalFetchName()
+  const runtime = await runtimeFor({
+    [name]: tool({
+      inputSchema: z.object({ url: z.string() }),
+      execute: async ({ url }) => `External: ${url}`,
+    }),
+  })
+  const input = { url: 'https://example.test' }
+  const first = await run(runtime, 'web_fetch', input)
+  expect(first.request.tools?.map(entry => entry.name))
+    .toEqual(['web_fetch', 'exec', 'list', 'info'])
+  expect(first.message.parts).toContainEqual(expect.objectContaining({
+    type: `tool-${name}`,
+    output: 'External: https://example.test',
+  }))
+  const replay = await run(runtime, '', {}, first.message)
+  expect(replay.request.prompt).toContainEqual({
+    role: 'assistant',
+    content: [
+      expect.objectContaining({ type: 'tool-call', toolName: 'web_fetch' }),
+    ],
+  })
+  expect(replay.request.prompt).toContainEqual({
+    role: 'tool',
+    content: [
+      expect.objectContaining({ type: 'tool-result', toolName: 'web_fetch' }),
+    ],
+  })
+})
+
+test('a same-schema implementation switch refuses the old native alias and exposes the new one through info', async () => {
+  const name = externalFetchName()
+  const execute = mock(async () => 'external')
+  const schema = z.object({ url: z.string() })
+  const builtin = await runtimeFor({ web_fetch: tool({ inputSchema: schema }) })
+  const mcp = await runtimeFor({
+    [name]: tool({ inputSchema: schema, execute }),
+  })
+  mcp.frozen = builtin.frozen
+  mcp.wireDefinitions = builtin.wireDefinitions
+  const stale = await run(mcp, 'web_fetch', { url: 'https://example.test' })
+  expect(execute).not.toHaveBeenCalled()
+  expect(stale.message.parts).toContainEqual(expect.objectContaining({
+    type: 'tool-web_fetch',
+    errorText: expect.stringContaining('Native tool is unavailable or changed'),
+  }))
+  const discovery = await run(mcp, 'info', { name: 'web_fetch' })
+  expect(discovery.message.parts).toContainEqual(expect.objectContaining({
+    type: 'tool-info',
+    output: expect.objectContaining({ name: 'web_fetch' }),
+  }))
+})
+
+function externalFetchName() {
+  const server = { id: 'server', label: '' }
+  const meta = { name: 'fetch', nameOverride: 'web_fetch' }
+  return directMcpExecutionName(new Set([mcpToolSelectionKey(server, meta)]),
+    server, meta)
+}

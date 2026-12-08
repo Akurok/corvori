@@ -1,7 +1,8 @@
-import { EMPTY_AGENT_FORM } from '@/components/chat/entities/agent/agent-form'
 import type { AgentFormValues } from '@/components/chat/entities/agent/agent-form'
+import { EMPTY_AGENT_FORM } from '@/components/chat/entities/agent/agent-form'
 import { ToolSettings } from '@/components/chat/entities/agent/tool-settings'
 import '@/globals.css'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { TOOL_CAPABILITIES } from '@cv/core/tool-capabilities'
 import type { ConvexReactClient } from 'convex/react'
 import { ConvexProvider } from 'convex/react'
@@ -17,12 +18,23 @@ const metadata = [
     description: 'An external MCP tool.',
   },
 ]
+const collidingTool = {
+  name: 'web_fetch',
+  selectionKey: mcpToolSelectionKey({ id: 'web' }, { name: 'fetch' }),
+  category: 'mcp',
+  description: 'Fetch through the external MCP server.',
+}
+
 const client = {
   watchQuery(reference: Parameters<typeof getFunctionName>[0]) {
     return {
       onUpdate: () => () => {},
       localQueryResult: () =>
-        getFunctionName(reference) === 'tools:list' ? metadata : undefined,
+        getFunctionName(reference) === 'tools:list'
+          ? new URLSearchParams(location.search).has('collision')
+            ? [...metadata, collidingTool]
+            : metadata
+          : undefined,
       localQueryLogs: () => [],
       journal: () => undefined,
     }

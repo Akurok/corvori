@@ -337,7 +337,7 @@ test('disabling broker access cancels a reserved operation before another dispat
   }
 }, 20_000)
 
-test('same-named tools on two authorized servers retain distinct handles, approvals and processes', async () => {
+test('same native tool names on differently labeled servers retain distinct handles, approvals and processes', async () => {
   const f = await fixture()
   try {
     await f.publish()
@@ -353,7 +353,7 @@ test('same-named tools on two authorized servers retain distinct handles, approv
     await replaceAll(f.ctx, {
       servers: [
         { ...base, key: 'local' },
-        { ...base, key: 'second' },
+        { ...base, key: 'second', label: 'Secondary' },
       ],
     })
     await f.db.patch(f.agentId, {
@@ -378,7 +378,7 @@ test('same-named tools on two authorized servers retain distinct handles, approv
     await Named.servers(f.ctx, f.execution)
     const namedPage = await Named.search(f.ctx, {
       ...f.execution,
-      server: 'Local_1',
+      server: 'Secondary',
       query: 'tool_001',
       limit: 10,
     })

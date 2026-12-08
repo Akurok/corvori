@@ -12,7 +12,7 @@ import type { StreamExecutionArgs } from '../../validators/streams'
 import type { StreamContext } from '../stream/types'
 import { compactDefinitions, frozenDefinitions, toolDefinitions } from './definitions'
 import { createExecTools, execDefinitions } from './execDefinition'
-import type { ToolDefinition, ToolManifest } from './manifest'
+import { providerToolName, type ToolDefinition, type ToolManifest } from './manifest'
 import { guardMcpApproval } from './mcpApproval'
 
 export type ToolReplay = {
@@ -37,10 +37,17 @@ export async function prepareToolReplay(
   execution: StreamExecutionArgs,
 ): Promise<ToolReplay> {
   return {
-    wireDefinitions: execDefinitions(
+    wireDefinitions: wireDefinitions(
       await frozenDefinitions(ctx, frozen, execution),
     ),
   }
+}
+
+function wireDefinitions(definitions: ToolDefinition[]) {
+  return execDefinitions(definitions.map(definition => ({
+    ...definition,
+    name: providerToolName(definition.name),
+  })))
 }
 
 type ToolPreparation = {
@@ -76,12 +83,12 @@ export async function prepareSessionTools(
   const openBatch = data.output.parts.some(unsettledTool)
   const frozen = selectFrozenManifest(saved, manifest, definitions, openBatch)
 
-  const { wireDefinitions } = await prepareToolReplay(ctx, frozen, {
+  const frozenContracts = await frozenDefinitions(ctx, frozen, {
     streamId: data.stream._id,
     generation: data.stream.generation,
   })
   const runtime: SessionTools = {
-    wireDefinitions,
+    wireDefinitions: wireDefinitions(frozenContracts),
     rejectedCalls: new Map(),
     discovery: definitions,
     frozen,
@@ -92,7 +99,7 @@ export async function prepareSessionTools(
   if (definitions.length) {
     Object.assign(tools, await createExecTools(() => liveToolRuntime(runtime)))
   }
-  runtime.tools = await executionTools(tools, wireDefinitions, assertAccess)
+  runtime.tools = await executionTools(tools, frozenContracts, assertAccess)
   return runtime
 }
 

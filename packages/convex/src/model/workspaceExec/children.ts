@@ -15,6 +15,7 @@ import { resolveOffloadedOutput } from '../stream/historyContent'
 import { isPendingSleep, startSleep } from '../stream/sleep'
 import { hasOutputRef, withoutFileImageBytes } from '../stream/toolOutput'
 import { discoverExecTool } from '../tool/execDefinition'
+import { findToolName, providerToolName } from '../tool/manifest'
 import { McpWatcherDetached } from '../tool/mcpOperation'
 import { mcpToScriptOutput } from '../tool/mcpOutput'
 import { liveToolRuntime } from '../tool/sessionTools'
@@ -303,16 +304,18 @@ export async function runChild(
   parent: ScriptPart,
   call: ScriptCall,
 ): Promise<ChildResult> {
-  const { sequence, name } = call
+  const { sequence } = call
   const id = childId(call, parent)
   const part = journal.byId(id)
+  const name = part?.type.slice('tool-'.length) ?? ''
   if (
     !part || part.scriptId !== parent.toolCallId
-    || part.type !== 'tool-' + name
+    || providerToolName(name) !== call.name
     || stableStringify(part.input) !== stableStringify(call.input)
   ) throw new Error('Workspace call identity changed')
 
-  const resumed = await resumeChild(run, journal, part, call)
+  const boundCall = { ...call, name }
+  const resumed = await resumeChild(run, journal, part, boundCall)
   if (resumed !== undefined) return resumed
 
   const runtime = await liveToolRuntime(run.setup.toolRuntime)
@@ -321,7 +324,7 @@ export async function runChild(
     : undefined
   const execute = tool?.execute
   if (
-    !runtime?.current.names.includes(name) || !tool
+    !runtime || findToolName(runtime.current, call.name) !== name || !tool
     || (!execute && !isTurnTool(name))
   ) return failChild(journal, part, sequence, 'Tool is no longer available')
 
@@ -352,7 +355,7 @@ export async function runChild(
       })
       return 'approval'
     }
-    if (!execute) return await runTurnTool(run, journal, part, call)
+    if (!execute) return await runTurnTool(run, journal, part, boundCall)
     return await executeChild(run, journal, part, sequence,
       () => execute(input, options))
   } catch (cause) {

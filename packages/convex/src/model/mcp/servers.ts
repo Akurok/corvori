@@ -1,7 +1,7 @@
 import { limitError } from '@cv/core/limit-errors'
 import { MAX_MCP_SERVERS } from '@cv/core/limits'
 import type { McpServer, McpToolMeta } from '@cv/core/types'
-import { mcpConnectionSchema, validateMcpTools } from '@cv/core/types'
+import { mcpConnectionSchema, mcpToolName, validateMcpTools } from '@cv/core/types'
 import { toolkitWorkspaceSettings } from '@cv/core/types/toolkit'
 
 import { internal } from '../../_generated/api'
@@ -19,6 +19,7 @@ import { ownsExecution } from '../stream/execution'
 import { availableToolkits } from '../toolkits/access'
 import { catalogRows } from './catalogs/records'
 import { launchFields, parseSecrets, saveCredentials } from './configuration'
+import { assertUniqueServerNames, duplicateMcpNames } from './nameConflicts'
 import { revokeRestrictedTargets } from './policyRevocation'
 import { authorizeRuntime, revoke } from './runtime'
 import { isMcpServerSelected, isMcpToolSelected } from './toolPolicy'
@@ -149,7 +150,7 @@ export async function resolve(
     ? await Credentials.map(ctx, ownerId, 'mcp-env')
     : new Map<string, string>()
 
-  return Promise.all(
+  const resolved = await Promise.all(
     servers.map(async (server) => {
       let launch = launchFields(server)
       let enabled = server.enabled
@@ -182,6 +183,18 @@ export async function resolve(
       }
     }),
   )
+  const duplicates = duplicateMcpNames(
+    resolved.filter(server => !server.toolkitId),
+  )
+  if (!duplicates.size) return resolved
+  return resolved.map(server => ({
+    ...server,
+    tools: server.tools.map(tool => ({
+      ...tool,
+      ...(!server.toolkitId && duplicates.has(mcpToolName(server, tool))
+        && { nameClash: true }),
+    })),
+  }))
 }
 
 /**
@@ -200,16 +213,19 @@ export async function replaceAll(
   const toolkitKeys = new Set(
     stored.filter((row) => row.toolkitId).map((row) => row.key),
   )
-  if (servers.length + toolkitKeys.size > MAX_MCP_SERVERS)
+  if (servers.length + toolkitKeys.size > MAX_MCP_SERVERS) {
     error(limitError('mcpServers'), 400)
+  }
 
   const existing = stored.filter((server) => !server.toolkitId)
   const byKey = new Map(existing.map((server) => [server.key, server]))
+  await assertUniqueServerNames(ctx, servers, byKey)
   const seen = new Set<string>()
 
   for (const [order, input] of servers.entries()) {
-    if (toolkitKeys.has(input.key))
+    if (toolkitKeys.has(input.key)) {
       error('Toolkit servers use Toolkits settings', 400)
+    }
     if (seen.has(input.key)) continue
     seen.add(input.key)
     await saveServer(ctx, input, byKey.get(input.key), order)

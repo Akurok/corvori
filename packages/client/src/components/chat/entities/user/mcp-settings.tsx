@@ -1,5 +1,4 @@
 import { RippleButton, SearchableList, SettingsList } from '@/components/ui'
-import { useTools } from '@/hooks/chat'
 import { generateId } from '@/lib/utils'
 import { mcpToolName } from '@cv/core/types'
 import { PlusIcon } from 'lucide-react'
@@ -92,23 +91,11 @@ export function McpSettings({
   )
 }
 
-/** Tool names that collide across enabled servers or with a built-in tool. */
+/** Tool names that collide across configured servers. */
 function useToolConflicts(servers: McpServerFormValues[]): Set<string> {
-  const { tools } = useTools()
-  const reserved = useMemo(
-    () =>
-      new Set(
-        tools
-          .filter((tool) => tool.category !== 'mcp')
-          .map((tool) => tool.name),
-      ),
-    [tools],
-  )
-
   return useMemo(() => {
     const counts = new Map<string, number>()
     for (const server of servers) {
-      if (!server.enabled) continue
       for (const tool of server.tools ?? []) {
         const name = mcpToolName(server, tool)
         counts.set(name, (counts.get(name) ?? 0) + 1)
@@ -116,8 +103,8 @@ function useToolConflicts(servers: McpServerFormValues[]): Set<string> {
     }
     const conflicts = new Set<string>()
     for (const [name, count] of counts) {
-      if (count > 1 || reserved.has(name)) conflicts.add(name)
+      if (count > 1) conflicts.add(name)
     }
     return conflicts
-  }, [servers, reserved])
+  }, [servers])
 }

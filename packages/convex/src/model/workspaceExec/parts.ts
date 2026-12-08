@@ -86,9 +86,11 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
       [part] as UIMessage['parts'])
     await put(preview as ScriptPart)
   }
-  function reserve(calls: ScriptCall[]) {
-    const fresh = calls.filter(call => !byId(childId(call, parent)))
-    if (!fresh.length) return
+  function reserve(
+    calls: ScriptCall[],
+    nameFor: (alias: string) => string | undefined,
+  ) {
+    if (!calls.length) return
     const next = parts.reduce(
       (last, item, index) =>
         item.toolCallId === parent.toolCallId
@@ -97,21 +99,8 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
           : last,
       0,
     )
-    parts.splice(next, 0, ...fresh.map(call => ({
-      type: 'tool-' + call.name,
-      toolCallId: childId(call, parent),
-      scriptId: parent.toolCallId,
-      input: call.input,
-      state:
-        [
-          ToolNames.ASK_TOOL_NAME,
-          ToolNames.SLEEP_TOOL_NAME,
-          ToolNames.TASK_TOOL_NAME,
-          ToolNames.YIELD_TOOL_NAME,
-        ].includes(call.name)
-          ? 'input-streaming'
-          : 'input-available',
-    })))
+    parts.splice(next, 0,
+      ...calls.map(call => reservedChild(call, parent, nameFor(call.name))))
     return save()
   }
   async function refreshReviews() {
@@ -137,3 +126,33 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
   return { byId, put, reserve, requestApproval, refreshReviews, parts, save }
 }
 export type Journal = ReturnType<typeof scriptJournal>
+
+function reservedChild(
+  call: ScriptCall,
+  parent: ScriptPart,
+  name?: string,
+): ScriptPart {
+  const part = {
+    type: 'tool-' + (name ?? call.name),
+    toolCallId: childId(call, parent),
+    scriptId: parent.toolCallId,
+    input: call.input,
+  }
+  if (!name) {
+    return {
+      ...part,
+      state: 'output-error',
+      errorText: 'Tool is no longer available',
+    }
+  }
+  const waitsForUser = [
+    ToolNames.ASK_TOOL_NAME,
+    ToolNames.SLEEP_TOOL_NAME,
+    ToolNames.TASK_TOOL_NAME,
+    ToolNames.YIELD_TOOL_NAME,
+  ].some(tool => tool === name)
+  return {
+    ...part,
+    state: waitsForUser ? 'input-streaming' : 'input-available',
+  }
+}

@@ -146,6 +146,7 @@ export type ReplyTarget = ReplyQuote & {
 
 export type ToolMetadata = {
   name: string
+  selectionKey?: string
   label?: string
   description?: string
   category?: string

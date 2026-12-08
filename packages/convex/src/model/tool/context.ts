@@ -62,6 +62,7 @@ export type PlanToolContext = {
 
 export type ToolMeta = {
   name: string
+  selectionKey?: string
   label?: string
   description?: string
   category?: string
