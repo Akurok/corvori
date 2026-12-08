@@ -1,5 +1,6 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { _getProviderHistory } from '@cv/convex/model/stream/reads'
+import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { expect, test } from 'bun:test'
 import { skillRequests } from '~/tests/helpers/skill-requests'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -72,9 +73,11 @@ test('a fresh session with a direct MCP tool omits the catalog note until broker
       inputSchema: '{"type":"object"}',
       order: 0,
     })
-    f.agent.tools = ['web_fetch_js']
+    const server = { id: 'web', label: 'web' }
+    const meta = { name: 'fetch_js' }
+    f.agent.tools = [mcpToolSelectionKey(server, meta)]
     const direct = (await f.nextTurn())!
-    expect(direct.toolRuntime!.frozen.names).toEqual(['web_fetch_js'])
+    expect(direct.toolRuntime!.frozen.names).toEqual([directMcpExecutionName(server, meta)])
     expect(direct.toolRuntime!.wireDefinitions.map(entry => entry.name))
       .toEqual([
         'web_fetch_js',

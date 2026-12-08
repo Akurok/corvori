@@ -86,7 +86,7 @@ test('a remembered direct MCP approval survives alias changes and stays scoped t
   }
   const meta = { name: 'fetch', nameOverride: 'web_fetch' }
   const firstKey = mcpToolSelectionKey(server, meta)
-  const name = directMcpExecutionName(new Set([firstKey]), server, meta)
+  const name = directMcpExecutionName(server, meta)
   await rememberApproval(ctx, session, { toolName: name, input: {} }, 'patterns')
   const approvals = rows('sessionState')[0].toolApprovals as ToolApprovals
   expect(approvals.tools).toEqual([firstKey])
@@ -94,9 +94,8 @@ test('a remembered direct MCP approval survives alias changes and stays scoped t
   async function needsApproval(recordId: string) {
     const target = { ...server, recordId }
     const renamed = { ...meta, nameOverride: 'renamed' }
-    const key = mcpToolSelectionKey(target, renamed)
     const external = await createExternalMcpTool({
-      name: directMcpExecutionName(new Set([key]), target, renamed),
+      name: directMcpExecutionName(target, renamed),
       serverId: target.id,
       toolName: meta.name,
       inputSchema: '{"type":"object"}',

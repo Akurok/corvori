@@ -118,7 +118,7 @@ function toolkitChanges(previous: ToolkitContext[], next: ToolkitContext[]) {
 
   const added = next
     .filter((entry) => !before.has(entry.id))
-    .map((entry) => providerToolName(entry.name))
+    .map((entry) => entry.name)
 
   const updated = next
     .filter(
@@ -126,11 +126,11 @@ function toolkitChanges(previous: ToolkitContext[], next: ToolkitContext[]) {
         before.has(entry.id)
         && stableStringify(before.get(entry.id)) !== stableStringify(entry),
     )
-    .map((entry) => providerToolName(entry.name))
+    .map((entry) => entry.name)
 
   const removed = previous
     .filter((entry) => !after.has(entry.id))
-    .map((entry) => providerToolName(entry.name))
+    .map((entry) => entry.name)
 
   return [
     ...(added.length ? [`Toolkits enabled: ${added.join(', ')}.`] : []),

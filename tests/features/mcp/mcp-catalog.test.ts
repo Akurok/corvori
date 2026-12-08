@@ -11,6 +11,7 @@ import { prepareMcpContext } from '@cv/convex/model/stream/contextNotes'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
 import { createExternalMcpTool } from '@cv/convex/model/tool/mcp'
 import { prepareMcpArguments } from '@cv/convex/model/tool/mcpArguments'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import {
   MCP_MANIFEST_VERSION,
   mcpApprovalKey,
@@ -229,7 +230,10 @@ test('aliases and duplicate names on different servers cannot redirect broker ha
       }),
     ).rejects.toThrow('unavailable')
     const restricted = await f.target('tool_001')
-    await f.db.patch(f.agentId, { tools: ['local_same-alias'] })
+    await f.db.patch(f.agentId, {
+      tools: [mcpToolSelectionKey({ id: 'local', recordId: f.serverId },
+        { name: 'tool_249' })],
+    })
     await expect(
       Access.target(f.ctx, {
         ...f.execution,
@@ -270,7 +274,10 @@ test('invalid schema diagnostics, disabled targets, stale cursors and live role 
       query: '',
       limit: 2,
     })
-    await f.db.patch(f.agentId, { tools: ['local_tool_002'] })
+    await f.db.patch(f.agentId, {
+      tools: [mcpToolSelectionKey({ id: 'local', recordId: f.serverId },
+        { name: 'tool_002' })],
+    })
     await expect(
       Access.search(f.ctx, {
         ...f.execution,

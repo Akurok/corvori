@@ -1,4 +1,4 @@
-import { isReservedToolName, normalizeToolSelection, selectedBuiltinTools } from './tool-capabilities'
+import { normalizeToolSelection, selectedBuiltinTools } from './tool-capabilities'
 import { mcpToolName } from './types/mcp'
 
 type McpToolServer = { id: string; recordId?: string; label: string }
@@ -10,20 +10,6 @@ export function mcpToolSelectionKey(
   tool: McpToolIdentity,
 ) {
   return `mcp_tool:${JSON.stringify([server.recordId ?? server.id, tool.name])}`
-}
-
-export function isDirectMcpToolSelected(
-  selection: ReadonlySet<string>,
-  server: McpToolServer,
-  tool: McpToolIdentity,
-) {
-  const name = mcpToolName(server, tool)
-  return selection.has(mcpToolSelectionKey(server, tool))
-    || (!isReservedToolName(name) && selection.has(name))
-}
-
-export function isMcpToolSelectionKey(key: string) {
-  return key.startsWith('mcp_tool:')
 }
 
 export type ToolSelectionOption = { name: string; selectionKey?: string }
@@ -41,34 +27,16 @@ export function clearBlockedMcpSelections(
   return [...selected]
 }
 
-/** Resolves legacy aliases for the rows being displayed or explicitly toggled. */
-export function upgradeLegacyMcpSelections(
-  selection: readonly string[],
-  options: readonly ToolSelectionOption[],
-) {
-  const selected = new Set(selection)
-  for (const { name, selectionKey } of options) {
-    if (selectionKey && !isReservedToolName(name) && selected.delete(name)) {
-      selected.add(selectionKey)
-    }
-  }
-  return [...selected]
-}
-
 const executionPrefix = 'mcp_call:'
 
-function mcpExecutionName(alias: string, selectionKey: string) {
-  return `${executionPrefix}${alias}:${selectionKey}`
-}
-
+/** Binds the provider alias to the exact selected server and tool. */
 export function directMcpExecutionName(
-  selection: ReadonlySet<string>,
   server: McpToolServer,
   tool: McpToolIdentity,
 ) {
   const name = mcpToolName(server, tool)
   const key = mcpToolSelectionKey(server, tool)
-  return selection.has(key) ? mcpExecutionName(name, key) : name
+  return `${executionPrefix}${name}:${key}`
 }
 
 /** Recovers the original provider alias from an MCP execution name. */

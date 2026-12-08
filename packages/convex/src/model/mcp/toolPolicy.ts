@@ -1,4 +1,4 @@
-import { isDirectMcpToolSelected } from '@cv/core/mcp-tool-selection'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { isToolInfrastructureName, selectedBuiltinTools } from '@cv/core/tool-capabilities'
 import { type McpServer, type McpToolMeta, mcpToolName } from '@cv/core/types'
 import { mcpServerSelection } from '@cv/core/types/mcp-catalog'
@@ -14,10 +14,8 @@ export function canCallDirectMcpTool(
   const name = mcpToolName(server, tool)
   if (
     tool.nameClash || isToolInfrastructureName(name) || builtinNames.has(name)
-  ) {
-    return false
-  }
-  return isDirectMcpToolSelected(selection, server, tool)
+  ) return false
+  return selection.has(mcpToolSelectionKey(server, tool))
 }
 
 /** Applies server selection and per-target restrictions equally to broker and direct calls. */
@@ -59,8 +57,6 @@ export function isMcpServerSelected(
   if (server.toolkitId) return server.brokerEnabled === true
   if (
     server.brokerEnabled && agent.tools?.includes(mcpServerSelection(server))
-  ) {
-    return true
-  }
+  ) return true
   return !!server.tools?.some((tool) => isMcpToolSelected(agent, server, tool))
 }

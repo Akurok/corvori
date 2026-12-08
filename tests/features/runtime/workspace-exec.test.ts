@@ -17,7 +17,7 @@ import { mergeScriptDecisions } from '@cv/convex/model/workspaceExec/approval'
 import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
 import { execHistory, execHistoryTools } from '@cv/convex/model/workspaceExec/history'
 import type { ScriptPart } from '@cv/convex/model/workspaceExec/parts'
-import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
+import { directMcpExecutionName } from '@cv/core/mcp-tool-selection'
 import { mcpResult } from '@cv/core/types/mcp-result'
 import type { ScriptInput } from '@cv/core/workspace/exec'
 import { convertToModelMessages, tool, type ToolSet, type UIMessage } from 'ai'
@@ -956,8 +956,7 @@ test('resumes nested MCP calls from their durable result without redispatch', as
 test('exec binds a colliding alias to the pending MCP approval', async () => {
   const meta = { name: 'external_shell', nameOverride: 'shell' }
   const server = { id: 'mcp', label: '' }
-  const key = mcpToolSelectionKey(server, meta)
-  const name = directMcpExecutionName(new Set([key]), server, meta)
+  const name = directMcpExecutionName(server, meta)
   const executeExternal = mock(async () => 'external shell')
   const executeReplacement = mock(async () => 'replacement')
   const schema = z.object({})

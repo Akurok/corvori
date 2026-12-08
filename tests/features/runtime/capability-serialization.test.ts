@@ -5,6 +5,7 @@ import {
   skillCatalogSource,
 } from '@cv/convex/model/tool/capabilitySource'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
+import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { expect, spyOn, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -92,7 +93,9 @@ test('serialized native MCP contracts retain access until their configuration ch
   const f = await fixture()
   try {
     await f.nextTurn()
-    f.agent.tools = ['docs_status']
+    const server = { id: 'docs', recordId: 'server', label: 'Docs' }
+    const meta = { name: 'status' }
+    f.agent.tools = [mcpToolSelectionKey(server, meta)]
     f.rows('mcpTools').push({
       _id: 'tool',
       serverId: 'server',
@@ -112,7 +115,7 @@ test('serialized native MCP contracts retain access until their configuration ch
     const assertAccess = () =>
       f.action.runQuery(internal.streams._assertToolAccess, {
         ...f.execution,
-        name: 'docs_status',
+        name: directMcpExecutionName(server, meta),
         manifest,
       })
     await expect(assertAccess()).resolves.toBe(true)

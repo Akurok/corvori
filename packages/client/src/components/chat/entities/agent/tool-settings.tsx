@@ -1,6 +1,5 @@
 import { SearchInput, Tabs } from '@/components/ui'
 import { useTools } from '@/hooks/chat'
-import { upgradeLegacyMcpSelections } from '@cv/core/mcp-tool-selection'
 import { toggleToolSelection } from '@cv/core/tool-capabilities'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Control } from 'react-hook-form'
@@ -36,7 +35,7 @@ export function ToolSettings({
     const targets = tools.filter(tool => !tool.warning)
     toolsField.onChange(
       toggleToolSelection(
-        upgradeLegacyMcpSelections(choices, targets),
+        choices,
         targets.map(selectionName),
         availableTools.map(tool => ({ name: selectionName(tool) })),
       ),

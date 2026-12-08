@@ -1,4 +1,4 @@
-import { mcpExecutionAlias, mcpExecutionSelectionKey } from '@cv/core/mcp-tool-selection'
+import { mcpExecutionAlias, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import type { McpServer } from '@cv/core/types'
 import { mcpApprovalKey, parseMcpInputSchema } from '@cv/core/types/mcp-catalog'
 import { mcpArgumentShape, mcpPathAliases } from '@cv/core/types/mcp-paths'
@@ -262,7 +262,7 @@ export async function createExternalMcpTool(
           serverId: server.recordId,
           toolId: operationContext.catalogToolId,
         })!
-        : mcpExecutionSelectionKey(entry.name) ?? entry.name
+        : mcpToolSelectionKey(server, { name: entry.toolName })
       const needsApproval = !isToolAutoApproved(approvalName, prepared.args,
         await approvals?.())
       await bind(input, prepared, server, toolCallId, needsApproval)

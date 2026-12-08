@@ -33,8 +33,10 @@ function assertUniqueNames(servers: ServerNames[]) {
     for (const { alias, description } of namedTools(server)) {
       const previous = seen.get(alias)
       if (previous !== undefined) {
-        // dprint-ignore
-        error(`Duplicate MCP tool name "${alias}" for "${previous}" and "${description}". Rename one of the tools or servers.`, 409)
+        error(
+          `Duplicate MCP tool name "${alias}" for "${previous}" and "${description}". Rename one of the tools or servers.`,
+          409,
+        )
       }
       seen.set(alias, description)
     }
@@ -85,7 +87,9 @@ export async function assertUniquePublishedNames(
   if (!source || source.toolkitId) return
   const names = await Promise.all(
     servers.filter(server => !server.toolkitId).map(server => {
-      const id = server._id === catalog.serverId ? catalog._id : server.catalogId
+      const id = server._id === catalog.serverId
+        ? catalog._id
+        : server.catalogId
       return configuredNames(ctx, server, undefined, id)
     }),
   )

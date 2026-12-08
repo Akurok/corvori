@@ -52,11 +52,12 @@ export async function _getExecution(
 
   const selectedTool = server.tools?.some(
     (meta) =>
-      (!toolName || meta.name === toolName) &&
-      isMcpToolSelected(agent, server, meta),
+      (!toolName || meta.name === toolName)
+      && isMcpToolSelected(agent, server, meta),
   )
-  if (toolName ? !selectedTool : !isMcpServerSelected(agent, server))
+  if (toolName ? !selectedTool : !isMcpServerSelected(agent, server)) {
     return null
+  }
 
   const stream = streamId ? await ctx.db.get(streamId) : null
   if (!stream) return null
@@ -67,8 +68,8 @@ export async function _getExecution(
   const invoker = await ctx.db.get(stream.invokedBy)
   if (!invoker) return null
 
-  const localExecutionForbidden =
-    server.transport === 'stdio' && !minRole(invoker.role, 'admin')
+  const localExecutionForbidden = server.transport === 'stdio'
+    && !minRole(invoker.role, 'admin')
   if (localExecutionForbidden) return null
 
   const runtime = await authorizeRuntime(ctx, {
@@ -183,10 +184,10 @@ export async function resolve(
       }
     }),
   )
-  const duplicates = duplicateMcpNames(
-    resolved.filter(server => !server.toolkitId),
-  )
+  // dprint-ignore
+  const duplicates = duplicateMcpNames(resolved.filter(server => !server.toolkitId))
   if (!duplicates.size) return resolved
+
   return resolved.map(server => ({
     ...server,
     tools: server.tools.map(tool => ({
@@ -249,12 +250,12 @@ async function saveServer(
     error(parsed.error.issues[0]?.message ?? 'Invalid MCP connection', 400)
   }
 
-  const localChange = fields.transport === 'stdio' || server?.transport === 'stdio' // prettier-ignore
+  const localChange = fields.transport === 'stdio'
+    || server?.transport === 'stdio' // prettier-ignore
   const changed = connectionChanged(server, input)
-  const toolsChanged =
-    tools !== undefined &&
-    server &&
-    !sameTools(await toolRows(ctx, server._id), validateMcpTools(tools))
+  const toolsChanged = tools !== undefined
+    && server
+    && !sameTools(await toolRows(ctx, server._id), validateMcpTools(tools))
   const localConfigurationChanged = localChange && (changed || toolsChanged)
   if (localConfigurationChanged && !minRole(ctx.role, 'admin')) {
     error('Local MCP configuration requires admin access', 403)
@@ -289,11 +290,9 @@ async function saveServer(
   await saveCredentials(ctx, fields.key, apiKey, secretEnv)
   if (tools) await writeTools(ctx, serverId, tools)
   if (
-    server &&
-    (toolsChanged || server.brokerEnabled !== fields.brokerEnabled)
-  ) {
-    await revokeRestrictedTargets(ctx, ctx.userId, server.key)
-  }
+    server
+    && (toolsChanged || server.brokerEnabled !== fields.brokerEnabled)
+  ) await revokeRestrictedTargets(ctx, ctx.userId, server.key)
 }
 
 /** Compares connection authority separately from presentation-only tool metadata. */
@@ -305,11 +304,11 @@ function connectionChanged(
   const previous = { transport: server.transport, ...launchFields(server) }
   const next = { transport: input.transport, ...launchFields(input) }
   return (
-    JSON.stringify(previous) !== JSON.stringify(next) ||
-    server.enabled !== input.enabled ||
-    server.label !== input.label ||
-    input.apiKey !== undefined ||
-    input.secretEnv !== undefined
+    JSON.stringify(previous) !== JSON.stringify(next)
+    || server.enabled !== input.enabled
+    || server.label !== input.label
+    || input.apiKey !== undefined
+    || input.secretEnv !== undefined
   )
 }
 
@@ -358,18 +357,18 @@ export async function writeTools(
 
 function sameTools(existing: Doc<'mcpTools'>[], next: McpToolMeta[]): boolean {
   return (
-    existing.length === next.length &&
-    existing.every(
+    existing.length === next.length
+    && existing.every(
       (row, index) =>
-        row.name === next[index].name &&
-        row.allowInReadOnly === next[index].allowInReadOnly &&
-        row.nameOverride === next[index].nameOverride &&
-        row.description === next[index].description &&
-        row.descriptionOverride === next[index].descriptionOverride &&
-        row.inputSchema === next[index].inputSchema &&
-        row.enabled === next[index].enabled &&
-        row.diagnostic === next[index].diagnostic &&
-        row.definitionRef === next[index].definitionRef,
+        row.name === next[index].name
+        && row.allowInReadOnly === next[index].allowInReadOnly
+        && row.nameOverride === next[index].nameOverride
+        && row.description === next[index].description
+        && row.descriptionOverride === next[index].descriptionOverride
+        && row.inputSchema === next[index].inputSchema
+        && row.enabled === next[index].enabled
+        && row.diagnostic === next[index].diagnostic
+        && row.definitionRef === next[index].definitionRef,
     )
   )
 }

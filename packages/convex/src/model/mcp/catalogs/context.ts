@@ -129,7 +129,7 @@ export async function prepareMcpCatalogContext(
   const visibleServers = available.filter(server =>
     hasBrokerAccess || server.tools?.some(tool =>
       canCallDirectMcpTool(selected, builtins, server, tool)
-      && names.includes(directMcpExecutionName(selected, server, tool))
+      && names.includes(directMcpExecutionName(server, tool))
     )
   )
   await refreshStaleCatalogs(

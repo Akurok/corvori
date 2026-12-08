@@ -13,6 +13,7 @@ const metadata = [
   ...TOOL_CAPABILITIES,
   {
     name: 'docs_lookup',
+    selectionKey: mcpToolSelectionKey({ id: 'docs' }, { name: 'lookup' }),
     label: 'Docs lookup',
     category: 'mcp',
     description: 'An external MCP tool.',

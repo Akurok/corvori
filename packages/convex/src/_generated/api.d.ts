@@ -133,6 +133,7 @@ import type * as model_mcp_cleanup from "../model/mcp/cleanup.js";
 import type * as model_mcp_configuration from "../model/mcp/configuration.js";
 import type * as model_mcp_discoveryActions from "../model/mcp/discoveryActions.js";
 import type * as model_mcp_launch from "../model/mcp/launch.js";
+import type * as model_mcp_nameConflicts from "../model/mcp/nameConflicts.js";
 import type * as model_mcp_operations_access from "../model/mcp/operations/access.js";
 import type * as model_mcp_operations_actions from "../model/mcp/operations/actions.js";
 import type * as model_mcp_operations_parts from "../model/mcp/operations/parts.js";
@@ -674,6 +675,7 @@ declare const fullApi: ApiFromModules<{
   "model/mcp/configuration": typeof model_mcp_configuration;
   "model/mcp/discoveryActions": typeof model_mcp_discoveryActions;
   "model/mcp/launch": typeof model_mcp_launch;
+  "model/mcp/nameConflicts": typeof model_mcp_nameConflicts;
   "model/mcp/operations/access": typeof model_mcp_operations_access;
   "model/mcp/operations/actions": typeof model_mcp_operations_actions;
   "model/mcp/operations/parts": typeof model_mcp_operations_parts;

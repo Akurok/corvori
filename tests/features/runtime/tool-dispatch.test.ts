@@ -8,7 +8,7 @@ import { liveToolRuntime, type SessionTools } from '@cv/convex/model/tool/sessio
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
 import { createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
 import { createTaskTool } from '@cv/convex/model/tool/task'
-import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
+import { directMcpExecutionName } from '@cv/core/mcp-tool-selection'
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { convertToModelMessages, readUIMessageStream, streamText, tool, type ToolSet, toUIMessageStream, type UIMessage } from 'ai'
@@ -453,6 +453,5 @@ test('a same-schema implementation switch refuses the old native alias and expos
 function externalFetchName() {
   const server = { id: 'server', label: '' }
   const meta = { name: 'fetch', nameOverride: 'web_fetch' }
-  return directMcpExecutionName(new Set([mcpToolSelectionKey(server, meta)]),
-    server, meta)
+  return directMcpExecutionName(server, meta)
 }

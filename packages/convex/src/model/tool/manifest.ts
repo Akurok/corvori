@@ -49,7 +49,7 @@ export type ToolManifest = {
 }
 
 export type McpManifestEntry = {
-  /** Tool name (label slug + tool name). */
+  /** Execution identity containing the provider alias and exact MCP target. */
   name: string
   /** Settings row id, used to look the server up at call time. */
   serverId: string
@@ -200,7 +200,7 @@ function directMcpEntries(
       seen.add(alias)
       if (!canCallDirectMcpTool(selected, builtins, server, meta)) continue
       entries.push({
-        name: directMcpExecutionName(selected, server, meta),
+        name: directMcpExecutionName(server, meta),
         serverId: server.id,
         toolName: meta.name,
         description: meta.definitionRef

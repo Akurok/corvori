@@ -1,4 +1,8 @@
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { expect, test } from '@playwright/test'
+
+const docsSelection = mcpToolSelectionKey({ id: 'docs' }, { name: 'lookup' })
+const offlineSelection = mcpToolSelectionKey({ id: 'offline' }, { name: 'lookup' })
 
 const labels = [
   'Ask questions',
@@ -105,7 +109,7 @@ test('readable capability labels and master selection persist independently of e
   await page.getByRole('checkbox', { name: 'Docs lookup', exact: true }).click()
   await page.getByRole('tab', { name: 'Tools', exact: true }).click()
   await all.click()
-  await expect(page.getByLabel('Saved selection')).toHaveText('["docs_lookup"]')
+  await expect(page.getByLabel('Saved selection')).toHaveText(JSON.stringify([docsSelection]))
   for (const label of labels)
     await expect(
       page.getByRole('checkbox', { name: label, exact: true }),
@@ -131,7 +135,7 @@ test('readable capability labels and master selection persist independently of e
     page.getByRole('checkbox', { name: 'Skills', exact: true }),
   ).toBeChecked()
   await expect(page.getByLabel('Saved selection')).toHaveText(
-    '["mcp_access","skills","docs_lookup"]',
+    JSON.stringify(['mcp_access', 'skills', docsSelection]),
   )
 })
 
@@ -162,11 +166,10 @@ test('file editing and shell are grouped without selecting read access', async (
 test('the master checkbox preserves saved external choices absent from discovery', async ({
   page,
 }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      'tool-settings-fixture',
-      JSON.stringify(['offline_lookup', 'mcp_server:offline']),
-    ),
+  const choices = [offlineSelection, 'mcp_server:offline']
+  await page.addInitScript((selection) =>
+    localStorage.setItem('tool-settings-fixture', JSON.stringify(selection)),
+    choices,
   )
   await page.goto('/?fixture=tool-settings')
   const all = page.getByRole('checkbox', {
@@ -177,7 +180,7 @@ test('the master checkbox preserves saved external choices absent from discovery
   await expect(all).toBeChecked()
   await all.click()
   await expect(page.getByLabel('Saved selection')).toHaveText(
-    '["offline_lookup","mcp_server:offline"]',
+    JSON.stringify(choices),
   )
 })
 
