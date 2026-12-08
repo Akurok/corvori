@@ -27,11 +27,14 @@ import {
 } from './policy.mjs'
 
 const execute = promisify(execFile)
+const windows = process.platform === 'win32'
+const temporary = process.platform === 'linux'
+  ? process.env.RUNNER_TEMP || tmpdir()
+  : tmpdir()
 const workspace = await realpath(
-  await mkdtemp(join(process.platform === 'win32' ? tmpdir() : process.env.RUNNER_TEMP || tmpdir(), 'corvori-sandbox-')),
+  await mkdtemp(join(temporary, 'corvori-sandbox-')),
 )
 const originalCwd = process.cwd()
-const windows = process.platform === 'win32'
 const samples = ['first', 'second']
 const ids = samples.map(() => randomUUID())
 
@@ -52,7 +55,8 @@ async function run(command, commandId) {
     status: result.status,
     output: result.stdout.trim(),
     diagnostic: result.stderr.trim(),
-    denials: result.status && result.tag ? await readJobDenials([result.tag], started) : [],
+    tag: result.tag,
+    started,
   }
 }
 
@@ -71,8 +75,15 @@ async function checkChildren() {
     for (const [index, result] of results.entries()) {
       const expected = join(workspace, samples[index] + '.private')
       const other = join(workspace, samples[1 - index] + '.private')
-      assert(result.denials.some(event => event.target === expected), 'Missing job-attributed read denial')
-      assert(!result.denials.some(event => event.target === other))
+      // Both jobs have exited. Query the log for one tag at a time so both
+      // denials are in the query window without competing log processes.
+      assert(result.tag, 'Missing job tag')
+      const denials = await readJobDenials([result.tag], result.started)
+      assert(
+        denials.some(event => event.target === expected && event.operation === 'file-read-data'),
+        'Missing job-attributed read denial for ' + expected + ': ' + JSON.stringify(denials),
+      )
+      assert(!denials.some(event => event.target === other))
     }
     console.log('Both read denials attributed to the correct job')
   }
