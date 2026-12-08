@@ -87,7 +87,14 @@ export async function windowsRequest(
 
   const system = input.env.SystemRoot
   if (!system) throw new Error('Missing Windows system directory')
-  const components = ['System32', 'SysWOW64', 'WinSxS']
+  const components = [
+    'System32',
+    'SysWOW64',
+    'WinSxS',
+    'Globalization/ICU',
+    'Microsoft.NET',
+    'assembly',
+  ]
   const systemReads = await Promise.all(components.map(async (directory) => {
     const path = join(system, directory)
     if (await stat(path).then((info) => info.isDirectory(), () => false)) {

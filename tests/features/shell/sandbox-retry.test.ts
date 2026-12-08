@@ -389,9 +389,14 @@ nativeSuite('native shell retry approval', () => {
   })
 
   test('Node can import a workspace dependency', async () => {
+    await writeFile(join(sandbox, 'package.json'), '{}')
     await mkdir(join(sandbox, 'node_modules', 'sample'), {
       recursive: true,
     })
+    await writeFile(
+      join(sandbox, 'node_modules/sample/package.json'),
+      '{"main":"index.js"}',
+    )
     await writeFile(
       join(sandbox, 'node_modules/sample/index.js'),
       'module.exports = 17',
@@ -464,17 +469,24 @@ nativeSuite('native shell retry approval', () => {
 
   test('an external file grant permits only that file', async () => {
     const target = join(root, 'outside')
-    await writeFile(join(root, 'sibling'), 'public fixture')
+    const sibling = join(root, 'sibling')
+    await writeFile(sibling, 'public fixture')
+    const readFileCommand = (name: string) => windows
+      ? `node -p "require('fs').readFileSync(process.argv[1], 'utf8')" "${join(root, name)}"`
+      : 'cat ../' + name
+    const writeFileCommand = (name: string, value: string) => windows
+      ? `node -e "require('fs').writeFileSync(process.argv[1], process.argv[2])" "${join(root, name)}" ${value}`
+      : 'echo ' + value + ' > ../' + name
     const denied = await execute(
-      { cmd: windows ? 'type ..\\sibling' : 'cat ../sibling' },
+      { cmd: readFileCommand('sibling') },
       'unapproved-read',
     )
     expect(denied.exitCode).not.toBe(0)
     context.approvals = async () => ({ paths: [target] })
     try {
-      const command = 'echo updated > ../outside'
+      const command = writeFileCommand('outside', 'updated')
       const read = await execute(
-        { cmd: windows ? 'type ..\\outside' : 'cat ../outside' },
+        { cmd: readFileCommand('outside') },
         'approved-read',
       )
       expect(read.text.trim()).toBe('fixture')
@@ -483,10 +495,11 @@ nativeSuite('native shell retry approval', () => {
       )
       expect((await execute({ cmd: command }, 'file-grant')).exitCode).toBe(0)
       expect((await readFile(target, 'utf8')).trim()).toBe('updated')
-      await execute({ cmd: 'echo changed > ../sibling' }, 'sibling-write')
-      expect(await readFile(join(root, 'sibling'), 'utf8')).toBe(
-        'public fixture',
+      await execute(
+        { cmd: writeFileCommand('sibling', 'changed') },
+        'sibling-write',
       )
+      expect(await readFile(sibling, 'utf8')).toBe('public fixture')
     } finally {
       delete context.approvals
     }

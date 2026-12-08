@@ -116,6 +116,15 @@ jobs:
           CORVORI_REQUIRED_PIPELINE_ENGINES: ${{ runner.os == 'Windows' && 'powershell,pwsh' || 'dash,ksh,fish' }}
         run: |
           node -e "require('node:child_process').execFileSync('bun',['--no-env-file','test','--timeout','60000','--path-ignore-patterns','**/browser/**','./tests/features/shell/sandbox-retry.test.ts','./tests/features/shell/mixed-pipeline.test.ts'],{stdio:'inherit',env:{...process.env,NODE_BINARY:process.execPath}})"
+      - name: Report Windows assembly activation errors
+        if: runner.os == 'Windows' && failure()
+        run: |
+          Get-WinEvent -FilterHashtable @{
+            LogName = 'Application'
+            ProviderName = 'SideBySide'
+            StartTime = (Get-Date).AddMinutes(-10)
+          } -MaxEvents 10 -ErrorAction SilentlyContinue |
+            Format-List TimeCreated, Id, Message
       - name: Verify the projected workspace on Windows
         if: runner.os == 'Windows'
         working-directory: ${{ steps.project.outputs.root || github.workspace }}

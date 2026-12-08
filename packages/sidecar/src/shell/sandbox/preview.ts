@@ -255,10 +255,8 @@ export async function preparePreview(
   const temporary = await realpath(await mkdtemp(join(jobs, 'job-')))
 
   let detachedScratch: string | undefined
-  let removeGitAlias: (() => Promise<void>) | undefined
 
   async function cleanup() {
-    await removeGitAlias?.()
     const paths = detachedScratch ? [temporary, detachedScratch] : [temporary] // dprint-ignore
     await Promise.all(paths.map((path) => rm(path, { recursive: true, force: true })))
   }
@@ -359,7 +357,6 @@ export async function preparePreview(
           permissions.readConfig.literalDenyOnly,
         )
         : undefined
-      removeGitAlias = status?.cleanup
 
       const prepared = await windowsRequest({
         roots: checkoutReads,
