@@ -164,6 +164,7 @@ export async function resolve(
       const catalogId = await currentCatalogId(ctx, server)
       return {
         toolkitId: server.toolkitId,
+        componentName: server.componentName,
         recordId: server._id,
         id: server.key,
         label: server.label,

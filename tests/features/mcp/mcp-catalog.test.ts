@@ -54,11 +54,12 @@ test('broker approvals are target-specific and never accept the generic broker g
   const f = await fixture()
   try {
     await f.publish()
-    const first = await f.target('tool_001')
-    const second = await f.target('tool_002')
+    const first = { tool: 'Local.tool_001', arguments: {} }
+    const second = { tool: 'Local.tool_002', arguments: {} }
     const needs = f.broker.call_mcp_tool.needsApproval
     if (typeof needs !== 'function') throw new Error('Missing approval policy')
     expect(await needs(first, f.options())).toBe(true)
+    expect(f.rows('mcpOperations')).toHaveLength(0)
     f.approvals.tools = ['call_mcp_tool']
     expect(await needs(second, f.options())).toBe(true)
     f.approvals.tools = [mcpApprovalKey(await f.identity(first))!]
@@ -98,6 +99,18 @@ test('aliases and duplicate names on different servers cannot redirect broker ha
     })
     expect('tools' in result && result.tools?.[0].name).toBe('tool_249')
     const input = await f.target()
+    const qualified = { ...input, tool: 'Local.tool_249' }
+    const needs = f.broker.call_mcp_tool.needsApproval
+    if (typeof needs !== 'function') throw new Error('Missing approval policy')
+    expect(await needs(qualified, f.options())).toBe(true)
+    expect(await f.identity(qualified)).toEqual(await f.identity(input))
+    expect(await f.target()).toEqual(input)
+    await expect(
+      needs({ ...qualified, arguments: { value: 123 } }, f.options()),
+    ).rejects.toThrow('Use search_mcp_tools({tool: "Local.tool_249"})')
+    await expect(
+      needs({ ...qualified, tool: 'Local.same-alias' }, f.options()),
+    ).rejects.toThrow('Unknown MCP tool name')
     const foreign = await f.db.insert('mcpServers', {
       key: 'foreign',
       ownerId: 'other-owner',

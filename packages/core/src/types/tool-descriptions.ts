@@ -139,16 +139,22 @@ const readSkill = inline`
   SKILL.md before following related instructions.`
 
 const searchMcpTools = inline`
-  Discover authorized MCP servers and tools, and retrieve tool definitions
-  without loading the whole catalog. Large definitions return text fragments:
+  List servers by omitting server, or search a server with server and query.
+  Use the server name from the MCP catalog or a unique toolkit MCP key. An exact
+  tool name in query returns its inputSchema when it fits. Use the returned name
+  in call_mcp_tool. If the result includes definitionLookup, pass that object to
+  this tool to read the input schema first. Large definitions return text fragments:
   concatenate all ranges until hasMore is false (nextOffset is null) before
   parsing or calling. inputSchemaComplete means this response contains the whole
   input contract; it is false for fragments, including the last fragment. Reuse
   a previously read input contract for the same callable name and catalogRevision.`
 
 const callMcpTool = inline`
-  Call an MCP tool using tool with name returned by search_mcp_tools and a JSON
-  arguments object matching its input schema.`
+  Call a known tool directly as server.tool. The broker discovers it automatically.
+  Use the server name shown in the server catalog and the exact native tool name.
+  You can also use the callable name from search_mcp_tools, including any numeric
+  suffix. Set arguments to a JSON object matching the input schema. Search when
+  you need the tool's schema or are unsure of its name.`
 
 const mcpProtocol = inline`
   Access an authorized MCP server's information, prompt templates, and resources.

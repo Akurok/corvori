@@ -1,4 +1,8 @@
-import { validateToolkitManifest } from '@cv/core/types/toolkit'
+import {
+  MAX_TOOLKITS,
+  normalizeToolkitName,
+  validateToolkitManifest,
+} from '@cv/core/types/toolkit'
 import type { ToolkitManifest } from '@cv/core/types/toolkit'
 
 import { internal } from '../../_generated/api'
@@ -25,8 +29,10 @@ export async function publish(ctx: MutationCtx, args: ToolkitPublishArgs) {
         .unique()
   assertPublicationTarget(row, args, actor._id)
 
+  const name = manifest.name ?? row?.name ?? args.root.split('/').at(-1)!
+  await assertUniqueName(ctx, actor._id, name, row?._id)
   const revisionChanged = row?.revision !== args.revision
-  const id = await saveToolkit(ctx, row, args, actor._id, manifest)
+  const id = await saveToolkit(ctx, row, args, actor._id, { ...manifest, name })
   if (!row || revisionChanged) await publishComponents(ctx, id, args)
   await assertConfigurationCapacity(ctx, actor._id)
   if (!row && args.connections.length) {
@@ -39,6 +45,33 @@ export async function publish(ctx: MutationCtx, args: ToolkitPublishArgs) {
   }
 
   return id
+}
+
+async function assertUniqueName(
+  ctx: MutationCtx,
+  ownerId: Id<'users'>,
+  name: string,
+  toolkitId?: Id<'toolkits'>,
+) {
+  const normalized = normalizeToolkitName(name)
+  if (!normalized) error('Set a non-blank toolkit name in .agents/toolkit.json')
+
+  const rows = await ctx.db
+    .query('toolkits')
+    .withIndex('by_ownerId', (q) => q.eq('ownerId', ownerId))
+    .take(MAX_TOOLKITS + 1)
+  const conflict = rows.some(
+    (row) =>
+      row._id !== toolkitId && normalizeToolkitName(row.name) === normalized,
+  )
+  if (conflict) {
+    const displayName = JSON.stringify(name)
+    error(
+      `A toolkit named ${displayName} is already linked. ` +
+        'Choose a unique name in .agents/toolkit.json.',
+      409,
+    )
+  }
 }
 
 function assertPublicationTarget(
@@ -68,11 +101,11 @@ async function saveToolkit(
   row: Doc<'toolkits'> | null,
   args: ToolkitPublishArgs,
   ownerId: Id<'users'>,
-  manifest: ToolkitManifest,
+  manifest: ToolkitManifest & { name: string },
 ) {
   const fields = {
     root: args.root,
-    name: manifest.name ?? row?.name ?? args.root.split('/').at(-1)!,
+    name: manifest.name,
     version: manifest.version,
     revision: args.revision,
     manifest: args.manifest,

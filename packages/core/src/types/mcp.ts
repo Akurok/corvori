@@ -90,6 +90,7 @@ export const mcpConnectionSchema = z.union([
 
 export const mcpServerSchema = connectionFields.extend({
   toolkitId: z.string().optional(),
+  componentName: z.string().optional(),
   recordId: z.string().optional(),
   id: z.string(),
   label: z.string().min(1),

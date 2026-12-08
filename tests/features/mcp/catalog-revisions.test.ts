@@ -12,6 +12,10 @@ test('failed and superseded refreshes retain the previous revision and reject st
   try {
     await f.publish()
     const old = await f.target()
+    const qualified = { ...old, tool: 'Local.tool_249' }
+    const needs = f.broker.call_mcp_tool.needsApproval
+    if (typeof needs !== 'function') throw new Error('Missing approval policy')
+    expect(await needs(qualified, f.options())).toBe(true)
     const failed = await Catalogs.begin(f.ctx, { serverId: f.serverId })
     await Catalogs.fail(f.ctx, {
       catalogId: failed,
@@ -49,6 +53,9 @@ test('failed and superseded refreshes retain the previous revision and reject st
     })
     await expect(
       f.broker.call_mcp_tool.execute!(old, f.options()),
+    ).rejects.toThrow('stale')
+    await expect(
+      f.broker.call_mcp_tool.execute!(qualified, f.options()),
     ).rejects.toThrow('stale')
     expect(f.rows('mcpOperations')).toHaveLength(0)
   } finally {

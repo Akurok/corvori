@@ -97,11 +97,14 @@ export async function connectMcpRuntime(
       error instanceof Error ? error.message : 'MCP connection lost',
       error instanceof McpStartupError ? error.stderr : undefined,
     )
-    if (!(error instanceof McpStartupError)) throw error
-    const guidance = server.toolkitId
-      ? ' Reconnect this session in Toolkits settings after fixing the startup failure.'
-      : ''
-    throw new ToolError(`${error.message}${guidance}`)
+    if (server.toolkitId && !signal?.aborted) {
+      const reason = error instanceof Error ? error.message : 'Connection lost'
+      throw new ToolError(
+        `MCP server startup failed. ${reason} Reconnect this session in Toolkits settings after fixing the cause.`,
+      )
+    }
+    if (error instanceof McpStartupError) throw new ToolError(error.message)
+    throw error
   }
   const accepted = await callbacks.connected?.(
     runtime.runtimeId,

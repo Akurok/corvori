@@ -175,6 +175,8 @@ export async function search(ctx: QueryCtx, args: McpCatalogSearchArgs) {
       `${row.name} ${policy.nameOverride ?? ''} ${row.description ?? ''}`.toLocaleLowerCase()
     return selected && text.includes(needle)
   })
+  const exactIndex = matches.findIndex((row) => row.name === args.query)
+  if (exactIndex > 0) matches.unshift(...matches.splice(exactIndex, 1))
 
   return {
     catalogId: server.catalogId,
@@ -221,6 +223,7 @@ async function listServers(
     page.push({
       serverId: server.recordId,
       label: server.label,
+      componentName: server.componentName,
       count: catalog?.count,
       catalogId: server.catalogId,
       catalogRevision: catalog?.fingerprint,
@@ -276,7 +279,7 @@ function catalogDiagnostic(server: McpServer, startupError?: string) {
   if (server.catalogError) return server.catalogError
   if (server.catalogId) return undefined
   return server.toolkitId
-    ? 'Catalog not yet discovered. Search this server to discover its tools.'
+    ? 'Catalog not yet discovered. Search this server or call a known tool as server.tool.'
     : 'Catalog not yet discovered. Refresh the catalog in MCP settings.'
 }
 

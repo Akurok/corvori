@@ -22,7 +22,7 @@ export type ProjectSkillReadArgs = Infer<typeof projectSkillReadArgsValidator>
 
 export const toolkitSkillReadArgsValidator = v.object({
   ...skillReadArgsValidator.fields,
-  toolkitId: v.string(),
+  toolkitName: v.string(),
 })
 
 export type ToolkitSkillReadArgs = Infer<typeof toolkitSkillReadArgsValidator>

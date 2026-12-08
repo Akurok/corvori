@@ -6,6 +6,10 @@ import type { McpServer } from './mcp'
 export const MAX_TOOLKITS = 32
 export const MAX_TOOLKIT_MANIFEST_BYTES = 128 * 1024
 
+export function normalizeToolkitName(name: string) {
+  return name.trim().normalize('NFC').toLowerCase().normalize('NFC')
+}
+
 type WorkspaceSettings = Pick<McpServer, 'cwd' | 'args' | 'env'>
 
 const serverSchema = z.looseObject({

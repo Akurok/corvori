@@ -179,7 +179,7 @@ test('a linked skills-only toolkit exposes its reader through Skills without fil
   const root = await rootWithSkill()
   const f = skillRequests(root)
   try {
-    await writeFile(path.join(root, '.agents/toolkit.json'), '{}')
+    await writeFile(path.join(root, '.agents/toolkit.json'), '{"name":"REA"}')
     await f.db.patch('owner', { subject: 'owner' })
     const snapshot = await inspectToolkit(root)
     const toolkitId = await publish(f.ctx, {
@@ -202,12 +202,12 @@ test('a linked skills-only toolkit exposes its reader through Skills without fil
       'read_skill',
     ])
     expect(JSON.stringify(request.messages)).toContain(
-      `review@toolkit:${toolkitId}`,
+      'review@toolkit:rea',
     )
     expect(
       await request.tools.read_skill.execute!(
         {
-          skill_id: `review@toolkit:${toolkitId}`,
+          skill_id: 'review',
           offset: 0,
           length: 500,
         },
@@ -237,8 +237,10 @@ test('a linked skills-only toolkit exposes its reader through Skills without fil
         { skill_id, resource, offset: 0, length: 500 },
         {} as never,
       )
-    await expect(read('review')).rejects.toThrow('More than one skill is named')
-    expect(await read(`review@toolkit:${toolkitId}`)).toMatchObject({
+    await expect(read('review')).rejects.toThrow(
+      /review@project:other.*review@toolkit:rea/,
+    )
+    expect(await read('review@toolkit:REA')).toMatchObject({
       origin: 'toolkit',
     })
     expect(await read('review@project:other', 'details.txt')).toMatchObject({

@@ -6,6 +6,7 @@ import type {
   SkillCatalogPage,
   SkillCatalogSlice,
 } from '@cv/core/skills/types'
+import { normalizeToolkitName } from '@cv/core/types/toolkit'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 
 import { internal } from '../../_generated/api'
@@ -68,7 +69,7 @@ export async function combinedSkillCatalog(
       .map((row) => ({
         root: row.root,
         origin: `Toolkit: ${row.name}`,
-        toolkitId: row._id,
+        toolkitName: normalizeToolkitName(row.name),
         revision: row.revision,
         disabledSkills: row.disabledSkills,
       })),

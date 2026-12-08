@@ -18,6 +18,7 @@ export const MCP_MANIFEST_VERSION = 7
 export const MAX_MCP_CATALOG_TOOLS = 5_000
 export const MAX_MCP_CATALOG_BYTES = 64 * 1024 * 1024
 export const MAX_MCP_DEFINITION_BYTES = 8 * 1024 * 1024
+export const DEFAULT_MCP_DEFINITION_LENGTH = 16_384
 export const MCP_DEFINITION_CONTENT_TYPE = `application/vnd.${APP_ID}.mcp-definition+json` // prettier-ignore
 
 const mcpBrokerCallFields = {
@@ -26,7 +27,7 @@ const mcpBrokerCallFields = {
     .min(1)
     .max(1024)
     .describe(
-      'Callable name returned by search_mcp_tools. Copy any numeric suffix exactly.',
+      'Use server.tool for a known native tool, or copy a callable name from search_mcp_tools including any suffix.',
     ),
   arguments: z.object({}).catchall(z.unknown()),
 } as const
@@ -53,7 +54,7 @@ const mcpBrokerSearchFields = {
     .max(1024)
     .optional()
     .describe(
-      'Server name returned by this tool. Provide to search its tools; omit to list servers.',
+      'Server name from the MCP catalog or a unique toolkit MCP key. Omit to list servers.',
     ),
   tool: z
     .string()
@@ -95,7 +96,7 @@ const mcpBrokerSearchFields = {
     .int()
     .min(1)
     .max(32_768)
-    .default(16_384)
+    .default(DEFAULT_MCP_DEFINITION_LENGTH)
     .describe('Maximum characters returned per definition read.'),
 } as const
 

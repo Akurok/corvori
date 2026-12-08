@@ -204,6 +204,8 @@ export async function mcpBackendFixture(fixture?: URL) {
         const handlers = {
           _search: BrokerAccess.search,
           _servers: BrokerAccess.servers,
+          _selectServer: BrokerAccess.selectServer,
+          _bindQualifiedTool: BrokerAccess.bindQualifiedTool,
         }
         return handlers[reference.split(':')[1] as keyof typeof handlers](
           ctx,

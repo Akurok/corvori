@@ -84,7 +84,7 @@ test('minimal and skills-only manifests default name/version without launching c
         {
           root,
           origin: 'Kit',
-          toolkitId: 'one',
+          toolkitName: 'one',
           revision: snapshot.revision,
           disabledSkills: [],
         },
@@ -252,7 +252,7 @@ test('canonical skill directories merge origins before pagination; distinct copi
     {
       root: path.join(root, '.'),
       origin: 'Toolkit: toolkit',
-      toolkitId: 'one',
+      toolkitName: 'one',
       revision: snapshot.revision,
       disabledSkills: [],
     },
@@ -410,7 +410,7 @@ test('deduplication also merges assigned copies of the same canonical directory'
       {
         root,
         origin: 'Toolkit: Kit',
-        toolkitId: 'one',
+        toolkitName: 'one',
         revision: snapshot.revision,
         disabledSkills: [],
       },

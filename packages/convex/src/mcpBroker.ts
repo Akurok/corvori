@@ -13,9 +13,19 @@ export const _server = internalQuery({
   handler: Access.server,
 })
 
+export const _selectServer = internalMutation({
+  args: V.brokerServerValidator.fields,
+  handler: Access.selectServer,
+})
+
 export const _target = internalQuery({
   args: V.brokerTargetValidator.fields,
   handler: Access.target,
+})
+
+export const _bindQualifiedTool = internalMutation({
+  args: V.brokerQualifiedToolValidator.fields,
+  handler: Access.bindQualifiedTool,
 })
 
 export const _search = internalMutation({

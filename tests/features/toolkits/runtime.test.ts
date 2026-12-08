@@ -14,6 +14,7 @@ import { configureComponent } from '@cv/convex/model/toolkits/components'
 import { publish } from '@cv/convex/model/toolkits/publication'
 import { select } from '@cv/convex/model/toolkits/selection'
 import { bindings } from '@cv/convex/model/toolkits/views'
+import { mcpBrokerSearchSchema } from '@cv/core/types/mcp-catalog'
 import { mcpCatalogRoutes } from '@cv/sidecar/mcp/external/catalog-routes'
 import { CatalogSnapshots } from '@cv/sidecar/mcp/external/catalog-snapshots'
 import { externalMcpRoutes } from '@cv/sidecar/mcp/external/handlers'
@@ -66,17 +67,16 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     const fixture = fileURLToPath(
       new URL('../../fixtures/mcp/catalog.mjs', import.meta.url),
     )
+    const component = {
+      command: process.execPath,
+      args: ['--no-env-file', fixture],
+      cwd: '${workspace}',
+    }
     await writeFile(
       file,
       JSON.stringify({
         name: 'Toolkit',
-        mcpServers: {
-          main: {
-            command: process.execPath,
-            args: ['--no-env-file', fixture],
-            cwd: '${workspace}',
-          },
-        },
+        mcpServers: { main: component, unused: component },
       }),
     )
     const snapshot = await inspectToolkit(root)
@@ -126,24 +126,47 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     if (typeof needsProtocolApproval !== 'function')
       throw new Error('Missing protocol approval policy')
     const options = { toolCallId: 'search', messages: [], context: {} }
-    const servers = (await broker.search_mcp_tools.execute!(
-      { query: '', view: 'input', limit: 25, offset: 0, length: 1000 },
-      options,
-    )) as { servers: { name: string }[] }
-    const server = servers.servers.find((row) => row.name !== 'Local')!.name
-    const search = (await broker.search_mcp_tools.execute!(
-      {
-        server,
-        query: 'tool_249',
-        view: 'input',
-        limit: 10,
-        offset: 0,
-        length: 1000,
-      },
-      options,
-    )) as { tools: { name: string }[] }
-    expect(search.tools).toHaveLength(1)
+    const server = 'main'
+    expect((await f.db.get(serverId))?.catalogId).toBeUndefined()
+    expect(f.rows('mcpBrokerNames')).toHaveLength(0)
+    const input = {
+      tool: 'main.tool_003',
+      arguments: { value: 'retained evidence' },
+    }
+    const firstCall = { ...options, toolCallId: 'first' }
+    const approvalChecks = await Promise.all([
+      needsToolApproval(input, firstCall),
+      needsToolApproval({ tool: 'main.tool_004', arguments: {} }, options),
+    ])
+    expect(approvalChecks).toEqual([false, false])
+    expect(f.rows('mcpOperations')).toHaveLength(0)
+    const first = JSON.parse(
+      mcpText(await broker.call_mcp_tool.execute!(input, firstCall)),
+    )
+    expect(first).toMatchObject({
+      name: 'tool_003',
+      value: 'retained evidence',
+      calls: 1,
+    })
     expect((await f.db.get(serverId))?.catalogCount).toBe(250)
+    expect(f.sidecar.registry.list().map((row) => row.scope.serverId)).toEqual([
+      'local',
+      `${toolkitId}:main`,
+    ])
+    const result = await broker.search_mcp_tools.execute!(
+      mcpBrokerSearchSchema.parse({ server, query: 'tool_003' }),
+      options,
+    )
+    if (typeof result !== 'string')
+      throw new Error('Expected search with input schema')
+    const search = JSON.parse(result) as { tools: { name: string }[] }
+    expect(search.tools).toMatchObject([
+      {
+        name: 'tool_003',
+        server,
+        inputSchema: { properties: { value: { $ref: '#/$defs/savedValue' } } },
+      },
+    ])
     const target = { tool: search.tools[0].name }
     expect(await needsToolApproval({ ...target, arguments: {} }, options)).toBe(
       false,
@@ -162,14 +185,6 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
         options,
       ),
     ).toBe(false)
-    const first = JSON.parse(
-      mcpText(
-        await broker.call_mcp_tool.execute!(
-          { ...target, arguments: { value: 'retained evidence' } },
-          { ...options, toolCallId: 'first' },
-        ),
-      ),
-    )
     // A later call receives its own durable identity and the same persistent analysis process.
     const second = JSON.parse(
       mcpText(
@@ -186,24 +201,24 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     })
     const restriction = await f.db.insert('mcpTools', {
       serverId,
-      name: 'tool_249',
+      name: 'tool_003',
       order: 0,
       enabled: false,
       allowInReadOnly: false,
     })
-    const input = { ...target, arguments: {} }
+    const nextInput = { ...target, arguments: {} }
     const nextCall = { ...options, toolCallId: 'restricted-call' }
-    await expect(needsToolApproval(input, nextCall)).rejects.toThrow(
+    await expect(needsToolApproval(nextInput, nextCall)).rejects.toThrow(
       'restricted',
     )
     await f.db.patch(restriction, { enabled: true })
     await f.db.patch(f.sessionId, { mode: 'plan' })
     await expect(
-      broker.call_mcp_tool.execute!(input, nextCall),
+      broker.call_mcp_tool.execute!(nextInput, nextCall),
     ).rejects.toThrow('not allowed in read-only mode')
     await f.db.patch(f.sessionId, { mode: 'normal' })
     await f.db.patch('owner', { role: 'user' })
-    await expect(needsToolApproval(input, nextCall)).rejects.toThrow(
+    await expect(needsToolApproval(nextInput, nextCall)).rejects.toThrow(
       'unavailable',
     )
     await expect(needsProtocolApproval(prompt, nextCall)).rejects.toThrow(
@@ -212,14 +227,14 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     expect(f.rows('mcpOperations')).toHaveLength(2)
     await f.db.patch('owner', { role: 'admin' })
     await f.db.patch(f.agentId, { toolkitIds: [] })
-    await expect(needsToolApproval(input, nextCall)).rejects.toThrow(
+    await expect(needsToolApproval(nextInput, nextCall)).rejects.toThrow(
       'unavailable',
     )
     await expect(needsProtocolApproval(prompt, nextCall)).rejects.toThrow(
       'unavailable',
     )
     await expect(
-      broker.call_mcp_tool.execute!(input, nextCall),
+      broker.call_mcp_tool.execute!(nextInput, nextCall),
     ).rejects.toThrow('unavailable')
     await expect(
       protocol.mcp_protocol.execute!(prompt, nextCall),
@@ -334,19 +349,30 @@ test('toolkit startup diagnostics survive cleanup and reconnect can publish an e
       )) as {
         servers: { name: string; count?: number; diagnostic?: string }[]
       }
-      return page.servers.find((row) => row.name === 'Repairable: main')!
+      return page.servers.find((row) => row.name === 'main')!
     }
 
+    await expect(
+      broker.call_mcp_tool.execute!(
+        { tool: 'unknown.tool', arguments: {} },
+        options,
+      ),
+    ).rejects.toThrow('Unknown or unavailable MCP server name')
+    const hasRuntime = f.rows('mcpRuntimes').some((row) => row.serverKey === serverKey)
+    expect(hasRuntime).toBe(false)
     const pending = await listToolkitServer()
+    expect(pending).toMatchObject({ name: 'main', label: 'Repairable: main' })
     expect(pending.count).toBeUndefined()
     expect(pending.diagnostic).toContain('Catalog not yet discovered')
     expect(pending.diagnostic).not.toContain('MCP settings')
     const input = { ...criteria, server: pending.name }
+    const direct = { tool: 'main.tool', arguments: {} }
     const startupError = Promise.resolve(
-      broker.search_mcp_tools.execute!(input, options),
+      broker.call_mcp_tool.execute!(direct, options),
     ).catch((error: unknown) => error)
     const failure = await startupError
     expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toContain('MCP server startup failed')
     expect((failure as Error).message).toContain('Connection closed')
     expect((failure as Error).message).toContain('Toolkits settings')
     expect(failure).not.toHaveProperty('stderr')
@@ -384,9 +410,13 @@ test('toolkit startup diagnostics survive cleanup and reconnect can publish an e
     expect((await listToolkitServer()).diagnostic).toContain(
       'Catalog not yet discovered',
     )
-    expect(
-      await broker.search_mcp_tools.execute!(input, options),
-    ).toMatchObject({ tools: [], total: 0 })
+    await expect(
+      broker.call_mcp_tool.execute!(direct, options),
+    ).rejects.toThrow('Unknown MCP tool name')
+    expect(await broker.search_mcp_tools.execute!(input, options)).toMatchObject({
+      tools: [],
+      total: 0,
+    })
     expect(await listToolkitServer()).toMatchObject({ count: 0 })
     expect((await listToolkitServer()).diagnostic).toBeUndefined()
     expect(await bindings(f.ctx, { toolkitId })).toMatchObject([

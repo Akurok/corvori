@@ -8,6 +8,7 @@ import {
   refreshCatalog,
 } from '@cv/convex/model/mcp/catalogs/actions'
 import { configureComponent } from '@cv/convex/model/toolkits/components'
+import { publish } from '@cv/convex/model/toolkits/publication'
 import { testConnection } from '@cv/convex/model/toolkits/catalogs'
 import { bindings, list } from '@cv/convex/model/toolkits/views'
 import { discover, link, refresh } from '@cv/convex/model/toolkits/actions'
@@ -202,3 +203,51 @@ test('link queues a server check and the owner can retry it before any session s
     await f.dispose()
   }
 }, 15_000)
+
+test('toolkit names are unique per owner and a conflicting refresh preserves the snapshot', async () => {
+  const f = await toolkitActionsFixture()
+  try {
+    const defaultRoot = path.join(f.root, 'Bröwser')
+    const explicitRoot = path.join(f.root, 'explicit')
+    const first = path.join(defaultRoot, '.agents/toolkit.json')
+    const second = path.join(explicitRoot, '.agents/toolkit.json')
+    await mkdir(path.dirname(first), { recursive: true })
+    await mkdir(path.dirname(second), { recursive: true })
+    await writeFile(first, '{}')
+    const defaultId = await link(f.action, defaultRoot)
+
+    const conflict = '  BRO\u0308WSER  '
+    await writeFile(second, JSON.stringify({ name: conflict }))
+    await expect(link(f.action, explicitRoot)).rejects.toThrow('already linked')
+    expect(f.rows('toolkits')).toHaveLength(1)
+
+    await f.db.insert('users', {
+      _id: 'other',
+      subject: 'other',
+      role: 'admin',
+    })
+    const otherId = await publish(f.ctx, {
+      subject: 'other',
+      root: explicitRoot,
+      revision: 'other-revision',
+      manifest: JSON.stringify({ name: conflict }),
+      connections: [],
+    })
+    expect(await f.db.get(otherId)).toMatchObject({ ownerId: 'other' })
+
+    const config = { mcpServers: { main: { command: 'fixture' } } }
+    await writeFile(second, JSON.stringify({ ...config, name: 'Previous' }))
+    const explicitId = await link(f.action, explicitRoot)
+    const accepted = structuredClone(await f.db.get(explicitId))
+    const components = structuredClone(f.rows('mcpServers'))
+    await writeFile(second, JSON.stringify({ ...config, name: conflict }))
+    await expect(refresh(f.action, explicitId)).rejects.toThrow(
+      'already linked',
+    )
+    expect(await f.db.get(explicitId)).toEqual(accepted)
+    expect(f.rows('mcpServers')).toEqual(components)
+    expect((await refresh(f.action, defaultId)).changed).toBe(false)
+  } finally {
+    await f.dispose()
+  }
+})

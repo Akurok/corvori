@@ -14,6 +14,7 @@ import { refreshStaleCatalogs } from './actions'
 
 type ServerSummary = {
   name: string
+  label?: string
   enabled: boolean
   count?: number
   error?: string
@@ -45,8 +46,11 @@ export function mcpContextNote(
 
 function serverListItem(server: ServerSummary) {
   const status = server.enabled ? 'enabled' : 'disabled'
+  const label = server.label && server.label !== server.name
+    ? `${inlineCode(server.label)}, `
+    : ''
   const lines = [
-    `- ${inlineCode(server.name)} (${status}, ${toolCount(server)})`,
+    `- ${inlineCode(server.name)} (${label}${status}, ${toolCount(server)})`,
   ]
   if (server.startupError) {
     lines.push(`  - Startup failed: ${inlineCode(server.startupError)}`)
@@ -132,6 +136,7 @@ export async function prepareMcpCatalogContext(
   const catalog = hasBrokerAccess
     ? visibleServers.map((server) => ({
         name: server.name,
+        label: server.label,
         enabled: server.enabled,
         count: server.catalogCount,
         error: server.catalogError,
