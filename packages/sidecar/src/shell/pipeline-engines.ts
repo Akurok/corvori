@@ -14,11 +14,13 @@ const VERSION_PATTERN = /^(?:5\.1\.|7\.)/
 const SPACE_PATTERN = /\s+/
 const VERSION_LINE_PATTERN = /[^\r\n]+/
 
+type InstalledPipelineEngine = PipelineEngine & { executable: string }
+
 export const qualifiedEngines = new WeakSet<PipelineEngine>()
 
 const cached = new Map<
   string,
-  { identity: string; probe: Promise<PipelineEngine | undefined> }
+  { identity: string; probe: Promise<InstalledPipelineEngine | undefined> }
 >()
 
 function candidates(name: string) {
@@ -52,7 +54,12 @@ function installedTarget(path: string, target: string) {
   return directories.some(dir => !isOutside(dir, target))
 }
 
-async function probeEngine(path: string, name: string, identity: string) {
+async function probeEngine(
+  path: string,
+  executable: string,
+  name: string,
+  identity: string,
+): Promise<InstalledPipelineEngine | undefined> {
   const options = {
     timeout: WINDOWS ? 30000 : 5000,
     cwd: dirname(path),
@@ -60,7 +67,7 @@ async function probeEngine(path: string, name: string, identity: string) {
   }
   let version = identity
   if (WINDOWS) {
-    const { stdout } = await execute(path, [
+    const { stdout } = await execute(executable, [
       '-NoProfile',
       '-NonInteractive',
       '-Command',
@@ -71,25 +78,25 @@ async function probeEngine(path: string, name: string, identity: string) {
     version = lines[0]!
   } else {
     const args = name === 'fish' ? ['--no-config', '-c'] : ['-c']
-    const check = await execute(path, [...args, "printf 'verified' | /bin/cat"],
+    const check = await execute(executable, [...args, "printf 'verified' | /bin/cat"],
       options)
     if (check.stdout !== 'verified') return
     if (name !== 'dash') {
       const flags = name === 'fish'
         ? ['--version']
         : ['-c', 'echo ${.sh.version}']
-      const result = await execute(path, flags, options)
+      const result = await execute(executable, flags, options)
       version = result.stdout.match(VERSION_LINE_PATTERN)?.[0] || identity
     }
   }
-  return { name, path, version }
+  return { name, path, version, executable }
 }
 
 /** Resolve installed engines only from system installation directories. */
 export async function pipelineEngine(
   shell: string,
   roots: string[] = [],
-): Promise<PipelineEngine | undefined> {
+): Promise<InstalledPipelineEngine | undefined> {
   const name = shellBasename(shell)
   for (const path of candidates(name)) {
     if (
@@ -121,7 +128,8 @@ export async function pipelineEngine(
     if (entry?.identity !== identity) {
       entry = {
         identity,
-        probe: probeEngine(path, name, identity).catch(() => undefined),
+        probe: probeEngine(path, target, name, identity)
+          .catch(() => undefined),
       }
       cached.set(path, entry)
     }
@@ -134,5 +142,5 @@ export async function pipelineEngine(
 export async function installedPipelineEngines() {
   const names = WINDOWS ? ['powershell', 'pwsh'] : ['dash', 'ksh', 'fish']
   const result = await Promise.all(names.map(name => pipelineEngine(name)))
-  return result.filter((item): item is PipelineEngine => !!item)
+  return result.filter((engine) => engine !== undefined)
 }

@@ -62,6 +62,17 @@ jobs:
           mkdir -p "$directory"
           tar -xzf "$RUNNER_TEMP/helpers/linux-$arch.tar.gz" -C "$directory"
           cd "$directory" && sha256sum --check SHA256SUMS
+      - name: Install Unix pipeline engines
+        if: runner.os != 'Windows'
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y dash ksh fish
+          else
+            brew install fish
+          fi
       - name: Probe MXC before selecting the Windows CI backend
         id: mxc
         if: runner.os == 'Windows'
@@ -91,17 +102,6 @@ jobs:
         working-directory: ${{ format('{0}/tests/features/shell/native-sandbox', steps.project.outputs.root || github.workspace) }}
         if: ${{ !cancelled() && (runner.os != 'Windows' || steps.mxc.outputs.setup != 'true') }}
         run: node ../../../../.data/native/probe.js
-      - name: Install Unix pipeline engines
-        if: runner.os != 'Windows'
-        working-directory: ${{ steps.project.outputs.root || github.workspace }}
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y dash ksh fish
-          else
-            brew install fish
-          fi
       - name: Compare PowerShell pipeline values with the selected engine
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         working-directory: ${{ steps.project.outputs.root || github.workspace }}

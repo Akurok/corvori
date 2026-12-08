@@ -1,8 +1,8 @@
 import { WindowsSandboxError } from '@anthropic-ai/sandbox-runtime'
 import { buildShellCommandLine, joinWindowsCommandLine } from '@anthropic-ai/sandbox-runtime/dist/sandbox/mxc-sandbox-utils.js'
 import type { ContainerRequest } from '@microsoft/mxc-sdk/v1'
-import { realpath, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, parse, resolve } from 'node:path'
+import { copyFile, link, mkdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { basename, delimiter, dirname, join, parse, resolve } from 'node:path'
 
 import { isOutside } from '../../mcp/workspace/access'
 import type { PreparedShell } from '../launch'
@@ -34,14 +34,23 @@ type WindowsLaunch = {
 }
 
 /** A narrower read-only rule must not reopen a hidden subtree. */
-function readable(path: string, input: WindowsLaunch) {
-  return input.hidden.every((deny) => {
+function readable(path: string, hidden: string[], exceptions: string[]) {
+  return hidden.every((deny) => {
     if (isOutside(deny, path)) return true
-    return input.exceptions.some(
+    return exceptions.some(
       (root) =>
         root !== deny && !isOutside(deny, root) && !isOutside(root, path),
     )
   })
+}
+
+/** Give PATH lookup a readable directory containing only the Node executable. */
+async function stageWindowsNode(runtime: string, temporary: string) {
+  const bin = join(temporary, 'bin')
+  await mkdir(bin)
+  const node = join(bin, 'node.exe')
+  await link(runtime, node).catch(() => copyFile(runtime, node))
+  return bin
 }
 
 /** Compile a per-command BaseContainer request with explicit filesystem grants. */
@@ -112,13 +121,17 @@ export async function windowsRequest(
       ...(shell?.args ?? input.argv!.slice(1)),
     ])
 
+  const bin = await stageWindowsNode(input.runtime, input.temporary)
+  const exceptions = [...input.exceptions, bin]
   const request: ContainerRequest = {
     command,
     workingDirectory: input.cwd,
     containment: { type: 'processcontainer' },
     filesystem: {
-      readonlyPaths: [...new Set(reads)].filter(
-        (path) => !input.writable.includes(path) && readable(path, input),
+      readonlyPaths: [...new Set([...reads, bin])].filter(
+        (path) =>
+          !input.writable.includes(path)
+          && readable(path, input.hidden, exceptions),
       ),
       readwritePaths: input.writable,
       deniedPaths: [...denied, ...input.hidden],
@@ -130,7 +143,10 @@ export async function windowsRequest(
         hostLoopback: 'deny',
       },
     },
-    environment: input.env,
+    environment: {
+      ...input.env,
+      PATH: [bin, input.env.PATH].filter(Boolean).join(delimiter),
+    },
     inheritDefaultEnvironment: false,
     ui: { disable: false, clipboard: 'none', allowInputInjection: false },
   }

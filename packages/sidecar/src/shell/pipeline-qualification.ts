@@ -106,5 +106,12 @@ export async function qualifiedPipelineEngines() {
     }
     return checked
   }))
-  return engines.filter((_, position) => qualified[position])
+  return engines.filter((_, position) => qualified[position]).map(
+    ({ name, path, version, nativeBytePipes }) => ({
+      name,
+      path,
+      version,
+      nativeBytePipes,
+    }),
+  )
 }
