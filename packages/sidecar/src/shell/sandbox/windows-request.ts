@@ -153,6 +153,8 @@ export async function windowsRequest(
       ...input.env,
       PATH: [bin, input.env.PATH].filter(Boolean).join(delimiter),
       OPENSSL_CONF: opensslConfig,
+      // Node otherwise tries to stat the denied drive root during module resolution.
+      NODE_OPTIONS: '--preserve-symlinks-main --preserve-symlinks',
     },
     inheritDefaultEnvironment: false,
     ui: { disable: false, clipboard: 'none', allowInputInjection: false },
