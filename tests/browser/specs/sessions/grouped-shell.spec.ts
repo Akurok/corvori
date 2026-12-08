@@ -78,12 +78,34 @@ test('windows completed shell groups and opens a command reached by a deep seek'
   await expect.poll(() => blocks.count()).toBeLessThan(80)
   await expect(last).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Seek last work detail' }).click()
+  const seek = page.getByRole('button', { name: 'Seek last work detail' })
+  const drift = await seek.evaluate(async (button: HTMLButtonElement) => {
+    button.click()
+    const selector =
+      '[data-slot="shell-block"][data-tool-call-id="shell-work-1999"]'
+    const deadline = performance.now() + 5000
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame)
+      const shell = document.querySelector(selector)
+      const before = window.scrollY
+      if (shell?.getAttribute('data-open') !== 'true' || before < 8) continue
+      // Virtua can compensate for row measurements through this element.
+      document.scrollingElement!.scrollBy({ top: -8, behavior: 'instant' })
+      return window.scrollY - before
+    }
+    throw new Error('The shell seek did not open the target')
+  })
+  expect(drift).toBe(0)
   await expect(last.getByRole('button')).toBeInViewport()
   await expect(last.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
   await expect(last.locator('pre')).toHaveText('Command 1999')
   await expect(last.locator('[data-slot="shell-command"] .line')).toBeInViewport()
   await expect.poll(() => blocks.count()).toBeLessThan(80)
+  await expect.poll(() => page.evaluate(() => {
+    const before = window.scrollY
+    document.scrollingElement!.scrollBy({ top: -8, behavior: 'instant' })
+    return window.scrollY - before
+  })).toBe(-8)
 })
 
 test('forwards input for a user shell without a wait signal', async ({
@@ -702,6 +724,46 @@ for (const grouped of [true, false]) {
         '2m26s',
       )
     }
+  })
+}
+
+for (const source of ['terminal widget', 'output row'] as const) {
+  const title = `jumps from the ${source} into collapsed combined work`
+  test(title, async ({ page }) => {
+    const fromWidget = source === 'terminal widget'
+    if (fromWidget) {
+      await mockClosingShellStream(page, 'Running command\r\n')
+    }
+    await page.setViewportSize({ width: 1100, height: 720 })
+    await page.goto(
+      '/?fixture=notes&id=notes&shellReports=combined&backgrounds',
+    )
+    const summaries = page.locator('[data-slot="work-block"]')
+    const combined = summaries.filter({ hasText: '2 commands' })
+    const toolCallId = fromWidget ? 'agent1' : 'agent2'
+    const shell = page.locator(`[data-tool-call-id="${toolCallId}"]`)
+    const trigger = shell.locator('[data-block-trigger]')
+    await expect(combined).toHaveAttribute('aria-expanded', 'false')
+    await expect(shell).toHaveCount(0)
+
+    if (fromWidget) {
+      await page.getByRole('button', { name: '1 running terminal' }).click()
+      await page.getByRole('button', {
+        name: 'Show terminal for printf agent1',
+      })
+        .click()
+      await expect(page).toHaveURL(/message=shell-prelude&messageTool=agent1/)
+    } else {
+      await summaries.last().click()
+      await page.getByRole('button', { name: 'Read output of job #3' }).click()
+      await expect(page).toHaveURL(
+        /message=shell1&messageSegment=0&messageTool=agent2/,
+      )
+    }
+
+    await expect(combined).toHaveAttribute('aria-expanded', 'true')
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await expect(trigger).toBeInViewport({ ratio: 1 })
   })
 }
 

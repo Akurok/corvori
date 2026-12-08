@@ -115,9 +115,24 @@ export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
     store.$update(ACTION_ITEMS_LENGTH_CHANGE, rows.length, shift)
   }
 
-  function visibleIndices(rows: readonly LayoutRow[]) {
-    const [start, end] = store.$getRange(TRANSCRIPT_OVERSCAN)
-    const detailLimit = transcriptDetailLimit(store.$getViewportSize())
+  function viewportRange(
+    viewportStart: number,
+    viewportSize: number,
+  ): ItemRange {
+    if (!layout.$getLength()) return [0, -1]
+
+    const start = viewportStart - store.$getItemOffset(0) - TRANSCRIPT_OVERSCAN
+    const end = start + viewportSize + 2 * TRANSCRIPT_OVERSCAN
+    if (end <= 0 || start >= layout.$getTotalSize()) return [0, -1]
+    return layout.$getRange(Math.max(0, start), end)
+  }
+
+  function visibleIndices(rows: readonly LayoutRow[], viewportStart?: number) {
+    const viewportSize = store.$getViewportSize()
+    const [start, end] = viewportStart === undefined
+      ? store.$getRange(TRANSCRIPT_OVERSCAN)
+      : viewportRange(viewportStart, viewportSize)
+    const detailLimit = transcriptDetailLimit(viewportSize)
     const indices: number[] = []
     for (let index = start; index <= end; index++) {
       const detail = rows[index]!.detail

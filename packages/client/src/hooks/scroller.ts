@@ -48,6 +48,12 @@ export function useScroller(
     scrollerRef.current?.scrollToTop()
   }, [])
 
+  const beginPositioning = useCallback(
+    (kind: 'navigate' | 'restore', exclusive: boolean) =>
+      scrollerRef.current?.beginPositioning(kind, exclusive),
+    [],
+  )
+
   const holdPosition = useCallback(() => {
     scrollerRef.current?.holdPosition()
   }, [])
@@ -140,6 +146,7 @@ export function useScroller(
 
   return {
     coordinator,
+    beginPositioning,
     scrollRef,
     sentinelRef,
     lockScroll,

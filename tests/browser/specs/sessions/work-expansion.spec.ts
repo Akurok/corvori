@@ -127,32 +127,57 @@ test('preserves the tail while registering work above it', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&largeWork=200&tail')
   const header = page.locator(workHeader)
   await expect(header).toBeInViewport()
-  const positions = await header.evaluate(async (button, selector) => {
-    const positions: { distance: number; tail: boolean }[] = []
-    const deadline = performance.now() + 5000
-    let active = false
-    ;(button as HTMLButtonElement).click()
-    while (performance.now() < deadline) {
-      await new Promise(requestAnimationFrame)
-      const state = document.querySelectorAll(`${selector}[data-state]`)
-      active ||= state.length > 0
-      if (!active) continue
-      const distance = document.documentElement.scrollHeight - innerHeight
-        - scrollY
-      const tail = !!document.querySelector(
-        '[data-tool-call-id="large-work-198"]',
-      )
-      positions.push({ distance, tail })
-      if (!state.length) return positions
-    }
-    throw new Error('Work did not settle')
-  }, detail)
-
-  expect(positions.length).toBeGreaterThan(1)
-  expect(positions.some((position) => position.tail)).toBe(true)
-  expect(positions.every((position) => Math.abs(position.distance) <= 1)).toBe(
-    true,
+  const { distances, tailVisibleAtHandoff } = await header.evaluate(
+    async (button, selector) => {
+      const distances: number[] = []
+      const deadline = performance.now() + 5000
+      const root = button.closest('[data-slot="transcript-window"]')!
+      let tailVisibleAtHandoff: boolean | undefined
+      let active = false
+      const observer = new MutationObserver(() => {
+        if (root.querySelector(`${selector}[data-state]`)) {
+          active = true
+        } else if (active && tailVisibleAtHandoff === undefined) {
+          // Check the handoff commit before the next browser scroll event.
+          const tail = root.querySelector(
+            '[data-tool-call-id="large-work-198"]',
+          )
+          tailVisibleAtHandoff = false
+          if (!tail) return
+          const { bottom, top } = tail.getBoundingClientRect()
+          tailVisibleAtHandoff = bottom > 0 && top < innerHeight
+            && getComputedStyle(tail).visibility === 'visible'
+        }
+      })
+      observer.observe(root, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-state'],
+      })
+      ;(button as HTMLButtonElement).click()
+      try {
+        while (performance.now() < deadline) {
+          await new Promise(requestAnimationFrame)
+          if (!active) continue
+          const distance = document.documentElement.scrollHeight - innerHeight
+            - scrollY
+          distances.push(distance)
+          if (tailVisibleAtHandoff !== undefined) {
+            return { distances, tailVisibleAtHandoff }
+          }
+        }
+        throw new Error('Work did not settle')
+      } finally {
+        observer.disconnect()
+      }
+    },
+    detail,
   )
+
+  expect(tailVisibleAtHandoff).toBe(true)
+  expect(distances.length).toBeGreaterThan(1)
+  expect(distances.every((distance) => Math.abs(distance) <= 1)).toBe(true)
   await expect(page.getByText('large-work-198.ts', { exact: true }))
     .toBeVisible()
 })

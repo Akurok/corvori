@@ -129,6 +129,7 @@ function noteExtra(type?: NoteType) {
 }
 
 const params = new URLSearchParams(location.search)
+const combinedShellWork = params.get('shellReports') === 'combined'
 const planModeClient = params.has('planMode')
   ? new ConvexReactClient('https://plan-mode.fixture.test')
   : undefined
@@ -989,9 +990,9 @@ function shellMessages() {
   const shellCwd = params.has('shellCwd')
   const failedShell = params.has('failedShell')
   const shell = (id: string, cwd?: string) => ({
-    type: 'tool-shell',
+    type: 'tool-shell' as const,
     toolCallId: id,
-    state: 'output-available',
+    state: 'output-available' as const,
     input: { cmd: `printf ${id}`, cwd },
     output:
       id === 'user' && params.has('interactiveShell')
@@ -1066,7 +1067,7 @@ function shellMessages() {
     ],
   ] as unknown as UIMessage['parts'][]
 
-  return parts.map((parts, index) => ({
+  const rows = parts.map((parts, index) => ({
     ...message('work', index),
     _id: `shell${index}`,
     role: index === 0 || index === 2 ? 'user' : 'assistant',
@@ -1081,6 +1082,29 @@ function shellMessages() {
     },
     segments: [{ segmentIndex: 0, parts, sizeBytes: 100 }],
   }))
+  if (combinedShellWork) {
+    const source = rows[1]
+    const segment = source.segments[0]
+    const command = {
+      ...shell('agent1'),
+      output: {
+        jobId: 'shell-running-job',
+        status: 'running',
+        exitCode: null,
+        term: 'Running command\n',
+        termOffset: 0,
+      },
+    }
+    rows.splice(1, 0, {
+      ...source,
+      _id: 'shell-prelude',
+      _creationTime: 0.5,
+      metadata: { duration: 0 },
+      segments: [{ ...segment, parts: [command] }],
+    })
+    segment.parts = segment.parts.slice(2)
+  }
+  return rows
 }
 const cache = new Map<string, unknown>()
 const listeners = new Set<() => void>()
@@ -1229,12 +1253,14 @@ function query(name: string, args: Record<string, unknown>) {
     return { status: 'draft', content: planContent }
   }
   if (
-    name === 'tools:list' &&
-    (params.has('longShell') ||
-      params.has('interactiveShell') ||
-      params.has('shellComposer'))
-  )
+    name === 'tools:list'
+    && (combinedShellWork
+      || params.has('longShell')
+      || params.has('interactiveShell')
+      || params.has('shellComposer'))
+  ) {
     return [{ name: 'shell' }]
+  }
   if (
     name === 'shellJobs:reference' &&
     (args.jobId === '3' || args.jobId === 'shell-agent-job')
@@ -1563,6 +1589,16 @@ let verifyWaiting = false
 let submittedShellWaiting = false
 
 function terminalJobs() {
+  if (combinedShellWork) {
+    return [{
+      ...interactiveShellJob,
+      jobId: 'shell-running-job',
+      messageId: 'shell-prelude',
+      toolCallId: 'agent1',
+      command: 'printf agent1',
+      startedAt: Date.now(),
+    }]
+  }
   if (params.has('longShell'))
     document.body.dataset.verifyWaiting = String(verifyWaiting)
   if (params.has('interactiveShell')) return [interactiveShellJob]

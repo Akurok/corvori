@@ -165,7 +165,7 @@ export class Scroller {
     }
   }
 
-  private _updateOverflowAnchor() {
+  private _updateOverflowAnchor = () => {
     if (!this.target) return
     // Keep browser anchoring from competing with explicit positioning or follow.
     this.target.setOverflowAnchor(
@@ -395,6 +395,16 @@ export class Scroller {
     this._userScrollIntent = 'up'
     this._stopCondition = null
     this._stopFollowing(true)
+  }
+
+  /** Stops following and begins an explicit positioning operation. */
+  beginPositioning = (kind: 'navigate' | 'restore', exclusive: boolean) => {
+    const operation = this.coordinator.begin(kind, {
+      exclusive,
+      onEnd: exclusive ? this._updateOverflowAnchor : undefined,
+    })
+    if (operation) this.holdPosition()
+    return operation
   }
 
   /** Holds the viewport through a user-triggered expansion or collapse. */

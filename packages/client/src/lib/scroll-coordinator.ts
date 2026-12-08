@@ -11,6 +11,13 @@ export type ScrollOperation = {
   finish(): void
 }
 
+type ScrollOperationOptions = {
+  exclusive?: boolean
+  edge?: ScrollLayoutAnchor
+  /** Runs after ownership is released, on completion or cancellation. */
+  onEnd?: () => void
+}
+
 const priority: Record<ScrollOperationKind, number> = {
   follow: 0,
   layout: 1,
@@ -55,7 +62,7 @@ export class ScrollCoordinator {
 
   begin(
     kind: ScrollOperationKind,
-    options: { exclusive?: boolean; edge?: ScrollLayoutAnchor } = {},
+    options: ScrollOperationOptions = {},
   ): ScrollOperation | null {
     if (kind === 'follow' && !this.canFollow()) return null
     if (this.active && priority[kind] < priority[this.active.kind]) return null
@@ -73,10 +80,12 @@ export class ScrollCoordinator {
         if (this.active === operation) {
           this.active = null
           this.cleanups = []
+          options.onEnd?.()
         }
       },
     }
     this.active = operation
+    if (options.onEnd) this.cleanups.push(options.onEnd)
     return operation
   }
 

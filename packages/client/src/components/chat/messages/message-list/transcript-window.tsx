@@ -1,26 +1,8 @@
 import type { RowTransition } from '@/lib/chat/row-expansion-state'
 import type { MessageRow } from '@/lib/chat/rows'
-import {
-  createTranscriptVirtualizer,
-  describeTranscriptRows,
-} from '@/lib/chat/transcript-virtualizer'
-import {
-  type WindowScrollAnchor,
-  resolveWindowScrollAnchor,
-} from '@/lib/chat/window-scroll-anchor'
-import {
-  type ComponentType,
-  type ReactElement,
-  type RefObject,
-  useEffect,
-  useEffectEvent,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from 'react'
+import { createTranscriptVirtualizer, describeTranscriptRows } from '@/lib/chat/transcript-virtualizer'
+import { resolveWindowScrollAnchor, type WindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
+import { type ComponentType, type ReactElement, type RefObject, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { CustomItemComponentProps, WindowVirtualizerHandle } from 'virtua'
 import { UPDATE_SIZE_EVENT, UPDATE_VIRTUAL_STATE } from 'virtua/unstable_core'
@@ -75,6 +57,9 @@ export function TranscriptWindow({
   )
   const reportResize = useEffectEvent(onResize)
   const onRowsMeasured = useMessageList()?.onRowsMeasured
+  const [restoredViewport, setRestoredViewport] = useState<
+    { storeOffset: number; start: number }
+  >()
   const forwardNearbyMenu = useNearbyMessageMenu()
   const totalSize = store.$getTotalSize()
 
@@ -96,8 +81,17 @@ export function TranscriptWindow({
   }, [driver, version])
 
   useLayoutEffect(() => {
-    onRowsMeasured?.()
-  }, [onRowsMeasured, totalSize])
+    if (!onRowsMeasured) return
+    const previousOffset = window.scrollY
+    onRowsMeasured()
+    if (window.scrollY === previousOffset) return
+
+    // A bottom hold can move the viewport before the browser emits scroll.
+    setRestoredViewport({
+      storeOffset: store.$getScrollOffset(),
+      start: -root.current!.getBoundingClientRect().top,
+    })
+  }, [onRowsMeasured, store, totalSize])
 
   useLayoutEffect(() => {
     if (transitions.size) positionTransitionContent(root.current!, transitions)
@@ -124,15 +118,22 @@ export function TranscriptWindow({
     [driver, layout, store],
   )
 
-  const visibleIndices = transcript.visibleIndices(entries)
+  const hasRestoredViewport =
+    restoredViewport?.storeOffset === store.$getScrollOffset()
+  if (restoredViewport && !hasRestoredViewport) setRestoredViewport(undefined)
+  const visibleIndices = transcript.visibleIndices(
+    entries,
+    hasRestoredViewport ? restoredViewport?.start : undefined,
+  )
   const editingRowKey = rows[editingRowIndex]?.key
-  const editOutsideRange =
-    editingRowKey !== undefined && !visibleIndices.includes(editingRowIndex)
+  const editOutsideRange = editingRowKey !== undefined
+    && !visibleIndices.includes(editingRowIndex)
   const [mountedEditKey, setMountedEditKey] = useState<string>()
   const keepEditorMounted = editingRowKey === mountedEditKey
   // Let an offscreen edit scroll into range before the editor holds the layout.
-  const nextMountedEditKey =
-    editOutsideRange && !keepEditorMounted ? undefined : editingRowKey
+  const nextMountedEditKey = editOutsideRange && !keepEditorMounted
+    ? undefined
+    : editingRowKey
   if (nextMountedEditKey !== mountedEditKey) {
     setMountedEditKey(nextMountedEditKey)
   }
@@ -153,10 +154,9 @@ export function TranscriptWindow({
       }) ?? [],
     [scrollAnchors, rows],
   )
-  const pinnedIndices =
-    editOutsideRange && keepEditorMounted
-      ? [...anchoredIndices, editingRowIndex]
-      : anchoredIndices
+  const pinnedIndices = editOutsideRange && keepEditorMounted
+    ? [...anchoredIndices, editingRowIndex]
+    : anchoredIndices
   const renderedIndices = pinnedIndices.length
     ? [...new Set([...visibleIndices, ...pinnedIndices])].sort((a, b) => a - b)
     : visibleIndices
@@ -164,7 +164,7 @@ export function TranscriptWindow({
   return (
     <div
       ref={root}
-      data-slot="transcript-window"
+      data-slot='transcript-window'
       onContextMenu={forwardNearbyMenu}
       onMouseDown={forwardNearbyMenu}
       style={{

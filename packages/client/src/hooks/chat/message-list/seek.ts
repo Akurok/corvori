@@ -12,6 +12,7 @@ import { scrollAnchorElement } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
 import type { ScrollOperation } from '@/lib/scroll-coordinator'
 import { trackUntilSettled } from '@/lib/scroll-settle'
+import { WindowScrollTarget } from '@/lib/scroll-target'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
@@ -114,6 +115,20 @@ function findAlignElement(
   )
 }
 
+const windowTarget = new WindowScrollTarget()
+
+/** Scrolls toward a tool without exceeding the document's scroll range. */
+function scrollTowardTool(delta: number) {
+  const top = windowTarget.getScrollTop()
+  const bottom = windowTarget.getScrollHeight() - windowTarget.getClientHeight()
+  const destination = Math.max(0, Math.min(top + delta, bottom))
+  const distance = destination - top
+  if (Math.abs(distance) > 1) {
+    windowTarget.scrollTo({ top: destination, behavior: 'instant' })
+  }
+  return distance
+}
+
 function approachToolRow(
   virtualizer: WindowVirtualizerHandle | null,
   index: number,
@@ -124,7 +139,7 @@ function approachToolRow(
   const top = transcript.getBoundingClientRect().top
     + virtualizer.getItemOffset(index) - topPadding
   // The seek loop will align the exact tool once it mounts.
-  window.scrollBy({ top })
+  scrollTowardTool(top)
 }
 
 /** How long to wait for an anchored window to surface the target before giving up. */
@@ -136,7 +151,7 @@ export function useSeek(
   { anchorAround, rows, unavailableSeek, messageStore }: SeekOptions,
 ) {
   const { scroller, virtuaRef, rowsRef, topPadding } = deps
-  const { holdPosition, coordinator } = scroller
+  const { beginPositioning, coordinator } = scroller
   const operationRef = useRef<ScrollOperation | null>(null)
   const seekSettleRef = useRef<(() => void) | null>(null)
   const [seekTick, setSeekTick] = useState(0)
@@ -179,7 +194,11 @@ export function useSeek(
     options?: SeekTargetOptions,
   ) => {
     if (options?.signal?.aborted) return
-    const operation = coordinator.begin(options?.kind ?? 'navigate')
+    // The tool seek realigns after measurements and owns those scroll writes.
+    const operation = beginPositioning(
+      options?.kind ?? 'navigate',
+      Boolean(options?.toolCallId),
+    )
     if (!operation) {
       options?.onCancelled?.()
       return
@@ -207,9 +226,8 @@ export function useSeek(
       offset: options?.offset ?? 0,
       anchored: false,
     }
-    holdPosition() // disable autoscroller
     setSeekTick((tick) => tick + 1)
-  }, [holdPosition, clearNotFoundTimer, coordinator])
+  }, [beginPositioning, clearNotFoundTimer, coordinator])
 
   const revealCollapsedNote = useCallback((id: string) => {
     const collapsed = messageStore
@@ -262,6 +280,7 @@ export function useSeek(
         const node = target.contentOffset ? scrollAnchorElement(el) : el
         const delta = node.getBoundingClientRect().top - topPaddingPx
           - target.offset
+        if (target.toolCallId) return scrollTowardTool(delta)
         if (Math.abs(delta) > 1) window.scrollBy({ top: delta })
         return delta
       },
@@ -296,14 +315,13 @@ export function useSeek(
     const record = messageStore.getMessageMetadata(messageId)
     const storedRows = messageStore.getRows()
     if (options.toolCallId) {
-      const visible = findToolRow(rows, message, record, options.toolCallId)
-      if (visible?.kind === 'work' && visible.combined) return visible
+      // The stored rows include tool rows hidden by a collapsed summary.
       return findToolRow(storedRows, message, record, options.toolCallId)
     }
     if (options.part) {
       return findPartRow(storedRows, message, record, options.part)
     }
-  }, [messageStore, rows])
+  }, [messageStore])
 
   // Resolve a pending scroll target, anchoring the window around it if needed
   useEffect(() => {
