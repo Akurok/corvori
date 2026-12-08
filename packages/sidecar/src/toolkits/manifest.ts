@@ -3,6 +3,7 @@ import {
   validateToolkitManifest,
 } from '@cv/core/types/toolkit'
 import type { ToolkitSnapshot } from '@cv/core/types/toolkit'
+import { isScopedPath } from '@cv/core/workspace/scoped-path'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
@@ -113,6 +114,7 @@ export async function assertToolkitRevision(binding?: {
 /** Keeps relative templates anchored to the toolkit root until workspace substitution. */
 function resolveToolkitCwd(root: string, cwd?: string) {
   if (!cwd) return root
+  if (isScopedPath(cwd)) return cwd
   if (!cwd.includes('${workspace}')) return path.resolve(root, cwd)
   if (path.isAbsolute(cwd) || cwd.startsWith('${workspace}')) return cwd
   return `${root}${path.sep}${cwd}`

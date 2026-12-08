@@ -70,6 +70,7 @@ import {
   validateSources,
   validateSourcesSchema,
 } from './mcp/workspace/context'
+import { resolveAliases, resolveAliasesSchema } from './mcp/workspace/resolve-aliases'
 import {
   cancelChatGPTSignIn,
   chatGPTModels,
@@ -316,6 +317,16 @@ export function createApp(authenticate: MiddlewareHandler) {
       return c.json(await readWorkspaceFileLink(input))
     } catch (err: unknown) {
       return ioError(c, err)
+    }
+  })
+
+  app.post('/workspace/resolve-aliases', async (c) => {
+    try {
+      return c.json(
+        await resolveAliases(resolveAliasesSchema.parse(await c.req.json())),
+      )
+    } catch (error) {
+      return ioError(c, error)
     }
   })
 

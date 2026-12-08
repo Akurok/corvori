@@ -1,10 +1,12 @@
 'use node'
 
+import { mcpArgumentShape } from '@cv/core/types/mcp-paths'
 import type { ToolSet } from 'ai'
 
 import type { ActionCtx } from '../../_generated/server'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import type { ToolDefinition, ToolManifest } from './manifest'
+import { MCP_PATH_GUIDANCE } from './mcpArguments'
 
 /** Serializes the exact function definitions independently of their live behavior. */
 export async function toolDefinitions(
@@ -62,8 +64,13 @@ export async function frozenDefinitions(
       )
       return {
         name: entry.name,
-        description: entry.description ?? definition.description,
-        inputSchema: definition.inputSchema,
+        description: [
+          entry.description ?? definition.description,
+          MCP_PATH_GUIDANCE,
+        ].filter(Boolean).join('\n'),
+        inputSchema: JSON.stringify(
+          mcpArgumentShape(JSON.parse(definition.inputSchema)),
+        ),
       }
     }),
   )

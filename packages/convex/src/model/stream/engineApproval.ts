@@ -11,7 +11,7 @@ import type { UIMessage } from 'ai'
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import { isFileTool, mergeToolApprovals } from '../../lib/tool/approval'
+import { fileToolPath, isFileTool, mergeToolApprovals } from '../../lib/tool/approval'
 import { postSidecar } from '../sidecar'
 import { checkShellToolPaths, checkToolPaths } from '../tool/paths'
 import { type prepare } from './engineSetup'
@@ -146,10 +146,11 @@ async function withFileApprovalPaths(
   context: ApprovalContext,
   part: UIMessage['parts'][number],
 ) {
-  const input = (part as { input?: { path?: string } }).input
-  if (typeof input?.path !== 'string') return part
+  const path = fileToolPath(part.type.replace(/^tool-/, ''),
+    (part as { input?: unknown }).input)
+  if (!path) return part
   const result = await checkToolPaths(
-    [input.path],
+    [path],
     context,
     context.allowedPaths,
     { literal: true },

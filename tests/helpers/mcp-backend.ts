@@ -5,6 +5,7 @@ import * as CatalogAccess from '@cv/convex/model/mcp/catalogs/access'
 import * as Catalogs from '@cv/convex/model/mcp/catalogs/records'
 import * as Cleanup from '@cv/convex/model/mcp/cleanup'
 import * as Operations from '@cv/convex/model/mcp/operations/records'
+import { bindPaths } from '@cv/convex/model/mcp/operations/reservations'
 import { connected, updateStatus } from '@cv/convex/model/mcp/runtime'
 import { _getExecution, replaceAll } from '@cv/convex/model/mcp/servers'
 import { getApprovals } from '@cv/convex/model/session/state'
@@ -14,6 +15,7 @@ import {
   _patchMessage,
 } from '@cv/convex/model/stream/lifecycle'
 import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
+import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
 import { trackStreamOutputArgsValidator } from '@cv/convex/validators/streams'
 import { mcpConnectionSchema } from '@cv/core/types'
 import { validate } from 'convex-helpers/validators'
@@ -146,6 +148,7 @@ export async function mcpBackendFixture(fixture?: URL) {
     _updateRuntimeStatus: updateStatus,
     _cleanupDone: Cleanup.done,
     _reserve: Operations.reserve,
+    _bindPaths: bindPaths,
     _observe: Operations.observe,
     _deliver: Operations.deliver,
     _acknowledged: Operations.acknowledged,
@@ -155,6 +158,9 @@ export async function mcpBackendFixture(fixture?: URL) {
     storage: ctx.storage,
     runQuery: async (ref: Reference, input: unknown) => {
       const reference = getFunctionName(ref)
+      if (reference === 'streams:_getFilesystemContext') {
+        return filesystemToolContext(ctx, input as typeof execution)
+      }
       if (reference === 'sessions:_getApprovals') {
         return getApprovals(
           ctx,

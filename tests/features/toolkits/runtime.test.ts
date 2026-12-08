@@ -21,6 +21,11 @@ import { externalMcpRoutes } from '@cv/sidecar/mcp/external/handlers'
 import { mcpOperationRoutes } from '@cv/sidecar/mcp/external/operation-routes'
 import { mcpRegistry } from '@cv/sidecar/mcp/external/registry'
 import {
+  resolveAliases,
+  resolveAliasesSchema,
+} from '@cv/sidecar/mcp/workspace/resolve-aliases'
+import { ensureSessionDirectory } from '@cv/sidecar/session-files/storage'
+import {
   inspectToolkit,
   toolkitConnections,
 } from '@cv/sidecar/toolkits/manifest'
@@ -39,8 +44,15 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
   )
   const original = globalThis.fetch
   const root = await createTempDirectory('cv-linked-runtime-')
+  const previousData = process.env.CHAT_SIDECAR_DATA_DIR
+  process.env.CHAT_SIDECAR_DATA_DIR = path.join(root, 'sidecar-data')
+  const launches: unknown[] = []
   const app = new Hono()
   app.onError((cause, c) => c.json({ error: cause.message }, 500))
+  app.post('/workspace/resolve-aliases', async (c) => {
+    const input = resolveAliasesSchema.parse(await c.req.json())
+    return c.json(await resolveAliases(input))
+  })
   app.route(
     '/mcp-ext/catalog',
     mcpCatalogRoutes(f.sidecar.registry, new CatalogSnapshots()),
@@ -51,6 +63,8 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
   )
   app.post('/mcp-ext/connect', async (c) => {
     const input = await c.req.json()
+    const { args, cwd, env } = input.connection
+    launches.push({ args, cwd, env })
     return c.json(
       await f.sidecar.registry.connect(input.scope, input.connection, input),
     )
@@ -69,8 +83,8 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     )
     const component = {
       command: process.execPath,
-      args: ['--no-env-file', fixture],
-      cwd: '${workspace}',
+      args: ['--no-env-file', fixture, 'session://app.AppImage'],
+      cwd: 'workspace://',
     }
     await writeFile(
       file,
@@ -97,9 +111,16 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
       sources: [{ id: 'target', path: targetRoot, label: 'Target' }],
     })
     await f.db.patch(f.sessionId, { folderId: folder })
+    const sessionRoot = await ensureSessionDirectory(f.sessionId)
+    await writeFile(path.join(sessionRoot, 'app.AppImage'), 'fixture file')
     const serverId = f
       .rows('mcpServers')
       .find((row) => row.toolkitId === toolkitId)!._id as Id<'mcpServers'>
+    await configureComponent(f.ctx, {
+      serverId,
+      enabled: true,
+      env: { FIXTURE_FILE: 'workspace://future.txt' },
+    })
     const context: McpBrokerContext = {
       operation: {
         ctx: f.action,
@@ -131,7 +152,15 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     expect(f.rows('mcpBrokerNames')).toHaveLength(0)
     const input = {
       tool: 'main.tool_003',
-      arguments: { value: 'retained evidence' },
+      arguments: {
+        value: 'retained evidence',
+        path: 'session://app.AppImage',
+        metadata: [
+          String.raw`session:\//literal`,
+          'Keep session://in text',
+          'workspace://future.txt',
+        ],
+      },
     }
     const firstCall = { ...options, toolCallId: 'first' }
     const approvalChecks = await Promise.all([
@@ -146,7 +175,21 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     expect(first).toMatchObject({
       name: 'tool_003',
       value: 'retained evidence',
+      path: path.join(sessionRoot, 'app.AppImage'),
+      metadata: [
+        'session://literal',
+        'Keep session://in text',
+        path.join(targetRoot, 'future.txt'),
+      ],
       calls: 1,
+    })
+    const replay = await broker.call_mcp_tool.execute!(input, firstCall)
+    expect(JSON.parse(mcpText(replay))).toEqual(first)
+    expect(JSON.parse(String(f.rows('mcpOperations')[0].input))).toEqual(input)
+    expect(launches[0]).toEqual({
+      args: ['--no-env-file', fixture, path.join(sessionRoot, 'app.AppImage')],
+      cwd: targetRoot,
+      env: { FIXTURE_FILE: path.join(targetRoot, 'future.txt') },
     })
     expect((await f.db.get(serverId))?.catalogCount).toBe(250)
     expect(f.sidecar.registry.list().map((row) => row.scope.serverId)).toEqual([
@@ -253,6 +296,8 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
     ).toHaveLength(0)
   } finally {
     globalThis.fetch = original
+    if (previousData === undefined) delete process.env.CHAT_SIDECAR_DATA_DIR
+    else process.env.CHAT_SIDECAR_DATA_DIR = previousData
     await f.sidecar.close()
     await rm(root, { recursive: true, force: true })
   }

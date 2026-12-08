@@ -15,7 +15,7 @@ function catalogStatus(server: Server) {
     return undefined
   }
   if (server.requiresWorkspace) {
-    return 'Catalog discovery requires a chat workspace.'
+    return 'Discover tools from a chat with the required folders.'
   }
   return 'Catalog not yet discovered'
 }

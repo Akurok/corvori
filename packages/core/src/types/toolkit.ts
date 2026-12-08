@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isScopedPath } from '../workspace/scoped-path'
 
 import { mcpConnectionSchema } from './mcp'
 import type { McpServer } from './mcp'
@@ -11,6 +12,19 @@ export function normalizeToolkitName(name: string) {
 }
 
 type WorkspaceSettings = Pick<McpServer, 'cwd' | 'args' | 'env'>
+
+export function toolkitLaunchValues({ cwd, args, env }: WorkspaceSettings) {
+  return [
+    ...(cwd === undefined ? [] : [cwd]),
+    ...(args ?? []),
+    ...Object.values(env ?? {}),
+  ]
+}
+
+export function toolkitRequiresChat(settings: WorkspaceSettings) {
+  return toolkitRequiresWorkspace(settings)
+    || toolkitLaunchValues(settings).some(isScopedPath)
+}
 
 const serverSchema = z.looseObject({
   transport: z.enum(['stdio', 'auto', 'http', 'sse', 'ws']).optional(),
@@ -87,8 +101,8 @@ export function validateToolkitManifest(value: unknown): ToolkitManifest {
 
 /** Checks whether launch settings need a workspace before opening a connection. */
 export function toolkitRequiresWorkspace({ cwd, args, env }: WorkspaceSettings) {
-  return [cwd, ...(args ?? []), ...Object.values(env ?? {})].some((value) =>
-    value?.includes('${workspace}'),
+  return toolkitLaunchValues({ cwd, args, env }).some((value) =>
+    value.includes('${workspace}')
   )
 }
 
@@ -102,6 +116,13 @@ export function toolkitWorkspaceSettings<T extends WorkspaceSettings>(
     if (!workspace) throw new Error('This toolkit requires a workspace')
     return value.replaceAll('${workspace}', workspace)
   }
+  return mapToolkitLaunchValues(settings, replace)
+}
+
+export function mapToolkitLaunchValues<T extends WorkspaceSettings>(
+  settings: T,
+  replace: (value: string) => string,
+): T {
   return {
     ...settings,
     cwd: settings.cwd === undefined ? undefined : replace(settings.cwd),

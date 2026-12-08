@@ -144,9 +144,12 @@ function startOperation(operation: Operation, expiresAt: number) {
     expiresAt,
     name: operation.toolName,
     protocol: operation.protocolMethod
-      ? { ...JSON.parse(operation.args), method: operation.protocolMethod }
+      ? {
+        ...JSON.parse(operation.dispatchArgs ?? operation.args),
+        method: operation.protocolMethod,
+      }
       : undefined,
-    args: JSON.parse(operation.args),
+    args: JSON.parse(operation.dispatchArgs ?? operation.args),
     requestTimeoutMs: operation.requestTimeoutMs,
     maxTotalTimeoutMs: operation.maxTotalTimeoutMs,
     deadlineAt: operation._creationTime + operation.maxTotalTimeoutMs,

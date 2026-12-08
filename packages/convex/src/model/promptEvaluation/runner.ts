@@ -225,6 +225,9 @@ async function sidecarInput(
       ? (session.workspace?.agentHome?.homeId ?? agent?._id)
       : undefined,
     authorizedAgentDir: canReadFiles ? context.agentDir : undefined,
+    authorizedSessionId: canReadFiles
+      ? (session.parent?.sessionId ?? session._id)
+      : undefined,
     authorizedWorkDir: canReadFiles ? context.workDir : undefined,
     authorizedWorkDirs: canReadFiles ? context.workDirs : undefined,
     ...shellInput(data, userSend, sessionWorkspace),

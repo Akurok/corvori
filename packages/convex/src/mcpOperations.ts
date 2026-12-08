@@ -1,11 +1,17 @@
 import { internalMutation, internalQuery } from './_generated/server'
 import * as Operations from './model/mcp/operations/records'
+import { bindPaths } from './model/mcp/operations/reservations'
 import * as V from './validators/mcpOperations'
 import { streamExecutionArgsValidator } from './validators/streams'
 
 export const _reserve = internalMutation({
   args: V.mcpReserveArgsValidator.fields,
   handler: Operations.reserve,
+})
+
+export const _bindPaths = internalMutation({
+  args: V.mcpPathBindingValidator.fields,
+  handler: bindPaths,
 })
 
 export const _get = internalQuery({

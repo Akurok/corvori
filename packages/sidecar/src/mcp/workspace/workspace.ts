@@ -22,6 +22,8 @@ import { readOptionalEditSnapshot } from '../../files/read-snapshot'
 import { readTextPage } from '../../files/read-text'
 import { resolveShellDirectory, sandboxDirectoryScope } from '../../shell/directory'
 import { prepareAuxiliaryShell } from '../../shell/sandbox/auxiliary'
+import { windowsDockerFallback } from '../../shell/sandbox/docker-preview'
+import { resolveShellCommand } from '../../shell/scoped-command'
 import { assertCheckpointTarget, resolveToolPath } from './access'
 import { runCommand } from './command'
 import { withFilesystemOperation, workspaceContextSchema } from './context'
@@ -334,6 +336,10 @@ async function runWorkspaceCommandImpl(input: {
   signal?: AbortSignal
 }) {
   const directory = await resolveShellDirectory(input)
+  const command = input.workspace
+    ? await resolveShellCommand({ ...input, workspace: input.workspace },
+      !!windowsDockerFallback())
+    : input.command
   const roots = input.workspace
     ? await workspaceRoots(input.sessionId, input.workspace)
     : directory.roots
@@ -344,6 +350,7 @@ async function runWorkspaceCommandImpl(input: {
       const job = await prepareAuxiliaryShell(
         {
           ...input,
+          command,
           ...await sandboxDirectoryScope(input, directory),
           cwd: directory.cwd,
           environment: directory.environment,
@@ -352,7 +359,7 @@ async function runWorkspaceCommandImpl(input: {
       )
       try {
         const result = await runCommand(
-          input.command,
+          command,
           directory.cwd,
           input.timeout ?? 30,
           input.signal,

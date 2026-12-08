@@ -1,6 +1,7 @@
 import type { QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { minRole } from '../../lib/roles'
+import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { requireEnabled } from '../session/memberships'
@@ -31,5 +32,9 @@ export async function filesystemToolContext(
     error('Personal folder is being updated', 409)
   }
 
-  return { agent, workspace: session.workspace }
+  return {
+    agent,
+    workspace: session.workspace,
+    rootId: sharedSessionId(session),
+  }
 }

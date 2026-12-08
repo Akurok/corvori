@@ -6,6 +6,8 @@ import type {
 } from '@cv/core/interpreter/request'
 import { Worker } from 'node:worker_threads'
 
+import { withWorkspaceOperation } from '../mcp/workspace/context'
+import { assertSessionDirectoryLive, sessionDirectory } from '../session-files/storage'
 import { type ShellCall, respondToShell } from './shell-bridge'
 
 export class EvaluationBusyError extends Error {
@@ -16,6 +18,7 @@ export class EvaluationBusyError extends Error {
 
 type WorkerRequest = EvaluationRequest & {
   authorizedAgentDir?: string
+  authorizedSessionId?: string
   authorizedWorkDir?: string
   authorizedWorkDirs?: string[]
 }
@@ -39,7 +42,12 @@ export async function evaluateInWorker(
   await acquire(slot, options.signal)
   try {
     options.signal?.throwIfAborted()
-    return await runWorker(request, options)
+    const { authorizedSessionId } = request
+    if (!authorizedSessionId) return await runWorker(request, options)
+    return await withWorkspaceOperation(authorizedSessionId, async () => {
+      await assertSessionDirectoryLive(authorizedSessionId)
+      return runWorker(request, options, sessionDirectory(authorizedSessionId))
+    })
   } finally {
     const next = slot.queue.shift()
     if (next) next()
@@ -70,10 +78,18 @@ async function acquire(slot: Slot, signal?: AbortSignal) {
   })
 }
 
-function runWorker(request: WorkerRequest, options: WorkerOptions) {
+function runWorker(
+  request: WorkerRequest,
+  options: WorkerOptions,
+  authorizedSessionDir?: string,
+) {
   return new Promise<EvaluationResult>((resolve, reject) => {
     const worker = new Worker(new URL('./worker.js', import.meta.url), {
-      workerData: { ...request, shellEnabled: !!options.shell },
+      workerData: {
+        ...request,
+        authorizedSessionDir,
+        shellEnabled: !!options.shell,
+      },
       env: {},
       resourceLimits: { maxOldGenerationSizeMb: 128, stackSizeMb: 4 },
     })

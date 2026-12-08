@@ -1,21 +1,26 @@
 'use node'
 
+import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
-import {
-  attachFileFields,
-  copyAttachmentFields,
-} from '@cv/core/types/workspace-tools'
+import { attachFileFields, copyAttachmentFields } from '@cv/core/types/workspace-tools'
 import { suffixFilename } from '@cv/core/utils/attachment-names'
+import { parseScopedPath } from '@cv/core/workspace/scoped-path'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
+import { isUnrestrictedAccess } from '../../lib/tool/approval'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { type TransferResult, transferTarget } from '../attachments/transfers'
 import { postSidecar } from '../sidecar'
 import { findAttachment } from './attachments'
+import type { WorkspaceToolContext } from './context'
+import { approvalsForFilesystemCall } from './filesystemApprovals'
+import { bindPathArguments } from './mcpArguments'
+import { fileNeedsApproval } from './paths'
+import { liveScopedWorkspace, resolveScopedArguments } from './scopedArguments'
 
 type Operation = Doc<'attachmentTransfers'>
 
@@ -27,6 +32,7 @@ type Invocation = {
   ctx: ActionCtx
   execution: StreamExecutionArgs
   callId: string
+  binding?: Operation['binding']
   signal?: AbortSignal
 }
 
@@ -34,16 +40,33 @@ export async function createAttachmentTransferTool(
   name: Operation['kind'],
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
+  context?: WorkspaceToolContext,
 ) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
+
+  const approval = async (
+    input: unknown,
+    toolCallId: string,
+    preview: boolean,
+  ) =>
+    authorizeTransferPath(ctx, execution, name, input, toolCallId, preview,
+      context)
 
   if (name === ToolNames.COPY_ATTACHMENT_TOOL_NAME) {
     return tool({
       description: TOOL_DESCRIPTIONS[ToolNames.COPY_ATTACHMENT_TOOL_NAME],
       inputSchema: z.strictObject(copyAttachmentFields),
-      execute: (input, { toolCallId, abortSignal }) =>
+      needsApproval: async (input, { toolCallId }) =>
+        (await approval(input, toolCallId, true)).needsApproval,
+      execute: async (input, { toolCallId, abortSignal }) =>
         copyAttachment(
-          { ctx, execution, callId: toolCallId, signal: abortSignal },
+          {
+            ctx,
+            execution,
+            callId: toolCallId,
+            signal: abortSignal,
+            binding: (await approval(input, toolCallId, false)).binding,
+          },
           input,
         ),
     })
@@ -52,12 +75,82 @@ export async function createAttachmentTransferTool(
   return tool({
     description: TOOL_DESCRIPTIONS[ToolNames.ATTACH_FILE_TOOL_NAME],
     inputSchema: z.strictObject(attachFileFields),
-    execute: (input, { toolCallId, abortSignal }) =>
+    needsApproval: async (input, { toolCallId }) =>
+      (await approval(input, toolCallId, true)).needsApproval,
+    execute: async (input, { toolCallId, abortSignal }) =>
       attachFile(
-        { ctx, execution, callId: toolCallId, signal: abortSignal },
+        {
+          ctx,
+          execution,
+          callId: toolCallId,
+          signal: abortSignal,
+          binding: (await approval(input, toolCallId, false)).binding,
+        },
         input,
       ),
   })
+}
+
+async function authorizeTransferPath(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  name: Operation['kind'],
+  input: unknown,
+  toolCallId: string,
+  preview: boolean,
+  context?: WorkspaceToolContext,
+) {
+  const args = input as { path?: string; destination?: string }
+
+  const path = name === ToolNames.COPY_ATTACHMENT_TOOL_NAME
+    ? args.destination
+    : args.path
+  if (!path) return { needsApproval: false }
+
+  const parsed = parseScopedPath(path)
+  if (!parsed.explicit) {
+    throw new ToolError('Use a session://, workspace:// or agent:// file path')
+  }
+  if (parsed.scope === 'session') {
+    return { needsApproval: false }
+  }
+  if (!context?.messageId) {
+    throw new ToolError('An authorized chat is required for this transfer')
+  }
+
+  const call = { id: toolCallId, name, input }
+  const current = { ...context, ...await liveScopedWorkspace(ctx, execution) }
+  const check = (scope: WorkspaceToolContext) => fileNeedsApproval(path, scope)
+  const needsApproval = preview && await check(current)
+  const policy = preview
+    ? await current.approvals?.()
+    : await approvalsForFilesystemCall(current, call, check)
+  const manual = !preview && await current.manuallyApproved?.(call)
+
+  if (
+    !preview && !manual
+    && await check({ ...current, approvals: async () => policy })
+  ) throw new ToolError('This attachment transfer still needs path approval')
+
+  const [resolved] = await resolveScopedArguments(ctx, execution, [path],
+    policy?.paths, preview || manual || isUnrestrictedAccess(policy))
+  if (!resolved) throw new ToolError('Attachment transfer path is unavailable')
+
+  const { authority, ...target } = resolved
+  const binding = {
+    path: target.path,
+    root: target.root,
+    authority: stableStringify(authority),
+  }
+  await bindPathArguments({ ctx, execution, messageId: context.messageId }, {
+    toolCallId,
+    target: name,
+    input,
+    args: binding,
+    authority: [authority],
+  }, needsApproval)
+
+  return { needsApproval, binding }
 }
 
 const DEFAULT_COPY_DIRECTORY = 'session://attachments/'
@@ -144,8 +237,9 @@ async function commitCopy(
         result: { ...result, path },
       })
     }
-    if (outcome.status !== 'occupied')
+    if (outcome.status !== 'occupied') {
       throw new ToolError('Could not confirm the attachment copy')
+    }
     if (!autoFilename) {
       await ctx.runMutation(internal.attachments._abandonTransfer, args)
       throw new ToolError('The destination file already exists')
@@ -197,12 +291,11 @@ function nextCopyPath(path: string, filename: string) {
   const dot = filename.lastIndexOf('.')
   const stemLength = dot > 0 ? dot : filename.length
   const extensionLength = filename.length - stemLength
-  const previous =
-    candidate === filename
-      ? 1
-      : Number(
-          candidate.slice(stemLength + 1, candidate.length - extensionLength),
-        )
+  const previous = candidate === filename
+    ? 1
+    : Number(
+      candidate.slice(stemLength + 1, candidate.length - extensionLength),
+    )
   return DEFAULT_COPY_DIRECTORY + suffixFilename(filename, previous + 1)
 }
 
@@ -253,8 +346,9 @@ async function publishedImageDimensions(
 ) {
   if (!mediaType.startsWith('image/')) return
 
-  const { readStoredAttachmentImageDimensions } =
-    await import('../attachments/imageDimensions')
+  const { readStoredAttachmentImageDimensions } = await import(
+    '../attachments/imageDimensions'
+  )
   return readStoredAttachmentImageDimensions(ctx.storage, storageId)
 }
 
@@ -278,7 +372,7 @@ async function runTransfer(
 }
 
 function begin(
-  { ctx, execution, callId }: Invocation,
+  { ctx, execution, callId, binding }: Invocation,
   kind: Operation['kind'],
   args: unknown[],
   path: string,
@@ -289,6 +383,7 @@ function begin(
     kind,
     request: JSON.stringify(args),
     path,
+    binding,
   })
 }
 

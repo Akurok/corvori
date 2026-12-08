@@ -177,7 +177,7 @@ test('link queues a server check and the owner can retry it before any session s
     )
     await expect(
       testConnection(f.ctx, { serverId: workspace._id }),
-    ).rejects.toThrow('requires a chat workspace')
+    ).rejects.toThrow('from a chat with the required filesystem roots')
 
     const fixture = new URL('../../fixtures/mcp/stateful.mjs', import.meta.url)
     await writeFile(launcher, `import ${JSON.stringify(fixture.href)}`)

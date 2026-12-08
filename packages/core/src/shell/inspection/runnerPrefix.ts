@@ -1,6 +1,6 @@
 import type { RunnerOptionSpec } from './runnerOptions'
+import type { ShellToken } from '../parse'
 import { parseShellOptionArgs } from './shellOptionArgs'
-import type { ShellToken } from './shellParse'
 
 export type RunnerPrefix = {
   args: ShellToken[]

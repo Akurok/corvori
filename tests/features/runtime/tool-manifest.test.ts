@@ -275,7 +275,12 @@ test('frozen MCP contracts retain immutable references and reauthorize their mat
       streamId: 'stream' as never,
       generation: 1,
     }),
-  ).toEqual([definition])
+  ).toEqual([{
+    ...definition,
+    description: expect.stringContaining(
+      'Original instructions\nLocal MCP accepts',
+    ),
+  }])
   const updated = compactDefinitions(
     { ...manifest, mcp: [{ ...manifest.mcp[0]!, definitionRef: 'new' }] },
     [definition],

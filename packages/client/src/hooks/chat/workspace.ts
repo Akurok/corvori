@@ -6,8 +6,9 @@ import type { FolderView } from '@cv/convex/model/session/types'
 import { useAction, useQuery } from 'convex/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { useUserProfile } from './profile'
 import { useSettings, useSettingsUpdate } from './settings'
-import { useIsWorkspaceAdmin } from './tools'
+import { useIsAdmin, useIsWorkspaceAdmin } from './tools'
 
 const MAX_RECENT_WORKSPACES = 8
 const FILE_INDEX_RESCAN_COOLDOWN_MS = 2_000
@@ -136,16 +137,22 @@ export function useWorkspaceFileIndex(
   enabled: boolean,
 ): WorkspaceFileIndex {
   const session = useQuery(api.sessions.get, sessionId ? { sessionId } : 'skip')
+  const isAdmin = useIsAdmin()
+  const profile = useUserProfile()
   const listFiles = useAction(api.actions.workspaces.listFiles)
+
   const load = useCallback(
     () => listFiles({ sessionId: sessionId! }),
     [listFiles, sessionId],
   )
+
   return useLazyFileIndex(
     sessionId
-      ? `${sessionId}:${session?.workspace?.workspaceId ?? ''}:${session?.workspace?.revision ?? 0}`
+      ? `${sessionId}:${session?.workspace?.workspaceId ?? ''}:${
+        session?.workspace?.revision ?? 0
+      }:${session?.activeAgentId ?? ''}`
       : null,
-    enabled,
+    enabled && isAdmin && !!profile && session?.ownerId === profile._id,
     load,
   )
 }

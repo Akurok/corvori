@@ -1,4 +1,4 @@
-import type { ShellToken } from './shellParse'
+import type { ShellToken } from '../parse'
 
 type ShellQuery = {
   parts: string[]

@@ -8,12 +8,24 @@ export const attachmentTransferKind = v.union(
   v.literal(ToolNames.ATTACH_FILE_TOOL_NAME),
 )
 
+const boundAttachmentTarget = v.object({
+  path: v.string(),
+  authority: v.string(),
+  root: v.object({
+    path: v.string(),
+    dev: v.number(),
+    ino: v.number(),
+    homeId: v.optional(v.string()),
+  }),
+})
+
 export const attachmentTransferCall = v.object({
   ...streamExecutionArgsValidator.fields,
   callId: v.string(),
   kind: attachmentTransferKind,
   request: v.string(),
   path: v.optional(v.string()),
+  binding: v.optional(boundAttachmentTarget),
 })
 
 export const attachmentTransferResult = v.object({

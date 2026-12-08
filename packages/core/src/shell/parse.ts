@@ -1,8 +1,10 @@
 export interface ChainSegment {
   text: string
+  start: number
   hasSubstitution: boolean
   hasRiskyRedirect: boolean
   hasRedirection: boolean
+  redirectTargets?: string[]
   separator: 'list' | 'operator' | 'end'
 }
 
@@ -25,21 +27,26 @@ export function splitShellChain(command: string): ChainSegment[] {
   let hasSubstitution = false
   let hasRiskyRedirect = false
   let hasRedirection = false
+  let redirectTargets: string[] | undefined
+  let segmentStart = 0
 
   const flush = (separator: ChainSegment['separator']) => {
     const trimmed = text.trim()
     if (trimmed || hasSubstitution || hasRedirection)
       segments.push({
         text: trimmed,
+        start: segmentStart + text.length - text.trimStart().length,
         hasSubstitution,
         hasRiskyRedirect,
         hasRedirection,
+        ...(redirectTargets && { redirectTargets }),
         separator,
       })
     text = ''
     hasSubstitution = false
     hasRiskyRedirect = false
     hasRedirection = false
+    redirectTargets = undefined
   }
 
   let i = 0
@@ -59,6 +66,9 @@ export function splitShellChain(command: string): ChainSegment[] {
       text += scanned.text
       hasSubstitution ||= scanned.hasSubstitution
       i = scanned.next
+    } else if (ch === '#' && atWordBoundary(text)) {
+      const end = command.indexOf('\n', i + 1)
+      i = end === -1 ? command.length : end
     } else if (startsSubstitution(ch, next)) {
       hasSubstitution = true
       text += ch
@@ -69,6 +79,7 @@ export function splitShellChain(command: string): ChainSegment[] {
       if (heredoc.consumed) {
         i = heredoc.next
         flush('list')
+        segmentStart = i
       } else {
         text += command.slice(i, heredoc.next)
         i = heredoc.next
@@ -76,23 +87,33 @@ export function splitShellChain(command: string): ChainSegment[] {
     } else if (ch === '\n' || ch === ';') {
       flush('list')
       i++
+      segmentStart = i
     } else if (ch === '|') {
       flush('operator')
       i += next === '|' ? 2 : 1
+      segmentStart = i
     } else if (ch === '&' && next === '>') {
       hasRedirection = true
       const redirect = consumeRedirect(command, i + 1)
       hasRiskyRedirect ||= redirect.risky
+      if (redirect.target) (redirectTargets ??= []).push(redirect.target)
       i = redirect.next
     } else if (ch === '&') {
       flush('operator')
       i += next === '&' ? 2 : 1
+      segmentStart = i
     } else if (ch === '>') {
       hasRedirection = true
       text = text.replace(/(^|\s)\d+$/, '$1')
       const redirect = consumeRedirect(command, i)
       hasRiskyRedirect ||= redirect.risky
+      if (redirect.target) (redirectTargets ??= []).push(redirect.target)
       i = redirect.next
+    } else if (ch === '<') {
+      const { target } = consumeRedirect(command, i)
+      if (target) (redirectTargets ??= []).push(target)
+      text += ch
+      i++
     } else {
       text += ch
       i++
@@ -101,6 +122,14 @@ export function splitShellChain(command: string): ChainSegment[] {
   flush('end')
 
   return segments
+}
+
+function atWordBoundary(text: string) {
+  if (!text) return true
+  if (!/\s$/.test(text)) return false
+  let escapeCount = 0
+  while (text[text.length - 2 - escapeCount] === '\\') escapeCount++
+  return escapeCount % 2 === 0
 }
 
 function scanDoubleQuoted(command: string, start: number) {
@@ -134,7 +163,7 @@ function consumeRedirect(command: string, i: number) {
   while (j < command.length && !/[\s|&;<>]/.test(command[j]!))
     target += command[j++]
 
-  return { next: j, risky: target !== '/dev/null' }
+  return { next: j, risky: target !== '/dev/null', target }
 }
 
 function consumeHeredoc(command: string, i: number) {

@@ -11,6 +11,7 @@ import { requestShell } from './shell-bridge'
 const request = workerData as EvaluationRequest & {
   shellEnabled?: boolean
   authorizedAgentDir?: string
+  authorizedSessionDir?: string
   authorizedWorkDir?: string
   authorizedWorkDirs?: string[]
 }
@@ -21,11 +22,13 @@ try {
       request.authorizedWorkDir,
       request.authorizedWorkDirs,
       request.authorizedAgentDir,
+      request.authorizedSessionDir,
     ),
     fileExists: createFileExistsHelper(
       request.authorizedWorkDir,
       request.authorizedWorkDirs,
       request.authorizedAgentDir,
+      request.authorizedSessionDir,
     ),
   })
   parentPort?.postMessage({ ok: true, result } satisfies EvaluationReply)

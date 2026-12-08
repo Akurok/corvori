@@ -1,4 +1,6 @@
 import { mcpConnectionSchema } from '@cv/core/types'
+import { mapToolkitLaunchValues, toolkitLaunchValues } from '@cv/core/types/toolkit'
+import { isScopedPath } from '@cv/core/workspace/scoped-path'
 import type {
   McpRuntimeScope,
   McpRuntimeStatus,
@@ -9,6 +11,8 @@ import type { Id } from '../../_generated/dataModel'
 import { ToolError } from '../../errors'
 import { sidecarUrl } from '../sidecar'
 import { sidecarRequest } from '../sidecarTransport'
+import type { McpOperationContext } from './mcpOperation'
+import { resolveScopedArguments } from './scopedArguments'
 
 export type RuntimeAuthorization = {
   runtimeId: Id<'mcpRuntimes'>
@@ -33,7 +37,11 @@ export type McpFailed = (
   startupStderr?: string,
 ) => Promise<void>
 
-type Callbacks = { connected?: McpConnected; failed?: McpFailed }
+type Callbacks = {
+  connected?: McpConnected
+  failed?: McpFailed
+  operation?: McpOperationContext
+}
 
 class McpStartupError extends ToolError {
   constructor(
@@ -83,11 +91,14 @@ export async function connectMcpRuntime(
   callbacks: Callbacks,
   signal?: AbortSignal,
 ) {
+  const connection = mcpConnectionSchema.parse(
+    await resolveLaunchAliases(server, callbacks.operation),
+  )
   let status: McpRuntimeStatus
   try {
     status = await externalRequest<McpRuntimeStatus>(
       '/mcp-ext/connect',
-      { ...runtime, connection: mcpConnectionSchema.parse(server) },
+      { ...runtime, connection },
       signal,
     )
   } catch (error) {
@@ -120,4 +131,24 @@ export async function connectMcpRuntime(
     throw new ToolError('MCP execution was revoked during connection')
   }
   return status
+}
+
+async function resolveLaunchAliases(
+  server: McpServer,
+  operation?: McpOperationContext,
+) {
+  if (!server.toolkitId || server.transport !== 'stdio') return server
+  const aliases = [...new Set(toolkitLaunchValues(server).filter(isScopedPath))]
+  if (!aliases.length) return server
+  if (!operation) {
+    throw new ToolError(
+      'Start this server from a chat with the required filesystem roots',
+    )
+  }
+  const resolved = await resolveScopedArguments(operation.ctx,
+    operation.execution, aliases)
+  const paths = new Map(
+    aliases.map((alias, index) => [alias, resolved[index]!.path]),
+  )
+  return mapToolkitLaunchValues(server, (value) => paths.get(value) ?? value)
 }

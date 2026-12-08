@@ -24,6 +24,7 @@ const requestSchema = z.object({
   // Set by the authenticated backend from its trusted invoker/workspace state
   authorizedAgentId: z.string().optional(),
   authorizedAgentDir: z.string().optional(),
+  authorizedSessionId: z.string().optional(),
   authorizedWorkDir: z.string().optional(),
   authorizedWorkDirs: z.array(z.string()).optional(),
 })

@@ -23,9 +23,9 @@ import { type ReactMutation, useAction, useMutation } from 'convex/react'
 import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import { useCallback } from 'react'
 
-import { useParticipantNames } from './author-profile'
-import { useIsWorkspaceAdmin } from './tools'
 import { SHELL_TOOL_PART_TYPE } from '@cv/core/tool-names'
+import { useParticipantNames } from './author-profile'
+import { useIsAdmin } from './tools'
 
 type WindowMessage = FunctionReturnType<
   typeof api.chat.messagesWindow
@@ -58,8 +58,8 @@ export function useSendMessage() {
   const generateUploadUrl = useMutation(api.attachments.generateUploadUrl)
   const confirmAttachment = useMutation(api.attachments.confirm)
   const confirmImageAttachment = useAction(api.actions.attachments.confirmImage)
-  const resolveFileLinks = useAction(api.actions.workspaces.resolveFileLinks)
-  const isWorkspaceAdmin = useIsWorkspaceAdmin()
+  const resolveFileLinks = useAction(api.actions.workspaces.resolveFileLinks) // dprint-ignore
+  const canResolveFileLinks = useIsAdmin() && !!profile && session?.ownerId === profile._id
   const sendMutation = useMutation(api.chat.sendMessage)
   const begin = useMutation(api.chat.beginAttachmentSend)
   const renew = useMutation(api.chat.renewAttachmentSend)
@@ -82,8 +82,7 @@ export function useSendMessage() {
         resolveMentionedFileLinks(
           prepared.args.content,
           session._id,
-          isWorkspaceAdmin
-            && Boolean(session.workspace)
+          canResolveFileLinks
             && !parseShellCommand(prepared.args.content),
           resolveFileLinks,
         )
@@ -135,7 +134,7 @@ export function useSendMessage() {
       confirmAttachment,
       confirmImageAttachment,
       resolveFileLinks,
-      isWorkspaceAdmin,
+      canResolveFileLinks,
       profile,
       agent,
       user,

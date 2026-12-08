@@ -395,6 +395,10 @@ export const messageContentSchema = v.object({
   parts: v.array(v.any()),
   /** Reserved store numbers keyed by exec cell and call sequence. */
   execResultReservations: v.optional(v.record(v.string(), v.record(v.string(), v.number()))),
+  pathApprovalBindings: v.optional(v.array(v.object({
+    toolCallId: v.string(),
+    fingerprint: v.string(),
+  }))),
   linkPreviews: v.optional(v.array(linkPreviewRecord)),
   linkPreviewGeneration: v.optional(v.number()),
   /** This segment's slice of the turn metadata. */

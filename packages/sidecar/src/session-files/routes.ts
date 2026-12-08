@@ -1,10 +1,12 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 
+import { withAgentFiles } from '../agent-files/access'
 import { checkpoints } from '../checkpoints/manager'
 import { withWorkspaceOperation } from '../mcp/workspace/context'
 import { duplicateDirectory, removeDirectory } from './lifecycle'
-import { assertSessionDirectoryLive, sessionDirectory, sessionFilePath } from './storage'
+import { assertSessionDirectoryLive, sessionDirectory } from './storage'
+import { resolveTransferTarget, transferTargetSchema } from './transfer-target'
 import {
   commitCopy,
   publishSnapshot,
@@ -14,11 +16,7 @@ import {
   uploadedSnapshot,
 } from './transfers'
 
-const transfer = z.object({
-  sessionId: z.string(),
-  operationId: z.string(),
-  path: z.string(),
-})
+const transfer = transferTargetSchema
 
 const copy = transfer.extend({
   url: z.url(),
@@ -71,14 +69,16 @@ function activeSession<T>(id: string, action: () => Promise<T>) {
 
 type Transfer = z.infer<typeof transfer>
 
-function writeTransfer<T>(
+async function writeTransfer<T>(
   input: Transfer,
   write: (input: Transfer) => Promise<T>,
 ) {
-  const target = sessionFilePath(input.sessionId, input.path)
-  return checkpoints().write(input.sessionId, [target], async (writer) => {
-    await writer.trackFile(target)
-    return write(input)
+  return withAgentFiles(input.binding?.root.homeId, async () => {
+    const target = await resolveTransferTarget(input)
+    return checkpoints().write(input.sessionId, [target], async (writer) => {
+      await writer.trackFile(target)
+      return write(input)
+    })
   })
 }
 
@@ -111,11 +111,12 @@ export function sessionFileRoutes() {
   app.post('/publish', async (c) => {
     const input = publish.parse(await c.req.json())
     return c.json(
-      await exclusive(input.operationId, () =>
-        activeSession(input.sessionId, () =>
-          publishSnapshot(input, c.req.raw.signal),
-        ),
-      ),
+      await exclusive(input.operationId,
+        () =>
+          activeSession(input.sessionId,
+            () =>
+              withAgentFiles(input.binding?.root.homeId,
+                () => publishSnapshot(input, c.req.raw.signal)))),
     )
   })
 
@@ -128,7 +129,12 @@ export function sessionFileRoutes() {
       .parse(await c.req.json())
     return c.json(
       await exclusive(input.operationId, async () => {
-        if (input.rollback) await writeTransfer(input.rollback, rollbackCopy)
+        if (
+          input.rollback
+          && await resolveTransferTarget(input.rollback).catch(() => undefined)
+        ) {
+          await writeTransfer(input.rollback, rollbackCopy)
+        }
         const upload = input.discardUpload
           ? await uploadedSnapshot(input.operationId)
           : undefined

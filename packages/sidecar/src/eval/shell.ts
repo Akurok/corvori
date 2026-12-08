@@ -11,6 +11,8 @@ import { withWorkspaceOperation } from '../mcp/workspace/context'
 import { resolveShellDirectory, sandboxDirectoryScope } from '../shell/directory'
 import { shellWord, spawnShellPipes } from '../shell/launch'
 import { prepareAuxiliaryShell } from '../shell/sandbox/auxiliary'
+import { windowsDockerFallback } from '../shell/sandbox/docker-preview'
+import { resolveShellCommand } from '../shell/scoped-command'
 import { killProcessTree } from '../shell/system-shell'
 import type { evaluationShellSchema } from './schemas'
 
@@ -81,7 +83,8 @@ async function launch(
   signal.throwIfAborted()
 
   const command = args.length === 1
-    ? args[0]
+    ? await resolveShellCommand({ ...input, command: args[0]! },
+      !input.unrestricted && !!windowsDockerFallback())
     : { file: args[0], args: args.slice(1) }
 
   const job = input.unrestricted

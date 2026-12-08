@@ -39,6 +39,7 @@ export function shellLaunchRequest(
     workspace: context.workspace,
     command: input.cmd,
     ...(options.bindSessionDir && { bindSessionDir: true }),
+    ...(options.scopedPaths && { scopedPaths: options.scopedPaths }),
     cwd: input.cwd,
     allowedPaths: context.allowedPaths,
     background: shellWaitSeconds(input.wait) === 0,

@@ -1,4 +1,4 @@
-import { toolkitRequiresWorkspace } from '@cv/core/types/toolkit'
+import { toolkitRequiresChat } from '@cv/core/types/toolkit'
 
 import { internal } from '../../_generated/api'
 import type { MutationCtx } from '../../_generated/server'
@@ -21,12 +21,11 @@ export async function testConnection(
   if (toolkit?.status !== 'ready') {
     error('Refresh the toolkit manifest first', 409)
   }
-
   if (!server.enabled) {
     error('Enable the server before testing it', 409)
   }
-  if (toolkitRequiresWorkspace(server)) {
-    error('This server requires a chat workspace', 409)
+  if (toolkitRequiresChat(server)) { // dprint-ignore
+    error('Test this server from a chat with the required filesystem roots', 409)
   }
   if (server.pendingCatalogId) {
     return
@@ -46,7 +45,7 @@ export async function beginProbe(
   const server = await ctx.db.get(args.serverId)
   if (!server?.toolkitId || !server.enabled) return
   if (server.catalogId || server.pendingCatalogId || server.catalogError) return
-  if (toolkitRequiresWorkspace(server)) return
+  if (toolkitRequiresChat(server)) return
 
   const toolkit = await ctx.db.get(server.toolkitId)
   if (

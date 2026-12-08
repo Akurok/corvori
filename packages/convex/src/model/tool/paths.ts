@@ -1,3 +1,4 @@
+import { scopedShellOperands } from '@cv/core/shell/scoped-operands'
 import * as ToolNames from '@cv/core/tool-names'
 import type { PathCheckResult } from '@cv/core/workspace/path-policy'
 import { defaultShellDirectory } from '@cv/core/workspace/personal'
@@ -52,11 +53,32 @@ export async function checkShellToolPaths(
   const { candidates, complete, fileLoop, sessionPaths } =
     analyzeShellPathCandidates(command)
   if (!complete) return null
-  return checkToolPaths(candidates, context, allowedPaths, {
-    cwd,
-    fileLoop,
-    ...(sessionPaths && { sessionPaths, shell: context.shell }),
+  const scoped = [
+    ...new Set(
+      scopedShellOperands(command, context.shell).map(({ path }) => path),
+    ),
+  ]
+  const ordinary = await checkToolPaths(
+    candidates.filter((path) => !scoped.includes(path)),
+    context,
+    allowedPaths,
+    {
+      cwd,
+      fileLoop,
+      ...(sessionPaths && { sessionPaths, shell: context.shell }),
+    },
+  )
+  if (!scoped.length || !ordinary) return ordinary
+  const aliases = await checkToolPaths(scoped, context, allowedPaths, {
+    literal: true,
   })
+  if (!aliases) return null
+  return {
+    ...ordinary,
+    complete: ordinary.complete && aliases.complete,
+    resolved: [...ordinary.resolved, ...aliases.resolved],
+    uncovered: [...new Set([...ordinary.uncovered, ...aliases.uncovered])],
+  }
 }
 
 export async function fileNeedsApproval(

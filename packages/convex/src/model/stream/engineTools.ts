@@ -151,6 +151,7 @@ async function prepareWorkspaceAndShell({
   invokesTools,
 }: StepContext) {
   const needsPersonalWorkspace = hasFilesystemTools(selectedTools)
+    || selectedTools.includes('process_attachments')
     || selectedTools.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
   if (needsPersonalWorkspace && minRole(data.invoker.role, 'admin')) {
     data.session.workspace = await resolvePersonalWorkspace(

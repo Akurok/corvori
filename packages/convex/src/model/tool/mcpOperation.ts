@@ -30,6 +30,7 @@ type Invocation = {
   toolName: string
   name: string
   args: unknown
+  dispatchArgs?: unknown
   toolCallId: string
   signal?: AbortSignal
 }
@@ -40,6 +41,8 @@ export async function executeMcpOperation(
   input: Invocation,
 ) {
   const { ctx, execution } = context
+  const args = JSON.stringify(input.args)
+  const dispatchArgs = JSON.stringify(input.dispatchArgs)
   const operation = await ctx.runMutation(internal.mcpOperations._reserve, {
     ...execution,
     messageId: context.messageId,
@@ -52,7 +55,8 @@ export async function executeMcpOperation(
     protocolMethod: input.protocolMethod,
     name: input.name,
     toolCallId: input.toolCallId,
-    args: JSON.stringify(input.args),
+    args,
+    dispatchArgs: dispatchArgs === args ? undefined : dispatchArgs,
     input: context.broker ? JSON.stringify(context.broker) : undefined,
     catalogToolId: context.catalogToolId,
   })

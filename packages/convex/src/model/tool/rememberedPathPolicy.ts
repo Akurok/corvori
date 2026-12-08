@@ -2,7 +2,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import { isCanonicalPathAllowed, pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
 
-import { analyzeShellPathCandidates, isReadOnlyShellCommand } from '../../lib/tool/approval'
+import { analyzeShellPathCandidates, fileToolPath, isReadOnlyShellCommand } from '../../lib/tool/approval'
 import type { PathDecision } from '../../validators/approvals'
 import type { WorkspaceToolContext } from './context'
 import type { FilesystemCall } from './executionApprovals'
@@ -41,7 +41,7 @@ export async function rememberedPathDecision(
     return reviewShell(context, input, paths, approvals)
   }
 
-  const path = (call.input as { path?: string } | null)?.path
+  const path = fileToolPath(call.name, call.input)
   if (typeof path !== 'string') return unverifiable
   const result = await checkToolPaths([path], context, approvals?.paths, {
     literal: true,

@@ -6,15 +6,115 @@ import { refreshCatalog } from '@cv/convex/model/mcp/catalogs/actions'
 import * as Catalogs from '@cv/convex/model/mcp/catalogs/records'
 import { reserve } from '@cv/convex/model/mcp/operations/records'
 import { replaceAll } from '@cv/convex/model/mcp/servers'
+import { _getExecution } from '@cv/convex/model/mcp/servers'
 import { prepareMcpContext } from '@cv/convex/model/stream/contextNotes'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
+import { createExternalMcpTool } from '@cv/convex/model/tool/mcp'
+import { prepareMcpArguments } from '@cv/convex/model/tool/mcpArguments'
 import {
   MCP_MANIFEST_VERSION,
   mcpApprovalKey,
 } from '@cv/core/types/mcp-catalog'
 import { expect, test } from 'bun:test'
+import { mkdir, rm } from 'node:fs/promises'
+import path from 'node:path'
 import { mcpCatalogBackend as fixture } from '~/tests/helpers/mcp-catalog-backend'
 import { mcpText } from '~/tests/helpers/mcp-result'
+import { createTempDirectory } from '~/tests/helpers/temp-directory'
+
+test(
+  'direct calls validate expanded paths, fence approval and preserve their original input',
+  async () => {
+    const f = await fixture()
+    const root = await createTempDirectory('mcp-scoped-direct-')
+    const workspace = async (target: string) => {
+      await mkdir(target)
+      const folderId = await f.db.insert('sessionFolders', {
+        ownerId: 'owner',
+        name: 'Project',
+        revision: 1,
+        sources: [{ id: 'target', label: 'Target', path: target }],
+      })
+      await f.db.patch(f.sessionId, { folderId })
+    }
+    try {
+      await f.publish()
+      const first = path.join(root, 'first')
+      await workspace(first)
+      const operation = {
+        ctx: f.action,
+        execution: f.execution,
+        messageId: f.messageId,
+      }
+      const current = () => _getExecution(f.ctx, {
+        ...f.execution,
+        sessionId: f.sessionId,
+        agentId: f.agentId,
+        serverKey: 'local',
+        toolName: 'tool_003',
+      })
+      const connect = (await import('@cv/convex/model/mcp/runtime')).connected
+      const tool = await createExternalMcpTool({
+        name: 'local_tool_003',
+        serverId: 'local',
+        toolName: 'tool_003',
+        inputSchema: JSON.stringify({
+          type: 'object',
+          properties: {
+            path: { type: 'string', pattern: '^(?:/|[A-Za-z]:)' },
+          },
+          required: ['path'],
+        }),
+      }, [], current,
+        (runtimeId, key, bootId, generation) =>
+          connect(f.ctx, { runtimeId, key, bootId, generation }), undefined,
+        undefined, operation)
+      const args = { path: 'workspace://test.txt' }
+      const needsApproval = tool.needsApproval
+      if (typeof needsApproval !== 'function') {
+        throw new Error('Missing approval')
+      }
+      const firstCall = f.options('direct-first')
+      const waiting = f.options('direct-waiting')
+      expect(await needsApproval(args, firstCall)).toBe(true)
+      expect(await needsApproval(args, waiting)).toBe(true)
+      const result = await tool.execute!(args, firstCall)
+      expect(JSON.parse(mcpText(result))).toMatchObject({
+        calls: 1,
+        path: path.join(first, 'test.txt'),
+      })
+      expect(f.rows('mcpOperations')).toHaveLength(1)
+      expect(JSON.parse(String(f.rows('mcpOperations')[0].args))).toEqual(args)
+      expect(await tool.execute!(args, firstCall)).toEqual(result)
+      await expect(prepareMcpArguments(operation, { transport: 'http' }, args))
+        .rejects.toThrow('server-visible path')
+      expect(
+        (await prepareMcpArguments(operation, { transport: 'http' },
+          String.raw`workspace:\//test.txt`)).args,
+      ).toBe(args.path)
+
+      await workspace(path.join(root, 'second'))
+      await expect(tool.execute!(args, waiting)).rejects.toThrow(
+        'Paths changed after approval',
+      )
+
+      const revised = f.options('direct-revised')
+      expect(await needsApproval(args, revised)).toBe(true)
+      const server = (await f.db.get(f.serverId))!
+      await f.db.patch(f.serverId, {
+        revision: Number(server.revision ?? 0) + 1,
+      })
+      await expect(tool.execute!(args, revised)).rejects.toThrow(
+        'no longer configured',
+      )
+      expect(f.rows('mcpOperations')).toHaveLength(1)
+    } finally {
+      await f.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  20_000,
+)
 
 test('250 tools publish atomically; a tool beyond 100 executes through the durable broker', async () => {
   const f = await fixture()

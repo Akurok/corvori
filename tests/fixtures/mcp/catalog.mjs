@@ -24,6 +24,12 @@ const definition = (index) => ({
       },
       changeCatalog: { type: 'boolean' },
       invalidOutput: { type: 'boolean' },
+      ...(index === 3
+        ? {
+          path: { type: 'string', pattern: '^(?:[/\\\\]|[A-Za-z]:[/\\\\])' },
+          metadata: { type: 'array', items: { type: 'string' } },
+        }
+        : {}),
     },
     ...(index === 3
       ? {
@@ -88,6 +94,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
           text: JSON.stringify({
             name: request.params.name,
             value,
+            path: args.path,
+            metadata: args.metadata,
             calls: ++calls,
             pid: process.pid,
           }),

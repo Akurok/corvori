@@ -1,7 +1,7 @@
 'use node'
 
-import * as ToolNames from '@cv/core/tool-names'
 import { hasFilesystemTools } from '@cv/core/tool-capabilities'
+import * as ToolNames from '@cv/core/tool-names'
 import type { AgentAutoApprove } from '@cv/core/types/agents'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { ToolSet } from 'ai'
@@ -189,7 +189,9 @@ export async function getEnabledTools(
           execution: options.execution,
           messageId: options.messageId,
           omitMedia: options.omitActiveMedia,
-          canReadOutput: manifest.names.includes(ToolNames.READ_MCP_OUTPUT_TOOL_NAME),
+          canReadOutput: manifest.names.includes(
+            ToolNames.READ_MCP_OUTPUT_TOOL_NAME,
+          ),
         }
         : undefined,
       mcpFailed: ctx
@@ -339,6 +341,7 @@ async function createManifestTool(
         name,
         planContext.ctx,
         build.execution,
+        workspace,
       )
     case ToolNames.READ_ATTACHMENT_TOOL_NAME:
       return (
@@ -360,8 +363,8 @@ async function createManifestTool(
     case ToolNames.EDIT_FILE_TOOL_NAME:
       return workspace && createEditFileTool(workspace)
     // Streaming tools carry narrower generics than the ToolSet value type
-    case ToolNames.SHELL_TOOL_NAME:
-      return workspace && (createShellTool(workspace) as Promise<AnyTool>)
+    case ToolNames.SHELL_TOOL_NAME: // dprint-ignore
+      return workspace && (createShellTool(workspace, build.mcpOperation) as Promise<AnyTool>)
     case ToolNames.SHELL_OUTPUT_TOOL_NAME:
       return workspace && (createShellOutputTool(workspace) as Promise<AnyTool>)
     case ToolNames.KILL_SHELL_TOOL_NAME:

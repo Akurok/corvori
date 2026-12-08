@@ -1,4 +1,5 @@
 import { attachmentRef } from '@cv/core/attachments'
+import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
 import { transitionActive } from '@cv/core/workspace/transition'
 import type { Infer } from 'convex/values'
@@ -26,12 +27,13 @@ export type TransferResult = Infer<typeof attachmentTransferResult>
 type Operation = Doc<'attachmentTransfers'>
 
 export function transferTarget(
-  operation: Pick<Operation, '_id' | 'rootId' | 'path'>,
+  operation: Pick<Operation, '_id' | 'rootId' | 'path' | 'binding'>,
 ) {
   return {
     sessionId: operation.rootId,
     operationId: operation._id,
     path: operation.path,
+    ...(operation.binding && { binding: operation.binding }),
   }
 }
 
@@ -79,8 +81,16 @@ export async function begin(ctx: MutationCtx, call: Call) {
     .unique()
 
   if (previous) {
-    if (previous.request !== call.request || previous.kind !== call.kind)
+    if (previous.request !== call.request || previous.kind !== call.kind) {
       error('Attachment transfer arguments changed', 409)
+    }
+    if (
+      !previous.result
+      && stableStringify(previous.binding ?? null)
+        !== stableStringify(call.binding ?? null)
+    ) {
+      error('Attachment transfer target changed. Submit a new tool call.', 409)
+    }
     if (
       !previous.result &&
       (previous.cleaned || previous.expiresAt <= Date.now())

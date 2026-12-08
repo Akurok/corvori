@@ -5,7 +5,7 @@ import {
   UV_RUNNER_OPTIONS,
 } from './runnerOptions'
 import { type RunnerPrefix, parseRunnerPrefix } from './runnerPrefix'
-import type { ShellToken } from './shellParse'
+import type { ShellToken } from '../parse'
 
 export type RunnerInvocation = RunnerPrefix & {
   parts: string[]

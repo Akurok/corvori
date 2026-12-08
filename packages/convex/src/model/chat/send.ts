@@ -7,6 +7,7 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
+import { minRole } from '../../lib/roles'
 import type { SendMessageArgs } from '../../validators/messages'
 import * as Attachments from '../attachments/files'
 import { insertMessage } from '../messageContents'
@@ -109,8 +110,12 @@ export async function sendMessage(
 
   const content = taskRunId ? messageText : unescapeShellPrefix(messageText)
 
-  const fileLinkParts = session.workspace
-    ? snapshotFileLinkParts(parseFileMentions(content), args.fileLinks)
+  const resolvedLinks =
+    minRole(ctx.role, 'admin') && membership.role === 'owner'
+      ? args.fileLinks
+      : undefined
+  const fileLinkParts = resolvedLinks || session.workspace
+    ? snapshotFileLinkParts(parseFileMentions(content), resolvedLinks)
     : []
 
   const parts = [

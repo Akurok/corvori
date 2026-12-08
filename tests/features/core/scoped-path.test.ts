@@ -1,12 +1,5 @@
-import {
-  isRelativeFilePath,
-  selectFileWorkspace,
-  withAgentHome,
-} from '@cv/core/workspace/personal'
-import {
-  parseScopedPath,
-  scopedDisplayPath,
-} from '@cv/core/workspace/scoped-path'
+import { isRelativeFilePath, selectFileWorkspace, withAgentHome } from '@cv/core/workspace/personal'
+import { parseScopedPath, scopedDisplayPath, unescapeScopedPath } from '@cv/core/workspace/scoped-path'
 import { expect, test } from 'bun:test'
 
 test('filesystem prefixes preserve literal filenames and root references', () => {
@@ -23,6 +16,14 @@ test('filesystem prefixes preserve literal filenames and root references', () =>
   expect(scopedDisplayPath('agent://file', '.')).toBe('agent://')
   expect(scopedDisplayPath('workspace://old', 'new')).toBe('workspace://new')
   expect(scopedDisplayPath('old', 'new')).toBe('new')
+})
+
+test('only an explicit prefix escape survives JSON decoding', () => {
+  expect(unescapeScopedPath(JSON.parse(String.raw`"session:\\//example"`)))
+    .toBe('session://example')
+  expect(unescapeScopedPath(JSON.parse(String.raw`"session:\/\/example"`)))
+    .toBeUndefined()
+  expect(unescapeScopedPath(String.raw`See session:\//example`)).toBeUndefined()
 })
 
 test.each([

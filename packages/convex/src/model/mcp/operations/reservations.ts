@@ -1,7 +1,7 @@
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MutationCtx } from '@cv/convex/_generated/server'
 import { error } from '@cv/convex/errors'
-import type { McpReserveArgs } from '@cv/convex/validators/mcpOperations'
+import type { McpPathBindingArgs, McpReserveArgs } from '@cv/convex/validators/mcpOperations'
 import * as ToolNames from '@cv/core/tool-names'
 import { mcpOperationTimeouts } from '@cv/core/types/mcp-operation'
 
@@ -16,6 +16,28 @@ import { assertSameInvocation, requireExecution } from './access'
 import { operationPart } from './parts'
 
 type Authorization = NonNullable<Awaited<ReturnType<typeof _getExecution>>>
+
+export async function bindPaths(ctx: MutationCtx, args: McpPathBindingArgs) {
+  const stream = await requireExecution(ctx, args)
+  const row = await getProcessingSegmentRow(ctx, stream)
+  if (!row || row.messageId !== args.messageId) {
+    error('MCP output message changed', 409)
+  }
+  const bindings = row.pathApprovalBindings ?? []
+  const bound = bindings.find(({ toolCallId }) =>
+    toolCallId === args.toolCallId
+  )
+  if (bound && bound.fingerprint !== args.fingerprint) {
+    error('Paths changed after approval. Submit a new tool call.', 409)
+  }
+  if (bound || !args.create) return
+  await ctx.db.patch(row._id, {
+    pathApprovalBindings: [...bindings, {
+      toolCallId: args.toolCallId,
+      fingerprint: args.fingerprint,
+    }],
+  })
+}
 
 /** Reserves and checkpoints an invocation before any sidecar dispatch. */
 export async function reserve(ctx: MutationCtx, args: McpReserveArgs) {
@@ -148,6 +170,7 @@ function fields(
     protocolMethod: args.protocolMethod,
     toolCallId: args.toolCallId,
     args: args.args,
+    dispatchArgs: args.dispatchArgs,
     input: args.input,
     catalogToolId: args.catalogToolId,
     runtimeId: args.runtimeId,

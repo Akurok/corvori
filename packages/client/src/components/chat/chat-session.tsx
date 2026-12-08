@@ -1,19 +1,4 @@
-import {
-  ChatMessagesProvider,
-  StreamStoreProvider,
-  useAbortStream,
-  useActiveSession,
-  useChatError,
-  useChatStatus,
-  useCompact,
-  useEditMessage,
-  useEditMessagePart,
-  useIsWorkspaceAdmin,
-  useMessageStore,
-  useSendMessage,
-  useSessionMode,
-  useWorkspaceFileIndex,
-} from '@/hooks/chat'
+import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useWorkspaceFileIndex } from '@/hooks/chat'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
 import { useNavPadding } from '@/hooks/nav-padding'
 import type { PendingMessage } from '@/lib/chat'
@@ -82,11 +67,7 @@ function ChatSessionContent({
   onError,
 }: ChatSessionContentProps) {
   const session = useActiveSession()
-  const isWorkspaceAdmin = useIsWorkspaceAdmin()
-  const fileIndex = useWorkspaceFileIndex(
-    session?._id,
-    Boolean(session?.workspace) && isWorkspaceAdmin,
-  )
+  const fileIndex = useWorkspaceFileIndex(session?._id, true)
   const status = useChatStatus()
   const sendMessage = useSendMessage()
   const abort = useAbortStream()
@@ -105,8 +86,8 @@ function ChatSessionContent({
   const pendingProcessed = useRef(false)
   const [focusComposerOnMount] = useState(Boolean(pendingMessage))
   const [showShortcuts, setShowShortcuts] = useState(false)
-  const [dismissedKeys, setDismissedKeys] = useState(() => new Set<string>())
-  const [pendingEvalRequestIds, setPendingEvalRequestIds] = useState<string[]>([]) // prettier-ignore
+  const [dismissedKeys, setDismissedKeys] = useState(() => new Set<string>()) // dprint-ignore
+  const [pendingEvalRequestIds, setPendingEvalRequestIds] = useState<string[]>([])
   const streamError = useChatError(dismissedKeys)
   const [localError, setLocalError] = useState<Error | null>(null)
   const error = localError ?? streamError
@@ -122,17 +103,15 @@ function ChatSessionContent({
 
   useEffect(() => {
     if (
-      streamError &&
-      !(streamError instanceof RateLimitError) &&
-      !(streamError instanceof ChatWarning)
-    ) {
-      onError?.(streamError)
-    }
+      streamError
+      && !(streamError instanceof RateLimitError)
+      && !(streamError instanceof ChatWarning)
+    ) onError?.(streamError)
   }, [streamError, onError])
 
   const handleEvalComplete = useCallback((completedId: string) => {
     setPendingEvalRequestIds((current) =>
-      current.filter((requestId) => requestId !== completedId),
+      current.filter((requestId) => requestId !== completedId)
     )
   }, [])
 
@@ -170,10 +149,9 @@ function ChatSessionContent({
       setLocalError(null)
       return
     }
-    const key =
-      error instanceof ChatWarning || error instanceof ChatError
-        ? error.key
-        : undefined
+    const key = error instanceof ChatWarning || error instanceof ChatError
+      ? error.key
+      : undefined
     if (key) {
       setDismissedKeys((current) => new Set(current).add(key))
     }
@@ -214,11 +192,12 @@ function ChatSessionContent({
           break
         case 'system':
         case 'assistant':
-          if (argument)
+          if (argument) {
             await sendMessage(
               { content: argument, files: [], ...(silent && { silent: true }) },
               name,
             ).catch(handleError)
+          }
           break
         case 'eval':
           {
@@ -269,10 +248,9 @@ function ChatSessionContent({
       const finishQuoteRemoval = removeReplyQuote
         ? messageStore.beginReplyQuoteRemoval(id)
         : undefined
-      const save =
-        address && content !== undefined
-          ? editMessagePart(id, address, content, removeReplyQuote)
-          : editMessage(id, content, removeReplyQuote)
+      const save = address && content !== undefined
+        ? editMessagePart(id, address, content, removeReplyQuote)
+        : editMessage(id, content, removeReplyQuote)
 
       if (finishQuoteRemoval) {
         save.then(
@@ -309,8 +287,8 @@ function ChatSessionContent({
         fileIndex={fileIndex}
       />
       <ShortcutsDialog open={showShortcuts} onOpenChange={setShowShortcuts} />
-      {session &&
-        pendingEvalRequestIds.map((requestId) => (
+      {session
+        && pendingEvalRequestIds.map((requestId) => (
           <EvalCompletionNotifier
             key={requestId}
             sessionId={session._id}

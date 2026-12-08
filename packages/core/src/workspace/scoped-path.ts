@@ -6,9 +6,23 @@ export type ScopedPath = {
   explicit: boolean
 }
 
+const prefix = /^(agent|workspace|session):\/\//
+
+export function isScopedPath(value: string) {
+  return prefix.test(value)
+}
+
+/** Decodes the escape used when an argument needs a literal scoped URI. */
+export function unescapeScopedPath(value: string) {
+  const escaped = /^(agent|workspace|session):\\\/\//.exec(value)
+  return escaped
+    ? `${escaped[1]}://${value.slice(escaped[0].length)}`
+    : undefined
+}
+
 /** Parses filesystem prefixes without URL decoding or host-dependent path rules. */
 export function parseScopedPath(value: string): ScopedPath {
-  const match = /^(agent|workspace|session):\/\//.exec(value)
+  const match = prefix.exec(value)
   if (!match) {
     if (/^(?:agent|workspace|session):|^[a-z][a-z\d+.-]*:\/\//i.test(value)) {
       throw new Error(

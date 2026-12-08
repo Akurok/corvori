@@ -10,9 +10,18 @@ import { createMcpProtocolTools } from '@cv/convex/model/tool/mcpProtocol'
 import { mcpProtocolApprovalKey } from '@cv/core/types/mcp-protocol'
 import { mcpResultSchema } from '@cv/core/types/mcp-result'
 import { mcpOperationRoutes } from '@cv/sidecar/mcp/external/operation-routes'
+import {
+  resolveAliases,
+  resolveAliasesSchema,
+} from '@cv/sidecar/mcp/workspace/resolve-aliases'
+import { ensureSessionDirectory } from '@cv/sidecar/session-files/storage'
 import { afterEach, expect, test } from 'bun:test'
 import { Hono } from 'hono'
+import { rm } from 'node:fs/promises'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { mcpBackendFixture } from '~/tests/helpers/mcp-backend'
+import { createTempDirectory } from '~/tests/helpers/temp-directory'
 
 const originalFetch = globalThis.fetch
 let active: Awaited<ReturnType<typeof mcpBackendFixture>> | undefined
@@ -27,6 +36,10 @@ async function fixture() {
   ))
   const app = new Hono()
   app.post('/mcp-ext/connect', (c) => c.json(f.status))
+  app.post('/workspace/resolve-aliases', async (c) => {
+    const input = resolveAliasesSchema.parse(await c.req.json())
+    return c.json(await resolveAliases(input))
+  })
   app.route(
     '/mcp-ext/operations',
     mcpOperationRoutes(() => f.sidecar.operations),
@@ -111,6 +124,43 @@ test('protocol broker preserves literal prompt output and supports bounded retri
   ).toContain('Analyze one')
   expect(f.rows('mcpOperations')).toHaveLength(1)
   expect(await pending(f.ctx, f.execution)).toHaveLength(0)
+})
+
+test('local protocol calls expand prompt arguments and resource URIs', async () => {
+  const f = await fixture()
+  const root = await createTempDirectory('mcp-protocol-path-')
+  const previous = process.env.CHAT_SIDECAR_DATA_DIR
+  try {
+    process.env.CHAT_SIDECAR_DATA_DIR = root
+    const alias = 'session://test file.txt'
+    const directory = await ensureSessionDirectory(f.sessionId)
+    const target = path.join(directory, 'test file.txt')
+    const prompt = mcpResultSchema.parse(
+      await f.tools.mcp_protocol.execute!(
+        { ...f.input, arguments: { target: alias } },
+        f.options,
+      ),
+    )
+    expect(prompt.result.messages).toEqual([{
+      role: 'user',
+      content: { type: 'text', text: `Analyze ${target} {{ literal }}` },
+    }])
+    const resource = mcpResultSchema.parse(
+      await f.tools.mcp_protocol.execute!(
+        { server: 'Local', method: 'read_resource', uri: alias },
+        { ...f.options, toolCallId: 'resource-call' },
+      ),
+    )
+    expect(resource.result.contents).toMatchObject([
+      { uri: pathToFileURL(target).href },
+    ])
+    expect(f.rows('mcpOperations').map((row) => JSON.parse(String(row.args))))
+      .toMatchObject([{ arguments: { target: alias } }, { uri: alias }])
+  } finally {
+    if (previous === undefined) delete process.env.CHAT_SIDECAR_DATA_DIR
+    else process.env.CHAT_SIDECAR_DATA_DIR = previous
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('protocol approvals bind exact server, method, prompt arguments and resource URI', async () => {

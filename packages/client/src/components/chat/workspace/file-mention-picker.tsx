@@ -1,5 +1,6 @@
 import { Command } from '@/components/ui/command'
 import type { MentionEntry } from '@/lib/chat/file-mentions'
+import { isScopedPath } from '@cv/core/workspace/scoped-path'
 import { FileIcon, FolderIcon } from 'lucide-react'
 
 export type FileMentionPickerProps = {
@@ -60,13 +61,17 @@ export function FileMentionPicker({
 }
 
 function basename(path: string): string {
+  if (isScopedPath(path) && path.endsWith('://')) return path
   const trimmed = path.endsWith('/') ? path.slice(0, -1) : path
   const name = trimmed.slice(trimmed.lastIndexOf('/') + 1)
   return path.endsWith('/') ? `${name}/` : name
 }
 
 function dirname(path: string): string {
+  if (isScopedPath(path) && path.endsWith('://')) return ''
   const trimmed = path.endsWith('/') ? path.slice(0, -1) : path
   const index = trimmed.lastIndexOf('/')
-  return index < 0 ? '' : trimmed.slice(0, index)
+  if (index < 0) return ''
+  const directory = trimmed.slice(0, index)
+  return directory.endsWith(':/') ? `${directory}/` : directory
 }

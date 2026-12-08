@@ -1,6 +1,6 @@
 'use node'
 
-import { hasFilesystemTools } from '@cv/core/tool-capabilities'
+import { hasFilesystemTools, hasSessionFileTools } from '@cv/core/tool-capabilities'
 
 import type { ActionCtx } from '../../_generated/server'
 import { sharedSessionId } from '../../lib/subagent'
@@ -92,9 +92,10 @@ function buildPreparedStep(
     outputTokens: credentials?.model?.outputTokens,
     agent: data.agent,
     output: data.output,
-    workspace: invokesTools && hasFilesystemTools(names)
-      ? filesystemWorkspace(data.session)
-      : data.session.workspace,
+    workspace:
+      invokesTools && (hasFilesystemTools(names) || hasSessionFileTools(names))
+        ? filesystemWorkspace(data.session)
+        : data.session.workspace,
     workspaceSessionId: sharedSessionId(data.session),
     isSubagent: !!data.session.parent,
     needsTitle: data.stream.command.kind === 'invoke'

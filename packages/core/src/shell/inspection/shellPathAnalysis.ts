@@ -1,3 +1,10 @@
+import {
+  type ChainSegment,
+  expandShellControlSegment,
+  type ShellToken,
+  splitShellChain,
+  tokenizeShell,
+} from '../parse'
 import { bunTestPathValues } from './bunPathArgs'
 import { gitInspectionArgs } from './gitInspectionArgs'
 import { gitSubcommandIndex, hasGitRefOperands } from './gitReadOnly'
@@ -17,13 +24,6 @@ import {
   isInterpreterPayloadFlag,
 } from './shellConfig'
 import { isShellLoopSegment, shellFileLoopPaths } from './shellFileLoop'
-import {
-  type ChainSegment,
-  type ShellToken,
-  expandShellControlSegment,
-  splitShellChain,
-  tokenizeShell,
-} from './shellParse'
 import { readOnlyShellQuery } from './shellQueries'
 import {
   hasStaticSessionDirBinding,
@@ -155,6 +155,12 @@ function pathValuesFromSegment(
 ): SegmentPathAnalysis {
   let tokens = tokenizeShell(text)
   if (sessionOperands) tokens = markSessionDirOperands(tokens, sessionOperands)
+  return pathValuesFromTokens(tokens)
+}
+
+export function pathValuesFromTokens(
+  tokens: ShellToken[],
+): SegmentPathAnalysis {
   const query = readOnlyShellQuery(tokens)
   if (query) return { values: query.paths, complete: true }
 

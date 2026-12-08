@@ -18,6 +18,7 @@ import { previewAvailable } from './sandbox/preview-platform'
 import { privateShellPaths } from './sandbox/private-paths'
 import { sandboxReady, sandboxSetupDetail } from './sandbox/readiness'
 import { sandboxRoots } from './sandbox/roots'
+import { resolveShellCommand } from './scoped-command'
 import { pumpShellJobStream } from './stream'
 import { canBindSessionDir, shellPath } from './system-shell'
 
@@ -34,7 +35,8 @@ const startSchema = z.strictObject({
   toolCallId: z.string().optional(),
   workspaceId: z.string(),
   workspace: workspaceContextSchema,
-  command: z.string().min(1),
+  command: z.string().min(1), // dprint-ignore
+  scopedPaths: z.array(z.object({ alias: z.string(), target: z.string() })).optional(),
   bindSessionDir: z.literal(true).optional(),
   cwd: z.string().optional(),
   allowedPaths: z.array(z.string()).optional(),
@@ -122,6 +124,12 @@ type StartRequest = z.infer<typeof sandboxStartSchema>
 
 async function resolveLaunch(input: StartRequest, sandbox: boolean) {
   const directory = await resolveShellDirectory(input)
+  const expectedCwd = input.scopedPaths?.find(({ alias }) =>
+    alias === input.cwd
+  )?.target
+  if (expectedCwd && expectedCwd !== directory.cwd) {
+    throw new Error('Shell working directory changed before launch')
+  }
 
   const roots = [
     ...new Set([
@@ -137,6 +145,8 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
 
   const launch = {
     ...input,
+    command: await resolveShellCommand(input,
+      sandbox && !!windowsDockerFallback()),
     sandbox: sandbox ? (true as const) : undefined,
     ...scope,
     agentId: input.workspace.agentHome?.agentId,

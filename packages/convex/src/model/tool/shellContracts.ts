@@ -55,6 +55,7 @@ export type ShellJobOptions = {
   retry?: ShellRetry
   abortSignal?: AbortSignal
   bindSessionDir?: true
+  scopedPaths?: { alias: string; target: string }[]
   /**
    * Stops watching a job at this timestamp, yielding one last `running` output.
    * Lets a caller hand the job to another watcher before it runs out of time.

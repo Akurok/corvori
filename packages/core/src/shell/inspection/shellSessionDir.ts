@@ -2,7 +2,7 @@ import { isSessionDirOperand } from '@cv/core/shell/session-dir'
 
 import { parseRunnerInvocation } from './runnerInvocation'
 import { DEFAULT_SAFE_SHELL_PATTERNS } from './shellConfig'
-import { type ChainSegment, type ShellToken, tokenizeShell } from './shellParse'
+import { type ChainSegment, type ShellToken, tokenizeShell } from '../parse'
 
 const SESSION_DIR_WORD = /^"\$(?:SESSION_DIR|\{SESSION_DIR\})(?:\/(.*))?"$/u
 const STATIC_WORD = /^(?:[\w./:=+,%-]+|'[^']*'|"[^"\\$`]*")$/u

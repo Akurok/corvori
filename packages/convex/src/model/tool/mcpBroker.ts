@@ -84,8 +84,6 @@ async function targetTool(context: BrokerContext, input: McpBrokerCall) {
   const definition = await context.readDefinition(target.tool)
   if (definition.diagnostic) throw new ToolError(definition.diagnostic)
 
-  await validateArguments(definition.inputSchema, input)
-
   return createExternalMcpTool(
     {
       name: ToolNames.CALL_MCP_TOOL_NAME,
@@ -176,18 +174,5 @@ async function searchTools(context: BrokerContext, input: McpBrokerSearch) {
     context.operation,
     input,
     context.readDefinition,
-  )
-}
-
-async function validateArguments(schema: string, input: McpBrokerCall) {
-  const { mcpInputValidator } = await import('@cv/core/mcp-schema-validation')
-  const validate = mcpInputValidator(schema)
-  const result = validate(input.arguments)
-  if (result.valid) return
-
-  const lookup = `search_mcp_tools({tool: ${JSON.stringify(input.tool)}})`
-  throw new ToolError(
-    `MCP arguments rejected: ${result.errorMessage}. ` +
-      `Use ${lookup} for the input schema.`,
   )
 }

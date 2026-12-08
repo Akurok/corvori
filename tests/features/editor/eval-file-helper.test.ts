@@ -59,6 +59,27 @@ describe('createFileHelper', () => {
     expect(createFileHelper('/definitely/not/a/real/dir')('AGENTS.md')).toBe('')
   })
 
+  test('selects the chat, project and personal roots independently', async () => {
+    const chat = path.join(root, 'chat')
+    const home = path.join(root, 'home')
+    await mkdir(chat)
+    await mkdir(home)
+    await writeFile(path.join(chat, 'AGENTS.md'), 'chat instructions')
+    await writeFile(path.join(home, 'AGENTS.md'), 'personal instructions')
+    const file = createFileHelper(root, [root], home, chat)
+    const exists = createFileExistsHelper(root, [root], home, chat)
+    expect(file('session://AGENTS.md', { wrap: false })).toBe(
+      'chat instructions',
+    )
+    expect(file('workspace://AGENTS.md', { wrap: false })).toBe('Use bun.\n')
+    expect(file('agent://AGENTS.md', { wrap: false })).toBe(
+      'personal instructions',
+    )
+    expect(exists('session://AGENTS.md')).toBe(true)
+    expect(createFileHelper(root)('session://AGENTS.md')).toBe('')
+    expect(createFileExistsHelper(root)('session://AGENTS.md')).toBe(false)
+  })
+
   test('throws on paths that escape the root', () => {
     const file = createFileHelper(root)
     expect(() => file('../escape.txt')).toThrow(/escapes/)

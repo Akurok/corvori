@@ -1,33 +1,18 @@
 import { lookup } from 'mime-types'
 import { createHash } from 'node:crypto'
 import { constants, createReadStream, createWriteStream } from 'node:fs'
-import {
-  link,
-  lstat,
-  open,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { link, lstat, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 
-import {
-  assertPlainPath,
-  dataRoot,
-  identifier,
-  isMissing,
-} from '../agent-files/storage'
-import {
-  assertRegularFile,
-  ensurePlainDirectory,
-  sessionFilePath,
-} from './storage'
+import { assertPlainPath, dataRoot, identifier, isMissing } from '../agent-files/storage'
+import { assertRegularFile, ensurePlainDirectory } from './storage'
+import { resolveTransferTarget, type TransferTarget } from './transfer-target'
+import { findStagedCopy, removeVolumeStage, stagedCopyOnVolume } from './transfer-volume'
 
-type Transfer = { sessionId: string; operationId: string; path: string }
+type Transfer = TransferTarget
 type Copy = Transfer & { url: string; byteLength: number }
 type Publish = Transfer & { url: string; filename?: string }
 
@@ -42,18 +27,20 @@ function stagedFile(operationId: string) {
 export async function removeTransfer(operationId: string) {
   const directory = transferDirectory(operationId)
   await assertPlainPath(directory)
+  await removeVolumeStage(stagedFile(operationId))
   await rm(directory, { recursive: true, force: true })
 }
 
 export async function stageCopy(input: Copy, signal: AbortSignal) {
-  sessionFilePath(input.sessionId, input.path)
+  await resolveTransferTarget(input)
   const stage = stagedFile(input.operationId)
   await ensurePlainDirectory(path.dirname(stage))
   if (await lstat(stage).catch(missing)) return
 
   const response = await fetch(input.url, { signal, redirect: 'error' })
-  if (!response.ok || !response.body)
+  if (!response.ok || !response.body) {
     throw new Error('Attachment download failed')
+  }
 
   const partial = `${stage}.partial`
   await rm(partial, { force: true })
@@ -92,7 +79,7 @@ async function streamFile(
 }
 
 export async function commitCopy(input: Transfer) {
-  const target = sessionFilePath(input.sessionId, input.path)
+  const target = await resolveTransferTarget(input)
   const stage = stagedFile(input.operationId)
   const candidate = createHash('sha256').update(input.path).digest('hex')
   const collision = path.join(path.dirname(stage), `occupied-${candidate}`)
@@ -101,42 +88,63 @@ export async function commitCopy(input: Transfer) {
   if (await lstat(collision).catch(missing)) return 'occupied'
 
   await ensurePlainDirectory(path.dirname(target))
+  let source = await findStagedCopy(stage, target)
   try {
-    await link(stage, target)
+    await link(source, target)
     return 'committed'
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    const [existing, staged] = await Promise.all([lstat(target), lstat(stage)])
-    if (existing.ino === staged.ino && existing.dev === staged.dev) {
-      return 'committed'
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') {
+      return copyCollision(error, source, target, collision)
     }
-    // A stale retry must not reopen a candidate after Convex advances the path.
-    await writeFile(collision, '', { flag: 'wx', mode: 0o600 })
-    return 'occupied'
   }
+  source = await stagedCopyOnVolume(stage, target)
+  try {
+    await link(source, target)
+    return 'committed'
+  } catch (error) {
+    return copyCollision(error, source, target, collision)
+  }
+}
+
+async function copyCollision(
+  error: unknown,
+  source: string,
+  target: string,
+  collision: string,
+) {
+  if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  const [existing, staged] = await Promise.all([lstat(target), lstat(source)])
+  if (existing.ino === staged.ino && existing.dev === staged.dev) {
+    return 'committed'
+  }
+  // A stale retry must not reopen a candidate after Convex advances the path.
+  await writeFile(collision, '', { flag: 'wx', mode: 0o600 })
+  return 'occupied'
 }
 
 export async function rollbackCopy(input: Transfer) {
   const staged = stagedFile(input.operationId)
   await assertPlainPath(staged)
-  const stage = await lstat(staged).catch(missing)
-  if (!stage) return
-
-  const target = sessionFilePath(input.sessionId, input.path)
+  let target: string
   try {
+    target = await resolveTransferTarget(input)
     await assertPlainPath(target)
   } catch {
     // An unsafe replacement should never be opened or removed by cleanup.
     return
   }
+  const source = await findStagedCopy(staged, target)
+  const stage = await lstat(source).catch(missing)
+  if (!stage) return
 
   const existing = await lstat(target).catch(missing)
-  if (existing && existing.ino === stage.ino && existing.dev === stage.dev)
+  if (existing && existing.ino === stage.ino && existing.dev === stage.dev) {
     await rm(target)
+  }
 }
 
 export async function publishSnapshot(input: Publish, signal: AbortSignal) {
-  const source = sessionFilePath(input.sessionId, input.path)
+  const source = await resolveTransferTarget(input)
   const stage = stagedFile(input.operationId)
   const filename = attachmentName(input.filename ?? path.basename(source))
   const mediaType = lookup(filename) || 'application/octet-stream'
@@ -212,15 +220,15 @@ function assertUnchanged(
   before: Awaited<ReturnType<typeof assertRegularFile>>,
   after: typeof before,
 ) {
-  const changed =
-    before.dev !== after.dev ||
-    before.ino !== after.ino ||
-    before.size !== after.size ||
-    before.mtimeMs !== after.mtimeMs ||
-    before.ctimeMs !== after.ctimeMs ||
-    after.nlink !== 1
-  if (!after.isFile() || changed)
+  const changed = before.dev !== after.dev
+    || before.ino !== after.ino
+    || before.size !== after.size
+    || before.mtimeMs !== after.mtimeMs
+    || before.ctimeMs !== after.ctimeMs
+    || after.nlink !== 1
+  if (!after.isFile() || changed) {
     throw new Error('The source file changed while publishing')
+  }
 }
 
 async function upload(
@@ -243,8 +251,9 @@ async function upload(
     const response = await fetch(url, init)
     if (!response.ok) throw new Error('Attachment upload failed')
     const body = (await response.json()) as { storageId?: string }
-    if (!body.storageId)
+    if (!body.storageId) {
       throw new Error('Attachment upload returned no storage ID')
+    }
     return body.storageId
   } finally {
     stream.destroy()
@@ -253,12 +262,11 @@ async function upload(
 
 export function attachmentName(name: string) {
   if (
-    !name.trim() ||
-    name === '.' ||
-    name === '..' ||
-    /[/\\:\p{Cc}]/u.test(name)
-  )
-    throw new Error('Choose a valid attachment filename')
+    !name.trim()
+    || name === '.'
+    || name === '..'
+    || /[/\\:\p{Cc}]/u.test(name)
+  ) throw new Error('Choose a valid attachment filename')
   return name
 }
 

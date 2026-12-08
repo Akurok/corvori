@@ -1,4 +1,4 @@
-import { MAX_TOOLKITS, toolkitManifestSchema, toolkitRequiresWorkspace } from '@cv/core/types/toolkit'
+import { MAX_TOOLKITS, toolkitManifestSchema, toolkitRequiresChat } from '@cv/core/types/toolkit'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
@@ -118,7 +118,7 @@ export async function bindings(
         catalogError: server.catalogError,
         catalogStartupStderr: server.catalogStartupStderr,
         catalogChecking: !!server.pendingCatalogId,
-        requiresWorkspace: toolkitRequiresWorkspace(server),
+        requiresWorkspace: toolkitRequiresChat(server),
         hasKey: keys.has(server.key),
         secretEnvNames: Object.keys(
           JSON.parse(secrets.get(server.key) ?? '{}'),

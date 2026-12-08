@@ -10,7 +10,8 @@ import {
 } from '@cv/sidecar/mcp/workspace/workspace'
 import { resolveShellDirectory } from '@cv/sidecar/shell/directory'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
-import { link, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { link, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
   CheckpointBarrierStorage,
@@ -120,6 +121,85 @@ test('copies once, edits in a chat without a project, and publishes an independe
   )
   expect(await (await fetch(storage.url)).text()).toBe('original attachment\n')
 })
+
+test.skipIf(process.platform !== 'linux' || !existsSync('/dev/shm'))(
+  'copies across volumes without overwrite and rolls back only its own file',
+  async () => {
+    const external = await mkdtemp('/dev/shm/corvori-transfer-')
+    try {
+      const { dev, ino } = await lstat(external)
+      expect(dev).not.toBe((await lstat(root)).dev)
+      const pathOnVolume = path.join(external, 'report.txt')
+      const target = {
+        sessionId: 'external-copy',
+        operationId: 'copy-external',
+        path: 'workspace://report.txt',
+        binding: {
+          path: pathOnVolume,
+          root: { path: external, dev, ino },
+          authority: 'fixture',
+        },
+      }
+      const staged = {
+        ...target,
+        url: storage.url.href,
+        byteLength: original.length,
+      }
+      expect((await call('stage-copy', staged)).ok).toBe(true)
+      expect(await (await call('commit-copy', target)).json()).toEqual({
+        status: 'committed',
+      })
+      expect(await (await call('commit-copy', target)).json()).toEqual({
+        status: 'committed',
+      })
+      expect(await readFile(pathOnVolume)).toEqual(Buffer.from(original))
+      const conflict = { ...staged, operationId: 'copy-conflict' }
+      expect((await call('stage-copy', conflict)).ok).toBe(true)
+      expect(await (await call('commit-copy', conflict)).json()).toEqual({
+        status: 'occupied',
+      })
+      expect(
+        (await call('cleanup-transfer', {
+          operationId: conflict.operationId,
+          rollback: conflict,
+          discardUpload: false,
+        })).ok,
+      ).toBe(true)
+      expect(await readFile(pathOnVolume)).toEqual(Buffer.from(original))
+      await rm(pathOnVolume)
+      await writeFile(pathOnVolume, 'replacement')
+      expect(
+        (await call('cleanup-transfer', {
+          operationId: target.operationId,
+          rollback: target,
+          discardUpload: false,
+        })).ok,
+      ).toBe(true)
+      expect(await readFile(pathOnVolume, 'utf8')).toBe('replacement')
+      expect(
+        (await call('publish', {
+          ...target,
+          operationId: 'publish-external',
+          url: storage.url.href,
+        })).ok,
+      ).toBe(true)
+      expect(new TextDecoder().decode(uploaded)).toBe('replacement')
+      expect(
+        (await call('publish', {
+          ...target,
+          operationId: 'bad-root',
+          binding: {
+            ...target.binding,
+            root: { ...target.binding.root, ino: ino + 1 },
+          },
+          url: storage.url.href,
+        })).ok,
+      ).toBe(false)
+    } finally {
+      await rm(external, { recursive: true, force: true })
+    }
+  },
+)
 
 test('transfer routes reject escapes, hard links, incomplete copies, and existing targets', async () => {
   const sessionId = 'isolated'

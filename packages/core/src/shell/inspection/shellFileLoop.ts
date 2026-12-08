@@ -1,7 +1,7 @@
 import { splitShellFileGlob } from '@cv/core/shell/file-glob'
 
 import { listingPathValues } from './listingPathArgs'
-import { type ChainSegment, type ShellToken, tokenizeShell } from './shellParse'
+import { type ChainSegment, type ShellToken, tokenizeShell } from '../parse'
 
 const PLAIN_WORD = /^[a-z0-9_./*+@%=,:-]+$/i
 const LITERAL_PATH = /^[a-z0-9_./+@% =,:-]+$/i
