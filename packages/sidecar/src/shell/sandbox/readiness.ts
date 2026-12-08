@@ -69,6 +69,10 @@ export async function probeSandbox(docker?: DockerEngine) {
     const windows = process.platform === 'win32' && !docker
     const cwd = await prepareProbeWorkspace(root, windows)
 
+    // MXC can read the linked worktree without letting Git change into it.
+    const gitArgs = windows ? ['--git-dir=../related/.git'] : ['-C', '../related']
+    gitArgs.push('rev-parse', '--verify', 'HEAD')
+
     await writeFile(
       join(cwd, 'probe.cjs'),
       [
@@ -80,7 +84,7 @@ export async function probeSandbox(docker?: DockerEngine) {
         "if (denied(() => fs.readFileSync('../unrelated/sample', 'utf8')) === 'hidden') process.exitCode = 1",
         "if (denied(() => fs.readFileSync('protected','utf8')) === 'hidden') process.exitCode = 1",
         "if (denied(() => fs.readFileSync('../related/protected','utf8')) === 'hidden') process.exitCode = 1",
-        "const git = require('node:child_process').execFileSync('git', ['-C', '../related', 'rev-parse', '--verify', 'HEAD'], { encoding: 'utf8' })",
+        `const git = require('node:child_process').execFileSync('git', ${JSON.stringify(gitArgs)}, { encoding: 'utf8' })`,
         'if (!/^[a-f0-9]{40,64}$/.test(git.trim())) process.exitCode = 1',
         "process.stdout.write(fs.readFileSync('probe'))",
       ].join('\n'),
