@@ -18,7 +18,7 @@ import * as StreamSubagents from './model/stream/subagents'
 import { startScriptTask } from './model/stream/subagentTasks'
 import { _compactAtThreshold as compactAtThreshold } from './model/stream/thresholdCompaction'
 import { executionApprovals } from './model/tool/executionApprovals'
-import { filesystemToolContext } from './model/tool/filesystemContext'
+import { attachmentFilesystemContext, filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
 import { readDecisions } from './model/workspaceExec/approval'
 import { checkAgain, parkedCells } from './model/workspaceExec/lifecycle'
@@ -236,6 +236,11 @@ export const _prepareMcpContext = internalMutation({
 export const _getFilesystemContext = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: filesystemToolContext,
+})
+
+export const _getAttachmentFilesystemContext = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: attachmentFilesystemContext,
 })
 
 export const _getExecutionApprovals = internalQuery({

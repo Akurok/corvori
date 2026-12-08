@@ -1,19 +1,8 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  cleanUpGeneratedAttachments,
-  getToolFile,
-  getUrlMap,
-} from '@cv/convex/model/attachments/files'
-import {
-  type TransferResult,
-  advanceCopyPath,
-  begin,
-  finishCopy,
-  finishPublish,
-  mergePublishedAttachments,
-  requireActive,
-} from '@cv/convex/model/attachments/transfers'
+import { cleanUpGeneratedAttachments, getToolFile, getUrlMap } from '@cv/convex/model/attachments/files'
+import { advanceCopyPath, begin, finishCopy, finishPublish, mergePublishedAttachments, requireActive, type TransferResult } from '@cv/convex/model/attachments/transfers'
 import { createAttachmentTransferTool } from '@cv/convex/model/tool/attachmentTransfers'
+import { attachmentFilesystemContext, filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
 import { expect, spyOn, test } from 'bun:test'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -130,6 +119,66 @@ test('rechecks membership, plan mode, selection, and execution before publicatio
   expect(f.rows('attachments')).toHaveLength(0)
 })
 
+test('attachment path resolution for a non-admin only receives the session root', async () => {
+  const { ctx, rows } = fixture()
+  rows('users').push({ _id: 'owner', role: 'user' })
+  await expect(filesystemToolContext(ctx, execution)).rejects.toThrow(
+    'Forbidden',
+  )
+  const resolved = await attachmentFilesystemContext(ctx, execution)
+  expect(resolved).toEqual({ rootId: 'root' as Id<'sessions'> })
+
+  const requests: unknown[] = []
+  const fetcher = spyOn(globalThis, 'fetch').mockImplementation(
+    Object.assign(
+      async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        requests.push(JSON.parse(String(init?.body)))
+        return Response.json([{
+          path: '/session/report.txt',
+          root: { path: '/session', dev: 1, ino: 1 },
+          authority: ['session'],
+        }])
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  )
+  try {
+    const tool = await createAttachmentTransferTool('attach_file', {
+      runQuery: async (ref: FunctionReference<'query', 'internal'>) => {
+        expect(getFunctionName(ref)).toBe(
+          'streams:_getAttachmentFilesystemContext',
+        )
+        return resolved
+      },
+      runMutation: async () => {},
+    } as never, execution, {
+      sessionId: 'root' as never,
+      workspaceId: 'root',
+      ownerId: 'child' as never,
+      messageId: 'message' as never,
+    })
+    const { needsApproval } = tool
+    if (typeof needsApproval !== 'function') {
+      throw new Error('Expected path check')
+    }
+    expect(
+      await needsApproval({ path: 'report.txt', reference: '' }, {
+        toolCallId: 'report',
+        messages: [],
+        context: undefined as never,
+      }),
+    ).toBe(false)
+    expect(requests).toEqual([expect.objectContaining({
+      workspace: expect.objectContaining({ sessionOnly: true }),
+      paths: ['report.txt'],
+      allowUnscoped: true,
+      inspect: false,
+    })])
+  } finally {
+    fetcher.mockRestore()
+  }
+})
+
 test('returns original image dimensions with the published attachment URL', async () => {
   const f = fixture()
   const operation = await begin(f.ctx, call)
@@ -188,8 +237,9 @@ test('automatic copies advance on collision and retry an uncertain write at the 
         const { path } = JSON.parse(String(init?.body))
         writes.push(path)
         if (writes.length === 1) return Response.json({ status: 'occupied' })
-        if (writes.length === 2)
+        if (writes.length === 2) {
           throw new TypeError('Connection lost after commit')
+        }
         return Response.json({ status: 'committed' })
       },
       { preconnect: fetch.preconnect },
@@ -201,8 +251,9 @@ test('automatic copies advance on collision and retry an uncertain write at the 
       ref: FunctionReference<'query', 'internal'>,
       args: never,
     ) => {
-      if (getFunctionName(ref) === 'attachments:_getToolFile')
+      if (getFunctionName(ref) === 'attachments:_getToolFile') {
         return getToolFile(ctx, args)
+      }
       const { id, ...execution } = args as {
         id: Id<'attachmentTransfers'>
       } & typeof call

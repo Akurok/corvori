@@ -28,11 +28,12 @@ export type TransferTarget = z.infer<typeof transferTargetSchema>
 export async function resolveTransferTarget(input: TransferTarget) {
   if (!input.binding) return sessionFilePath(input.sessionId, input.path)
 
-  const parsed = parseScopedPath(input.path)
   const { path: target, root } = input.binding
+  const { scope } = parseScopedPath(input.path)
   if (
-    !parsed.explicit || parsed.scope === 'session' || !path.isAbsolute(target)
-    || !path.isAbsolute(root.path) || !inside(root.path, target)
+    scope === 'session' || !path.isAbsolute(target)
+    || !path.isAbsolute(root.path)
+    || !inside(root.path, target)
     || target === root.path
   ) throw new Error('Invalid attachment transfer target')
 

@@ -11,16 +11,17 @@ import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
-import { isUnrestrictedAccess } from '../../lib/tool/approval'
+import { fileToolPath, isUnrestrictedAccess } from '../../lib/tool/approval'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { type TransferResult, transferTarget } from '../attachments/transfers'
 import { postSidecar } from '../sidecar'
 import { findAttachment } from './attachments'
 import type { WorkspaceToolContext } from './context'
+import type { FilesystemCall } from './executionApprovals'
 import { approvalsForFilesystemCall } from './filesystemApprovals'
 import { bindPathArguments } from './mcpArguments'
 import { fileNeedsApproval } from './paths'
-import { liveScopedWorkspace, resolveScopedArguments } from './scopedArguments'
+import { liveScopedWorkspace, resolveFilesystemArguments } from './scopedArguments'
 
 type Operation = Doc<'attachmentTransfers'>
 
@@ -100,17 +101,10 @@ async function authorizeTransferPath(
   preview: boolean,
   context?: WorkspaceToolContext,
 ) {
-  const args = input as { path?: string; destination?: string }
-
-  const path = name === ToolNames.COPY_ATTACHMENT_TOOL_NAME
-    ? args.destination
-    : args.path
+  const path = fileToolPath(name, input)
   if (!path) return { needsApproval: false }
 
   const parsed = parseScopedPath(path)
-  if (!parsed.explicit) {
-    throw new ToolError('Use a session://, workspace:// or agent:// file path')
-  }
   if (parsed.scope === 'session') {
     return { needsApproval: false }
   }
@@ -119,21 +113,15 @@ async function authorizeTransferPath(
   }
 
   const call = { id: toolCallId, name, input }
-  const current = { ...context, ...await liveScopedWorkspace(ctx, execution) }
-  const check = (scope: WorkspaceToolContext) => fileNeedsApproval(path, scope)
-  const needsApproval = preview && await check(current)
-  const policy = preview
-    ? await current.approvals?.()
-    : await approvalsForFilesystemCall(current, call, check)
-  const manual = !preview && await current.manuallyApproved?.(call)
-
-  if (
-    !preview && !manual
-    && await check({ ...current, approvals: async () => policy })
-  ) throw new ToolError('This attachment transfer still needs path approval')
-
-  const [resolved] = await resolveScopedArguments(ctx, execution, [path],
-    policy?.paths, preview || manual || isUnrestrictedAccess(policy))
+  const unscoped = !parsed.explicit
+  const live = await liveScopedWorkspace(ctx, execution, unscoped)
+  const { needsApproval, ...options } = live.sessionFilesOnly
+    ? { needsApproval: false }
+    : await transferPathApproval({ ...context, ...live }, call, path, preview)
+  const [resolved] = await resolveFilesystemArguments(live, [path], {
+    ...options,
+    allowUnscoped: unscoped,
+  })
   if (!resolved) throw new ToolError('Attachment transfer path is unavailable')
 
   const { authority, ...target } = resolved
@@ -151,6 +139,30 @@ async function authorizeTransferPath(
   }, needsApproval)
 
   return { needsApproval, binding }
+}
+
+async function transferPathApproval(
+  context: WorkspaceToolContext,
+  call: FilesystemCall,
+  path: string,
+  preview: boolean,
+) {
+  const check = (scope: WorkspaceToolContext) => fileNeedsApproval(path, scope)
+  const needsApproval = preview && await check(context)
+  const policy = preview
+    ? await context.approvals?.()
+    : await approvalsForFilesystemCall(context, call, check)
+  const manual = !preview && await context.manuallyApproved?.(call)
+  if (
+    !preview && !manual
+    && await check({ ...context, approvals: async () => policy })
+  ) throw new ToolError('This attachment transfer still needs path approval')
+
+  return {
+    needsApproval,
+    allowedPaths: policy?.paths,
+    inspect: preview || manual || isUnrestrictedAccess(policy),
+  }
 }
 
 const DEFAULT_COPY_DIRECTORY = 'session://attachments/'

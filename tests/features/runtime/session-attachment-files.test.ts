@@ -122,6 +122,83 @@ test('copies once, edits in a chat without a project, and publishes an independe
   expect(await (await fetch(storage.url)).text()).toBe('original attachment\n')
 })
 
+test('copies and publishes through relative and absolute paths using file tool access', async () => {
+  const project = await mkdtemp(path.join(root, 'project-'))
+  const linked = await mkdtemp(path.join(root, 'linked-'))
+  const external = path.join(root, 'external', 'report.txt')
+  const context = {
+    sessionId: 'ordinary-paths',
+    workspaceId: 'project',
+    workspace: {
+      workspaceId: 'project',
+      path: project,
+      label: 'Project',
+      sources: [
+        { id: 'primary', path: project, label: 'Primary' },
+        { id: 'linked', path: linked, label: 'Linked' },
+      ],
+    },
+  }
+  const relative = 'nested/report.txt'
+  const absolute = path.join(linked, 'report.txt')
+  const inputs = [relative, absolute, external]
+  const resolve = (paths: string[], allowedPaths?: string[]) =>
+    app.request('/workspace/resolve-aliases', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...context,
+        paths,
+        allowedPaths,
+        allowUnscoped: true,
+      }),
+    })
+
+  expect((await resolve([external])).ok).toBe(false)
+  const resolved = await resolve(inputs, [external])
+  expect(resolved.ok).toBe(true)
+  const targets = await resolved.json() as {
+    path: string
+    authority: unknown
+  }[]
+  expect(targets.map(({ path }) => path)).toEqual([
+    path.join(project, relative),
+    absolute,
+    external,
+  ])
+
+  for (const [index, resolved] of targets.entries()) {
+    const target = {
+      sessionId: context.sessionId,
+      operationId: `ordinary-copy-${index}`,
+      path: inputs[index],
+      binding: { ...resolved, authority: JSON.stringify(resolved.authority) },
+    }
+    const copy = {
+      ...target,
+      url: storage.url.href,
+      byteLength: original.length,
+    }
+    expect((await call('stage-copy', copy)).ok).toBe(true)
+    expect(await (await call('commit-copy', target)).json()).toEqual({
+      status: 'committed',
+    })
+    await call('cleanup-transfer', {
+      operationId: target.operationId,
+      discardUpload: false,
+    })
+    expect(await readFile(resolved.path)).toEqual(Buffer.from(original))
+    const published = await call('publish', {
+      ...target,
+      operationId: `ordinary-publish-${index}`,
+      url: storage.url.href,
+    })
+    expect(published.ok).toBe(true)
+    expect(Buffer.from(uploaded!)).toEqual(Buffer.from(original))
+  }
+  expect(await (await resolve(inputs, [external])).json()).toEqual(targets)
+})
+
 test.skipIf(process.platform !== 'linux' || !existsSync('/dev/shm'))(
   'copies across volumes without overwrite and rolls back only its own file',
   async () => {

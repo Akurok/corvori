@@ -125,11 +125,13 @@ export const copyAttachmentFields = {
     .string()
     .min(1)
     .optional()
-    .describe('Optional destination file.'),
+    .describe('Relative or absolute path to the destination file'),
 } as const
 
 export const attachFileFields = {
-  path: z.string().min(1).describe('Path to the file to publish'),
+  path: z.string().min(1).describe(
+    'Relative or absolute path to the file to publish',
+  ),
   filename: z
     .string()
     .min(1)
