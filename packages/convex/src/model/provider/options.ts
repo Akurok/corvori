@@ -10,6 +10,7 @@ import { applyPenalties } from './inferenceOptions'
 import { resolveModelReasoning } from './known'
 import { createLanguageModel } from './modelFactory'
 import type { ProviderPlaceholderResolvers } from './placeholders'
+import { createProviderErrorFormatter } from './providerErrors'
 import type { ProviderCredentials } from './providers'
 import { type ReasoningValue } from './reasoningOptions'
 import { applyReasoning } from './reasoningOptions'
@@ -23,6 +24,7 @@ export { filterPromptReasoning } from './reasoningReplay'
 
 export type ProviderOptions = {
   languageModel: LanguageModel
+  formatError: (error: unknown) => string
   providerOptions?: SharedV3ProviderOptions
   reasoning?: ReasoningValue
   temperature?: number
@@ -65,6 +67,9 @@ export async function getProviderOptions(
   const providerId = credentials.providerId
   const reasoning = resolveModelReasoning(providerId, credentials.model?.reasoning) // prettier-ignore
   const normalizedEffort = normalizeReasoningEffort(reasoningEffort, reasoning)
+  const { formatError, trackCredentials } = createProviderErrorFormatter(
+    credentials.apiKey,
+  )
 
   const requestFetch = createProviderFetch({
     providerId,
@@ -74,6 +79,7 @@ export async function getProviderOptions(
     extraHeaders: credentials.extraHeaders,
     placeholderResolvers: request.placeholderResolvers,
     onRequest: request.onRequest,
+    trackCredentials,
     fetch: request.fetch ?? transport?.fetch,
     transformRequest: transport?.transformRequest,
   })
@@ -89,6 +95,7 @@ export async function getProviderOptions(
 
   let result: ProviderOptions = {
     languageModel: await applyReasoningReplayPolicy(created, providerId),
+    formatError,
   }
   result = await applyReasoning(result, providerId, model, normalizedEffort)
   result = applyPenalties(result, providerId, credentials.model?.inference)

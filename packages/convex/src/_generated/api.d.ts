@@ -186,6 +186,7 @@ import type * as model_provider_discovery_openai from "../model/provider/discove
 import type * as model_provider_discovery_openrouter from "../model/provider/discovery/openrouter.js";
 import type * as model_provider_discovery_types from "../model/provider/discovery/types.js";
 import type * as model_provider_discoveryState from "../model/provider/discoveryState.js";
+import type * as model_provider_errorRedaction from "../model/provider/errorRedaction.js";
 import type * as model_provider_inferenceFactory from "../model/provider/inferenceFactory.js";
 import type * as model_provider_inferenceOptions from "../model/provider/inferenceOptions.js";
 import type * as model_provider_inferenceTypes from "../model/provider/inferenceTypes.js";
@@ -208,6 +209,7 @@ import type * as model_provider_openrouter_inference from "../model/provider/ope
 import type * as model_provider_options from "../model/provider/options.js";
 import type * as model_provider_placeholders from "../model/provider/placeholders.js";
 import type * as model_provider_previews from "../model/provider/previews.js";
+import type * as model_provider_providerErrors from "../model/provider/providerErrors.js";
 import type * as model_provider_providerMiddleware from "../model/provider/providerMiddleware.js";
 import type * as model_provider_providers from "../model/provider/providers.js";
 import type * as model_provider_reasoningOptions from "../model/provider/reasoningOptions.js";
@@ -729,6 +731,7 @@ declare const fullApi: ApiFromModules<{
   "model/provider/discovery/openrouter": typeof model_provider_discovery_openrouter;
   "model/provider/discovery/types": typeof model_provider_discovery_types;
   "model/provider/discoveryState": typeof model_provider_discoveryState;
+  "model/provider/errorRedaction": typeof model_provider_errorRedaction;
   "model/provider/inferenceFactory": typeof model_provider_inferenceFactory;
   "model/provider/inferenceOptions": typeof model_provider_inferenceOptions;
   "model/provider/inferenceTypes": typeof model_provider_inferenceTypes;
@@ -751,6 +754,7 @@ declare const fullApi: ApiFromModules<{
   "model/provider/options": typeof model_provider_options;
   "model/provider/placeholders": typeof model_provider_placeholders;
   "model/provider/previews": typeof model_provider_previews;
+  "model/provider/providerErrors": typeof model_provider_providerErrors;
   "model/provider/providerMiddleware": typeof model_provider_providerMiddleware;
   "model/provider/providers": typeof model_provider_providers;
   "model/provider/reasoningOptions": typeof model_provider_reasoningOptions;

@@ -9,7 +9,6 @@ import type { UIMessage } from 'ai'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
-import { sanitizeChatError } from '../../errors'
 import { hasPendingTaskParts } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { hasMessageScript } from '../messages'
@@ -235,8 +234,7 @@ export async function consumeProviderStep(
       stream: toUIMessageStream({
         stream: result.stream,
         tools,
-        // Recoverable errors
-        onError: (error) => sanitizeChatError(error),
+        onError: setup.resolved.formatError,
       }),
       terminateOnError: true,
       onError: (error) => {

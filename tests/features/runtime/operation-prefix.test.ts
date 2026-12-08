@@ -562,7 +562,7 @@ test.each([true, false])(
       const result = consumeProviderStep(
         f.ctx,
         execution,
-        { ...request, resolved: { languageModel: model } },
+        { ...request, resolved: { ...request.resolved, languageModel: model } },
         Date.now() + 5_000,
       )
       if (emitsCall) {

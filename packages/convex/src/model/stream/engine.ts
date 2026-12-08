@@ -130,26 +130,28 @@ async function recoverStreamFailure(
   const delay = run.command.kind === 'compact' && run.command.autoCompact
     ? getAutoCompactRetryDelay(retryOptions)
     : getProviderRetryDelay(retryOptions)
-  await scheduleRetryOrFail(ctx, execution, error, delay)
+  const formatError = failure ? run.lastSetup?.resolved.formatError : undefined
+  const message = (formatError ?? sanitizeChatError)(error)
+  await scheduleRetryOrFail(ctx, execution, message, delay)
 }
 
 async function scheduleRetryOrFail(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
-  error: unknown,
+  message: string,
   delay: number | null,
 ) {
   if (delay !== null) {
     await ctx.runMutation(internal.streams._scheduleRetry, {
       ...execution,
       retryAt: Date.now() + delay,
-      retryError: sanitizeChatError(error),
+      retryError: message,
     })
     return
   }
   await ctx.runMutation(internal.streams._fail, {
     ...execution,
-    message: sanitizeChatError(error),
+    message,
   })
 }
 
