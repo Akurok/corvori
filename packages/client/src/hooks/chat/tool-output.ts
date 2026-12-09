@@ -59,6 +59,7 @@ export function useToolOutput(part: ToolUIPart, messageId: string) {
 
   return {
     output: typeof stored === 'string' ? decodeMcpOutput(stored) : stored,
+    hasStoredOutput: Boolean(outputRef),
     truncated: Boolean(outputRef) && result?.value === undefined,
     loadingFull: active && !result && url !== null,
     loadError:

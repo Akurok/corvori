@@ -16,6 +16,14 @@ export function TerminalOutputLoading({ className }: { className?: string }) {
   )
 }
 
+export function TerminalLoading({ className }: { className?: string }) {
+  return (
+    <div aria-busy='true' className={cn(TERMINAL_BOX, className)}>
+      <TerminalOutputLoading />
+    </div>
+  )
+}
+
 const importTerminalView = () => import('./terminal-view')
 
 const TerminalView = lazy(() =>
@@ -30,13 +38,7 @@ const TerminalView = lazy(() =>
  */
 export function Terminal(props: TerminalProps) {
   return (
-    <Suspense
-      fallback={
-        <div aria-busy="true" className={cn(TERMINAL_BOX, props.className)}>
-          <TerminalOutputLoading />
-        </div>
-      }
-    >
+    <Suspense fallback={<TerminalLoading className={props.className} />}>
       <TerminalView {...props} />
     </Suspense>
   )

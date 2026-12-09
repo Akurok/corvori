@@ -710,6 +710,7 @@ function failedToolWorkMessages() {
 
 function fileChangeMessages(waitingForInput = false, extraOutput = '') {
   const longShell = params.has('longShell')
+  const emptyExit = params.has('emptyShellExit') && !waitingForInput
   const work = message('work', 0)
   work.segments[0].parts = [
     {
@@ -744,7 +745,9 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
         status: waitingForInput ? 'running' : 'done',
         exitCode: waitingForInput ? null : 0,
         waiting: waitingForInput,
-        term: 'All checks passed.\r\n'.repeat(longShell ? 30 : 1) + extraOutput,
+        term: emptyExit
+          ? ''
+          : 'All checks passed.\r\n'.repeat(longShell ? 30 : 1) + extraOutput,
         termOffset: 0,
       },
     },
@@ -986,6 +989,7 @@ function groupedReplyMessages() {
 
 function shellMessages() {
   const migrated = params.has('migratedShell')
+  const storedOutput = params.has('storedShellOutput')
   const jobId = 'shell-agent-job'
   const shellCwd = params.has('shellCwd')
   const failedShell = params.has('failedShell')
@@ -994,6 +998,7 @@ function shellMessages() {
     toolCallId: id,
     state: 'output-available' as const,
     input: { cmd: `printf ${id}`, cwd },
+    ...(storedOutput && id === 'user' && { outputRef: 'stored-user-output' }),
     output:
       id === 'user' && params.has('interactiveShell')
         ? {
@@ -1056,6 +1061,7 @@ function shellMessages() {
         toolCallId: 'poll-next',
         state: 'output-available',
         input: { jobId: '4' },
+        ...(storedOutput && { outputRef: 'stored-read-output' }),
         output: {
           jobId: 'shell-deleted-command',
           jobNumber: 4,
@@ -1260,6 +1266,9 @@ function query(name: string, args: Record<string, unknown>) {
       || params.has('shellComposer'))
   ) {
     return [{ name: 'shell' }]
+  }
+  if (name === 'chat:getToolOutputUrl' && params.has('storedShellOutput')) {
+    return `${location.origin}/fixture-shell-output.json`
   }
   if (
     name === 'shellJobs:reference' &&

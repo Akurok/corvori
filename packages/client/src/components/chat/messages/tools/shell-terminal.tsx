@@ -1,4 +1,4 @@
-import { Terminal, type TerminalHandle } from '@/components/ui/terminal'
+import { Terminal, type TerminalHandle, TerminalLoading } from '@/components/ui/terminal'
 import { TerminalText } from '@/components/ui/terminal-text'
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { useShellFocus } from '@/hooks/chat/shell-focus'
@@ -16,7 +16,7 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { useMessageList } from '../message-list/message-list-context'
 
 type ShellTerminalProps = {
-  jobId: string
+  jobId: string | undefined
   wrapperRef: RefObject<HTMLDivElement | null>
   onMountChange: (mounted: boolean) => void
   term: string
@@ -30,7 +30,32 @@ type ShellTerminalProps = {
   fixedHeight: boolean
 }
 
-export function ShellTerminal({
+export function ShellTerminal(
+  { jobId, wrapperRef, ...props }: ShellTerminalProps,
+) {
+  return (
+    <div
+      ref={wrapperRef}
+      data-slot='terminal-wrapper'
+      className='bg-m3-surface-container-lowest rounded-(--work-surface-inner-radius) border p-2 has-focus-visible:outline-1 has-[:focus-visible]:-outline-offset-1'
+    >
+      {jobId
+        ? (
+          <JobTerminal
+            key={jobId}
+            jobId={jobId}
+            wrapperRef={wrapperRef}
+            {...props}
+          />
+        )
+        : <TerminalLoading />}
+    </div>
+  )
+}
+
+type JobTerminalProps = Omit<ShellTerminalProps, 'jobId'> & { jobId: string }
+
+function JobTerminal({
   jobId,
   wrapperRef,
   onMountChange,
@@ -43,7 +68,7 @@ export function ShellTerminal({
   latchKey,
   waiting,
   fixedHeight,
-}: ShellTerminalProps) {
+}: JobTerminalProps) {
   const sessionId = useActiveSessionId() as Id<'sessions'> | null
   const isAdmin = useIsWorkspaceAdmin()
   const trackPendingLayout = useMessageList()?.trackPendingLayout
@@ -82,37 +107,33 @@ export function ShellTerminal({
     void resizeTerminal({ sessionId, jobId, cols, rows }).catch(() => {})
   }, 500)
 
+  if (!emulator) {
+    return (
+      <TerminalText
+        ref={handleRef}
+        trackPendingLayout={trackPendingLayout}
+        onReady={resetFeed}
+        className={cn(
+          'focus-visible:outline-hidden',
+          fixedHeight ? 'h-72' : 'max-h-72',
+        )}
+      />
+    )
+  }
+
   return (
-    <div
-      ref={wrapperRef}
-      data-slot="terminal-wrapper"
-      className="bg-m3-surface-container-lowest rounded-(--work-surface-inner-radius) border p-2 has-focus-visible:outline-1 has-[:focus-visible]:-outline-offset-1"
-    >
-      {emulator ? (
-        <Terminal
-          ref={handleRef}
-          readOnly={!interactive}
-          onReady={() => {
-            resetFeed()
-            setReady(true)
-          }}
-          onData={(data) => {
-            if (!interactive) return
-            void writeTerminal({ sessionId, jobId, data }).catch(() => {})
-          }}
-          onResize={resize.run}
-        />
-      ) : (
-        <TerminalText
-          ref={handleRef}
-          trackPendingLayout={trackPendingLayout}
-          onReady={resetFeed}
-          className={cn(
-            'focus-visible:outline-hidden',
-            fixedHeight ? 'h-72' : 'max-h-72',
-          )}
-        />
-      )}
-    </div>
+    <Terminal
+      ref={handleRef}
+      readOnly={!interactive}
+      onReady={() => {
+        resetFeed()
+        setReady(true)
+      }}
+      onData={(data) => {
+        if (!interactive) return
+        void writeTerminal({ sessionId, jobId, data }).catch(() => {})
+      }}
+      onResize={resize.run}
+    />
   )
 }

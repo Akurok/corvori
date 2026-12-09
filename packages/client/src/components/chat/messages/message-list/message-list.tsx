@@ -278,8 +278,8 @@ export function MessageList({
   })
 
   const handleSentMessage = useCallback<MessageListHandle['revealSentMessage']>(
-    (id, { intoView = false } = {}) => {
-      if (autoScroll && !intoView) followToBottom()
+    (id) => {
+      if (autoScroll) followToBottom()
       else revealSentMessage(id)
     },
     [autoScroll, followToBottom, revealSentMessage],

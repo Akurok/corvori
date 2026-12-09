@@ -31,7 +31,7 @@ type ShellBlockProps = {
   messageId: string
   forceError?: boolean
   dense?: boolean
-  /** Opens the block as soon as it has a body. */
+  /** Opens user commands while they start and when output is available. */
   alwaysExpand?: boolean
 }
 
@@ -48,7 +48,7 @@ function ShellCommandBlock({
   messageId,
   forceError,
   dense = true,
-  alwaysExpand,
+  alwaysExpand = false,
 }: ShellBlockProps) {
   const input = part.input as
     | {
@@ -60,6 +60,7 @@ function ShellCommandBlock({
 
   const {
     output: rawOutput,
+    hasStoredOutput,
     truncated,
     loadFull,
     loadingFull,
@@ -165,30 +166,39 @@ function ShellCommandBlock({
   const displayTerm = terminalOutput?.term
   const hasTerminalText =
     typeof displayTerm === 'string' && displayTerm.trim() !== ''
-  // A live job always gets a terminal, even before any output was persisted
-  const hasTerminal = Boolean(jobId) && (isLive || hasTerminalText)
+  const exitedWithResult = exited && liveStatus !== 'lost'
+  const keepEmptyTerminal = exitedWithResult && !hasTerminalText
+  const terminalJobId = isLive || hasTerminalText || keepEmptyTerminal
+    ? jobId
+    : undefined
+  const starting = alwaysExpand && part.state === 'input-available'
+    && !terminalJobId
+  const showTerminal = Boolean(terminalJobId) || starting
   const latchKey = `${messageId}\0${part.toolCallId}`
   const wasInteractive = useLatch(
     `shell-input:${latchKey}\0${jobId ?? ''}`,
     inputAllowed && isAdmin && sessionId !== null,
   )
 
-  // Live output uses a fixed height for stable virtualization
-  const isFixedHeight = useLatch(`live:${latchKey}`, isLive)
+  // Keep the terminal at its live height when a command exits without output.
+  const wasLive = useLatch(`live:${latchKey}`, isLive)
+  const isFixedHeight = wasLive || keepEmptyTerminal
 
   const suppressJobText = Boolean(output?.jobId) && output?.status !== 'lost'
-  const fallbackText =
-    hasTerminal || suppressJobText
-      ? undefined
-      : part.state === 'output-available' && typeof part.output === 'string'
-        ? part.output
-        : output?.text
+  const partText =
+    part.state === 'output-available' && typeof part.output === 'string'
+      ? part.output
+      : output?.text
+  const fallbackText = showTerminal || suppressJobText ? undefined : partText
 
-  const showLiveActions = Boolean(jobId) && isLive && !killed
-  const hasActions = showLiveActions || (truncated && !fullOutput)
+  const actionJobId = isLive && !killed ? jobId : undefined
+  const actionSessionId = isAdmin ? sessionId : null
+  const canBackgroundJob = liveStatus === 'running' && !detached
+    && !isBackground
+  const hasActions = Boolean(actionSessionId) || hasStoredOutput
 
-  const text = hasTerminal ? undefined : fullOutput?.text || fallbackText
-  const hasOutput = hasTerminal || Boolean(text)
+  const text = showTerminal ? undefined : fullOutput?.text || fallbackText
+  const hasOutput = showTerminal || Boolean(text)
   const hasContent = hasOutput || hasActions
 
   const block = (
@@ -198,10 +208,10 @@ function ShellCommandBlock({
       part={part}
       messageId={messageId}
       forceError={forceError}
-      autoExpand={interactive || Boolean(alwaysExpand)}
+      autoExpand={interactive || alwaysExpand}
       fullWidth
       surface="inset"
-      noErrorText={hasTerminal || Boolean(fallbackText)}
+      noErrorText={showTerminal || Boolean(fallbackText)}
       dense={dense}
       leadingIcon={null}
       label={(failed) => (
@@ -219,13 +229,12 @@ function ShellCommandBlock({
         <>
           {hasOutput && (
             <DeferredShellOutput
-              priority={focusWhenReady}
-              fixedHeight={isFixedHeight}
+              priority={starting || focusWhenReady}
+              fixedHeight={starting || isFixedHeight}
             >
-              {hasTerminal && jobId && (
+              {showTerminal && (
                 <ShellTerminal
-                  key={jobId}
-                  jobId={jobId}
+                  jobId={terminalJobId}
                   wrapperRef={terminalRef}
                   onMountChange={setTerminalMounted}
                   focusWhenReady={focusWhenReady}
@@ -248,24 +257,28 @@ function ShellCommandBlock({
           )}
           {hasActions && (
             <div className="flex w-full items-center gap-2 [&_button:focus-visible]:ring-inset">
-              {showLiveActions && jobId && (
+              {actionSessionId && (
                 <>
                   <KillButton
-                    jobId={jobId}
+                    sessionId={actionSessionId}
+                    jobId={actionJobId}
                     onKilled={() => setKilled(true)}
                     onError={() => setKilled(false)}
                   />
-                  {liveStatus === 'running' && !detached && (
-                    <SendToBackgroundButton
-                      jobId={jobId}
-                      onDetached={() => setDetached(true)}
-                      onError={() => setDetached(false)}
-                    />
-                  )}
+                  <SendToBackgroundButton
+                    sessionId={actionSessionId}
+                    jobId={canBackgroundJob ? actionJobId : undefined}
+                    onDetached={() => setDetached(true)}
+                    onError={() => setDetached(false)}
+                  />
                 </>
               )}
-              {truncated && !fullOutput && (
-                <LoadFullOutput onLoad={loadFull} loading={loadingFull} />
+              {hasStoredOutput && (
+                <LoadFullOutput
+                  onLoad={loadFull}
+                  loading={loadingFull}
+                  loaded={!truncated}
+                />
               )}
             </div>
           )}
@@ -353,20 +366,17 @@ function ShellLabel({
 }
 
 type KillButtonProps = {
-  jobId: string
+  sessionId: Id<'sessions'>
+  jobId?: string
   onKilled: () => void
   onError: () => void
 }
 
-function KillButton({ jobId, onKilled, onError }: KillButtonProps) {
-  const sessionId = useActiveSessionId() as Id<'sessions'> | null
-  const isAdmin = useIsWorkspaceAdmin()
+function KillButton({ sessionId, jobId, onKilled, onError }: KillButtonProps) {
   const killTerminal = useAction(api.actions.terminals.kill)
 
-  if (!isAdmin || !sessionId) return null
-
   function handleClick() {
-    if (!sessionId) return
+    if (!jobId) return
     onKilled()
     killTerminal({ sessionId, jobId }).catch(() => {
       onError()
@@ -378,6 +388,7 @@ function KillButton({ jobId, onKilled, onError }: KillButtonProps) {
     <Button
       variant="input"
       size="sm"
+      disabled={!jobId}
       onClick={handleClick}
       className="text-muted-foreground text-xs"
     >
@@ -387,24 +398,22 @@ function KillButton({ jobId, onKilled, onError }: KillButtonProps) {
 }
 
 type SendToBackgroundButtonProps = {
-  jobId: string
+  sessionId: Id<'sessions'>
+  jobId?: string
   onDetached: () => void
   onError: () => void
 }
 
 function SendToBackgroundButton({
+  sessionId,
   jobId,
   onDetached,
   onError,
 }: SendToBackgroundButtonProps) {
-  const sessionId = useActiveSessionId() as Id<'sessions'> | null
-  const isAdmin = useIsWorkspaceAdmin()
   const sendToBackground = useAction(api.actions.terminals.background)
 
-  if (!isAdmin || !sessionId) return null
-
   function handleClick() {
-    if (!sessionId) return
+    if (!jobId) return
     onDetached()
     sendToBackground({ sessionId, jobId }).catch(() => {
       onError()
@@ -416,6 +425,7 @@ function SendToBackgroundButton({
     <Button
       variant="input"
       size="sm"
+      disabled={!jobId}
       onClick={handleClick}
       className="text-muted-foreground text-xs"
     >

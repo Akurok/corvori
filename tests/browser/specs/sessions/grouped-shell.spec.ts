@@ -336,6 +336,23 @@ test('a live shell waiting for input opens and can receive focus when in view', 
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
 })
 
+test('keeps an agent shell and its footer open after an empty exit', async ({ page }) => {
+  await page.goto(
+    '/?fixture=notes&id=notes&fileChanges&longShell&emptyShellExit',
+  )
+  const shell = page.locator('[data-tool-call-id="verify"]')
+  const kill = shell.getByRole('button', { name: 'Kill Terminal' })
+  const background = shell.getByRole('button', { name: 'Send to background' })
+  await page.getByRole('button', { name: 'Wait for terminal input' }).click()
+  await expect(kill).toBeEnabled()
+  await expect(background).toBeEnabled()
+
+  await page.getByRole('button', { name: 'Finish terminal input' }).click()
+  await expect(kill).toBeDisabled()
+  await expect(background).toBeDisabled()
+  await expect(shell.locator('[data-slot="terminal-wrapper"]')).toBeVisible()
+})
+
 test('loads offscreen shell output on approach and cancels replay on summary collapse', async ({
   page,
 }) => {
@@ -440,9 +457,10 @@ test('rapidly reopening a shell still shows the complete terminal snapshot', asy
   await expect(output.locator('pre > *')).toHaveCount(2001)
 })
 
-async function submitShell(page: Page) {
+async function submitShell(page: Page, { intoView = false } = {}) {
   await page.setViewportSize({ width: 1100, height: 760 })
-  await page.goto('/?fixture=notes&id=notes&shellComposer')
+  const scrollMode = intoView ? '&intoView' : ''
+  await page.goto(`/?fixture=notes&id=notes&shellComposer${scrollMode}`)
   const composer = page.locator('[data-slot="chat-box"]')
   const editor = composer.locator('[contenteditable="true"]')
   await expect(composer).toBeInViewport({ ratio: 1 })
@@ -451,11 +469,6 @@ async function submitShell(page: Page) {
   await expect(editor).toHaveText('')
   const shell = page.locator('[data-slot="shell-block"]')
   const trigger = shell.locator('[data-block-trigger]')
-  await expect(trigger).toBeAttached()
-  await page.evaluate(() => {
-    const doc = document.scrollingElement!
-    doc.scrollTop = doc.scrollHeight
-  })
   await expect(trigger).toBeInViewport({ ratio: 1 })
   return { composer, editor, shell, trigger }
 }
@@ -525,6 +538,54 @@ test('a submitted shell still opens automatically when output arrives', async ({
   )
 })
 
+test('a submitted shell opens at its live height in Into View mode', async ({ page }) => {
+  const { shell, trigger } = await submitShell(page, { intoView: true })
+  const terminal = shell.locator('[data-slot="terminal-wrapper"]')
+  const kill = shell.getByRole('button', { name: 'Kill Terminal' })
+  const background = shell.getByRole('button', { name: 'Send to background' })
+  const measureShell = () =>
+    shell.evaluate((element) => {
+      const { y, height } = element.getBoundingClientRect()
+      return { y, height }
+    })
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(terminal.getByText('Loading shell output…')).toBeVisible()
+  await expect(kill).toBeDisabled()
+  await expect(background).toBeDisabled()
+  await expect(shell).toBeInViewport({ ratio: 1 })
+  const initial = await measureShell()
+
+  await publishShellOutput(page, { waiting: true })
+  await expect(terminal.locator('.xterm-helper-textarea')).toBeAttached()
+  await expect(kill).toBeEnabled()
+  await expect(background).toBeEnabled()
+  await expect(shell).toBeInViewport({ ratio: 1 })
+  const live = await measureShell()
+  expect(live.height).toBeCloseTo(initial.height, 0)
+  expect(live.y).toBeCloseTo(initial.y, 0)
+
+  await exitSubmittedShell(page, true)
+  await expect(kill).toBeDisabled()
+  await expect(background).toBeDisabled()
+  const exited = await measureShell()
+  expect(exited.height).toBeCloseTo(live.height, 0)
+  expect(exited.y).toBeCloseTo(live.y, 0)
+})
+
+test('follows a submitted shell as its terminal opens', async ({ page }) => {
+  const { shell } = await submitShell(page)
+  await publishShellOutput(page, { waiting: true })
+  await expect(shell.locator('.xterm-helper-textarea')).toBeAttached()
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight - scrollY - innerHeight,
+      )
+    )
+    .toBeLessThanOrEqual(1)
+  await expect(shell).toBeInViewport({ ratio: 1 })
+})
+
 for (const newerDraft of [false, true]) {
   test(`a submitted waiting shell respects composer focus (newerDraft=${newerDraft})`, async ({
     page,
@@ -558,9 +619,21 @@ async function exitSubmittedShell(page: Page, empty = false) {
   }, empty)
 }
 
-test('a focused shell can restore a hidden composer when its terminal disappears', async ({
-  page,
-}) => {
+test('a submitted shell keeps its terminal when it finishes without output', async ({ page }) => {
+  const { shell, trigger } = await submitShell(page)
+  const terminal = shell.locator('[data-slot="terminal-wrapper"]')
+  const terminalHeight = () =>
+    terminal.evaluate((element) => element.getBoundingClientRect().height)
+  const initialHeight = await terminalHeight()
+  await exitSubmittedShell(page, true)
+  await expect(shell.getByRole('button', { name: 'Kill Terminal' }))
+    .toBeDisabled()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(terminal.locator('[data-slot="terminal-text"]')).toBeVisible()
+  expect(await terminalHeight()).toBe(initialHeight)
+})
+
+test('a focused shell restores the hidden composer after an empty exit', async ({ page }) => {
   const { composer, editor, shell } = await submitShell(page)
   await publishShellOutput(page, { waiting: true })
   await scrollToTerminal(shell.locator('[data-slot="terminal-wrapper"]'))
@@ -573,7 +646,9 @@ test('a focused shell can restore a hidden composer when its terminal disappears
   await expect(input).toBeFocused()
 
   await exitSubmittedShell(page, true)
-  await expect(input).toHaveCount(0)
+  await expect(shell.getByRole('button', { name: 'Kill Terminal' }))
+    .toBeDisabled()
+  await expect(input).toBeAttached()
   await expect(editor).toBeFocused()
   await expect(composer).toBeInViewport({ ratio: 1 })
   await expect(
@@ -593,7 +668,7 @@ test('a shell exit leaves focus on the control the user moved to', async ({
   await exitSubmittedShell(page)
   await expect(
     shell.getByRole('button', { name: 'Kill Terminal' }),
-  ).toHaveCount(0)
+  ).toBeDisabled()
   await expect(trigger).toBeFocused()
 })
 
@@ -630,6 +705,23 @@ test('shows shell failures in the command status position', async ({ page }) => 
   await launch.getByRole('button').click()
   await expect(launch.getByText('Shell launch failed.', { exact: true }))
     .toBeVisible()
+})
+
+test('keeps the full-output button after loading shell output', async ({ page }) => {
+  await page.route('**/fixture-shell-output.json',
+    (route) => route.fulfill({ json: { text: 'Complete shell output' } }))
+  await page.goto('/?fixture=notes&id=notes&shellReports&storedShellOutput')
+  await page.locator('[data-slot="work-block"]').last().click()
+  const read = page.locator('[data-tool-call-id="poll-next"]')
+  await read.locator('[data-block-trigger]').click()
+
+  for (const id of ['user', 'poll-next']) {
+    const shell = page.locator(`[data-tool-call-id="${id}"]`)
+    await shell.getByRole('button', { name: 'Load full output' }).click()
+    await expect(shell.locator('pre')).toHaveText('Complete shell output')
+    await expect(shell.getByRole('button', { name: 'Full output loaded' }))
+      .toBeDisabled()
+  }
 })
 
 for (const grouped of [true, false]) {

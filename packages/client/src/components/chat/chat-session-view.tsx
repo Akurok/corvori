@@ -33,7 +33,6 @@ import { isOngoingStream } from '@/lib/chat/stream'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import { parseShellCommand } from '@cv/core/shell/command'
 import { useQuery } from 'convex/react'
 import {
   useCallback,
@@ -298,12 +297,7 @@ export function ChatSessionView({
     async (msg: PendingMessage) => {
       const messageId = await submitMessage(msg)
       clearTyping()
-      const isUserMessage = !msg.role || msg.role === 'user'
-      const isShellCommand =
-        isUserMessage && parseShellCommand(msg.content.trim()) !== null
-      messageListRef.current?.revealSentMessage(messageId, {
-        intoView: isShellCommand,
-      })
+      messageListRef.current?.revealSentMessage(messageId)
     },
     [submitMessage, clearTyping],
   )

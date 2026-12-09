@@ -65,10 +65,8 @@ function SavedShellRead({
   label,
   ...props
 }: ShellReadProps & { label: React.ReactNode }) {
-  const { output, truncated, loadFull, loadingFull } = useToolOutput(
-    props.part,
-    props.messageId,
-  )
+  const { output, hasStoredOutput, truncated, loadFull, loadingFull } =
+    useToolOutput(props.part, props.messageId)
   const saved = parseOutputValue<ShellToolOutput>(output)
   const text = saved
     ? saved.text
@@ -92,7 +90,13 @@ function SavedShellRead({
           </pre>
         </DeferredShellOutput>
       )}
-      {truncated && <LoadFullOutput onLoad={loadFull} loading={loadingFull} />}
+      {hasStoredOutput && (
+        <LoadFullOutput
+          onLoad={loadFull}
+          loading={loadingFull}
+          loaded={!truncated}
+        />
+      )}
     </ToolShell>
   )
 }
