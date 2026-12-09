@@ -12,7 +12,7 @@ import {
 } from '@/lib/chat/parts'
 import { toolBlockKey } from '@/lib/chat/tool-expansion'
 import type { ToolUIPart } from 'ai'
-import { useEffect, useRef } from 'react'
+import { Children, useEffect, useRef } from 'react'
 
 import type { CollapsibleBlockProps } from '../collapsible-block'
 import { CollapsibleBlock } from '../collapsible-block'
@@ -64,7 +64,8 @@ export function ToolShell({
 
   const note = (part as { approval?: { note?: string } }).approval?.note?.trim()
   const showErrorText = Boolean(errorText) && !noErrorText
-  const hasBody = Boolean(children) || showErrorText || Boolean(note)
+  const hasContent = Children.toArray(children).length > 0
+  const hasBody = hasContent || showErrorText || Boolean(note)
   const failed = hasToolFailed(part, forceError)
   const open = failed
     ? userOpen === true

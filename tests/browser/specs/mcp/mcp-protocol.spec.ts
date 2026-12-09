@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { json } from 'node:stream/consumers'
 
-test('mixed MCP content renders literally, reports errors, and never fetches resource links', async ({
-  page,
-}) => {
+test('mixed MCP content renders literally, reports errors, and never fetches resource links', async ({ page }) => {
   const requests: string[] = []
   page.on('request', (request) => {
-    if (request.url().includes('never-fetch.invalid'))
+    if (request.url().includes('never-fetch.invalid')) {
       requests.push(request.url())
+    }
   })
   await page.goto('/?fixture=mcp-protocol')
   await expect(page.getByRole('alert')).toContainText(
@@ -20,8 +19,7 @@ test('mixed MCP content renders literally, reports errors, and never fetches res
   ).toBeVisible()
   expect(
     await page.evaluate(
-      () =>
-        (window as unknown as { fixtureInjected?: boolean }).fixtureInjected,
+      () => (window as unknown as { fixtureInjected?: boolean }).fixtureInjected,
     ),
   ).toBeUndefined()
   await expect(
@@ -36,7 +34,8 @@ test('mixed MCP content renders literally, reports errors, and never fetches res
       'Unsupported content type: future-block. Preserved as an artifact.',
     ),
   ).toBeVisible()
-  await expect(page.getByText('"finding": 42', { exact: false })).toBeVisible()
+  await expect(page.getByText('Finding', { exact: true })).toBeVisible()
+  await expect(page.getByText('42', { exact: true })).toBeVisible()
   await expect(
     page.getByRole('button', {
       name: 'Download MCP result (JSON)',
@@ -61,9 +60,7 @@ test('mixed MCP content renders literally, reports errors, and never fetches res
 })
 
 for (const tool of ['call_mcp_tool', 'mcp_protocol']) {
-  test(`${tool} loads full stored output inline only on request`, async ({
-    page,
-  }) => {
+  test(`${tool} loads full stored output inline only on request`, async ({ page }) => {
     let reads = 0
     await page.route('**/mcp-output.json', async (route) => {
       reads++
@@ -92,7 +89,7 @@ for (const tool of ['call_mcp_tool', 'mcp_protocol']) {
       .click()
     await expect(
       page.getByText('Full MCP output is stored separately.', { exact: false }),
-    ).toBeVisible()
+    ).toHaveCount(0)
     await expect(page.getByText('"origin"', { exact: false })).toHaveCount(0)
     await expect(
       page.getByRole('button', { name: /Download MCP result/ }),
@@ -104,9 +101,8 @@ for (const tool of ['call_mcp_tool', 'mcp_protocol']) {
     await expect(
       page.getByText('Complete retained MCP output', { exact: true }),
     ).toBeVisible()
-    await expect(
-      page.getByText('"finding": 42', { exact: false }),
-    ).toBeVisible()
+    await expect(page.getByText('Finding', { exact: true })).toBeVisible()
+    await expect(page.getByText('42', { exact: true })).toBeVisible()
     await expect(
       page.getByRole('button', { name: 'Load full output', exact: true }),
     ).toHaveCount(0)
@@ -119,9 +115,7 @@ for (const tool of ['call_mcp_tool', 'mcp_protocol']) {
   })
 }
 
-test('small MCP results need neither a download nor a full-output button', async ({
-  page,
-}) => {
+test('small MCP results need neither a download nor a full-output button', async ({ page }) => {
   await page.goto('/?fixture=mcp-protocol&view=tool&inline=1')
   await page
     .getByRole('button', { name: 'binary_session', exact: true })
@@ -132,9 +126,106 @@ test('small MCP results need neither a download nor a full-output button', async
   ).toHaveCount(0)
 })
 
-test('protocol discovery is explicit, paginated, and prompt insertion requires a separate click', async ({
-  page,
-}) => {
+test('compact MCP output deduplicates JSON, discloses details and keeps resource URIs inert', async ({ page }) => {
+  const resourceRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('never-fetch.invalid')) {
+      resourceRequests.push(request.url())
+    }
+  })
+  await page.goto('/?fixture=mcp-protocol&view=tool&scenario=structured')
+  const header = page.getByRole('button', { name: 'rea.search_strings', exact: true })
+  await expect(header).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('Distinct server output')).toHaveCount(0)
+  await header.press('Enter')
+
+  await expect(page.getByText('Distinct server output')).toBeVisible()
+  await expect(page.getByText('{"notice":"Distinct server JSON"}', { exact: true }))
+    .toBeVisible()
+  await expect(page.locator('pre').filter({ hasText: '"coverage"' })).toHaveCount(0)
+  await expect(page.getByText('Examined', { exact: true })).toHaveCount(0)
+  await page.getByText('Summary', { exact: true }).click()
+  await page.getByText('Coverage', { exact: true }).click()
+  await expect(page.getByText('Examined', { exact: true })).toBeVisible()
+  await expect(page.getByText('57', { exact: true })).toBeVisible()
+  await page.getByText('Items', { exact: true }).click()
+  await expect(page.getByRole('table').getByRole('row')).toHaveCount(11)
+  await page.getByRole('button', { name: 'Show more (1 remaining)' }).click()
+  await expect(page.getByRole('table').getByRole('row')).toHaveCount(12)
+  await page.getByText('Raw JSON', { exact: true }).click()
+  await expect(page.locator('pre').filter({ hasText: '"coverage"' })).toHaveCount(1)
+  await page.getByText('Input', { exact: true }).click()
+  await expect(page.locator('pre').filter({ hasText: '"pattern": "limux"' }))
+    .toBeVisible()
+
+  await expect(page.getByText('Long output', { exact: false })).toHaveCount(0)
+  await page.getByText('Text output', { exact: true }).click()
+  await expect(page.getByText('Long output', { exact: false })).toBeVisible()
+  const uri = 'https://never-fetch.invalid/evidence'
+  await expect(page.getByText(uri, { exact: true })).toHaveCount(0)
+  await page.getByText('complete-evidence', { exact: true }).click()
+  await expect(page.getByText(uri, { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: uri })).toHaveCount(0)
+  await expect(page.getByText('rea://evidence/unnamed', { exact: true })).toHaveCount(1)
+  await expect(page.getByText(/Resource:|Read explicitly|Protocol metadata/)).toHaveCount(
+    0,
+  )
+  await expect(page.getByRole('button', { name: 'Download resource link metadata' }))
+    .toHaveCount(0)
+  expect(resourceRequests).toEqual([])
+})
+
+test('built-in activity shows files, inspected descriptions and search page counts', async ({ page }) => {
+  let infoReads = 0
+  await page.route('**/stored-info.json', async (route) => {
+    infoReads++
+    await route.fulfill({ json: '{"description":"Reads a workspace file."}' })
+  })
+  await page.route('**/stored-search.json',
+    (route) => route.fulfill({ json: '{"servers":[{"name":"Local"}]}' }))
+
+  await page.goto('/?fixture=mcp-protocol&view=tool&scenario=builtins')
+  await expect(page.locator('[data-tool-call-id="running-copy"]')).toContainText(
+    'session://draft.pdf',
+  )
+  await expect(page.locator('[data-tool-call-id="copy"]')).toContainText(
+    'session://attachments/notes (2).pdf',
+  )
+  const info = page.getByRole('button', { name: 'Inspected shell' })
+  await expect(info).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('Runs a workspace command.')).toHaveCount(0)
+  await info.click()
+  await expect(page.getByText('Runs a workspace command.')).toBeVisible()
+  await expect(page.getByText('inputSchema', { exact: false })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Inspected list' })).not.toHaveAttribute(
+    'aria-expanded',
+  )
+  expect(infoReads).toBe(0)
+  await page.getByRole('button', { name: 'Inspected read_file' }).click()
+  await expect(page.getByText('Reads a workspace file.')).toBeVisible()
+  expect(infoReads).toBe(1)
+
+  await expect(page.locator('[data-tool-call-id="empty"]')).toContainText(
+    /Searched tools: missing\s*0 results/,
+  )
+  await expect(page.locator('[data-tool-call-id="page"]')).toContainText(
+    /Searched tools: read\s*2 results/,
+  )
+  await expect(page.locator('[data-tool-call-id="definition"]')).toContainText(
+    /Searched tools: read\s*1 result/,
+  )
+  await expect(page.locator('[data-tool-call-id="stored-search"]')).toContainText(
+    /Searched tools: all servers\s*1 result/,
+  )
+})
+
+test('explicit protocol output displays server instructions', async ({ page }) => {
+  await page.goto('/?fixture=mcp-protocol&view=tool&tool=mcp_protocol&inline=1')
+  await page.getByRole('button', { name: 'mcp_protocol', exact: true }).click()
+  await expect(page.getByText('Fixture instructions')).toBeVisible()
+})
+
+test('protocol discovery is explicit, paginated, and prompt insertion requires a separate click', async ({ page }) => {
   await page.goto('/?fixture=mcp-protocol')
   await expect(
     page.getByRole('status', { name: 'Protocol requests' }),
@@ -163,9 +254,7 @@ test('protocol discovery is explicit, paginated, and prompt insertion requires a
   ).toContain('Analyze {{ literal }}')
 })
 
-test('resource templates select an explicit URI read without fetching links', async ({
-  page,
-}) => {
+test('resource templates select an explicit URI read without fetching links', async ({ page }) => {
   await page.goto('/?fixture=mcp-protocol')
   await page.getByRole('combobox', { name: 'MCP protocol operation' }).click()
   await page

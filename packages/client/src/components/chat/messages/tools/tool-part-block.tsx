@@ -10,6 +10,7 @@ import { ShellBlock } from './shell-block'
 import { ShellGroupBlock } from './shell-group-block'
 import { SubagentBlock } from './subagent-block'
 import { EditTodoBlock, WriteTodoBlock } from './todo-block'
+import { CopyAttachmentBlock, InfoToolBlock, SearchMcpToolsBlock } from './tool-summary-blocks'
 import { WebFetchBlock } from './web-fetch-block'
 import { YieldBlock } from './yield-block'
 
@@ -38,6 +39,12 @@ export function ToolPartBlock(props: ToolRendererProps) {
       return <WebFetchBlock {...props} />
     case ToolNames.LIST_SKILLS_TOOL_NAME:
       return <ListSkillsBlock {...props} />
+    case ToolNames.COPY_ATTACHMENT_TOOL_NAME:
+      return <CopyAttachmentBlock {...props} />
+    case ToolNames.INFO_TOOL_NAME:
+      return <InfoToolBlock {...props} />
+    case ToolNames.SEARCH_MCP_TOOLS_NAME:
+      return <SearchMcpToolsBlock {...props} />
     case ToolNames.TASK_TOOL_NAME:
       return <SubagentBlock {...props} />
     case ToolNames.WRITE_PLAN_TOOL_NAME:
