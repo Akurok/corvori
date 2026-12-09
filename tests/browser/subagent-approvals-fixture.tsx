@@ -34,6 +34,7 @@ function View() {
       onContinueAgent={() => {}}
       hasActiveAgent={false}
       activeAgentName="Explore"
+      onDeleteError={console.error}
       onDismissError={() => {}}
       fileIndex={useWorkspaceFileIndex(session?._id,
         new URLSearchParams(location.search).has('scopedMentions'))}

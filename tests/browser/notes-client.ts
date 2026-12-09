@@ -1407,37 +1407,48 @@ export const notesClient = {
         name === 'chat:deleteWorkGroup' ||
         name === 'chat:deleteMessage')
     ) {
-      const { ctx, rows } = messageDb()
-      const deleted =
-        name === 'chat:deleteWorkGroup'
+      const hold = params.has('holdMessageDeletion')
+      if (hold) {
+        options?.optimisticUpdate?.(optimisticStore, args)
+        listeners.forEach((listener) => listener())
+      }
+      try {
+        if (hold) {
+          const response = await fetch('/fixture-message-deletion')
+          if (!response.ok) throw new Error('Message deletion rejected')
+        }
+        const { ctx, rows } = messageDb()
+        const deleted = name === 'chat:deleteWorkGroup'
           ? await deleteWorkGroup(ctx, args as unknown as DeleteWorkGroupArgs)
           : name === 'chat:deleteMessage'
-            ? await deleteMessage(
-                ctx,
-                args as Parameters<typeof deleteMessage>[1],
-              )
-            : name === 'chat:deleteMessageParts'
-              ? await deleteMessageParts(ctx, args as DeleteMessagePartsArgs)
-              : await deleteMessagesFrom(ctx, args as DeleteMessagesFromArgs)
-      const survivors = new Set(rows('messages').map((row) => row._id))
-      messages = deletionMessages()
-        .filter((row) => survivors.has(row._id))
-        .map((row) => ({
-          ...row,
-          segments: rows('messageContents')
-            .filter((s) => s.messageId === row._id)
-            .map((s) => ({
-              segmentIndex: Number(s.segmentIndex),
-              sizeBytes: Number(s.sizeBytes),
-              parts: s.parts as UIMessage['parts'],
-            })),
-        }))
-      sessionStorage.setItem(
-        'delete-steps-transcript',
-        JSON.stringify(messages),
-      )
-      refresh()
-      return deleted
+          ? await deleteMessage(
+            ctx,
+            args as Parameters<typeof deleteMessage>[1],
+          )
+          : name === 'chat:deleteMessageParts'
+          ? await deleteMessageParts(ctx, args as DeleteMessagePartsArgs)
+          : await deleteMessagesFrom(ctx, args as DeleteMessagesFromArgs)
+        const survivors = new Set(rows('messages').map((row) => row._id))
+        messages = deletionMessages()
+          .filter((row) => survivors.has(row._id))
+          .map((row) => ({
+            ...row,
+            segments: rows('messageContents')
+              .filter((s) => s.messageId === row._id)
+              .map((s) => ({
+                segmentIndex: Number(s.segmentIndex),
+                sizeBytes: Number(s.sizeBytes),
+                parts: s.parts as UIMessage['parts'],
+              })),
+          }))
+        sessionStorage.setItem(
+          'delete-steps-transcript',
+          JSON.stringify(messages),
+        )
+        return deleted
+      } finally {
+        refresh()
+      }
     }
     if (attachmentActions && name === 'chat:deleteMessageAttachment') {
       options?.optimisticUpdate?.(optimisticStore, args)

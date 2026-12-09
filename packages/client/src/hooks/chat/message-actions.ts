@@ -1,6 +1,7 @@
 import { useMessageStore } from '@/hooks/chat/messages'
 import { useActiveSession } from '@/hooks/chat/session'
 import { useStreamStore } from '@/hooks/chat/stream'
+import { flattenWindowPages } from '@/lib/chat/message-window-pages'
 import { attachmentPartSelection, type PartAddress } from '@/lib/chat/parts'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -284,7 +285,9 @@ export function useDeleteMessageAttachment() {
 
 export function useDeleteWorkGroup() {
   const messageStore = useMessageStore()
-  const remove = useMutation(api.chat.deleteWorkGroup)
+  const remove = useMutation(api.chat.deleteWorkGroup).withOptimisticUpdate(
+    removeWorkGroupFromPages,
+  )
 
   return useCallback(
     async (args: DeleteWorkGroupArgs) => {
@@ -335,6 +338,41 @@ function removeMessagePartsFromPages(
       ) return [message]
       return retainedMessageParts(message, remove, message.hasNewerSegments)
     }))
+}
+
+function removeWorkGroupFromPages(
+  store: OptimisticLocalStore,
+  { selections }: DeleteWorkGroupArgs,
+) {
+  const pages = store.getAllQueries(api.chat.messagesWindow)
+    .flatMap(({ value }) => value ?? [])
+  const messages = new Map(
+    flattenWindowPages(pages).map((message) => [message._id, message]),
+  )
+  const removals = new Map<string, ReturnType<typeof partRemovalFilter>>()
+
+  for (const { messageId, segments } of selections) {
+    const message = messages.get(messageId)
+    if (!message) return
+    const matches = segments.every(({ addresses, expected }) =>
+      matchesPartSelection(
+        message.selectedVersion,
+        message.segments,
+        addresses,
+        expected,
+      )
+    )
+    if (!matches) return
+    const addresses = segments.flatMap((segment) => segment.addresses)
+    removals.set(messageId, partRemovalFilter(addresses))
+  }
+
+  updateMessagePages(store, (page) => page.flatMap((message) => {
+    const remove = removals.get(message._id)
+    return remove
+      ? retainedMessageParts(message, remove, message.hasNewerSegments)
+      : [message]
+  }))
 }
 
 function retainedMessageParts(

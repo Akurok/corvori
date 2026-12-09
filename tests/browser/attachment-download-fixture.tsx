@@ -138,7 +138,7 @@ function AttachmentGalleryFixture() {
       <ConvexProvider client={attachmentClient}>
         <ConvexQueryCacheProvider>
           <ChatMessagesProvider>
-            <DeleteConfirmationProvider>
+            <DeleteConfirmationProvider onError={console.error}>
               <AttachmentUrlProvider />
               <MessageHighlightProvider>
                 <AttachmentGalleryMessage />
@@ -215,7 +215,7 @@ export function AttachmentDownloadFixture() {
     <ConvexProvider client={attachmentClient}>
       <ConvexQueryCacheProvider>
         <ChatMessagesProvider>
-          <DeleteConfirmationProvider>
+          <DeleteConfirmationProvider onError={console.error}>
             <AttachmentUrlProvider />
             {params.has('native') ? (
               <NativeAttachmentMessages />

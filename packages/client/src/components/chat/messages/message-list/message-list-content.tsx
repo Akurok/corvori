@@ -14,7 +14,6 @@ import { createContext, type CSSProperties, type ReactElement, type ReactNode, t
 import type { CustomItemComponentProps, WindowVirtualizerHandle } from 'virtua'
 
 import { EmptyMessage } from '../../empty-message'
-import { DeleteConfirmationProvider } from '../context-menu/delete-confirmations'
 import { useRowTransitions, VirtualizedRowTransition } from '../virtualized-row-transition'
 import { VirtualizedRowsContext } from './message-list-context'
 import { MessageMenuGap } from './message-menu-gap'
@@ -42,15 +41,7 @@ type MessageListContentProps = {
   messages: MessageRowsProps
 }
 
-export function MessageListContent(props: MessageListContentProps) {
-  return (
-    <DeleteConfirmationProvider>
-      <TranscriptContent {...props} />
-    </DeleteConfirmationProvider>
-  )
-}
-
-function TranscriptContent({
+export function MessageListContent({
   revealed,
   isEmpty,
   showLoadingIndicator,

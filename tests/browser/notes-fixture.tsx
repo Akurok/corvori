@@ -3,6 +3,7 @@ import { ChatSessionView } from '@/components/chat/chat-session-view'
 import { AppearanceSettings } from '@/components/chat/entities/user/appearance-settings'
 import { settingsFormSchema } from '@/components/chat/entities/user/settings-schema'
 import { defaultSettingsValues } from '@/components/chat/entities/user/user-settings-values'
+import { DeleteConfirmationProvider } from '@/components/chat/messages/context-menu/delete-confirmations'
 import { HiddenChip } from '@/components/chat/messages/hidden-chip'
 import { MessageHighlightProvider } from '@/components/chat/messages/message-highlight-context'
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
@@ -335,6 +336,7 @@ function Composer() {
       onRunCommand={async () => {}}
       onContinueAgent={noop}
       hasActiveAgent={false}
+      onDeleteError={console.error}
       onDismissError={noop}
       fileIndex={useWorkspaceFileIndex(undefined, false)}
     />
@@ -353,8 +355,7 @@ export function NotesFixture() {
 function NotesSession() {
   return (
     <ConvexProvider client={notesClient}>
-      {(composerParams.has('rejectQuoteRemoval') ||
-        composerParams.has('holdAttachmentDeletion')) && <Toaster />}
+      {composerParams.has('rejectQuoteRemoval') && <Toaster />}
       {composerParams.has('liveAuthors') && <AvatarUrlProvider />}
       {composerParams.has('attachmentActions') && <AttachmentUrlProvider />}
       {composerParams.has('liveAuthors') && (
@@ -371,6 +372,8 @@ function NotesSession() {
           composerParams.has('editHistory') ||
           composerParams.has('keyboardEdit') ||
           composerParams.has('activeAgent') ||
+          composerParams.has('holdMessageDeletion') ||
+          composerParams.has('holdAttachmentDeletion') ||
           composerParams.has('replyQuoteEditing') ? (
           <ChatSearchProvider>
             <ChatSession
@@ -387,7 +390,9 @@ function NotesSession() {
                   <Composer />
                 </ChatSearchProvider>
               ) : (
-                <Transcript />
+                <DeleteConfirmationProvider onError={console.error}>
+                  <Transcript />
+                </DeleteConfirmationProvider>
               )}
             </StreamStoreProvider>
           </ChatMessagesProvider>

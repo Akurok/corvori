@@ -37,6 +37,8 @@ export function ChatSession({ sessionId, ...props }: ChatSessionProps) {
 
 type ChatSessionContentProps = Omit<ChatSessionProps, 'sessionId'>
 
+type LocalError = { error: Error; revealDock: boolean }
+
 function EvalCompletionNotifier({
   sessionId,
   requestId,
@@ -89,16 +91,21 @@ function ChatSessionContent({
   const [dismissedKeys, setDismissedKeys] = useState(() => new Set<string>()) // dprint-ignore
   const [pendingEvalRequestIds, setPendingEvalRequestIds] = useState<string[]>([])
   const streamError = useChatError(dismissedKeys)
-  const [localError, setLocalError] = useState<Error | null>(null)
-  const error = localError ?? streamError
+  const [localError, setLocalError] = useState<LocalError | null>(null)
+  const error = localError?.error ?? streamError
 
   const handleError = useCallback(
-    (error: unknown) => {
+    (error: unknown, revealDock = false) => {
       const resolved = error instanceof Error ? error : new Error(String(error))
-      setLocalError(resolved)
+      setLocalError({ error: resolved, revealDock })
       onError?.(resolved)
     },
     [onError],
+  )
+
+  const handleDeleteError = useCallback(
+    (error: Error) => handleError(error, true),
+    [handleError],
   )
 
   useEffect(() => {
@@ -274,6 +281,7 @@ function ChatSessionContent({
         topPadding={useNavPadding()}
         status={status}
         error={error}
+        revealError={localError?.revealDock}
         onSubmit={handleSubmit}
         onStop={handleAbort}
         onRunCommand={handleRunCommand}
@@ -283,6 +291,7 @@ function ChatSessionContent({
         activeAgentDisplay={activeAgentDisplay}
         onInitialPositionSettled={onInitialPositionSettled}
         focusComposerOnMount={focusComposerOnMount}
+        onDeleteError={handleDeleteError}
         onDismissError={handleDismissError}
         fileIndex={fileIndex}
       />

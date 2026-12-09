@@ -130,7 +130,7 @@ export function ScriptMenusFixture() {
     <ConvexProvider client={client}>
       <ConvexQueryCacheProvider>
         <ChatMessagesProvider>
-          <DeleteConfirmationProvider>
+          <DeleteConfirmationProvider onError={console.error}>
             <MessageEditProvider
               onEdit={({ content }) => setSavedMarkdown(content ?? '')}
             >

@@ -403,7 +403,9 @@ test('restores a message containing only an attachment when deletion fails', asy
     completeDeletion(409)
   }
   await expect(attachment).toBeVisible()
-  await expect(page.getByText('Attachment deletion rejected')).toBeVisible()
+  const alert = page.locator('[data-slot="chat-dock-alert"]').getByRole('alert')
+  await expect(alert).toContainText('Attachment deletion rejected')
+  await expect(alert).toBeInViewport()
 })
 
 test('opens the message menu just beyond the bottom and side of its highlight', async ({

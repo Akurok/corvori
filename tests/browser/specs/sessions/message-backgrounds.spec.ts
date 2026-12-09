@@ -6,6 +6,17 @@ const surface = (id: string) => `${bounds}[data-palette-message-id="${id}"]`
 const row = (id: string, kind: string) =>
   `[data-slot="virtualized-item"][data-message-id="${id}"][data-row-kind="${kind}"]`
 
+async function holdMessageDeletion(page: Page, query = '') {
+  const response = Promise.withResolvers<number>()
+  await page.route('**/fixture-message-deletion', async (route) => {
+    await route.fulfill({ status: await response.promise })
+  })
+  await page.goto(
+    `/?fixture=notes&id=notes&backgrounds&deleteSteps&holdMessageDeletion${query}`,
+  )
+  return response.resolve
+}
+
 async function openTranscript(page: Page, query = '') {
   await page.goto(`/?fixture=notes&id=notes&backgrounds${query}`)
   await expect(page.locator(surface('work')).first()).toBeVisible()
@@ -852,19 +863,71 @@ test('Delete all on the final block reaches a later message outside the window',
   ).toHaveCount(0)
 })
 
-test('a rejected range leaves the dialog open and preserves the transcript', async ({
-  page,
-}) => {
+test('a rejected final message deletion closes the dialog and restores the message', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
-  await page.goto('/?fixture=notes&id=notes&backgrounds&deleteSteps&busyDelete')
-  await page.getByText('Final step', { exact: true }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Delete Block' }).click()
+  const completeDeletion = await holdMessageDeletion(page)
+  const message = page.getByText('Content for sibling', { exact: true })
+  const dialog = page.getByRole('alertdialog', { name: 'Delete this message?' })
+  try {
+    await message.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete Message' }).click()
+    await expect(dialog.getByRole('button', { name: 'Delete all' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(message).toHaveCount(0)
+  } finally {
+    completeDeletion(409)
+  }
+  await expect(message).toBeVisible()
+  const alert = page.locator('[data-slot="chat-dock-alert"]').getByRole('alert')
+  await expect(alert).toHaveText('Message deletion rejected')
+  await expect(alert).toBeInViewport()
+  await alert.getByRole('button', { name: 'Dismiss error' }).click()
+  await expect(alert).toHaveCount(0)
+})
+
+test('a rejected range restores the transcript and shows a chat alert', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  const completeDeletion = await holdMessageDeletion(page, '&busyDelete')
+  const final = page.getByText('Final step', { exact: true })
+  const sibling = page.getByText('Content for sibling', { exact: true })
   const dialog = page.getByRole('alertdialog')
-  await dialog.getByRole('button', { name: 'Delete all', exact: true }).click()
-  await expect(dialog.getByRole('alert')).toContainText('Session is busy')
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByText('Final step', { exact: true })).toBeVisible()
-  await expect(
-    page.getByText('Content for sibling', { exact: true }),
-  ).toBeVisible()
+  try {
+    await final.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete Block' }).click()
+    await dialog.getByRole('button', { name: 'Delete all', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(final).toHaveCount(0)
+    await expect(sibling).toHaveCount(0)
+  } finally {
+    completeDeletion(200)
+  }
+  const alert = page.locator('[data-slot="chat-dock-alert"]').getByRole('alert')
+  await expect(alert).toHaveText('Session is busy')
+  await expect(alert).toBeInViewport()
+  await expect(final).toBeVisible()
+  await expect(sibling).toBeVisible()
+})
+
+test('a rejected work group deletion restores the folded steps', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  const completeDeletion = await holdMessageDeletion(page, '&workSummaryDelete')
+  const summary = page.getByRole('button', { name: /Expand work: Read 3 files/ })
+  const prefix = page.getByText('Keep prefix', { exact: true })
+  const final = page.getByText('Final step', { exact: true })
+  const dialog = page.getByRole('alertdialog', { name: 'Delete this work group?' })
+  try {
+    await summary.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete Group' }).click()
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(summary).toHaveCount(0)
+    await expect(prefix).toBeVisible()
+    await expect(final).toBeVisible()
+  } finally {
+    completeDeletion(409)
+  }
+  await expect(summary).toBeVisible()
+  await expect(page.locator('[data-slot="chat-dock-alert"]').getByRole('alert'))
+    .toHaveText('Message deletion rejected')
 })

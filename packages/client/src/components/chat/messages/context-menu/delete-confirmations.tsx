@@ -3,7 +3,6 @@ import { useDeleteMessage, useDeleteMessageAttachment, useDeleteMessageParts, us
 import { createUsableContext } from '@/hooks/context'
 import { attachmentPartSelection } from '@/lib/chat/parts'
 import { extractErrorMessage } from '@/lib/errors'
-import { toastError } from '@/lib/notifications'
 import { useState } from 'react'
 
 import type { DeletionTarget } from './deletion-target'
@@ -13,18 +12,24 @@ const [ConfirmDeletionContext, useConfirmDeletion] = createUsableContext<
 >('ConfirmDeletion')
 export { useConfirmDeletion }
 
-/** Keeps confirmation and failures mounted when an optimistic update removes the row. */
+/** Keeps the confirmation independent of its virtualized row. */
 export function DeleteConfirmationProvider({
   children,
+  onError,
 }: {
   children: React.ReactNode
+  onError: (error: Error) => void
 }) {
   const [target, setTarget] = useState<DeletionTarget | null>(null)
   return (
     <ConfirmDeletionContext value={setTarget}>
       {children}
       {target && (
-        <DeleteConfirmation target={target} onClose={() => setTarget(null)} />
+        <DeleteConfirmation
+          target={target}
+          onClose={() => setTarget(null)}
+          onError={onError}
+        />
       )}
     </ConfirmDeletionContext>
   )
@@ -33,9 +38,11 @@ export function DeleteConfirmationProvider({
 function DeleteConfirmation({
   target,
   onClose,
+  onError,
 }: {
   target: DeletionTarget
   onClose: () => void
+  onError: (error: Error) => void
 }) {
   const deleteMessage = useDeleteMessage()
   const deleteParts = useDeleteMessageParts()
@@ -48,17 +55,13 @@ function DeleteConfirmation({
     ? target.args.selections.at(-1)!.messageId
     : target.messageId
   const hasNewer = useHasNewerMessages(lastId)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
   const canDeleteAll = hasNewer || target.hasLaterParts
   const title = target.kind === 'attachment'
     ? 'Delete attachment?'
     : `Delete this ${target.noun}?`
 
   async function remove(all: boolean) {
-    const closeImmediately = target.kind === 'attachment'
-    if (closeImmediately) onClose()
-    else setPending(true)
+    onClose()
 
     try {
       if (all) {
@@ -74,15 +77,9 @@ function DeleteConfirmation({
       } else {
         await deleteMessage(target.messageId)
       }
-      if (!closeImmediately) onClose()
     } catch (cause) {
-      const fallback = 'Could not delete the selection.'
-      if (closeImmediately) {
-        toastError(cause, fallback)
-        return
-      }
-      setError(extractErrorMessage(cause, fallback))
-      setPending(false)
+      const message = extractErrorMessage(cause, 'Could not delete the selection.')
+      onError(new Error(message))
     }
   }
 
@@ -90,7 +87,7 @@ function DeleteConfirmation({
     <AlertDialog
       open
       onOpenChange={(open) => {
-        if (!open && !pending) onClose()
+        if (!open) onClose()
       }}
     >
       <AlertDialog.Content
@@ -119,16 +116,14 @@ function DeleteConfirmation({
             This action cannot be undone.
           </AlertDialog.Description>
         </AlertDialog.Header>
-        {error && <p role='alert'>{error}</p>}
         <AlertDialog.Footer
           className={canDeleteAll
             ? 'grid grid-cols-2 sm:grid-cols-3'
             : 'grid grid-cols-2'}
         >
-          <AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
+          <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
           {canDeleteAll && (
             <AlertDialog.Action
-              disabled={pending}
               variant='destructive'
               onClick={() => void remove(true)}
             >
@@ -139,7 +134,6 @@ function DeleteConfirmation({
             className={canDeleteAll
               ? 'col-span-2 w-[calc(50%-0.25rem)] justify-self-center sm:col-span-1 sm:w-auto sm:justify-self-stretch'
               : undefined}
-            disabled={pending}
             variant='destructive'
             onClick={() => void remove(false)}
           >
