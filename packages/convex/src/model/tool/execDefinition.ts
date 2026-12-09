@@ -67,8 +67,15 @@ export async function createExecTools(
     }),
     [ToolNames.INFO_TOOL_NAME]: tool({
       ...infoTool,
-      execute: async input =>
-        discoverExecTool(await getRuntime(), ToolNames.INFO_TOOL_NAME, input),
+      execute: async input => {
+        const definition = await discoverExecTool(
+          await getRuntime(),
+          ToolNames.INFO_TOOL_NAME,
+          input,
+        )
+        // Convex reserves $-prefixed object keys in the persisted tool result.
+        return JSON.stringify(definition)
+      },
     }),
   }
 }

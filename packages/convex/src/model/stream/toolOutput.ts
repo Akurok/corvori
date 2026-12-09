@@ -11,6 +11,14 @@ import type { StoredExecResult } from '../workspaceExec/resultRefs'
 /** Size threshold for tool outputs to be offloaded as blobs to the storage. */
 export const OFFLOAD_THRESHOLD = 8_000
 
+/** Detects fields that Convex can't store inline in a JSON tool result. */
+export function hasReservedOutputKeys(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  return Object.entries(value).some(([key, child]) =>
+    key.startsWith('$') || hasReservedOutputKeys(child)
+  )
+}
+
 const PREVIEW_STRING_HEAD = 1_500
 const PREVIEW_STRING_TAIL = 1_500
 const PREVIEW_TERM_TAIL = 8_000

@@ -59,6 +59,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       clearInterval(progress)
       operations.delete(request.id)
       answer(request.id, {
+        structuredContent: args.includeSchema
+          ? { example: { $schema: 'urn:fixture' } }
+          : undefined,
         content: [
           {
             type: 'text',

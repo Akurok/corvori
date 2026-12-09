@@ -11,9 +11,10 @@ import { createTaskTool } from '@cv/convex/model/tool/task'
 import { directMcpExecutionName } from '@cv/core/mcp-tool-selection'
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
-import { convertToModelMessages, readUIMessageStream, streamText, tool, type ToolSet, toUIMessageStream, type UIMessage } from 'ai'
+import { convertToModelMessages, jsonSchema, readUIMessageStream, streamText, tool, type ToolSet, toUIMessageStream, type UIMessage } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { expect, mock, test } from 'bun:test'
+import { convexToJson, type Value } from 'convex/values'
 import { z } from 'zod'
 
 async function runtimeFor(targets: ToolSet) {
@@ -287,13 +288,23 @@ test('exec is replayed under its own name and rejected when tools are disabled',
 })
 
 test('direct discovery reads live tools beyond the frozen provider list', async () => {
+  const schema = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object' as const,
+    properties: {
+      path: { type: 'string' as const },
+      text: { $ref: '#/$defs/text' },
+    },
+    required: ['path', 'text'],
+    $defs: { text: { type: 'string' as const } },
+  }
   const runtime = await runtimeFor({
     read_file: tool({ inputSchema: z.strictObject({ path: z.string() }) }),
   })
   const live = await runtimeFor({
     write_file: tool({
       description: 'Write a file\nPass its new contents.',
-      inputSchema: z.strictObject({ path: z.string(), text: z.string() }),
+      inputSchema: jsonSchema(schema),
     }),
   })
   runtime.refreshLiveTools = async () => live
@@ -308,15 +319,26 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
   }))
 
   const info = await run(runtime, 'info', { name: 'write_file' })
-  expect(info.message.parts).toContainEqual(expect.objectContaining({
-    type: 'tool-info',
-    state: 'output-available',
-    output: {
-      name: 'write_file',
-      description: 'Write a file\nPass its new contents.',
-      inputSchema: expect.objectContaining({ required: ['path', 'text'] }),
-    },
-  }))
+  const result = info.message.parts.find(part => part.type === 'tool-info')
+  if (!result || !('output' in result) || typeof result.output !== 'string') {
+    throw new Error('Expected a JSON text result from info')
+  }
+  expect(result.state).toBe('output-available')
+  expect(JSON.parse(result.output)).toEqual({
+    name: 'write_file',
+    description: 'Write a file\nPass its new contents.',
+    inputSchema: schema,
+  })
+  expect(() => convexToJson(info.message.parts as Value)).not.toThrow()
+  const replay = await run(runtime, '', {}, info.message)
+  expect(replay.request.prompt).toContainEqual({
+    role: 'tool',
+    content: [expect.objectContaining({
+      type: 'tool-result',
+      toolName: 'info',
+      output: { type: 'text', value: result.output },
+    })],
+  })
 
   const disabled = await run(runtime, 'info', { name: 'read_file' })
   expect(disabled.message.parts).toContainEqual(expect.objectContaining({
@@ -446,7 +468,7 @@ test('a same-schema implementation switch refuses the old native alias and expos
   const discovery = await run(mcp, 'info', { name: 'web_fetch' })
   expect(discovery.message.parts).toContainEqual(expect.objectContaining({
     type: 'tool-info',
-    output: expect.objectContaining({ name: 'web_fetch' }),
+    output: expect.stringContaining('"name":"web_fetch"'),
   }))
 })
 
