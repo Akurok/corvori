@@ -2,7 +2,7 @@ import { snapshotGitPaths } from '@cv/sidecar/shell/sandbox/ignore-snapshot'
 import { linkedWorktrees } from '@cv/sidecar/shell/sandbox/worktrees'
 import { expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -37,6 +37,45 @@ test('each launch snapshots Git exclusions and preserves dependency reads', asyn
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test.each([false, true])(
+  'scans selected sources inside a parent ignore (local repository: %s)',
+  async (hasLocalRepository) => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'cv-source-git-')))
+    const parent = join(base, 'parent')
+    const source = join(parent, 'ignored', 'source')
+    const emptyRepo = join(base, 'empty.git')
+    const parentIndex = join(parent, '.git', 'index')
+    const parentRules = join(parent, '.gitignore')
+    try {
+      await mkdir(source, { recursive: true })
+      execFileSync('git', ['init', '--quiet', parent])
+      execFileSync('git', ['init', '--quiet', '--bare', emptyRepo])
+      await writeFile(parentRules, 'ignored/\n')
+      execFileSync('git', ['add', '--', '.gitignore'], { cwd: parent })
+      const indexBefore = await readFile(parentIndex)
+
+      const localRules = join(source, '.gitignore')
+      const hidden = join(source, 'hidden.private')
+      await writeFile(localRules, '*.private\n')
+      await writeFile(hidden, 'fixture')
+      await writeFile(join(source, 'draft.md'), 'fixture')
+      if (hasLocalRepository) {
+        execFileSync('git', ['init', '--quiet', source])
+        await writeFile(join(source, 'tracked.private'), 'fixture')
+        execFileSync('git', ['add', '-f', '--', 'tracked.private'], { cwd: source })
+      }
+
+      const result = await snapshotGitPaths(source, emptyRepo, [source])
+      expect(result.hidden).toEqual([hidden])
+      expect(result.readOnly).toContain(localRules)
+      expect(await readFile(parentIndex)).toEqual(indexBefore)
+      expect((await snapshotGitPaths(parent)).hidden).toContain(join(parent, 'ignored'))
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
+  },
+)
 
 test('snapshots nested repositories and makes their linked metadata read-only', async () => {
   const base = await realpath(

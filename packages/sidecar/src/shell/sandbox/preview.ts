@@ -31,14 +31,14 @@ type FilesystemPolicyInput = Awaited<ReturnType<typeof sandboxRoots>> & {
 
 async function snapshotsFor(
   roots: string[],
-  personal: string[],
+  isolatedRoots: string[],
   emptyRepo: string,
 ) {
   const directories = await Promise.all(
     roots.map(async (root) => (await stat(root)).isDirectory() ? root : undefined),
   )
   return Promise.all(directories.filter((root) => root !== undefined).map(
-    (root) => snapshotGitPaths(root, emptyRepo, personal.includes(root)),
+    (root) => snapshotGitPaths(root, emptyRepo, isolatedRoots),
   ))
 }
 
@@ -61,7 +61,12 @@ async function filesystemPolicy(input: FilesystemPolicyInput) {
     emptyRepo,
   ])
   const workspaceRoots = [...new Set([...roots, ...personal])]
-  const workspaceSnapshots = await snapshotsFor(workspaceRoots, personal, emptyRepo)
+  const isolatedRoots = [...personal, ...input.projectRoots]
+  const workspaceSnapshots = await snapshotsFor(
+    workspaceRoots,
+    isolatedRoots,
+    emptyRepo,
+  )
   const workspaceHidden = workspaceSnapshots.flatMap((snapshot) => snapshot.hidden)
   const worktrees = await linkedWorktrees(
     input.projectRoots,

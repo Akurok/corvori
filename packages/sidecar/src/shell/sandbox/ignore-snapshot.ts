@@ -12,7 +12,7 @@ const dependencies = new Set(['node_modules', '.venv'])
 export async function snapshotGitPaths(
   directory: string,
   emptyRepo?: string,
-  personal = false,
+  isolatedRoots: readonly string[] = [],
 ) {
   const root = await realpath(directory)
   const hidden = new Set<string>()
@@ -27,7 +27,9 @@ export async function snapshotGitPaths(
         env: { ...process.env, LC_ALL: 'C' },
         timeout: 10000,
       })
-      if (personal && stdout.replace(/\r?\n$/, '') !== root) {
+      const repositoryRoot = resolve(stdout.replace(/\r?\n$/, ''))
+      if (isolatedRoots.includes(root) && repositoryRoot !== root) {
+        // Use the selected root's ignore rules instead of its parent's Git index.
         gitArgs = ['--git-dir', emptyRepo, '--work-tree', root]
       }
     } catch (error) { // dprint-ignore
@@ -72,6 +74,7 @@ async function addIgnoredPaths(
     ],
     {
       cwd: root,
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
       maxBuffer: 16 * 1024 * 1024,
       encoding: 'buffer',
       timeout: 30_000,
