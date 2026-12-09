@@ -59,7 +59,7 @@ export function HelpDialogButton({
             <Dialog.Title>{title}</Dialog.Title>
           </Dialog.Header>
         )}
-        <div className="h-full flex-1 overflow-y-auto">{children}</div>
+        <div className="h-full flex-1 overflow-y-auto pe-3">{children}</div>
       </Dialog.Content>
     </Dialog>
   )
