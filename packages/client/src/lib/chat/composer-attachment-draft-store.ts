@@ -1,4 +1,6 @@
-import { APP_ID } from '@cv/core/const'
+import { attachmentKind } from '@cv/core/attachment-analysis'
+import { canEmbedAttachmentText, fitsAttachmentImageDimensions } from '@cv/core/attachment-embedding'
+import { APP_ID, ATTACHMENT_IMAGE_HARD_LIMIT_BYTES } from '@cv/core/const'
 
 import type { PendingFilePart, SharedAttachment } from './types'
 
@@ -18,7 +20,20 @@ export function sharedFilePart(share: SharedAttachment): PendingFilePart {
     mediaType: share.mediaType,
     url: `attachment:${share.fileId}`,
     share,
+    canEmbed: canEmbedSharedFile(share),
   }
+}
+
+function canEmbedSharedFile(share: SharedAttachment) {
+  const { mediaType, byteLength, previewUrl, imageDimensions } = share
+  if (attachmentKind(mediaType) === 'image' && mediaType !== 'image/svg+xml') {
+    // The server stores only previews that passed its byte limit.
+    return !!previewUrl || (
+      byteLength < ATTACHMENT_IMAGE_HARD_LIMIT_BYTES
+      && (!imageDimensions || fitsAttachmentImageDimensions(imageDimensions))
+    )
+  }
+  return canEmbedAttachmentText(share)
 }
 
 type DraftRecord = {
@@ -58,9 +73,9 @@ export async function writeComposerAttachmentDraft(
     db = await openDatabase()
     const transaction = db.transaction(STORE_NAME, 'readwrite')
     const store = transaction.objectStore(STORE_NAME)
-    if (attachments.length > 0)
+    if (attachments.length > 0) {
       store.put({ key, attachments } satisfies DraftRecord)
-    else store.delete(key)
+    } else store.delete(key)
     await transactionDone(transaction)
     unsavedMoves.delete(key)
   } catch {

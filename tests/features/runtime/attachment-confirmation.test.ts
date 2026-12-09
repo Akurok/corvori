@@ -6,6 +6,7 @@ import { confirmWithDimensions, prepareConfirmation } from '@cv/convex/model/att
 import { attachmentProviderImage } from '@cv/convex/model/attachments/providerContent'
 import type { ConfirmAttachmentArgs } from '@cv/convex/validators/attachments'
 import { ATTACHMENT_ANALYSIS_BYTES } from '@cv/core/attachment-analysis'
+import { ATTACHMENT_IMAGE_TARGET_BYTES } from '@cv/core/const'
 import { thumbnailImage } from '@cv/sidecar/io/image'
 import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 import sharp from 'sharp'
@@ -166,7 +167,7 @@ test('confirms native SVG without storing a generated preview', async () => {
   expect(f.rows('attachmentFiles')[0]?.previewStorageId).toBeUndefined()
 })
 
-test('stores a server thumbnail of a large raster for the model', async () => {
+test('stores a resized preview even if it exceeds the image byte target', async () => {
   const image = await sharp({
     create: { width: 1400, height: 700, channels: 3, background: '#10a030' },
   }).png().toBuffer()
@@ -181,7 +182,12 @@ test('stores a server thumbnail of a large raster for the model', async () => {
       if (String(url).endsWith('/io/image/thumbnail')) {
         const input = JSON.parse(String(init?.body))
         expect(input.imageUrl).toBe(originalUrl)
-        return Response.json(await thumbnailImage(input))
+        const { data, contentType } = await thumbnailImage(input)
+        const padded = Buffer.concat([
+          Buffer.from(data, 'base64'),
+          Buffer.alloc(ATTACHMENT_IMAGE_TARGET_BYTES),
+        ])
+        return Response.json({ contentType, data: padded.toString('base64') })
       }
       const range = new Headers(init?.headers).get('range')
       return new Response(new Uint8Array(image), range
@@ -205,6 +211,7 @@ test('stores a server thumbnail of a large raster for the model', async () => {
       imageDimensions: { width: 1400, height: 700 },
     })
     const preview = f.getPreview()!
+    expect(preview.size).toBeGreaterThan(ATTACHMENT_IMAGE_TARGET_BYTES)
     const modelImage = await attachmentProviderImage(f.action, {
       ...result,
       storageId: args.storageId,

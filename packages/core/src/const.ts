@@ -42,7 +42,9 @@ export const ATTACHMENT_READ_MAX_BYTES = FILE_TEXT_MAX_BYTES
 export const ATTACHMENT_READ_DEFAULT_BYTES = ATTACHMENT_READ_MAX_BYTES
 
 /** Limits for attaching image previews to provider requests. */
-export const ATTACHMENT_IMAGE_BYTE_LIMIT = 1024 * 1024
+export const ATTACHMENT_IMAGE_TARGET_BYTES = 1024 * 1024
+export const ATTACHMENT_IMAGE_HARD_LIMIT_BYTES = 5 * 1024 * 1024
+export const ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES = 20 * 1024 * 1024
 export const ATTACHMENT_IMAGE_MAX_DIMENSION = 1000
 
 /** Compact edit_todo statuses mapped to their stored counterparts. */

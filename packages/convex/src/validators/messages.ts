@@ -197,8 +197,12 @@ export const sendMessageArgsValidator = v.object({
         v.object({
           id: v.id('attachments'),
           data: v.optional(v.string()), // used for client optimistic updates
+          embed: v.optional(v.boolean()),
         }),
-        v.object({ shareUrl: v.string() }),
+        v.object({
+          shareUrl: v.string(),
+          embed: v.optional(v.boolean()),
+        }),
       ),
     ),
   ),
@@ -284,9 +288,7 @@ export const deleteMessagesFromArgsValidator = v.object({
   from: v.optional(addressedPartSelectionValidator),
 })
 
-export type DeleteMessagesFromArgs = Infer<
-  typeof deleteMessagesFromArgsValidator
->
+export type DeleteMessagesFromArgs = Infer<typeof deleteMessagesFromArgsValidator>
 
 export const deleteMessagePartsArgsValidator = v.object({
   messageId: v.id('messages'),
@@ -295,9 +297,7 @@ export const deleteMessagePartsArgsValidator = v.object({
   from: v.optional(partAddressValidator),
 })
 
-export type DeleteMessagePartsArgs = Infer<
-  typeof deleteMessagePartsArgsValidator
->
+export type DeleteMessagePartsArgs = Infer<typeof deleteMessagePartsArgsValidator>
 
 export const deleteWorkGroupArgsValidator = v.object({
   selections: v.array(
@@ -394,7 +394,9 @@ export const messageContentSchema = v.object({
   segmentIndex: v.number(),
   parts: v.array(v.any()),
   /** Reserved store numbers keyed by exec cell and call sequence. */
-  execResultReservations: v.optional(v.record(v.string(), v.record(v.string(), v.number()))),
+  execResultReservations: v.optional(
+    v.record(v.string(), v.record(v.string(), v.number())),
+  ),
   pathApprovalBindings: v.optional(v.array(v.object({
     toolCallId: v.string(),
     fingerprint: v.string(),

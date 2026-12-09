@@ -10,6 +10,7 @@ import type { PendingFilePart, PendingMessage, SharedAttachment } from '@/lib/ch
 import { toastError } from '@/lib/notifications'
 import { generateId } from '@/lib/utils'
 import { attachmentKind } from '@cv/core/attachment-analysis'
+import { ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import { attachmentNameSuffix, suffixFilename } from '@cv/core/utils/attachment-names'
 import type { Editor } from '@tiptap/react'
 import type { RefObject } from 'react'
@@ -162,8 +163,7 @@ export function useComposerAttachments({
       setFileParts((previous) => {
         const unique = new Map(previous.map((part) => [part.id, part]))
         for (const part of parts) unique.set(part.id, part)
-        const position = (part: PendingFilePart) =>
-          queue.order.get(part.id) ?? -1
+        const position = (part: PendingFilePart) => queue.order.get(part.id) ?? -1
         return [...unique.values()].sort((a, b) => position(a) - position(b))
       })
     },
@@ -371,8 +371,11 @@ async function restoreAttachmentDraft(
 
 /** Describes a draft occurrence using the cached local file analysis. */
 async function describeComposerFile(file: File, id = generateId()) {
-  const { mediaType } = await analyzeLocalAttachment(file)
-  return { ...describeUpload(file, id, mediaType), id }
+  const { mediaType, kind, imageDimensions } = await analyzeLocalAttachment(file)
+  const canEmbed = kind === 'text' || mediaType === 'image/svg+xml'
+    ? file.size <= FILE_TEXT_MAX_BYTES
+    : !!imageDimensions && file.size <= ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES
+  return { ...describeUpload(file, id, mediaType), id, canEmbed }
 }
 
 function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {

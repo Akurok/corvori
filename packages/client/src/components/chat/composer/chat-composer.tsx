@@ -1,29 +1,17 @@
 import { useInvertSend } from '@/hooks/chat'
-import {
-  type ComposerFileBatch,
-  useComposerAttachments,
-} from '@/hooks/chat/composer-attachments'
+import { type ComposerFileBatch, useComposerAttachments } from '@/hooks/chat/composer-attachments'
 import { useComposerCloseGuard } from '@/hooks/chat/composer-close-guard'
-import {
-  COMPOSER_FULLSCREEN_ID,
-  useComposerEditor,
-} from '@/hooks/chat/composer-editor'
 import type { ComposerHandle } from '@/hooks/chat/composer-editor'
+import { COMPOSER_FULLSCREEN_ID, useComposerEditor } from '@/hooks/chat/composer-editor'
 import { useComposerMentions } from '@/hooks/chat/composer-mentions'
 import { useComposerSharePaste } from '@/hooks/chat/composer-share-paste'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
 import type { WorkspaceFileIndex } from '@/hooks/chat/workspace'
 import { useFullscreenView } from '@/hooks/fullscreen'
 import type { PendingMessage } from '@/lib/chat'
+import type { CommandAvailabilityContext, CommandDefinition } from '@/lib/chat/commands'
 import { commandRegistry } from '@/lib/chat/commands'
-import type {
-  CommandAvailabilityContext,
-  CommandDefinition,
-} from '@/lib/chat/commands'
-import {
-  pasteComposerShellText,
-  serializeComposerContent,
-} from '@/lib/chat/composer-content'
+import { pasteComposerShellText, serializeComposerContent } from '@/lib/chat/composer-content'
 import { handleSelectAllDelete } from '@/lib/editor-clear'
 import { isCovered } from '@/lib/focus-return'
 import { pasteCollapsedText } from '@/lib/tiptap/paste'
@@ -34,29 +22,20 @@ import type { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import type { ChatStatus } from 'ai'
 import { MessageSquareWarningIcon } from 'lucide-react'
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 
 import type { DropZoneHandle, InputGroupProps } from '../../ui'
-import {
-  DropZone,
-  FileStrip,
-  FullscreenEditor,
-  InputGroup,
-  fullscreenFill,
-  fullscreenGrow,
-} from '../../ui'
+import { DropZone, FileStrip, FullscreenEditor, fullscreenFill, fullscreenGrow, InputGroup } from '../../ui'
 import { useChatShortcuts } from '../shortcuts'
 import { TokenWidget } from '../widgets/token-widget'
 import { FileMentionPicker } from '../workspace'
+import { AttachmentEmbeddingDialog } from './attachment-embedding-dialog'
 import { CommandPicker } from './command-picker'
 import { ComposerFileDrop } from './composer-file-drop'
-import {
-  ComposerLayoutProvider,
-  useMeasuredComposerLayout,
-} from './composer-layout'
+import { ComposerLayoutProvider, useMeasuredComposerLayout } from './composer-layout'
 import { ComposerSendFailure } from './composer-send-failure'
-import { ComposerActions } from './composer-toolbar'
 import type { ComposerToolbarMode } from './composer-toolbar'
+import { ComposerActions } from './composer-toolbar'
 import { SendButton } from './send-button'
 
 export type { ComposerHandle } from '@/hooks/chat/composer-editor'
@@ -64,11 +43,16 @@ export type { ComposerHandle } from '@/hooks/chat/composer-editor'
 const ComposerEditor = lazy(() =>
   import('./composer-editor').then((module) => ({
     default: module.ComposerEditor,
-  })),
+  }))
 )
 
 /** Keeps the slash hint intact when the agent name is long. */
 const PLACEHOLDER_NAME_MAX = 24
+
+type AttachmentChoice = {
+  draftKey?: string
+  submit: (embed: boolean) => void
+}
 
 export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
   onSubmit: (message: PendingMessage) => void | Promise<void>
@@ -153,9 +137,16 @@ export function ChatComposer({
   const { compact, layout, toolbarRef } = useMeasuredComposerLayout()
   const attachments = useComposerAttachments({ draftKey, editorRef })
   const [hideAttachmentExit, setHideAttachmentExit] = useState(false)
+  const [attachmentChoice, setAttachmentChoice] = useState<AttachmentChoice | null>(null)
   const shares = useComposerSharePaste(draftKey, attachments.addSharedFiles)
-  const { sending, failed, isSending, send, discardFailed } =
-    useComposerSubmission(draftKey, onSubmit)
+
+  const {
+    sending,
+    failed,
+    isSending,
+    send,
+    discardFailed,
+  } = useComposerSubmission(draftKey, onSubmit)
 
   const {
     caret,
@@ -173,8 +164,7 @@ export function ChatComposer({
     inputRef,
     onRestoreMessage: attachments.restoreAttachments,
     onTyping,
-    canInsertStarter:
-      attachments.isRestored && attachments.fileParts.length === 0,
+    canInsertStarter: attachments.isRestored && attachments.fileParts.length === 0,
     onAddFiles: () => dropZoneRef.current?.open(),
     prepareAttachmentMove: shares.isResolving
       ? undefined
@@ -182,17 +172,16 @@ export function ChatComposer({
   })
 
   const isProcessing = status === 'submitted' || status === 'streaming'
-  const hasContent =
-    message.trim().length > 0 || attachments.fileParts.length > 0
+  const hasContent = message.trim().length > 0 || attachments.fileParts.length > 0
   useComposerCloseGuard(hasContent)
 
   useEffect(() => {
     onContentChange?.(
       hasContent,
-      isReady &&
-        attachments.isRestored &&
-        !attachments.processing &&
-        !shares.isResolving,
+      isReady
+        && attachments.isRestored
+        && !attachments.processing
+        && !shares.isResolving,
     )
   }, [
     hasContent,
@@ -205,14 +194,12 @@ export function ChatComposer({
 
   useEffect(() => {
     if (
-      !failed?.restoreWhenEmpty ||
-      recoveredMessage.current === failed.message
-    )
-      return
+      !failed?.restoreWhenEmpty
+      || recoveredMessage.current === failed.message
+    ) return
     if (!isReady || !attachments.isRestored || sending) return
     recoveredMessage.current = failed.message
-    const canRestore =
-      !hasContent && !failed.message.role && !failed.message.silent
+    const canRestore = !hasContent && !failed.message.role && !failed.message.silent
     if (canRestore && restorePendingMessage(failed.message)) {
       discardFailed(failed.message)
     }
@@ -248,8 +235,11 @@ export function ChatComposer({
     : ''
 
   // Shell command runs in the workspace instead of being sent as a message
-  const shellBlocked =
-    isShellMode && (!shellAvailable || attachments.fileParts.length > 0)
+  const shellBlocked = isShellMode
+    && (!shellAvailable || attachments.fileParts.length > 0)
+  const attachmentDialogOpen = !!attachmentChoice
+    && attachmentChoice.draftKey === draftKey && !props.inert
+  const sendBlocked = sendDisabled || shellBlocked || attachments.processing
   const mentions = useComposerMentions({
     caret,
     editorRef,
@@ -259,7 +249,9 @@ export function ChatComposer({
   })
 
   function handleSubmit(silent = false) {
-    if (props.inert || isSending() || shares.isResolving) return
+    if (attachmentDialogOpen || props.inert || isSending() || shares.isResolving) {
+      return
+    }
     if (!hasContent) {
       if (canContinue) onContinueAgent?.()
       return
@@ -268,7 +260,7 @@ export function ChatComposer({
       handleCommandSelect(matchedCommand, silent)
       return
     }
-    if (sendDisabled || shellBlocked || attachments.processing) return
+    if (sendBlocked) return
 
     const editor = editorRef.current
     const pending: PendingMessage = {
@@ -278,6 +270,37 @@ export function ChatComposer({
       pastedText: attachments.pastedText,
       ...(silent && { silent: true }),
     }
+    const embeddableIds = pending.files.flatMap(({ id, canEmbed }) =>
+      canEmbed ? [id] : []
+    )
+    if (!embeddableIds.length) {
+      sendDraft(pending, editor)
+      return
+    }
+
+    const doc = editor?.state.doc
+    const revision = attachments.getRevision()
+    setAttachmentChoice({
+      draftKey,
+      submit: (embed) => {
+        const sameDocument = editorRef.current === editor && editor?.state.doc === doc
+        if (!sameDocument || attachments.getRevision() !== revision) return
+        sendDraft({
+          ...pending,
+          ...(embed && { embeddedFileIds: embeddableIds }),
+        }, editor)
+      },
+    })
+  }
+
+  function chooseAttachmentEmbedding(embed: boolean) {
+    setAttachmentChoice(null)
+    if (attachmentDialogOpen && !sendBlocked && !shares.isResolving) {
+      attachmentChoice.submit(embed)
+    }
+  }
+
+  function sendDraft(pending: PendingMessage, editor: Editor | null) {
     void send(pending, {
       restoreWhenEmpty: restoreFailedDraft,
       clearDraft: () => {
@@ -287,10 +310,11 @@ export function ChatComposer({
         const clearedDoc = editor?.state.doc
         const clearedAttachments = attachments.getRevision()
         return () => {
-          const sameDocument =
-            editorRef.current === editor && editor?.state.doc === clearedDoc
-          if (!sameDocument || attachments.getRevision() !== clearedAttachments)
+          const sameDocument = editorRef.current === editor
+            && editor?.state.doc === clearedDoc
+          if (!sameDocument || attachments.getRevision() !== clearedAttachments) {
             return false
+          }
           return restorePendingMessage(pending)
         }
       },
@@ -332,8 +356,9 @@ export function ChatComposer({
 
     // In command mode, Enter runs the matched command
     if (isCommandMode && e.key === 'Enter' && !e.shiftKey) {
-      if (matchedCommand)
+      if (matchedCommand) {
         handleCommandSelect(matchedCommand, e.ctrlKey || e.metaKey)
+      }
       return true
     }
 
@@ -420,10 +445,9 @@ export function ChatComposer({
     }
   }
 
-  const placeholder =
-    (activeAgentName
-      ? `Send a message to ${truncate(activeAgentName, PLACEHOLDER_NAME_MAX)}`
-      : 'Send a message') + (compact ? '' : ' (or type / for commands)')
+  const placeholder = (activeAgentName
+    ? `Send a message to ${truncate(activeAgentName, PLACEHOLDER_NAME_MAX)}`
+    : 'Send a message') + (compact ? '' : ' (or type / for commands)')
 
   const shellHint = shellBlocked
     ? attachments.fileParts.length > 0
@@ -475,7 +499,7 @@ export function ChatComposer({
           )}
           {shellHint && <Hint>{shellHint}</Hint>}
           <InputGroup
-            data-slot="chat-box"
+            data-slot='chat-box'
             className={cn(
               'w-full overflow-hidden rounded-3xl! bg-transparent pt-1',
               fullscreenFill,
@@ -494,7 +518,7 @@ export function ChatComposer({
             )}
             <FileStrip
               files={attachments.files}
-              className="max-h-[min(40dvh,20rem)] overflow-x-hidden overflow-y-auto"
+              className='max-h-[min(40dvh,20rem)] overflow-x-hidden overflow-y-auto'
               hideOnExit={hideAttachmentExit}
               onRemove={(id) => {
                 setHideAttachmentExit(false)
@@ -505,9 +529,9 @@ export function ChatComposer({
                 attachments.insertInline(id)
               }}
             />
-            <FullscreenEditor.Toolbar className="mr-1 self-stretch group-data-fullscreen/fullscreen:mr-0" />
+            <FullscreenEditor.Toolbar className='mr-1 self-stretch group-data-fullscreen/fullscreen:mr-0' />
             <div
-              data-slot="composer-scroll-viewport"
+              data-slot='composer-scroll-viewport'
               className={cn(
                 'max-h-60 min-h-9 w-full overflow-y-auto px-5',
                 fullscreenFill,
@@ -522,44 +546,40 @@ export function ChatComposer({
                 <ComposerEditor
                   placeholder={placeholder}
                   autoFocus={focusOnMount}
-                  editorClassName="pt-2 pr-6! group-data-[fullscreen]/fullscreen:pr-0!"
+                  editorClassName='pt-2 pr-6! group-data-[fullscreen]/fullscreen:pr-0!'
                   onReady={handleEditorReady}
                   handleKeyDown={(_view, event) => handleEditorKeyDown(event)}
-                  handlePaste={(_view, event, slice) =>
-                    handleEditorPaste(event, slice)
-                  }
+                  handlePaste={(_view, event, slice) => handleEditorPaste(event, slice)}
                 />
               </Suspense>
             </div>
             <InputGroup.Addon
               ref={toolbarRef}
-              align="block-end"
-              className="px-3 pt-4 pb-2.5"
+              align='block-end'
+              className='px-3 pt-4 pb-2.5'
             >
-              <span className="bg-m3-surface-container flex min-w-0 shrink items-center gap-1 rounded-full px-[5.5px] py-1">
+              <span className='bg-m3-surface-container flex min-w-0 shrink items-center gap-1 rounded-full px-[5.5px] py-1'>
                 <ComposerActions
                   mode={mode}
                   onAddFiles={() => dropZoneRef.current?.open()}
                 />
                 {startContent && (
                   <>
-                    <div className="bg-border/80 h-7 w-px shrink-0" />
+                    <div className='bg-border/80 h-7 w-px shrink-0' />
                     {startContent}
                   </>
                 )}
               </span>
-              <div className="ml-auto flex shrink-0 items-center gap-1">
+              <div className='ml-auto flex shrink-0 items-center gap-1'>
                 {!hideTokenWidget && <TokenWidget />}
                 <SendButton
                   isStop={isStop}
                   sending={sending}
-                  disabled={
-                    (isStop ? stopDisabled : !hasContent && !canContinue) ||
-                    (!isStop && shares.isResolving) ||
-                    (!isStop && attachments.processing) ||
-                    (sendDisabled && hasContent) ||
-                    shellBlocked
-                  }
+                  disabled={(isStop ? stopDisabled : !hasContent && !canContinue)
+                    || (!isStop && shares.isResolving)
+                    || (!isStop && attachments.processing)
+                    || (sendDisabled && hasContent)
+                    || shellBlocked}
                   canSendSilently={hasContent && !isStop}
                   canContinueAgent={canContinue}
                   onSend={handleSubmit}
@@ -570,6 +590,12 @@ export function ChatComposer({
             </InputGroup.Addon>
           </InputGroup>
         </DropZone>
+        <AttachmentEmbeddingDialog
+          open={attachmentDialogOpen}
+          fullscreen={fullscreen.active}
+          onChoose={chooseAttachmentEmbedding}
+          onDismiss={() => setAttachmentChoice(null)}
+        />
       </FullscreenEditor>
     </ComposerLayoutProvider>
   )
@@ -578,10 +604,10 @@ export function ChatComposer({
 function Hint({ children }: { children: React.ReactNode }) {
   return (
     <div
-      data-slot="shell-hint"
-      className="bg-m3-surface-container-low text-muted-foreground absolute right-2 bottom-full left-2 mb-1.5 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs shadow-lg"
+      data-slot='shell-hint'
+      className='bg-m3-surface-container-low text-muted-foreground absolute right-2 bottom-full left-2 mb-1.5 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs shadow-lg'
     >
-      <MessageSquareWarningIcon className="size-4 shrink-0" />
+      <MessageSquareWarningIcon className='size-4 shrink-0' />
       {children}
     </div>
   )

@@ -1,7 +1,8 @@
 'use node'
 
 import { analyzeAttachment, type AttachmentAnalysis } from '@cv/core/attachment-analysis'
-import { ATTACHMENT_IMAGE_BYTE_LIMIT, ATTACHMENT_IMAGE_MAX_DIMENSION } from '@cv/core/const'
+import { fitsAttachmentImageDimensions } from '@cv/core/attachment-embedding'
+import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES, ATTACHMENT_IMAGE_MAX_DIMENSION, ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES, ATTACHMENT_IMAGE_TARGET_BYTES } from '@cv/core/const'
 
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
@@ -11,8 +12,6 @@ import { getSubject } from '../../functions'
 import type { AttachmentImageDimensions, ConfirmAttachmentArgs } from '../../validators/attachments'
 import { decodeBase64 } from '../io/base64'
 import { attachmentRanges } from '../tool/attachmentRanges'
-
-const MAX_THUMBNAIL_SOURCE_BYTES = 20 * 1024 * 1024
 
 export type ConfirmedAttachment = {
   id: Id<'attachments'>
@@ -81,11 +80,11 @@ async function storeModelPreview(
   size: number,
   { imageDimensions }: AttachmentAnalysis,
 ) {
-  if (!imageDimensions || size > MAX_THUMBNAIL_SOURCE_BYTES) return
-  const dimension = Math.max(imageDimensions.width, imageDimensions.height)
-  const fitsModel = size < ATTACHMENT_IMAGE_BYTE_LIMIT
-    && dimension <= ATTACHMENT_IMAGE_MAX_DIMENSION
-  if (fitsModel) return
+  if (!imageDimensions || size > ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES) return
+  if (
+    size < ATTACHMENT_IMAGE_TARGET_BYTES
+    && fitsAttachmentImageDimensions(imageDimensions)
+  ) return
 
   try {
     const { postSidecar } = await import('../sidecar')
@@ -96,7 +95,7 @@ async function storeModelPreview(
     )
 
     const bytes = decodeBase64(image.data)
-    if (bytes.length >= ATTACHMENT_IMAGE_BYTE_LIMIT) return
+    if (bytes.length >= ATTACHMENT_IMAGE_HARD_LIMIT_BYTES) return
 
     return await ctx.storage.store(
       new Blob([bytes], { type: image.contentType }),

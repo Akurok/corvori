@@ -1,9 +1,11 @@
 'use node'
 
+import { canEmbedAttachmentText } from '@cv/core/attachment-embedding'
 import { attachmentRef } from '@cv/core/attachments'
+import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES, ATTACHMENT_IMAGE_TARGET_BYTES } from '@cv/core/const'
 import { block } from '@cv/core/utils/blocks'
 import { fileBlock } from '@cv/core/workspace/blocks'
-import { isKnownTextFile, isKnownTextMediaType } from '@cv/core/workspace/files'
+import { isKnownTextFile } from '@cv/core/workspace/files'
 
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
@@ -30,11 +32,11 @@ export async function resolveAttachmentHistoryParts(
   const attachment = await getProviderAttachment(ctx, part.attachmentId)
   if (!attachment) return [unavailableAttachment(part)]
 
-  const preview = options.mediaActive && !part.publishedByTool
-    ? await attachmentPreview(ctx, part.attachmentId, attachment, options)
+  const embed = options.mediaActive && part.embed !== false && !part.publishedByTool
+  const preview = embed
+    ? await attachmentPreview(ctx, part, attachment, options)
     : undefined
-  const descriptor = attachmentDescriptor(part.attachmentId, attachment,
-    options)
+  const descriptor = attachmentDescriptor(part.attachmentId, attachment, options)
   const metadata = { type: 'text' as const, text: descriptor }
   return preview ? [metadata, preview] : [metadata]
 }
@@ -55,13 +57,16 @@ function unavailableAttachment(part: unknown) {
 
 async function attachmentPreview(
   ctx: ActionCtx,
-  id: Id<'attachments'>,
+  { attachmentId, embed }: AttachmentPart,
   file: ProviderAttachment,
   options: AttachmentResolveOptions,
 ) {
   if (isAttachmentImage(file.mediaType)) {
     if (options.omitMedia) return
-    const image = await attachmentProviderImage(ctx, file)
+    const byteLimit = embed
+      ? ATTACHMENT_IMAGE_HARD_LIMIT_BYTES
+      : ATTACHMENT_IMAGE_TARGET_BYTES
+    const image = await attachmentProviderImage(ctx, file, byteLimit)
     if (!image) return
     return {
       type: 'file' as const,
@@ -71,21 +76,13 @@ async function attachmentPreview(
     }
   }
 
-  if (!canEmbedText(file)) return
+  if (!canEmbedAttachmentText(file)) return
   const text = await attachmentProviderText(ctx, file)
   if (text === undefined) return
   return {
     type: 'text' as const,
-    text: fileBlock(attachmentRef(id, file.filename), text),
+    text: fileBlock(attachmentRef(attachmentId, file.filename), text),
   }
-}
-
-function canEmbedText(file: ProviderAttachment) {
-  const mediaType = file.mediaType.split(';', 1)[0]?.trim().toLowerCase()
-  if (!mediaType || mediaType === 'application/octet-stream') {
-    return isKnownTextFile(mediaType, file.filename)
-  }
-  return isKnownTextMediaType(mediaType)
 }
 
 function attachmentDescriptor(
@@ -110,8 +107,8 @@ function attachmentDescriptor(
         : []),
       ...(copyEnabled
         ? [
-            'Use copy_attachment with this reference to work with the original file.',
-          ]
+          'Use copy_attachment with this reference to work with the original file.',
+        ]
         : []),
     ].join(' ') || 'Original file stored in this session.',
     {
@@ -123,11 +120,14 @@ function attachmentDescriptor(
   )
 }
 
-function isAttachmentPart(part: unknown): part is {
+type AttachmentPart = {
   type: 'file'
   attachmentId: Id<'attachments'>
+  embed?: boolean
   publishedByTool?: boolean
-} {
+}
+
+function isAttachmentPart(part: unknown): part is AttachmentPart {
   return (
     typeof part === 'object'
     && part !== null

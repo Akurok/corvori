@@ -1,16 +1,12 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { confirm, getUrlMap } from '@cv/convex/model/attachments/files'
-import {
-  beginAttachmentSend,
-  discardAttachmentSend,
-  renewAttachmentSend,
-  sweepAttachmentSends,
-} from '@cv/convex/model/chat/attachmentSends'
+import { beginAttachmentSend, discardAttachmentSend, renewAttachmentSend, sweepAttachmentSends } from '@cv/convex/model/chat/attachmentSends'
 import { invokeAgent, sendMessage } from '@cv/convex/model/chat/send'
 import { _claim, _handoff } from '@cv/convex/model/stream/lifecycleClaims'
 import { _continue } from '@cv/convex/model/stream/lifecycleProgress'
 import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
 import { _getProviderHistory } from '@cv/convex/model/stream/reads'
+import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES } from '@cv/core/const'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
@@ -28,8 +24,7 @@ function fixture() {
   const deleted: string[] = []
   const insert = db.insert
   let order = 1
-  db.insert = (table, value) =>
-    insert(table, { _creationTime: order++, ...value })
+  db.insert = (table, value) => insert(table, { _creationTime: order++, ...value })
   Object.assign(db, { system: { get: async () => ({ size: 42 }) } })
   Object.assign(ctx, {
     storage: {
@@ -158,6 +153,37 @@ test('delivers later text while holding the already queued agent for every pendi
     initial,
     later,
     attachmentMessage,
+  ])
+})
+
+test('rejects embedding at the image hard limit and accepts the same attachment as a reference', async () => {
+  const f = fixture()
+  Object.assign(f.db, {
+    system: { get: async () => ({ size: ATTACHMENT_IMAGE_HARD_LIMIT_BYTES }) },
+  })
+  const id = await f.begin()
+  const attachmentId = await confirm(f.ctx, {
+    sessionId,
+    pendingSend: { id, occurrenceId: 'file' },
+    storageId: 'large-image' as Id<'_storage'>,
+    filename: 'photo.png',
+    mediaType: 'image/png',
+  }, owner)
+  const args = {
+    sessionId,
+    clientSendId: firstKey,
+    attachmentSendId: id,
+    content: '',
+    silent: true,
+  }
+  await expect(sendMessage(f.ctx, {
+    ...args,
+    attachments: [{ id: attachmentId, embed: true }],
+  })).rejects.toThrow('Embedded images must be under 5 MiB')
+  expect(f.rows('messages')).toHaveLength(0)
+  await sendMessage(f.ctx, { ...args, attachments: [{ id: attachmentId }] })
+  expect(f.rows('messageContents')[0]?.parts).toEqual([
+    expect.objectContaining({ attachmentId, embed: false }),
   ])
 })
 

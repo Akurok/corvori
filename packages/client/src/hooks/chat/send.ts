@@ -28,9 +28,7 @@ import { SHELL_TOOL_PART_TYPE } from '@cv/core/tool-names'
 import { useParticipantNames } from './author-profile'
 import { useIsAdmin } from './tools'
 
-type WindowMessage = FunctionReturnType<
-  typeof api.chat.messagesWindow
->['page'][number]
+type WindowMessage = FunctionReturnType<typeof api.chat.messagesWindow>['page'][number]
 
 type ResolvedFileLink = {
   path: string
@@ -172,6 +170,7 @@ async function prepareSend(options: SendSnapshotOptions) {
   return {
     args,
     parts: pending.files,
+    embeddedIds: new Set(pending.embeddedFileIds),
     files: await localFilesForSend(pending, id),
     optimistic: (parts: MessageFile[]) =>
       buildOptimisticMessage(
@@ -194,9 +193,7 @@ function optimisticUpload({ files, parts, optimistic }: PreparedSend) {
     ]),
   )
   return optimistic(
-    parts.map((part) =>
-      part.share ? sharedFilePreview(part.share) : local.get(part.id)!
-    ),
+    parts.map((part) => part.share ? sharedFilePreview(part.share) : local.get(part.id)!),
   )!
 }
 
@@ -211,7 +208,7 @@ function deliverMessage(
   prepared: PreparedSend,
   { attachments, attachmentSendId, fileLinks }: Delivery,
 ) {
-  const { args, files, parts } = prepared
+  const { args, files, parts, embeddedIds } = prepared
   const confirmed = new Map(
     files.map((file, index) => [file.occurrenceId, attachments[index]]),
   )
@@ -222,11 +219,12 @@ function deliverMessage(
         : confirmedPart(confirmed.get(part.id)!)
     ),
   )
-  const references = parts.map((part) =>
-    part.share
-      ? { shareUrl: part.share.shareUrl }
-      : { id: confirmed.get(part.id)!.id }
-  )
+  const references = parts.map((part) => {
+    const embed = embeddedIds.has(part.id)
+    return part.share
+      ? { shareUrl: part.share.shareUrl, embed }
+      : { id: confirmed.get(part.id)!.id, embed }
+  })
   return mutation.withOptimisticUpdate((store) => {
     if (optimistic) optimisticallyInsertMessage(store, optimistic)
   })({

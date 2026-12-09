@@ -9,38 +9,22 @@ import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
 import type { SendMessageArgs } from '../../validators/messages'
-import * as Attachments from '../attachments/files'
 import { insertMessage } from '../messageContents'
 import { partsHaveScript, syncActivity } from '../messages'
 import { notifyUserMessage } from '../notifications/records'
-import {
-  type PlanLinkPart,
-  createPlanLinkPart,
-  getBySession as getPlan,
-} from '../plans'
+import { createPlanLinkPart, getBySession as getPlan, type PlanLinkPart } from '../plans'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { resolveAuthor } from '../session/authorProfiles'
 import * as Memberships from '../session/memberships'
 import { wakeAttachmentTurn } from '../stream/execution'
 import { latestHistoryAnchor } from '../stream/historyBoundary'
-import {
-  CLIENT_SEND_ID,
-  findAttachmentSend,
-  findDeliveredSend,
-  ownsDeliveredSend,
-  requireAttachmentSend,
-} from './attachmentSendRecords'
+import { CLIENT_SEND_ID, findAttachmentSend, findDeliveredSend, ownsDeliveredSend, requireAttachmentSend } from './attachmentSendRecords'
 import { resolveSender } from './identities'
+import { loadMessageAttachments } from './messageAttachments'
 import { injectModeNote } from './notes'
 import { injectDueReminders } from './reminders'
 import { quoteMessage } from './replies'
-import {
-  latestMessageId,
-  reserveOrDebounceTurn,
-  reserveResumableStream,
-  reserveStream,
-} from './reserve'
-import { resolveAttachmentShares, resolveShare } from './sharedAttachments'
+import { latestMessageId, reserveOrDebounceTurn, reserveResumableStream, reserveStream } from './reserve'
 import { runShellCommand } from './shell'
 import { maybeInsertStarters } from './starters'
 
@@ -80,9 +64,8 @@ export async function sendMessage(
   if (!pendingSend) await assertClientSendIdAvailable(ctx, args)
 
   const activeStream = await Memberships.getActiveStream(ctx, args.sessionId)
-  const command =
-    role === 'user' && !taskRunId ? parseShellCommand(args.content) : null
-  const { attachments, content: messageText } = await loadAttachments(
+  const command = role === 'user' && !taskRunId ? parseShellCommand(args.content) : null
+  const { attachments, content: messageText } = await loadMessageAttachments(
     ctx,
     args,
     command === null,
@@ -110,22 +93,22 @@ export async function sendMessage(
 
   const content = taskRunId ? messageText : unescapeShellPrefix(messageText)
 
-  const resolvedLinks =
-    minRole(ctx.role, 'admin') && membership.role === 'owner'
-      ? args.fileLinks
-      : undefined
+  const resolvedLinks = minRole(ctx.role, 'admin') && membership.role === 'owner'
+    ? args.fileLinks
+    : undefined
   const fileLinkParts = resolvedLinks || session.workspace
     ? snapshotFileLinkParts(parseFileMentions(content), resolvedLinks)
     : []
 
   const parts = [
     ...(await dirtyPlanLinkParts(ctx, args.sessionId)),
-    ...attachments.map(({ attachment }) => ({
+    ...attachments.map(({ attachment, embed }) => ({
       type: 'file',
       url: `attachment:${attachment._id}`,
       attachmentId: attachment._id,
       mediaType: attachment.mediaType,
       filename: attachment.filename,
+      embed,
     })),
     ...fileLinkParts,
     ...(content.trim() ? [{ type: 'text', text: content.trim() }] : []),
@@ -172,10 +155,9 @@ export async function sendMessage(
   const members = await syncActivity(ctx, args.sessionId, parts)
 
   if (sender.type === 'user') {
-    const profile =
-      role === 'system'
-        ? null
-        : await resolveAuthor(ctx, args.sessionId, sender)
+    const profile = role === 'system'
+      ? null
+      : await resolveAuthor(ctx, args.sessionId, sender)
     await notifyUserMessage(ctx, {
       sessionId: args.sessionId,
       senderId: sender.id,
@@ -211,12 +193,10 @@ export async function sendMessage(
 async function loadPendingSend(ctx: AuthMutationCtx, args: SendMessageArgs) {
   const { clientSendId, sessionId, attachmentSendId } = args
   if (
-    !clientSendId ||
-    !attachmentSendId ||
-    (args.role && args.role !== 'user')
-  ) {
-    error('Invalid attachment send', 400)
-  }
+    !clientSendId
+    || !attachmentSendId
+    || (args.role && args.role !== 'user')
+  ) error('Invalid attachment send', 400)
 
   if (parseShellCommand(args.content) !== null) {
     error('Shell commands cannot carry attachments', 400)
@@ -238,15 +218,12 @@ async function loadPendingSend(ctx: AuthMutationCtx, args: SendMessageArgs) {
   }
 
   const staged = send.slots.map(({ attachmentId }) => attachmentId)
-  const supplied = (args.attachments ?? []).flatMap((input) =>
-    'id' in input ? [input.id] : [],
-  )
+  const supplied = (args.attachments ?? [])
+    .flatMap((input) => 'id' in input ? [input.id] : [])
   if (
-    staged.length !== supplied.length ||
-    staged.some((id, index) => id !== supplied[index])
-  ) {
-    error('Attachments are not ready', 409)
-  }
+    staged.length !== supplied.length
+    || staged.some((id, index) => id !== supplied[index])
+  ) error('Attachments are not ready', 409)
 
   return send
 }
@@ -371,76 +348,6 @@ export async function executeImpersonate(
   })
 }
 
-async function loadAttachments(
-  ctx: AuthMutationCtx,
-  args: SendMessageArgs,
-  resolveShares: boolean,
-) {
-  const staged = await loadStagedAttachments(ctx, args)
-  const seen = new Set([...staged.values()].map((attachment) => attachment.fileId)) // prettier-ignore
-  const attachments: { attachment: Doc<'attachments'> }[] = []
-  const matches = new Map<string, Awaited<ReturnType<typeof resolveShare>>>()
-
-  async function addSharedFile(file: Doc<'attachmentFiles'>) {
-    if (seen.has(file._id)) return
-    seen.add(file._id)
-    const attachment = await Attachments.createReference(ctx, {
-      file,
-      sessionId: args.sessionId,
-      uploaderId: ctx.userId,
-    })
-    attachments.push({ attachment })
-  }
-
-  for (const input of args.attachments ?? []) {
-    if ('id' in input) {
-      const attachment = staged.get(input.id)
-      if (attachment) attachments.push({ attachment })
-      staged.delete(input.id)
-      continue
-    }
-    if (matches.has(input.shareUrl)) continue
-    const share = await resolveShare(ctx, input.shareUrl)
-    if (!share) error('Shared attachment is no longer available', 409)
-    matches.set(input.shareUrl, share)
-    await addSharedFile(share.file)
-  }
-
-  if (!resolveShares) return { attachments, content: args.content }
-
-  const { files, content } = await resolveAttachmentShares(
-    ctx,
-    args.content,
-    matches,
-  )
-  for (const file of files.values()) await addSharedFile(file)
-
-  return { attachments, content }
-}
-
-async function loadStagedAttachments(
-  ctx: AuthMutationCtx,
-  args: SendMessageArgs,
-) {
-  const staged = new Map<Id<'attachments'>, Doc<'attachments'>>()
-  for (const input of args.attachments ?? []) {
-    if (!('id' in input) || staged.has(input.id)) continue
-    const { id } = input
-    const attachment = await ctx.db.get(id)
-    if (
-      !attachment ||
-      attachment.sessionId !== args.sessionId ||
-      attachment.uploaderId !== ctx.userId ||
-      attachment.messageId ||
-      attachment.pendingSendId !== args.attachmentSendId
-    ) {
-      error('Invalid staged attachment', 409)
-    }
-    staged.set(id, attachment)
-  }
-  return staged
-}
-
 type SnapshotLink = WorkspaceLinkSnapshot<Id<'_storage'>>
 type ResolvedFileLink = { path: string; snapshot?: SnapshotLink }
 type FileLinkPart = { type: 'file-link'; path: string; snapshot?: SnapshotLink }
@@ -493,16 +400,15 @@ async function latestResumableAgentMessage(
       q
         .eq('sessionId', sessionId)
         .eq('status', 'done')
-        .eq('contextEligible', true),
-    )
+        .eq('contextEligible', true))
     .order('desc')
     .collect()
 
   return messages.find(
     (message) =>
-      message.role === 'assistant' &&
-      message.type !== 'summary' &&
-      message.sender.type === 'agent',
+      message.role === 'assistant'
+      && message.type !== 'summary'
+      && message.sender.type === 'agent',
   )
 }
 

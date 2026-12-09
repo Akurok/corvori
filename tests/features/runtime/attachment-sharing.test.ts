@@ -1,12 +1,9 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  confirm,
-  getToolFile,
-  getUrlMap,
-} from '@cv/convex/model/attachments/files'
+import { confirm, getToolFile, getUrlMap } from '@cv/convex/model/attachments/files'
 import { sendMessage } from '@cv/convex/model/chat/send'
 import { previewShares } from '@cv/convex/model/chat/sharedAttachments'
 import { attachmentShareUrl } from '@cv/core/attachments'
+import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES } from '@cv/core/const'
 import { expect, spyOn, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
@@ -69,6 +66,7 @@ test('saves shared URLs as session-local attachments and opens them after a host
       type: 'file',
       filename: 'Logo.png',
       attachmentId: card._id,
+      embed: false,
     }),
   ])
   expect(getUrl).toHaveBeenCalledTimes(1)
@@ -129,6 +127,10 @@ test('removes only verified links and leaves other links in place', async () => 
 
 test('previews and sends pasted attachment cards without uploading a file', async () => {
   const { ctx, rows, getUrl } = fixture()
+  Object.assign(rows('attachmentFiles')[0], {
+    byteLength: ATTACHMENT_IMAGE_HARD_LIMIT_BYTES,
+    previewStorageId: 'resized-blob',
+  })
   const forged = sharedUrl.replace('/key', '/other')
   expect(
     await previewShares(ctx, { urls: [forged, sharedUrl, sharedUrl] }),
@@ -157,13 +159,13 @@ test('previews and sends pasted attachment cards without uploading a file', asyn
   await sendMessage(ctx, {
     sessionId,
     content: '',
-    attachments: [{ shareUrl: sharedUrl }, { shareUrl: sharedUrl }],
+    attachments: [{ shareUrl: sharedUrl, embed: true }, { shareUrl: sharedUrl }],
     silent: true,
   })
   expect(rows('attachments')).toHaveLength(2)
   expect(rows('attachmentFiles')).toHaveLength(1)
   expect(rows('messageContents')[0].parts).toEqual([
-    expect.objectContaining({ type: 'file', filename: 'Logo.png' }),
+    expect.objectContaining({ type: 'file', filename: 'Logo.png', embed: true }),
   ])
   expect(getUrl).toHaveBeenCalledTimes(1)
 })

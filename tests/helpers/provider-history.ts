@@ -137,6 +137,7 @@ export function attachmentMessage(
   attachmentId: string,
   mediaType: string,
   filename: string,
+  embed?: boolean,
 ) {
   return userMessage([
     {
@@ -145,6 +146,7 @@ export function attachmentMessage(
       attachmentId,
       mediaType,
       filename,
+      ...(embed !== undefined && { embed }),
     },
   ])
 }

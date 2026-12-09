@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
 function watchTranscriptGap(page: Page) {
   return page.evaluateHandle(() => {
@@ -9,8 +9,8 @@ function watchTranscriptGap(page: Page) {
     const gaps: number[] = []
     const sample = () => {
       gaps.push(
-        composer.getBoundingClientRect().top -
-          transcript.getBoundingClientRect().bottom,
+        composer.getBoundingClientRect().top
+          - transcript.getBoundingClientRect().bottom,
       )
     }
     const observer = new ResizeObserver(sample)
@@ -30,7 +30,7 @@ function waitForBottom(page: Page) {
     .poll(() =>
       page.evaluate(
         () => document.documentElement.scrollHeight - scrollY - innerHeight,
-      ),
+      )
     )
     .toBeLessThanOrEqual(1)
 }
@@ -82,17 +82,14 @@ test('scrolls to the top when the caret moves up to the first composer line', as
     .toBe('First composer line')
 })
 
-test('keeps the transcript against the dock when discarding a pending attachment send', async ({
-  page,
-}) => {
+test('keeps the transcript against the dock when discarding a pending attachment send', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 780 })
   await page.route('**/composer-upload', (route) =>
     route.fulfill(
-      route.request().headers()['content-type'] === 'application/zip'
+      route.request().headers()['content-type'] === 'application/octet-stream'
         ? { status: 500 }
         : { json: { storageId: 'staged' } },
-    ),
-  )
+    ))
   await page.goto('/?fixture=subagent-approvals&id=parent&deferSend&history')
   await page.locator('input[name="attachment"]').setInputFiles([
     {
@@ -111,6 +108,8 @@ test('keeps the transcript against the dock when discarding a pending attachment
   ])
   const composer = page.locator('[data-slot="chat-box"]')
   await composer.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.getByRole('alertdialog', { name: 'Embed attachments?' })
+    .getByRole('button', { name: 'Keep local' }).click()
   await expect(composer.locator('[data-slot="file-strip"]')).toHaveCount(0)
   const attachment = page.locator('[data-slot="file-block"]')
   await expect(attachment.getByText('Upload failed (HTTP 500)')).toBeVisible()
@@ -124,9 +123,7 @@ test('keeps the transcript against the dock when discarding a pending attachment
   expect(await gap.evaluate((stop) => stop())).toBeLessThanOrEqual(2)
 })
 
-test('keeps the transcript against the dock when deleting above a taller tail row', async ({
-  page,
-}) => {
+test('keeps the transcript against the dock when deleting above a taller tail row', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 780 })
   await page.goto('/?fixture=notes&id=notes&composer')
   const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
@@ -160,9 +157,7 @@ test('keeps the transcript against the dock when deleting above a taller tail ro
   expect(await gap.evaluate((stop) => stop())).toBeLessThanOrEqual(2)
 })
 
-test('keeps the selected message line in place as the mobile viewport shrinks', async ({
-  page,
-}) => {
+test('keeps the selected message line in place as the mobile viewport shrinks', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
   await page.goto('/?fixture=notes&id=notes&keyboardEdit')
   const message = page.locator(
@@ -171,9 +166,7 @@ test('keeps the selected message line in place as the mobile viewport shrinks', 
   const text = 'Message paragraph 28'
   const line = message.getByText(text, { exact: true })
   await line.scrollIntoViewIfNeeded()
-  await line.evaluate((el) =>
-    window.scrollBy(0, el.getBoundingClientRect().top - 210),
-  )
+  await line.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 210))
   const before = (await line.boundingBox())!.y
   await line.click({ button: 'right', position: { x: 48, y: 10 } })
   await page.getByRole('menuitem', { name: 'Edit Message' }).click()
@@ -183,9 +176,7 @@ test('keeps the selected message line in place as the mobile viewport shrinks', 
   const save = page.getByRole('button', { name: 'Save edit' })
   await expect(save).toBeInViewport({ ratio: 1 })
   await expect
-    .poll(() =>
-      save.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom),
-    )
+    .poll(() => save.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom))
     .toBeLessThan(80)
 
   const editedLine = editor.getByText(text, { exact: true })
@@ -198,9 +189,7 @@ test('keeps the selected message line in place as the mobile viewport shrinks', 
   expect(selectionText).toContain(text)
 })
 
-test('keeps the focused composer and bottom fade above the resized mobile viewport', async ({
-  page,
-}) => {
+test('keeps the focused composer and bottom fade above the resized mobile viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
   await page.goto('/?fixture=notes&id=notes&composer')
   const composer = page.locator(
@@ -221,9 +210,7 @@ test('keeps the focused composer and bottom fade above the resized mobile viewpo
   }
 })
 
-test('preserves the dock height and scroll position in fullscreen', async ({
-  page,
-}) => {
+test('preserves the dock height and scroll position in fullscreen', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 640 })
   await page.goto('/?fixture=notes&id=notes&composer')
   const expand = page.getByRole('button', { name: 'Full screen', exact: true })
@@ -232,8 +219,7 @@ test('preserves the dock height and scroll position in fullscreen', async ({
   await waitForBottom(page)
 
   const dock = page.locator('[data-slot="chat-dock"]')
-  const dockHeight = () =>
-    dock.evaluate((el) => el.getBoundingClientRect().height)
+  const dockHeight = () => dock.evaluate((el) => el.getBoundingClientRect().height)
   const scrollPosition = () => page.evaluate(() => scrollY)
   const height = await dockHeight()
   const position = await scrollPosition()
@@ -251,9 +237,7 @@ test('preserves the dock height and scroll position in fullscreen', async ({
   expect(await scrollPosition()).toBe(position)
 })
 
-test('keeps following the bottom across consecutive keyboard sends', async ({
-  page,
-}) => {
+test('keeps following the bottom across consecutive keyboard sends', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 640 })
   await page.goto('/?fixture=notes&id=notes&composer')
   const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
@@ -271,9 +255,7 @@ test('keeps following the bottom across consecutive keyboard sends', async ({
   }
 })
 
-test('into-view mode aligns the submitted message beneath the navigation', async ({
-  page,
-}) => {
+test('into-view mode aligns the submitted message beneath the navigation', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 640 })
   await page.goto('/?fixture=notes&id=notes&composer&intoView')
   const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')

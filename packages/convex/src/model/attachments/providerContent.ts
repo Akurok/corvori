@@ -1,6 +1,7 @@
 'use node'
 
-import { ATTACHMENT_IMAGE_BYTE_LIMIT, ATTACHMENT_IMAGE_MAX_DIMENSION, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
+import { fitsAttachmentImageDimensions } from '@cv/core/attachment-embedding'
+import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
@@ -38,6 +39,7 @@ export type ProviderAttachment = {
 export async function attachmentProviderImage(
   ctx: ActionCtx,
   file: ProviderAttachment,
+  byteLimit = ATTACHMENT_IMAGE_HARD_LIMIT_BYTES,
 ) {
   if (!isAttachmentImage(file.mediaType)) return
 
@@ -47,11 +49,12 @@ export async function attachmentProviderImage(
       file.previewStorageId,
       file.previewByteLength,
       file.previewMediaType,
+      byteLimit,
     )
     if (preview) return preview
   }
 
-  return loadImage(ctx, file.storageId, file.byteLength, file.mediaType)
+  return loadImage(ctx, file.storageId, file.byteLength, file.mediaType, byteLimit)
 }
 
 async function loadImage(
@@ -59,24 +62,20 @@ async function loadImage(
   id: Id<'_storage'>,
   size: number,
   mediaType: string | undefined,
+  byteLimit: number,
 ) {
   const type = mediaType?.split(';', 1)[0]?.trim().toLowerCase()
-  if (!isAttachmentImage(type) || size >= ATTACHMENT_IMAGE_BYTE_LIMIT) return
+  if (!isAttachmentImage(type) || size >= byteLimit) return
   const blob = await ctx.storage.get(id)
-  if (!blob?.size || blob.size >= ATTACHMENT_IMAGE_BYTE_LIMIT) return
+  if (!blob?.size || blob.size >= byteLimit) return
 
   const bytes = new Uint8Array(await blob.arrayBuffer())
   const { imageSize } = await import('image-size-next')
   try {
     const image = imageSize(bytes)
     const detected = image.type && imageTypes.get(image.type)
-    const dimension = Math.max(image.width, image.height)
     if (!detected || detected !== type) return
-    if (
-      !Number.isSafeInteger(dimension)
-      || dimension > ATTACHMENT_IMAGE_MAX_DIMENSION
-    ) return
-    if (image.width <= 0 || image.height <= 0) return
+    if (!fitsAttachmentImageDimensions(image)) return
 
     return { data: encodeBase64(bytes), mediaType: detected }
   } catch {

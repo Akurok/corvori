@@ -1,4 +1,4 @@
-import { type Locator, expect, test } from '@playwright/test'
+import { expect, type Locator, test } from '@playwright/test'
 import { buffer } from 'node:stream/consumers'
 import sharp from 'sharp'
 
@@ -8,18 +8,14 @@ const png = Buffer.from(
   'base64',
 )
 
-test('copies and pastes public links, opens previews, and downloads originals by name', async ({
-  page,
-  context,
-}) => {
+test('copies and pastes public links, opens previews, and downloads originals by name', async ({ page, context }) => {
   const fileUrl = 'https://storage.example.test/api/storage/image'
   const pdf = Buffer.from('%PDF-1.7 card')
-  await context.route(fileUrl, (route) =>
-    route.fulfill({ headers: cors, contentType: 'image/png', body: png }),
-  )
-  await page.route('https://storage.example.test/published-pdf', (route) =>
-    route.fulfill({ headers: cors, contentType: 'application/pdf', body: pdf }),
-  )
+  await context.route(fileUrl,
+    (route) => route.fulfill({ headers: cors, contentType: 'image/png', body: png }))
+  await page.route('https://storage.example.test/published-pdf',
+    (route) =>
+      route.fulfill({ headers: cors, contentType: 'application/pdf', body: pdf }))
   await page.addInitScript(() => {
     let clipboard = ''
     Object.defineProperty(navigator, 'clipboard', {
@@ -47,6 +43,8 @@ test('copies and pastes public links, opens previews, and downloads originals by
   await expect(composer.getByRole('img', { name: 'image.png' })).toBeVisible()
   await expect(editor).toHaveText('')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.getByRole('alertdialog', { name: 'Embed attachments?' })
+    .getByRole('button', { name: 'Keep local' }).click()
 
   const message = page.getByTestId('sent-message')
   await expect(message).toHaveText('')
@@ -95,13 +93,10 @@ test('copies and pastes public links, opens previews, and downloads originals by
   }
 })
 
-test('converts mixed pastes and leaves unmatched URLs editable', async ({
-  page,
-}) => {
+test('converts mixed pastes and leaves unmatched URLs editable', async ({ page }) => {
   const fileUrl = 'https://storage.example.test/api/storage/image'
-  await page.route(fileUrl, (route) =>
-    route.fulfill({ headers: cors, contentType: 'image/png', body: png }),
-  )
+  await page.route(fileUrl,
+    (route) => route.fulfill({ headers: cors, contentType: 'image/png', body: png }))
   await page.goto('/?fixture=attachment-download')
   const composer = page.getByRole('region', { name: 'Receiving session' })
   const editor = composer.locator('[data-slot="editor"]')
@@ -120,12 +115,9 @@ test('converts mixed pastes and leaves unmatched URLs editable', async ({
   await expect(editor).toHaveText(`See and today. Also ${fileUrl}`)
 })
 
-test('highlights only the attachment under the context menu', async ({
-  page,
-}) => {
-  await page.route('https://storage.example.test/*.png', (route) =>
-    route.fulfill({ headers: cors, contentType: 'image/png', body: png }),
-  )
+test('highlights only the attachment under the context menu', async ({ page }) => {
+  await page.route('https://storage.example.test/*.png',
+    (route) => route.fulfill({ headers: cors, contentType: 'image/png', body: png }))
   await page.goto('/?fixture=attachment-download&gallery')
 
   const text = page.getByText('Gallery message', { exact: true })
@@ -172,27 +164,24 @@ async function expectHighlightAround(highlight: Locator, target: Locator) {
     .toEqual([8, 12, 8, 12])
 }
 
-test('opens visible thumbnails and displays the selected preview while originals load', async ({
-  page,
-}) => {
+test('opens visible thumbnails and displays the selected preview while originals load', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 })
   const originals = Promise.withResolvers<void>()
-  const [firstPreview, firstOriginal, secondPreview, secondOriginal] =
-    await Promise.all([
-      solidPng(80, 100),
-      solidPng(320, 400),
-      solidPng(80, 120),
-      solidPng(1200, 1800),
-    ])
-  await page.route('https://storage.example.test/*-preview.png', (route) =>
-    route.fulfill({
-      headers: cors,
-      contentType: 'image/png',
-      body: route.request().url().endsWith('first-preview.png')
-        ? firstPreview
-        : secondPreview,
-    }),
-  )
+  const [firstPreview, firstOriginal, secondPreview, secondOriginal] = await Promise.all([
+    solidPng(80, 100),
+    solidPng(320, 400),
+    solidPng(80, 120),
+    solidPng(1200, 1800),
+  ])
+  await page.route('https://storage.example.test/*-preview.png',
+    (route) =>
+      route.fulfill({
+        headers: cors,
+        contentType: 'image/png',
+        body: route.request().url().endsWith('first-preview.png')
+          ? firstPreview
+          : secondPreview,
+      }))
   await page.route(
     'https://storage.example.test/second-original.png',
     async (route) => {
@@ -204,13 +193,13 @@ test('opens visible thumbnails and displays the selected preview while originals
       })
     },
   )
-  await page.route('https://storage.example.test/first-original.png', (route) =>
-    route.fulfill({
-      headers: cors,
-      contentType: 'image/png',
-      body: firstOriginal,
-    }),
-  )
+  await page.route('https://storage.example.test/first-original.png',
+    (route) =>
+      route.fulfill({
+        headers: cors,
+        contentType: 'image/png',
+        body: firstOriginal,
+      }))
   await page.goto('/?fixture=attachment-download&gallery')
 
   const first = page.getByRole('button', { name: 'Open first.png' })

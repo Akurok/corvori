@@ -1,9 +1,7 @@
 import { APP_ID } from '@cv/core/const'
-import { type Page, expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
-test('only guards reload while the composer has draft content', async ({
-  page,
-}) => {
+test('only guards reload while the composer has draft content', async ({ page }) => {
   await page.goto('/?fixture=empty-chat')
   const composer = page.locator('[data-slot="chat-box"]')
   const editor = composer.locator('[contenteditable="true"]')
@@ -41,9 +39,7 @@ async function expectWelcomeForAgent(page: Page, agentNumber: number) {
   ).toBeVisible()
 }
 
-test('shows the unrestricted-access toggle before creating a chat without a workspace', async ({
-  page,
-}) => {
+test('shows the unrestricted-access toggle before creating a chat without a workspace', async ({ page }) => {
   await page.goto('/?fixture=empty-chat')
   const ask = page.getByRole('button', { name: /allow unrestricted access/ })
   const unrestricted = page.getByRole('button', { name: /require approvals/ })
@@ -53,9 +49,7 @@ test('shows the unrestricted-access toggle before creating a chat without a work
   await expect(ask).toHaveAttribute('aria-pressed', 'false')
 })
 
-test('provider setup overrides prompts and selection, and updates after setup', async ({
-  page,
-}) => {
+test('provider setup overrides prompts and selection, and updates after setup', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&noProviders&prompts')
   await expect(
     page.getByRole('heading', { name: 'Connect a model provider' }),
@@ -77,9 +71,7 @@ test('provider setup overrides prompts and selection, and updates after setup', 
   ).toBeVisible()
 })
 
-test('agent grid loads four, expands, and searches beyond loaded names and descriptions', async ({
-  page,
-}) => {
+test('agent grid loads four, expands, and searches beyond loaded names and descriptions', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&noAgent')
   const grid = page.getByRole('region', { name: 'Choose an agent' })
   await expect(grid.getByRole('button', { name: /^Agent \d/ })).toHaveCount(4)
@@ -104,9 +96,7 @@ test('agent grid loads four, expands, and searches beyond loaded names and descr
   ).toContainText('Agent 29')
 })
 
-test('agent pagination keeps cards unclipped and the list still while loading', async ({
-  page,
-}) => {
+test('agent pagination keeps cards unclipped and the list still while loading', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 2400 })
   await page.goto('/?fixture=empty-chat&noAgent&deferAgentPages')
   const grid = page.getByRole('region', { name: 'Choose an agent' })
@@ -118,8 +108,8 @@ test('agent pagination keeps cards unclipped and the list still while loading', 
       const section = button.closest('section')!
       const cardGrid = button.closest('.grid')!
       return (
-        section.getBoundingClientRect().height -
-        cardGrid.getBoundingClientRect().height
+        section.getBoundingClientRect().height
+        - cardGrid.getBoundingClientRect().height
       )
     })
   const fixedHeight = await chromeHeight()
@@ -160,8 +150,8 @@ test('agent pagination keeps cards unclipped and the list still while loading', 
                 if (getComputedStyle(parent).overflowY === 'visible') continue
                 const clip = parent.getBoundingClientRect()
                 if (
-                  bounds.top < clip.top - 1 ||
-                  bounds.bottom > clip.bottom + 1
+                  bounds.top < clip.top - 1
+                  || bounds.bottom > clip.bottom + 1
                 ) {
                   resolve(false)
                   return
@@ -196,9 +186,7 @@ test('agent pagination keeps cards unclipped and the list still while loading', 
   ).toHaveCount(0)
 })
 
-test('clipped descriptions stay inside cards and open independently of agent selection', async ({
-  page,
-}) => {
+test('clipped descriptions stay inside cards and open independently of agent selection', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&noAgent&longDescriptions')
   const card = page.getByRole('button', { name: /^Agent 1 / })
   await page.getByRole('button', { name: /^Agent 0 / }).hover()
@@ -212,11 +200,11 @@ test('clipped descriptions stay inside cards and open independently of agent sel
           const bounds = text.getBoundingClientRect()
           const cardBounds = button.getBoundingClientRect()
           return (
-            text.scrollHeight > text.clientHeight &&
-            bounds.bottom < cardBounds.bottom &&
-            bounds.right < cardBounds.right
+            text.scrollHeight > text.clientHeight
+            && bounds.bottom < cardBounds.bottom
+            && bounds.right < cardBounds.right
           )
-        }),
+        })
       )
       .toBe(true)
     // A viewport resize can leave the pointer on the same card after Escape.
@@ -238,10 +226,7 @@ test('clipped descriptions stay inside cards and open independently of agent sel
   await expectWelcomeForAgent(page, 1)
 })
 
-test('holding an agent card reveals its description without selecting it on release', async ({
-  browser,
-  baseURL,
-}) => {
+test('holding an agent card reveals its description without selecting it on release', async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     baseURL,
     hasTouch: true,
@@ -277,9 +262,7 @@ test('holding an agent card reveals its description without selecting it on rele
   }
 })
 
-test('starters fill the composer, disable during drafting, and switching preserves the draft', async ({
-  page,
-}) => {
+test('starters fill the composer, disable during drafting, and switching preserves the draft', async ({ page }) => {
   await page.goto('/?fixture=empty-chat')
   const editor = page.locator('[contenteditable="true"]').first()
   await page.getByRole('button', { name: 'Improve a draft' }).click()
@@ -312,9 +295,7 @@ test('starters fill the composer, disable during drafting, and switching preserv
   ).toBeEnabled()
 })
 
-test('agent selection prevents a second choice until it completes', async ({
-  page,
-}) => {
+test('agent selection prevents a second choice until it completes', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&noAgent&deferSelection')
   const card = page.getByRole('button', { name: /^Agent 3 / })
   const otherCard = page.getByRole('button', { name: /^Agent 0 / })
@@ -322,9 +303,7 @@ test('agent selection prevents a second choice until it completes', async ({
 
   await expect(card).toBeDisabled()
   await expect(otherCard).toBeDisabled()
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('complete-selection')),
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event('complete-selection')))
   await expectWelcomeForAgent(page, 3)
   await expect(card).toHaveCount(0)
 })
@@ -337,9 +316,7 @@ test('failed agent selection re-enables the cards', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Agent 0/ })).toBeEnabled()
 })
 
-test('project suggestions require a source and reading capability', async ({
-  page,
-}) => {
+test('project suggestions require a source and reading capability', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&folder=workspace')
   await expect(
     page.getByRole('button', { name: 'Explore the project' }),
@@ -364,9 +341,7 @@ test('project suggestions require a source and reading capability', async ({
   ).toBeVisible()
 })
 
-test('restored drafts disable task cards and delayed settings do not flash setup', async ({
-  page,
-}) => {
+test('restored drafts disable task cards and delayed settings do not flash setup', async ({ page }) => {
   await page.addInitScript(
     (key) =>
       localStorage.setItem(
@@ -402,9 +377,7 @@ test('restored drafts disable task cards and delayed settings do not flash setup
   ).toBeDisabled()
 })
 
-test('file starter appends attachments in selection order and disables task cards', async ({
-  page,
-}) => {
+test('file starter appends attachments in selection order and disables task cards', async ({ page }) => {
   await page.goto('/?fixture=empty-chat')
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Work with a file' }).click()
@@ -426,9 +399,7 @@ test('file starter appends attachments in selection order and disables task card
   await expect(files).toHaveText(['notes.txt', 'plan.txt', 'draft.txt'])
 })
 
-test('creates an empty session with the selected settings and carries its unsent draft', async ({
-  page,
-}) => {
+test('creates an empty session with the selected settings and carries its unsent draft', async ({ page }) => {
   await page.goto(
     '/?fixture=empty-chat&createSession&folder=workspace&failCreate',
   )
@@ -473,15 +444,25 @@ test('creates an empty session with the selected settings and carries its unsent
   await expect(editor).toHaveText('Keep this as a draft')
 })
 
-test('sending the first message still creates a session and hands it off for sending', async ({
-  page,
-}) => {
+test('confirms attachment embedding before creating a session and hands off the choice', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&createSession&folder=workspace')
   const editor = page.locator('[data-slot="editor"]')
   await editor.fill('Send this now')
+  await page.locator('input[name="attachment"]').setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('notes'),
+  })
+  await expect(page.getByRole('button', { name: 'Preview notes.txt' })).toBeVisible()
   await editor.press('Enter')
+  const dialog = page.getByRole('alertdialog', { name: 'Embed attachments?' })
+  await expect(dialog).toBeVisible()
+  await expect(page).toHaveURL(/folder=workspace$/)
+  await expect(editor).toHaveText('Send this now')
+  await dialog.getByRole('button', { name: 'Embed', exact: true }).click()
   await expect(page).toHaveURL(/\?id=created-session$/)
   await expect(page.getByLabel('Opening message')).toHaveText('Send this now')
+  await expect(page.getByLabel('Embedded attachment count')).toHaveText('1')
 
   await page.goBack()
   await expect(page).toHaveURL(/folder=workspace$/)
@@ -515,9 +496,7 @@ test('a later session visit wins over an in-flight first message', async ({ page
   await expect(editor).toHaveText('Preserve my draft')
 })
 
-test('previews the returning profile and resets edits when the invite changes', async ({
-  page,
-}) => {
+test('previews the returning profile and resets edits when the invite changes', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&joinSession')
   await page.getByRole('button', { name: 'Join session' }).click()
   const dialog = page.getByRole('dialog')
@@ -557,9 +536,7 @@ test('previews the returning profile and resets edits when the invite changes', 
   await expect(page).toHaveURL(/\?id=shared-session$/)
 })
 
-test('keeps the selected join avatar after a lost response and retries on demand', async ({
-  page,
-}) => {
+test('keeps the selected join avatar after a lost response and retries on demand', async ({ page }) => {
   let submits = 0
   const cors = {
     'access-control-allow-origin': 'http://127.0.0.1:4178',
@@ -567,9 +544,8 @@ test('keeps the selected join avatar after a lost response and retries on demand
     'access-control-allow-methods': 'GET, POST, OPTIONS',
     'access-control-allow-headers': 'authorization, content-type',
   }
-  await page.route('**/api/auth/convex/token', (route) =>
-    route.fulfill({ headers: cors, json: { token: 'fixture-token' } }),
-  )
+  await page.route('**/api/auth/convex/token',
+    (route) => route.fulfill({ headers: cors, json: { token: 'fixture-token' } }))
   await page.route('**/io/avatar/upload', async (route) => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: cors })
@@ -616,9 +592,7 @@ test('keeps the selected join avatar after a lost response and retries on demand
   expect(submits).toBe(2)
 })
 
-test('empty and unmatched agent libraries offer useful next steps', async ({
-  page,
-}) => {
+test('empty and unmatched agent libraries offer useful next steps', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&noAgent')
   await page.getByRole('textbox', { name: 'Search agents' }).fill('nonexistent')
   await expect(page.getByText('No agents match your search.')).toBeVisible()
@@ -627,9 +601,7 @@ test('empty and unmatched agent libraries offer useful next steps', async ({
   expect(new URL(page.url()).searchParams.get('view')).toBe('agent:profile')
 })
 
-test('welcome and expanded agent cards fit narrow and short viewports', async ({
-  page,
-}) => {
+test('welcome and expanded agent cards fit narrow and short viewports', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/?fixture=empty-chat&noAgent&longNames')
@@ -642,7 +614,7 @@ test('welcome and expanded agent cards fit narrow and short viewports', async ({
       cards.map((card) => {
         const { width, height } = card.getBoundingClientRect()
         return { width, height }
-      }),
+      })
     )
   expect(cardSizes.length).toBeGreaterThan(4)
   for (const size of cardSizes) {

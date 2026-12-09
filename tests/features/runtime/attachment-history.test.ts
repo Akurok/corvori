@@ -1,45 +1,52 @@
 import { buildProviderHistory } from '@cv/convex/model/stream/history'
 import { attachmentToModelOutput } from '@cv/convex/model/tool/attachments'
-import { ATTACHMENT_IMAGE_BYTE_LIMIT, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
+import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES, ATTACHMENT_IMAGE_TARGET_BYTES, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import { describe, expect, test } from 'bun:test'
 import sharp from 'sharp'
 import { attachmentHistoryCtx, attachmentMessage, firstContentPart, providerData } from '~/tests/helpers/provider-history'
 
 describe('provider attachment history', () => {
-  test('describes text attachments without reading their contents', async () => {
-    const message = attachmentMessage('att_text', 'text/plain', 'notes.txt')
-    const ctx = attachmentHistoryCtx({
-      message,
-      attachment: {
-        storageId: 'blob_text',
-        mediaType: 'text/plain',
-        filename: 'notes.txt',
-        byteLength: 11,
-      },
-      blobs: { blob_text: new Blob(['hello\nworld']) },
+  test.each([
+    ['text/plain', 'notes.txt'],
+    ['image/png', 'photo.png'],
+  ])('describes a local %s attachment without reading its contents',
+    async (mediaType, filename) => {
+      const message = attachmentMessage('att_local', mediaType, filename, false)
+      const ctx = attachmentHistoryCtx({
+        message,
+        attachment: {
+          storageId: 'blob_text',
+          mediaType,
+          filename,
+          byteLength: 11,
+        },
+        blobs: {},
+        readBlob: () => {
+          throw new Error('unexpected blob read')
+        },
+      })
+
+      const history = await buildProviderHistory(ctx, providerData(message._id), [])
+
+      expect(history).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text:
+                `<attachment reference="attachment:att_local/${filename}" filename="${filename}" mediaType="${mediaType}" bytes="11">\n`
+                + 'Use read_attachment with this reference to read its contents.\n'
+                + '</attachment>',
+            },
+          ],
+        },
+      ])
     })
 
-    const history = await buildProviderHistory(ctx, providerData(), [])
-
-    expect(history).toEqual([
-      {
-        role: 'user',
-        content: [
-          {
-            type: 'text',
-            text:
-              '<attachment reference="attachment:att_text/notes.txt" filename="notes.txt" mediaType="text/plain" bytes="11">\n' +
-              'Use read_attachment with this reference to read its contents.\n' +
-              '</attachment>',
-          },
-        ],
-      },
-    ])
-  })
-
   test('embeds a complete UTF-8 attachment at the byte limit', async () => {
-    const message = attachmentMessage('att_md', 'application/octet-stream',
-      'README.md')
+    const message = attachmentMessage('att_md', 'application/octet-stream', 'README.md',
+      true)
     const content = 'é'.repeat(FILE_TEXT_MAX_BYTES / 2)
     const ctx = attachmentHistoryCtx({
       message,
@@ -52,8 +59,7 @@ describe('provider attachment history', () => {
       blobs: { blob_md: new Blob([content]) },
     })
 
-    const history = await buildProviderHistory(ctx, providerData(message._id),
-      [])
+    const history = await buildProviderHistory(ctx, providerData(message._id), [])
     expect(history[0]?.content).toEqual([
       {
         type: 'text',
@@ -78,8 +84,7 @@ describe('provider attachment history', () => {
       },
       blobs: { blob_text: new Blob([new Uint8Array([0xc3, 0x28])]) },
     })
-    const history = await buildProviderHistory(ctx, providerData(message._id),
-      [])
+    const history = await buildProviderHistory(ctx, providerData(message._id), [])
     expect(history[0]?.content).toEqual([
       {
         type: 'text',
@@ -89,24 +94,24 @@ describe('provider attachment history', () => {
   })
 
   test('uses the preview of a large image for history and explicit reads', async () => {
-    const message = attachmentMessage('attpng', 'image/png', 'pixel.png')
+    const message = attachmentMessage('attpng', 'image/png', 'pixel.png', true)
     const preview = await makeImage(1000, 20, 'jpeg')
+    const previewBlob = new Blob([preview, new Uint8Array(ATTACHMENT_IMAGE_TARGET_BYTES)])
     const ctx = attachmentHistoryCtx({
       message,
       attachment: {
         storageId: 'blob_png',
-        byteLength: 6 * ATTACHMENT_IMAGE_BYTE_LIMIT,
+        byteLength: ATTACHMENT_IMAGE_HARD_LIMIT_BYTES + 1,
         previewStorageId: 'blob_preview',
         previewMediaType: 'image/jpeg',
-        previewByteLength: preview.length,
+        previewByteLength: previewBlob.size,
         mediaType: 'image/png',
         filename: 'pixel.png',
       },
-      blobs: { blob_preview: new Blob([preview]) },
+      blobs: { blob_preview: previewBlob },
     })
-    const base64 = preview.toString('base64')
-    const history = await buildProviderHistory(ctx, providerData(message._id),
-      [])
+    const base64 = Buffer.from(await previewBlob.arrayBuffer()).toString('base64')
+    const history = await buildProviderHistory(ctx, providerData(message._id), [])
 
     expect(history[0]?.content).toEqual([
       {
@@ -126,7 +131,7 @@ describe('provider attachment history', () => {
       reference: 'attachment:attpng/pixel.png',
       filename: 'pixel.png',
       mediaType: 'image/png',
-      byteLength: 6 * ATTACHMENT_IMAGE_BYTE_LIMIT,
+      byteLength: ATTACHMENT_IMAGE_HARD_LIMIT_BYTES + 1,
     }
     const modelOutput = await attachmentToModelOutput(ctx, output)
     expect(modelOutput).toMatchObject({
@@ -142,36 +147,27 @@ describe('provider attachment history', () => {
     })
   })
 
-  test('keeps images over the pixel or byte limit local', async () => {
-    const message = attachmentMessage('att_png', 'image/png', 'pixel.png')
+  test('keeps images with oversized dimensions local when a preview is unavailable', async () => {
+    const message = attachmentMessage('att_png', 'image/png', 'pixel.png', true)
     const wide = await makeImage(1001, 20, 'png')
-    const small = await makeImage(20, 20, 'png')
-    for (const blob of [
-      new Blob([wide]),
-      new Blob([
-        small,
-        new Uint8Array(ATTACHMENT_IMAGE_BYTE_LIMIT - small.length),
-      ]),
-    ]) {
-      const ctx = attachmentHistoryCtx({
-        message,
-        attachment: {
-          storageId: 'blob_png',
-          mediaType: 'image/png',
-          filename: 'pixel.png',
-          byteLength: blob.size,
-        },
-        blobs: { blob_png: blob },
-      })
-      const history = await buildProviderHistory(ctx, providerData(message._id),
-        [])
-      expect(history[0]?.content).toEqual([
-        {
-          type: 'text',
-          text: expect.stringContaining('attachment:att_png/pixel.png'),
-        },
-      ])
-    }
+    const blob = new Blob([wide])
+    const ctx = attachmentHistoryCtx({
+      message,
+      attachment: {
+        storageId: 'blob_png',
+        mediaType: 'image/png',
+        filename: 'pixel.png',
+        byteLength: blob.size,
+      },
+      blobs: { blob_png: blob },
+    })
+    const history = await buildProviderHistory(ctx, providerData(message._id), [])
+    expect(history[0]?.content).toEqual([
+      {
+        type: 'text',
+        text: expect.stringContaining('attachment:att_png/pixel.png'),
+      },
+    ])
   })
 
   for (const [filename, mediaType] of [
@@ -189,8 +185,7 @@ describe('provider attachment history', () => {
         },
       })
 
-      const history = await buildProviderHistory(ctx, providerData(message._id),
-        [])
+      const history = await buildProviderHistory(ctx, providerData(message._id), [])
       expect(history[0]?.content).toEqual([
         {
           type: 'text',
@@ -223,9 +218,9 @@ describe('provider attachment history', () => {
           {
             type: 'text',
             text:
-              '<attachment reference="attachment:att_escape/bad%22%0A%3Cname%3E.txt" filename="bad&quot; &lt;name&gt;.txt" mediaType="text/plain" bytes="7">\n' +
-              'Use read_attachment with this reference to read its contents.\n' +
-              '</attachment>',
+              '<attachment reference="attachment:att_escape/bad%22%0A%3Cname%3E.txt" filename="bad&quot; &lt;name&gt;.txt" mediaType="text/plain" bytes="7">\n'
+              + 'Use read_attachment with this reference to read its contents.\n'
+              + '</attachment>',
           },
         ],
       },
@@ -245,8 +240,7 @@ describe('provider attachment history', () => {
       blobs: { blob_long: new Blob(['x'.repeat(50_001)]) },
     })
 
-    const history = await buildProviderHistory(ctx, providerData(message._id),
-      [])
+    const history = await buildProviderHistory(ctx, providerData(message._id), [])
     const part = firstContentPart(history)
 
     expect(part?.type).toBe('text')

@@ -2,11 +2,7 @@ import { ChatComposer } from '@/components/chat/composer/chat-composer'
 import { DeleteConfirmationProvider } from '@/components/chat/messages/context-menu/delete-confirmations'
 import { MessageContextMenu } from '@/components/chat/messages/context-menu/message-context-menu'
 import { FileBlock } from '@/components/chat/messages/file-block'
-import {
-  MessageHighlightLayer,
-  MessageHighlightProvider,
-  useMessageHighlightRef,
-} from '@/components/chat/messages/message-highlight-context'
+import { MessageHighlightLayer, MessageHighlightProvider, useMessageHighlightRef } from '@/components/chat/messages/message-highlight-context'
 import { AttachmentAnchor } from '@/components/markdown/attachment-anchor'
 import { LightboxProvider } from '@/components/ui/lightbox'
 import { AttachmentUrlProvider } from '@/hooks/chat/attachment-urls'
@@ -81,10 +77,7 @@ function nativeAttachmentUrls({ id, name, mediaType }: typeof nativeImage) {
     mediaType,
   }
 }
-const shareResults = new Map<
-  string,
-  Awaited<ReturnType<typeof previewShares>>
->()
+const shareResults = new Map<string, Awaited<ReturnType<typeof previewShares>>>()
 
 const attachmentClient = {
   watchQuery(query: FunctionReference<'query'>, args: { urls: string[] }) {
@@ -100,11 +93,12 @@ const attachmentClient = {
                 get: (id: string) =>
                   id === 'image'
                     ? {
-                        _id: id,
-                        storageId: 'image',
-                        filename: 'image.png',
-                        mediaType: 'image/png',
-                      }
+                      _id: id,
+                      storageId: 'image',
+                      filename: 'image.png',
+                      mediaType: 'image/png',
+                      byteLength: 68,
+                    }
                     : null,
               },
               storage: { getUrl: () => originalUrl },
@@ -177,7 +171,7 @@ function AttachmentGalleryMessage() {
   const root = useRef<HTMLDivElement>(null)
   const messageRef = useMessageHighlightRef(galleryMessage.id)
   return (
-    <div ref={root} className="relative p-8">
+    <div ref={root} className='relative p-8'>
       <MessageHighlightLayer root={root} rows={galleryRows} layoutVersion={0} />
       <MessageContextMenu
         message={galleryMessage}
@@ -187,10 +181,10 @@ function AttachmentGalleryMessage() {
         <div
           ref={messageRef}
           data-message-id={galleryMessage.id}
-          className="relative"
+          className='relative'
         >
           <p>Gallery message</p>
-          <AttachmentAnchor href="attachment:published/processed.pdf">
+          <AttachmentAnchor href='attachment:published/processed.pdf'>
             Inline attachment
           </AttachmentAnchor>
           <div style={{ pointerEvents: 'none' }}>
@@ -217,19 +211,17 @@ export function AttachmentDownloadFixture() {
         <ChatMessagesProvider>
           <DeleteConfirmationProvider onError={console.error}>
             <AttachmentUrlProvider />
-            {params.has('native') ? (
-              <NativeAttachmentMessages />
-            ) : (
+            {params.has('native') ? <NativeAttachmentMessages /> : (
               <>
                 <AttachmentMessage
-                  id="source-image"
+                  id='source-image'
                   part={imagePart}
-                  attachmentId="image"
+                  attachmentId='image'
                 />
                 <AttachmentMessage
-                  id="published"
+                  id='published'
                   part={publishedPart}
-                  attachmentId="published"
+                  attachmentId='published'
                 />
                 <AttachmentShareFixture />
               </>
@@ -297,16 +289,16 @@ function AttachmentShareFixture() {
 
   return (
     <LightboxProvider>
-      <section aria-label="Receiving session">
+      <section aria-label='Receiving session'>
         <ChatComposer hideTokenWidget onSubmit={setSent} />
       </section>
-      <div data-testid="sent-message">
+      <div data-testid='sent-message'>
         {sent?.content}
         {sent?.files.some((part) => part.share?.shareUrl === shareUrl) && (
           <AttachmentMessage
-            id="sent-image"
+            id='sent-image'
             part={imagePart}
-            attachmentId="image"
+            attachmentId='image'
           />
         )}
       </div>
