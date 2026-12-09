@@ -43,24 +43,23 @@ export function buildWorkspaceNoteContent(
   workspace?: Session['workspace'],
   taskDirectory?: string,
 ) {
-  const lines: string[] = []
   const project = workspace && !workspace.agentOnly && !workspace.sessionOnly
     ? workspace
     : undefined
 
+  const lines: string[] = ['When working with files:']
+
   if (workspace?.agentHome) {
-    lines.push('Use `agent://` for long-term, cross-session storage.')
+    lines.push('- Use `agent://` for long-term, cross-session storage.')
   }
   lines.push(
-    'Prefer `session://` for temporary storage specific to this session.',
+    '- Prefer `session://` for temporary session files.',
   )
   if (!project) {
-    lines.push('Built-in file tools resolve relative paths under `session://`.')
+    lines.push('- Built-in file tools resolve relative paths under `session://`.')
   }
   if (taskDirectory) {
-    lines.push(
-      `Use \`tasks/${taskDirectory}/\` under the session root for your task files.`,
-    )
+    lines.push(`- Use \`session://tasks/${taskDirectory}/\` for your task files.`)
   }
 
   if (project) lines.push(...linkedSources(project))
@@ -72,7 +71,7 @@ function linkedSources(workspace: NonNullable<Session['workspace']>) {
   sources.delete(workspace.path)
 
   return [
-    `Linked source directories for "${workspace.label}"`,
+    `Linked source directories for "${workspace.label}":`,
     `- Primary source (\`workspace://\`) — ${workspace.path}`,
     ...Array.from(sources, (source) => `- ${source}`),
   ]
