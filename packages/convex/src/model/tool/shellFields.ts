@@ -17,6 +17,15 @@ export const shellFields = {
     ),
 } as const
 
+/** Normalizes the legacy shell description before strict input validation. */
+export function normalizeShellDescription(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input
+  if (!('description' in input) || 'desc' in input) return input
+
+  const { description, ...fields } = input
+  return { ...fields, desc: description }
+}
+
 export const shellRetryField = z.strictObject({
   jobId: shellJobIdField,
 }).describe(

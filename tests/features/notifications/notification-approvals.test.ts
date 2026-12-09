@@ -102,6 +102,10 @@ describe('approval notification content and delivery', () => {
     expect(approvalSummary('shell', call('shell').input)).toBe(
       'Push changes to the main branch',
     )
+    expect(approvalSummary('shell', {
+      cmd: 'pwd && ls -la',
+      description: 'Show current directory and contents',
+    })).toBe('Show current directory and contents')
     expect(
       approvalSummary('write_file', {
         path: 'src/file.ts',

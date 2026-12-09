@@ -218,6 +218,19 @@ test('advertises and validates the renamed shell arguments for direct calls', as
     'wait',
   ])
 
+  const legacyInput = {
+    cmd: 'pwd && ls -la',
+    description: 'Show current directory and contents',
+  }
+  const legacy = await run(runtime, 'shell', legacyInput)
+  expect(legacy.message.parts).toContainEqual(
+    expect.objectContaining({
+      type: 'tool-shell',
+      state: 'output-available',
+      input: { cmd: legacyInput.cmd, desc: legacyInput.description },
+    }),
+  )
+
   const read = await run(runtime, 'shell_output', { jobId: '1', wait: 0 })
   expect(read.message.parts).toContainEqual(
     expect.objectContaining({
@@ -240,7 +253,7 @@ test('advertises and validates the renamed shell arguments for direct calls', as
   expect(oldRead.message.parts).toContainEqual(
     expect.objectContaining({ type: 'tool-shell_output', state: 'output-error' }),
   )
-  expect(executed).toBe(2)
+  expect(executed).toBe(3)
 })
 
 test('exec is replayed under its own name and rejected when tools are disabled', async () => {

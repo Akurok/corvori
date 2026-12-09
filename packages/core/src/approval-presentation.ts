@@ -60,12 +60,13 @@ export type PlanApprovalMeta = {
   denyAborts?: boolean
 }
 
-/** Reads a nonblank description supplied by the agent. */
+/** Reads a nonblank tool description, including the legacy shell field. */
 export function getDescription(
   input: unknown,
   field: 'desc' | 'description' = 'desc',
 ): string | null {
-  const description = (input as Record<string, unknown> | undefined)?.[field]
+  const record = input as Record<string, unknown> | undefined
+  const description = record?.[field] ?? record?.description
   return typeof description === 'string' && description.trim()
     ? description.trim()
     : null

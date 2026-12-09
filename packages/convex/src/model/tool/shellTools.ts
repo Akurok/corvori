@@ -15,7 +15,7 @@ import { bindPathArguments } from './mcpArguments'
 import type { McpOperationContext } from './mcpOperation'
 import { resolveScopedArguments } from './scopedArguments'
 import { executeShellJob, executeShellOutput, killShell, type ShellJobInput, shellLaunchRequest, type ShellOutputInput, shellToModelOutput } from './shell'
-import { killShellFields, shellFields, shellOutputFields, shellRetryField } from './shellFields'
+import { killShellFields, normalizeShellDescription, shellFields, shellOutputFields, shellRetryField } from './shellFields'
 import { shellLaunchPolicy, shellNeedsApproval, workspaceSandbox } from './shellLaunchPolicy'
 import { shellWaitSeconds, waitForShell } from './shellTimedWait'
 
@@ -200,12 +200,13 @@ export async function createShellTool(
   }
 
   const description = shellToolDescription(docker ? '/bin/bash' : context.shell)
+  const fields = sandboxAvailable && !docker
+    ? { ...shellFields, retry: shellRetryField }
+    : shellFields
 
   return tool<ShellJobInput, ShellToolOutput, never>({
     description: docker ? description + dockerDescription : description,
-    inputSchema: z.strictObject(sandboxAvailable && !docker
-      ? { ...shellFields, retry: shellRetryField }
-      : shellFields),
+    inputSchema: z.preprocess(normalizeShellDescription, z.strictObject(fields)),
     needsApproval: async (input, execution) => {
       const aliases = await checkAliases(input, execution?.toolCallId ?? '')
       if (!input.retry) {
