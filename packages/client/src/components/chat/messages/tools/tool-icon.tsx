@@ -3,6 +3,7 @@ import type { BuiltinToolName } from '@cv/core/tool-capabilities'
 import type { LucideIcon } from 'lucide-react'
 import {
   BookOpenTextIcon,
+  ChartNoAxesCombinedIcon,
   CircleHelpIcon,
   ClipboardListIcon,
   ClockIcon,
@@ -36,6 +37,7 @@ const TOOL_ICONS: Record<BuiltinToolName, LucideIcon> = {
   [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: ClipboardListIcon,
   [ToolNames.WRITE_TODO_TOOL_NAME]: ListTodoIcon,
   [ToolNames.EDIT_TODO_TOOL_NAME]: ListTodoIcon,
+  [ToolNames.VISUALIZE_TOOL_NAME]: ChartNoAxesCombinedIcon,
   [ToolNames.ASK_TOOL_NAME]: CircleHelpIcon,
   [ToolNames.SLEEP_TOOL_NAME]: ClockIcon,
   [ToolNames.YIELD_TOOL_NAME]: ForwardIcon,

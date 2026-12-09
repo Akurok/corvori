@@ -6,6 +6,7 @@ import { Suspense, lazy, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { AttachmentDownloadFixture } from './attachment-download-fixture'
+import { VisualizeFixture } from './visualize-fixture'
 import { ChangesFixture } from './changes-fixture'
 import { CheckboxFixture } from './checkbox-fixture'
 import { CodeFixture } from './code-fixture'
@@ -179,6 +180,8 @@ const fixture =
     <Suspense fallback={<p>Loading pagination…</p>}>
       <MessagePaginationFixture />
     </Suspense>
+  ) : fixtureName === 'visualize' ? (
+    <VisualizeFixture />
   ) : fixtureName === 'changes' ? (
     <ChangesFixture />
   ) : fixtureName === 'tool-settings' ? (

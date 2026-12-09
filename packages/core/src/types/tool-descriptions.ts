@@ -3,6 +3,16 @@ import * as ToolNames from '../tool-names'
 import { dedent, inline } from '../utils/strings'
 import { EXEC_LIMITS } from '../workspace/exec'
 
+const visualize = inline`
+  Display an interactive visual inline in this reply. Pass a short title and
+  a self-contained HTML fragment with inline CSS, SVG and JavaScript (64 KiB
+  total serialized input). Embed data directly. External assets and network
+  requests are restricted. Use responsive layouts, labeled native controls,
+  and theme colors var(--background), var(--foreground), var(--muted),
+  var(--border), var(--primary), and var(--chart-1) through var(--chart-5).
+  For example, selecting a package button can highlight its outgoing SVG
+  edges and update a text description locally.`
+
 const webFetch = 'Fetch a web page and return its main content as markdown.'
 
 const webSearch = 'Search the web and return a list of results.'
@@ -220,6 +230,7 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.WRITE_TODO_TOOL_NAME]: writeTodo,
   [ToolNames.EDIT_TODO_TOOL_NAME]: editTodo,
   [ToolNames.ASK_TOOL_NAME]: ask,
+  [ToolNames.VISUALIZE_TOOL_NAME]: visualize,
   [ToolNames.SLEEP_TOOL_NAME]: sleep,
   [ToolNames.YIELD_TOOL_NAME]: _yield,
   [ToolNames.TASK_TOOL_NAME]: task,

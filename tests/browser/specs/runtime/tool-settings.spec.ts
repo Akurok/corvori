@@ -6,6 +6,7 @@ const offlineSelection = mcpToolSelectionKey({ id: 'offline' }, { name: 'lookup'
 
 const labels = [
   'Ask questions',
+  'Visualize',
   'Wait',
   'Read attachments',
   'Process attachments',

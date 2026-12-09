@@ -10,6 +10,13 @@ export const TOOL_CAPABILITIES = [
     tools: [ToolNames.ASK_TOOL_NAME],
   },
   {
+    name: ToolNames.VISUALIZE_TOOL_NAME,
+    label: 'Visualize',
+    description: 'Show interactive graphs, charts, and diagrams in chat.',
+    category: 'general',
+    tools: [ToolNames.VISUALIZE_TOOL_NAME],
+  },
+  {
     name: ToolNames.SLEEP_TOOL_NAME,
     label: 'Wait',
     description: 'Pause for a short time and resume the same turn.',

@@ -10,6 +10,7 @@ import { ShellBlock } from './shell-block'
 import { ShellGroupBlock } from './shell-group-block'
 import { SubagentBlock } from './subagent-block'
 import { EditTodoBlock, WriteTodoBlock } from './todo-block'
+import { VisualizeBlock } from './visualize-block'
 import { WebFetchBlock } from './web-fetch-block'
 import { YieldBlock } from './yield-block'
 
@@ -34,6 +35,8 @@ export function ToolPartBlock(props: ToolRendererProps) {
       )
     case ToolNames.SHELL_OUTPUT_TOOL_NAME:
       return <ShellBlock {...props} />
+    case ToolNames.VISUALIZE_TOOL_NAME:
+      return <VisualizeBlock {...props} />
     case ToolNames.WEB_FETCH_TOOL_NAME:
       return <WebFetchBlock {...props} />
     case ToolNames.LIST_SKILLS_TOOL_NAME:

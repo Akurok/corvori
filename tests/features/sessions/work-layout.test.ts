@@ -56,6 +56,7 @@ describe('work stretches', () => {
   })
 
   test.each([
+    tool('visualize', 'graph'),
     tool('ask', 'q'),
     tool('task', 't'),
     tool('write_plan', 'write'),

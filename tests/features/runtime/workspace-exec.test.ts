@@ -12,6 +12,7 @@ import { McpWatcherDetached } from '@cv/convex/model/tool/mcpOperation'
 import type { SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellFields } from '@cv/convex/model/tool/shellFields'
 import { createSleepTool } from '@cv/convex/model/tool/sleep'
+import { createVisualizeTool } from '@cv/convex/model/tool/visualize'
 import { createYieldTool } from '@cv/convex/model/tool/yieldTurn'
 import { mergeScriptDecisions } from '@cv/convex/model/workspaceExec/approval'
 import { resumeExecScript } from '@cv/convex/model/workspaceExec/engine'
@@ -151,6 +152,7 @@ async function fixture(
     resolved: { languageModel: model },
     messages: [{ role: 'user', content: 'Use workspace tools' }],
     requestLog: {},
+    clipWarnings: [],
     ...overrides,
   } as unknown as Setup
   const execution = { streamId: 'stream' as never, generation: 1 }
@@ -210,6 +212,23 @@ async function fixture(
       }, Date.now() + 30_000),
   }
 }
+
+test('visualize publishes the original fragment once for direct and exec calls', async () => {
+  const visual = { title: 'Graph', html: '<svg></svg>' }
+  const f = await fixture(
+    'return await tools.visualize(' + JSON.stringify(visual) + ')',
+    { visualize: await createVisualizeTool() }, {}, undefined,
+    [{ toolName: 'visualize', input: visual }],
+  )
+  expect(await f.run()).toBe('settled')
+  const parts = f.parts().filter(part => part.type === 'tool-visualize')
+  expect(parts).toHaveLength(2)
+  for (const part of parts) {
+    expect(part).toMatchObject({
+      input: visual, state: 'output-available', output: { published: true },
+    })
+  }
+})
 
 const input = z.object({ path: z.string() })
 test('streams normal children, parks and resumes independent decisions, and replays only the script result', async () => {

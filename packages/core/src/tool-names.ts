@@ -1,3 +1,4 @@
+export const VISUALIZE_TOOL_NAME = 'visualize'
 export const ASK_TOOL_NAME = 'ask'
 export const SLEEP_TOOL_NAME = 'sleep'
 export const YIELD_TOOL_NAME = 'yield'
@@ -36,6 +37,7 @@ export const INFO_TOOL_NAME = 'info' // dprint-ignore
 export const EXEC_TOOLS = [ EXEC_TOOL_NAME, LIST_TOOL_NAME, INFO_TOOL_NAME ] as const
 export const DISPATCH_ERROR_TOOL = '__cv_tool_error'
 
+export const VISUALIZE_TOOL_PART_TYPE = `tool-${VISUALIZE_TOOL_NAME}` as const
 export const ASK_TOOL_PART_TYPE = `tool-${ASK_TOOL_NAME}` as const
 export const SLEEP_TOOL_PART_TYPE = `tool-${SLEEP_TOOL_NAME}` as const
 export const YIELD_TOOL_PART_TYPE = `tool-${YIELD_TOOL_NAME}` as const

@@ -37,6 +37,7 @@ import { createListSkillsTool, createReadSkillTool } from './skills'
 import { createSleepTool } from './sleep'
 import { createTaskTool } from './task'
 import { createEditTodoTool, createWriteTodoTool } from './todo'
+import { createVisualizeTool } from './visualize'
 import { createWebFetchTool, createWebSearchTool } from './web'
 import { createYieldTool } from './yieldTurn'
 
@@ -329,6 +330,8 @@ async function createManifestTool(
       })
       return guardMcpApproval((broker as Record<string, AnyTool>)[name])
     }
+    case ToolNames.VISUALIZE_TOOL_NAME:
+      return createVisualizeTool()
     case ToolNames.WEB_FETCH_TOOL_NAME:
       return createWebFetchTool()
     case ToolNames.WEB_SEARCH_TOOL_NAME:
