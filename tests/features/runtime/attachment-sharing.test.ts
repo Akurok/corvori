@@ -127,6 +127,7 @@ test('removes only verified links and leaves other links in place', async () => 
 
 test('previews and sends pasted attachment cards without uploading a file', async () => {
   const { ctx, rows, getUrl } = fixture()
+  rows('sessionAgents').push({ _id: 'linked', sessionId, agentId: 'agent' })
   Object.assign(rows('attachmentFiles')[0], {
     byteLength: ATTACHMENT_IMAGE_HARD_LIMIT_BYTES,
     previewStorageId: 'resized-blob',
@@ -168,6 +169,20 @@ test('previews and sends pasted attachment cards without uploading a file', asyn
     expect.objectContaining({ type: 'file', filename: 'Logo.png', embed: true }),
   ])
   expect(getUrl).toHaveBeenCalledTimes(1)
+})
+
+test('keeps an explicitly marked shared clip local in a user-only session', async () => {
+  const { ctx, rows } = fixture()
+  Object.assign(rows('attachmentFiles')[0], { mediaType: 'audio/wav' })
+  await sendMessage(ctx, {
+    sessionId,
+    content: '',
+    attachments: [{ shareUrl: sharedUrl, embed: true }],
+    silent: true,
+  })
+  expect(rows('messageContents')[0].parts).toEqual([
+    expect.objectContaining({ type: 'file', mediaType: 'audio/wav', embed: false }),
+  ])
 })
 
 test('reserves names within the destination session and retries deterministic clashes', async () => {

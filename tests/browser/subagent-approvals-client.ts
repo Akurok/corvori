@@ -263,6 +263,10 @@ function query(name: string, args: Record<string, unknown>) {
         : 'admin',
     }
   if (name === 'settings:get') return DEFAULT_SETTINGS
+  if (name === 'sessionAgents:list' && sessionId === 'parent') {
+    const userOnly = new URLSearchParams(location.search).has('userOnly')
+    return userOnly ? [] : [{ _id: 'agent', name: 'Writer' }]
+  }
   if (name === 'sessions:get')
     return {
       _id: sessionId,

@@ -36,6 +36,21 @@ export type ProviderAttachment = {
   byteLength: number
 }
 
+export async function attachmentProviderClip(
+  ctx: ActionCtx,
+  file: ProviderAttachment,
+) {
+  const blob = await ctx.storage.get(file.storageId)
+  if (!blob || blob.size !== file.byteLength) return
+  const data = encodeBase64(new Uint8Array(await blob.arrayBuffer()))
+  return {
+    type: 'file' as const,
+    mediaType: file.mediaType,
+    filename: file.filename,
+    url: `data:${file.mediaType};base64,${data}`,
+  }
+}
+
 export async function attachmentProviderImage(
   ctx: ActionCtx,
   file: ProviderAttachment,

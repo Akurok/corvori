@@ -1,5 +1,6 @@
 'use node'
 
+import { isAttachmentClip } from '@cv/core/attachment-embedding'
 import { hasFilesystemTools, hasSessionFileTools } from '@cv/core/tool-capabilities'
 
 import type { ActionCtx } from '../../_generated/server'
@@ -23,6 +24,7 @@ export type PreparedStreamStep =
   & CacheableRequest
   & Pick<StreamContext, 'stream' | 'agent' | 'output'>
   & {
+    clipWarnings: string[]
     manualCompactionQueued: boolean
     modelId?: string
     contextWindow?: number
@@ -92,10 +94,9 @@ function buildPreparedStep(
     outputTokens: credentials?.model?.outputTokens,
     agent: data.agent,
     output: data.output,
-    workspace:
-      invokesTools && (hasFilesystemTools(names) || hasSessionFileTools(names))
-        ? filesystemWorkspace(data.session)
-        : data.session.workspace,
+    workspace: invokesTools && (hasFilesystemTools(names) || hasSessionFileTools(names))
+      ? filesystemWorkspace(data.session)
+      : data.session.workspace,
     workspaceSessionId: sharedSessionId(data.session),
     isSubagent: !!data.session.parent,
     needsTitle: data.stream.command.kind === 'invoke'
@@ -107,6 +108,12 @@ function buildPreparedStep(
       : 'none',
     toolRuntime: runtime,
     toolReplay: replay,
-    hasActiveMedia: hasToolResultMedia(request.messages),
+    hasActiveMedia: hasToolResultMedia(request.messages)
+      || request.messages.some((message) =>
+        message.role === 'user' && Array.isArray(message.content)
+        && message.content.some((part) =>
+          part.type === 'file' && isAttachmentClip(part.mediaType)
+        )
+      ),
   }
 }

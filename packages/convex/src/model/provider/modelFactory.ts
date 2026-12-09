@@ -4,8 +4,7 @@ import type { ReasoningEffort } from '@cv/core/types/providers'
 import type { LanguageModel, LanguageModelMiddleware } from 'ai'
 
 import { error } from '../../errors'
-import { providerRequiresBaseURL, resolveChatCompletionsBaseURL } from './known'
-import { withProviderMiddleware } from './providerMiddleware'
+import { providerRequiresBaseURL } from './known'
 import type { ProviderCredentials } from './providers'
 import { getOllamaThink } from './reasoningOptions'
 
@@ -42,57 +41,17 @@ export async function createLanguageModel(
     error('Provider URL not specified.')
   }
 
-  const videoModel = managedAccount
-    ? undefined
-    : await createVideoModel({
-        providerId,
-        modelId,
-        baseURL,
-        apiKey,
-        requestFetch,
-      })
-
-  const withMiddleware = (model: LanguageModel) =>
-    withProviderMiddleware({ model, videoModel })
-
   const { inferenceAdapter } = await import('./inferenceFactory')
   const adapter = await inferenceAdapter(providerId)
-  return withMiddleware(
-    await adapter({
-      providerId,
-      modelId,
-      baseURL,
-      apiKey,
-      reasoning,
-      reasoningEffort,
-      requestFetch,
-    }),
-  )
-}
-
-/** A model API that handles video uploads, currently by using the MoonshotAI API. */
-export async function createVideoModel({
-  providerId,
-  modelId,
-  baseURL,
-  apiKey,
-  requestFetch,
-}: {
-  providerId: string
-  modelId: string
-  baseURL?: string
-  apiKey?: string
-  requestFetch?: typeof fetch
-}): Promise<LanguageModel | undefined> {
-  const chatBaseURL = resolveChatCompletionsBaseURL(providerId, baseURL)
-  if (!chatBaseURL) return undefined
-
-  const { createMoonshotAI } = await import('@ai-sdk/moonshotai')
-  return createMoonshotAI({
+  return adapter({
+    providerId,
+    modelId,
+    baseURL,
     apiKey,
-    baseURL: chatBaseURL,
-    fetch: requestFetch,
-  })(modelId)
+    reasoning,
+    reasoningEffort,
+    requestFetch,
+  })
 }
 
 export async function createOllamaModel(

@@ -268,6 +268,7 @@ export function EmptyChat({
           </div>
           <ChatComposer
             onSubmit={handleSubmit}
+            allowAttachmentEmbedding={Boolean(settings?.recentAgentId)}
             onRunCommand={handleRunCommand}
             status='ready'
             inert={movingDraft}

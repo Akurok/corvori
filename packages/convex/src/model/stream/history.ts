@@ -14,7 +14,7 @@ import type { ActionCtx } from '../../_generated/server'
 import type { MessageWithParts } from '../messageContents'
 import { buildPrompts } from '../prompt/prompts'
 import { execHistory, execHistoryTools } from '../workspaceExec/history'
-import { activeAttachmentMessages } from './attachmentHistory'
+import { activeAttachmentMessages, type ClipEmbedding } from './attachmentHistory'
 import { collectApprovalNotes } from './historyApprovals'
 import { insertApprovalNoteMessages } from './historyApprovals'
 import { resolveParts } from './historyContent'
@@ -36,6 +36,7 @@ export { insertReplyQuote } from './historySenders'
 export { removeOrphanToolCalls } from './historyTools'
 
 type ProviderHistoryOptions = {
+  clips?: ClipEmbedding
   toolNames?: string[]
   manifestVersion?: number
   contextId?: string
@@ -48,6 +49,7 @@ export async function buildProviderHistory(
   data: StreamContext,
   remainingPrompts: Parameters<typeof buildPrompts>[0],
   {
+    clips,
     toolNames,
     manifestVersion,
     contextId = data.sessionCache?.tools?.contextId,
@@ -104,6 +106,7 @@ export async function buildProviderHistory(
       await resolveParts(ctx, message.parts, message.role, {
         mediaActive: activeMediaMessages.has(message._id),
         omitMedia: data.stream.omitActiveMedia,
+        clips,
         readerEnabled,
         copyEnabled: names.includes(ToolNames.COPY_ATTACHMENT_TOOL_NAME),
         toolMediaActive: !data.stream.omitActiveMedia

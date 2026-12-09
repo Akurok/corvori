@@ -41,12 +41,41 @@ const embeddingDialog = (page: Page) =>
 const keepLocal = (page: Page) =>
   embeddingDialog(page).getByRole('button', { name: 'Keep local' })
 
-async function openSendFixture(page: Page) {
+async function openSendFixture(page: Page, userOnly = false) {
   await page.goto(
-    'http://localhost:4178/?fixture=subagent-approvals&id=parent&deferSend',
+    'http://localhost:4178/?fixture=subagent-approvals&id=parent&deferSend'
+      + (userOnly ? '&userOnly' : ''),
   )
   return composer(page).locator('[contenteditable="true"]')
 }
+
+test('only prompts to embed a clip when the session has an agent participant', async ({ page }) => {
+  await page.route('**/composer-upload',
+    (route) => route.fulfill({ json: { storageId: 'staged' } }))
+  const clip = {
+    name: 'sound.wav',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('524946462400000057415645', 'hex'),
+  }
+
+  const userOnly = await openSendFixture(page, true)
+  await picker(page).setInputFiles(clip)
+  await expect(composer(page).getByText('sound.wav')).toBeVisible()
+  await userOnly.press('Enter')
+  const mutations = page.getByTestId('approval-mutations')
+  await expect(mutations).toContainText('"embed":false')
+  await expect(embeddingDialog(page)).toBeHidden()
+  await completeSend(page, true)
+
+  const withAgent = await openSendFixture(page)
+  await picker(page).setInputFiles(clip)
+  await expect(composer(page).getByText('sound.wav')).toBeVisible()
+  await withAgent.press('Enter')
+  await embeddingDialog(page).getByRole('button', { name: 'Embed', exact: true })
+    .click()
+  await expect(mutations).toContainText('"embed":true')
+  await completeSend(page, true)
+})
 
 function completeSend(page: Page, success: boolean) {
   return page.evaluate((detail) => {

@@ -1,5 +1,6 @@
 import { buildProviderHistory } from '@cv/convex/model/stream/history'
 import { attachmentToModelOutput } from '@cv/convex/model/tool/attachments'
+import { ATTACHMENT_CLIP_MAX_BYTES, ATTACHMENT_CLIPS_TOTAL_BYTES } from '@cv/core/attachment-embedding'
 import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES, ATTACHMENT_IMAGE_TARGET_BYTES, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import { describe, expect, test } from 'bun:test'
 import sharp from 'sharp'
@@ -9,6 +10,8 @@ describe('provider attachment history', () => {
   test.each([
     ['text/plain', 'notes.txt'],
     ['image/png', 'photo.png'],
+    ['audio/wav', 'sound.wav'],
+    ['video/mp4', 'clip.mp4'],
   ])('describes a local %s attachment without reading its contents',
     async (mediaType, filename) => {
       const message = attachmentMessage('att_local', mediaType, filename, false)
@@ -26,7 +29,17 @@ describe('provider attachment history', () => {
         },
       })
 
-      const history = await buildProviderHistory(ctx, providerData(message._id), [])
+      const history = await buildProviderHistory(ctx, providerData(message._id), [], {
+        clips: {
+          supported: true,
+          remainingBytes: ATTACHMENT_CLIPS_TOTAL_BYTES,
+          warnings: [],
+        },
+      })
+      const instructions =
+        mediaType.startsWith('audio/') || mediaType.startsWith('video/')
+          ? 'Original file stored in this session.'
+          : 'Use read_attachment with this reference to read its contents.'
 
       expect(history).toEqual([
         {
@@ -36,13 +49,53 @@ describe('provider attachment history', () => {
               type: 'text',
               text:
                 `<attachment reference="attachment:att_local/${filename}" filename="${filename}" mediaType="${mediaType}" bytes="11">\n`
-                + 'Use read_attachment with this reference to read its contents.\n'
+                + instructions + '\n'
                 + '</attachment>',
             },
           ],
         },
       ])
     })
+
+  test('loads opted-in clips in active history order within the shared byte budget', async () => {
+    const message = attachmentMessage('att_clip', 'video/mp4', 'clip.mp4', true)
+    const { parts } = message as unknown as { parts: unknown[] }
+    parts.push(parts[0])
+    let reads = 0
+    const byteLength = ATTACHMENT_CLIP_MAX_BYTES
+    const ctx = attachmentHistoryCtx({
+      message,
+      attachment: {
+        storageId: 'clip',
+        mediaType: 'video/mp4',
+        filename: 'clip.mp4',
+        byteLength,
+      },
+      blobs: { clip: new Blob([new Uint8Array(byteLength)]) },
+      readBlob: () => {
+        reads++
+      },
+    })
+    const clips = {
+      supported: true,
+      remainingBytes: ATTACHMENT_CLIPS_TOTAL_BYTES,
+      warnings: [],
+    }
+    const history = await buildProviderHistory(ctx, providerData(message._id), [], {
+      clips,
+    })
+    expect(history[0]?.content).toMatchObject([
+      { type: 'text' },
+      { type: 'file', mediaType: 'video/mp4' },
+      { type: 'text' },
+    ])
+    expect(reads).toBe(1)
+    expect(clips.warnings).toHaveLength(1)
+
+    const expired = await buildProviderHistory(ctx, providerData(), [], { clips })
+    expect(expired[0]?.content).toMatchObject([{ type: 'text' }, { type: 'text' }])
+    expect(reads).toBe(1)
+  })
 
   test('embeds a complete UTF-8 attachment at the byte limit', async () => {
     const message = attachmentMessage('att_md', 'application/octet-stream', 'README.md',

@@ -18,7 +18,11 @@ export async function loadMessageAttachments(
   args: SendMessageArgs,
   resolveShares: boolean,
 ) {
-  const staged = await loadStagedAttachments(ctx, args)
+  const canEmbed = (args.attachments?.some((input) => input.embed) ?? false)
+    && !!(await ctx.db.query('sessionAgents')
+      .withIndex('by_sessionId', (q) => q.eq('sessionId', args.sessionId))
+      .first())
+  const staged = await loadStagedAttachments(ctx, args, canEmbed)
   const seen = new Set(Array.from(staged.values(), (file) => file.attachment.fileId))
   const attachments: MessageAttachment[] = []
   const matches = new Map<string, Awaited<ReturnType<typeof resolveShare>>>()
@@ -46,7 +50,7 @@ export async function loadMessageAttachments(
     const share = await resolveShare(ctx, input.shareUrl)
     if (!share) error('Shared attachment is no longer available', 409)
     matches.set(input.shareUrl, share)
-    await addSharedFile(share.file, input.embed)
+    await addSharedFile(share.file, canEmbed && input.embed === true)
   }
 
   if (!resolveShares) return { attachments, content: args.content }
@@ -64,11 +68,13 @@ export async function loadMessageAttachments(
 async function loadStagedAttachments(
   ctx: AuthMutationCtx,
   args: SendMessageArgs,
+  canEmbed: boolean,
 ) {
   const staged = new Map<Id<'attachments'>, MessageAttachment>()
   for (const input of args.attachments ?? []) {
     if (!('id' in input) || staged.has(input.id)) continue
-    const { id, embed = false } = input
+    const { id } = input
+    const embed = canEmbed && input.embed === true
     const attachment = await ctx.db.get(id)
     if (
       !attachment

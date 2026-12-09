@@ -1,6 +1,6 @@
 'use node'
 
-import { canEmbedAttachmentText } from '@cv/core/attachment-embedding'
+import { canEmbedAttachmentClip, canEmbedAttachmentText, isAttachmentClip } from '@cv/core/attachment-embedding'
 import { attachmentRef } from '@cv/core/attachments'
 import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES, ATTACHMENT_IMAGE_TARGET_BYTES } from '@cv/core/const'
 import { block } from '@cv/core/utils/blocks'
@@ -10,9 +10,15 @@ import { isKnownTextFile } from '@cv/core/workspace/files'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { isAttachmentImage } from '../attachments/media'
-import { attachmentProviderImage, attachmentProviderText, getProviderAttachment, type ProviderAttachment } from '../attachments/providerContent'
+import { attachmentProviderClip, attachmentProviderImage, attachmentProviderText, getProviderAttachment, type ProviderAttachment } from '../attachments/providerContent'
 
 export { activeAttachmentMessages } from '../attachments/media'
+
+export type ClipEmbedding = {
+  supported: boolean
+  remainingBytes: number
+  warnings: string[]
+}
 
 export type AttachmentResolveOptions = {
   mediaActive: boolean
@@ -20,6 +26,7 @@ export type AttachmentResolveOptions = {
   copyEnabled?: boolean
   readerEnabled: boolean
   toolMediaActive: boolean
+  clips?: ClipEmbedding
 }
 
 /** Keeps an original reference alongside any provider-visible preview. */
@@ -61,6 +68,10 @@ async function attachmentPreview(
   file: ProviderAttachment,
   options: AttachmentResolveOptions,
 ) {
+  if (isAttachmentClip(file.mediaType)) {
+    if (embed !== true || options.omitMedia || !options.clips) return
+    return embedClip(ctx, file, options.clips)
+  }
   if (isAttachmentImage(file.mediaType)) {
     if (options.omitMedia) return
     const byteLimit = embed
@@ -83,6 +94,32 @@ async function attachmentPreview(
     type: 'text' as const,
     text: fileBlock(attachmentRef(attachmentId, file.filename), text),
   }
+}
+
+async function embedClip(
+  ctx: ActionCtx,
+  file: ProviderAttachment,
+  clips: ClipEmbedding,
+) {
+  if (!clips.supported) {
+    clips.warnings.push(
+      `“${file.filename}” stayed local because this connection does not support clip embedding.`,
+    )
+    return
+  }
+  if (
+    !canEmbedAttachmentClip(file.mediaType, file.byteLength)
+    || file.byteLength > clips.remainingBytes
+  ) {
+    clips.warnings.push(
+      `“${file.filename}” stayed local because it exceeds the clip embedding limit.`,
+    )
+    return
+  }
+  const clip = await attachmentProviderClip(ctx, file)
+  if (clip) clips.remainingBytes -= file.byteLength
+  else clips.warnings.push(`“${file.filename}” could not be loaded for embedding.`)
+  return clip
 }
 
 function attachmentDescriptor(

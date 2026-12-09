@@ -1,6 +1,7 @@
 'use node'
 
 import type { ModelMessage } from '@ai-sdk/provider-utils'
+import { ATTACHMENT_CLIPS_TOTAL_BYTES } from '@cv/core/attachment-embedding'
 import { usableContextWindow } from '@cv/core/discovered-model'
 
 import { internal } from '../../_generated/api'
@@ -11,8 +12,9 @@ import {
 } from '../agent/modelOverride'
 import type { PromptItem } from '../prompt/prompts'
 import { appendOperationMessages, applyPromptCaching } from '../provider/cache'
-import { getProviderOptions } from '../provider/options'
+import { getProviderOptions, supportsAttachmentClips } from '../provider/options'
 import { findCredentialsForModel } from '../provider/providers'
+import type { ClipEmbedding } from './attachmentHistory'
 import { buildSessionLogBody, patchSessionLogBody } from './engineLog'
 import type { PreparedStepTools, StepContext } from './engineTools'
 import {
@@ -58,7 +60,13 @@ export async function prepareProviderRequest(
   tools: PreparedStepTools,
   input: RequestInput,
 ) {
-  const built = await prepareRequestPrefix(step, model, tools, input)
+  const providerId = model.credentials?.providerId
+  const clips: ClipEmbedding = {
+    supported: supportsAttachmentClips(providerId),
+    remainingBytes: ATTACHMENT_CLIPS_TOTAL_BYTES,
+    warnings: [],
+  }
+  const built = await prepareRequestPrefix(step, model, tools, { ...input, clips })
   if (!built) return null
 
   const { remainingPrompts, ...prefix } = built
@@ -69,13 +77,12 @@ export async function prepareProviderRequest(
     wireDefinitions: tools.replay.wireDefinitions,
   })
 
-  const providerId = model.credentials?.providerId
   const request = appendOperationMessages(
     applyPromptCaching(prefix, providerId),
     input.operationMessages ?? [],
     providerId,
   )
-  return { ...request, ...transport }
+  return { ...request, ...transport, clipWarnings: clips.warnings }
 }
 
 export type PreparedProviderRequest = NonNullable<
@@ -86,7 +93,9 @@ async function prepareRequestPrefix(
   { ctx, execution, data }: StepContext,
   { contextWindow, trimContext }: StepModel,
   { names, manifest, replay }: PreparedStepTools,
-  { promptItems, operationMessages, historySnapshot }: RequestInput,
+  { promptItems, operationMessages, historySnapshot, clips }: RequestInput & {
+    clips: ClipEmbedding
+  },
 ) {
   const historyRows = await readHistorySnapshot(
     ctx,
@@ -97,6 +106,7 @@ async function prepareRequestPrefix(
   if (!historyRows) return null
 
   return buildProviderPrefix(ctx, data, promptItems, {
+    clips,
     manifest,
     toolNames: names,
     replay,

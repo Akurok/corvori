@@ -11,6 +11,7 @@
         "@ai-sdk/mistral": "^4.0.95",
         "@ai-sdk/moonshotai": "^3.0.100",
         "@ai-sdk/openai": "^4.0.130",
+        "@ai-sdk/openai-compatible": "3.0.100",
         "@ai-sdk/provider": "^4.0.40",
         "@ai-sdk/provider-utils": "^5.0.88",
         "@anthropic-ai/sandbox-runtime": "0.0.83",
@@ -196,6 +197,8 @@
     "@ai-sdk/moonshotai": ["@ai-sdk/moonshotai@3.0.100", "", { "dependencies": { "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.88" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-enlkHZLIPc991oleMpQcutsLAUxbXinri06M4G0nW/hxBE+gNrHVW4K0ly35ywSuMt8y4CXTQokbkhZcWO02xw=="],
 
     "@ai-sdk/openai": ["@ai-sdk/openai@4.0.130", "", { "dependencies": { "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.88" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-F4eB6wRZ0df4lJhlvZGXZRWeSRI/2bSyQj7KiklBEzeXD4uYz7Q+HbveYf2nWuwhlmxX8eX5rXfCldvBqNMH9w=="],
+
+    "@ai-sdk/openai-compatible": ["@ai-sdk/openai-compatible@3.0.100", "", { "dependencies": { "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.88" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-cPZRe2sRVGM3l6Zhq3D71ye6dpv8EFR86gruEDisVWHPV+Y7BSRZtThXUQURCnqtPvT+qJhjd+cIiZ1Yu2pMlg=="],
 
     "@ai-sdk/provider": ["@ai-sdk/provider@4.0.40", "", { "dependencies": { "json-schema": "^0.4.0" } }, "sha512-NtOF+ZFG6L1LIADoPAWy3yKMJgUOMlnB26eF/Qo9G5rMT6QkorqjJ03jX+i0t0Qm8fpC6ZkL7cInn92r6cmngA=="],
 

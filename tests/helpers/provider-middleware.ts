@@ -1,5 +1,3 @@
-import type { LanguageModelV3, LanguageModelV4Prompt } from '@ai-sdk/provider'
-
 export function captureFetch(bodies: Record<string, unknown>[]) {
   const fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
@@ -26,11 +24,21 @@ export function captureStreamRequests(
   requests: Array<{ url: string; body: Record<string, unknown> }>,
 ) {
   const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
     requests.push({
-      url: String(input),
+      url,
       body: JSON.parse(String(init?.body)) as Record<string, unknown>,
     })
-    return new Response('data: [DONE]\n\n', {
+    const finish = url.endsWith('/responses')
+      ? {
+        type: 'response.completed',
+        response: { status: 'completed', usage: { input_tokens: 10, output_tokens: 1 } },
+      }
+      : {
+        id: 'media-request',
+        choices: [{ index: 0, delta: { content: 'Received' }, finish_reason: 'stop' }],
+      }
+    return new Response(`data: ${JSON.stringify(finish)}\n\ndata: [DONE]\n\n`, {
       status: 200,
       headers: { 'content-type': 'text/event-stream' },
     })
@@ -73,7 +81,9 @@ export function captureQwenReasoningFetch(
       choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
     },
   ]
-  const data = `${events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`
+  const data = `${
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
+  }data: [DONE]\n\n`
 
   const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     urls.push(String(input))
@@ -93,69 +103,4 @@ export function captureRequest(requests: RequestInit[]) {
     })
   }
   return fetch as typeof globalThis.fetch
-}
-
-export function capturingModel(id: string) {
-  const state = { calls: 0 }
-  const emptyStream = () =>
-    new ReadableStream({
-      start(controller) {
-        controller.close()
-      },
-    })
-  const model = {
-    specificationVersion: 'v3',
-    provider: 'test',
-    modelId: id,
-    supportedUrls: {},
-    doGenerate: async () => {
-      state.calls += 1
-      throw new Error('not used')
-    },
-    doStream: async () => {
-      state.calls += 1
-      return { stream: emptyStream(), request: {}, response: {} }
-    },
-  } as unknown as LanguageModelV3
-  return {
-    model,
-    get calls() {
-      return state.calls
-    },
-  }
-}
-
-export function videoPrompt(): LanguageModelV4Prompt {
-  return [
-    {
-      role: 'user',
-      content: [
-        {
-          type: 'file',
-          data: { type: 'data', data: new Uint8Array([1, 2, 3]) },
-          mediaType: 'video/mp4',
-        },
-      ],
-    },
-  ]
-}
-
-export function mixedVideoPdfPrompt(): LanguageModelV4Prompt {
-  return [
-    {
-      role: 'user',
-      content: [
-        {
-          type: 'file',
-          data: { type: 'data', data: new Uint8Array([1, 2, 3]) },
-          mediaType: 'video/mp4',
-        },
-        {
-          type: 'file',
-          data: { type: 'data', data: new Uint8Array([4, 5, 6]) },
-          mediaType: 'application/pdf',
-        },
-      ],
-    },
-  ]
 }

@@ -36,6 +36,7 @@
     "@ai-sdk/mistral": "^4.0.95",
     "@ai-sdk/moonshotai": "^3.0.100",
     "@ai-sdk/openai": "^4.0.130",
+    "@ai-sdk/openai-compatible": "3.0.100",
     "@ai-sdk/provider": "^4.0.40",
     "@ai-sdk/provider-utils": "^5.0.88",
     "@anthropic-ai/sandbox-runtime": "0.0.83",

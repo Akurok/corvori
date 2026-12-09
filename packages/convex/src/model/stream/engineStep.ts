@@ -327,8 +327,7 @@ export async function consumeProviderStep(
           responseBody,
         }),
         execution,
-      })
-    )
+      }))
 
     const needsSummaryText = command.kind === 'compact'
       && command.thresholdResume
@@ -361,7 +360,13 @@ export async function consumeProviderStep(
         value: outputTracker.hasOutput,
         duration,
         toolErrors: [...toolErrorTracker.toolErrors],
-        warnings: formatStreamWarnings((await result.warnings) ?? []),
+        warnings: [
+          ...setup.clipWarnings,
+          ...(setup.stream.omitActiveMedia
+            ? ['The provider rejected the media. Continued with attachment references.']
+            : []),
+          ...formatStreamWarnings((await result.warnings) ?? []),
+        ],
       },
       usage,
     }

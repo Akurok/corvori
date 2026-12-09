@@ -212,7 +212,6 @@ import type * as model_provider_options from "../model/provider/options.js";
 import type * as model_provider_placeholders from "../model/provider/placeholders.js";
 import type * as model_provider_previews from "../model/provider/previews.js";
 import type * as model_provider_providerErrors from "../model/provider/providerErrors.js";
-import type * as model_provider_providerMiddleware from "../model/provider/providerMiddleware.js";
 import type * as model_provider_providers from "../model/provider/providers.js";
 import type * as model_provider_reasoningOptions from "../model/provider/reasoningOptions.js";
 import type * as model_provider_reasoningReplay from "../model/provider/reasoningReplay.js";
@@ -759,7 +758,6 @@ declare const fullApi: ApiFromModules<{
   "model/provider/placeholders": typeof model_provider_placeholders;
   "model/provider/previews": typeof model_provider_previews;
   "model/provider/providerErrors": typeof model_provider_providerErrors;
-  "model/provider/providerMiddleware": typeof model_provider_providerMiddleware;
   "model/provider/providers": typeof model_provider_providers;
   "model/provider/reasoningOptions": typeof model_provider_reasoningOptions;
   "model/provider/reasoningReplay": typeof model_provider_reasoningReplay;

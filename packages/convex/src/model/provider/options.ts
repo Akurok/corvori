@@ -2,10 +2,13 @@ import type { SharedV3ProviderOptions } from '@ai-sdk/provider'
 import { normalizeReasoningEffort } from '@cv/core/model-reasoning'
 import { parseModelReference } from '@cv/core/model-reference'
 import type { ProviderTransportObserver } from '@cv/core/provider-continuity'
+import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import type { ReasoningEffort } from '@cv/core/types/providers'
 import type { LanguageModel } from 'ai'
 
 import { error } from '../../errors'
+import { usesCompatibleResponses } from './compatible/inference'
+import { compatibleResponsesRequest } from './compatible/responsesMedia'
 import { applyPenalties } from './inferenceOptions'
 import { resolveModelReasoning } from './known'
 import { createLanguageModel } from './modelFactory'
@@ -65,6 +68,7 @@ export async function getProviderOptions(
 
   const transport = inferenceTransport(credentials, request.observeTransport)
   const providerId = credentials.providerId
+  const compatibleResponses = usesCompatibleResponses(providerId, credentials.baseURL)
   const reasoning = resolveModelReasoning(providerId, credentials.model?.reasoning) // prettier-ignore
   const normalizedEffort = normalizeReasoningEffort(reasoningEffort, reasoning)
   const { formatError, trackCredentials } = createProviderErrorFormatter(
@@ -81,7 +85,9 @@ export async function getProviderOptions(
     onRequest: request.onRequest,
     trackCredentials,
     fetch: request.fetch ?? transport?.fetch,
-    transformRequest: transport?.transformRequest,
+    transformRequest: compatibleResponses
+      ? compatibleResponsesRequest
+      : transport?.transformRequest,
   })
 
   const created = await createLanguageModel(
@@ -96,6 +102,11 @@ export async function getProviderOptions(
   let result: ProviderOptions = {
     languageModel: await applyReasoningReplayPolicy(created, providerId),
     formatError,
+    ...(compatibleResponses && {
+      providerOptions: {
+        openai: { passThroughUnsupportedFiles: true, store: false },
+      },
+    }),
   }
   result = await applyReasoning(result, providerId, model, normalizedEffort)
   result = applyPenalties(result, providerId, credentials.model?.inference)
@@ -113,4 +124,10 @@ export async function getProviderOptions(
   }
 
   return result
+}
+
+/** Whether the selected connection has a transport for embedded chat clips. */
+export function supportsAttachmentClips(providerId?: string) {
+  return providerId === 'openrouter'
+    || providerId === OPENAI_COMPATIBLE_PROVIDER_KEY
 }

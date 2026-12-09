@@ -8,6 +8,7 @@ const DATA_URL_BASE64_PATTERN = new RegExp(
   `(data:[^,;]+(?:;[^,;]+)*;base64,)(${BASE64_PAYLOAD})`,
   'g',
 )
+const CLIP_DATA_URL_PATTERN = /^(data:(?:audio|video)\/[^,;]+;base64,)(.*)$/
 const BASE64_BINARY_PATTERN = new RegExp(
   `(?<!${BASE64_CHAR})(${BASE64_PAYLOAD})(?!${BASE64_CHAR})`,
   'g',
@@ -19,14 +20,30 @@ export function omitLargeStrings(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(omitLargeStrings)
   if (value && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([key, val]) => [key, omitLargeStrings(val)]),
+      Object.entries(value).map(([key, val]) => [
+        key,
+        key === 'input_audio' ? omitAudioPayload(val) : omitLargeStrings(val),
+      ]),
     )
   }
   return value
 }
 
+function omitAudioPayload(value: unknown) {
+  if (value && typeof value === 'object' && 'data' in value
+    && typeof value.data === 'string') {
+    return { ...value, data: formatBinaryOmission(value.data.length) }
+  }
+  return omitLargeStrings(value)
+}
+
 function omitBinaryData(value: string) {
   return value
+    .replace(
+      CLIP_DATA_URL_PATTERN,
+      (_, prefix: string, data: string) =>
+        `${prefix}${formatBinaryOmission(data.length)}`,
+    )
     .replace(
       DATA_URL_BASE64_PATTERN,
       (_, prefix: string, data: string) =>

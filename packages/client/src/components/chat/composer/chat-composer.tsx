@@ -14,8 +14,10 @@ import { commandRegistry } from '@/lib/chat/commands'
 import { pasteComposerShellText, serializeComposerContent } from '@/lib/chat/composer-content'
 import { handleSelectAllDelete } from '@/lib/editor-clear'
 import { isCovered } from '@/lib/focus-return'
+import { toast } from '@/lib/notifications'
 import { pasteCollapsedText } from '@/lib/tiptap/paste'
 import { cn } from '@/lib/utils'
+import { ATTACHMENT_CLIP_MAX_BYTES, isAttachmentClip } from '@cv/core/attachment-embedding'
 import { shouldAttachTextPaste } from '@cv/core/attachments'
 import { truncate } from '@cv/core/utils/strings'
 import type { Slice } from '@tiptap/pm/model'
@@ -87,6 +89,8 @@ export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
   sendDisabled?: boolean
   /** Whether another interaction temporarily owns the chat surface. */
   fileDropDisabled?: boolean
+  /** Whether this conversation has an agent participant. */
+  allowAttachmentEmbedding?: boolean
   /** Whether the sender may run shell commands. */
   shellAvailable?: boolean
   /**
@@ -120,6 +124,7 @@ export function ChatComposer({
   passiveSend = false,
   sendDisabled = false,
   fileDropDisabled = false,
+  allowAttachmentEmbedding = true,
   shellAvailable = false,
   draftKey,
   restoreFailedDraft,
@@ -139,6 +144,7 @@ export function ChatComposer({
   const [hideAttachmentExit, setHideAttachmentExit] = useState(false)
   const [attachmentChoice, setAttachmentChoice] = useState<AttachmentChoice | null>(null)
   const shares = useComposerSharePaste(draftKey, attachments.addSharedFiles)
+  if (!allowAttachmentEmbedding && attachmentChoice) setAttachmentChoice(null)
 
   const {
     sending,
@@ -237,7 +243,7 @@ export function ChatComposer({
   // Shell command runs in the workspace instead of being sent as a message
   const shellBlocked = isShellMode
     && (!shellAvailable || attachments.fileParts.length > 0)
-  const attachmentDialogOpen = !!attachmentChoice
+  const attachmentDialogOpen = allowAttachmentEmbedding && !!attachmentChoice
     && attachmentChoice.draftKey === draftKey && !props.inert
   const sendBlocked = sendDisabled || shellBlocked || attachments.processing
   const mentions = useComposerMentions({
@@ -273,7 +279,7 @@ export function ChatComposer({
     const embeddableIds = pending.files.flatMap(({ id, canEmbed }) =>
       canEmbed ? [id] : []
     )
-    if (!embeddableIds.length) {
+    if (!allowAttachmentEmbedding || !embeddableIds.length) {
       sendDraft(pending, editor)
       return
     }
@@ -301,6 +307,13 @@ export function ChatComposer({
   }
 
   function sendDraft(pending: PendingMessage, editor: Editor | null) {
+    const hasOversizedClip = pending.files.some(({ id, mediaType, share }) => {
+      const byteLength = share?.byteLength ?? pending.originalFiles?.[id]?.size
+      return isAttachmentClip(mediaType) && (byteLength ?? 0) > ATTACHMENT_CLIP_MAX_BYTES
+    })
+    if (allowAttachmentEmbedding && hasOversizedClip) {
+      toast.info('Audio and video files over 10 MiB stay local.')
+    }
     void send(pending, {
       restoreWhenEmpty: restoreFailedDraft,
       clearDraft: () => {

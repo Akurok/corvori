@@ -1,14 +1,5 @@
 import { reserveRetryStream } from '@cv/convex/model/chat/reserve'
-import {
-  EmptyProviderResponseError,
-  getAutoCompactRetryDelay,
-  getProviderRateLimitRetryDelay,
-  getProviderRetryDelay,
-  getRateLimitRetryDelay,
-  getTransientRetryDelay,
-  isProviderRequestSizeError,
-  mediaRetryReason,
-} from '@cv/convex/model/stream/retry'
+import { EmptyProviderResponseError, getAutoCompactRetryDelay, getProviderRateLimitRetryDelay, getProviderRetryDelay, getRateLimitRetryDelay, getTransientRetryDelay, isProviderRequestSizeError, mediaRetryReason } from '@cv/convex/model/stream/retry'
 import { describe, expect, test } from 'bun:test'
 
 describe('getRateLimitRetryDelay', () => {
@@ -47,8 +38,7 @@ describe('getRateLimitRetryDelay', () => {
     const error = Object.assign(new Error('Provider request failed'), {
       data: {
         error: {
-          message:
-            'Model is temporarily rate-limited upstream. Please retry shortly.',
+          message: 'Model is temporarily rate-limited upstream. Please retry shortly.',
         },
       },
       headers: new Headers({ 'retry-after': '4' }),
@@ -149,14 +139,18 @@ describe('isProviderRequestSizeError', () => {
   })
 })
 
-test('retries explicit image input rejection only before output and only once', () => {
+test.each([
+  ['This model does not support image input', 'Provider does not accept image input'],
+  ['This model does not support audio input', 'Provider rejected audio or video input'],
+  ['Unexpected content type: input_video', 'Provider rejected audio or video input'],
+])('retries explicit media rejection before output only once: %s', (message, reason) => {
   const error = {
     responseBody: JSON.stringify({
-      error: { message: 'This model does not support image input' },
+      error: { message },
     }),
   }
   const attempt = { error, stepHasOutput: false }
-  expect(mediaRetryReason(attempt)).toBe('Provider does not accept image input')
+  expect(mediaRetryReason(attempt)).toBe(reason)
   expect(
     mediaRetryReason({ ...attempt, omitActiveMedia: true }),
   ).toBeUndefined()
@@ -271,8 +265,7 @@ describe('reserveRetryStream', () => {
       [message._id, message],
     ])
     const patches: Array<{ id: string; patch: Record<string, unknown> }> = []
-    const inserts: Array<{ table: string; fields: Record<string, unknown> }> =
-      []
+    const inserts: Array<{ table: string; fields: Record<string, unknown> }> = []
     const ctx = {
       userId: 'user_1',
       db: {
@@ -294,8 +287,8 @@ describe('reserveRetryStream', () => {
               table === 'sessionAgents'
                 ? { _id: 'link_1' }
                 : table === 'settings'
-                  ? { _id: 'settings_1', ownerId: 'owner_1' }
-                  : null,
+                ? { _id: 'settings_1', ownerId: 'owner_1' }
+                : null,
             first: async () => null, // no active stream
             order: () => ({ first: async () => null }),
             collect: async () => [],

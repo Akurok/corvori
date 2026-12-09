@@ -1,5 +1,6 @@
 import { SaxesParser } from 'saxes'
 
+import { detectAttachmentAudio } from './attachment-audio'
 import { hasMp4Signature, hasWebmSignature } from './attachment-video'
 import { readImageHeader } from './image-header'
 import { isKnownTextMediaType, isTextFilename } from './workspace/files'
@@ -41,7 +42,7 @@ export function attachmentKind(mediaType: string): AttachmentKind {
   return isKnownTextMediaType(mediaType) ? 'text' : 'file'
 }
 
-/** Inspects a bounded prefix using the same rules in both upload runtimes. */
+/** Inspects bounded file headers using the same rules in both upload runtimes. */
 export async function analyzeAttachment(
   source: AttachmentSource,
   filename: string,
@@ -61,6 +62,10 @@ export async function analyzeAttachment(
 
   if (hasMp4Signature(bytes)) return { kind: 'video', mediaType: 'video/mp4' }
   if (hasWebmSignature(bytes)) return { kind: 'video', mediaType: 'video/webm' }
+  const audioType = await detectAttachmentAudio(bytes, (offset) =>
+    offset + 4 <= source.size ? source.read(offset, offset + 4) : Promise.resolve(new Uint8Array())
+  )
+  if (audioType) return { kind: 'file', mediaType: audioType }
 
   const partial = end < source.size
   const sample = readTextSample(bytes, partial)

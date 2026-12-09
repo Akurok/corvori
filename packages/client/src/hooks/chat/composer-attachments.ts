@@ -10,6 +10,7 @@ import type { PendingFilePart, PendingMessage, SharedAttachment } from '@/lib/ch
 import { toastError } from '@/lib/notifications'
 import { generateId } from '@/lib/utils'
 import { attachmentKind } from '@cv/core/attachment-analysis'
+import { canEmbedAttachmentClip } from '@cv/core/attachment-embedding'
 import { ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import { attachmentNameSuffix, suffixFilename } from '@cv/core/utils/attachment-names'
 import type { Editor } from '@tiptap/react'
@@ -372,9 +373,10 @@ async function restoreAttachmentDraft(
 /** Describes a draft occurrence using the cached local file analysis. */
 async function describeComposerFile(file: File, id = generateId()) {
   const { mediaType, kind, imageDimensions } = await analyzeLocalAttachment(file)
-  const canEmbed = kind === 'text' || mediaType === 'image/svg+xml'
+  const canEmbedStandard = kind === 'text' || mediaType === 'image/svg+xml'
     ? file.size <= FILE_TEXT_MAX_BYTES
     : !!imageDimensions && file.size <= ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES
+  const canEmbed = canEmbedStandard || canEmbedAttachmentClip(mediaType, file.size)
   return { ...describeUpload(file, id, mediaType), id, canEmbed }
 }
 

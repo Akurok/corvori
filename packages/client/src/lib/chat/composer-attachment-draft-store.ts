@@ -1,5 +1,5 @@
 import { attachmentKind } from '@cv/core/attachment-analysis'
-import { canEmbedAttachmentText, fitsAttachmentImageDimensions } from '@cv/core/attachment-embedding'
+import { canEmbedAttachmentClip, canEmbedAttachmentText, fitsAttachmentImageDimensions } from '@cv/core/attachment-embedding'
 import { APP_ID, ATTACHMENT_IMAGE_HARD_LIMIT_BYTES } from '@cv/core/const'
 
 import type { PendingFilePart, SharedAttachment } from './types'
@@ -33,7 +33,8 @@ function canEmbedSharedFile(share: SharedAttachment) {
       && (!imageDimensions || fitsAttachmentImageDimensions(imageDimensions))
     )
   }
-  return canEmbedAttachmentText(share)
+  return canEmbedAttachmentClip(mediaType, byteLength)
+    || canEmbedAttachmentText(share)
 }
 
 type DraftRecord = {

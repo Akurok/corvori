@@ -69,6 +69,34 @@ test('matches MP4 and WebM headers without trusting filename extensions', async 
   }))).toMatchObject({ kind: 'file' })
 })
 
+test('recognizes WAV and MP3 bytes even when upload metadata disagrees', async () => {
+  const wav = new Uint8Array(Buffer.from('524946462400000057415645', 'hex'))
+  const mp3 = new Uint8Array(Buffer.from('49443304000000000000fffb9064', 'hex'))
+  for (const [bytes, mediaType] of [[wav, 'audio/wav'], [mp3, 'audio/mpeg']] as const) {
+    const file = new File([bytes], 'clip.bin', { type: 'video/mp4' })
+    expect(await analyzeLocalAttachment(file)).toEqual({ kind: 'file', mediaType })
+  }
+  const mislabeled = new File(['just bytes'], 'clip.mp3', { type: 'audio/mpeg' })
+  expect(await analyzeLocalAttachment(mislabeled)).toMatchObject({
+    mediaType: 'application/octet-stream',
+  })
+})
+
+test('reads just the MPEG frame header after an oversized ID3 tag', async () => {
+  const prefix = new Uint8Array(ATTACHMENT_ANALYSIS_BYTES)
+  prefix.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0x10, 0, 0])
+  const offset = ATTACHMENT_ANALYSIS_BYTES + 10
+  const reads: [number, number][] = []
+  await expect(analyzeAttachment({
+    size: offset + 4,
+    async read(start, end) {
+      reads.push([start, end])
+      return start === 0 ? prefix : new Uint8Array([0xff, 0xfb, 0x90, 0x64])
+    },
+  }, 'clip.bin')).resolves.toMatchObject({ mediaType: 'audio/mpeg' })
+  expect(reads).toEqual([[0, ATTACHMENT_ANALYSIS_BYTES], [offset, offset + 4]])
+})
+
 test('reads only the bounded initial sample and permits a split UTF-8 character', async () => {
   const bytes = new Uint8Array(ATTACHMENT_ANALYSIS_BYTES).fill(0x61)
   bytes[bytes.length - 1] = 0xc3

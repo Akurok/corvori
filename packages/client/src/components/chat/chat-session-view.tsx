@@ -5,6 +5,7 @@ import {
   useAvatarSize,
   useChatWidth,
   useIsAdmin,
+  useLinkedAgents,
   useSendCooldownUntil,
   useSessionApprovalMode,
   useSessionMode,
@@ -114,6 +115,7 @@ export function ChatSessionView({
   fileIndex,
 }: ChatSessionViewProps) {
   const session = useActiveSession()
+  const linkedAgents = useLinkedAgents()
   // Sub-agent sessions expose approvals and navigation instead of a composer.
   const subagentParent = session?.parent
 
@@ -496,6 +498,7 @@ export function ChatSessionView({
                     />
                     <ChatComposer
                       onSubmit={handleSubmit}
+                      allowAttachmentEmbedding={hasActiveAgent || linkedAgents.length > 0}
                       onTyping={notify}
                       onStop={onStop}
                       stopDisabled={isStopping}

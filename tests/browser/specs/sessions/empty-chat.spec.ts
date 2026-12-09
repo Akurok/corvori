@@ -472,6 +472,22 @@ test('confirms attachment embedding before creating a session and hands off the 
   await expect(page.getByLabel('Opening message')).toHaveText('Send this now')
 })
 
+test('keeps attachments local when creating a session with no agent', async ({ page }) => {
+  await page.goto('/?fixture=empty-chat&createSession&noAgent')
+  const editor = page.locator('[data-slot="editor"]')
+  await editor.fill('Send this locally')
+  await page.locator('input[name="attachment"]').setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('notes'),
+  })
+  await expect(page.getByRole('button', { name: 'Preview notes.txt' })).toBeVisible()
+  await editor.press('Enter')
+  await expect(page.getByLabel('Opening message')).toHaveText('Send this locally')
+  await expect(page.getByLabel('Embedded attachment count')).toHaveText('0')
+  await expect(page.getByRole('alertdialog', { name: 'Embed attachments?' })).toBeHidden()
+})
+
 test('accepts a user shell command as the first message without a workspace', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&createSession')
   const editor = page.locator('[data-slot="editor"]')

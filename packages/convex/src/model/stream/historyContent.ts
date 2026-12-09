@@ -29,19 +29,24 @@ export async function resolveParts(
   const expire = attachmentOptions.toolMediaActive
     ? undefined
     : (await import('../tool/attachments')).expireAttachmentToolPart
-  const resolved = await Promise.all(
-    parts.map(async (part) => {
-      if (
-        isScriptChild(part) && !attachmentOptions.toolMediaActive
-        && !isFileImagePart(part)
-      ) return [part]
-      if ((part as { type?: string } | null)?.type === 'file') {
-        return resolveAttachmentHistoryParts(ctx, part, attachmentOptions)
-      }
-      const resolved = await resolvePart(ctx, part, role, attachmentOptions)
-      return [expire?.(resolved) ?? resolved]
-    }),
-  )
+  const resolve = async (part: unknown) => {
+    if (
+      isScriptChild(part) && !attachmentOptions.toolMediaActive
+      && !isFileImagePart(part)
+    ) return [part]
+    if ((part as { type?: string } | null)?.type === 'file') {
+      return resolveAttachmentHistoryParts(ctx, part, attachmentOptions)
+    }
+    const resolved = await resolvePart(ctx, part, role, attachmentOptions)
+    return [expire?.(resolved) ?? resolved]
+  }
+  if (attachmentOptions.clips && attachmentOptions.mediaActive) {
+    const resolved: unknown[] = []
+    // Reserve the clip budget in transcript order before loading another file.
+    for (const part of parts) resolved.push(...await resolve(part))
+    return resolved as UIMessage['parts']
+  }
+  const resolved = await Promise.all(parts.map(resolve))
   return resolved.flat() as UIMessage['parts']
 }
 
