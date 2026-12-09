@@ -52,6 +52,64 @@ function completeSend(page: Page, success: boolean) {
   }, success)
 }
 
+test('uses file bytes for composer and sent attachment previews', async ({ page }) => {
+  await page.route('**/composer-upload',
+    (route) => route.fulfill({ json: { storageId: 'staged' } }))
+  const editor = await openSendFixture(page)
+  const image = await imageFile(page)
+  const zip = Buffer.alloc(22)
+  zip.set([0x50, 0x4b, 0x05, 0x06])
+  const comics = ['', 'application/vnd.comicbook+zip', 'image/png'].map(
+    (mimeType, index) => ({
+      name: `comic-${index}.cbz`,
+      mimeType,
+      buffer: zip,
+    }),
+  )
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>'
+  await picker(page).setInputFiles([
+    ...comics,
+    { ...image, name: 'picture.bin', mimeType: 'text/plain' },
+    {
+      name: 'cover.svg',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(svg),
+    },
+    {
+      name: 'broken.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(svg.replace('/>', '><')),
+    },
+  ])
+  for (const { name } of comics) {
+    await expect(composer(page).getByText(name)).toBeVisible()
+    await expect(composer(page).getByRole('img', { name })).toHaveCount(0)
+  }
+  await expect(composer(page).getByRole('img', { name: 'picture.bin' }))
+    .toBeVisible()
+  await expect(composer(page).getByRole('img', { name: 'cover.svg' }))
+    .toBeVisible()
+  await expect(composer(page).getByText('broken.svg')).toBeVisible()
+
+  await editor.fill('Send these attachments')
+  await sendButton(page).click()
+  await expect(page.getByTestId('approval-mutations')).toContainText(
+    'chat:sendMessage',
+  )
+  await completeSend(page, true)
+  const transcript = page.locator(
+    '[data-message-id="sent-0"] [data-slot="file-block"]',
+  )
+  for (const { name } of comics) {
+    await expect(transcript.getByText(name)).toBeVisible()
+    await expect(transcript.getByRole('img', { name })).toHaveCount(0)
+  }
+  await expect(transcript.getByRole('img', { name: 'picture.bin' }))
+    .toBeVisible()
+  await expect(transcript.getByRole('img', { name: 'cover.svg' })).toBeVisible()
+  await expect(transcript.getByText('broken.svg')).toBeVisible()
+})
+
 test('offers scoped file mentions in a chat without a project', async ({ page }) => {
   await page.goto(
     '/?fixture=subagent-approvals&id=parent&deferSend&scopedMentions',
@@ -268,10 +326,9 @@ test('shows mixed attachments immediately and keeps them visible through confirm
   )
   expect(mutations).toContainEqual(
     expect.objectContaining({
-      name: 'attachments:confirm',
+      name: 'actions/attachments:confirm',
       args: expect.objectContaining({
         filename: 'notes.log',
-        mediaType: 'application/octet-stream',
       }),
     }),
   )
@@ -440,7 +497,7 @@ test('keeps a failed file inline, retries only that file, and discards the pendi
     const attempt = (attempts.get(type) ?? 0) + 1
     attempts.set(type, attempt)
     await route.fulfill(
-      type === 'text/markdown'
+      type === 'application/octet-stream'
         ? { status: 500 }
         : { json: { storageId: 'staged' } },
     )
@@ -451,7 +508,7 @@ test('keeps a failed file inline, retries only that file, and discards the pendi
     {
       name: 'bad.txt',
       mimeType: 'text/markdown',
-      buffer: Buffer.from('fails'),
+      buffer: Buffer.from([0]),
     },
   ])
   await sendButton(page).click()
@@ -461,7 +518,7 @@ test('keeps a failed file inline, retries only that file, and discards the pendi
   await expect(row.getByText('good.txt')).toBeVisible()
   await expect(failed.getByText('Upload failed (HTTP 500)')).toBeVisible()
   await failed.getByRole('button', { name: 'Retry upload for bad.txt' }).click()
-  await expect.poll(() => attempts.get('text/markdown')).toBe(2)
+  await expect.poll(() => attempts.get('application/octet-stream')).toBe(2)
   await expect(failed.getByText('Upload failed (HTTP 500)')).toBeVisible()
   expect(attempts.get('text/plain')).toBe(1)
   await expect(
@@ -552,10 +609,6 @@ test('navigates a mixed gallery in strip order and stops at both ends', async ({
   await next.click()
   await expect(video).toHaveJSProperty('paused', false)
   await page.keyboard.press('ArrowRight')
-  await expect(dialog.getByRole('status')).toHaveText(
-    'Could not load broken.webm',
-  )
-  await page.keyboard.press('ArrowRight')
   await expect(next).toBeDisabled()
   await expect(dialog.getByRole('img', { name: 'screen.png' })).toBeVisible()
   await page.keyboard.press('ArrowRight')
@@ -565,6 +618,7 @@ test('navigates a mixed gallery in strip order and stops at both ends', async ({
   await expect(dialog).toBeHidden()
   await expect(videoThumb).toBeFocused()
   await expect(editor).toHaveText('/')
+  await expect(composer(page).getByText('broken.webm')).toBeVisible()
 })
 
 test('uses a blurred video placeholder until the first frame loads', async ({

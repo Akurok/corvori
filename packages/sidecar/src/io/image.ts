@@ -2,12 +2,13 @@ import sharp from 'sharp'
 import { z } from 'zod'
 
 export const thumbnailImageSchema = z.object({
-  imageUrl: z.string().url(),
+  imageUrl: z.url(),
   size: z.number().int().positive().max(1024).default(256),
+  fit: z.enum(['cover', 'inside']).default('cover'),
 })
 
 export const pngImageSchema = z.object({
-  imageUrl: z.string().url(),
+  imageUrl: z.url(),
 })
 
 export type ThumbnailImageResult = {
@@ -20,14 +21,19 @@ export type PngImageResult = {
   data: string
 }
 
+type ThumbnailImageInput = Omit<z.infer<typeof thumbnailImageSchema>, 'fit'> & {
+  fit?: 'cover' | 'inside'
+}
+
 export async function thumbnailImage({
   imageUrl,
   size,
-}: z.infer<typeof thumbnailImageSchema>): Promise<ThumbnailImageResult> {
+  fit = 'cover',
+}: ThumbnailImageInput): Promise<ThumbnailImageResult> {
   const input = await fetchImage(imageUrl)
   const output = await sharp(input)
     .rotate()
-    .resize(size, size, { fit: 'cover', position: 'centre' })
+    .resize(size, size, { fit, withoutEnlargement: fit === 'inside' })
     .webp({ quality: 85 })
     .toBuffer()
 

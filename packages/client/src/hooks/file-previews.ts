@@ -1,5 +1,6 @@
 import { isDisplayableUrl, thumbnail } from '@/lib/io'
 import type { AttachmentImageDimensions } from '@cv/convex/validators/attachments'
+import type { AttachmentKind } from '@cv/core/attachment-analysis'
 import { isKnownTextFile } from '@cv/core/workspace/files'
 import { useEffect, useRef, useState } from 'react'
 
@@ -12,6 +13,7 @@ export type FileItem = {
   shareUrl?: string
   byteLength?: number
   imageDimensions?: AttachmentImageDimensions
+  attachmentKind?: AttachmentKind
   canInsertInline?: boolean
   localPreview?: LocalFilePreview
   upload?: AttachmentUploadStatus
@@ -40,8 +42,9 @@ export type FilePreview = {
 function previewSources(items: FileItem[]) {
   const sources = new Map<string, LocalFilePreview | undefined>()
   for (const item of items) {
-    if (isTextFileItem(item)) continue
-    if (isDisplayableUrl(item.url) && !sources.has(item.url)) {
+    if (item.attachmentKind === 'file' || isTextFileItem(item)) continue
+    const allowRemoteProbe = item.attachmentKind === undefined // dprint-ignore
+    if (allowRemoteProbe && isDisplayableUrl(item.url) && !sources.has(item.url)) {
       sources.set(item.url, undefined)
     }
     if (item.localPreview) sources.set(item.localPreview.url, item.localPreview)
@@ -68,10 +71,11 @@ function loadThumbnail(url: string, local?: LocalFilePreview) {
 
 /** Identifies file strip entries that can be opened in the text viewer. */
 export function isTextFileItem(item: FileItem): boolean {
+  if (item.attachmentKind) return item.attachmentKind === 'text'
   const mediaType = item.file.type.split(';', 1)[0]?.toLowerCase()
   return (
-    !mediaType.startsWith('image/') &&
-    isKnownTextFile(item.file.type, item.file.name)
+    !mediaType.startsWith('image/')
+    && isKnownTextFile(item.file.type, item.file.name)
   )
 }
 
@@ -119,7 +123,7 @@ export function useFilePreviews(items: FileItem[]): FilePreview[] {
   }, [items])
 
   return items.map((item) => {
-    if (isTextFileItem(item)) {
+    if (item.attachmentKind === 'file' || isTextFileItem(item)) {
       return {
         url: item.originalUrl ?? item.localPreview?.url ?? item.url,
         previewUrl: item.url,
@@ -131,7 +135,10 @@ export function useFilePreviews(items: FileItem[]): FilePreview[] {
     const pending = !isDisplayableUrl(item.url)
     const result = thumbnailMap.get(item.url)
     const fallback = item.localPreview && localThumbnail(item.localPreview)
-    const thumbnailUrl = result ?? fallback ?? null
+    const nativeImage = item.attachmentKind === 'image' && !pending
+      ? item.url
+      : null
+    const thumbnailUrl = result ?? fallback ?? nativeImage
     const awaitingThumbnail = result === undefined && !item.localPreview
     return {
       url: item.originalUrl ?? item.localPreview?.url ?? item.url,

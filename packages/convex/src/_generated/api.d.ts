@@ -65,6 +65,7 @@ import type * as model_agent_subagents from "../model/agent/subagents.js";
 import type * as model_agents from "../model/agents.js";
 import type * as model_appearances from "../model/appearances.js";
 import type * as model_attachments_actions from "../model/attachments/actions.js";
+import type * as model_attachments_confirmUpload from "../model/attachments/confirmUpload.js";
 import type * as model_attachments_cursors from "../model/attachments/cursors.js";
 import type * as model_attachments_files from "../model/attachments/files.js";
 import type * as model_attachments_imageDimensions from "../model/attachments/imageDimensions.js";
@@ -610,6 +611,7 @@ declare const fullApi: ApiFromModules<{
   "model/agents": typeof model_agents;
   "model/appearances": typeof model_appearances;
   "model/attachments/actions": typeof model_attachments_actions;
+  "model/attachments/confirmUpload": typeof model_attachments_confirmUpload;
   "model/attachments/cursors": typeof model_attachments_cursors;
   "model/attachments/files": typeof model_attachments_files;
   "model/attachments/imageDimensions": typeof model_attachments_imageDimensions;

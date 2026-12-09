@@ -15,6 +15,7 @@ export type AttachmentUrls = {
   previewUrl: string | null
   shareUrl: string | null
   byteLength: number | null
+  mediaType?: string
   imageDimensions?: AttachmentImageDimensions
 }
 
@@ -38,6 +39,7 @@ export function useAttachmentUrls(
           : null,
         shareUrl: entry?.shareUrl ?? null,
         byteLength: entry?.byteLength ?? null,
+        mediaType: entry?.mediaType,
         imageDimensions: entry?.imageDimensions,
       }
     }

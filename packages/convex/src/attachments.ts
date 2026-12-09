@@ -6,19 +6,8 @@ import * as Cursors from './model/attachments/cursors'
 import * as Attachments from './model/attachments/files'
 import * as Transfers from './model/attachments/transfers'
 import { previewShares as getSharePreviews } from './model/chat/sharedAttachments'
-import {
-  advanceCopyPathArgs,
-  attachmentTransferCall,
-  attachmentTransferResult,
-} from './validators/attachmentTransfers'
-import {
-  attachmentCursorCall,
-  attachmentImageDimensions,
-  confirmAttachmentArgsValidator,
-  confirmAttachmentWithDimensionsArgsValidator,
-  createGeneratedAttachmentArgsValidator,
-  saveAttachmentCursorArgs,
-} from './validators/attachments'
+import { attachmentCursorCall, attachmentImageDimensions, confirmAttachmentWithDimensionsArgsValidator, createGeneratedAttachmentArgsValidator, prepareAttachmentConfirmationArgs, saveAttachmentCursorArgs } from './validators/attachments'
+import { advanceCopyPathArgs, attachmentTransferCall, attachmentTransferResult } from './validators/attachmentTransfers'
 import { streamExecutionArgsValidator } from './validators/streams'
 
 export const generateUploadUrl = authMutation({
@@ -26,9 +15,9 @@ export const generateUploadUrl = authMutation({
   handler: Attachments.generateUploadUrl,
 })
 
-export const confirm = authMutation({
-  args: confirmAttachmentArgsValidator.fields,
-  handler: (ctx, args) => Attachments.confirm(ctx, args, ctx.userId),
+export const _prepareConfirmation = internalQuery({
+  args: prepareAttachmentConfirmationArgs.fields,
+  handler: Attachments.prepareConfirmation,
 })
 
 export const _confirmWithDimensions = internalMutation({

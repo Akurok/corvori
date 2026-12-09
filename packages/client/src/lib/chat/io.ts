@@ -10,15 +10,19 @@ import type { FileUIPart } from 'ai'
 
 type ExportResult = { type: 'png' | 'json'; data: string; name: string }
 
-/** Describes a local file without opening or copying its contents. */
-export function describeUpload(file: File, id: string): FileUIPart {
+/** Describes an analyzed local file without copying its contents. */
+export function describeUpload(
+  file: File,
+  id: string,
+  mediaType: string,
+): FileUIPart {
   const filename = file.name.trim()
     ? file.name
-    : suffixFilename(namelessAttachment(file.type), attachmentNameSuffix())
+    : suffixFilename(namelessAttachment(mediaType), attachmentNameSuffix())
   return {
     type: 'file',
     url: `attachment:${id}`,
-    mediaType: file.type || 'application/octet-stream',
+    mediaType,
     filename,
   }
 }

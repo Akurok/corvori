@@ -1,30 +1,11 @@
 import type { LocalFilePreview } from '@/hooks/file-previews'
-import { ACCEPTED_IMAGE_TYPES, ACCEPTED_VIDEO_TYPES } from '@/lib/io'
+import { attachmentKind } from '@cv/core/attachment-analysis'
 import { ATTACHMENT_IMAGE_MAX_DIMENSION } from '@cv/core/const'
 
 const VIDEO_POSTER_MAX_DIMENSION = 640
 const thumbnails = new WeakMap<Blob, Promise<Blob | null>>()
 
-function localAttachmentKind(type: string, filename: string) {
-  if (type.startsWith('image/')) return 'image'
-  if (type.startsWith('video/')) return 'video'
-  if (type && type !== 'application/octet-stream') return
-  const name = filename.toLowerCase()
-  if (
-    ACCEPTED_IMAGE_TYPES.some(({ extensions }) =>
-      extensions.some((ext) => name.endsWith(`.${ext}`)),
-    )
-  )
-    return 'image'
-  if (
-    ACCEPTED_VIDEO_TYPES.some(({ extensions }) =>
-      extensions.some((ext) => name.endsWith(`.${ext}`)),
-    )
-  )
-    return 'video'
-}
-
-export function getAttachmentThumbnail(file: Blob) {
+function getAttachmentThumbnail(file: Blob) {
   let thumbnail = thumbnails.get(file)
   if (!thumbnail) {
     thumbnail = resizeImage(file).catch(() => null)
@@ -100,27 +81,34 @@ async function readVideoPoster(url: string, signal: AbortSignal) {
 }
 
 /** Owns the object URLs for a local, lazily rendered media tile. */
-export function createLocalAttachmentPreview(file: File) {
-  const kind = localAttachmentKind(file.type, file.name)
-  if (!kind) return
-  const url = URL.createObjectURL(file)
+export function createLocalAttachmentPreview(file: File, mediaType: string) {
+  const kind = attachmentKind(mediaType)
+  if (kind !== 'image' && kind !== 'video') return
+
+  const source = file.type === mediaType ? file : file.slice(0, file.size, mediaType)
+  const url = URL.createObjectURL(source)
   let thumbnailUrl: string | undefined
   const controller = new AbortController()
   const { signal } = controller
+
   const preview: LocalFilePreview = {
     url,
     kind,
     async loadThumbnail() {
-      const thumbnail =
-        kind === 'image'
-          ? await getAttachmentThumbnail(file)
-          : await readVideoPoster(url, signal).catch(() => null)
+      if (mediaType === 'image/svg+xml') return url
+      const thumbnail = kind === 'image'
+        ? await getAttachmentThumbnail(file)
+        : await readVideoPoster(url, signal).catch(() => null)
       if (signal.aborted) return null
       if (!thumbnail) return kind === 'image' ? url : null
       thumbnailUrl ??= URL.createObjectURL(thumbnail)
       return thumbnailUrl
     },
   }
+  if (mediaType === 'image/svg+xml') {
+    preview.thumbnailUrl = url
+  }
+
   return {
     preview,
     release() {

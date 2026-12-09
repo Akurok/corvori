@@ -4,11 +4,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import type { ConfirmAttachmentArgs } from '@cv/convex/validators/attachments'
 
-import {
-  type StagedAttachment,
-  keepAttachmentSendPreviews,
-} from './attachment-send-previews'
-import { getAttachmentThumbnail } from './local-attachment-preview'
+import { keepAttachmentSendPreviews, type StagedAttachment } from './attachment-send-previews'
 import { showMessageUpload } from './message-uploads'
 
 type PendingId = Id<'attachmentSends'>
@@ -27,7 +23,6 @@ type UploadEntry = FileToUpload & {
   confirmed?: StagedAttachment
   active?: boolean
   storageId?: StorageId
-  previewStorageId?: StorageId
 }
 
 type UploadJobOptions = {
@@ -185,15 +180,6 @@ class AttachmentSendJob {
     signal.throwIfAborted()
     entry.status = { phase: 'finishing' }
     this.update()
-    if (!entry.mediaType.startsWith('image/') || entry.previewStorageId) return
-    const thumbnail = await getAttachmentThumbnail(entry.file)
-    if (thumbnail && !signal.aborted) {
-      entry.previewStorageId = await this.options.store(
-        thumbnail,
-        'image/jpeg',
-        signal,
-      )
-    }
   }
 
   private confirmFile(id: PendingId, entry: UploadEntry) {
@@ -201,9 +187,7 @@ class AttachmentSendJob {
       sessionId: this.options.optimistic.sessionId,
       pendingSend: { id, occurrenceId: entry.occurrenceId },
       filename: entry.filename,
-      mediaType: entry.mediaType,
       storageId: entry.storageId!,
-      previewStorageId: entry.previewStorageId,
     })
   }
 

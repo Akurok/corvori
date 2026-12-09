@@ -1,3 +1,4 @@
+import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
@@ -105,6 +106,23 @@ const sent: WindowMessage[] = savedPreview
   ? JSON.parse(sessionStorage.getItem('saved-preview-messages') ?? '[]')
   : []
 let attachmentCount = 0
+const uploadedFiles = new Map<string, Map<string, File>>()
+const xhrSend = XMLHttpRequest.prototype.send
+XMLHttpRequest.prototype.send = function(body) {
+  if (body instanceof File) {
+    const rememberFile = () => {
+      if (this.readyState !== XMLHttpRequest.DONE) return
+      this.removeEventListener('readystatechange', rememberFile)
+      const { storageId } = this.response ?? {}
+      if (typeof storageId !== 'string') return
+      const files = uploadedFiles.get(storageId) ?? new Map<string, File>()
+      files.set(body.name, body)
+      uploadedFiles.set(storageId, files)
+    }
+    this.addEventListener('readystatechange', rememberFile)
+  }
+  xhrSend.call(this, body)
+}
 let attachmentUrlsReady = false
 let typingCount = Number(
   new URLSearchParams(location.search).get('typing') ?? 0,
@@ -428,7 +446,10 @@ async function respond(
 }
 
 export const approvalFixtureClient = {
-  async action(reference: FunctionReference<'action'>) {
+  async action(
+    reference: FunctionReference<'action'>,
+    args: Record<string, unknown>,
+  ) {
     const name = getFunctionName(reference)
     if (name === 'actions/workspaces:listFiles') {
       return {
@@ -436,10 +457,21 @@ export const approvalFixtureClient = {
         truncated: false,
       }
     }
-    if (name === 'actions/attachments:confirmImage') {
+    if (name === 'actions/attachments:confirm') {
+      mutations.push({ name, args })
+      const { filename, storageId } = args as {
+        filename: string
+        storageId: string
+      }
+      const files = uploadedFiles.get(storageId)
+      const file = files?.get(filename) ?? files?.values().next().value
+      if (!file) throw new Error(`Fixture upload missing for ${filename}`)
+      const { mediaType, imageDimensions } = await analyzeLocalAttachment(file)
       return {
         id: `attachment-${++attachmentCount}`,
-        imageDimensions: { width: 16, height: 16 },
+        filename,
+        mediaType,
+        imageDimensions,
       }
     }
     throw new Error(`Unexpected action: ${name}`)
@@ -500,8 +532,6 @@ export const approvalFixtureClient = {
     } else if (name === 'chat:discardAttachmentSend') {
       notify()
       return
-    } else if (name === 'attachments:confirm') {
-      return `attachment-${++attachmentCount}`
     } else if (name === 'attachments:remove') {
       return
     } else if (name === 'chat:stopStream' || name === 'subagents:stop') {

@@ -5,7 +5,8 @@ import { useUserProfile } from '@/hooks/chat/profile'
 import { useActiveSession } from '@/hooks/chat/session'
 import { generateId } from '@/lib'
 import { normalizeBrowserUrl } from '@/lib/auth/site-url'
-import type { MessageRole, PendingFilePart, PendingMessage } from '@/lib/chat'
+import type { MessageRole, PendingMessage } from '@/lib/chat'
+import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
 import { type FileToUpload, startAttachmentSend } from '@/lib/chat/attachment-send-job'
 import type { StagedAttachment } from '@/lib/chat/attachment-send-previews'
 import { createOptimisticMessageId, hasMessageSend } from '@/lib/chat/message-uploads'
@@ -40,8 +41,6 @@ type SendArgs = FunctionArgs<typeof api.chat.sendMessage> & {
   clientSendId: string
 }
 
-type UploadMeta = { mediaType: string; filename: string }
-
 type MessageFile = FileUIPart & { attachmentId?: Id<'attachments'> }
 
 type ResolveFileLinks = (args: {
@@ -56,8 +55,7 @@ export function useSendMessage() {
   const agent = useActiveAgent()
   const { user, assistant } = useParticipantNames(profile?._id, agent)
   const generateUploadUrl = useMutation(api.attachments.generateUploadUrl)
-  const confirmAttachment = useMutation(api.attachments.confirm)
-  const confirmImageAttachment = useAction(api.actions.attachments.confirmImage)
+  const confirmAttachment = useAction(api.actions.attachments.confirm)
   const resolveFileLinks = useAction(api.actions.workspaces.resolveFileLinks) // dprint-ignore
   const canResolveFileLinks = useIsAdmin() && !!profile && session?.ownerId === profile._id
   const sendMutation = useMutation(api.chat.sendMessage)
@@ -69,7 +67,7 @@ export function useSendMessage() {
     async (pending: PendingMessage, role?: MessageRole) => {
       if (!session) throw new Error('Chat session is unavailable')
 
-      const prepared = prepareSend({
+      const prepared = await prepareSend({
         pending,
         sessionId: session._id,
         role,
@@ -119,10 +117,7 @@ export function useSendMessage() {
           if (!url) throw new Error('Upload URL is unavailable')
           return uploadAttachmentBlob(url, blob, mediaType, signal, progress)
         },
-        confirm: async (input) =>
-          input.mediaType.startsWith('image/')
-            ? confirmImageAttachment(input)
-            : { id: await confirmAttachment(input) },
+        confirm: confirmAttachment,
         deliver: (id, attachments) => deliver(attachments, id),
       })
     },
@@ -132,7 +127,6 @@ export function useSendMessage() {
       sendMutation,
       generateUploadUrl,
       confirmAttachment,
-      confirmImageAttachment,
       resolveFileLinks,
       canResolveFileLinks,
       profile,
@@ -156,7 +150,7 @@ type SendSnapshotOptions = {
   assistant?: string | null
 }
 
-function prepareSend(options: SendSnapshotOptions) {
+async function prepareSend(options: SendSnapshotOptions) {
   const { pending, sessionId, profile, agent, user, assistant } = options
   const clientSendId = generateId()
   const role = options.role ?? pending.role ?? 'user'
@@ -178,7 +172,7 @@ function prepareSend(options: SendSnapshotOptions) {
   return {
     args,
     parts: pending.files,
-    files: localFilesForSend(pending, id),
+    files: await localFilesForSend(pending, id),
     optimistic: (parts: MessageFile[]) =>
       buildOptimisticMessage(
         args,
@@ -190,7 +184,7 @@ function prepareSend(options: SendSnapshotOptions) {
   }
 }
 
-type PreparedSend = ReturnType<typeof prepareSend>
+type PreparedSend = Awaited<ReturnType<typeof prepareSend>>
 
 function optimisticUpload({ files, parts, optimistic }: PreparedSend) {
   const local = new Map(
@@ -225,7 +219,7 @@ function deliverMessage(
     parts.map((part) =>
       part.share
         ? sharedFilePreview(part.share)
-        : confirmedPart(part, confirmed.get(part.id)!)
+        : confirmedPart(confirmed.get(part.id)!)
     ),
   )
   const references = parts.map((part) =>
@@ -266,36 +260,35 @@ function captureFileLinks(load: () => Promise<ResolvedFileLink[] | undefined>) {
   }
 }
 
-function localFilesForSend(
+async function localFilesForSend(
   pending: PendingMessage,
   optimisticId: Id<'messages'>,
-): FileToUpload[] {
-  return pending.files.flatMap((part) => {
-    if (part.share) return []
-    const file = pending.originalFiles?.[part.id]
-    if (!file) throw new Error('The original attachment is unavailable')
-    const meta = fileMeta(part, file)
-    return [
-      {
-        ...meta,
+): Promise<FileToUpload[]> {
+  return Promise.all(
+    pending.files.filter((part) => !part.share).map(async (part) => {
+      const file = pending.originalFiles?.[part.id]
+      if (!file) throw new Error('The original attachment is unavailable')
+      const { mediaType } = await analyzeLocalAttachment(file)
+      return {
+        mediaType,
+        filename: part.filename ?? file.name,
         occurrenceId: part.id,
         url: `attachment:${optimisticId}:${part.id}`,
         file,
-      },
-    ]
-  })
+      }
+    }),
+  )
 }
 
 function confirmedPart(
-  part: PendingFilePart,
-  { id }: StagedAttachment,
+  { id, mediaType, filename }: StagedAttachment,
 ): MessageFile {
   return {
     type: 'file',
     url: `attachment:${id}`,
     attachmentId: id,
-    mediaType: part.mediaType,
-    filename: part.filename,
+    mediaType,
+    filename,
   }
 }
 
@@ -310,14 +303,6 @@ function sharedFilePreview({
     filename,
     url: normalizeBrowserUrl(url) ?? url,
   }
-}
-
-function fileMeta(part: FileUIPart, original: File | undefined): UploadMeta {
-  const mediaType = original?.type || part.mediaType
-    || 'application/octet-stream'
-  const filename = (original?.name || part.filename)
-    ?? `attachment.${mediaType.split('/')[1]?.split('+')[0] ?? 'bin'}`
-  return { mediaType, filename }
 }
 
 async function resolveMentionedFileLinks(

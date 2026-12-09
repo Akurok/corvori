@@ -5,42 +5,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import { getSubject } from '../../functions'
-import type {
-  AttachmentImageDimensions,
-  ConfirmAttachmentArgs,
-} from '../../validators/attachments'
 import { transferTarget } from './transfers'
-
-export type ConfirmedImage = {
-  id: Id<'attachments'>
-  imageDimensions?: AttachmentImageDimensions
-}
-
-export async function confirmImage(
-  ctx: ActionCtx,
-  args: ConfirmAttachmentArgs,
-): Promise<ConfirmedImage> {
-  const subject = await getSubject(ctx)
-  await ctx.runQuery(internal.sessions._getMemberWorkspaceContext, {
-    sessionId: args.sessionId,
-    subject,
-  })
-
-  const { readStoredAttachmentImageDimensions } = await import('./imageDimensions') // prettier-ignore
-  const imageDimensions = await readStoredAttachmentImageDimensions(
-    ctx.storage,
-    args.storageId,
-  )
-  const id = await ctx.runMutation(
-    internal.attachments._confirmWithDimensions,
-    {
-      ...args,
-      imageDimensions,
-    },
-  )
-  return { id, imageDimensions }
-}
 
 export async function cleanAttachmentTransfer(
   ctx: ActionCtx,
