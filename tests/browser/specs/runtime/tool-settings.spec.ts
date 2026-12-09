@@ -37,7 +37,26 @@ test('only the active tool settings panel scrolls below fixed tab triggers', asy
     .toBeGreaterThan(0)
   expect(await triggerBounds()).toEqual(initialBounds)
 
-  await tabs.getByRole('tab', { name: 'MCP' }).click()
+  const mcpTab = tabs.getByRole('tab', { name: 'MCP' })
+  const { scrollTop, fadingPositions, hidden } = await mcpTab.evaluate(
+    async (button, panelId) => {
+      const panel = document.getElementById(panelId!)!
+      const scrollTop = panel.scrollTop
+      const fadingPositions: number[] = []
+      ;(button as HTMLButtonElement).click()
+      for (let frame = 0; frame < 60 && !panel.hidden; frame++) {
+        await new Promise(requestAnimationFrame)
+        const opacity = Number(getComputedStyle(panel).opacity)
+        if (!panel.hidden && opacity > 0 && opacity < 1) {
+          fadingPositions.push(panel.scrollTop)
+        }
+      }
+      return { scrollTop, fadingPositions, hidden: panel.hidden }
+    },
+    await tools.getAttribute('id'),
+  )
+  expect(new Set(fadingPositions)).toEqual(new Set([scrollTop]))
+  expect(hidden).toBe(true)
   const mcp = page.getByRole('tabpanel', { name: 'MCP' })
   await expect(mcp.getByRole('checkbox', { name: 'Docs lookup' })).toBeVisible()
   expect(await mcp.evaluate((panel) => panel.scrollHeight)).toBe(

@@ -77,7 +77,7 @@ type MessageRowKind =
       kind: 'note-group'
       key: string
       messageId: string
-      count: number
+      messageIds: string[]
       grouped?: boolean
     }
   | {

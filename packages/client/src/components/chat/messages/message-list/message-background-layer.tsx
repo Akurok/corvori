@@ -44,16 +44,21 @@ export function MessageBackgroundLayer({
     [rows, showBackgrounds],
   )
   const { ranges: selectedRanges, detachedHeader } = useMemo(
-    () => messageSelectionSurfaces(rows, selection),
-    [rows, selection],
+    () => messageSelectionSurfaces(rows, ranges, selection),
+    [rows, ranges, selection],
   )
-  const workRange = useMemo(
-    () => (work ? workSelectionRange(rows, work.workId, ranges) : undefined),
-    [rows, work, ranges],
+  const messageId = target && 'messageId' in target && target.groupIndex === null
+    ? target.messageId
+    : undefined
+  const rowRange = useMemo(
+    () => work
+      ? workSelectionRange(rows, work.workId, ranges)
+      : noteSelectionRange(rows, ranges, messageId),
+    [rows, ranges, work, messageId],
   )
   const firstVisible = visibleIndices[0]
   const lastVisible = visibleIndices.at(-1)
-  const showSurfaces = (showBackgrounds || selection || workRange)
+  const showSurfaces = (showBackgrounds || selection || rowRange)
     && firstVisible !== undefined
     && lastVisible !== undefined
   const isVisible = ({ first, last }: { first: number; last: number }) =>
@@ -66,7 +71,7 @@ export function MessageBackgroundLayer({
           {ranges.filter(isVisible).map(renderRange)}
           <div ref={selectionRanges} className='invisible contents'>
             {selectedRanges.filter(isVisible).map(renderSelection)}
-            {workRange && isVisible(workRange) && renderSelection(workRange)}
+            {rowRange && isVisible(rowRange) && renderSelection(rowRange)}
           </div>
         </div>
       )}
@@ -180,23 +185,52 @@ function workSelectionRange(
     if (row.kind !== 'group' || row.workId !== workId) break
     last = index
   }
-  const background = backgrounds.find(
-    (range) => range.first <= first && last <= range.last,
+  const range = { first, last }
+  return alignToBackground(range, backgrounds) ?? range
+}
+
+/** Use the background slice for one note without including its group header. */
+function noteSelectionRange(
+  rows: readonly MessageRow[],
+  backgrounds: readonly MessageBackgroundRange[],
+  messageId?: string,
+): SelectionRange | undefined {
+  if (!messageId || !backgrounds.length) return
+  const index = rows.findIndex(
+    (row) => row.kind === 'hidden' && row.messageId === messageId,
   )
+  if (index < 0) return
+  return alignToBackground({ first: index, last: index }, backgrounds)
+}
+
+/** Round the selected slice only where it reaches the edge of its background. */
+function alignToBackground(
+  { first, last }: SelectionRange,
+  backgrounds: readonly MessageBackgroundRange[],
+): SelectionRange | undefined {
+  const background = backgrounds.find(
+    (span) => span.first <= first && last <= span.last,
+  )
+  if (!background) return
   return {
     first,
     last,
-    flatStart: background && first > background.first,
-    flatEnd: background && last < background.last,
+    flatStart: first > background.first,
+    flatEnd: last < background.last,
   }
 }
 
 /** A thought shown separately from its message uses the header's own bounds. */
 function messageSelectionSurfaces(
   rows: readonly MessageRow[],
+  backgrounds: readonly MessageBackgroundRange[],
   selection?: ReadonlySet<string>,
 ) {
-  const ranges = selection ? messageBackgroundRanges(rows, selection) : []
+  const ranges = selection
+    ? messageBackgroundRanges(rows, selection).map((range) =>
+      alignToBackground(range, backgrounds) ?? range
+    )
+    : []
   if (selection?.size !== 1) return { ranges }
 
   const isolated = ranges.find(

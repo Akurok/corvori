@@ -75,7 +75,7 @@ export function ModelRow({
           <span className="truncate text-sm font-semibold">
             {resolved.label || model.id || 'New model'}
           </span>
-          {model.label && model.id && (
+          {model.id && resolved.label && resolved.label !== model.id && (
             <span className="text-muted-foreground truncate font-mono text-xs font-normal">
               {model.id}
             </span>

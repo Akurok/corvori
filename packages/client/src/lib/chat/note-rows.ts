@@ -31,15 +31,16 @@ export function groupNoteRows(
       result.push(first)
     } else {
       const key = `notes:${first.messageId}`
+      const members = rows.slice(index, end)
       result.push({
         kind: 'note-group',
         key,
         messageId: first.messageId,
-        count,
+        messageIds: members.map((row) => row.messageId),
         ...(first.senderGroupId && { senderGroupId: first.senderGroupId }),
         ...(first.grouped && { grouped: true }),
       })
-      for (const row of rows.slice(index, end)) {
+      for (const row of members) {
         if (row.kind === 'hidden') {
           result.push({ ...row, placement: 'grouped', noteGroupId: key })
         }

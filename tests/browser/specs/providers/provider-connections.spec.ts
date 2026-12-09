@@ -374,7 +374,7 @@ test('new ChatGPT connections expose sign-in before saving and stay expanded', a
   await expect(page.getByText('OpenAI', { exact: true }).first()).toBeVisible()
 })
 
-test('discovered display names are editable and use the full field width', async ({
+test('discovered rows show model IDs and display names are editable', async ({
   page,
 }) => {
   await page.goto('/?fixture=provider-connections')
@@ -382,7 +382,12 @@ test('discovered display names are editable and use the full field width', async
   await page
     .getByRole('button', { name: 'Enable New discovered model' })
     .click()
-  await page.getByText('New discovered model', { exact: true }).click()
+  const row = page.getByRole('button', {
+    name: 'Expand New discovered model new',
+    exact: true,
+  })
+  await expect(row.getByText('new', { exact: true })).toBeVisible()
+  await row.click()
   const field = page.getByPlaceholder('New discovered model')
   await expect(field).toHaveValue('New discovered model')
   await field.fill('My discovered model')

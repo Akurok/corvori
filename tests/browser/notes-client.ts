@@ -1381,6 +1381,7 @@ export const notesClient = {
     reference: FunctionReference<'mutation'>,
     args: {
       messageId?: string
+      groupMembers?: string[]
       content?: string
       name?: string
       agentId?: string
@@ -1588,8 +1589,10 @@ export const notesClient = {
       return shell._id
     }
     const anchor = messages.find((m) => m._id === args.messageId)
-    if (name === 'chat:deleteMessage')
-      messages = messages.filter((m) => m._id !== args.messageId)
+    if (name === 'chat:deleteMessage') {
+      const selected = new Set([args.messageId, ...(args.groupMembers ?? [])])
+      messages = messages.filter((m) => !selected.has(m._id))
+    }
     if (name === 'chat:deleteMessagesFrom' && anchor)
       messages = messages.filter((m) => m._creationTime < anchor._creationTime)
     refresh()

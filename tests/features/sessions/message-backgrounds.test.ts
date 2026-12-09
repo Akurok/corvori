@@ -2,7 +2,7 @@ import {
   avatarGroupSelection,
   messageBackgroundRanges,
 } from '@/lib/chat/message-backgrounds'
-import { projectNoteRows } from '@/lib/chat/note-rows'
+import { groupNoteRows, projectNoteRows } from '@/lib/chat/note-rows'
 import { buildRows } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
 import { expect, test } from 'bun:test'
@@ -107,5 +107,22 @@ test('uses separate surfaces for repeated headers when grouping is off', () => {
     'third',
     'other',
     'last',
+  ])
+})
+
+test('highlights a selected group of notes without a nearby message surface', () => {
+  const ids = ['first-note', 'second-note']
+  const rows = groupNoteRows(
+    ids.map((id) => ({
+      kind: 'hidden',
+      key: `hid:${id}`,
+      messageId: id,
+      placement: 'standalone',
+    })),
+    () => false,
+  )
+  expect(messageBackgroundRanges(rows)).toEqual([])
+  expect(messageBackgroundRanges(rows, new Set(ids))).toMatchObject([
+    { first: 0, last: 2 },
   ])
 })

@@ -2,7 +2,7 @@ import { createOptionalContext } from '@/hooks/context'
 import type { MessageRow } from '@/lib/chat/rows'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { type RefObject, useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 export type HighlightTarget = {
   messageId: string
@@ -14,10 +14,11 @@ export type HighlightTarget = {
 }
 
 type MeasuredSelection = HighlightTarget | { attachment: HTMLElement }
+type MessageGroupSelection = { messageIds: ReadonlySet<string> }
 
 type HighlightSelection =
   | MeasuredSelection
-  | { messageIds: ReadonlySet<string> }
+  | MessageGroupSelection
   | { workId: string }
 
 export type MessageHighlightValue = {
@@ -86,23 +87,33 @@ export function useMessageHighlightRef(targetInput: HighlightTargetInput) {
   )
 }
 
-export function useMessageHighlightMenu(targetInput: HighlightTargetInput) {
+export function useMessageHighlightMenu(
+  targetInput: HighlightTargetInput | MessageGroupSelection,
+) {
   const setTarget = useMessageHighlight()?.setTarget
-  const target = useResolvedHighlightTarget(targetInput)
-  const ownsHighlightRef = useRef(false)
+  const target = useMemo(
+    () => typeof targetInput === 'string'
+      ? resolveHighlightTarget(targetInput)
+      : targetInput,
+    [targetInput],
+  )
+  const ownedTarget = useRef<HighlightSelection | null>(null)
+
+  const clearHighlight = useCallback(() => {
+    const previous = ownedTarget.current
+    if (!previous) return
+    ownedTarget.current = null
+    setTarget?.((current) => current === previous ? null : current)
+  }, [setTarget])
+  useEffect(() => clearHighlight, [clearHighlight])
 
   return useCallback(
     (open: boolean) => {
-      if (!setTarget) return
-      if (open) {
-        ownsHighlightRef.current = true
-        setTarget(target)
-      } else if (ownsHighlightRef.current) {
-        ownsHighlightRef.current = false
-        setTarget(null)
-      }
+      if (!open) return clearHighlight()
+      ownedTarget.current = target
+      setTarget?.(target)
     },
-    [setTarget, target],
+    [clearHighlight, setTarget, target],
   )
 }
 
@@ -215,12 +226,11 @@ function useHighlightRects(
 
   const measure = useEffectEvent(() => {
     const container = root.current
-    const measured = target && elementsRef
+    const ranges = selectionRanges?.current?.children
+    const useMeasuredTarget = detachedHeader || !ranges?.length
+    const measured = useMeasuredTarget && target && elementsRef
       ? measureTarget(target, elementsRef.current)
       : null
-    const ranges = usesRowRanges
-      ? selectionRanges?.current?.children
-      : undefined
     const next = container ? highlightRects(container, ranges, measured) : []
     setRects((current) => (sameRects(current, next) ? current : next))
   })

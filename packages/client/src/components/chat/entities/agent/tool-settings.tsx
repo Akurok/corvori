@@ -1,7 +1,7 @@
 import { SearchInput, Tabs } from '@/components/ui'
 import { useTools } from '@/hooks/chat'
 import { toggleToolSelection } from '@cv/core/tool-capabilities'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { Control } from 'react-hook-form'
 import { useController } from 'react-hook-form'
 
@@ -17,11 +17,6 @@ export function ToolSettings({
   control: Control<AgentFormValues>
 }) {
   const [tab, setTab] = useState('tools')
-  const activePanel = useRef<HTMLDivElement>(null)
-
-  useLayoutEffect(() => {
-    activePanel.current?.scrollTo({ top: 0, behavior: 'instant' })
-  }, [tab])
 
   const { tools: availableTools, isLoading } = useTools()
   const { field: toolsField } = useController({ control, name: 'tools' })
@@ -58,10 +53,7 @@ export function ToolSettings({
         <Tabs.Trigger value="approvals">Approvals</Tabs.Trigger>
       </Tabs.List>
       <Tabs.Panels className="overflow-clip *:max-h-full *:min-h-0 *:overflow-y-auto">
-        <Tabs.Content
-          value="tools"
-          ref={tab === 'tools' ? activePanel : undefined}
-        >
+        <Tabs.Content value="tools" resetScrollOnExit>
           <ToolSelectionList
             tools={builtinTools}
             enabled={enabled}
@@ -70,7 +62,7 @@ export function ToolSettings({
             grouped
           />
         </Tabs.Content>
-        <Tabs.Content value="mcp" ref={tab === 'mcp' ? activePanel : undefined}>
+        <Tabs.Content value="mcp" resetScrollOnExit>
           <McpToolSettings
             tools={mcpTools}
             enabled={enabled}
@@ -78,10 +70,7 @@ export function ToolSettings({
             isLoading={isLoading}
           />
         </Tabs.Content>
-        <Tabs.Content
-          value="approvals"
-          ref={tab === 'approvals' ? activePanel : undefined}
-        >
+        <Tabs.Content value="approvals" resetScrollOnExit>
           <ShellSettings
             override
             value={shellField.value}

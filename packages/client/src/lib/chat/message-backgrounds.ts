@@ -24,7 +24,11 @@ export function messageBackgroundRanges(
   let range: MessageBackgroundRange | undefined
 
   for (const [index, row] of rows.entries()) {
-    const group = messageBackgroundGroup(row)
+    let group = messageBackgroundGroup(row)
+    // A group of notes can have no adjacent message surface.
+    if (selected && !group && isNoteBoundaryRow(row)) {
+      group = row.kind === 'hidden' ? (row.noteGroupId ?? row.key) : row.key
+    }
     // A shared header can display a thought from a later message.
     const owner = row.kind === 'header'
       ? (row.reasoning?.messageId ?? row.messageId)

@@ -415,6 +415,80 @@ test('shows command details and retains copy and confirmed deletion actions', as
   await expect(group(page)).toHaveAccessibleName('Collapse 3 notes')
 })
 
+test('deletes a collapsed note group and keeps surrounding messages', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=notes&id=notes&backgrounds&selectionNotes')
+  await expect(group(page)).toHaveAccessibleName('Expand 2 notes')
+  await group(page).click({ button: 'right' })
+  await expect(page.locator('[data-slot="message-highlight"]')).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Delete group', exact: true }).click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click()
+  await expect(group(page)).toHaveCount(0)
+  await expect(note(page, 'mcp')).toHaveCount(0)
+  await expect(note(page, 'workspace')).toHaveCount(0)
+  await expect(note(page, 'single-note')).toBeVisible()
+  await expect(
+    page.getByText('Content for after-group', { exact: true }),
+  ).toBeVisible()
+})
+
+test('highlights the note group and individual notes along the message background', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=notes&id=notes&backgrounds&selectionNotes&ungrouped')
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  const menu = page.getByRole('menu')
+  const background = page.locator(
+    '[data-slot="message-background"][data-palette-message-id="after-note"]',
+  )
+  const firstNote = note(page, 'mcp')
+  const workspace = note(page, 'workspace')
+
+  await group(page).click()
+  await waitForGroupAnimation(page)
+  const header = (await group(page).boundingBox())!
+  const firstChild = (await firstNote.boundingBox())!
+  const child = (await workspace.boundingBox())!
+  const surface = (await background.boundingBox())!
+  const bottomRadius = await background.evaluate(
+    (element) => getComputedStyle(element).borderBottomLeftRadius,
+  )
+
+  await group(page).click({ button: 'right' })
+  await expect(highlight).toHaveCSS('opacity', '1')
+  await expect(highlight).toHaveCSS('border-top-left-radius', '0px')
+  await expect(highlight).toHaveCSS('border-bottom-left-radius', bottomRadius)
+  const groupBox = (await highlight.boundingBox())!
+  expect(groupBox.x).toBeCloseTo(surface.x, 0)
+  expect(groupBox.width).toBeCloseTo(surface.width, 0)
+  const backgroundBottom = surface.y + surface.height
+  expect(groupBox.y + groupBox.height).toBeCloseTo(backgroundBottom, 0)
+  expect(groupBox.y).toBeLessThanOrEqual(header.y)
+  expect(groupBox.y + groupBox.height).toBeGreaterThanOrEqual(
+    child.y + child.height,
+  )
+
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(highlight).toHaveCount(0)
+
+  await firstNote.click({ button: 'right' })
+  await expect(highlight).toHaveCSS('opacity', '1')
+  await expect(highlight).toHaveCSS('border-radius', '0px')
+  const noteBox = (await highlight.boundingBox())!
+  expect(noteBox.x).toBeCloseTo(surface.x, 0)
+  expect(noteBox.width).toBeCloseTo(surface.width, 0)
+  expect(noteBox.y).toBeGreaterThan(header.y + header.height / 2)
+  expect(noteBox.y).toBeLessThanOrEqual(firstChild.y)
+  expect(noteBox.y + noteBox.height).toBeGreaterThanOrEqual(
+    firstChild.y + firstChild.height,
+  )
+})
+
 test('Delete all removes later messages and leaves the earlier note as a singleton', async ({
   page,
 }) => {
