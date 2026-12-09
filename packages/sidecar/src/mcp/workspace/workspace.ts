@@ -1,26 +1,21 @@
 import type { FolderWorkspace } from '@cv/core/types/workspace'
-import {
-  applyEdits,
-  createUnifiedDiff,
-  detectLineEnding,
-  isUnchangedWrite,
-  normalizeToLf,
-  restoreLineEndings,
-  stripBom,
-} from '@cv/core/workspace/edit'
+import { applyEdits, createUnifiedDiff, detectLineEnding, isUnchangedWrite, normalizeToLf, restoreLineEndings, stripBom } from '@cv/core/workspace/edit'
 import { isCanonicalPathAllowed } from '@cv/core/workspace/path-policy'
 import { assertPersonalScope } from '@cv/core/workspace/personal'
 import type { FileImageOutput } from '@cv/core/workspace/read-image'
+import { createHash } from 'node:crypto'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 
 import { workspaceRoots } from '../../checkpoints/group'
 import { checkpoints } from '../../checkpoints/manager'
+import { sameScopes } from '../../checkpoints/scope'
 import { readImagePreview } from '../../files/read-image'
-import { readOptionalEditSnapshot } from '../../files/read-snapshot'
+import { readOptionalEditBytes, readOptionalEditSnapshot } from '../../files/read-snapshot'
 import { readTextPage } from '../../files/read-text'
-import { resolveShellDirectory, sandboxDirectoryScope } from '../../shell/directory'
+import { runAuxiliaryWrite } from '../../shell/auxiliary-write'
+import { resolveShellDirectory, sandboxDirectoryScope, shellWriteScopes } from '../../shell/directory'
 import { prepareAuxiliaryShell } from '../../shell/sandbox/auxiliary'
 import { windowsDockerFallback } from '../../shell/sandbox/docker-preview'
 import { resolveShellCommand } from '../../shell/scoped-command'
@@ -115,7 +110,7 @@ async function readWorkspaceFileImpl(input: {
   }
 }
 
-async function writeWorkspaceFileImpl(input: {
+type FileMutationInput = {
   sessionId: string
   workspaceId: string
   workspace?: FolderWorkspace
@@ -123,54 +118,81 @@ async function writeWorkspaceFileImpl(input: {
   allowedPaths?: string[]
   allowOutsideWorkspace?: boolean
   requirePathGrant?: true
-  content: string
-}) {
+  signal?: AbortSignal
+}
+
+async function prepareFileMutation(
+  input: FileMutationInput,
+  resolve: typeof resolveFileToolPath,
+) {
   const workspace = await requireWorkspace(
     input.sessionId,
     input.workspaceId,
     input.workspace,
   )
-  const target = await resolveWritablePath(
-    workspace.root,
-    input.filePath,
-    input.allowedPaths,
-    workspace.roots,
-    workspace.grantRoot,
-    input.allowOutsideWorkspace,
-  )
-  assertFileMutationAccess(input, target)
+  const resolveTarget = async () => {
+    input.signal?.throwIfAborted()
+    const target = await resolve(workspace.root, input.filePath, input.allowedPaths,
+      workspace.roots, workspace.grantRoot, input.allowOutsideWorkspace)
+    assertFileMutationAccess(input, target)
+    assertPersonalScope(input.workspace, target.absolutePath)
+    return target
+  }
+  const target = await resolveTarget()
+  return {
+    workspace,
+    target,
+    async revalidate() {
+      if ((await resolveTarget()).absolutePath !== target.absolutePath) {
+        throw new Error(
+          'The edit target changed. Resolve the file again before editing it.',
+        )
+      }
+    },
+  }
+}
+
+function snapshotHash(bytes: Buffer | undefined) {
+  return bytes && createHash('sha256').update(bytes).digest('hex')
+}
+
+async function writeWorkspaceFileImpl(input: FileMutationInput & { content: string }) {
+  const { workspace, target, revalidate } = await prepareFileMutation(input,
+    resolveFileToolPath)
+  const baseline = snapshotHash(await readOptionalEditBytes(target.absolutePath))
 
   return checkpoints().write(
     input.sessionId,
     [target.absolutePath],
     async (writer) => {
-      assertPersonalScope(input.workspace, target.absolutePath)
-      await assertCheckpointTarget(
-        workspace.root,
-        target.absolutePath,
-        target.external,
-      )
-      await writer.trackFile(target.absolutePath, input.workspace)
-      const previousContent = await readOptionalEditSnapshot(
-        target.absolutePath,
-      )
+      await revalidate()
+      const current = await readOptionalEditBytes(target.absolutePath)
+      if (snapshotHash(current) !== baseline) {
+        throw new Error(
+          `${target.relativePath} changed while waiting to write. Read it again before replacing it.`,
+        )
+      }
+      const previousContent = current?.toString('utf8')
 
       // Reject empty diffs
       if (
-        previousContent !== undefined &&
-        isUnchangedWrite(previousContent, input.content)
+        previousContent !== undefined
+        && isUnchangedWrite(previousContent, input.content)
       ) {
         throw new Error(
           `No changes made to ${target.relativePath}. The file already contains this content.`,
         )
       }
 
+      await writer.trackFile(target.absolutePath, input.workspace)
       await assertCheckpointTarget(
         workspace.root,
         target.absolutePath,
         target.external,
       )
+      input.signal?.throwIfAborted()
       await mkdir(path.dirname(target.absolutePath), { recursive: true })
+      input.signal?.throwIfAborted()
       await writeFile(target.absolutePath, input.content, 'utf-8')
 
       return {
@@ -185,45 +207,23 @@ async function writeWorkspaceFileImpl(input: {
         ),
       }
     },
+    { signal: input.signal },
   )
 }
 
-async function editWorkspaceFileImpl(input: {
-  sessionId: string
-  workspaceId: string
-  workspace?: FolderWorkspace
-  filePath: string
-  allowedPaths?: string[]
-  allowOutsideWorkspace?: boolean
-  requirePathGrant?: true
-  edits: Array<{ oldText: string; newText: string }>
-}) {
-  const workspace = await requireWorkspace(
-    input.sessionId,
-    input.workspaceId,
-    input.workspace,
-  )
-  const target = await resolveExistingFile(
-    workspace.root,
-    input.filePath,
-    input.allowedPaths,
-    workspace.roots,
-    workspace.grantRoot,
-    input.allowOutsideWorkspace,
-  )
-  assertFileMutationAccess(input, target)
+async function editWorkspaceFileImpl(
+  input: FileMutationInput & {
+    edits: Array<{ oldText: string; newText: string }>
+  },
+) {
+  const { workspace, target, revalidate } = await prepareFileMutation(input,
+    resolveExistingFile)
 
   return checkpoints().write(
     input.sessionId,
     [target.absolutePath],
     async (writer) => {
-      assertPersonalScope(input.workspace, target.absolutePath)
-      await assertCheckpointTarget(
-        workspace.root,
-        target.absolutePath,
-        target.external,
-      )
-      await writer.trackFile(target.absolutePath, input.workspace)
+      await revalidate()
       const previousContent = await readOptionalEditSnapshot(
         target.absolutePath,
       )
@@ -236,11 +236,13 @@ async function editWorkspaceFileImpl(input: {
         target.relativePath,
       )
 
+      await writer.trackFile(target.absolutePath, input.workspace)
       await assertCheckpointTarget(
         workspace.root,
         target.absolutePath,
         target.external,
       )
+      input.signal?.throwIfAborted()
       await writeFile(
         target.absolutePath,
         bom + restoreLineEndings(newContent, ending),
@@ -255,6 +257,7 @@ async function editWorkspaceFileImpl(input: {
         ),
       }
     },
+    { signal: input.signal },
   )
 }
 
@@ -297,7 +300,7 @@ async function previewWorkspaceDiffImpl(
     }
 
     if (input.content !== undefined) {
-      const target = await resolveWritablePath(
+      const target = await resolveFileToolPath(
         workspace.root,
         input.filePath,
         input.allowedPaths,
@@ -325,7 +328,7 @@ async function previewWorkspaceDiffImpl(
   return { diff: '' }
 }
 
-async function runWorkspaceCommandImpl(input: {
+type WorkspaceCommand = {
   sessionId: string
   workspaceId: string
   workspace?: FolderWorkspace
@@ -334,7 +337,9 @@ async function runWorkspaceCommandImpl(input: {
   allowedPaths?: string[]
   timeout?: number
   signal?: AbortSignal
-}) {
+}
+
+async function resolveWorkspaceCommand(input: WorkspaceCommand) {
   const directory = await resolveShellDirectory(input)
   const command = input.workspace
     ? await resolveShellCommand({ ...input, workspace: input.workspace },
@@ -343,38 +348,56 @@ async function runWorkspaceCommandImpl(input: {
   const roots = input.workspace
     ? await workspaceRoots(input.sessionId, input.workspace)
     : directory.roots
-  return checkpoints().write(
-    input.sessionId,
+  const authority = await sandboxDirectoryScope(input, directory)
+  const scopes = shellWriteScopes(
     [...roots, directory.cwd],
-    async (writer) => {
-      const job = await prepareAuxiliaryShell(
-        {
-          ...input,
-          command,
-          ...await sandboxDirectoryScope(input, directory),
-          cwd: directory.cwd,
-          environment: directory.environment,
-        },
-        roots,
-      )
-      try {
-        const result = await runCommand(
-          command,
-          directory.cwd,
-          input.timeout ?? 30,
-          input.signal,
-          directory.environment,
-          job.prepared,
-        )
-        if (result.exitCode === 0 && !input.signal?.aborted) {
-          await job.publish?.(writer.trackFile)
-        }
-        return result
-      } finally {
-        await job.cleanup()
+    directory.environment,
+    authority.grantedPaths,
+  )
+  return { directory, command, roots, authority, scopes }
+}
+
+async function runWorkspaceCommandImpl(input: WorkspaceCommand) {
+  const { directory, command, roots, authority, scopes } = await resolveWorkspaceCommand(
+    input,
+  )
+  const cwd = directory.cwd
+  const environment = directory.environment
+  const job = await prepareAuxiliaryShell({
+    ...input,
+    command,
+    ...authority,
+    cwd,
+    environment,
+  }, roots)
+
+  return runAuxiliaryWrite({
+    ...input,
+    job,
+    scopes,
+    home: environment.AGENT_DIR,
+    async revalidate() {
+      const current = await resolveWorkspaceCommand(input)
+      if (
+        current.directory.cwd !== cwd || current.command !== command
+        || !sameScopes(scopes, current.scopes)
+      ) {
+        throw new Error('Shell workspace changed while waiting to launch')
       }
     },
-  )
+  }, async ({ trackJob, publish }) => {
+    const result = await runCommand({
+      command,
+      cwd,
+      timeoutSeconds: input.timeout ?? 30,
+      signal: input.signal,
+      environment,
+      prepared: job.prepared,
+      trackJob,
+    })
+    if (result.exitCode === 0 && !input.signal?.aborted) await publish?.()
+    return result
+  })
 }
 
 export async function resolveExistingFile(
@@ -413,24 +436,6 @@ export async function resolveExistingPath(
   }
 }
 
-async function resolveWritablePath(
-  root: string,
-  filePath: string,
-  allowedPaths?: string[],
-  roots?: string[],
-  grantRoot?: string,
-  allowOutsideWorkspace = false,
-) {
-  return resolveFileToolPath(
-    root,
-    filePath,
-    allowedPaths,
-    roots,
-    grantRoot,
-    allowOutsideWorkspace,
-  )
-}
-
 const MAX_DIFF_BYTES = 50_000
 
 function capDiff(diff: string): string {
@@ -441,33 +446,29 @@ function capDiff(diff: string): string {
 export function readWorkspaceFile(
   input: Parameters<typeof readWorkspaceFileImpl>[0],
 ) {
-  return withFilesystemOperation(input, () =>
-    readWorkspaceFileImpl(selectFileToolScope(input)),
-  )
+  return withFilesystemOperation(input,
+    () => readWorkspaceFileImpl(selectFileToolScope(input)))
 }
 
 export function writeWorkspaceFile(
   input: Parameters<typeof writeWorkspaceFileImpl>[0],
 ) {
-  return withFilesystemOperation(input, () =>
-    writeWorkspaceFileImpl(selectFileToolScope(input)),
-  )
+  return withFilesystemOperation(input,
+    () => writeWorkspaceFileImpl(selectFileToolScope(input)))
 }
 
 export function editWorkspaceFile(
   input: Parameters<typeof editWorkspaceFileImpl>[0],
 ) {
-  return withFilesystemOperation(input, () =>
-    editWorkspaceFileImpl(selectFileToolScope(input)),
-  )
+  return withFilesystemOperation(input,
+    () => editWorkspaceFileImpl(selectFileToolScope(input)))
 }
 
 export function previewWorkspaceDiff(
   input: Parameters<typeof previewWorkspaceDiffImpl>[0],
 ) {
-  return withFilesystemOperation(input, () =>
-    previewWorkspaceDiffImpl(selectFileToolScope(input)),
-  )
+  return withFilesystemOperation(input,
+    () => previewWorkspaceDiffImpl(selectFileToolScope(input)))
 }
 
 export function runWorkspaceCommand(

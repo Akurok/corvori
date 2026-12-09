@@ -1,5 +1,5 @@
-import { checkpoints, finishCheckpointJob } from '../checkpoints/manager'
-import { isOutside } from '../mcp/workspace/access'
+import { finishCheckpointJob } from '../checkpoints/manager'
+import { type CheckpointScope, pathScopes } from '../checkpoints/scope'
 import { startWaitProbe } from './job-interaction'
 import { trackAltScreen } from './job-interaction'
 import { launchShellJob } from './job-launch'
@@ -12,6 +12,7 @@ import { type ShellJob } from './job-state'
 import { OutputRing } from './output-ring'
 import type { PtyMode, ShellJobProcess } from './pty'
 import { readJobDenials } from './sandbox/denials'
+import { publishWorkspaceChanges } from './sandbox/publish'
 import { ShellRetryAuthorization } from './sandbox/retry'
 import { ShellJobSubscriber } from './subscriber'
 
@@ -60,10 +61,19 @@ function runningSessionJobs(sessionId: string): ShellJob[] {
   )
 }
 
+type ShellCapture = {
+  scopes: CheckpointScope[]
+  groupId: string | null
+  finish?: (pids: readonly number[]) => Promise<void>
+}
+
 export async function startShellJob(
   input: StartShellJobInput,
   roots: string[] = [input.cwd],
+  capture: ShellCapture = { scopes: pathScopes(roots), groupId: null },
+  signal?: AbortSignal,
 ): Promise<{ jobId: string; mode: PtyMode }> {
+  signal?.throwIfAborted()
   if (runningSessionJobs(input.sessionId).length >= MAX_RUNNING_PER_SESSION) {
     throw new Error(
       `Too many running jobs for this session (max ${MAX_RUNNING_PER_SESSION})`,
@@ -72,7 +82,7 @@ export async function startShellJob(
 
   if (input.retry) checkShellRetry(input).consume(input)
 
-  const { proc, sandbox } = await launchShellJob(input, roots)
+  const { proc, sandbox } = await launchShellJob(input, roots, undefined, signal)
 
   const job: ShellJob = {
     jobId: nextJobId(),
@@ -89,7 +99,9 @@ export async function startShellJob(
     messageCreatedAt: input.messageCreatedAt,
     toolCallId: input.toolCallId,
     workspaceId: input.workspaceId,
-    roots,
+    scopes: sandbox?.publish ? [] : capture.scopes,
+    captureGroupId: capture.groupId,
+    publicationAbort: new AbortController(),
     command: input.command,
     proc,
     ring: new OutputRing(),
@@ -113,6 +125,7 @@ export async function startShellJob(
   startWaitProbe(job)
 
   proc.onExit((exitCode) => {
+    job.processExited = true
     if (exitCode && !job.endReason && sandbox?.tags.length) {
       job.collectingDenials = readJobDenials(
         sandbox.tags,
@@ -126,13 +139,11 @@ export async function startShellJob(
     const finish = async () => {
       try {
         if (publish && exitCode === 0 && !job.endReason) {
-          await checkpoints().write(
+          await publishWorkspaceChanges(
             input.sessionId,
-            [...roots, ...(input.grantedPaths ?? [])],
-            async (writer) => {
-              if (!job.endReason) await publish(writer.trackFile)
-            },
-            { completingShellJobId: job.jobId },
+            job.captureGroupId,
+            publish,
+            job.publicationAbort.signal,
           )
         }
       } catch (error) {
@@ -147,24 +158,31 @@ export async function startShellJob(
           .catch(() => console.error('Failed to clean up sandbox job'))
       }
       // Grace period after exit for the final output.
-      setTimeout(() => completeShellJob(job, exitCode), EXIT_FLUSH_MS)
+      setTimeout(() => completeShellJob(job, exitCode, capture.finish), EXIT_FLUSH_MS)
     }
     void finish()
   })
 
   jobs.set(job.jobId, job)
   ensureSweeper()
+  if (signal?.aborted) stopJob(job)
   return { jobId: job.jobId, mode: proc.mode }
 }
 
-function completeShellJob(job: ShellJob, exitCode: number | null) {
+function completeShellJob(
+  job: ShellJob,
+  exitCode: number | null,
+  finish: ShellCapture['finish'],
+) {
   job.exitCode = exitCode
   job.exitedAt = Date.now()
   job.waiting = false
   if (job.status === 'running') job.status = job.endReason ?? 'done'
   for (const sub of job.subscribers) sub.onEnd(job.status, job.exitCode)
   job.subscribers.clear()
-  void finishCheckpointJob(job.sessionId, ...processIds(job.proc)).catch(() => {
+  const pids = processIds(job.proc)
+  const cleanup = finish ? finish(pids) : finishCheckpointJob(job.sessionId, ...pids)
+  void cleanup.catch(() => {
     console.error('Failed to retire a completed checkpoint shell process')
   })
 }
@@ -305,8 +323,7 @@ export function writeStdin(jobId: string, sessionId: string, data: string) {
 export function killShellJob(jobId: string, sessionId: string) {
   const job = requireJob(jobId, sessionId)
   if (job.status !== 'running') return
-  job.endReason = 'killed'
-  job.proc.kill()
+  stopJob(job)
 }
 
 export function resizeShellJob(
@@ -352,8 +369,7 @@ export function killSessionShellJobs(
       && (owner === undefined || job.owner === owner),
   )
   for (const job of targets) {
-    job.endReason = 'killed'
-    job.proc.kill()
+    stopJob(job)
   }
   return targets.length
 }
@@ -380,26 +396,18 @@ export function shellJobPids(jobId: string, sessionId: string) {
 export function killAllShellJobs() {
   for (const job of jobs.values()) {
     if (job.status !== 'running') continue
-    job.endReason = 'killed'
-    job.proc.kill()
+    stopJob(job)
   }
 }
 
-/** Detects older shell writers even when they predate checkpoint capture. */
-export function hasRunningWorkspaceJobs(
-  roots: string[],
-  ownerSessions: string[],
-  completingShellJobId?: string,
-) {
-  return [...jobs.values()].some((job) => {
-    if (job.status !== 'running' || job.jobId === completingShellJobId) {
-      return false
-    }
-    if (ownerSessions.includes(job.sessionId)) return false
-    return roots.some((root) =>
-      job.roots?.some(
-        (other) => !isOutside(root, other) || !isOutside(other, root),
-      )
-    )
-  })
+function stopJob(job: ShellJob) {
+  job.endReason = 'killed'
+  job.publicationAbort.abort()
+  if (!job.processExited) job.proc.kill()
+}
+
+export function hasRunningCaptureJobs(captureGroupId: string) {
+  return [...jobs.values()].some((job) =>
+    job.status === 'running' && job.captureGroupId === captureGroupId
+  )
 }

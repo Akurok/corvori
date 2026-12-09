@@ -9,8 +9,12 @@ export async function readEditSnapshot(filename: string): Promise<string> {
 
 /** Reads an edit baseline, treating only a missing file as absent. */
 export async function readOptionalEditSnapshot(filename: string) {
+  return (await readOptionalEditBytes(filename))?.toString('utf8')
+}
+
+export async function readOptionalEditBytes(filename: string) {
   try {
-    return await readEditSnapshot(filename)
+    return await readEditBytes(filename)
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return undefined
     throw error
@@ -33,8 +37,9 @@ export async function readEditBytes(filename: string): Promise<Buffer> {
 
     const buffer = Buffer.alloc(Math.min(info.size, SNAPSHOT_READ_BYTES) + 1)
     const { bytesRead } = await file.read(buffer, 0, buffer.length, 0)
-    if (bytesRead > info.size || bytesRead > SNAPSHOT_READ_BYTES)
+    if (bytesRead > info.size || bytesRead > SNAPSHOT_READ_BYTES) {
       throw new Error('File grew beyond the edit-preview read budget')
+    }
 
     return buffer.subarray(0, bytesRead)
   } finally {

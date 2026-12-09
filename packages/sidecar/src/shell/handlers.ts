@@ -9,8 +9,9 @@ import { z, ZodError } from 'zod'
 import { withAgentFiles } from '../agent-files/access'
 import { workspaceRoots } from '../checkpoints/group'
 import { checkpoints } from '../checkpoints/manager'
+import { sameScopes } from '../checkpoints/scope'
 import { withWorkspaceOperation, workspaceContextSchema } from '../mcp/workspace/context'
-import { resolveShellDirectory, sandboxDirectoryScope } from './directory'
+import { resolveShellDirectory, sandboxDirectoryScope, shellWriteScopes } from './directory'
 import { qualifiedPipelineEngines } from './pipeline-qualification'
 import { backgroundShellJob, checkShellRetry, killSessionShellJobs, killShellJob, listShellJobs, pollShellJob, resizeShellJob, shellJobPids, type ShellJobStream, startShellJob, subscribeShellJob, terminalShellEvidence, writeStdin } from './registry'
 import { windowsDockerFallback } from './sandbox/docker-preview'
@@ -124,9 +125,7 @@ type StartRequest = z.infer<typeof sandboxStartSchema>
 
 async function resolveLaunch(input: StartRequest, sandbox: boolean) {
   const directory = await resolveShellDirectory(input)
-  const expectedCwd = input.scopedPaths?.find(({ alias }) =>
-    alias === input.cwd
-  )?.target
+  const expectedCwd = input.scopedPaths?.find(({ alias }) => alias === input.cwd)?.target
   if (expectedCwd && expectedCwd !== directory.cwd) {
     throw new Error('Shell working directory changed before launch')
   }
@@ -145,8 +144,7 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
 
   const launch = {
     ...input,
-    command: await resolveShellCommand(input,
-      sandbox && !!windowsDockerFallback()),
+    command: await resolveShellCommand(input, sandbox && !!windowsDockerFallback()),
     sandbox: sandbox ? (true as const) : undefined,
     ...scope,
     agentId: input.workspace.agentHome?.agentId,
@@ -197,18 +195,11 @@ async function shellLaunch(c: Context, mode: LaunchMode) {
             checkShellRetry(launch).request(launch)
             return { cwd: launch.cwd }
           }
-          return checkpoints().write(input.sessionId, roots, async (writer) => {
-            const started = await startShellJob(launch, roots)
-            try {
-              await writer.trackJob(
-                ...shellJobPids(started.jobId, input.sessionId),
-              )
-            } catch (error) {
-              killShellJob(started.jobId, input.sessionId)
-              throw error
-            }
-            return started
-          })
+          if (launch.sandbox && !launch.retry && launch.readOnlyWorkspace) {
+            return startShellJob(launch, roots, { scopes: [], groupId: null },
+              c.req.raw.signal)
+          }
+          return queueShellLaunch(input, { launch, roots }, sandbox, c.req.raw.signal)
         }),
     )
 
@@ -216,6 +207,48 @@ async function shellLaunch(c: Context, mode: LaunchMode) {
   } catch (err: unknown) {
     return jobError(c, err)
   }
+}
+
+async function queueShellLaunch(
+  input: StartRequest,
+  initial: Awaited<ReturnType<typeof resolveLaunch>>,
+  sandbox: boolean,
+  signal: AbortSignal,
+) {
+  const { launch, roots } = initial
+  const scopes = shellWriteScopes(roots, launch.environment, launch.grantedPaths)
+  const staged = sandbox && !launch.retry && !!windowsDockerFallback()
+  const writes = staged ? [] : scopes
+  const manager = checkpoints()
+  return manager.write(input.sessionId, writes, async (writer) => {
+    const current = await resolveLaunch(input, sandbox)
+    const resolved = current.launch
+    const currentScopes = shellWriteScopes(current.roots, resolved.environment,
+      resolved.grantedPaths)
+    if (
+      resolved.authority !== launch.authority || resolved.cwd !== launch.cwd
+      || resolved.command !== launch.command || !sameScopes(scopes, currentScopes)
+    ) {
+      throw new Error('Shell workspace changed while waiting to launch')
+    }
+    if (!staged && resolved.environment.AGENT_DIR) {
+      await writer.reserveDirectory(resolved.environment.AGENT_DIR)
+    }
+    signal.throwIfAborted()
+    const started = await startShellJob(resolved, current.roots, {
+      scopes: writes,
+      groupId: writer.groupId,
+      finish: (pids) => manager.finishJob(input.sessionId, ...pids),
+    }, signal)
+    try {
+      await writer.trackJob(...shellJobPids(started.jobId, input.sessionId))
+      signal.throwIfAborted()
+      return started
+    } catch (error) {
+      killShellJob(started.jobId, input.sessionId)
+      throw error
+    }
+  }, { signal })
 }
 
 export const startShell: Handler = (c) => shellLaunch(c, 'host')

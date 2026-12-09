@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 
 import { isOutside } from '../../mcp/workspace/access'
 import type { PreparedShell, ShellEnvironment } from '../launch'
-import { dockerGuestPath, projectDockerWorkspace, type ProjectionPolicy, type TrackDockerEdit } from './docker-projection'
+import { dockerGuestPath, type DockerPublisher, projectDockerWorkspace, type ProjectionPolicy } from './docker-projection'
 
 const execute = promisify(execFile)
 const imageTag = 'docker.io/library/node:24.22.3-bookworm'
@@ -203,24 +203,21 @@ export async function prepareDockerPreview(
     cwd: launch.temporary,
     pipeOnly: true,
   }
-  return {
-    prepared,
-    cleanup,
-    publish: launch.readOnly
-      ? undefined
-      : async (track?: TrackDockerEdit) => {
-        const status = await docker(engine, [
-          'container',
-          'inspect',
-          name,
-          '--format',
-          '{{.State.Status}} {{.State.ExitCode}}',
-        ])
-        if (status !== 'exited 0') {
-          throw new Error('Docker sandbox did not exit successfully')
-        }
-        await cleanup()
-        await view.publish(track)
-      },
-  }
+  const publish: DockerPublisher | undefined = launch.readOnly
+    ? undefined
+    : async (track, coordinate) => {
+      const status = await docker(engine, [
+        'container',
+        'inspect',
+        name,
+        '--format',
+        '{{.State.Status}} {{.State.ExitCode}}',
+      ])
+      if (status !== 'exited 0') {
+        throw new Error('Docker sandbox did not exit successfully')
+      }
+      await cleanup()
+      await view.publish(track, coordinate)
+    }
+  return { prepared, cleanup, publish }
 }

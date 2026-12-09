@@ -9,25 +9,26 @@ export function sidecarError(err: Error, c: Context) {
   if (c.req.path.startsWith('/providers/chatgpt/')) {
     return c.json(
       {
-        error:
-          err instanceof ZodError ? 'Invalid provider request' : err.message,
+        error: err instanceof ZodError ? 'Invalid provider request' : err.message,
       },
       400,
     )
   }
   if (c.req.path.startsWith('/eval/')) {
-    if (err instanceof ZodError)
+    if (err instanceof ZodError) {
       return c.json({ error: 'Invalid evaluation request' }, 400)
-    if (err instanceof EvaluationBusyError)
+    }
+    if (err instanceof EvaluationBusyError) {
       return c.json({ error: err.message }, 503)
+    }
     return c.json(
       { error: 'Dynamic JavaScript failed or exceeded its resource limit' },
       422,
     )
   }
   if (
-    c.req.path.startsWith('/agent-files/') ||
-    c.req.path.startsWith('/session-files/')
+    c.req.path.startsWith('/agent-files/')
+    || c.req.path.startsWith('/session-files/')
   ) {
     return c.json(
       { error: requestErrorMessage(err) },
@@ -50,7 +51,7 @@ function requestErrorMessage(err: unknown): string {
       .map((issue) =>
         issue.path.length
           ? `${issue.path.join('.')}: ${issue.message}`
-          : issue.message,
+          : issue.message
       )
       .join('; ')
   }

@@ -76,7 +76,7 @@ export async function createWriteFileTool(context: WorkspaceToolContext) {
     description: TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
     inputSchema: z.strictObject(writeFileFields),
     needsApproval: ({ path }) => fileNeedsApproval(path, context),
-    execute: async (input, { toolCallId }) => {
+    execute: async (input, { toolCallId, abortSignal }) => {
       await assertNotPlanMode(context)
       return callMcpTool(ToolNames.WRITE_FILE_TOOL_NAME, {
         ...(await approvedFileArgs(context, {
@@ -86,7 +86,7 @@ export async function createWriteFileTool(context: WorkspaceToolContext) {
         })),
         path: input.path,
         content: input.content,
-      })
+      }, abortSignal)
     },
   })
 }
@@ -97,7 +97,7 @@ export async function createEditFileTool(context: WorkspaceToolContext) {
     description: TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
     inputSchema: z.strictObject(editFileFields),
     needsApproval: ({ path }) => fileNeedsApproval(path, context),
-    execute: async (input, { toolCallId }) => {
+    execute: async (input, { toolCallId, abortSignal }) => {
       await assertNotPlanMode(context)
       return callMcpTool(ToolNames.EDIT_FILE_TOOL_NAME, {
         ...(await approvedFileArgs(context, {
@@ -107,7 +107,7 @@ export async function createEditFileTool(context: WorkspaceToolContext) {
         })),
         path: input.path,
         edits: input.edits,
-      })
+      }, abortSignal)
     },
   })
 }

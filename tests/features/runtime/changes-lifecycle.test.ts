@@ -1,24 +1,8 @@
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import { finishChanges as finalizeCapture } from '@cv/convex/model/changes/actions'
-import {
-  continueFinalization,
-  reconcileFinishedChanges,
-} from '@cv/convex/model/changes/finalization'
+import { continueFinalization, reconcileFinishedChanges } from '@cv/convex/model/changes/finalization'
 import { markChangesStale } from '@cv/convex/model/changes/locations'
-import {
-  appendChanges,
-  captureIssue,
-  changeSummary,
-  finishChanges,
-  finishContext,
-  prepareChanges,
-  publishChanges,
-  releaseChangeGroup,
-  reservePublication,
-  restoreChanges,
-  restoreResult,
-  settleCapture,
-} from '@cv/convex/model/changes/sets'
+import { appendChanges, captureIssue, changeSummary, finishChanges, finishContext, prepareChanges, publishChanges, releaseChangeGroup, reservePublication, restoreChanges, restoreResult, settleCapture } from '@cv/convex/model/changes/sets'
 import { CheckpointManager } from '@cv/sidecar/checkpoints/manager'
 import { describe, expect, spyOn, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
@@ -255,13 +239,14 @@ describe('changes lifecycle', () => {
       f.rows('streams').pop()
 
       const recovered = new CheckpointManager(sidecar.storage)
+      expect(await recovered.reserved(capture.sessionId)).toBe(true)
       const nextTurn = {
         ...capture,
         sessionId: 'moved-session',
         groupId: 'next-turn',
         participantId: 'next-turn',
       }
-      expect(await recovered.begin(nextTurn)).toEqual({ queued: true })
+      expect(await recovered.begin(nextTurn)).toEqual({ queued: false })
 
       await reconcileFinishedChanges(f.ctx, {})
       expect(f.scheduled).toHaveLength(1)
@@ -292,7 +277,7 @@ describe('changes lifecycle', () => {
 
       expect(row).toMatchObject({ phase: 'ready', writersSettled: true })
       expect(f.rows('changeFiles')).toHaveLength(1)
-      expect(await recovered.begin(nextTurn)).toEqual({ queued: false })
+      expect(await recovered.reserved(capture.sessionId)).toBe(false)
       await reconcileFinishedChanges(f.ctx, {})
       expect(f.scheduled).toHaveLength(2)
     } finally {

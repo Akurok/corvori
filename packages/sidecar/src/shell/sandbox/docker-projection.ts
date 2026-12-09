@@ -26,6 +26,14 @@ type Change = { target: string; before?: FileState; after?: FileState }
 type Visitor = (source: string, target: string, info: Stats) => Promise<void>
 
 export type TrackDockerEdit = (target: string) => Promise<void>
+type CoordinateDockerEdits = (
+  targets: string[],
+  apply: (track?: TrackDockerEdit, signal?: AbortSignal) => Promise<void>,
+) => Promise<void>
+export type DockerPublisher = (
+  track?: TrackDockerEdit,
+  coordinate?: CoordinateDockerEdits,
+) => Promise<void>
 
 const MAX_ENTRIES = 50_000
 const MAX_BYTES = 512 * 1024 * 1024
@@ -41,9 +49,7 @@ export function dockerGuestPath(target: string) {
   if (!/^[a-z]:\\/i.test(target)) {
     throw new Error('Docker sandbox requires a local Windows drive')
   }
-  return `/mnt/${target[0]!.toLowerCase()}${
-    target.slice(2).replaceAll('\\', '/')
-  }`
+  return `/mnt/${target[0]!.toLowerCase()}${target.slice(2).replaceAll('\\', '/')}`
 }
 
 function worktreeLinks(worktrees: GitWorktree[]) {
@@ -54,8 +60,7 @@ function worktreeLinks(worktrees: GitWorktree[]) {
       links.set(hostPathKey(pointer), 'gitdir: ' + dockerGuestPath(gitDir))
     }
     if (gitDir !== commonDir) {
-      links.set(hostPathKey(path.join(gitDir, 'gitdir')),
-        dockerGuestPath(pointer))
+      links.set(hostPathKey(path.join(gitDir, 'gitdir')), dockerGuestPath(pointer))
       links.set(
         hostPathKey(path.join(gitDir, 'commondir')),
         dockerGuestPath(commonDir),
@@ -82,8 +87,7 @@ function readable(policy: ProjectionPolicy, target: string) {
 }
 
 function writable(policy: ProjectionPolicy, target: string) {
-  const protectedName =
-    /(^|[\\/])(?:\.git|\.gitignore|node_modules|\.venv)([\\/]|$)/i
+  const protectedName = /(^|[\\/])(?:\.git|\.gitignore|node_modules|\.venv)([\\/]|$)/i
   return (
     !protectedName.test(target)
     && contained(policy.writable, target)
@@ -197,11 +201,13 @@ async function publishChanges(
   storage: CheckpointStorage,
   edits: Change[],
   track?: TrackDockerEdit,
+  signal?: AbortSignal,
 ) {
   for (const edit of edits) {
     await checkUnchanged(storage, edit)
     await track?.(edit.target)
   }
+  signal?.throwIfAborted()
   const started: Change[] = []
   try {
     for (const edit of edits) {
@@ -318,7 +324,7 @@ export async function projectDockerWorkspace(
 
   return {
     staged,
-    async publish(track?: TrackDockerEdit) {
+    async publish(track?: TrackDockerEdit, coordinate?: CoordinateDockerEdits) {
       if (discardChanges) {
         throw new Error('This workspace copy cannot publish changes')
       }
@@ -340,7 +346,13 @@ export async function projectDockerWorkspace(
           true,
         )
       }
-      await publishChanges(storage, changes(original, final, policy), track)
+      const edits = changes(original, final, policy)
+      if (!edits.length) return
+      const apply = (track?: TrackDockerEdit, signal?: AbortSignal) =>
+        publishChanges(storage, edits, track, signal)
+      await (coordinate
+        ? coordinate(edits.map((edit) => edit.target), apply)
+        : apply(track))
     },
   }
 }

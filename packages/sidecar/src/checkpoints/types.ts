@@ -1,6 +1,8 @@
 import type { ChangePublication } from '@cv/core/types/changes'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 
+import type { CheckpointScope } from './scope'
+
 export type FileState = {
   hash: string
   mode: number
@@ -9,13 +11,6 @@ export type FileState = {
 }
 
 export type Snapshot = Record<string, FileState>
-
-export type CaptureWaiter = {
-  id: string
-  roots: string[]
-  createdAt: number
-  sessionId: string
-}
 
 export type CheckpointFile = {
   target: string
@@ -50,6 +45,7 @@ export type CaptureGroup = {
   id: string
   sessionId: string
   roots: string[]
+  scopes?: CheckpointScope[]
   participants: Participant[]
   baseline: Snapshot
   explicit: string[]
@@ -59,6 +55,7 @@ export type CaptureGroup = {
   sealed: boolean
   released: boolean
   interrupted?: boolean
+  concurrentShellOverlap?: boolean
   pendingCheckpoint?: string
   shellPids?: number[]
 }

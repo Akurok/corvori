@@ -49,9 +49,7 @@ export async function createAttachmentTransferTool(
     input: unknown,
     toolCallId: string,
     preview: boolean,
-  ) =>
-    authorizeTransferPath(ctx, execution, name, input, toolCallId, preview,
-      context)
+  ) => authorizeTransferPath(ctx, execution, name, input, toolCallId, preview, context)
 
   if (name === ToolNames.COPY_ATTACHMENT_TOOL_NAME) {
     return tool({

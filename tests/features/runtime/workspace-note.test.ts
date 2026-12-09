@@ -33,5 +33,5 @@ test('a bound workspace lists each linked source and each available scheme once'
 
 test('a subagent gets its reserved path relative to the session root', () => {
   const note = buildWorkspaceNoteContent(undefined, 'review')
-  expect(note).toContain('`tasks/review/` under the session root')
+  expect(note).toContain('`session://tasks/review/`')
 })

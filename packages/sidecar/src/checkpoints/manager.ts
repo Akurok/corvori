@@ -1,38 +1,42 @@
 import type { ChangePublication } from '@cv/core/types/changes'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 
+import { extendBaseline } from './baseline'
 import { removeSessionCheckpoints } from './cleanup'
 import { checkpointKey, CheckpointOperations, CheckpointScans, groupKey, sessionKey, type SnapshotOptions } from './coordination'
-import { createGroup, enrollParticipant, mergeBaseline, overlaps, workspaceRoots } from './group'
-import { hasCaptureJobs } from './jobs'
+import { type FileTransition, forwardGroupChanges, markConcurrentShellOverlap } from './forward'
+import { captureScopes, createGroup, enrollParticipant, initialCaptureScopes } from './group'
+import { CaptureJobs } from './jobs'
 import { recoverCaptures, recoverSealedBaseline } from './recovery'
-import { recoverJournal, restore } from './restore'
+import { journalScopes, recoverJournal, restore } from './restore'
+import { type CheckpointScope, pathScopes, sameScope } from './scope'
 import { sealCheckpoint } from './seal'
-import { snapshot } from './snapshot'
+import { captureFile, sameFile } from './snapshot'
 import { CheckpointStorage } from './storage'
 import { trackFile } from './track-file'
-import type { BeginCapture, CaptureGroup, CaptureWaiter, Checkpoint, FinishCapture, RestoreInput, RestoreJournal } from './types'
+import type { BeginCapture, CaptureGroup, Checkpoint, FileState, FinishCapture, RestoreInput, RestoreJournal } from './types'
 
-type CheckpointWriter = {
+export type CheckpointWriter = {
+  groupId: string | null
+  reserveDirectory: (path: string) => Promise<void>
   trackFile: (target: string, workspace?: FolderWorkspace) => Promise<void>
   trackJob: (...pids: (number | undefined)[]) => Promise<void>
+  retainCapture: () => () => void
 }
 
-type WorkspaceReservation = {
-  groupId?: string
-  journalId?: string
-  completingShellJobId?: string
+type WriteOptions = {
+  captureGroupId?: string | null
+  signal?: AbortSignal
 }
 
-/** Coordinates capture groups and restoration across canonical workspace roots. */
+/** Coordinates optimistic capture groups and restoration across canonical workspace roots. */
 export class CheckpointManager {
   private groups = new Map<string, CaptureGroup>()
-  private waiters: CaptureWaiter[] = []
-  private lastWaiterTime = 0
   private pendingCaptures = new Map<symbol, BeginCapture>()
   private initialized?: Promise<void>
   private operations = new CheckpointOperations()
   private scans: CheckpointScans
+  private jobs = new CaptureJobs()
 
   constructor(
     readonly storage = new CheckpointStorage(),
@@ -46,21 +50,17 @@ export class CheckpointManager {
     this.pendingCaptures.set(attempt, input)
     try {
       await this.ready()
-      let requested: string[] = []
-      const roots = () => [
-        ...new Set([
-          ...(this.groups.get(input.groupId)?.roots ?? []),
-          ...requested,
-        ]),
-      ]
+      let requested: CheckpointScope[] = []
       return await this.operations.run(
         () => ({
-          roots: roots(),
+          scopes: [...this.groupScopes(input.groupId), ...requested],
           keys: [groupKey(input.groupId), sessionKey(input.sessionId)],
         }),
-        () => this.beginCapture(input, roots()),
-        async () => {
-          requested = await workspaceRoots(input.sessionId, input.workspace)
+        () => this.beginCapture(input, requested),
+        {
+          prepare: async () => {
+            requested = await initialCaptureScopes(input)
+          },
         },
       )
     } finally {
@@ -68,36 +68,17 @@ export class CheckpointManager {
     }
   }
 
-  private async beginCapture(input: BeginCapture, roots: string[]) {
+  private async beginCapture(input: BeginCapture, requested: CheckpointScope[]) {
     const existing = this.groups.get(input.groupId)
     if (existing?.released) throw new Error('Capture group has already ended')
-    if (existing?.interrupted && (await hasCaptureJobs(existing))) {
+    if (existing?.interrupted && (await this.jobs.has(existing))) {
       return { queued: true }
     }
 
-    const turn = this.waiters.findIndex((waiter) => waiter.id === input.groupId)
-    const earlier = this.waiters
-      .slice(0, turn < 0 ? undefined : turn)
-      .some((waiter) => overlaps(waiter.roots, roots))
-    const busy = await this.blocked(roots, { groupId: existing?.id })
-    if (busy && existing) {
-      throw new Error(
-        'Cannot extend a capture reservation into another active workspace',
-      )
-    }
-    if (busy || (!existing && earlier)) {
-      await this.saveWaiter(input, roots, this.waiters[turn])
-      return { queued: true }
-    }
-
-    await this.removeWaiter(input.groupId)
-
-    const group = existing
-      ? structuredClone(existing)
-      : createGroup(input, roots)
+    const group = existing ? structuredClone(existing) : createGroup(input)
 
     await recoverSealedBaseline(this.storage, group)
-    await this.captureBaseline(group, roots, !!existing)
+    await extendBaseline(this.storage, this.scans, group, requested)
     enrollParticipant(group, input)
 
     if (group.interrupted) {
@@ -105,12 +86,7 @@ export class CheckpointManager {
       group.shellPids = []
     }
 
-    try {
-      await this.saveGroup(group)
-    } catch (error) {
-      await this.fenceFailedCapture(group)
-      throw error
-    }
+    await this.persistReservation(group)
     this.groups.set(group.id, group)
     return { queued: false }
   }
@@ -124,96 +100,87 @@ export class CheckpointManager {
     if (stored) this.groups.set(group.id, { ...stored, interrupted: true })
   }
 
-  private async saveWaiter(
-    input: BeginCapture,
-    roots: string[],
-    previous?: CaptureWaiter,
-  ) {
-    if (
-      previous
-      && roots.length === previous.roots.length
-      && roots.every((root) => previous.roots.includes(root))
-    ) {
-      return
-    }
-    const waiter = {
-      id: input.groupId,
-      roots,
-      createdAt: previous?.createdAt ?? this.nextWaiterTime(),
-      sessionId: input.sessionId,
-    }
-    await this.storage.save('waiters', waiter.id, waiter)
-    if (previous) Object.assign(previous, waiter)
-    else this.waiters.push(waiter)
-  }
-
-  private nextWaiterTime() {
-    this.lastWaiterTime = Math.max(Date.now(), this.lastWaiterTime + 1)
-    return this.lastWaiterTime
-  }
-
-  private async removeWaiter(id: string) {
-    if (!this.waiters.some((waiter) => waiter.id === id)) return
-    await this.storage.remove('waiters', id)
-    this.waiters = this.waiters.filter((waiter) => waiter.id !== id)
-  }
-
-  private async captureBaseline(
-    group: CaptureGroup,
-    roots: string[],
-    existing: boolean,
-  ) {
-    const added = existing
-      ? roots.filter((root) => !group.roots.includes(root))
-      : roots
-    if (added.length) {
-      const captured = await this.scans.run(
-        'begin',
-        () => snapshot(this.storage, added),
-      )
-      if (existing) mergeBaseline(group, captured.files)
-      else group.baseline = captured.files
-      group.issues.push(...captured.issues)
-      group.excluded.push(...captured.excluded)
-      group.unavailable = [
-        ...(group.unavailable ?? []),
-        ...captured.unavailable,
-      ]
-    }
-    group.roots = roots
-  }
-
-  /** Holds the actual write scope through file tracking or shell registration. */
+  /** Serializes atomic writes on overlapping paths and forwards deltas to concurrent turns. */
   async write<T>(
     sessionId: string,
-    roots: string[],
+    targets: (string | CheckpointScope)[],
     fn: (writer: CheckpointWriter) => Promise<T>,
-    options?: Pick<WorkspaceReservation, 'completingShellJobId'>,
+    options?: WriteOptions,
   ) {
+    const scopes = targets.map((target) =>
+      typeof target === 'string' ? { path: target } : target
+    )
     await this.ready()
     return this.operations.run(
       () => ({
-        roots,
+        scopes,
         keys: [sessionKey(sessionId), ...this.sessionGroupKeys(sessionId)],
       }),
       async () => {
-        const group = this.forSession(sessionId)
-        const reservation = { ...options, groupId: group?.id }
-        if (await this.blocked(roots, reservation)) {
-          throw new Error('Workspace is reserved by another agent turn')
-        }
+        const group = this.writeGroup(sessionId, options?.captureGroupId)
         if (group?.interrupted) {
-          throw new Error(
-            'Workspace capture was interrupted; wait for reconciliation',
-          )
+          throw new Error('Workspace capture was interrupted; wait for reconciliation')
         }
-        return fn({
-          trackFile: (target, workspace) =>
-            trackFile(this.storage, roots, group, target, workspace),
-          trackJob: (...pids) => this.trackJob(group, pids),
-        })
+        const tracked = new Map<string, FileState | undefined>()
+        try {
+          return await fn(this.writer(group, scopes, tracked))
+        } finally {
+          await this.forwardTracked(group?.id ?? null, tracked)
+        }
       },
+      { signal: options?.signal },
     )
+  }
+
+  private writer(
+    group: CaptureGroup | undefined,
+    scopes: CheckpointScope[],
+    tracked: Map<string, FileState | undefined>,
+  ): CheckpointWriter {
+    return {
+      groupId: group?.id ?? null,
+      reserveDirectory: (path) => this.reserveDirectory(group, scopes, path),
+      trackFile: async (target, workspace) => {
+        const result = await trackFile(this.storage, scopes, group, target, workspace)
+        if (result.captured && !tracked.has(target)) {
+          tracked.set(target, result.state)
+        }
+      },
+      trackJob: (...pids) => this.trackJob(group, scopes, pids),
+      retainCapture: () => this.jobs.retain(group?.id),
+    }
+  }
+
+  private async forwardTracked(
+    ownerGroupId: string | null,
+    tracked: Map<string, FileState | undefined>,
+  ) {
+    if (!tracked.size) return
+    const changes: FileTransition[] = []
+    for (const [target, before] of tracked) {
+      const after = await captureFile(this.storage, target).catch(() => undefined)
+      if (!sameFile(before, after)) changes.push({ target, before, after })
+    }
+    await forwardGroupChanges(this.storage, this.groups, ownerGroupId, changes)
+  }
+
+  private async reserveDirectory(
+    group: CaptureGroup | undefined,
+    scopes: CheckpointScope[],
+    path: string,
+  ) {
+    if (!group) return
+    const requested = { path }
+    if (!scopes.some((scope) => sameScope(scope, requested))) {
+      throw new Error('Directory is outside the checkpoint write scope')
+    }
+    if (!captureScopes(group).some((scope) => sameScope(scope, requested))) {
+      const next = structuredClone(group)
+      await extendBaseline(this.storage, this.scans, next, [requested])
+      await this.persistReservation(next)
+      Object.assign(group, next)
+    }
+    await markConcurrentShellOverlap(this.storage, this.groups, group.id, [requested])
   }
 
   finish(input: FinishCapture) {
@@ -225,11 +192,7 @@ export class CheckpointManager {
       if (saved) return this.finishSaved(input.groupId, saved)
 
       const group = this.groups.get(input.groupId)
-      if (!group) {
-        await this.removeWaiter(input.groupId)
-        return { released: true }
-      }
-      if (group.released) return { released: true }
+      if (!group || group.released) return { released: true }
       await recoverSealedBaseline(this.storage, group)
 
       for (const id of input.pendingParticipants ?? []) {
@@ -267,7 +230,7 @@ export class CheckpointManager {
     await this.ready()
     return this.operations.run(
       () => ({
-        roots: this.groups.get(groupId)?.roots,
+        scopes: this.groupScopes(groupId),
         keys: [groupKey(groupId), checkpointKey(checkpointId)],
       }),
       operation,
@@ -282,15 +245,21 @@ export class CheckpointManager {
     )
   }
 
-  async restore(input: RestoreInput) {
+  async restore(input: RestoreInput, signal?: AbortSignal) {
     const initial = await this.read(input.checkpointId)
     if (!initial || initial.sessionId !== input.sessionId) {
       throw new Error('Checkpoint not found')
     }
 
+    const journal = await this.storage.read<RestoreJournal>('journals', initial.id)
+    const recovery = journal ? journalScopes(journal) : []
     return this.operations.run(
-      () => ({ roots: initial.roots, keys: [checkpointKey(initial.id)] }),
+      () => ({
+        scopes: [...pathScopes(initial.files.map((file) => file.target)), ...recovery],
+        keys: [checkpointKey(initial.id)],
+      }),
       () => this.restoreCheckpoint(input),
+      { signal },
     )
   }
 
@@ -303,18 +272,14 @@ export class CheckpointManager {
       throw new Error('Checkpoint not found')
     }
 
-    if (await this.blocked(checkpoint.roots, { journalId: checkpoint.id })) {
-      throw new Error(
-        'Wait for workspace writers to finish before restoring changes',
-      )
-    }
-
     const journal = await this.storage.read<RestoreJournal>(
       'journals',
       checkpoint.id,
     )
     if (journal) await recoverJournal(this.storage, journal)
-    return restore(this.storage, checkpoint, input)
+    const { result, applied } = await restore(this.storage, checkpoint, input)
+    await forwardGroupChanges(this.storage, this.groups, null, applied)
+    return result
   }
 
   /** Checks lingering jobs after their turn has ended and seals only their new delta. */
@@ -328,10 +293,8 @@ export class CheckpointManager {
 
       const group = this.groups.get(groupId)
       if (!group || group.released) return { released: true }
-      const pending = group.participants.some((participant) =>
-        !participant.finished
-      ) // prettier-ignore
-      if (pending || (await hasCaptureJobs(group))) return { released: false }
+      const pending = group.participants.some((participant) => !participant.finished) // prettier-ignore
+      if (pending || (await this.jobs.has(group))) return { released: false }
       await recoverSealedBaseline(this.storage, group)
 
       const result = group.sealed
@@ -349,18 +312,48 @@ export class CheckpointManager {
     return this.operations.run(
       () => ({ exclusive: true }),
       async () => {
-        for (const waiter of this.waiters) {
-          if (waiter.sessionId === sessionId) await this.removeWaiter(waiter.id)
-        }
-        await removeSessionCheckpoints(this.storage, this.groups, sessionId)
+        await removeSessionCheckpoints(
+          this.storage,
+          this.groups,
+          sessionId,
+          (group) => this.jobs.has(group),
+        )
+      },
+    )
+  }
+
+  /** Persists a spawned auxiliary process after write() has released operations. */
+  async trackProcess(
+    groupId: string | null,
+    scopes: CheckpointScope[],
+    ...pids: (number | undefined)[]
+  ) {
+    if (!pids.some(Boolean) && !scopes.length) return
+    await this.ready()
+    return this.operations.run(
+      () => ({
+        scopes,
+        keys: groupId ? [groupKey(groupId)] : [],
+      }),
+      async () => {
+        const group = groupId ? this.groups.get(groupId) : undefined
+        if (group?.released) return
+        await this.trackJob(group, scopes, pids)
       },
     )
   }
 
   private async trackJob(
     group: CaptureGroup | undefined,
+    scopes: CheckpointScope[],
     pids: (number | undefined)[],
   ) {
+    await markConcurrentShellOverlap(
+      this.storage,
+      this.groups,
+      group?.id ?? null,
+      scopes,
+    )
     const processes = pids.filter((pid): pid is number => !!pid)
     if (!group || !processes.length) return
 
@@ -387,19 +380,16 @@ export class CheckpointManager {
     )
   }
 
+  /** Prevents home relocation while a turn is using the resolved workspace. */
   async homeReserved(homeId: string) {
     await this.ready()
     const usesHome = (workspace: FolderWorkspace) =>
       (workspace.agentHome?.homeId ?? workspace.agentHome?.agentId) === homeId
     return (
-      [...this.pendingCaptures.values()].some((input) =>
-        usesHome(input.workspace)
-      )
+      [...this.pendingCaptures.values()].some((input) => usesHome(input.workspace))
       || [...this.groups.values()].some((group) =>
         !group.released
-        && group.participants.some((participant) =>
-          usesHome(participant.workspace)
-        )
+        && group.participants.some((participant) => usesHome(participant.workspace))
       )
     )
   }
@@ -407,17 +397,14 @@ export class CheckpointManager {
   async reserved(sessionId: string) {
     await this.ready()
     return (
-      [...this.pendingCaptures.values()].some((input) =>
-        input.sessionId === sessionId
-      ) || this.sessionGroups(sessionId).some((group) => !group.released)
+      [...this.pendingCaptures.values()].some((input) => input.sessionId === sessionId)
+      || this.sessionGroups(sessionId).some((group) => !group.released)
     )
   }
 
   private sessionGroups(sessionId: string) {
     return [...this.groups.values()].filter((group) =>
-      group.participants.some((participant) =>
-        participant.sessionId === sessionId
-      )
+      group.participants.some((participant) => participant.sessionId === sessionId)
     )
   }
 
@@ -425,13 +412,23 @@ export class CheckpointManager {
     return this.sessionGroups(sessionId).map((group) => groupKey(group.id))
   }
 
-  private forSession(sessionId: string) {
-    return [...this.groups.values()].find((group) =>
+  private writeGroup(sessionId: string, groupId?: string | null) {
+    if (groupId === null) return
+    const groups = this.sessionGroups(sessionId)
+    if (groupId !== undefined) {
+      const owner = groups.find((group) => group.id === groupId && !group.released)
+      if (!owner) throw new Error('Shell capture group has already ended')
+      return owner
+    }
+    return groups.find((group) =>
       !group.released
-      && group.participants.some((item) =>
-        item.sessionId === sessionId && !item.finished
-      )
+      && group.participants.some((item) => item.sessionId === sessionId && !item.finished)
     )
+  }
+
+  private groupScopes(groupId: string) {
+    const group = this.groups.get(groupId)
+    return group ? captureScopes(group) : []
   }
 
   private ready() {
@@ -440,36 +437,13 @@ export class CheckpointManager {
 
   private async initialize() {
     const recovered = await recoverCaptures(this.storage)
-    this.waiters = recovered.waiters
-    this.lastWaiterTime = this.waiters.at(-1)?.createdAt ?? 0
     this.groups = recovered.groups
   }
 
-  private async blocked(roots: string[], reservation: WorkspaceReservation) {
-    const { groupId, journalId, completingShellJobId } = reservation
-    const { hasRunningWorkspaceJobs } = await import('../shell/registry')
-
-    const ownerSessions = groupId
-      ? (this.groups.get(groupId)?.participants.map((item) => item.sessionId)
-        ?? [])
-      : []
-    if (hasRunningWorkspaceJobs(roots, ownerSessions, completingShellJobId)) {
-      return true
-    }
-
-    const busy = [...this.groups.values()].some((group) =>
-      !group.released && group.id !== groupId && overlaps(group.roots, roots)
-    )
-    if (busy) return true
-
-    return (await this.storage.records<RestoreJournal>('journals')).some(
-      (journal) =>
-        journal.checkpointId !== journalId && overlaps(journal.roots, roots),
-    )
-  }
-
-  private seal(group: CaptureGroup, id: string) {
-    return sealCheckpoint(this.storage, this.scans, group, id)
+  private async seal(group: CaptureGroup, id: string) {
+    const sealed = await sealCheckpoint(this.storage, this.scans, group, id)
+    await forwardGroupChanges(this.storage, this.groups, group.id, sealed.files)
+    return sealed.publication
   }
 
   private async finishSaved(groupId: string, checkpoint: Checkpoint) {
@@ -488,10 +462,8 @@ export class CheckpointManager {
 
   private async releaseIfFinished(group: CaptureGroup) {
     if (group.released) return true
-    const finished = group.participants.every((participant) =>
-      participant.finished
-    )
-    const released = finished && !(await hasCaptureJobs(group))
+    const finished = group.participants.every((participant) => participant.finished)
+    const released = finished && !(await this.jobs.has(group))
     await this.saveGroup({ ...group, released })
     group.released = released
     return released
@@ -499,6 +471,15 @@ export class CheckpointManager {
 
   private saveGroup(group: CaptureGroup) {
     return this.storage.save('groups', group.id, group)
+  }
+
+  private async persistReservation(group: CaptureGroup) {
+    try {
+      await this.saveGroup(group)
+    } catch (error) {
+      await this.fenceFailedCapture(group)
+      throw error
+    }
   }
 }
 

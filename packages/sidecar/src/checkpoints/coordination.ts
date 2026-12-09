@@ -1,7 +1,7 @@
-import { overlaps } from './group'
+import { type CheckpointScope, overlaps } from './scope'
 
 type Claim = {
-  roots?: string[]
+  scopes?: CheckpointScope[]
   keys?: string[]
   exclusive?: boolean
 }
@@ -12,12 +12,17 @@ type Request = {
   ready: boolean
 }
 
+type OperationOptions = {
+  prepare?: () => Promise<void>
+  signal?: AbortSignal
+}
+
 function conflicts(a: Claim, b: Claim) {
   return (
-    a.exclusive ||
-    b.exclusive ||
-    a.keys?.some((key) => b.keys?.includes(key)) ||
-    overlaps(a.roots ?? [], b.roots ?? [])
+    a.exclusive
+    || b.exclusive
+    || a.keys?.some((key) => b.keys?.includes(key))
+    || overlaps(a.scopes ?? [], b.scopes ?? [])
   )
 }
 
@@ -29,21 +34,30 @@ export class CheckpointOperations {
   run<T>(
     claim: () => Claim,
     operation: () => Promise<T>,
-    prepare?: () => Promise<void>,
+    { prepare, signal }: OperationOptions = {},
   ): Promise<T> {
     return new Promise((resolve, reject) => {
+      signal?.throwIfAborted()
       const request: Request = {
         claim,
         ready: !prepare,
         start: async () => {
+          signal?.removeEventListener('abort', cancel)
           try {
+            signal?.throwIfAborted()
             resolve(await operation())
           } catch (error) {
             reject(error)
           }
         },
       }
+      const cancel = () => {
+        this.pending = this.pending.filter((item) => item !== request)
+        reject(signal?.reason)
+        this.dispatch()
+      }
       this.pending.push(request)
+      signal?.addEventListener('abort', cancel, { once: true })
       if (prepare) {
         void prepare().then(
           () => {
@@ -51,6 +65,7 @@ export class CheckpointOperations {
             this.dispatch()
           },
           (error: unknown) => {
+            signal?.removeEventListener('abort', cancel)
             this.pending = this.pending.filter((item) => item !== request)
             reject(error)
             this.dispatch()
@@ -65,9 +80,7 @@ export class CheckpointOperations {
     const earlier: Claim[] = []
     this.pending = this.pending.filter((request) => {
       const claim = request.claim()
-      const busy = [...this.active, ...earlier].some((other) =>
-        conflicts(claim, other),
-      )
+      const busy = [...this.active, ...earlier].some((other) => conflicts(claim, other))
       if (!request.ready || busy) {
         earlier.push(claim)
         return true
@@ -104,8 +117,9 @@ export class CheckpointScans {
 
   constructor(private readonly options: SnapshotOptions) {
     this.limit = options.concurrency ?? 4
-    if (!Number.isInteger(this.limit) || this.limit < 1)
+    if (!Number.isInteger(this.limit) || this.limit < 1) {
       throw new Error('Checkpoint scan concurrency must be a positive integer')
+    }
   }
 
   async run<T>(phase: SnapshotTiming['phase'], scan: () => Promise<T>) {
@@ -127,8 +141,9 @@ export class CheckpointScans {
   }
 
   private acquire() {
-    if (this.active >= this.limit)
+    if (this.active >= this.limit) {
       return new Promise<void>((resolve) => this.pending.push(resolve))
+    }
     this.active++
     return Promise.resolve()
   }

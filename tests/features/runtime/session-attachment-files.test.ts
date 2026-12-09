@@ -4,19 +4,13 @@ import { canReplayToolContext } from '@cv/core/tool-context'
 import * as checkpointModule from '@cv/sidecar/checkpoints/manager'
 import { CheckpointManager } from '@cv/sidecar/checkpoints/manager'
 import { createApp } from '@cv/sidecar/main'
-import {
-  readWorkspaceFile,
-  writeWorkspaceFile,
-} from '@cv/sidecar/mcp/workspace/workspace'
+import { readWorkspaceFile, writeWorkspaceFile } from '@cv/sidecar/mcp/workspace/workspace'
 import { resolveShellDirectory } from '@cv/sidecar/shell/directory'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { existsSync } from 'node:fs'
 import { link, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import {
-  CheckpointBarrierStorage,
-  checkpointDeadline,
-} from '~/tests/helpers/checkpoint-barrier'
+import { CheckpointBarrierStorage, checkpointDeadline } from '~/tests/helpers/checkpoint-barrier'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
 
 const original = new TextEncoder().encode('original attachment\n')
@@ -358,8 +352,7 @@ test('two staged copies cannot commit to the same filename', async () => {
     'committed',
     'occupied',
   ])
-  const loser =
-    copies[outcomes.findIndex(({ status }) => status === 'occupied')]
+  const loser = copies[outcomes.findIndex(({ status }) => status === 'occupied')]
   const next = { ...loser, path: 'session://attachments/notes-2.txt' }
   expect(await (await call('commit-copy', next)).json()).toEqual({
     status: 'committed',
@@ -502,7 +495,7 @@ test('replays session notes only to agents with an effective file tool', () => {
   ).toBe(false)
 })
 
-test('a copy commit waits for an overlapping baseline and retries after release', async () => {
+test('a copy commit and rollback wait for overlapping captures without retry', async () => {
   const target = {
     sessionId: 'copy-fence',
     operationId: 'copy-fence',
@@ -522,8 +515,10 @@ test('a copy commit waits for an overlapping baseline and retries after release'
   const mock = spyOn(checkpointModule, 'checkpoints').mockReturnValue(manager)
   const write = manager.write.bind(manager)
   const reached = Promise.withResolvers<void>()
+  const rollbackReached = Promise.withResolvers<void>()
   const writeSpy = spyOn(manager, 'write').mockImplementation((...args) => {
-    reached.resolve()
+    if (writeSpy.mock.calls.length === 1) reached.resolve()
+    else rollbackReached.resolve()
     return write(...args)
   })
   const owner = {
@@ -531,7 +526,7 @@ test('a copy commit waits for an overlapping baseline and retries after release'
     groupId: 'copy-fence-owner',
     participantId: 'owner',
   }
-  const paused = manager.begin({
+  const capture = {
     ...owner,
     workspace: {
       ...copyWorkspace,
@@ -540,29 +535,39 @@ test('a copy commit waits for an overlapping baseline and retries after release'
       sessionFiles: false,
       sources: [{ id: 'shared', path: directory.cwd, label: 'Shared' }],
     },
-  })
+  }
+  const paused = manager.begin(capture)
 
   let commit: ReturnType<typeof call> | undefined
+  let rollback: ReturnType<typeof call> | undefined
+  const destination = path.join(directory.cwd, 'copy.txt')
   try {
     await checkpointDeadline(checkpointStorage.until(1))
     commit = call('commit-copy', target)
     await checkpointDeadline(reached.promise)
+    checkpointStorage.release()
+    expect(await paused).toEqual({ queued: false })
+    expect(await Bun.file(destination).exists()).toBe(false)
+    await manager.finish({ ...owner, root: true, checkpointId: 'copy-fence' })
+    expect((await checkpointDeadline(Promise.resolve(commit))).ok).toBe(true)
+    expect(await readFile(destination)).toEqual(Buffer.from(original))
+
+    const cleanupOwner = { ...capture, groupId: 'copy-rollback-fence' }
+    expect(await manager.begin(cleanupOwner)).toEqual({ queued: false })
+    rollback = call('cleanup-transfer', {
+      operationId: target.operationId,
+      rollback: target,
+      discardUpload: false,
+    })
+    await checkpointDeadline(rollbackReached.promise)
+    expect(await readFile(destination)).toEqual(Buffer.from(original))
+    await manager.finish({ ...cleanupOwner, root: true, checkpointId: 'rollback-fence' })
+    expect((await checkpointDeadline(Promise.resolve(rollback))).ok).toBe(true)
+    await expect(readFile(destination)).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
     checkpointStorage.release()
-    await Promise.allSettled([paused, commit])
+    await Promise.allSettled([paused, commit, rollback])
     writeSpy.mockRestore()
     mock.mockRestore()
   }
-
-  expect(await paused).toEqual({ queued: false })
-  expect((await commit)!.ok).toBe(false)
-  const destination = path.join(directory.cwd, 'copy.txt')
-  expect(await Bun.file(destination).exists()).toBe(false)
-  await manager.finish({ ...owner, root: true, checkpointId: 'copy-fence' })
-  expect((await call('commit-copy', target)).ok).toBe(true)
-  expect(await readFile(destination)).toEqual(Buffer.from(original))
-  await call('cleanup-transfer', {
-    operationId: target.operationId,
-    discardUpload: false,
-  })
 })

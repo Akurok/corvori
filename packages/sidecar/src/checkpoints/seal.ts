@@ -1,7 +1,8 @@
 import { isOutside } from '../mcp/workspace/access'
 import type { CheckpointScans } from './coordination'
 import { changedFiles, publication } from './diff'
-import { displayFile } from './group'
+import { CONCURRENT_OVERLAP_ISSUE } from './forward'
+import { captureScopes, displayFile } from './group'
 import { snapshot } from './snapshot'
 import type { CheckpointStorage } from './storage'
 import type { CaptureGroup, Checkpoint } from './types'
@@ -14,15 +15,14 @@ export async function sealCheckpoint(
 ) {
   group.pendingCheckpoint = id
   await storage.save('groups', group.id, group)
-  const directoryRoots = group.roots.filter(
-    (root) => !group.explicit.includes(root),
+  const directoryScopes = captureScopes(group).filter(
+    (scope) => !group.explicit.includes(scope.path),
   )
   const captured = await scans.run('finish', () =>
-    snapshot(storage, directoryRoots, [
+    snapshot(storage, directoryScopes, [
       ...group.explicit,
       ...Object.keys(group.baseline),
-    ]),
-  )
+    ]))
   for (const target of captured.unavailable) {
     if (group.baseline[target]) captured.files[target] = group.baseline[target]
   }
@@ -33,7 +33,10 @@ export async function sealCheckpoint(
   )
   for (const file of files) file.path = displayFile(group, file.target)
 
-  const issues = [...new Set([...group.issues, ...captured.issues])]
+  const overlap = group.concurrentShellOverlap && files.length
+    ? [CONCURRENT_OVERLAP_ISSUE]
+    : []
+  const issues = [...new Set([...group.issues, ...captured.issues, ...overlap])]
   const display = await publication(storage, id, files, issues)
 
   const checkpoint: Checkpoint = {
@@ -50,8 +53,9 @@ export async function sealCheckpoint(
   group.baseline = captured.files
   group.unavailable = captured.unavailable
   group.pendingCheckpoint = undefined
+  group.concurrentShellOverlap = undefined
   group.issues = issues
   await storage.save('groups', group.id, group)
 
-  return display
+  return { files, publication: display }
 }

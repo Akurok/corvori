@@ -8,7 +8,7 @@ import { type PreparedShell, shellWord } from '../launch'
 import { pipelineEngine } from '../pipeline-engines'
 import { shellInvocation, withBoundSessionDir } from '../system-shell'
 import { type DockerEngine, prepareDockerPreview, windowsDockerFallback } from './docker-preview'
-import type { TrackDockerEdit } from './docker-projection'
+import type { DockerPublisher } from './docker-projection'
 import { prepareGitQuery } from './git'
 import { snapshotGitPaths } from './ignore-snapshot'
 import { previewAvailable, runtimeReadPaths, wrapPreview } from './preview-platform'
@@ -35,9 +35,7 @@ async function snapshotsFor(
   emptyRepo: string,
 ) {
   const directories = await Promise.all(
-    roots.map(async (root) =>
-      (await stat(root)).isDirectory() ? root : undefined
-    ),
+    roots.map(async (root) => (await stat(root)).isDirectory() ? root : undefined),
   )
   return Promise.all(directories.filter((root) => root !== undefined).map(
     (root) => snapshotGitPaths(root, emptyRepo, personal.includes(root)),
@@ -56,20 +54,20 @@ async function filesystemPolicy(input: FilesystemPolicyInput) {
   } = input
   const emptyRepo = join(input.temporary, 'empty.git')
   await sandboxGit(input.temporary, [
-    'init', '--bare', '--template=', '--quiet', emptyRepo,
+    'init',
+    '--bare',
+    '--template=',
+    '--quiet',
+    emptyRepo,
   ])
   const workspaceRoots = [...new Set([...roots, ...personal])]
-  const workspaceSnapshots = await snapshotsFor(workspaceRoots, personal,
-    emptyRepo)
-  const workspaceHidden = workspaceSnapshots.flatMap((snapshot) =>
-    snapshot.hidden
-  )
+  const workspaceSnapshots = await snapshotsFor(workspaceRoots, personal, emptyRepo)
+  const workspaceHidden = workspaceSnapshots.flatMap((snapshot) => snapshot.hidden)
   const worktrees = await linkedWorktrees(
     input.projectRoots,
     [...privatePaths, ...workspaceHidden],
   )
-  const covered = (path: string) =>
-    workspaceRoots.some((root) => !isOutside(root, path))
+  const covered = (path: string) => workspaceRoots.some((root) => !isOutside(root, path))
   const linkedRoots = [...new Set(worktrees.map(({ root }) => root))].filter(
     (root) => !covered(root),
   )
@@ -79,8 +77,7 @@ async function filesystemPolicy(input: FilesystemPolicyInput) {
     ...await snapshotsFor(linkedRoots, [], emptyRepo),
   ]
 
-  const granted = (path: string) =>
-    grants.some((grant) => !isOutside(grant, path))
+  const granted = (path: string) => grants.some((grant) => !isOutside(grant, path))
 
   const hidden = snapshots
     .flatMap((snapshot) => snapshot.hidden)
@@ -199,7 +196,7 @@ export type SandboxPreview = {
   backend?: 'docker'
   tag?: string
   cleanup: () => Promise<void>
-  publish?: (track?: TrackDockerEdit) => Promise<void>
+  publish?: DockerPublisher
 }
 
 /** Prepare a job for the qualified sandbox backend. */

@@ -71,6 +71,7 @@ export async function* executeShellJob(
   const { jobId } = await post<StartResponse>(
     options.sandbox ? '/shell/sandbox/start' : '/shell/start',
     shellLaunchRequest(context, input, options),
+    options.abortSignal,
   )
 
   const jobNumber = await options.onStarted?.(jobId)
