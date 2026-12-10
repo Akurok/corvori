@@ -1,6 +1,5 @@
 import { CategoryActions } from '@/components/chat/categories/category-actions'
 import { CategoryEditor, type CategoryEditorState } from '@/components/chat/categories/category-editor'
-import { CategoryManager } from '@/components/chat/categories/category-manager'
 import { CategoryPicker } from '@/components/chat/categories/category-picker'
 import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
@@ -47,7 +46,6 @@ export function PickerLibrary({
   const editItem = useMutation(api.settings.editUserCategoryItem)
   const noun = kind === 'agent' ? 'agents' : 'models'
   const groups = pickerGroups(entries, organization, grouping, query)
-  const custom = grouping === 'custom'
   const categories = organization?.categories ?? []
 
   function runItemEdit(entry: PickerEntry, update: ItemEdit) {
@@ -71,6 +69,8 @@ export function PickerLibrary({
         ref={searchRef}
         aria-label={`Search ${noun}`}
         placeholder={`Search ${noun}…`}
+        className='h-10'
+        inputClassName='h-10'
         value={query}
         onValueChange={(value) => {
           setQuery(value)
@@ -87,11 +87,8 @@ export function PickerLibrary({
           else first.focus()
         }}
       />
-      <div className='flex shrink-0 flex-wrap items-center justify-between gap-1'>
+      <div className='flex shrink-0'>
         {controls}
-        <div className='ml-auto flex shrink-0'>
-          <CategoryManager kind={kind} organization={organization} save={saveCategory} />
-        </div>
       </div>
       {editor && (
         <CategoryEditor
@@ -133,33 +130,39 @@ export function PickerLibrary({
                   <PickerChoice
                     entry={entry}
                     selected={isSelected}
+                    showProvider={grouping !== 'provider' || isPinned}
                     disabled={pending || entry.unavailable}
                     onSelect={() => onSelect(entry)}
                   />
-                  <div className='flex shrink-0 items-center gap-1 pr-1'>
-                    {custom && categories.length > 0 && (
-                      <CategoryPicker
-                        categories={categories}
-                        value={preference?.categoryId}
-                        onChange={(categoryId) =>
-                          runItemEdit(entry, { action: 'assign', categoryId })}
-                        onEdit={setEditor}
-                        trigger={
-                          <Popover.Trigger
-                            render={
-                              <RippleButton
-                                aria-label={`Change category for ${entry.label}`}
-                                className='hover:bg-m3-surface-container-highest data-popup-open:bg-m3-surface-container-highest'
-                                size='icon-sm'
-                                variant='stealth'
-                              >
-                                <FolderCogIcon />
-                              </RippleButton>
-                            }
-                          />
-                        }
-                      />
-                    )}
+                  <div className='*:text-muted-foreground flex shrink-0 items-center gap-1 pr-1'>
+                    <CategoryPicker
+                      categories={categories}
+                      value={preference?.categoryId}
+                      onChange={(categoryId) =>
+                        runItemEdit(entry, { action: 'assign', categoryId })}
+                      onCreate={async (name) => {
+                        await editItem({
+                          item: entry.identity,
+                          edit: { action: 'createCategory', name },
+                        })
+                      }}
+                      onEdit={setEditor}
+                      trigger={
+                        <Popover.Trigger
+                          render={
+                            <RippleButton
+                              aria-label={`Change category for ${entry.label}`}
+                              className='hover:bg-m3-surface-container-highest data-popup-open:bg-m3-surface-container-highest'
+                              disabled={!organization}
+                              size='icon-sm'
+                              variant='stealth'
+                            >
+                              <FolderCogIcon />
+                            </RippleButton>
+                          }
+                        />
+                      }
+                    />
                     <RippleButton
                       aria-label={`${isPinned ? 'Unpin' : 'Pin'} ${entry.label}`}
                       aria-pressed={isPinned}
@@ -171,7 +174,7 @@ export function PickerLibrary({
                       variant='stealth'
                     >
                       <PinIcon
-                        className={isPinned ? 'fill-primary text-primary' : undefined}
+                        className={isPinned ? 'fill-muted-foreground' : undefined}
                       />
                     </RippleButton>
                   </div>
@@ -208,11 +211,14 @@ function PickerSection({ group, onEdit, renderEntry }: PickerSectionProps) {
 type PickerChoiceProps = {
   entry: PickerEntry
   selected: boolean
+  showProvider: boolean
   disabled?: boolean
   onSelect: () => void
 }
 
-function PickerChoice({ entry, selected, disabled, onSelect }: PickerChoiceProps) {
+function PickerChoice(
+  { entry, selected, showProvider, disabled, onSelect }: PickerChoiceProps,
+) {
   const agent = entry.identity.kind === 'agent'
     ? { id: entry.identity.ref, name: entry.label, avatarId: entry.avatarId }
     : undefined
@@ -234,7 +240,7 @@ function PickerChoice({ entry, selected, disabled, onSelect }: PickerChoiceProps
             {entry.provider ? <CpuIcon /> : <BotIcon />}
             <span className='grid min-w-0 gap-0.5 wrap-anywhere'>
               <span>{entry.label}</span>
-              {entry.provider && (
+              {showProvider && entry.provider && (
                 <span className='text-muted-foreground text-xs'>
                   {entry.provider.label}
                 </span>

@@ -1,6 +1,5 @@
 import { Combobox } from '@/components/ui/combobox'
 import { toastError } from '@/lib/notifications'
-import { cn } from '@/lib/utils'
 import type { PickerOrganization } from '@cv/convex/validators/userCategories'
 import { useRef, useState } from 'react'
 
@@ -9,13 +8,13 @@ import { CategoryCreateOption } from './category-create-option'
 import type { CategoryEditorState } from './category-editor'
 
 const UNCATEGORIZED = 'uncategorized'
-const SEARCH_THRESHOLD = 3
+const searchLabel = 'Search or create categories'
 
 type CategoryPickerProps = {
   categories: (PickerOrganization['categories'][number] & { draft?: boolean })[]
   value?: string
   onChange: (categoryId: string | null) => void
-  onCreate?: (name: string) => Promise<void>
+  onCreate: (name: string) => Promise<void>
   onEdit: (state: CategoryEditorState) => void
   trigger: React.ReactNode
 }
@@ -44,9 +43,7 @@ export function CategoryPicker({
   const nameKey = term.toLowerCase()
   const exactMatch = nameKey === UNCATEGORIZED
     || visibleCategories.some(({ name }) => name.toLowerCase() === nameKey)
-  const canCreate = Boolean(onCreate && term && !exactMatch)
-  const showSearch = !!onCreate || visibleCategories.length >= SEARCH_THRESHOLD
-  const searchLabel = onCreate ? 'Search or create categories' : 'Search categories'
+  const canCreate = Boolean(term && !exactMatch)
 
   function changeOpen(next: boolean) {
     setOpen(next)
@@ -67,7 +64,7 @@ export function CategoryPicker({
   }
 
   async function createCategory() {
-    if (!onCreate || !canCreate || creating) return
+    if (!canCreate || creating) return
     const version = openVersion.current
     // Keep the current results through creation and the closing transition.
     setSnapshot({ categories, value })
@@ -92,10 +89,7 @@ export function CategoryPicker({
     >
       {trigger}
       <Combobox.Content
-        className={cn(
-          'max-h-(--available-height) gap-0 *:data-[slot=command]:min-h-0',
-          onCreate ? 'min-w-[min(17rem,calc(100dvw-2rem))]' : 'min-w-52',
-        )}
+        className='max-h-(--available-height) min-w-[min(17rem,calc(100dvw-2rem))] gap-0 *:data-[slot=command]:min-h-0'
         label={searchLabel}
         initialFocus={(type) => {
           const target = type === 'touch' ? list.current : search.current ?? list.current
@@ -105,27 +99,25 @@ export function CategoryPicker({
           return false
         }}
       >
-        {showSearch && (
-          <Combobox.Search
-            ref={search}
-            maxLength={onCreate ? 64 : undefined}
-            placeholder={`${searchLabel}…`}
-            readOnly={!!snapshot}
-            value={query}
-            onValueChange={setQuery}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return
-              if (snapshot) {
-                event.preventDefault()
-                return
-              }
-              if (!create.current || !empty.current) return
+        <Combobox.Search
+          ref={search}
+          maxLength={64}
+          placeholder={`${searchLabel}…`}
+          readOnly={!!snapshot}
+          value={query}
+          onValueChange={setQuery}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+            if (snapshot) {
               event.preventDefault()
-              create.current.click()
-            }}
-          />
-        )}
+              return
+            }
+            if (!create.current || !empty.current) return
+            event.preventDefault()
+            create.current.click()
+          }}
+        />
         <Combobox.List
           ref={list}
           label='Categories'

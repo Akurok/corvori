@@ -28,7 +28,7 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
   const modelSettings = useActiveModelSettings()
   const compact = useBreakpoint('md')
   const keyboard = useKeyboardViewport()
-  const [open, setOpen] = useState(false)
+  const [visibility, setVisibility] = useState<'closed' | 'open' | 'closing'>('closed')
   const [showAll, setShowAll] = useState(false)
   const [showModels, setShowModels] = useState(false)
   const [changingModel, setChangingModel] = useState(false)
@@ -37,7 +37,11 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
   const browseRef = useRef<HTMLButtonElement>(null)
   const backRef = useRef<HTMLButtonElement>(null)
   const returnToBrowse = useRef(false)
-  const organization = useQuery(api.settings.getUserCategories, open ? {} : 'skip')
+  const open = visibility === 'open'
+  const organization = useQuery(
+    api.settings.getUserCategories,
+    visibility === 'closed' ? 'skip' : {},
+  )
   const canChangeModel = modelSettings.editable && !modelSettings.modelOverridden
   const activeModelPane = compact && showModels
 
@@ -54,6 +58,10 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
     setShowModels(false)
   }
 
+  function close() {
+    setVisibility('closing')
+  }
+
   function changeOpen(
     nextOpen: boolean,
     details: { reason: string; cancel: () => void },
@@ -63,12 +71,16 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
       navigateBack()
       return
     }
-    if (nextOpen) setShowModels(false)
-    setOpen(nextOpen)
+    if (nextOpen) {
+      setShowModels(false)
+      setVisibility('open')
+    } else close()
   }
 
   function afterOpenChange(nextOpen: boolean) {
-    if (nextOpen || pendingAgent.current === null) return
+    if (nextOpen) return
+    setVisibility((current) => current === 'closing' ? 'closed' : current)
+    if (pendingAgent.current === null) return
     const next = pendingAgent.current
     pendingAgent.current = null
     void select(next).catch((error) => toastError(error, 'Could not select the agent'))
@@ -76,7 +88,7 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
 
   function chooseAgent(entry: PickerEntry) {
     pendingAgent.current = entry.identity.ref === selectedId ? '' : entry.identity.ref
-    setOpen(false)
+    close()
   }
 
   async function chooseModel(entry: PickerEntry) {
@@ -101,7 +113,7 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
       selected={selectedId}
       organization={organization?.agent}
       onSelect={chooseAgent}
-      onClose={compact ? () => setOpen(false) : undefined}
+      onClose={compact ? close : undefined}
       browse={compact
         ? {
           model: modelSettings.model,
@@ -117,7 +129,7 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
       settings={modelSettings}
       organization={organization?.model}
       onSelect={(entry) => void chooseModel(entry)}
-      onClose={() => setOpen(false)}
+      onClose={close}
       onBack={compact ? navigateBack : undefined}
       backRef={backRef}
       discover={open && (!compact || activeModelPane)}

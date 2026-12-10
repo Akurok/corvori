@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { DropdownMenu } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { EllipsisIcon } from 'lucide-react'
+import { EllipsisIcon, PencilIcon, TrashIcon } from 'lucide-react'
 
 import type { CategoryEditorState } from './category-editor'
 
@@ -35,12 +35,14 @@ export function CategoryActions(
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align='end'>
         <DropdownMenu.Item onClick={() => onEdit({ action: 'rename', id, name })}>
+          <PencilIcon aria-hidden />
           Rename category
         </DropdownMenu.Item>
         <DropdownMenu.Item
           variant='destructive'
           onClick={() => onEdit({ action: 'remove', id, name })}
         >
+          <TrashIcon aria-hidden />
           Delete category
         </DropdownMenu.Item>
       </DropdownMenu.Content>

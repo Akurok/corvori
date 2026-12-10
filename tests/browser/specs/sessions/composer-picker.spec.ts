@@ -74,50 +74,48 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 1024, height: 820 
     const results = page.getByRole('group', { name: 'Model results' })
     const model = results.getByRole('button', { name: 'Tiered model', exact: true })
     await expect(model).toBeVisible()
+    await expect(model).not.toContainText('Personal API')
     await expect(results.getByRole('button', { name: 'Binary model', exact: true }))
       .toHaveCount(0)
 
     await results.getByRole('button', { name: 'Pin Tiered model' }).click()
     const pinned = results.getByRole('region', { name: 'Pinned', exact: true })
     await expect(pinned.getByRole('button', { name: 'Tiered model', exact: true }))
+      .toContainText('Personal API')
+    const category = results.getByRole('button', {
+      name: 'Change category for Tiered model',
+    })
+    const categorySearch = page.getByRole('combobox', {
+      name: 'Search or create categories',
+    })
+    await category.click()
+    await categorySearch.fill('Coding')
+    await page.getByRole('button', { name: 'Create Coding', exact: true }).click()
+    await expect(categorySearch).toBeHidden()
+    await category.click()
+    await categorySearch.fill('Cod')
+    await expect(page.getByRole('option', { name: 'Coding', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create Cod', exact: true }))
       .toBeVisible()
+    await categorySearch.fill('cODING')
+    await expect(page.getByRole('button', { name: /^Create / })).toBeHidden()
+    await categorySearch.press('Escape')
+
     const providers = models.getByRole('tab', { name: 'Provider', exact: true })
     const custom = models.getByRole('tab', { name: 'My categories', exact: true })
     if (viewport.width === 1024) await switchByDrag(page, providers, custom)
     else await custom.click()
     await expect(pinned.getByRole('button', { name: 'Tiered model', exact: true }))
       .toBeVisible()
-    await models.getByRole('button', { name: 'Manage categories', exact: true }).click()
-    const manageSearch = page.getByRole('searchbox', {
-      name: 'Search or create categories',
-    })
-    const saved = page.getByRole('list', { name: 'Saved categories' })
-    for (const name of ['Coding', 'Research', 'Drafting']) {
-      await manageSearch.fill(name)
-      await page.getByRole('button', { name: `Create ${name}`, exact: true }).click()
-      await expect(saved.getByText(name, { exact: true })).toBeVisible()
-    }
-    await manageSearch.fill('Cod')
-    await expect(saved.getByText('Coding', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Create Cod', exact: true }))
-      .toBeVisible()
-    await manageSearch.fill('cODING')
-    await expect(page.getByRole('button', { name: /^Create / })).toBeHidden()
-    await page.getByRole('button', { name: 'Close category manager' }).click()
     await expect(results.getByRole('region', { name: 'Coding', exact: true }))
       .toHaveCount(0)
-    await results.getByRole('button', { name: 'Change category for Tiered model' })
-      .click()
-    const categorySearch = page.getByRole('combobox', { name: 'Search categories' })
-    await categorySearch.fill('coding')
-    await categorySearch.press('Enter')
     await results.getByRole('button', { name: 'Unpin Tiered model' }).click()
     await expect(
       results.getByRole('region', { name: 'Coding', exact: true }).getByRole('button', {
         name: 'Tiered model',
         exact: true,
       }),
-    ).toBeVisible()
+    ).toContainText('Personal API')
 
     await model.click()
     await expect(model).toHaveAttribute('aria-current', 'true')
@@ -146,6 +144,20 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 1024, height: 820 
       const agentSearch = agents.getByRole('searchbox', { name: 'Search agents' })
       expect((await agentSearch.boundingBox())!.y).toBe((await search.boundingBox())!.y)
     }
+
+    const picker = page.locator('[aria-label="Composer picker"]')
+    await picker.evaluate((element) => {
+      element.style.transitionDuration = '2s'
+    })
+    await models.getByRole('button', { name: 'Close picker' }).click()
+    await expect(picker).toHaveAttribute('data-ending-style', '')
+    await expect(picker.locator('section[aria-label="Coding"]')).toContainText(
+      'Tiered model',
+    )
+    await picker.evaluate((element) => {
+      for (const animation of element.getAnimations()) animation.finish()
+    })
+    await expect(picker).toHaveCount(0)
   })
 }
 
@@ -159,27 +171,33 @@ test('organizes agents and uses binary reasoning buttons with reduced motion', a
   const scope = agents.getByRole('tablist', { name: 'Agent scope' })
   await expect(scope.getByRole('tab', { name: 'All agents' })).toBeDisabled()
   await expect(scope.getByRole('tab', { name: 'In this chat' })).toBeDisabled()
-  await agents.getByRole('button', { name: 'Manage categories' }).click()
-  const manageSearch = page.getByRole('searchbox', {
+  const category = agents.getByRole('button', {
+    name: 'Change category for Inherited agent',
+  })
+  await category.click()
+  const categorySearch = page.getByRole('combobox', {
     name: 'Search or create categories',
   })
-  await manageSearch.fill('Review')
-  await manageSearch.press('Enter')
-  const saved = page.getByRole('list', { name: 'Saved categories' })
-  await expect(saved.getByText('Review', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Close category manager' }).click()
-  await agents.getByRole('button', { name: 'Change category for Inherited agent' })
-    .click()
+  await categorySearch.fill('Review')
+  await categorySearch.press('Enter')
+  const review = agents.getByRole('region', { name: 'Review', exact: true })
+  await expect(review.getByRole('button', { name: 'Inherited agent', exact: true }))
+    .toBeVisible()
+  await category.click()
   const categories = page.getByRole('listbox', { name: 'Categories' })
   await categories.getByRole('button', { name: 'Manage Review' }).click()
   await page.getByRole('menuitem', { name: 'Rename category' }).click()
   await agents.getByRole('textbox', { name: 'New category name' }).fill('Code review')
   await agents.getByRole('button', { name: 'Save category' }).click()
-  await agents.getByRole('button', { name: 'Change category for Inherited agent' })
+  await expect(categorySearch).toBeHidden()
+  await agents.getByRole('button', { name: 'Change category for Model only agent' })
     .click()
-  await categories.getByRole('option', { name: 'Code review', exact: true }).click()
-  const review = agents.getByRole('region', { name: 'Code review', exact: true })
-  await review.getByRole('button', { name: 'Pin Inherited agent' }).click()
+  await categorySearch.fill('code review')
+  await categorySearch.press('Enter')
+  const renamed = agents.getByRole('region', { name: 'Code review', exact: true })
+  await expect(renamed.getByRole('button', { name: 'Model only agent', exact: true }))
+    .toBeVisible()
+  await renamed.getByRole('button', { name: 'Pin Inherited agent' }).click()
   const pinned = agents.getByRole('region', { name: 'Pinned', exact: true })
   await pinned.getByRole('button', { name: 'Inherited agent', exact: true }).click()
   await expect(trigger).toContainText('Inherited agent')
