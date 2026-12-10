@@ -7,7 +7,6 @@ import { ListSkillsBlock } from './list-skills-block'
 import { PlanBlock } from './plan-block'
 import { QuestionBlock } from './question-block'
 import { ShellBlock } from './shell-block'
-import { ShellGroupBlock } from './shell-group-block'
 import { SubagentBlock } from './subagent-block'
 import { EditTodoBlock, WriteTodoBlock } from './todo-block'
 import { CopyAttachmentBlock, InfoToolBlock, SearchMcpToolsBlock } from './tool-summary-blocks'
@@ -18,6 +17,7 @@ export type ToolRendererProps = {
   part: ToolUIPart
   messageId: string
   forceError?: boolean
+  alwaysExpand?: boolean
 }
 
 export function ToolPartBlock(props: ToolRendererProps) {
@@ -26,13 +26,6 @@ export function ToolPartBlock(props: ToolRendererProps) {
     case ToolNames.EDIT_FILE_TOOL_NAME:
       return <FileChangeBlock {...props} />
     case ToolNames.SHELL_TOOL_NAME:
-      return (
-        <ShellGroupBlock
-          parts={[props.part]}
-          messageId={props.messageId}
-          toolErrors={props.forceError ? [props.part.toolCallId] : undefined}
-        />
-      )
     case ToolNames.SHELL_OUTPUT_TOOL_NAME:
       return <ShellBlock {...props} />
     case ToolNames.WEB_FETCH_TOOL_NAME:

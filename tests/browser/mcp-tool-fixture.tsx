@@ -1,3 +1,4 @@
+import { GrowOnly } from '@/components/chat/messages/grow-only'
 import { ToolPartBlock } from '@/components/chat/messages/tools/tool-part-block'
 import { StreamStoreProvider } from '@/hooks/chat/stream'
 import { mcpResult, mcpResultPreview } from '@cv/core/types/mcp-result'
@@ -56,6 +57,8 @@ export function McpToolFixture() {
     ? builtInParts()
     : scenario === 'structured'
     ? [structuredPart()]
+    : scenario === 'errors'
+    ? errorParts()
     : [part]
 
   return (
@@ -63,7 +66,9 @@ export function McpToolFixture() {
       <StreamStoreProvider>
         <main className='mx-auto max-w-xl p-4'>
           {parts.map((entry) => (
-            <ToolPartBlock key={entry.toolCallId} part={entry} messageId='fixture' />
+            <GrowOnly key={entry.toolCallId} data-testid={`grow-${entry.toolCallId}`}>
+              <ToolPartBlock part={entry} messageId='fixture' />
+            </GrowOnly>
           ))}
         </main>
       </StreamStoreProvider>
@@ -126,9 +131,30 @@ function structuredPart() {
     source_index: i,
   }))
   const output = mcpResult({
-    structuredContent: { summary: { coverage, items } },
+    structuredContent: {
+      summary: {
+        evidence_id:
+          'ev_210a544a491a044fcca44d126468bf6ac106564c2d93d39ad1f3fec19e7c5526',
+        evidence_format: 2,
+        coverage,
+        items,
+      },
+      delivery: { mode: 'inline', complete: true },
+    },
     content: [
-      { type: 'text', text: JSON.stringify({ summary: { items, coverage } }) },
+      {
+        type: 'text',
+        text: JSON.stringify({
+          delivery: { complete: true, mode: 'inline' },
+          summary: {
+            items,
+            coverage,
+            evidence_format: 2,
+            evidence_id:
+              'ev_210a544a491a044fcca44d126468bf6ac106564c2d93d39ad1f3fec19e7c5526',
+          },
+        }),
+      },
       { type: 'text', text: 'Distinct server output' },
       { type: 'text', text: '{"notice":"Distinct server JSON"}' },
       { type: 'text', text: `Long output ${'x'.repeat(3_000)}` },
@@ -145,4 +171,27 @@ function structuredPart() {
     tool: 'rea.search_strings',
     arguments: { pattern: 'limux' },
   }, output)
+}
+
+function errorParts(): ToolUIPart[] {
+  const mcpErrorOutput = mcpResult({
+    isError: true,
+    structuredContent: { error: { code: 'E_SEARCH', detail: 'Invalid query' } },
+    content: [],
+  }, { serverId: 'fixture', name: 'rea.search_strings' })
+
+  return [
+    completedPart('call_mcp_tool', 'mcp-is-error', {
+      tool: 'rea.search_strings',
+      arguments: { pattern: '[' },
+    }, mcpErrorOutput),
+    {
+      type: 'tool-call_mcp_tool',
+      toolCallId: 'tool-output-error',
+      state: 'output-error',
+      input: { tool: 'rea.search_strings', arguments: { extra: true } },
+      errorText:
+        'MCP arguments rejected: data must NOT have additional properties ("extra") while validating rea.search_strings input schema\nSecond error line with diagnostic details',
+    } as ToolUIPart,
+  ]
 }

@@ -1,28 +1,15 @@
 import { CodeAppearanceContext } from '@/components/markdown/code-appearance'
-import {
-  useActiveSession,
-  useAttachmentIds,
-  useChatMessage,
-  useIsMessageStreaming,
-  useMessageAppearance,
-  useUserProfile,
-} from '@/hooks/chat'
+import { useActiveSession, useAttachmentIds, useChatMessage, useIsMessageStreaming, useMessageAppearance, useUserProfile } from '@/hooks/chat'
 import { useAuthorProfile } from '@/hooks/chat/author-profile'
 import { useIsAwaitingVisibleContinuation } from '@/hooks/chat/messages'
-import {
-  canMutateMessage,
-  extractTextFromMessage,
-  isEditableMessage,
-  messageStructureSignature,
-  useScopedAppearance,
-} from '@/lib/chat'
 import type { MessageRecord, PartMetadata } from '@/lib/chat'
+import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStructureSignature, useScopedAppearance } from '@/lib/chat'
 import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
 import { cn, formatDuration, isTouchDevice } from '@/lib/utils'
 import { toDisplayName } from '@cv/core/utils/names'
-import { type UIMessage, isReasoningUIPart, isTextUIPart } from 'ai'
+import { isReasoningUIPart, isTextUIPart, type UIMessage } from 'ai'
 import { memo, useContext, useMemo, useRef } from 'react'
 
 import { ChangesSummary } from './changes/changes-summary'
@@ -33,10 +20,7 @@ import { GrowOnly } from './grow-only'
 import { HiddenChip } from './hidden-chip'
 import { MessageContext } from './message-context'
 import { MessageHeader } from './message-header'
-import {
-  highlightTargetForRow,
-  useMessageHighlightRef,
-} from './message-highlight-context'
+import { highlightTargetForRow, useMessageHighlightRef } from './message-highlight-context'
 import { VirtualizedRowsContext } from './message-list/message-list-context'
 import { MessageVersionSwitcher } from './message-version-switcher'
 import { NoteGroupBlock } from './note-group-block'
@@ -77,12 +61,11 @@ export const MessageRowView = memo(function MessageRowView({
     return <PresenceNotice message={message} record={messageMeta} />
   }
 
-  const group =
-    row.kind === 'group'
-      ? segmentGroupsFor(message, messageMeta).find(
-          (slice) => slice.segmentIndex === row.segmentIndex,
-        )?.groups[row.groupIndex]
-      : undefined
+  const group = row.kind === 'group'
+    ? segmentGroupsFor(message, messageMeta).find(
+      (slice) => slice.segmentIndex === row.segmentIndex,
+    )?.groups[row.groupIndex]
+    : undefined
 
   return (
     <RowShell
@@ -91,36 +74,44 @@ export const MessageRowView = memo(function MessageRowView({
       row={row}
       naturalHeight={group?.type === 'files'}
     >
-      {row.kind === 'context-reset' ? (
-        <ContextResetRow messageId={message.id} />
-      ) : row.kind === 'header' ? (
-        <HeaderRow row={row} message={message} messageMeta={messageMeta} />
-      ) : row.kind === 'reply' ? (
-        messageMeta?.replyTo && (
-          <ReplyQuoteCard messageId={message.id} quote={messageMeta.replyTo} />
+      {row.kind === 'context-reset'
+        ? <ContextResetRow messageId={message.id} />
+        : row.kind === 'header'
+        ? <HeaderRow row={row} message={message} messageMeta={messageMeta} />
+        : row.kind === 'reply'
+        ? (
+          messageMeta?.replyTo && (
+            <ReplyQuoteCard messageId={message.id} quote={messageMeta.replyTo} />
+          )
         )
-      ) : row.kind === 'group' ? (
-        <GroupRow
-          row={row}
-          group={group}
-          message={message}
-          messageMeta={messageMeta}
-          partMeta={partMeta}
-        />
-      ) : row.kind === 'work' ? (
-        <WorkBlock
-          row={row}
-          message={message}
-          record={messageMeta}
-          toolErrors={partMeta?.toolErrors}
-        />
-      ) : row.kind === 'footer' && !row.summary ? (
-        <FooterRow
-          duration={row.duration}
-          message={message}
-          messageMeta={messageMeta}
-        />
-      ) : null}
+        : row.kind === 'group'
+        ? (
+          <GroupRow
+            row={row}
+            group={group}
+            message={message}
+            messageMeta={messageMeta}
+            partMeta={partMeta}
+          />
+        )
+        : row.kind === 'work'
+        ? (
+          <WorkBlock
+            row={row}
+            message={message}
+            record={messageMeta}
+            toolErrors={partMeta?.toolErrors}
+          />
+        )
+        : row.kind === 'footer' && !row.summary
+        ? (
+          <FooterRow
+            duration={row.duration}
+            message={message}
+            messageMeta={messageMeta}
+          />
+        )
+        : null}
     </RowShell>
   )
 })
@@ -131,11 +122,11 @@ function ContextResetRow({ messageId }: { messageId: string }) {
   return (
     <div
       ref={ref}
-      data-slot="context-reset"
+      data-slot='context-reset'
       data-message-id={messageId}
-      className="chat-transcript-full-width"
+      className='chat-transcript-full-width'
     >
-      <ContextDivider label="Context reset" />
+      <ContextDivider label='Context reset' />
     </div>
   )
 }
@@ -172,10 +163,13 @@ function RowShell({
   let growKey
   switch (row.kind) {
     case 'group':
-      growKey = `${messageMeta?.selectedVersion}:${isStreaming}:${structureSig}:${row.promotedToolCallIds?.join() ?? ''}`
+      growKey = `${messageMeta?.selectedVersion}:${isStreaming}:${structureSig}:${
+        row.promotedToolCallIds?.join() ?? ''
+      }`
       break
     case 'header':
-      growKey = `${messageMeta?.selectedVersion}:${row.reasoning?.messageId}:${row.reasoning?.segmentIndex}:${row.reasoning?.groupIndex}`
+      growKey =
+        `${messageMeta?.selectedVersion}:${row.reasoning?.messageId}:${row.reasoning?.segmentIndex}:${row.reasoning?.groupIndex}`
       break
     default:
       growKey = messageMeta?.selectedVersion
@@ -214,7 +208,7 @@ function RowShell({
     >
       <div
         ref={headerWidthRef}
-        data-slot="message-row"
+        data-slot='message-row'
         data-role={role}
         data-message-id={message.id}
         className={cn(
@@ -225,34 +219,34 @@ function RowShell({
           roleClass,
         )}
       >
-        {row.kind === 'footer' || naturalHeight ? (
-          children
-        ) : (
-          <GrowOnly growKey={growKey} widthRef={headerWidthRef}>
-            {children}
-          </GrowOnly>
-        )}
+        {row.kind === 'footer' || naturalHeight
+          ? children
+          : (
+            <GrowOnly growKey={growKey} widthRef={headerWidthRef}>
+              {children}
+            </GrowOnly>
+          )}
       </div>
     </MessageContextMenu>
   )
 
-  const scoped = appearanceClass ? (
-    <div data-slot="appearance-scope" className={appearanceClass}>
-      {inner}
-    </div>
-  ) : (
-    inner
-  )
+  const scoped = appearanceClass
+    ? (
+      <div data-slot='appearance-scope' className={appearanceClass}>
+        {inner}
+      </div>
+    )
+    : inner
 
   return (
     <MessageContext.Provider value={messageCtx}>
-      {code ? (
-        <CodeAppearanceContext.Provider value={code}>
-          {scoped}
-        </CodeAppearanceContext.Provider>
-      ) : (
-        scoped
-      )}
+      {code
+        ? (
+          <CodeAppearanceContext.Provider value={code}>
+            {scoped}
+          </CodeAppearanceContext.Provider>
+        )
+        : scoped}
     </MessageContext.Provider>
   )
 }
@@ -278,8 +272,8 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
       role === 'system'
         ? 'System'
         : role === 'assistant'
-          ? 'Assistant'
-          : 'User',
+        ? 'Assistant'
+        : 'User',
     ),
     avatarId: profile?.avatarId,
   }
@@ -287,28 +281,32 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
   return (
     <div
       ref={highlightRef}
-      data-slot="message-highlight-target"
-      className="w-fit max-w-full min-w-0"
+      data-slot='message-highlight-target'
+      className='w-fit max-w-full min-w-0'
     >
-      {reasoning ? (
-        <ReasoningHeader
-          sender={sender}
-          role={role}
-          avatarRef={avatarHighlightRef}
-          openKey={`${row.messageId}:v${messageMeta?.selectedVersion ?? 1}:header-reasoning`}
-          part={reasoning.part}
-          messageId={message.id}
-          segmentIndex={reasoning.segmentIndex}
-          groupIndex={reasoning.groupIndex}
-        />
-      ) : (
-        <MessageHeader
-          sender={sender}
-          role={role}
-          avatarRef={avatarHighlightRef}
-          gutter
-        />
-      )}
+      {reasoning
+        ? (
+          <ReasoningHeader
+            sender={sender}
+            role={role}
+            avatarRef={avatarHighlightRef}
+            openKey={`${row.messageId}:v${
+              messageMeta?.selectedVersion ?? 1
+            }:header-reasoning`}
+            part={reasoning.part}
+            messageId={message.id}
+            segmentIndex={reasoning.segmentIndex}
+            groupIndex={reasoning.groupIndex}
+          />
+        )
+        : (
+          <MessageHeader
+            sender={sender}
+            role={role}
+            avatarRef={avatarHighlightRef}
+            gutter
+          />
+        )}
     </div>
   )
 }
@@ -365,20 +363,19 @@ function GroupRow({
   if (!group) return null
 
   const inWorkGroup = Boolean(row.workId && !row.promotedToolCallIds)
-  const isFullWidth =
-    row.summary && group.type === 'single' && isTextUIPart(group.part)
+  const isFullWidth = row.summary && group.type === 'single' && isTextUIPart(group.part)
 
   return (
     <div
-      data-slot="message-group"
+      data-slot='message-group'
       className={cn(
         'w-full max-w-full wrap-break-word',
-        inWorkGroup && 'pl-(--message-group-inset)',
+        inWorkGroup && 'pl-(--work-row-inset)',
       )}
     >
       <div
         ref={highlightRef}
-        data-slot="message-highlight-target"
+        data-slot='message-highlight-target'
         className={cn(
           'min-w-0',
           isFullWidth ? 'chat-transcript-full-width' : 'w-full',
@@ -387,16 +384,14 @@ function GroupRow({
         <RenderGroup
           message={message}
           type={messageMeta?.type}
-          group={
-            row.promotedToolCallIds && group.type === 'tools'
-              ? {
-                  ...group,
-                  parts: group.parts.filter((part) =>
-                    row.promotedToolCallIds!.includes(part.toolCallId),
-                  ),
-                }
-              : group
-          }
+          group={row.promotedToolCallIds && group.type === 'tools'
+            ? {
+              ...group,
+              parts: group.parts.filter((part) =>
+                row.promotedToolCallIds!.includes(part.toolCallId)
+              ),
+            }
+            : group}
           segmentIndex={row.segmentIndex}
           linkPreviews={segment?.linkPreviews}
           groupIndex={row.groupIndex}
@@ -421,8 +416,7 @@ function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
   const isStreaming = useIsMessageStreaming(message.id)
   const awaitingContinuation = useIsAwaitingVisibleContinuation(message.id)
 
-  const showDuration =
-    duration !== undefined && !isStreaming && !awaitingContinuation
+  const showDuration = duration !== undefined && !isStreaming && !awaitingContinuation
 
   const error = messageMeta?.metadata?.error
 
@@ -439,11 +433,11 @@ function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
   return (
     <div
       ref={highlightRef}
-      data-slow="message-footer"
-      className="flex w-full flex-col empty:hidden"
+      data-slow='message-footer'
+      className='flex w-full flex-col empty:hidden'
     >
       {error && (
-        <div className="px-4 pt-3">
+        <div className='px-4 pt-3'>
           <ErrorBlock messageId={message.id} error={error} />
         </div>
       )}
@@ -455,7 +449,7 @@ function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
         />
       )}
       {(showSwitcher || showDuration) && (
-        <div className="flex items-center gap-3 pt-4">
+        <div className='flex items-center gap-3 pt-4'>
           {showSwitcher && (
             <MessageVersionSwitcher
               messageId={message.id}
@@ -465,7 +459,7 @@ function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
             />
           )}
           {showDuration && (
-            <span className="text-muted-foreground/80 text-sm tabular-nums">
+            <span className='text-muted-foreground/80 text-sm tabular-nums'>
               Worked for {formatDuration(duration)}
             </span>
           )}

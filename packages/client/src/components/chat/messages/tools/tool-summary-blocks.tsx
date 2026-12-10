@@ -23,24 +23,46 @@ export function CopyAttachmentBlock(props: ToolRendererProps) {
   const reference = nonblankText(input?.reference)
   const source = nonblankText(output?.filename)
     ?? (reference ? attachmentReference(reference)?.filename : undefined)
-  const destination = nonblankText(output?.path) ?? nonblankText(input?.destination)
+  const sourceDetail = source ?? reference
+  const destination = nonblankText(output?.path)
+    ?? nonblankText(input?.destination)
+  const hasDetails = Boolean(sourceDetail || destination)
 
   return (
     <ToolShell
       {...props}
-      label={
-        <span className='text-foreground font-medium'>
-          {source ?? 'Copy attachment'}
-          {destination && (
-            <>
-              <span aria-hidden='true'> → </span>
-              <span className='sr-only'> to </span>
-              {destination}
-            </>
+      label={source
+        ? (
+          <span className='flex min-w-0 items-baseline gap-x-1'>
+            <span className='shrink-0'>Copied</span>
+            <span className='text-foreground min-w-0 truncate font-medium'>
+              {source}
+            </span>
+          </span>
+        )
+        : (
+          <span className='text-foreground font-medium'>
+            Copy attachment
+          </span>
+        )}
+    >
+      {hasDetails && (
+        <div className='space-y-1 text-xs wrap-anywhere select-text'>
+          {sourceDetail && (
+            <div>
+              <span className='text-muted-foreground'>Source: </span>
+              <span className='text-foreground font-mono'>{sourceDetail}</span>
+            </div>
           )}
-        </span>
-      }
-    />
+          {destination && (
+            <div>
+              <span className='text-muted-foreground'>Destination: </span>
+              <span className='text-foreground font-mono'>{destination}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </ToolShell>
   )
 }
 
@@ -123,12 +145,12 @@ export function SearchMcpToolsBlock(props: ToolRendererProps) {
     <ToolShell
       {...props}
       label={
-        <span className='flex flex-wrap items-baseline gap-x-2'>
-          <span className='text-foreground font-medium'>
+        <span className='flex min-w-0 items-baseline gap-x-2'>
+          <span className='text-foreground min-w-0 truncate font-medium'>
             Searched tools: {query}
           </span>
           {count !== undefined && (
-            <span className='text-muted-foreground'>
+            <span className='text-muted-foreground shrink-0'>
               {count} {count === 1 ? 'result' : 'results'}
             </span>
           )}

@@ -5,7 +5,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { decodeMcpOutput } from '@cv/core/types/mcp-result'
 import type { ToolUIPart } from 'ai'
 import { useQuery } from 'convex/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 type LoadedToolOutput = {
   reference: string
@@ -61,9 +61,13 @@ export function useToolOutput(
   }, [active, url, outputRef, attempt, result])
 
   const stored = result?.value === undefined ? part.output : result.value
+  const output = useMemo(
+    () => (typeof stored === 'string' ? decodeMcpOutput(stored) : stored),
+    [stored],
+  )
 
   return {
-    output: typeof stored === 'string' ? decodeMcpOutput(stored) : stored,
+    output,
     hasStoredOutput: Boolean(outputRef),
     truncated: Boolean(outputRef) && result?.value === undefined,
     loadingFull: active && !result && url !== null,

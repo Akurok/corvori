@@ -3,8 +3,12 @@ import { isJsonContainer, parseResultJson, sameResultJson } from '@/lib/chat/res
 import { downloadJson } from '@/lib/utils'
 import type { McpContent, McpResult } from '@cv/core/types/mcp-result'
 import { mcpResultBlocks } from '@cv/core/types/mcp-result'
+import { useState } from 'react'
 
-import { RawJsonDisclosure, ResultDisclosure, ResultText, ToolResultValue } from './tool-result-value'
+import { ErrorBlock } from '../error-block'
+import { ResultDisclosure, ResultText, type ResultViewMode, ResultViewSwitch, ToolResultValue } from './tool-result-value'
+
+export const MCP_TOOL_ERROR_MESSAGE = 'The MCP server reported a tool error.'
 
 const IMAGE_MIME_TYPE = /^image\/(png|jpeg|gif|webp|avif)$/
 const AUDIO_MIME_TYPE = /^audio\/[a-z0-9.+-]+$/i
@@ -16,42 +20,77 @@ const PROTOCOL_RESULT_FIELDS: Record<string, string> = {
   list_resource_templates: 'resourceTemplates',
 }
 
-type McpResultContentProps = {
-  output: McpResult
-  protocolMethod?: string
-}
-
-/** Renders server content literally; remote resource links never trigger requests. */
-export function McpResultContent({ output, protocolMethod }: McpResultContentProps) {
+function resolveStructuredValue(output: McpResult, protocolMethod?: string) {
   const result = output.result
   const field = protocolMethod && Object.hasOwn(PROTOCOL_RESULT_FIELDS, protocolMethod)
     ? PROTOCOL_RESULT_FIELDS[protocolMethod]
     : undefined
   const structured = result.structuredContent
-  const value = structured ?? (field ? result[field] : undefined)
-  const hasJson = isJsonContainer(value)
+  return { structured, value: structured ?? (field ? result[field] : undefined) }
+}
+
+/** Checks whether an MCP result has JSON content suitable for tree/raw toggling. */
+export function hasMcpJsonContent(output: McpResult, protocolMethod?: string) {
+  const { structured, value } = resolveStructuredValue(output, protocolMethod)
+  if (isJsonContainer(value)) return true
+  if (structured) return false
+  return mcpResultBlocks(output.result).some(
+    (part) =>
+      part.type === 'text'
+      && typeof part.text === 'string'
+      && parseResultJson(part.text) !== undefined,
+  )
+}
+
+type McpResultContentProps = {
+  output: McpResult
+  protocolMethod?: string
+  showError?: boolean
+  /** Controlled tree/raw view mode; renders an inline switch when omitted. */
+  viewMode?: ResultViewMode
+}
+
+/** Renders server content literally; remote resource links never trigger requests. */
+export function McpResultContent({
+  output,
+  protocolMethod,
+  showError = true,
+  viewMode,
+}: McpResultContentProps) {
+  const [localMode, setLocalMode] = useState<ResultViewMode>('tree')
+  const mode = viewMode ?? localMode
+  const result = output.result
+  const { structured, value } = resolveStructuredValue(output, protocolMethod)
+  const showInlineSwitch = viewMode === undefined
+    && hasMcpJsonContent(output, protocolMethod)
 
   return (
-    <div className='flex flex-col gap-2 text-xs' data-mcp-result>
-      {result.isError && (
-        <p className='text-destructive' role='alert'>
-          The MCP server reported a tool error.
-        </p>
+    <div className='flex flex-col gap-1 text-xs' data-mcp-result>
+      {showInlineSwitch && (
+        <ResultViewSwitch
+          value={localMode}
+          onChange={setLocalMode}
+          className='self-end'
+        />
       )}
-      {value !== undefined && <ToolResultValue value={value} showRawJson={!hasJson} />}
+      {value !== undefined && <ToolResultValue value={value} mode={mode} />}
       {mcpResultBlocks(result).map((part, index) => (
-        <Content key={index} part={part} structured={structured} />
+        <Content key={index} part={part} structured={structured} mode={mode} />
       ))}
-      {hasJson && <RawJsonDisclosure value={value} />}
+      {showError && result.isError && <ErrorBlock error={MCP_TOOL_ERROR_MESSAGE} />}
     </div>
   )
 }
 
-type ContentProps = { part: McpContent; structured?: Record<string, unknown> }
+type ContentProps = {
+  part: McpContent
+  structured?: Record<string, unknown>
+  mode: ResultViewMode
+}
 
-function Content({ part, structured }: ContentProps) {
+function Content({ part, structured, mode }: ContentProps) {
   if (part.type === 'text' && typeof part.text === 'string') {
-    if (!structured) return <ToolResultValue value={part.text} />
+    if (!structured) return <ToolResultValue value={part.text} mode={mode} />
     if (sameResultJson(parseResultJson(part.text), structured)) return null
     return <ResultText text={part.text} />
   }
@@ -127,12 +166,16 @@ function ResourceLink({ part }: { part: McpContent }) {
   if (!label) return null
 
   if (!uri || label === uri) {
-    return <p className='text-muted-foreground wrap-anywhere'>{label}</p>
+    return (
+      <p className='text-muted-foreground px-2.5 py-1 wrap-anywhere select-text'>
+        {label}
+      </p>
+    )
   }
 
   return (
     <ResultDisclosure label={label}>
-      <p className='wrap-anywhere'>{uri}</p>
+      <p className='px-2.5 py-1 wrap-anywhere select-text'>{uri}</p>
     </ResultDisclosure>
   )
 }

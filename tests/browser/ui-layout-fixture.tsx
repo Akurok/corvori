@@ -7,12 +7,12 @@ import { useEffect, useRef, useState } from 'react'
 function ToolbarExample() {
   const [visible, setVisible] = useState(false)
   return (
-    <AnimatedToolbar data-testid="example-toolbar">
+    <AnimatedToolbar data-testid='example-toolbar'>
       <button onClick={() => setVisible((value) => !value)}>
         Toggle extra action
       </button>
       <AnimatedToolbar.Item visible={visible}>
-        <button className="w-24 shrink-0">Extra action</button>
+        <button className='w-24 shrink-0'>Extra action</button>
       </AnimatedToolbar.Item>
       <button>Last action</button>
     </AnimatedToolbar>
@@ -31,7 +31,7 @@ export function UiLayoutFixture() {
   }, [streaming])
 
   return (
-    <main className="bg-background text-foreground min-h-screen">
+    <main className='bg-background text-foreground min-h-screen'>
       <ToolbarExample />
       <button onClick={() => setStreaming((value) => !value)}>
         Stream {streaming ? 'on' : 'off'}
@@ -47,10 +47,10 @@ export function UiLayoutFixture() {
           onLayoutChange: () => {},
         }}
       >
-        <CollapsibleBlock label="Thinking" fullWidth>
+        <CollapsibleBlock label='Thinking'>
           <div>
             {Array.from({ length: lines }, (_, index) => (
-              <p key={index} className="h-8">
+              <p key={index} className='h-8'>
                 Reasoning line {index + 1}
               </p>
             ))}

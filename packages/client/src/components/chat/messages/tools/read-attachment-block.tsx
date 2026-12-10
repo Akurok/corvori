@@ -1,10 +1,6 @@
 import { useToolOutput } from '@/hooks/chat/tool-output'
 import { getToolStatus, hasToolFailed } from '@/lib/chat/parts'
-import {
-  type AttachmentSearchHit,
-  attachmentToolActivity,
-  parseOutputValue,
-} from '@/lib/chat/tool-output'
+import { type AttachmentSearchHit, attachmentToolActivity, parseOutputValue } from '@/lib/chat/tool-output'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 
@@ -25,8 +21,8 @@ export function ReadAttachmentBlock({
 }) {
   return (
     <div
-      data-slot="read-attachment-block"
-      className="flex flex-col gap-(--work-row-gap)"
+      data-slot='read-attachment-block'
+      className='flex flex-col gap-(--work-row-gap)'
     >
       {parts.map((part) => (
         <AttachmentReadRow
@@ -61,11 +57,15 @@ function AttachmentReadRow({
   const surface = hasPreview ? 'inset-row' : false
 
   const heading = (
-    <span className="flex flex-wrap items-center gap-x-2">
-      <span className={running ? undefined : 'text-foreground font-medium'}>
+    <span className='flex min-w-0 items-center gap-x-2'>
+      <span
+        className={running
+          ? 'min-w-0 truncate'
+          : 'text-foreground min-w-0 truncate font-medium'}
+      >
         {label[0].toUpperCase() + label.slice(1)}
       </span>
-      {range && <span className="font-mono">{range}</span>}
+      {range && <span className='shrink-0 font-mono'>{range}</span>}
     </span>
   )
   const preview = hasPreview && (
@@ -83,7 +83,6 @@ function AttachmentReadRow({
         part={part}
         messageId={messageId}
         forceError={forceError}
-        fullWidth={hasPreview}
         surface={surface}
         label={heading}
       >
@@ -96,7 +95,6 @@ function AttachmentReadRow({
     <CollapsibleBlock
       data-tool-call-id={part.toolCallId}
       collapsible={hasPreview}
-      fullWidth={hasPreview}
       surface={surface}
       dense
       shimmer={running}
@@ -108,10 +106,7 @@ function AttachmentReadRow({
   )
 }
 
-type AttachmentPreviewProps = Pick<
-  AttachmentReadRowProps,
-  'part' | 'messageId'
-> & {
+type AttachmentPreviewProps = Pick<AttachmentReadRowProps, 'part' | 'messageId'> & {
   text?: string
   matches?: AttachmentSearchHit[]
 }
@@ -124,12 +119,10 @@ function AttachmentPreview({
 }: AttachmentPreviewProps) {
   return (
     <>
-      {typeof text === 'string' &&
-        ((part as { outputRef?: string }).outputRef ? (
-          <StoredAttachmentText part={part} messageId={messageId} />
-        ) : (
-          <AttachmentOutputCode text={text || 'No text in this page.'} />
-        ))}
+      {typeof text === 'string'
+        && ((part as { outputRef?: string }).outputRef
+          ? <StoredAttachmentText part={part} messageId={messageId} />
+          : <AttachmentOutputCode text={text || 'No text in this page.'} />)}
       {Array.isArray(matches) && <AttachmentSearchPreview matches={matches} />}
     </>
   )
@@ -145,11 +138,9 @@ function StoredAttachmentText({
   )
   const text = parseOutputValue<{ content?: string }>(output)?.content
   return (
-    <div className="flex flex-col gap-2">
+    <div className='flex flex-col gap-2'>
       <AttachmentOutputCode text={text || 'No text in this page.'} />
-      {loadError && (
-        <span className="text-destructive text-xs">{loadError}</span>
-      )}
+      {loadError && <span className='text-destructive text-xs'>{loadError}</span>}
       {truncated && <LoadFullOutput onLoad={loadFull} loading={loadingFull} />}
     </div>
   )
@@ -162,10 +153,9 @@ function AttachmentSearchPreview({
 }) {
   const text = matches
     .map((hit) => {
-      const location =
-        hit.lineFromEnd !== undefined
-          ? `Line ${hit.lineFromEnd} from end`
-          : `Line ${hit.line}`
+      const location = hit.lineFromEnd !== undefined
+        ? `Line ${hit.lineFromEnd} from end`
+        : `Line ${hit.line}`
       return `${location}  ${hit.preview}${hit.previewClipped ? ' …' : ''}`
     })
     .join('\n')
@@ -175,7 +165,7 @@ function AttachmentSearchPreview({
 
 function AttachmentOutputCode({ text }: { text: string }) {
   return (
-    <pre className="bg-m3-surface-container-lowest max-h-72 overflow-auto rounded-(--work-surface-inner-radius) border p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
+    <pre className='bg-m3-surface-container-lowest max-h-72 overflow-auto rounded-(--work-surface-inner-radius) border p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap'>
       <code>{text}</code>
     </pre>
   )

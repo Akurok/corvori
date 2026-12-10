@@ -7,14 +7,16 @@ import { useMessageList } from '../message-list/message-list-context'
 type DeferredShellOutputProps = {
   children: ReactNode
   priority?: boolean
-  fixedHeight?: boolean
+  fallback?: ReactNode
 }
+
+const VIEWPORT_MARGIN_PX = 200
 
 /** Lets the command paint before mounting output close to the viewport. */
 export function DeferredShellOutput({
   children,
   priority,
-  fixedHeight,
+  fallback,
 }: DeferredShellOutputProps) {
   const { isOpen } = useCollapsible()
   const placeholder = useRef<HTMLDivElement>(null)
@@ -37,17 +39,23 @@ export function DeferredShellOutput({
       frame = requestAnimationFrame(() => setReady(true))
     }
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return
+      (entries) => {
+        if (!entries.at(-1)?.isIntersecting) return
         observer.disconnect()
         schedule()
       },
-      { rootMargin: '200px 0px' },
+      { rootMargin: `${VIEWPORT_MARGIN_PX}px 0px` },
     )
     const { top, bottom } = shell.getBoundingClientRect()
-    // Let an on-screen shell mount output on the same frame the panel opens.
-    if (bottom > 0 && top < window.innerHeight) schedule()
-    else observer.observe(shell)
+    // Let a shell within the mount margin schedule output without waiting on an observer tick.
+    if (
+      bottom > -VIEWPORT_MARGIN_PX
+      && top < window.innerHeight + VIEWPORT_MARGIN_PX
+    ) {
+      schedule()
+    } else {
+      observer.observe(shell)
+    }
     return () => {
       active = false
       observer.disconnect()
@@ -57,13 +65,20 @@ export function DeferredShellOutput({
   }, [isOpen, ready, trackPendingLayout])
 
   if (ready) return children
+  if (fallback) {
+    return (
+      <div ref={placeholder} aria-busy='true'>
+        {fallback}
+      </div>
+    )
+  }
   return (
     <div
       ref={placeholder}
-      aria-busy="true"
-      className={fixedHeight ? 'relative h-72' : 'relative min-h-4'}
+      aria-busy='true'
+      className='relative h-72'
     >
-      <TerminalOutputLoading className="absolute" />
+      <TerminalOutputLoading className='absolute' />
     </div>
   )
 }
