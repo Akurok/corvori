@@ -25,9 +25,9 @@ export type FileLinkPart = {
 
 export function isFileLinkPart(part: unknown): part is FileLinkPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: string }).type === 'file-link'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'file-link'
   )
 }
 
@@ -39,9 +39,9 @@ export type PlanLinkPart = {
 
 export function isPlanLinkPart(part: unknown): part is PlanLinkPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: string }).type === 'plan-link'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'plan-link'
   )
 }
 
@@ -62,9 +62,9 @@ export function isSubagentReportPart(
   part: unknown,
 ): part is SubagentReportPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: string }).type === 'subagent-report'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'subagent-report'
   )
 }
 
@@ -83,9 +83,9 @@ export type ShellReportPart = {
 
 export function isShellReportPart(part: unknown): part is ShellReportPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: string }).type === 'shell-report'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'shell-report'
   )
 }
 
@@ -93,7 +93,6 @@ export function isShellReportPart(part: unknown): part is ShellReportPart {
 const GROUPED_TOOLS = new Set([
   ToolNames.READ_FILE_TOOL_NAME,
   ToolNames.READ_ATTACHMENT_TOOL_NAME,
-  ToolNames.SHELL_TOOL_NAME,
   ToolNames.TASK_TOOL_NAME,
 ])
 
@@ -124,8 +123,8 @@ export function groupParts(parts: UIMessage['parts']): PartGroup[] {
         toolParts.push(parts[i] as ToolUIPart)
         const next = nextContentIndex(parts, i + 1)
         if (
-          next >= parts.length ||
-          groupableToolName(parts[next]) !== toolName
+          next >= parts.length
+          || groupableToolName(parts[next]) !== toolName
         ) {
           i++
           break
@@ -254,8 +253,8 @@ export function fromAddressForGroup(
 
 export function isPreliminary(part: ToolUIPart): boolean {
   return (
-    part.state === 'output-available' &&
-    Boolean((part as { preliminary?: boolean }).preliminary)
+    part.state === 'output-available'
+    && Boolean((part as { preliminary?: boolean }).preliminary)
   )
 }
 
@@ -289,8 +288,8 @@ export function isToolInFlight(part: ToolUIPart): boolean {
 
 export function hasToolFailed(part: ToolUIPart, forceError = false): boolean {
   return (
-    part.state !== 'output-denied' &&
-    (forceError || getToolStatus(part) === 'error')
+    part.state !== 'output-denied'
+    && (forceError || getToolStatus(part) === 'error')
   )
 }
 
@@ -312,8 +311,8 @@ export function buildFileItemFromPart(
   const isPlaceholder = part.url.startsWith('attachment:')
   const isDataUrl = part.url.startsWith('data:')
 
-  const isKnownUrl =
-    isDataUrl || part.url.startsWith('http') || part.url.startsWith('blob:')
+  const isKnownUrl = isDataUrl || part.url.startsWith('http')
+    || part.url.startsWith('blob:')
 
   let type = part.mediaType ?? 'application/octet-stream'
   if (isDataUrl && !part.mediaType) {
@@ -324,8 +323,8 @@ export function buildFileItemFromPart(
   const url = isPlaceholder
     ? (previewUrl ?? originalUrl ?? part.url)
     : isKnownUrl
-      ? part.url
-      : `data:${type};base64,${part.url}`
+    ? part.url
+    : `data:${type};base64,${part.url}`
 
   let filename = part.filename
   if (!filename) {
@@ -352,8 +351,9 @@ function groupableToolName(
 ): string | undefined {
   if (!part.type.startsWith('tool-')) return undefined
   const name = part.type.slice('tool-'.length)
-  if (name === ToolNames.WRITE_FILE_TOOL_NAME || name === ToolNames.EDIT_FILE_TOOL_NAME)
+  if (name === ToolNames.WRITE_FILE_TOOL_NAME || name === ToolNames.EDIT_FILE_TOOL_NAME) {
     return 'file_change'
+  }
   return GROUPED_TOOLS.has(name) ? name : undefined
 }
 

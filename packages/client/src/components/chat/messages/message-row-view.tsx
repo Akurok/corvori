@@ -366,7 +366,7 @@ function GroupRow({
       data-slot='message-group'
       className={cn(
         'w-full max-w-full wrap-break-word',
-        inWorkGroup && 'pl-(--message-group-inset)',
+        inWorkGroup && 'pl-(--work-row-inset)',
       )}
     >
       <div

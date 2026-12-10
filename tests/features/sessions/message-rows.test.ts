@@ -180,7 +180,7 @@ describe('message rows', () => {
 
     expect(rows.map((row) => row.key)).toEqual([
       'h:message-1',
-      'g:message-1:s0:tools:call-1',
+      'g:message-1:s0:tool:call-1',
     ])
   })
 
@@ -611,16 +611,32 @@ describe('tool rows', () => {
     return findToolRow(rows, target, record, toolCallId)
   }
 
-  test('consecutive shell calls share the row they render in', () => {
-    const parts = [shell('call-1'), shell('call-2')]
+  const read = (toolCallId: string) =>
+    ({
+      type: 'tool-read_file',
+      toolCallId,
+      state: 'output-available',
+      input: { path: `${toolCallId}.ts` },
+      output: '',
+    }) as unknown as UIMessage['parts'][number]
+
+  test('consecutive shell calls render in separate rows while grouped reads share one', () => {
+    const shells = [shell('call-1'), shell('call-2')]
+    expect(locate(shells, undefined, 'call-1')?.key).toBe(
+      'g:message-1:s0:tool:call-1',
+    )
+    expect(locate(shells, undefined, 'call-2')?.key).toBe(
+      'g:message-1:s0:tool:call-2',
+    )
 
     // Grouped tools collapse into one row, so the row alone can't tell the
     // blocks apart: the seek falls back to the block's own element
-    expect(locate(parts, undefined, 'call-1')?.key).toBe(
-      'g:message-1:s0:tools:call-1',
+    const reads = [read('read-1'), read('read-2')]
+    expect(locate(reads, undefined, 'read-1')?.key).toBe(
+      'g:message-1:s0:tools:read-1',
     )
-    expect(locate(parts, undefined, 'call-2')?.key).toBe(
-      'g:message-1:s0:tools:call-1',
+    expect(locate(reads, undefined, 'read-2')?.key).toBe(
+      'g:message-1:s0:tools:read-1',
     )
   })
 
@@ -633,7 +649,7 @@ describe('tool rows', () => {
 
     // The segment break splits the run, so the second call rows on its own
     expect(locate(parts, record, 'call-2')).toMatchObject({
-      key: 'g:message-1:s1:tools:call-2',
+      key: 'g:message-1:s1:tool:call-2',
       segmentIndex: 1,
       groupIndex: 0,
     })

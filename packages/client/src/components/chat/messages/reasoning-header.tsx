@@ -66,9 +66,9 @@ export function ReasoningHeader({
   return (
     <div
       ref={showBody ? highlightRef : undefined}
-      data-slot="reasoning-surface"
+      data-slot='reasoning-surface'
       data-open={showBody}
-      className="data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border w-full border border-transparent transition-[padding,border-radius,border-color,background-color,--gutter-inset] data-[open=true]:rounded-2xl data-[open=true]:px-3 data-[open=true]:py-2 data-[open=true]:[--gutter-inset:--spacing(3)] motion-reduce:transition-none"
+      className='data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border w-full border border-transparent transition-[padding,border-radius,border-color,background-color,--gutter-inset] data-[open=true]:rounded-2xl data-[open=true]:px-3 data-[open=true]:py-2 data-[open=true]:[--gutter-inset:--spacing(3)] motion-reduce:transition-none'
     >
       <MessageHeader
         sender={sender}
@@ -78,14 +78,14 @@ export function ReasoningHeader({
         gutter
         extra={
           <Button
-            variant="plain"
+            variant='plain'
             size={null}
             onClick={hasText ? toggle : undefined}
             aria-expanded={showBody}
-            aria-label="Toggle latest thinking"
-            data-slot="reasoning-highlight"
-            data-reasoning-address=""
-            className="chat-header-focus flex min-h-0 min-w-0 items-center justify-start gap-1 px-2 py-1.5 text-left focus-visible:ring-0"
+            aria-label='Toggle latest thinking'
+            data-slot='reasoning-highlight'
+            data-reasoning-address=''
+            className='flex min-h-0 min-w-0 items-center justify-start gap-1 px-2 py-1.5 text-left'
           >
             <span
               className={cn(
@@ -99,7 +99,7 @@ export function ReasoningHeader({
               <Accordion.Icon
                 aria-hidden
                 isExpanded={open}
-                className="chat-collapsible-chevron text-muted-foreground shrink-0"
+                className='chat-collapsible-chevron text-muted-foreground shrink-0'
               />
             )}
           </Button>
@@ -112,11 +112,11 @@ export function ReasoningHeader({
         )}
         style={{ gridTemplateRows: showBody ? '1fr' : '0fr' }}
       >
-        <div className="min-h-0 overflow-hidden">
+        <div className='min-h-0 overflow-hidden'>
           {showBody && (
             <div
-              data-reasoning-address=""
-              className="pt-2 wrap-break-word whitespace-pre-wrap opacity-70"
+              data-reasoning-address=''
+              className='pt-2 wrap-break-word whitespace-pre-wrap opacity-70'
               style={{
                 fontFamily: 'var(--chat-font-family)',
                 fontSize: 'var(--chat-font-size)',

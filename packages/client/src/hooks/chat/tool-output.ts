@@ -5,7 +5,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { decodeMcpOutput } from '@cv/core/types/mcp-result'
 import type { ToolUIPart } from 'ai'
 import { useQuery } from 'convex/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 type LoadedToolOutput = {
   reference: string
@@ -14,26 +14,31 @@ type LoadedToolOutput = {
 }
 
 /** Loads stored output on demand, fencing stale responses against the current reference. */
-export function useToolOutput(part: ToolUIPart, messageId: string) {
+export function useToolOutput(
+  part: ToolUIPart,
+  messageId: string,
+  { autoLoad = false } = {},
+) {
   const outputRef = (part as { outputRef?: string }).outputRef
   const sourceMessageId = (part as SourceMessagePart).sourceMessageId ?? messageId // prettier-ignore
   const [attempt, setAttempt] = useState(0)
   const [requested, setRequested] = useState<string>()
   const [loaded, setLoaded] = useState<LoadedToolOutput>()
-  const active = !!outputRef && requested === outputRef
+  const result = loaded?.reference === outputRef ? loaded : undefined
+  const active = !!outputRef && (autoLoad || requested === outputRef)
 
   const url = useQuery(
     api.chat.getToolOutputUrl,
     active
       ? {
-          messageId: sourceMessageId as Id<'messages'>,
-          toolCallId: part.toolCallId,
-        }
+        messageId: sourceMessageId as Id<'messages'>,
+        toolCallId: part.toolCallId,
+      }
       : 'skip',
   )
 
   useEffect(() => {
-    if (!active || !url || !outputRef) return
+    if (!active || !url || !outputRef || result) return
 
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]) // prettier-ignore
@@ -43,28 +48,31 @@ export function useToolOutput(part: ToolUIPart, messageId: string) {
         if (!signal.aborted) setLoaded({ reference: outputRef, value })
       },
       () => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
           setLoaded({
             reference: outputRef,
             error: 'Could not load the full output. Try again.',
           })
+        }
       },
     )
 
     return () => controller.abort()
-  }, [active, url, outputRef, attempt])
+  }, [active, url, outputRef, attempt, result])
 
-  const result = loaded?.reference === outputRef ? loaded : undefined
-  const stored = result?.value ?? part.output
+  const stored = result?.value === undefined ? part.output : result.value
+  const output = useMemo(
+    () => (typeof stored === 'string' ? decodeMcpOutput(stored) : stored),
+    [stored],
+  )
 
   return {
-    output: typeof stored === 'string' ? decodeMcpOutput(stored) : stored,
+    output,
     hasStoredOutput: Boolean(outputRef),
     truncated: Boolean(outputRef) && result?.value === undefined,
     loadingFull: active && !result && url !== null,
-    loadError:
-      result?.error ??
-      (active && url === null ? 'Full output is unavailable.' : undefined),
+    loadError: result?.error
+      ?? (active && url === null ? 'Full output is unavailable.' : undefined),
     loadFull: () => {
       setLoaded(undefined)
       setRequested(outputRef)
@@ -75,7 +83,8 @@ export function useToolOutput(part: ToolUIPart, messageId: string) {
 
 async function loadOutput(url: string, signal: AbortSignal) {
   const preview = await readTextPreview(url, signal, 64 * 1024 * 1024)
-  if (preview.truncated)
+  if (preview.truncated) {
     throw new Error('Full output exceeds download capacity')
+  }
   return JSON.parse(preview.text) as unknown
 }

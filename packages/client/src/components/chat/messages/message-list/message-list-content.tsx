@@ -384,7 +384,7 @@ function VirtualizedItem({
             {row.promotedToolCallIds ? content : (
               <div
                 className={cn(
-                  'chat-work-row border-border/60 border-l',
+                  'chat-work-row',
                   precedesNote && 'chat-work-before-note',
                 )}
               >
@@ -407,7 +407,7 @@ function VirtualizedItem({
             <VirtualizedRowTransition
               state={transitions.get(noteGroupId)?.phase}
             >
-              <div className='border-border/60 border-l pl-(--message-group-inset)'>
+              <div className='pl-(--work-row-inset)'>
                 {gap}
                 {children}
               </div>

@@ -1,4 +1,4 @@
-import { type Locator, expect, test } from '@playwright/test'
+import { expect, type Locator, test } from '@playwright/test'
 
 import { expectAnchoredExpansion } from '../../transcript-expansion'
 
@@ -25,15 +25,13 @@ test('shows plan snapshots and the presented plan with work collapsed', async ({
   await expect(approved).toBeVisible()
 })
 
-test('keeps old names in the transcript and search while avatars update', async ({
-  page,
-}) => {
+test('keeps old names in the transcript and search while avatars update', async ({ page }) => {
   await page.route('**/avatar-*.svg', (route) =>
     route.fulfill({
       contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="green"/></svg>',
-    }),
-  )
+      body:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="green"/></svg>',
+    }))
   await page.goto('/?fixture=notes&id=notes&liveAuthors')
 
   const header = page
@@ -51,9 +49,7 @@ test('keeps old names in the transcript and search while avatars update', async 
   await search.getByRole('textbox').fill('answer')
   await expect(search.getByText('Original author')).toBeVisible()
 
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('rename-fixture-author')),
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event('rename-fixture-author')))
   await expect(search.getByText('Original author')).toBeVisible()
   await expect(search.locator('img')).toHaveAttribute(
     'src',
@@ -82,7 +78,7 @@ test('keeps old names in the transcript and search while avatars update', async 
   await expect(composer).toBeFocused()
   await options('Only in this session').waitFor()
   await page.evaluate(() =>
-    window.dispatchEvent(new Event('send-fixture-author-message')),
+    window.dispatchEvent(new Event('send-fixture-author-message'))
   )
   const newHeader = page
     .locator('[data-slot="message-header"]')
@@ -105,9 +101,7 @@ test('keeps old names in the transcript and search while avatars update', async 
   await expect(quote).toContainText('Original author')
 })
 
-test('the participant menu removes members and unlinks agents', async ({
-  page,
-}) => {
+test('the participant menu removes members and unlinks agents', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&liveAuthors')
 
   const guestOptions = page.getByRole('button', { name: 'Options for Guest' })
@@ -144,9 +138,9 @@ test('a long compaction summary grows downward at the bottom', async ({ page }) 
     .poll(() =>
       page.evaluate(
         () =>
-          scrollY > 0 &&
-          document.documentElement.scrollHeight - scrollY - innerHeight <= 1,
-      ),
+          scrollY > 0
+          && document.documentElement.scrollHeight - scrollY - innerHeight <= 1,
+      )
     )
     .toBe(true)
   expect((await summary.boundingBox())!.y).toBeGreaterThan(120)
@@ -159,9 +153,7 @@ test('a long compaction summary grows downward at the bottom', async ({ page }) 
   await expect(paragraphs.first()).toBeInViewport()
 })
 
-test('opens a lone thought directly from the sender header', async ({
-  page,
-}) => {
+test('opens a lone thought directly from the sender header', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&thinkingWork=single')
 
   const header = page.getByRole('button', { name: 'Toggle latest thinking' })
@@ -180,9 +172,7 @@ test('opens a lone thought directly from the sender header', async ({
   await expect(page.getByText('First thinking block.')).toBeVisible()
 })
 
-test('the avatar menu highlights the full sender group with backgrounds on and off', async ({
-  page,
-}) => {
+test('the avatar menu highlights the full sender group with backgrounds on and off', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.goto('/?fixture=notes&id=notes&groupedReply&backgrounds')
   const headers = page.locator('[data-slot="message-header"]')
@@ -236,9 +226,7 @@ test('the avatar menu highlights the full sender group with backgrounds on and o
   )
 })
 
-test('leading, intervening and trailing chips share nearby message backgrounds', async ({
-  page,
-}) => {
+test('leading, intervening and trailing chips share nearby message backgrounds', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 })
   await page.goto('/?fixture=notes&id=notes&groupedReply=notes&backgrounds')
 
@@ -277,7 +265,8 @@ async function sampleNoteGroupPadding(trigger: Locator, surfaceSelector: string)
   return trigger.evaluate(async (element, selector) => {
     const surface = document.querySelector(selector)!
     const transcript = element.closest('[data-slot="transcript-window"]')!
-    const gap = () => surface.getBoundingClientRect().bottom
+    const gap = () =>
+      surface.getBoundingClientRect().bottom
       - element.getBoundingClientRect().bottom
     const samples = [gap()]
     ;(element as HTMLButtonElement).click()
@@ -286,9 +275,11 @@ async function sampleNoteGroupPadding(trigger: Locator, surfaceSelector: string)
         requestAnimationFrame(() => setTimeout(resolve, 0))
       })
       samples.push(gap())
-    } while (transcript.querySelector(
-      '[data-note-group-id] [data-slot="virtualized-row-transition"][data-state]',
-    ))
+    } while (
+      transcript.querySelector(
+        '[data-note-group-id] [data-slot="virtualized-row-transition"][data-state]',
+      )
+    )
     return samples
   }, surfaceSelector)
 }
@@ -304,9 +295,7 @@ async function expectInsideSurface(content: Locator, surface: Locator) {
   }).toBe(true)
 }
 
-test('a gap within a sender group opens the nearest message menu', async ({
-  page,
-}) => {
+test('a gap within a sender group opens the nearest message menu', async ({ page }) => {
   await page.addInitScript(() => {
     let clipboard = ''
     Object.defineProperty(navigator, 'clipboard', {
@@ -334,8 +323,7 @@ test('a gap within a sender group opens the nearest message menu', async ({
     y: Math.round(answerEnd + gap / 4),
   }
   const lower = { x: upper.x + 5, y: Math.round(next.y - gap / 4) }
-  const openAt = ({ x, y }: typeof upper) =>
-    page.mouse.click(x, y, { button: 'right' })
+  const openAt = ({ x, y }: typeof upper) => page.mouse.click(x, y, { button: 'right' })
   const menu = page.getByRole('menu')
   const copy = menu.getByRole('menuitem', { name: 'Copy Message' })
   const highlight = page.locator('[data-slot="message-highlight"]')
@@ -350,7 +338,7 @@ test('a gap within a sender group opens the nearest message menu', async ({
       menu.evaluate(
         (popup, { x, y }) => popup.contains(document.elementFromPoint(x, y)),
         lower,
-      ),
+      )
     )
     .toBe(true)
   await openAt(lower)
@@ -392,9 +380,7 @@ test('a gap within a sender group opens the nearest message menu', async ({
   await expect(menu).toHaveCount(0)
 })
 
-test('the thinking header stays compact until Delete Message is previewed', async ({
-  page,
-}) => {
+test('the thinking header stays compact until Delete Message is previewed', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&thinkingWork=single')
   const header = page.locator('[data-slot="message-header"]')
   const highlight = page.locator('[data-slot="message-highlight"]')
@@ -417,10 +403,10 @@ test('the thinking header stays compact until Delete Message is previewed', asyn
   async function isCompact() {
     const box = await highlight.boundingBox()
     return Boolean(
-      box &&
-      box.x <= labelBox.x &&
-      box.x + box.width >= labelBox.x + labelBox.width &&
-      box.x + box.width < rowBox.x + rowBox.width,
+      box
+        && box.x <= labelBox.x
+        && box.x + box.width >= labelBox.x + labelBox.width
+        && box.x + box.width < rowBox.x + rowBox.width,
     )
   }
 
@@ -462,9 +448,7 @@ async function bottomOf(locator: Locator) {
 }
 
 for (const mixed of [false, true]) {
-  test(`work sums thinking durations and reveals every thinking block (mixed=${mixed})`, async ({
-    page,
-  }) => {
+  test(`work sums thinking durations and reveals every thinking block (mixed=${mixed})`, async ({ page }) => {
     await page.goto(
       `/?fixture=notes&id=notes&thinkingWork${mixed ? '&mixedThinking' : ''}`,
     )
@@ -512,9 +496,7 @@ function headerGeometry(trigger: Locator) {
   })
 }
 
-test('expanding and collapsing todos keeps the header in place', async ({
-  page,
-}) => {
+test('expanding and collapsing todos keeps the header height steady', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&todoWork')
   await page.locator('[data-slot="work-block"]').click()
   const trigger = page.getByRole('button', { name: /^Update todos/ })
@@ -523,17 +505,18 @@ test('expanding and collapsing todos keeps the header in place', async ({
   const collapsed = await headerGeometry(trigger)
   await trigger.click()
   await expect(task).toBeVisible()
-  expect(await headerGeometry(trigger)).toEqual(collapsed)
+  await expect
+    .poll(async () => (await headerGeometry(trigger)).top)
+    .toBeGreaterThan(collapsed.top)
+  expect((await headerGeometry(trigger)).height).toBe(collapsed.height)
   const item = await page.getByRole('listitem').boundingBox()
   expect(item!.x).toBeGreaterThan((await trigger.boundingBox())!.x + 20)
   await trigger.click()
   await expect(task).toBeHidden()
-  expect(await headerGeometry(trigger)).toEqual(collapsed)
+  await expect.poll(() => headerGeometry(trigger)).toEqual(collapsed)
 })
 
-test('failed tools show a label and keep error details collapsed', async ({
-  page,
-}) => {
+test('failed tools show a label and keep error details collapsed', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&todoWork=malformed')
   await page.locator('[data-slot="work-block"]').click()
 
@@ -559,12 +542,17 @@ test('failed tools show a label and keep error details collapsed', async ({
   ]
   for (const { name, error, input } of failures) {
     const trigger = page.getByRole('button', { name, exact: true })
-    const detail = page.getByText(error, { exact: true })
+    const block = trigger.locator('xpath=ancestor::*[@data-slot="tool-block"]')
+    const detail = block.getByText(error, { exact: true })
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
     await expect(detail).toBeHidden()
     await trigger.click()
     await expect(detail).toBeVisible()
-    if (input) await expect(page.getByText(input)).toBeVisible()
+    if (input) {
+      await block.getByRole('button', { name: 'Input', exact: true }).click()
+      await block.getByRole('tab', { name: 'Raw', exact: true }).click()
+      await expect(block.getByText(input)).toBeVisible()
+    }
     await trigger.click()
     await expect(detail).toBeHidden()
   }
@@ -572,13 +560,10 @@ test('failed tools show a label and keep error details collapsed', async ({
   await expect(page.getByText('The todo update failed.')).toBeVisible()
 })
 
-test('transcript chevrons reveal on hover and keyboard focus', async ({
-  page,
-}) => {
+test('transcript chevrons reveal on hover and keyboard focus', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&fileChanges')
   const work = page.locator('[data-slot="work-block"]')
-  const chevron = (trigger: Locator) =>
-    trigger.locator('.chat-collapsible-chevron')
+  const chevron = (trigger: Locator) => trigger.locator('.chat-collapsible-chevron')
   await expect(chevron(work)).toHaveCSS('opacity', '0')
   await expect(chevron(work)).toHaveCSS('transition-property', /opacity/)
   await work.hover()
@@ -618,9 +603,7 @@ test.describe('touch transcript', () => {
   })
 })
 
-test('file changes share a list with independent, persistent diff toggles', async ({
-  page,
-}) => {
+test('file changes share a list with independent, persistent diff toggles', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&fileChanges')
   const work = page.locator('[data-slot="work-block"]')
   await work.click()
@@ -687,7 +670,7 @@ test('work details grow upward at the bottom', async ({ page }) => {
     .poll(() =>
       page.evaluate(
         () => document.documentElement.scrollHeight - innerHeight - scrollY,
-      ),
+      )
     )
     .toBeLessThanOrEqual(1)
 
@@ -722,9 +705,7 @@ test('work details grow upward at the bottom', async ({ page }) => {
   expect(end).toBeGreaterThan(start + 20)
 })
 
-test('preparing a work summary keeps the existing reply visible in place', async ({
-  page,
-}) => {
+test('preparing a work summary keeps the existing reply visible in place', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 690 })
   await page.goto('/?fixture=notes&id=notes&tailWork')
   const work = page.locator('[data-slot="work-block"]')
@@ -790,9 +771,7 @@ async function samplePreparingWork(work: Locator, reply: Locator) {
 }
 
 for (const phase of ['preparing', 'opening', 'open'] as const) {
-  test(`collapsing work at the tail preserves position without bouncing (phase=${phase})`, async ({
-    page,
-  }) => {
+  test(`collapsing work at the tail preserves position without bouncing (phase=${phase})`, async ({ page }) => {
     await page.goto('/?fixture=notes&id=notes&tailWork&singleEdit')
     const work = page.locator('[data-slot="work-block"]')
     await expect(work).toBeVisible()
@@ -804,7 +783,7 @@ for (const phase of ['preparing', 'opening', 'open'] as const) {
           const bottom = document.documentElement.scrollHeight - innerHeight
           window.scrollTo(0, bottom)
           return bottom - scrollY
-        }),
+        })
       )
       .toBeLessThanOrEqual(1)
     await expect(work).toBeInViewport({ ratio: 1 })
@@ -827,10 +806,9 @@ async function collapseWorkAtPhase(
     const button = trigger as HTMLButtonElement
     const list = button.closest('[data-row-key]')!.parentElement!
     const selector = '[data-work-id] [data-slot="virtualized-row-transition"]'
-    const rowInPhase =
-      phase === 'open'
-        ? `${selector}:not([data-state])`
-        : `${selector}[data-state="${phase}"]`
+    const rowInPhase = phase === 'open'
+      ? `${selector}:not([data-state])`
+      : `${selector}[data-state="${phase}"]`
     const originalY = scrollY
     const frame = () => new Promise(requestAnimationFrame)
 
@@ -862,9 +840,7 @@ async function collapseWorkAtPhase(
   }, phase)
 }
 
-test('one summary expands both adjacent assistant messages', async ({
-  page,
-}) => {
+test('one summary expands both adjacent assistant messages', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&groupedWork')
   const work = page.locator('[data-slot="work-block"]')
   await expect(work).toHaveAccessibleName('Expand work: Read 1 file')
@@ -877,9 +853,7 @@ test('one summary expands both adjacent assistant messages', async ({
   await expect(details).toHaveCount(0)
 })
 
-test('the gap above the next work summary shrinks with the closing details', async ({
-  page,
-}) => {
+test('the gap above the next work summary shrinks with the closing details', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&groupedWork=separated')
   const first = page.locator('[data-slot="work-block"]').first()
   const detail = page.locator('[data-work-id]')
@@ -916,9 +890,7 @@ function gapAfterWorkSummary(summary: Locator) {
   })
 }
 
-test('closing work at the expanded bottom waits for rows without a scroll jump', async ({
-  page,
-}) => {
+test('closing work at the expanded bottom waits for rows without a scroll jump', async ({ page }) => {
   await page.clock.install()
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/?fixture=notes&id=notes&tailWork&singleEdit')
@@ -936,7 +908,7 @@ test('closing work at the expanded bottom waits for rows without a scroll jump',
         const height = document.documentElement.scrollHeight
         window.scrollTo(0, height)
         return document.documentElement.scrollHeight - innerHeight - scrollY
-      }),
+      })
     )
     .toBeLessThanOrEqual(1)
   await expect(work).toBeInViewport({ ratio: 1 })
@@ -949,8 +921,7 @@ test('closing work at the expanded bottom waits for rows without a scroll jump',
   await page.clock.runFor(300)
   await expect(closing).toHaveCount(2)
 
-  const { removalY, settledY, distanceFromBottom } =
-    await finishWorkCollapse(closing)
+  const { removalY, settledY, distanceFromBottom } = await finishWorkCollapse(closing)
   expect(distanceFromBottom).toBeLessThanOrEqual(1)
   expect(removalY).toBeGreaterThanOrEqual(settledY - 1)
 })
@@ -991,15 +962,12 @@ async function finishWorkCollapse(closing: Locator) {
     return {
       removalY,
       settledY: window.scrollY,
-      distanceFromBottom:
-        document.documentElement.scrollHeight - innerHeight - scrollY,
+      distanceFromBottom: document.documentElement.scrollHeight - innerHeight - scrollY,
     }
   })
 }
 
-test('searching is local and opening a result records its message link', async ({
-  page,
-}) => {
+test('searching is local and opening a result records its message link', async ({ page }) => {
   const session = '/?fixture=notes&id=notes&liveAuthors'
   await page.goto(session)
   await expect(

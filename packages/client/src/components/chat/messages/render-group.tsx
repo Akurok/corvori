@@ -5,18 +5,18 @@ import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
 import { isReasoningUIPart, isTextUIPart, isToolUIPart, type UIMessage } from 'ai'
 import { memo } from 'react'
 
-import { READ_ATTACHMENT_TOOL_NAME, SHELL_TOOL_NAME, TASK_TOOL_NAME } from '@cv/core/tool-names'
+import { READ_ATTACHMENT_TOOL_NAME, TASK_TOOL_NAME } from '@cv/core/tool-names'
 import { SubagentReportBlock } from '../subagents/subagent-report-block'
 import { FileBlock } from './file-block'
 import { FileLinkBlock } from './file-link-block'
 import { PlanLinkBlock } from './plan-link-block'
 import { ReasoningBlock } from './reasoning-block'
+import { ShellReportBlock } from './shell-report-block'
 import { SummaryBlock } from './summary-block'
 import { TextBlock } from './text-block'
 import { FileChangeGroupBlock } from './tools/file-change-group-block'
 import { ReadAttachmentBlock } from './tools/read-attachment-block'
 import { ReadFileBlock } from './tools/read-file-block'
-import { ShellGroupBlock } from './tools/shell-group-block'
 import { SubagentGroupBlock } from './tools/subagent-group-block'
 import { ToolPartBlock } from './tools/tool-part-block'
 
@@ -49,16 +49,6 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
           parts={group.parts}
           messageId={props.message.id}
           toolErrors={partMeta?.toolErrors}
-        />
-      )
-    }
-    if (group.toolName === SHELL_TOOL_NAME) {
-      return (
-        <ShellGroupBlock
-          parts={group.parts}
-          messageId={props.message.id}
-          toolErrors={partMeta?.toolErrors}
-          alwaysExpand={props.message.role === 'user'}
         />
       )
     }
@@ -105,8 +95,8 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
 
   if (isShellReportPart(part)) {
     return (
-      <ShellGroupBlock
-        parts={[part as ShellReportPart]}
+      <ShellReportBlock
+        part={part as ShellReportPart}
         messageId={props.message.id}
       />
     )
@@ -132,6 +122,7 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
         part={part}
         messageId={props.message.id}
         forceError={forceError}
+        alwaysExpand={props.message.role === 'user'}
       />
     )
   }
