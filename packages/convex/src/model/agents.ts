@@ -25,6 +25,7 @@ import { start as startFileOperation } from './skills/operations'
 import { prepareHomeRemoval } from './skills/removal'
 import { stopForSession } from './stream/lifecycle'
 import { refreshAgentName } from './tasks/definitions'
+import { saveItemCategory } from './userCategories'
 
 /** What the agent pickers and lists render. */
 export type AgentSummary = Pick<
@@ -96,7 +97,14 @@ export async function exportData(
 }
 
 export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
-  const { prompts, reminderPrompts, compactionPrompts, impersonationPrompts, ...rest } = args // prettier-ignore
+  const {
+    prompts,
+    reminderPrompts,
+    compactionPrompts,
+    impersonationPrompts,
+    categoryEdit,
+    ...rest
+  } = args
   assertCustomCssCap(rest.customCss)
   assertShellPathCap(rest.shell)
 
@@ -141,12 +149,15 @@ export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
     }
   }
 
+  if (categoryEdit) {
+    await saveItemCategory(ctx, { kind: 'agent', ref: agentId }, categoryEdit)
+  }
   return agentId
 }
 
 export async function update(
   ctx: AuthMutationCtx,
-  { agentId, unset, ...patch }: UpdateAgentArgs,
+  { agentId, unset, categoryEdit, ...patch }: UpdateAgentArgs,
 ) {
   const agent = await requireOwned(ctx, agentId)
 
@@ -181,6 +192,9 @@ export async function update(
   await ctx.db.patch(agentId, { ...patch, ...cleared })
   if (patch.name && patch.name !== agent.name)
     await refreshAgentName(ctx, agentId, patch.name)
+  if (categoryEdit) {
+    await saveItemCategory(ctx, { kind: 'agent', ref: agentId }, categoryEdit)
+  }
 }
 
 export async function remove(

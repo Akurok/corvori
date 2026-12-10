@@ -223,21 +223,33 @@ test('updates session effort before saving and rolls back a rejected change', as
   await expect(low).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('creates and assigns an agent category from Profile', async ({ page }) => {
+test('agent category creation follows the profile settings draft', async ({ page }) => {
   const errors: Error[] = []
   page.on('pageerror', (error) => errors.push(error))
   await page.goto('/?fixture=provider-connections&agentOverrides&agentProfile')
   const category = page.getByRole('combobox', { name: 'Category', exact: true })
   await expect(category).toHaveText('Uncategorized')
-  await category.click()
   const search = page.getByRole('combobox', { name: 'Search or create categories' })
-  await search.fill('Review')
-  await search.press('Enter')
-  await expect(category).toHaveText('Review')
-  expect(errors).toEqual([])
+  const dirty = page.getByLabel('Agent settings draft dirty')
+  async function stageCategory() {
+    await category.click()
+    await search.fill('Review')
+    await search.press('Enter')
+    await expect(category).toHaveText('Review')
+    await expect(dirty).toHaveText('true')
+  }
+
+  await stageCategory()
+  await page.getByRole('button', { name: 'Discard agent settings' }).click()
+  await expect(category).toHaveText('Uncategorized')
+  await expect(dirty).toHaveText('false')
+  await stageCategory()
+  await page.getByRole('button', { name: 'Save agent settings' }).click()
+  await expect(dirty).toHaveText('false')
 
   await page.getByRole('button', { name: 'Select agent', exact: true }).click()
   const review = page.getByRole('region', { name: 'Review', exact: true })
   await expect(review.getByRole('button', { name: 'Inherited agent', exact: true }))
     .toBeVisible()
+  expect(errors).toEqual([])
 })

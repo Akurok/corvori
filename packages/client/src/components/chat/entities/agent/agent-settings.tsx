@@ -225,7 +225,7 @@ function AgentSettingsDialog() {
     if (newAgent) draft.flush(values)
     const savedId = await persistSettings(values)
 
-    form.reset(values)
+    form.reset({ ...values, categoryEdit: null })
     draft.clear()
     setPendingAvatar(null)
     setAvatarCleared(false)
@@ -312,7 +312,8 @@ function AgentSettingsDialog() {
 
                 <SettingsTabs.Content value='profile'>
                   <ProfileSettings
-                    agentId={!newAgent && !loading ? liveAgent?._id : undefined}
+                    agentId={newAgent ? getCreatedAgentId(userId) : liveAgent?._id}
+                    loading={!newAgent && loading}
                     control={form.control}
                     avatarId={editingAgent?.avatarId}
                     pendingAvatar={pendingAvatar}

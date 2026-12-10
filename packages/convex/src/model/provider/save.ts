@@ -1,5 +1,6 @@
 import { modelMetadata } from '@cv/core/discovered-model'
 import type { DiscoveredModel } from '@cv/core/model-discovery'
+import { modelReference } from '@cv/core/model-reference'
 import { providerFeatures } from '@cv/core/provider-registry'
 
 import { internal } from '../../_generated/api'
@@ -12,7 +13,7 @@ import type {
 } from '../../validators/providers'
 import * as Credentials from '../credentials'
 import { refreshForOwner } from '../session/models'
-import { renameModels } from '../userCategories'
+import { renameModels, saveItemCategory } from '../userCategories'
 import * as Providers from './connections'
 import { completeDiscovery } from './discoveryState'
 import { requireProviderKey } from './known'
@@ -68,6 +69,12 @@ export async function saveProviders(
     result.push(await saveConnection(ctx, input, renames))
 
   await renameModels(ctx, ctx.userId, renames)
+  for (const [index, { providerId }] of result.entries()) {
+    for (const { modelId, edit } of args.connections[index].modelCategoryEdits ?? []) {
+      const ref = modelReference(providerId, modelId)
+      await saveItemCategory(ctx, { kind: 'model', ref }, edit)
+    }
+  }
   await refreshForOwner(ctx, ctx.userId, renames)
   return result
 }
@@ -89,6 +96,7 @@ async function saveConnection(
     previewId,
     configRevision,
     modelRenames,
+    modelCategoryEdits: _modelCategoryEdits,
     ...fields
   } = input
 

@@ -93,6 +93,10 @@ export const modelEntrySchema = z
     id: z.string(),
     _clientId: z.string().optional(),
     _savedId: z.string().optional(),
+    categoryEdit: z.discriminatedUnion('action', [
+      z.object({ action: z.literal('assign'), categoryId: z.string().nullable() }),
+      z.object({ action: z.literal('createCategory'), name: z.string() }),
+    ]).nullish(),
     label: z.string().optional(),
     contextWindow: z
       .number()

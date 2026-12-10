@@ -108,7 +108,10 @@ export function ModelRow({
         />
         <CategorySetting
           key={modelRef}
-          item={modelRef ? { kind: 'model', ref: modelRef } : undefined}
+          kind="model"
+          itemRef={modelRef}
+          value={model.categoryEdit}
+          onChange={(categoryEdit) => onChange({ categoryEdit })}
         />
         <ContextWindowField
           value={model.contextWindow}

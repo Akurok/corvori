@@ -12,6 +12,7 @@ import { ModelPicker } from '@/components/chat/models/model-picker'
 import { ChatAgentPicker } from '@/components/chat/sessions/chat-agent-picker'
 import { Input, RippleButton, SettingsList } from '@/components/ui'
 import '@/globals.css'
+import { useAgentSettingsPersistence } from '@/hooks/chat/agent-settings-save'
 import { useUserSettingsPersistence } from '@/hooks/chat/user-settings-persistence'
 import { providerForm } from '@/lib/provider-settings'
 import { api } from '@cv/convex/_generated/api'
@@ -43,24 +44,39 @@ export function ProviderConnectionsFixture() {
 
 function AgentOverrides() {
   const form = useForm<AgentFormValues>({ defaultValues: newAgentFormValues() })
+  const agentId = 'inherited' as Id<'agents'>
+  const persist = useAgentSettingsPersistence({
+    agentId,
+    newAgent: false,
+    pendingAvatar: null,
+    avatarCleared: false,
+  })
   return (
     <main className="bg-background text-foreground min-h-screen p-8">
       <ChatAgentPicker />
       {new URLSearchParams(location.search).has('agentProfile') && (
         <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            throw new Error('Category changes must avoid submitting the profile')
-          }}
+          onSubmit={form.handleSubmit(async (values) => {
+            await persist(values)
+            form.reset({ ...values, categoryEdit: null })
+          })}
         >
           <ProfileSettings
-            agentId={'inherited' as Id<'agents'>}
+            agentId={agentId}
+            loading={false}
             control={form.control}
             pendingAvatar={null}
             avatarCleared={false}
             onStageAvatar={() => {}}
             onClearAvatar={() => {}}
           />
+          <RippleButton type="submit">Save agent settings</RippleButton>
+          <RippleButton type="button" onClick={() => form.reset()}>
+            Discard agent settings
+          </RippleButton>
+          <output aria-label="Agent settings draft dirty">
+            {String(form.formState.isDirty)}
+          </output>
         </form>
       )}
       <SettingsList>

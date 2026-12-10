@@ -12,13 +12,14 @@ import {
   getSavedModel,
 } from '@cv/convex/model/provider/providers'
 import { ensureConnection, saveProviders } from '@cv/convex/model/provider/save'
+import { list as listCategories } from '@cv/convex/model/userCategories'
 import { discoveryFingerprint } from '@cv/core/discovery-fingerprint'
 import { modelReference } from '@cv/core/model-reference'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import { expect, test } from 'bun:test'
 import { providerFixture } from '~/tests/helpers/provider-db'
 
-test('saving an edited model ID updates chat selections for that connection', async () => {
+test('saving an edited model ID updates chat selections and applies its category draft', async () => {
   const { ctx } = providerFixture()
   const models = [{ id: 'old' }]
   const id = await create(ctx, { key: 'openai', enabled: true, models })
@@ -52,7 +53,16 @@ test('saving an edited model ID updates chat selections for that connection', as
   const selected = await select(modelReference(id, 'old'))
   const otherSelection = await select(modelReference(other, 'old'))
   const draft = providerForm((await list(ctx))[0])
-  draft.models[0] = { ...draft.models[0], id: 'new', label: 'New model' }
+  draft.models[0] = {
+    ...draft.models[0],
+    id: 'new',
+    label: 'New model',
+    categoryEdit: { action: 'createCategory', name: 'Work' },
+  }
+  draft.models.push({
+    id: 'another',
+    categoryEdit: { action: 'createCategory', name: 'work' },
+  })
 
   await saveProviders(ctx, {
     connections: [providerSaveInput(draft)],
@@ -69,6 +79,12 @@ test('saving an edited model ID updates chat selections for that connection', as
   expect((await ctx.db.get(recent))?.recentModel).toBe(
     modelReference(id, 'new'),
   )
+  const { model: { categories, items } } = await listCategories(ctx)
+  expect(categories).toMatchObject([{ name: 'Work' }])
+  expect(items).toEqual([
+    { ref: modelReference(id, 'new'), categoryId: categories[0].id },
+    { ref: modelReference(id, 'another'), categoryId: categories[0].id },
+  ])
 })
 
 test('global batch save preserves identities and credentials and accepts duplicate default names', async () => {

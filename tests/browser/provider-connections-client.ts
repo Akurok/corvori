@@ -1,4 +1,6 @@
 import type { ProviderFormValues } from '@/components/chat/entities/user/settings-schema'
+import type { UpdateAgentArgs } from '@cv/convex/validators/agents'
+import type { SaveProvidersArgs } from '@cv/convex/validators/providers'
 import type {
   CategoryEdit, CategoryKind, ItemEdit, PickerItem, PickerOrganization,
 } from '@cv/convex/validators/userCategories'
@@ -259,6 +261,12 @@ export const providerConnectionsClient = {
       update()
       return
     }
+    if (name === 'agents:update') {
+      const { agentId, categoryEdit } = args as UpdateAgentArgs
+      if (categoryEdit) editItem({ kind: 'agent', ref: agentId }, categoryEdit)
+      update()
+      return
+    }
     if (name === 'settings:editUserCategory') {
       editCategory(args.kind as CategoryKind, args.edit as CategoryEdit)
       update()
@@ -297,8 +305,8 @@ export const providerConnectionsClient = {
       rows = rows.filter(
         (row) => !removed.some((item) => item.providerId === row._id),
       )
-      const result = (args.connections as Record<string, unknown>[]).map(
-        (input) => {
+      const result = (args.connections as SaveProvidersArgs['connections']).map(
+        ({ modelCategoryEdits, ...input }) => {
           const id = (input.providerId as string) || create(input)
           rows = rows.map((row) =>
             row._id === id
@@ -310,6 +318,9 @@ export const providerConnectionsClient = {
                 } as Row)
               : row,
           )
+          for (const { modelId, edit } of modelCategoryEdits ?? []) {
+            editItem({ kind: 'model', ref: modelReference(id, modelId) }, edit)
+          }
           return {
             clientId: input.clientId,
             providerId: id,

@@ -12,7 +12,7 @@ const UNCATEGORIZED = 'uncategorized'
 const SEARCH_THRESHOLD = 3
 
 type CategoryPickerProps = {
-  categories: PickerOrganization['categories']
+  categories: (PickerOrganization['categories'][number] & { draft?: boolean })[]
   value?: string
   onChange: (categoryId: string | null) => void
   onCreate?: (name: string) => Promise<void>
@@ -69,7 +69,7 @@ export function CategoryPicker({
   async function createCategory() {
     if (!onCreate || !canCreate || creating) return
     const version = openVersion.current
-    // Keep the current results through the save and the closing transition.
+    // Keep the current results through creation and the closing transition.
     setSnapshot({ categories, value })
     setCreating(true)
     try {
@@ -138,7 +138,7 @@ export function CategoryPicker({
           {/* cmdk sorts wrapped items as rows inside a group. */}
           <Combobox.Group className='p-0'>
             <Combobox.Item value={UNCATEGORIZED}>Uncategorized</Combobox.Item>
-            {visibleCategories.map(({ id, name }) => (
+            {visibleCategories.map(({ id, name, draft }) => (
               <div
                 key={id}
                 className='group/category-row relative hidden has-data-[slot=command-item]:block'
@@ -150,22 +150,24 @@ export function CategoryPicker({
                 >
                   {name}
                 </Combobox.Item>
-                <div
-                  className='absolute inset-y-0 right-1 flex items-center'
-                  onKeyDown={(event) => {
-                    // Keep menu keystrokes from selecting a cmdk option.
-                    if (event.key !== 'Escape' && event.key !== 'Tab') {
-                      event.stopPropagation()
-                    }
-                  }}
-                >
-                  <CategoryActions
-                    id={id}
-                    name={name}
-                    triggerClassName='hover:bg-m3-surface-container-highest data-popup-open:bg-m3-surface-container-highest'
-                    onEdit={edit}
-                  />
-                </div>
+                {!draft && (
+                  <div
+                    className='absolute inset-y-0 right-1 flex items-center'
+                    onKeyDown={(event) => {
+                      // Keep menu keystrokes from selecting a cmdk option.
+                      if (event.key !== 'Escape' && event.key !== 'Tab') {
+                        event.stopPropagation()
+                      }
+                    }}
+                  >
+                    <CategoryActions
+                      id={id}
+                      name={name}
+                      triggerClassName='hover:bg-m3-surface-container-highest data-popup-open:bg-m3-surface-container-highest'
+                      onEdit={edit}
+                    />
+                  </div>
+                )}
               </div>
             ))}
           </Combobox.Group>

@@ -36,8 +36,7 @@ export const pickerItem = v.union(
   v.object({ kind: v.literal('model'), ref: v.string() }),
 )
 
-export const itemEdit = v.union(
-  v.object({ action: v.literal('pin'), pinned: v.boolean() }),
+export const itemCategoryEdit = v.union(
   v.object({ action: v.literal('createCategory'), name: v.string() }),
   v.object({
     action: v.literal('assign'),
@@ -45,9 +44,15 @@ export const itemEdit = v.union(
   }),
 )
 
+export const itemEdit = v.union(
+  v.object({ action: v.literal('pin'), pinned: v.boolean() }),
+  ...itemCategoryEdit.members,
+)
+
 export type CategoryKind = Infer<typeof categoryKind>
 export type CategoryEdit = Infer<typeof categoryEdit>
 export type PickerItem = Infer<typeof pickerItem>
 export type ItemEdit = Infer<typeof itemEdit>
+export type ItemCategoryEdit = Infer<typeof itemCategoryEdit>
 export type PickerOrganization = Infer<typeof organization>
 export type PickerItemPreferences = Infer<typeof itemPreferences>

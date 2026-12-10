@@ -14,6 +14,7 @@ export function providerForm(
       ...model,
       _clientId: `${connection._id}:${model.id}`,
       _savedId: model.id,
+      categoryEdit: null,
     })),
   }
 }
@@ -21,7 +22,7 @@ export function providerForm(
 export function providerInput(value: ProviderFormValues) {
   const parsed = providerSchema.parse(value)
   const models = parsed.models.map(
-    ({ _clientId: _, _savedId: _saved, ...model }) => model,
+    ({ _clientId: _, _savedId: _saved, categoryEdit: _categoryEdit, ...model }) => model,
   )
   return {
     key: parsed.id,
@@ -41,6 +42,9 @@ export function providerSaveInput(value: ProviderFormValues) {
     const to = model.id.trim()
     return from && from !== to ? [{ from, to }] : []
   })
+  const modelCategoryEdits = value.models.flatMap(({ id, categoryEdit }) =>
+    categoryEdit ? [{ modelId: id.trim(), edit: categoryEdit }] : []
+  )
   return {
     ...providerInput(value),
     clientId: value._clientId ?? value.connectionId!,
@@ -48,6 +52,7 @@ export function providerSaveInput(value: ProviderFormValues) {
     configRevision: value.configRevision,
     previewId: value.previewId as Id<'discoveryPreviews'> | undefined,
     modelRenames: modelRenames.length ? modelRenames : undefined,
+    modelCategoryEdits: modelCategoryEdits.length ? modelCategoryEdits : undefined,
   }
 }
 

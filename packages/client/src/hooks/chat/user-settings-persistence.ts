@@ -145,7 +145,11 @@ export function useUserSettingsPersistence({
       )!
       return {
         ...row,
-        models: row.models.map((model) => ({ ...model, _savedId: model.id })),
+        models: row.models.map((model) => ({
+          ...model,
+          _savedId: model.id,
+          categoryEdit: null,
+        })),
         apiKey: undefined,
         hasKey: row.apiKey !== undefined ? !!row.apiKey : row.hasKey,
         connectionId: saved.providerId,

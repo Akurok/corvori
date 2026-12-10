@@ -9,6 +9,7 @@ import {
 import { reasoningEffortValidator } from './providers'
 import { reminderPromptValidator } from './reminders'
 import { overridableFields } from './settings'
+import { itemCategoryEdit } from './userCategories'
 
 /** Agent approvals merged into every session's approvals. */
 export const agentAutoApproveValidator = v.object({
@@ -51,6 +52,7 @@ export const agentMutableFieldsValidator = {
 
 export const createAgentArgsValidator = v.object({
   name: v.string(),
+  categoryEdit: v.optional(itemCategoryEdit),
   prompts: v.optional(v.array(promptItemValidator)),
   reminderPrompts: v.optional(v.array(reminderPromptValidator)),
   compactionPrompts: v.optional(v.array(promptValidator)),
@@ -75,6 +77,7 @@ export const agentKeyValidator = v.union(
 export const updateAgentArgsValidator = v.object({
   agentId: v.id('agents'),
   name: v.optional(v.string()),
+  categoryEdit: v.optional(itemCategoryEdit),
   /** Field names whose values should be cleared. */
   unset: v.optional(v.array(agentKeyValidator)),
   ...agentMutableFieldsValidator,

@@ -35,13 +35,18 @@ afterEach(() => setEditingAgentId('owner', null))
 test('New stays local and Save submits all settings in one create', async () => {
   const backend = actions()
   const values = newAgentFormValues()
+  values.categoryEdit = { action: 'createCategory', name: 'Work' }
   startNewAgent('owner')
   expect(backend.create).not.toHaveBeenCalled()
 
   expect(await persistAgentSettings('owner', values, options, backend)).toBe(ID)
   expect(backend.create).toHaveBeenCalledTimes(1)
   expect(backend.create).toHaveBeenCalledWith(
-    expect.objectContaining({ name: 'New agent', prompts: values.prompts }),
+    expect.objectContaining({
+      name: 'New agent',
+      prompts: values.prompts,
+      categoryEdit: values.categoryEdit,
+    }),
   )
   expect(backend.update).not.toHaveBeenCalled()
   expect(backend.savePromptSets).not.toHaveBeenCalled()

@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test'
 
 async function openSavedModelEditor(page: Page) {
   await page.goto('/?fixture=provider-connections')
+  await page.getByRole('button', { name: 'Cancel settings' }).click()
   await page.getByRole('button', { name: 'Expand Personal API' }).press('Enter')
   const model = page.getByRole('button', { name: /expand same model/i })
   await model.press('Enter')
@@ -22,29 +23,52 @@ async function createCategory(page: Page, picker: Locator, name: string) {
     .toHaveCount(0)
 }
 
-test('creates and changes a category for a saved model from its editor', async ({ page }) => {
+async function saveSettings(page: Page) {
+  await page.getByRole('button', { name: 'Save global settings' }).click()
+  await expect(page.getByLabel('Settings draft dirty')).toHaveText('false')
+}
+
+test('model category creation and assignment follow the settings draft', async ({ page }) => {
   const category = await openSavedModelEditor(page)
+  const discard = page.getByRole('button', { name: 'Cancel settings' })
+  const dirty = page.getByLabel('Settings draft dirty')
   await expect(category).toHaveText('Uncategorized')
   await page.getByPlaceholder('e.g. model-id', { exact: true }).fill('draft-id')
   await createCategory(page, category, 'Daily work')
+  await expect(dirty).toHaveText('true')
   await expect(page.getByLabel('Global saved value')).toBeEmpty()
 
-  await page.getByRole('button', { name: 'Cancel settings' }).click()
+  await discard.click()
   await expect(
     page.getByPlaceholder('e.g. model-id', { exact: true }),
   ).toHaveValue('same')
+  await expect(category).toHaveText('Uncategorized')
+  await createCategory(page, category, 'Daily work')
+  await saveSettings(page)
+
   await expect(category).toHaveText('Daily work')
+  await category.click()
+  await page.getByRole('option', { name: 'Uncategorized', exact: true }).click()
+  await expect(category).toHaveText('Uncategorized')
+  await expect(dirty).toHaveText('true')
+  await discard.click()
+  await expect(category).toHaveText('Daily work')
+
+  await category.click()
+  await page.getByRole('option', { name: 'Uncategorized', exact: true }).click()
+  await saveSettings(page)
   await category.click()
   await page.getByRole('option', { name: 'Daily work', exact: true }).click()
-  await expect(category).toHaveText('Uncategorized')
-  await category.click()
-  await page.getByRole('option', { name: 'Daily work' }).click()
   await expect(category).toHaveText('Daily work')
+  await expect(dirty).toHaveText('true')
+  await discard.click()
+  await expect(category).toHaveText('Uncategorized')
 })
 
 test('renames and deletes a model category without selecting its row', async ({ page }) => {
   const category = await openSavedModelEditor(page)
   await createCategory(page, category, 'Daily work')
+  await saveSettings(page)
 
   await category.click()
   await expect(page.getByRole('combobox', { name: 'Search or create categories' }))
@@ -68,7 +92,7 @@ test('renames and deletes a model category without selecting its row', async ({ 
   const remove = page.getByRole('dialog', { name: 'Delete category' })
   await expect(remove).toContainText('Its items will move to Uncategorized.')
   await remove.getByRole('button', { name: 'Cancel' }).click()
-  await expect(remove).toBeHidden()
+  await expect(page.locator('[data-slot=dialog-content]')).toHaveCount(0)
   await expect(category).toBeFocused()
   await expect(category).toHaveText('Projects')
 
@@ -85,7 +109,9 @@ test('category search offers creation beside partial matches and resets on reope
   const category = await openSavedModelEditor(page)
   const search = page.getByRole('combobox', { name: 'Search or create categories' })
   await createCategory(page, category, 'Daily work')
+  await saveSettings(page)
   await createCategory(page, category, 'Review')
+  await saveSettings(page)
   await category.click()
   await expect(search).toBeFocused()
   await expect(page.getByRole('option', { name: 'Review', exact: true })).toBeVisible()
@@ -112,6 +138,7 @@ test('keeps the Create action visible and reachable while categories scroll', as
   const category = await openSavedModelEditor(page)
   for (const suffix of ['Daily', 'Review', 'Writing', 'Research', 'Drafts', 'Notes']) {
     await createCategory(page, category, `Work ${suffix}`)
+    await saveSettings(page)
   }
 
   await category.click()

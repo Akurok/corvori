@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { error } from '../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
 import { generateId } from '../lib/utils'
-import type { CategoryEdit, CategoryKind, ItemEdit, PickerItem, PickerItemPreferences, PickerOrganization } from '../validators/userCategories'
+import type { CategoryEdit, CategoryKind, ItemCategoryEdit, ItemEdit, PickerItem, PickerItemPreferences, PickerOrganization } from '../validators/userCategories'
 import { listProviders } from './provider/connections'
 import { findLink } from './session/agents'
 import { getMember } from './session/memberships'
@@ -70,7 +70,7 @@ function validateName(
   edit: Exclude<CategoryEdit, { action: 'remove' }>,
 ) {
   const name = edit.name.trim()
-  const key = name.toLowerCase()
+  const key = categoryNameKey(name)
   if (!name || name.length > 64) error('Enter a category name up to 64 characters', 400)
   if (key === 'pinned' || key === 'uncategorized') {
     error('That category name is reserved', 400)
@@ -78,10 +78,14 @@ function validateName(
   if (
     categories.some((category) =>
       category.id !== ('id' in edit ? edit.id : null)
-      && category.name.toLowerCase() === key
+      && categoryNameKey(category.name) === key
     )
   ) error('A category with that name already exists', 409)
   return name
+}
+
+function categoryNameKey(name: string) {
+  return name.trim().toLowerCase()
 }
 
 function keepPreference(item: PickerItemPreferences) {
@@ -157,15 +161,35 @@ export async function editCategory(ctx: AuthMutationCtx, { kind, edit }: Categor
 
 type ItemArgs = { item: PickerItem; edit: ItemEdit }
 
-export async function editItem(ctx: AuthMutationCtx, { item, edit }: ItemArgs) {
+export function editItem(ctx: AuthMutationCtx, args: ItemArgs) {
+  return saveItem(ctx, args, false)
+}
+
+/** Reuses a category if another draft or an earlier save already created it. */
+export function saveItemCategory(
+  ctx: AuthMutationCtx,
+  item: PickerItem,
+  edit: ItemCategoryEdit,
+) {
+  return saveItem(ctx, { item, edit }, true)
+}
+
+async function saveItem(
+  ctx: AuthMutationCtx,
+  { item, edit }: ItemArgs,
+  reuseCategory: boolean,
+) {
   await requireVisible(ctx, item)
   const doc = await read(ctx, ctx.userId)
   const { categories, items } = doc?.[item.kind] ?? emptyOrganization
-  const categoryId = edit.action === 'assign' ? edit.categoryId : null
+  const existing = reuseCategory && edit.action === 'createCategory'
+    ? categories.find(({ name }) => categoryNameKey(name) === categoryNameKey(edit.name))
+    : undefined
+  const categoryId = edit.action === 'assign' ? edit.categoryId : existing?.id ?? null
   if (categoryId !== null && !categories.some((category) => category.id === categoryId)) {
     error('Category not found', 404)
   }
-  const created = edit.action === 'createCategory'
+  const created = edit.action === 'createCategory' && !existing
     ? newCategory(categories, edit.name)
     : undefined
 
