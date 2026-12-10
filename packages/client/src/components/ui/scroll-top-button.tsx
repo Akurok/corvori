@@ -1,7 +1,7 @@
 import { useScroll } from '@/hooks'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronUpIcon } from 'lucide-react'
+import { ChevronUpIcon } from '@/components/ui/icons'
 
 import { RippleButton, type RippleButtonProps } from './ripple-button'
 

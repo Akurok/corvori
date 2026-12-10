@@ -11,7 +11,7 @@ import { isDisplayableUrl } from '@/lib/io'
 import { toast, toastError } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import { formatByteLength } from '@cv/core/utils/size'
-import { DownloadIcon, FileIcon, LinkIcon, TextCursorInputIcon, XIcon } from 'lucide-react'
+import { DownloadIcon, FileIcon, LinkIcon, TextCursorInputIcon, XIcon } from '@/components/ui/icons'
 import { AnimatePresence, motion, useIsPresent, usePresenceData, useReducedMotion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 

@@ -3,7 +3,7 @@ import { RippleButton } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { ReplyQuote } from '@cv/convex/validators/messages'
 import { toDisplayName } from '@cv/core/utils/names'
-import { ReplyIcon, XIcon } from 'lucide-react'
+import { ReplyIcon, XIcon } from '@/components/ui/icons'
 import { useCallback } from 'react'
 
 import { useMessageEdit } from './editor/message-edit-context'

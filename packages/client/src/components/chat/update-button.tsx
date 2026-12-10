@@ -6,7 +6,7 @@ import {
 } from '@/components/ui'
 import { useUpdateCheck } from '@/hooks/chat/update'
 import { cn } from '@/lib/utils'
-import { ArrowUpCircleIcon } from 'lucide-react'
+import { ArrowUpCircleIcon } from '@/components/ui/icons'
 
 export type UpdateButtonProps = RippleButtonProps & {
   collapsed?: boolean

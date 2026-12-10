@@ -10,7 +10,7 @@ import {
   PROVIDER_AUTH_LABELS,
   type ProviderAuth,
 } from '@cv/core/provider-registry'
-import { EyeIcon, EyeOffIcon } from 'lucide-react'
+import { EyeIcon, EyeOffIcon } from '@/components/ui/icons'
 import { useId } from 'react'
 
 import type { ProviderOption } from './provider-types'

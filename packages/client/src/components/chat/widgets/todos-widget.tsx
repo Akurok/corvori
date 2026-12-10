@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useQuery } from 'convex/react'
-import { ListTodoIcon } from 'lucide-react'
+import { ListTodoIcon } from '@/components/ui/icons'
 
 import { TodoList, countCompleted } from '../messages/tools/todo-block'
 

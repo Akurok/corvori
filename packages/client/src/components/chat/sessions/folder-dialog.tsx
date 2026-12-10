@@ -1,4 +1,4 @@
-import { type IconName, IconPicker } from '@/components/icon-picker/icon-picker'
+import { DEFAULT_FOLDER_ICON, IconPicker } from '@/components/icon-picker'
 import { Dialog, Input, RippleButton } from '@/components/ui'
 import { LabeledCheckbox } from '@/components/ui/labeled-checkbox'
 import { useIsAdmin, useRecentWorkspaces } from '@/hooks/chat'
@@ -8,7 +8,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { FolderView } from '@cv/convex/model/session/types'
 import { useAction, useMutation, useQuery } from 'convex/react'
-import { ArrowUpIcon, PlusIcon, XIcon } from 'lucide-react'
+import { ArrowUpIcon, PlusIcon, XIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { FolderPicker } from './folder-picker'
@@ -27,7 +27,7 @@ export function FolderDialog({
 }) {
   const [name, setName] = useState(folder?.name ?? '')
   const [parentId, setParentId] = useState<string | null>(folder?.parentId ?? parent?._id ?? null) // prettier-ignore
-  const [icon, setIcon] = useState<IconName | undefined>(folder?.icon as IconName | undefined) // prettier-ignore
+  const [icon, setIcon] = useState(folder?.icon)
   const [sources, setSources] = useState<Source[]>(folder?.sources ?? [])
   const [busy, setBusy] = useState(false)
   const [browsing, setBrowsing] = useState(false)
@@ -97,7 +97,7 @@ export function FolderDialog({
           </Dialog.Header>
           <div className="flex flex-col gap-5 py-4">
             <div className="flex items-center gap-2">
-              <IconPicker value={icon ?? 'folder'} onValueChange={setIcon} />
+              <IconPicker value={icon ?? DEFAULT_FOLDER_ICON} onValueChange={setIcon} />
               <Input
                 disabled={busy}
                 autoFocus

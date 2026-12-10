@@ -9,7 +9,7 @@ import { toastError } from '@/lib/notifications'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { PickerOrganization } from '@cv/convex/validators/userCategories'
 import { parseModelReference } from '@cv/core/model-reference'
-import { ArrowLeftIcon, ChevronRightIcon, CpuIcon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, ChevronRightIcon, CpuIcon, XIcon } from '@/components/ui/icons'
 
 import type { PickerEntry } from './groups'
 import { PickerLibrary } from './library'

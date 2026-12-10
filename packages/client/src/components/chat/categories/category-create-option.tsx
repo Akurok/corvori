@@ -1,5 +1,5 @@
 import { Button, type ButtonProps } from '@/components/ui/button'
-import { FolderPlusIcon } from 'lucide-react'
+import { FolderPlusIcon } from '@/components/ui/icons'
 
 type CategoryCreateOptionProps = Pick<ButtonProps, 'ref' | 'onClick'> & {
   name: string

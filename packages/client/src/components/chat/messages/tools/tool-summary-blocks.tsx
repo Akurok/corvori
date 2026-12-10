@@ -4,7 +4,7 @@ import { getToolStatus } from '@/lib/chat/parts'
 import { toolBlockKey } from '@/lib/chat/tool-expansion'
 import { parseOutputValue, parseToolOutput } from '@/lib/chat/tool-output'
 import { attachmentReference } from '@cv/core/attachments'
-import { CircleHelpIcon } from 'lucide-react'
+import { CircleHelpIcon } from '@/components/ui/icons'
 
 import { ToolBlock } from '../tool-block'
 import { FileToolLabel } from './file-tool-label'

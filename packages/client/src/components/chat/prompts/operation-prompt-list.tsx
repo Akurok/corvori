@@ -22,8 +22,8 @@ import {
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
-  Trash2Icon,
-} from 'lucide-react'
+  TrashIcon as Trash2Icon,
+} from '@/components/ui/icons'
 import { useMemo, useState } from 'react'
 
 import { PromptEditor } from './prompt-editor'

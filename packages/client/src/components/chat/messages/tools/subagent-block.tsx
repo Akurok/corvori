@@ -6,7 +6,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { capitalize } from '@cv/core/utils/strings'
 import type { ToolUIPart } from 'ai'
 import { useQuery } from 'convex/react'
-import { ExternalLinkIcon } from 'lucide-react'
+import { ExternalLinkIcon } from '@/components/ui/icons'
 import { useLocation } from 'wouter'
 
 import { SessionAvatar } from '../../sessions/session-avatar'

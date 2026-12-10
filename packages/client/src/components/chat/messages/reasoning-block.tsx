@@ -1,7 +1,7 @@
 import { useReasoningOpen } from '@/hooks/chat/reasoning-collapsible'
 import { useReasoningLabel } from '@/hooks/chat/reasoning-label'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
-import { BrainIcon } from 'lucide-react'
+import { BrainIcon } from '@/components/ui/icons'
 
 import { CollapsibleBlock } from './collapsible-block'
 import { SmoothText } from './smooth-text'

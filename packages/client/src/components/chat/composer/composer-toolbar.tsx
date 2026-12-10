@@ -2,7 +2,7 @@ import { AnimatedToolbar } from '@/components/ui/animated-toolbar'
 import type { SessionMode } from '@/lib/chat/modes'
 import { Result } from '@/lib/result'
 import type { ApprovalMode } from '@cv/convex/validators/approvals'
-import { LightbulbIcon, PaperclipIcon, PlusIcon } from 'lucide-react'
+import { LightbulbIcon, PaperclipIcon, PlusIcon } from '@/components/ui/icons'
 
 import { DropdownMenu, RippleButton } from '../../ui'
 import type { AgentItem } from '../sessions/agent-combobox'

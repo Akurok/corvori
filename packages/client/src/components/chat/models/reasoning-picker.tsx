@@ -7,7 +7,7 @@ import {
   defaultModelReasoning,
   normalizeReasoningEffort,
 } from '@cv/core/model-reasoning'
-import { BrainIcon } from 'lucide-react'
+import { BrainIcon } from '@/components/ui/icons'
 
 import { REASONING_OPTIONS, reasoningEffortOptions } from './reasoning-options'
 

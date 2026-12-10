@@ -11,7 +11,7 @@ import {
   useUnlinkAgent,
 } from '@/hooks/chat/participants'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { PlusIcon } from 'lucide-react'
+import { PlusIcon } from '@/components/ui/icons'
 
 import { AgentCombobox, type AgentItem } from './agent-combobox'
 import { ParticipantList } from './participant-list'

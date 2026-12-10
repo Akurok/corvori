@@ -10,7 +10,7 @@ import {
   PlayIcon,
   ScissorsIcon,
   ScrollTextIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { applyScript } from '../apply-script'

@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 import { ThemeScope } from '@/providers/theme-scope'
 import { clearBlockedMcpSelections } from '@cv/core/mcp-tool-selection'
 import { TASK_TOOL_NAME } from '@cv/core/tool-names'
-import { ActivityIcon, BookOpenIcon, BotIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from 'lucide-react'
+import { ActivityIcon, BookOpenIcon, BotIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
 import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 

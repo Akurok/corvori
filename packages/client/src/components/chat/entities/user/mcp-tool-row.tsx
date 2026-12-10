@@ -1,7 +1,7 @@
 import { Accordion, Input, RippleButton, Switch } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { mcpToolAlias } from '@cv/core/types'
-import { RotateCcwIcon } from 'lucide-react'
+import { RotateCcwIcon } from '@/components/ui/icons'
 import type { ReactNode } from 'react'
 
 import { McpToolDescription } from './mcp-tool-description'

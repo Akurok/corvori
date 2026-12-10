@@ -2,7 +2,7 @@ import { Input, Popover, RippleButton } from '@/components/ui'
 import { useDebouncedCallback } from '@/hooks'
 import { useSessionSearch } from '@/hooks/chat/sessions'
 import { SESSION_SEARCH_FILTERS } from '@cv/core/session-search/filters'
-import { CircleHelpIcon } from 'lucide-react'
+import { CircleHelpIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 const SEARCH_DEBOUNCE = 250

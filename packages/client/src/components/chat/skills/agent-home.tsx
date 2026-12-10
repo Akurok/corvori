@@ -13,7 +13,7 @@ import {
   FolderOpenIcon,
   TrashIcon,
   UnlinkIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useEffect, useState } from 'react'
 
 import { FileOperationStatus } from './operation-status'

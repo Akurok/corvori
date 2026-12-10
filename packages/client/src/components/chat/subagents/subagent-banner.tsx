@@ -3,7 +3,7 @@ import { sessionPath } from '@/lib/chat/paths'
 import { isOngoingStream } from '@/lib/chat/stream'
 import type { Doc } from '@cv/convex/_generated/dataModel'
 import type { ChatStatus } from 'ai'
-import { ArrowDownIcon, ArrowLeftIcon, SquareIcon } from 'lucide-react'
+import { ArrowDownIcon, ArrowLeftIcon, SquareIcon } from '@/components/ui/icons'
 import { useLocation } from 'wouter'
 
 import { TokenWidget } from '../widgets/token-widget'

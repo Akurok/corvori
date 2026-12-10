@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { mergeProps } from '@base-ui/react'
-import { CircleHelpIcon } from 'lucide-react'
+import { CircleHelpIcon } from '@/components/ui/icons'
 import * as React from 'react'
 
 import { Dialog } from './dialog'

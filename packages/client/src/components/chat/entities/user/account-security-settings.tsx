@@ -7,7 +7,7 @@ import { SettingsCollapsible } from '@/components/ui/settings-collapsible'
 import { SettingsList } from '@/components/ui/settings-list'
 import type { AccountSecurity, PasswordFields } from '@/hooks/account-security'
 import { validateNewPassword } from '@/lib/auth/password'
-import { LogOutIcon } from 'lucide-react'
+import { LogOutIcon } from '@/components/ui/icons'
 
 type AccountSecurityProps = { security: AccountSecurity }
 

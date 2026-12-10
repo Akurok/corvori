@@ -5,7 +5,7 @@ import type { MessageRecord } from '@/lib/chat'
 import { avatarGroupSelection } from '@/lib/chat/message-backgrounds'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import type { UIMessage } from 'ai'
-import { ReplyIcon, RotateCcwIcon } from 'lucide-react'
+import { ReplyIcon, RotateCcwIcon } from '@/components/ui/icons'
 import { useCallback, useMemo, useRef, useState } from 'react'
 
 import { prefetchRichTextEditor } from '../editor/editable-text'

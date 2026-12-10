@@ -1,6 +1,6 @@
 import { useBreakpoint } from '@/hooks/breakpoint'
 import { cn } from '@/lib/utils'
-import { PanelLeftIcon, PanelRightIcon, PinIcon } from 'lucide-react'
+import { PanelLeftIcon, PanelRightIcon, PinUprightIcon } from '@/components/ui/icons'
 import { motion } from 'motion/react'
 import {
   createContext,
@@ -455,7 +455,7 @@ function SidebarToggle({
             pinned && 'text-primary opacity-100',
           )}
         >
-          <PinIcon
+          <PinUprightIcon
             className={cn(
               'transition-transform',
               pinned && (side === 'left' ? 'rotate-45' : '-rotate-45'),

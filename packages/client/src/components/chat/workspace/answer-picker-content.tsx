@@ -3,7 +3,7 @@ import type { AnswerDraft } from '@/lib/chat/question-draft-store'
 import { cn } from '@/lib/utils'
 import { MAX_ASK_RESPONSE_CHARS } from '@cv/core/limits'
 import type { AgentQuestion } from '@cv/core/types'
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react'
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from '@/components/ui/icons'
 import type { RefObject } from 'react'
 
 type PickerHeaderProps = {

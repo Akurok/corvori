@@ -2,7 +2,7 @@ import { Accordion } from '@/components/ui/accordion'
 import { CopyButton } from '@/components/ui/copy-button'
 import { useCollapsible } from '@/hooks/chat/collapsible'
 import { cn } from '@/lib/utils'
-import { AlertCircleIcon } from 'lucide-react'
+import { AlertCircleIcon } from '@/components/ui/icons'
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
 
 import { useGrowOnly } from './grow-only'

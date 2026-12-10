@@ -1,5 +1,5 @@
 import { Popover, RippleButton, Switch } from '@/components/ui'
-import { SettingsIcon } from 'lucide-react'
+import { SettingsIcon } from '@/components/ui/icons'
 
 import { useNotifications } from './notification-provider'
 

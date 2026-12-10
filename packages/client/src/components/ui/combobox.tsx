@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { mergeProps } from '@base-ui/react'
-import { ChevronsUpDownIcon } from 'lucide-react'
+import { ChevronsUpDownIcon } from '@/components/ui/icons'
 import {
   createContext,
   useCallback,

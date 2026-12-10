@@ -1,7 +1,7 @@
 import { commandFilter } from '@/lib/command-filter'
 import { cn } from '@/lib/utils'
 import { Command as CommandPrimitive } from 'cmdk'
-import { CheckIcon, SearchIcon } from 'lucide-react'
+import { CheckIcon, SearchIcon } from '@/components/ui/icons'
 
 import { Dialog } from './dialog'
 import { InputGroup } from './input-group'

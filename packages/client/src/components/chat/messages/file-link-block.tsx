@@ -1,4 +1,4 @@
-import { FileIcon, FolderIcon } from 'lucide-react'
+import { FileIcon, FolderIcon } from '@/components/ui/icons'
 
 export type FileLinkBlockProps = {
   path: string

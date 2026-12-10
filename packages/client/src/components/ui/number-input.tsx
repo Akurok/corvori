@@ -1,6 +1,6 @@
 import { useStep } from '@/hooks/step'
 import { clamp, roundDecimals } from '@/lib/math'
-import { MinusIcon, PlusIcon } from 'lucide-react'
+import { MinusIcon, PlusIcon } from '@/components/ui/icons'
 import { useEffect, useRef, useState } from 'react'
 
 import { InputGroup } from './input-group'

@@ -75,6 +75,26 @@ test('the built-in bubble toolbar has formatting actions and no Delete action', 
   ).toHaveCount(0)
 })
 
+test('finds a Hugeicons icon by alias and keeps it selected in the script picker', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=script-menus&view=scripts')
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  const trigger = page.getByRole('button', { name: 'Choose icon' })
+  const search = page.getByPlaceholder('Search icons…')
+  const icon = page.getByRole('button', { name: 'home-01', exact: true })
+
+  await trigger.click()
+  await search.fill('house')
+  await icon.click()
+  await expect(search).toBeHidden()
+  await expect(trigger.locator('svg')).toBeVisible()
+
+  await trigger.click()
+  await search.fill('house')
+  await expect(icon).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('the editor menu runs scripts on the selection and opens the script manager', async ({
   page,
 }) => {

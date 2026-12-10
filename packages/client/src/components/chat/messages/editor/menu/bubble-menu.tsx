@@ -1,7 +1,7 @@
 import { useOpenScriptManager } from '@/hooks/chat/script-manager'
 import { cn, isTouchDevice } from '@/lib/utils'
 import type { Editor } from '@tiptap/react'
-import { PencilIcon } from 'lucide-react'
+import { PencilIcon } from '@/components/ui/icons'
 import { AnimatePresence } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'

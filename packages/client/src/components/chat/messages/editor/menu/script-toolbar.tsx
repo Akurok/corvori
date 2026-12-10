@@ -1,4 +1,4 @@
-import { type IconName, IconSvg } from '@/components/icon-picker'
+import { IconSvg } from '@/components/icon-picker'
 import { Command, Popover, Surface } from '@/components/ui'
 import { useFlexWrapped } from '@/hooks'
 import { useScripts } from '@/hooks/chat/scripts'
@@ -12,7 +12,7 @@ import {
   QuoteIcon,
   RemoveFormattingIcon,
   Settings2Icon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { motion } from 'motion/react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import React from 'react'
@@ -295,7 +295,7 @@ function ScriptsPopover({
 
 export function ScriptIcon({ script }: { script: TextScript }) {
   if (script.icon) {
-    return <IconSvg name={script.icon as IconName} />
+    return <IconSvg name={script.icon} />
   }
   const initials = script.name
     .split(/\s+/)

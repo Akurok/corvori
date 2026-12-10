@@ -1,7 +1,7 @@
 import { ContextMenu } from '@/components/ui'
 import { writeClipboardText } from '@/lib/clipboard'
 import { toastError } from '@/lib/notifications'
-import { CopyIcon, PencilIcon, Trash2Icon } from 'lucide-react'
+import { CopyIcon, PencilIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import { useCallback } from 'react'
 
 import type { DeletionTarget } from './deletion-target'

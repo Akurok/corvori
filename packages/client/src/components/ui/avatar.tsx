@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { UserIcon } from 'lucide-react'
+import { UserIcon } from '@/components/ui/icons'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 export type AvatarProps = {

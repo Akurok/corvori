@@ -15,7 +15,7 @@ import { stripTerminalCodes } from '@cv/core/shell/ansi'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 import { useAction, useQuery } from 'convex/react'
-import { ArrowDownFromLineIcon, BanIcon } from 'lucide-react'
+import { ArrowDownFromLineIcon, BanIcon } from '@/components/ui/icons'
 import { memo, useMemo, useRef, useState } from 'react'
 
 import { useMessageList } from '../message-list/message-list-context'

@@ -1,7 +1,7 @@
 import type { DropZoneHandle } from '@/components/ui/file-picker'
 import { Overlay } from '@/components/ui/overlay'
 import { fromEvent } from 'file-selector'
-import { UploadIcon } from 'lucide-react'
+import { UploadIcon } from '@/components/ui/icons'
 import { useEffect, useEffectEvent, useState } from 'react'
 import type { RefObject } from 'react'
 

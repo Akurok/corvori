@@ -23,7 +23,7 @@ import { truncate } from '@cv/core/utils/strings'
 import type { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import type { ChatStatus } from 'ai'
-import { MessageSquareWarningIcon } from 'lucide-react'
+import { MessageSquareWarningIcon } from '@/components/ui/icons'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 
 import type { DropZoneHandle, InputGroupProps } from '../../ui'

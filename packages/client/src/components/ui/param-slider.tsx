@@ -1,6 +1,6 @@
 import { clamp, snapToStep } from '@/lib/math'
 import { cn } from '@/lib/utils'
-import { RotateCcwIcon } from 'lucide-react'
+import { RotateCcwIcon } from '@/components/ui/icons'
 import { useEffect, useState } from 'react'
 
 import { HelpPopoverLabel } from './help'

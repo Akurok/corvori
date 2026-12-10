@@ -4,7 +4,7 @@ import { useAvatarUrls } from '@/hooks/chat'
 import type { MessageRole, UIAvatar } from '@/lib/chat'
 import { cn } from '@/lib/utils'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { BotIcon, CogIcon, UserIcon } from 'lucide-react'
+import { BotIcon, CogIcon, UserIcon } from '@/components/ui/icons'
 import { useCallback } from 'react'
 
 export type MessageSender = { name: string; avatarId?: Id<'avatars'> }

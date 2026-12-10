@@ -6,7 +6,7 @@ import type { MessageRole } from '@/lib/chat'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { toDisplayName } from '@cv/core/utils/names'
-import { BotIcon, CogIcon, SearchIcon, UserIcon } from 'lucide-react'
+import { BotIcon, CogIcon, SearchIcon, UserIcon } from '@/components/ui/icons'
 import { type ReactNode, useCallback } from 'react'
 
 import { useMessageSeek } from '../messages/message-seek-context'

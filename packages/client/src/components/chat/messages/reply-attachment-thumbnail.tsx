@@ -6,7 +6,7 @@ import type { ReplyQuote } from '@cv/convex/validators/messages'
 import { attachmentKind } from '@cv/core/attachment-analysis'
 import { useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
-import { FileIcon } from 'lucide-react'
+import { FileIcon } from '@/components/ui/icons'
 import { useMemo, useState } from 'react'
 
 type ReplyFile = NonNullable<

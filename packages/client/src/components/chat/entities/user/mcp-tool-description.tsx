@@ -1,5 +1,5 @@
 import { RippleButton, Textarea } from '@/components/ui'
-import { RotateCcwIcon } from 'lucide-react'
+import { RotateCcwIcon } from '@/components/ui/icons'
 import { useId } from 'react'
 
 type Props = {

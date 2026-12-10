@@ -6,7 +6,7 @@ import {
   FolderSearchIcon,
   ListChecksIcon,
   PencilLineIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import type { RefObject } from 'react'
 
 type StarterCard = {

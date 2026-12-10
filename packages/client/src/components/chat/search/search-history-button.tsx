@@ -1,6 +1,6 @@
 import { RippleButton, type RippleButtonProps } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import { SearchIcon } from 'lucide-react'
+import { SearchIcon } from '@/components/ui/icons'
 
 import { useChatSearch } from './chat-search-context'
 

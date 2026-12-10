@@ -1,6 +1,6 @@
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
 import { linkPreviewUrls } from '@cv/core/utils/markdown-links'
-import { PlayIcon } from 'lucide-react'
+import { PlayIcon } from '@/components/ui/icons'
 
 type LinkPreviewsProps = {
   text: string

@@ -1,6 +1,6 @@
 import type { ReplyTarget } from '@/lib/chat'
 import { toDisplayName } from '@cv/core/utils/names'
-import { ReplyIcon, XIcon } from 'lucide-react'
+import { ReplyIcon, XIcon } from '@/components/ui/icons'
 
 import { RippleButton } from '../../ui'
 import { ReplyAttachmentThumbnail } from '../messages/reply-attachment-thumbnail'

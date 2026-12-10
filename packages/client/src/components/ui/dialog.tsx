@@ -1,7 +1,7 @@
 import { FocusLayer, getFocusReturnTarget } from '@/lib/focus-return'
 import { cn } from '@/lib/utils'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { XIcon } from 'lucide-react'
+import { XIcon } from '@/components/ui/icons'
 import type * as React from 'react'
 
 import { RippleButton } from './ripple-button'

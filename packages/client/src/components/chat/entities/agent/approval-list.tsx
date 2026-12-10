@@ -1,7 +1,7 @@
 import { Input } from '@/components/ui/input'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { SettingsList } from '@/components/ui/settings-list'
-import { PlusIcon, XIcon } from 'lucide-react'
+import { PlusIcon, XIcon } from '@/components/ui/icons'
 import { type ReactNode, useId, useState } from 'react'
 
 type ApprovalListProps = {

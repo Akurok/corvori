@@ -1,5 +1,5 @@
 import { Label, RippleButton } from '@/components/ui'
-import { PlusIcon } from 'lucide-react'
+import { PlusIcon } from '@/components/ui/icons'
 
 import { ModelRow } from './model-entry'
 import type { ProviderOption } from './provider-types'

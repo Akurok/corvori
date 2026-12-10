@@ -1,5 +1,5 @@
 import { RippleButton } from '@/components/ui/ripple-button'
-import { ArrowDownFromLineIcon } from 'lucide-react'
+import { ArrowDownFromLineIcon } from '@/components/ui/icons'
 
 export function LoadFullOutput({
   onLoad,

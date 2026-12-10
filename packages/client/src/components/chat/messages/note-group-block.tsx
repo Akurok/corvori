@@ -3,7 +3,7 @@ import { useActiveSession, useMessageStore, useUserProfile } from '@/hooks/chat'
 import { useNoteExpansion } from '@/hooks/chat/note-expansion'
 import { canMutateMessage } from '@/lib/chat'
 import type { MessageRow } from '@/lib/chat/rows'
-import { NotepadTextIcon, Trash2Icon } from 'lucide-react'
+import { NotepadTextIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 
 import { CollapsibleTrigger } from './collapsible-block'

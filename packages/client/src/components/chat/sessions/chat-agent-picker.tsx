@@ -9,7 +9,7 @@ import { toastError } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import { useQuery } from 'convex/react'
-import { ChevronDownIcon } from 'lucide-react'
+import { ChevronDownIcon } from '@/components/ui/icons'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 import { type AgentItem, AgentItemLabel } from './agent-combobox'

@@ -1,6 +1,6 @@
 import * as ToolNames from '@cv/core/tool-names'
 import type { BuiltinToolName } from '@cv/core/tool-capabilities'
-import type { LucideIcon } from 'lucide-react'
+import type { IconComponent } from '@/components/ui/icons'
 import {
   BookOpenTextIcon,
   CircleHelpIcon,
@@ -17,11 +17,11 @@ import {
   PencilIcon,
   PlugIcon,
   SquareTerminalIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 
 type ToolIconName = BuiltinToolName | typeof ToolNames.EXEC_TOOL_NAME | typeof ToolNames.LIST_TOOL_NAME
 
-const TOOL_ICONS: Record<ToolIconName, LucideIcon> = {
+const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
   [ToolNames.WRITE_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.EDIT_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.READ_FILE_TOOL_NAME]: BookOpenTextIcon,
@@ -55,7 +55,7 @@ const TOOL_ICONS: Record<ToolIconName, LucideIcon> = {
 
 /** Renders a consistent decorative icon for a built-in tool. */
 export function ToolIcon({ name }: { name: string }) {
-  const icons: Partial<Record<string, LucideIcon>> = TOOL_ICONS
+  const icons: Partial<Record<string, IconComponent>> = TOOL_ICONS
   const Icon = Object.hasOwn(icons, name) ? icons[name] : undefined
   if (!Icon) return null
 

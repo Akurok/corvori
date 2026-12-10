@@ -1,5 +1,5 @@
 import type { ToolUIPart } from 'ai'
-import { NetworkIcon } from 'lucide-react'
+import { NetworkIcon } from '@/components/ui/icons'
 
 import { CollapsibleBlock } from '../collapsible-block'
 import { SubagentLabel, useSubagentInfo } from './subagent-block'

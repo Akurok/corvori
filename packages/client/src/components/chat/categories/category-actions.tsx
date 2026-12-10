@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { DropdownMenu } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { EllipsisIcon, PencilIcon, TrashIcon } from 'lucide-react'
+import { EllipsisIcon, PencilIcon, TrashIcon } from '@/components/ui/icons'
 
 import type { CategoryEditorState } from './category-editor'
 

@@ -1,7 +1,7 @@
 import { Command } from '@/components/ui/command'
 import type { MentionEntry } from '@/lib/chat/file-mentions'
 import { isScopedPath } from '@cv/core/workspace/scoped-path'
-import { FileIcon, FolderIcon } from 'lucide-react'
+import { FileIcon, FolderIcon } from '@/components/ui/icons'
 
 export type FileMentionPickerProps = {
   matches: MentionEntry[]

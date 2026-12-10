@@ -3,7 +3,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { toDisplayName } from '@cv/core/utils/names'
 import { useQuery } from 'convex/react'
-import { BotIcon, UserIcon } from 'lucide-react'
+import { BotIcon, UserIcon } from '@/components/ui/icons'
 
 import { ParticipantList } from './participant-list'
 import { ParticipantRow } from './participant-row'

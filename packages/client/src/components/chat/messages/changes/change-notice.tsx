@@ -1,4 +1,4 @@
-import { AlertCircle } from 'lucide-react'
+import { AlertCircleIcon as AlertCircle } from '@/components/ui/icons'
 
 import { CollapsibleBlock } from '../collapsible-block'
 

@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { CategoryEdit, ItemEdit, PickerOrganization } from '@cv/convex/validators/userCategories'
 import { useMutation } from 'convex/react'
-import { BotIcon, CheckIcon, CpuIcon, FolderCogIcon, PinIcon } from 'lucide-react'
+import { BotIcon, CheckIcon, CpuIcon, FolderCogIcon, PinIcon } from '@/components/ui/icons'
 import { useRef, useState } from 'react'
 
 import { AgentItemLabel } from '../agent-combobox'

@@ -21,8 +21,8 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   RefreshCwIcon,
-  Trash2Icon,
-} from 'lucide-react'
+  TrashIcon as Trash2Icon,
+} from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { McpBrokerSettings } from './mcp-broker-settings'

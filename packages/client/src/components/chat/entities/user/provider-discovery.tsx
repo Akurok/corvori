@@ -7,7 +7,7 @@ import { initialContextWindow, modelMetadata } from '@cv/core/discovered-model'
 import type { DiscoveredModel } from '@cv/core/model-discovery'
 import { providerFeatures } from '@cv/core/provider-registry'
 import { useAction, useMutation, useQuery } from 'convex/react'
-import { RefreshCwIcon } from 'lucide-react'
+import { RefreshCwIcon } from '@/components/ui/icons'
 import { useEffect, useRef, useState } from 'react'
 
 import { AccountControls } from './providers/account-controls'

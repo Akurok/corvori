@@ -4,7 +4,7 @@ import {
   isPendingNotification,
 } from '@/lib/chat/notification-ui'
 import { cn } from '@/lib/utils'
-import { BellIcon, BroomIcon, MailOpenIcon } from 'lucide-react'
+import { BellIcon, BroomIcon, MailOpenIcon } from '@/components/ui/icons'
 
 import { NotificationApprovalActions } from './notification-approval-actions'
 import { NotificationAvatar } from './notification-avatar'

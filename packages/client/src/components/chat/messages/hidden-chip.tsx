@@ -10,8 +10,8 @@ import { toastError } from '@/lib/notifications'
 import { cn, isTouchDevice } from '@/lib/utils'
 import type { MessageExtra } from '@cv/convex/model/chat/types'
 import type { UIMessage } from 'ai'
-import type { LucideIcon } from 'lucide-react'
-import { AlarmClockIcon, BookOpenIcon, CircleXIcon, ClipboardListIcon, CopyIcon, EyeOffIcon, FolderSyncIcon, HourglassIcon, ListTodoIcon, MessagesSquareIcon, ShrinkIcon, TerminalIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
+import type { IconComponent } from '@/components/ui/icons'
+import { AlarmClockIcon, BookOpenIcon, CircleXIcon, ClipboardListIcon, CopyIcon, EyeOffIcon, FolderSyncIcon, HourglassIcon, ListTodoIcon, MessagesSquareIcon, ShrinkIcon, TerminalIcon, TrashIcon as Trash2Icon, TriangleAlertIcon } from '@/components/ui/icons'
 
 import { CollapsibleBlock } from './collapsible-block'
 import { useConfirmDeletion } from './context-menu/delete-confirmations'
@@ -19,7 +19,7 @@ import { HiddenNoteContent } from './hidden-note-content'
 import { useMessageHighlightMenu, useMessageHighlightRef } from './message-highlight-context'
 
 type ChipPresentation = {
-  icon: LucideIcon
+  icon: IconComponent
   label: string
   /** What the delete confirmation calls the message. */
   noun: string
