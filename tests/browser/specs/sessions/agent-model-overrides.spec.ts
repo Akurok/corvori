@@ -1,46 +1,41 @@
 import { expect, test } from '@playwright/test'
 
-test('the composer displays model and reasoning locks independently', async ({
-  page,
-}) => {
+test('the composer displays model and reasoning locks independently', async ({ page }) => {
   await page.goto('/?fixture=provider-connections&agentOverrides')
-  const agent = page.getByRole('combobox', {
-    name: 'Select agent',
-    exact: true,
-  })
-  const model = page.getByLabel('Select model', { exact: true })
-  const reasoning = page.getByLabel('Select reasoning effort')
+  const agent = page.getByRole('button', { name: 'Select agent', exact: true })
+  const models = page.getByRole('region', { name: 'Models', exact: true })
+  const reasoning = models.getByRole('group', { name: 'Reasoning', exact: true })
   await agent.click()
-  await expect(model).toContainText('Binary model')
-  await expect(model).toBeDisabled()
+  const binary = models.getByRole('button', { name: 'Binary model', exact: true })
+  await expect(binary).toHaveAttribute('aria-current', 'true')
+  await expect(binary).toBeDisabled()
   await expect(
     page.getByText('Model (Overridden)', { exact: true }),
   ).toBeVisible()
-  const binary = page.getByRole('switch', { name: 'Enable reasoning' })
-  await expect(binary).toBeDisabled()
-  await expect(binary).not.toBeChecked()
+  const off = reasoning.getByRole('button', { name: 'Off', exact: true })
+  await expect(off).toBeDisabled()
+  await expect(off).toHaveAttribute('aria-pressed', 'true')
   await expect(
     page.getByText('Reasoning (Overridden)', { exact: true }),
   ).toBeVisible()
 
-  await page.getByRole('option', { name: 'Model only agent' }).click()
+  await page.getByRole('button', { name: 'Model only agent', exact: true }).click()
   await expect(agent).toContainText('Model only agent')
   await agent.click()
-  await expect(model).toContainText('Tiered model')
-  await expect(model).toBeDisabled()
-  await expect(reasoning).toContainText('Low')
-  await expect(reasoning).toBeEnabled()
+  const tiered = models.getByRole('button', { name: 'Tiered model', exact: true })
+  await expect(tiered).toHaveAttribute('aria-current', 'true')
+  await expect(tiered).toBeDisabled()
+  await expect(reasoning.getByRole('button', { name: 'Low', exact: true })).toBeEnabled()
 
-  await page.getByRole('option', { name: 'Inherited agent' }).click()
+  await page.getByRole('button', { name: 'Inherited agent', exact: true }).click()
   await expect(agent).toContainText('Inherited agent')
   await agent.click()
-  await expect(model).toContainText('Same model')
+  const model = models.getByRole('button', { name: 'Same model', exact: true })
+  await expect(model).toHaveAttribute('aria-current', 'true')
   await expect(model).toBeEnabled()
 })
 
-test('the agent editor uses model-specific reasoning and the parent shows the child’s locks', async ({
-  page,
-}) => {
+test('the agent editor uses model-specific reasoning and the parent shows the child’s locks', async ({ page }) => {
   await page.goto('/?fixture=provider-connections&agentOverrides')
   const model = page.getByLabel('Model override', { exact: true })
   const reasoning = page.getByLabel('Reasoning override', { exact: true })

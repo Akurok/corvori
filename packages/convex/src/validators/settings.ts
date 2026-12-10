@@ -73,6 +73,7 @@ export const settingsMutableFields = {
   ...overridableFields,
   themeMode: v.optional(themeValidator),
   recentModel: v.optional(v.string()),
+  modelPickerGrouping: v.optional(v.union(v.literal('provider'), v.literal('custom'))),
   recentAgentId: v.optional(v.id('agents')),
   recentReasoning: v.optional(v.string()),
   recentWorkspaces: v.optional(v.array(v.string())),

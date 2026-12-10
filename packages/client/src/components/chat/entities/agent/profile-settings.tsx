@@ -1,3 +1,4 @@
+import { CategorySetting } from '@/components/chat/categories/category-setting'
 import { AvatarPicker } from '@/components/chat/entities/avatar-picker'
 import { Input, Label, SettingsList } from '@/components/ui'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -7,6 +8,7 @@ import { Controller } from 'react-hook-form'
 import type { AgentFormValues } from './agent-form'
 
 type ProfileSettingsProps = {
+  agentId?: Id<'agents'>
   control: Control<AgentFormValues>
   avatarId?: Id<'avatars'>
   pendingAvatar: File | null
@@ -16,6 +18,7 @@ type ProfileSettingsProps = {
 }
 
 export function ProfileSettings({
+  agentId,
   control,
   avatarId,
   pendingAvatar,
@@ -72,6 +75,13 @@ export function ProfileSettings({
           />
         )}
       />
+
+      <SettingsList.Item unclickable unhoverable>
+        <CategorySetting
+          key={agentId}
+          item={agentId ? { kind: 'agent', ref: agentId } : undefined}
+        />
+      </SettingsList.Item>
     </SettingsList>
   )
 }

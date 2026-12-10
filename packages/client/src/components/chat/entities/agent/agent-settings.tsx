@@ -312,6 +312,7 @@ function AgentSettingsDialog() {
 
                 <SettingsTabs.Content value='profile'>
                   <ProfileSettings
+                    agentId={!newAgent && !loading ? liveAgent?._id : undefined}
                     control={form.control}
                     avatarId={editingAgent?.avatarId}
                     pendingAvatar={pendingAvatar}

@@ -9,14 +9,14 @@ import { useCallback, useMemo } from 'react'
 
 import { useActiveAgent } from './agent'
 import { findOverrideModel, useModels } from './models'
-import { useActiveSession } from './session'
-import { useSettings, useSettingsUpdate } from './settings'
+import { optimisticallyPatchSession, useActiveSession } from './session'
+import { optimisticallyPatchSettings, useSettings, useSettingsUpdate } from './settings'
 
 export type ActiveModelSettingsState = {
   model: UIModel | null
-  setModel: (model: UIModel | string) => void
+  setModel: (model: UIModel | string) => Promise<void>
   reasoningEffort: ReasoningEffort | undefined
-  setReasoningEffort: (effort: ReasoningEffort) => void
+  setReasoningEffort: (effort: ReasoningEffort) => Promise<void>
   inference: InferenceParameters
   setInference: (inference: InferenceParameters) => void
   editable: boolean
@@ -49,6 +49,10 @@ export function useActiveModelSettings(): ActiveModelSettingsState {
   const updateSettings = useSettingsUpdate()
   const setSessionModel = useMutation(api.sessions.setModel)
   const setSessionReasoning = useMutation(api.sessions.setReasoningEffort)
+    .withOptimisticUpdate((store, { sessionId, reasoningEffort }) => {
+      optimisticallyPatchSession(store, sessionId, { reasoningEffort })
+      optimisticallyPatchSettings(store, { recentReasoning: reasoningEffort })
+    })
   const setModelInference = useMutation(api.providers.setModelInference)
   const { models, isLoading } = useModels()
 
@@ -85,7 +89,7 @@ export function useActiveModelSettings(): ActiveModelSettingsState {
     : defaultReasoningEffort
 
   const setModel = useCallback(
-    (value: UIModel | string) => {
+    async (value: UIModel | string) => {
       if (!editable || modelOverridden) return
       const id = typeof value === 'string' ? value : value.id
       const selected = models.find((candidate) => candidate.id === id)
@@ -95,7 +99,7 @@ export function useActiveModelSettings(): ActiveModelSettingsState {
       )
 
       if (session) {
-        void setSessionModel({
+        await setSessionModel({
           sessionId: session._id,
           modelId: id,
           reasoningEffort: normalized,
@@ -103,7 +107,7 @@ export function useActiveModelSettings(): ActiveModelSettingsState {
         return
       }
 
-      void updateSettings({
+      await updateSettings({
         patch: { recentModel: id, recentReasoning: normalized },
       })
     },
@@ -119,16 +123,16 @@ export function useActiveModelSettings(): ActiveModelSettingsState {
   )
 
   const setReasoningEffort = useCallback(
-    (value: ReasoningEffort) => {
+    async (value: ReasoningEffort) => {
       if (!editable || reasoningOverridden) return
       if (session) {
-        void setSessionReasoning({
+        await setSessionReasoning({
           sessionId: session._id,
           reasoningEffort: value,
         })
         return
       }
-      void updateSettings({ patch: { recentReasoning: value } })
+      await updateSettings({ patch: { recentReasoning: value } })
     },
     [
       editable,

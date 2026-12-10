@@ -14,10 +14,12 @@ import { useCallback, useEffect } from 'react'
 import { useLocation } from 'wouter'
 import { useLocationProperty } from 'wouter/use-browser-location'
 
-type OptimisticSessionPatch = Pick<Partial<Doc<'sessions'>>, 'settings'> & {
-  activeAgentId?: Id<'agents'>
-  title?: string
-}
+type OptimisticSessionPatch =
+  & Pick<Partial<Doc<'sessions'>>, 'reasoningEffort' | 'settings'>
+  & {
+    activeAgentId?: Id<'agents'>
+    title?: string
+  }
 
 function mergePatch<T extends { settings?: Doc<'sessions'>['settings'] }>(
   session: T,

@@ -9,15 +9,7 @@ import {
 } from '@cv/core/model-reasoning'
 import { BrainIcon } from 'lucide-react'
 
-const REASONING_OPTIONS: { value: ReasoningEffort; label: string }[] = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'none', label: 'None' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'xhigh', label: 'XHigh' },
-  { value: 'max', label: 'Max' },
-]
+import { REASONING_OPTIONS, reasoningEffortOptions } from './reasoning-options'
 
 export type ReasoningPickerProps = SelectTriggerProps & {
   value: ReasoningEffort | undefined
@@ -52,16 +44,7 @@ export function ReasoningPicker({
         )
   const inherited = !!onInherit && value === undefined
 
-  const supported =
-    model?.reasoning?.type === 'effort'
-      ? new Set(model.reasoning.efforts)
-      : new Set(['low', 'medium', 'high'])
-  const options = REASONING_OPTIONS.filter(
-    (option) =>
-      option.value === 'auto' ||
-      option.value === 'none' ||
-      supported.has(option.value),
-  )
+  const options = reasoningEffortOptions(model)
   const formOptions =
     model?.reasoning?.type === 'none'
       ? [{ value: 'none', label: 'None' }]

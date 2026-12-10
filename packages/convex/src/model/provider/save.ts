@@ -12,6 +12,7 @@ import type {
 } from '../../validators/providers'
 import * as Credentials from '../credentials'
 import { refreshForOwner } from '../session/models'
+import { renameModels } from '../userCategories'
 import * as Providers from './connections'
 import { completeDiscovery } from './discoveryState'
 import { requireProviderKey } from './known'
@@ -66,6 +67,7 @@ export async function saveProviders(
   for (const input of args.connections)
     result.push(await saveConnection(ctx, input, renames))
 
+  await renameModels(ctx, ctx.userId, renames)
   await refreshForOwner(ctx, ctx.userId, renames)
   return result
 }

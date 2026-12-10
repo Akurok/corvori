@@ -204,6 +204,7 @@ export function ProviderCard({
       {children}
       <ProviderModelList
         catalogOnly={features.catalogOnly}
+        connectionId={provider.connectionId}
         models={provider.models}
         editorId={provider._clientId ?? provider.id}
         defaultReasoning={knownProvider?.defaultReasoning}

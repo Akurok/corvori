@@ -95,6 +95,9 @@ export default defineSchema({
     .index('by_storageId', ['storageId'])
     .index('by_thumbStorageId', ['thumbStorageId']),
 
+  userCategories: defineTable(V.userCategoriesSchema)
+    .index('by_ownerId', ['ownerId']),
+
   settings: defineTable(V.settingsSchema)
     .index('by_ownerId', ['ownerId'])
     .index('by_avatarId', ['avatarId']),

@@ -3,6 +3,7 @@ import {
   newAgentFormValues,
 } from '@/components/chat/entities/agent/agent-form'
 import { ModelOverrideSettings } from '@/components/chat/entities/agent/model-override-settings'
+import { ProfileSettings } from '@/components/chat/entities/agent/profile-settings'
 import { SubagentSettings } from '@/components/chat/entities/agent/subagent-settings'
 import { ModelSettings } from '@/components/chat/entities/user/model-settings'
 import type { SettingsFormValues } from '@/components/chat/entities/user/settings-schema'
@@ -14,6 +15,7 @@ import '@/globals.css'
 import { useUserSettingsPersistence } from '@/hooks/chat/user-settings-persistence'
 import { providerForm } from '@/lib/provider-settings'
 import { api } from '@cv/convex/_generated/api'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { listProviderIds } from '@cv/convex/model/provider/known'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexProvider, useQuery } from 'convex/react'
@@ -44,6 +46,23 @@ function AgentOverrides() {
   return (
     <main className="bg-background text-foreground min-h-screen p-8">
       <ChatAgentPicker />
+      {new URLSearchParams(location.search).has('agentProfile') && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            throw new Error('Category changes must avoid submitting the profile')
+          }}
+        >
+          <ProfileSettings
+            agentId={'inherited' as Id<'agents'>}
+            control={form.control}
+            pendingAvatar={null}
+            avatarCleared={false}
+            onStageAvatar={() => {}}
+            onClearAvatar={() => {}}
+          />
+        </form>
+      )}
       <SettingsList>
         <ModelOverrideSettings control={form.control} />
       </SettingsList>

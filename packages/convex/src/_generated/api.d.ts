@@ -459,6 +459,7 @@ import type * as model_toolkits_transport from "../model/toolkits/transport.js";
 import type * as model_toolkits_views from "../model/toolkits/views.js";
 import type * as model_typing from "../model/typing.js";
 import type * as model_update from "../model/update.js";
+import type * as model_userCategories from "../model/userCategories.js";
 import type * as model_userSessions from "../model/userSessions.js";
 import type * as model_users from "../model/users.js";
 import type * as model_workspaceExec_approval from "../model/workspaceExec/approval.js";
@@ -545,6 +546,7 @@ import type * as validators_streams from "../validators/streams.js";
 import type * as validators_todos from "../validators/todos.js";
 import type * as validators_toolkits from "../validators/toolkits.js";
 import type * as validators_tools from "../validators/tools.js";
+import type * as validators_userCategories from "../validators/userCategories.js";
 import type * as validators_users from "../validators/users.js";
 import type * as validators_workspaces from "../validators/workspaces.js";
 
@@ -1006,6 +1008,7 @@ declare const fullApi: ApiFromModules<{
   "model/toolkits/views": typeof model_toolkits_views;
   "model/typing": typeof model_typing;
   "model/update": typeof model_update;
+  "model/userCategories": typeof model_userCategories;
   "model/userSessions": typeof model_userSessions;
   "model/users": typeof model_users;
   "model/workspaceExec/approval": typeof model_workspaceExec_approval;
@@ -1092,6 +1095,7 @@ declare const fullApi: ApiFromModules<{
   "validators/todos": typeof validators_todos;
   "validators/toolkits": typeof validators_toolkits;
   "validators/tools": typeof validators_tools;
+  "validators/userCategories": typeof validators_userCategories;
   "validators/users": typeof validators_users;
   "validators/workspaces": typeof validators_workspaces;
 }>;

@@ -1,8 +1,8 @@
 import { CopyButton } from '@/components/ui/copy-button'
 import { RippleButton } from '@/components/ui/ripple-button'
+import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { isJsonContainer, isJsonRecord, parseResultJson } from '@/lib/chat/result-json'
 import { cn } from '@/lib/utils'
-import { Tabs as TabsPrimitive } from '@base-ui/react/tabs'
 import { type ReactNode, useMemo, useState } from 'react'
 
 import { CollapsibleBlock } from '../collapsible-block'
@@ -11,6 +11,11 @@ const PAGE_SIZE = 10
 const COLLAPSE_TEXT_LENGTH = 2_000
 
 export type ResultViewMode = 'tree' | 'raw'
+
+const resultViewOptions = [
+  { value: 'tree', label: 'Tree' },
+  { value: 'raw', label: 'Raw' },
+] as const
 
 /** Checks whether a tool output value can be rendered as a JSON tree. */
 export function hasJsonResult(value: unknown): boolean {
@@ -31,38 +36,14 @@ export function ResultViewSwitch({
   className?: string
 }) {
   return (
-    <TabsPrimitive.Root
+    <SegmentedSwitch
       value={value}
-      onValueChange={(next) => {
-        if (next === 'tree' || next === 'raw') onChange(next)
-      }}
-      className={cn('shrink-0', className)}
-    >
-      <TabsPrimitive.List
-        aria-label='Output format'
-        data-slot='result-view-switch'
-        className='bg-m3-surface-container border-border relative inline-flex items-center rounded-lg border p-0.5 text-xs'
-      >
-        <TabsPrimitive.Indicator
-          className='bg-m3-surface-container-highest pointer-events-none absolute rounded-md shadow-xs transition-[left,right] duration-150 ease-out motion-reduce:transition-none'
-          style={{
-            left: 'var(--active-tab-left)',
-            right: 'var(--active-tab-right)',
-            top: 'var(--active-tab-top)',
-            bottom: 'var(--active-tab-bottom)',
-          }}
-        />
-        {(['tree', 'raw'] as const).map((mode) => (
-          <TabsPrimitive.Tab
-            key={mode}
-            value={mode}
-            className='text-muted-foreground hover:text-foreground data-active:text-foreground focus-visible:ring-ring relative z-10 cursor-pointer rounded-md px-2 py-0.5 leading-4 font-medium transition-colors outline-none focus-visible:ring-1'
-          >
-            {mode === 'tree' ? 'Tree' : 'Raw'}
-          </TabsPrimitive.Tab>
-        ))}
-      </TabsPrimitive.List>
-    </TabsPrimitive.Root>
+      options={resultViewOptions}
+      onChange={onChange}
+      aria-label='Output format'
+      data-slot='result-view-switch'
+      className={className}
+    />
   )
 }
 

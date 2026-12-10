@@ -1,3 +1,4 @@
+import { CategorySetting } from '@/components/chat/categories/category-setting'
 import { md } from '@/components/markdown'
 import {
   Checkbox,
@@ -14,6 +15,7 @@ import {
 import { expandNumber } from '@/lib/utils'
 import { effectiveModel, usableContextWindow } from '@cv/core/discovered-model'
 import { parseModelExtraParameters } from '@cv/core/model-parameters'
+import { modelReference } from '@cv/core/model-reference'
 import {
   DEFAULT_BINARY_REASONING_PARAMETER,
   defaultModelReasoning,
@@ -33,6 +35,7 @@ import type { ModelEntryFormValues } from './settings-schema'
 type ModelRowProps = {
   model: ModelEntryFormValues
   catalogOnly?: boolean
+  connectionId?: string
   editorId: string
   defaultReasoning?: ModelReasoning
   binaryReasoningParameter?: string
@@ -45,6 +48,7 @@ type ModelRowProps = {
 export function ModelRow({
   model,
   catalogOnly,
+  connectionId,
   editorId,
   defaultReasoning,
   binaryReasoningParameter,
@@ -55,6 +59,10 @@ export function ModelRow({
 }: ModelRowProps) {
   const [tab, setTab] = useState('configuration')
   const resolved = effectiveModel(model)
+  const savedId = model._savedId?.trim()
+  const modelRef = connectionId && savedId
+    ? modelReference(connectionId, savedId)
+    : undefined
 
   const configuredReasoning =
     resolved.reasoning ?? defaultReasoning ?? defaultModelReasoning()
@@ -97,6 +105,10 @@ export function ModelRow({
           model={model}
           catalogOnly={catalogOnly}
           onChange={onChange}
+        />
+        <CategorySetting
+          key={modelRef}
+          item={modelRef ? { kind: 'model', ref: modelRef } : undefined}
         />
         <ContextWindowField
           value={model.contextWindow}
