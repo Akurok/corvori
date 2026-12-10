@@ -260,10 +260,25 @@ test('exec is replayed under its own name and rejected when tools are disabled',
   const runtime = await runtimeFor({
     read_file: tool({ inputSchema: z.object({ path: z.string() }) }),
   })
-  const input = { code: 'return 1' }
+  const input = { code: 'return 1', desc: 'Check the result' }
   const result = await run(runtime, 'exec', input)
   const script = result.message.parts.find(({ type }) => type === 'tool-exec')
   expect(script).toMatchObject({ state: 'input-available', input })
+  expect(result.request.tools?.find(({ name }) => name === 'exec'))
+    .toMatchObject({
+      inputSchema: {
+        properties: { desc: { type: 'string' } },
+        required: ['code'],
+      },
+    })
+
+  const aliased = await run(runtime, 'exec', {
+    code: input.code,
+    description: input.desc,
+  })
+  expect(aliased.message.parts.find(({ type }) => type === 'tool-exec'))
+    .toMatchObject({ state: 'input-available', input })
+
   const completed = {
     ...result.message,
     parts: [{ ...script, state: 'output-available', output: '1' }],

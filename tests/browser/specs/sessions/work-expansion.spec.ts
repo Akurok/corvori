@@ -56,9 +56,12 @@ test('shows web search titles and fully visible source websites', async ({ page 
   expect(hosts[0].right).toBe(hosts[1].right)
 })
 
-test('summarizes built-in work and discloses skill descriptions and exact exec source', async ({ page }) => {
+test('shows exec descriptions and shimmer while preserving fallbacks and exact source', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&builtinWork')
-  await page.locator(workHeader).click()
+  const header = page.locator(workHeader)
+  await expect(header.getByText('Check the results', { exact: true })).toBeVisible()
+  await expect(header).toHaveAccessibleName('Expand work: Check the results')
+  await header.click()
 
   await expect(page.getByText('Waiting for 12s', { exact: true })).toBeVisible()
   await expect(page.getByText('Waited for 3s', { exact: true })).toBeVisible()
@@ -79,7 +82,15 @@ test('summarizes built-in work and discloses skill descriptions and exact exec s
   await skill.click()
   await expect(page.getByText('Revise prose')).toBeVisible()
 
-  const exec = page.getByRole('button', { name: 'Executed tools', exact: true })
+  const running = page.getByRole('button', { name: 'Check the results', exact: true })
+  await expect(running.locator('.text-shimmer')).toHaveText('Check the results')
+  const fallback = page.getByRole('button', { name: 'Executing tools', exact: true })
+  await expect(fallback.locator('.text-shimmer')).toHaveText('Executing tools')
+  await expect(page.getByRole('button', { name: 'Executed tools', exact: true }))
+    .toBeVisible()
+
+  const exec = page.getByRole('button', { name: 'Inspect the file', exact: true })
+  await expect(exec.locator('.text-shimmer')).toHaveCount(0)
   const source = page.locator('[data-tool-call-id="script"] pre code')
   await expect(source).toHaveCount(0)
   await exec.click()

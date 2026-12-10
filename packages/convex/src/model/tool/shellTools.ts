@@ -1,3 +1,4 @@
+import { normalizeToolDescription } from '@cv/core/approval-presentation'
 import { hasShellPrefixGrant, literalPowerShellCandidate, mixedShellPipeline } from '@cv/core/shell/direct-command'
 import { scopedShellOperands } from '@cv/core/shell/scoped-operands'
 import { stableStringify } from '@cv/core/stable-json'
@@ -15,7 +16,7 @@ import { bindPathArguments } from './mcpArguments'
 import type { McpOperationContext } from './mcpOperation'
 import { resolveScopedArguments } from './scopedArguments'
 import { executeShellJob, executeShellOutput, killShell, type ShellJobInput, shellLaunchRequest, type ShellOutputInput, shellToModelOutput } from './shell'
-import { killShellFields, normalizeShellDescription, shellFields, shellOutputFields, shellRetryField } from './shellFields'
+import { killShellFields, shellFields, shellOutputFields, shellRetryField } from './shellFields'
 import { shellLaunchPolicy, shellNeedsApproval, workspaceSandbox } from './shellLaunchPolicy'
 import { shellWaitSeconds, waitForShell } from './shellTimedWait'
 
@@ -206,7 +207,7 @@ export async function createShellTool(
 
   return tool<ShellJobInput, ShellToolOutput, never>({
     description: docker ? description + dockerDescription : description,
-    inputSchema: z.preprocess(normalizeShellDescription, z.strictObject(fields)),
+    inputSchema: z.preprocess(normalizeToolDescription, z.strictObject(fields)),
     needsApproval: async (input, execution) => {
       const aliases = await checkAliases(input, execution?.toolCallId ?? '')
       if (!input.retry) {

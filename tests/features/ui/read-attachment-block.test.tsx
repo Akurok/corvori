@@ -1,11 +1,21 @@
 /// <reference types="bun-types" />
-import { ReadAttachmentBlock } from '@/components/chat/messages/tools/read-attachment-block'
 import type { ToolUIPart } from 'ai'
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { setupReactDom } from '~/tests/setup/dom'
+
+// Bun does not expand Vite's font asset glob.
+mock.module('@/fonts', () => ({
+  FONT_NAMES: [],
+  MONO_FONT_NAMES: [],
+  getFontFamily: (font: string) => font,
+  getMonoFontFamily: (font: string) => font,
+  installFonts: () => {},
+}))
+const { ReadAttachmentBlock } =
+  await import('@/components/chat/messages/tools/read-attachment-block')
 
 setupReactDom()
 
@@ -18,9 +28,7 @@ afterEach(() => {
 function renderRead(part: ToolUIPart) {
   const container = document.createElement('div')
   root = createRoot(container)
-  act(() =>
-    root?.render(<ReadAttachmentBlock messageId="message" parts={[part]} />),
-  )
+  act(() => root?.render(<ReadAttachmentBlock messageId='message' part={part} />))
   return container
 }
 
@@ -99,7 +107,7 @@ describe('read attachment presentation', () => {
       output: { kind: 'media', url: 'https://storage.test/private' },
     }
     const html = renderToStaticMarkup(
-      <ReadAttachmentBlock messageId="message" parts={[part]} />,
+      <ReadAttachmentBlock messageId='message' part={part} />,
     )
 
     expect(html).toContain('Read attachment')

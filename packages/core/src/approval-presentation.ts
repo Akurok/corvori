@@ -60,7 +60,16 @@ export type PlanApprovalMeta = {
   denyAborts?: boolean
 }
 
-/** Reads a nonblank tool description, including the legacy shell field. */
+/** Normalizes the legacy tool description before strict input validation. */
+export function normalizeToolDescription(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input
+  if (!('description' in input) || 'desc' in input) return input
+
+  const { description, ...fields } = input
+  return { ...fields, desc: description }
+}
+
+/** Reads a nonblank tool description, including the legacy field. */
 export function getDescription(
   input: unknown,
   field: 'desc' | 'description' = 'desc',

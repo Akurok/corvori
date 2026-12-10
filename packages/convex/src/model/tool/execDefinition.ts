@@ -1,5 +1,6 @@
 'use node'
 
+import { normalizeToolDescription } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
 import { EXEC_LIMITS } from '@cv/core/workspace/exec'
@@ -10,6 +11,8 @@ import { providerToolName, type ToolDefinition } from './manifest'
 import type { SessionTools } from './sessionTools'
 
 const execInputSchema = z.strictObject({
+  desc: z.string().optional()
+    .describe('Short one-line summary of what the script does.'),
   code: z.string().min(1).max(EXEC_LIMITS.source),
   structured: z.boolean().optional(),
 })
@@ -58,7 +61,7 @@ export async function createExecTools(
   return {
     [ToolNames.EXEC_TOOL_NAME]: tool({
       description: TOOL_DESCRIPTIONS[ToolNames.EXEC_TOOL_NAME],
-      inputSchema: execInputSchema,
+      inputSchema: z.preprocess(normalizeToolDescription, execInputSchema),
     }),
     [ToolNames.LIST_TOOL_NAME]: tool({
       ...listTool,

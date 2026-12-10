@@ -885,8 +885,30 @@ function builtinWorkMessages() {
       type: 'tool-exec',
       toolCallId: 'script',
       state: 'output-available',
-      input: { code: '  // Inspect the file\r\n\r\nreturn 42;  \r\n' },
+      input: {
+        code: '  // Inspect the file\r\n\r\nreturn 42;  \r\n',
+        desc: 'Inspect the file',
+      },
       output: undefined,
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'unnamed-complete',
+      state: 'output-available',
+      input: { code: 'return 1' },
+      output: undefined,
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'described-running',
+      state: 'input-available',
+      input: { code: 'return 2', desc: 'Check the results' },
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'unnamed-running',
+      state: 'input-available',
+      input: { code: 'return 3', desc: '  ' },
     },
     {
       type: 'tool-web_search',

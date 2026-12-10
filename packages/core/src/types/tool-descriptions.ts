@@ -159,8 +159,9 @@ const readMcpOutput = inline`
   complete JSON.`
 
 const exec = inline`
-  Run an async JavaScript function and return its JSON result. Call tools with
-  await tools.tool_name(args) or await tools[name](args). Use Promise.all or
+  Run an async JavaScript function and return its JSON result. Pass desc before
+  code to show the user a short summary as work starts. Call tools with await
+  tools.tool_name(args) or await tools[name](args). Use Promise.all or
   Promise.allSettled for independent operations. try/catch can catch tool errors
   as Error objects with a defined message. By default, tool outputs are objects.
   MCP output includes structuredContent when the server supplies it and it

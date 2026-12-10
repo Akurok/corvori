@@ -197,6 +197,27 @@ test('typed messages without reasoning headers retain their body reasoning', () 
 })
 
 describe('work summaries', () => {
+  test('uses the newest nonblank exec description across grouped continuations', () => {
+    const first = message([
+      tool('exec', 'first', { desc: 'Read the files' }),
+    ], 'a')
+    const next = message([
+      tool('exec', 'next', { desc: '  check the results  ' }),
+      tool('exec', 'blank', { desc: '  ' }),
+      tool('shell', 'shell', { desc: 'List files' }),
+    ], 'b')
+    const record = { sender: { type: 'agent', id: 'agent' } } as MessageRecord
+    const grouped = buildRows(
+      [first.id, next.id],
+      (id) => id === first.id ? first : next,
+      () => record,
+      undefined,
+      { groupBySender: true },
+    )
+    expect(grouped.find((row) => row.kind === 'work')?.combined?.summary)
+      .toEqual({ label: 'check the results', running: true })
+  })
+
   test('labels skill listings once without counting them as other tools', () => {
     for (const count of [1, 3]) {
       const msg = message(

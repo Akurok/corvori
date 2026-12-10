@@ -39,16 +39,15 @@ async function fixture() {
   return { ctx, db, sessionId, ids }
 }
 
-test('projects exact exec source at the same index in the live and saved transcript', async () => {
+test('projects exec descriptions and exact source in the live and saved transcript', async () => {
   const { ctx, db, sessionId } = await fixture()
   const code = '  // Review files\r\n\r\nreturn 42;  \r\n'
+  const desc = 'Review the files'
   const tool = {
     type: 'tool-exec',
     toolCallId: 'cell',
-    state: 'input-available',
-    input: { code, structured: true },
-    bootId: 'sidecar-boot',
-    cellId: 'sidecar-cell',
+    state: 'input-streaming',
+    input: { description: desc },
   }
   const parts = [
     { type: 'reasoning', text: 'Work in progress' },
@@ -66,7 +65,7 @@ test('projects exact exec source at the same index in the live and saved transcr
     type: tool.type,
     toolCallId: tool.toolCallId,
     state: tool.state,
-    input: { code },
+    input: { desc },
   }
   const [live] = await processingMessageSegments(ctx, { sessionId })
   expect(live.segment.parts).toEqual([parts[0], visible, parts[2]])
@@ -77,9 +76,25 @@ test('projects exact exec source at the same index in the live and saved transcr
   ).unique()
   if (!row) throw new Error('Missing fixture segment')
   const state = 'output-available'
+  const completed = {
+    ...tool,
+    state,
+    input: { code, desc, structured: true },
+    bootId: 'sidecar-boot',
+    cellId: 'sidecar-cell',
+    output: 42,
+    outputRef: 'blob',
+  }
   await db.patch(row._id, {
-    parts: [parts[0], { ...tool, state, output: 42, outputRef: 'blob' }, parts[2]],
+    parts: [parts[0], completed, parts[2]],
   })
+  const [liveCompleted] = await processingMessageSegments(ctx, { sessionId })
+  const transcript = [
+    parts[0],
+    { ...visible, state, input: { code, desc } },
+    parts[2],
+  ]
+  expect(liveCompleted.segment.parts).toEqual(transcript)
   await db.patch(messageId, { status: 'done' })
 
   const window = await messagesWindow(ctx, {
@@ -88,11 +103,7 @@ test('projects exact exec source at the same index in the live and saved transcr
     direction: 'older',
     limit: 1,
   })
-  expect(window.page[0].segments[0].parts).toEqual([
-    parts[0],
-    { ...visible, state },
-    parts[2],
-  ])
+  expect(window.page[0].segments[0].parts).toEqual(transcript)
 })
 
 test('exclusive older anchors retain hasNewer even when the excluded message is the newest', async () => {

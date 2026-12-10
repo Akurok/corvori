@@ -151,6 +151,7 @@ async function fixture(
     resolved: { languageModel: model },
     messages: [{ role: 'user', content: 'Use workspace tools' }],
     requestLog: {},
+    clipWarnings: [],
     ...overrides,
   } as unknown as Setup
   const execution = { streamId: 'stream' as never, generation: 1 }

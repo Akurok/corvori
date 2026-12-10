@@ -1,5 +1,6 @@
 import { formatDuration } from '@/lib/utils'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
+import { getDescription } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { type ToolUIPart, isReasoningUIPart } from 'ai'
@@ -43,6 +44,7 @@ export function summarizeWorkSources(sources: WorkSource[]) {
   const tools: ToolUIPart[] = []
   const groups: PartGroup[] = []
   let running = false
+  let execDescription: string | null = null
   for (const source of sources) {
     const localGroups = sourceGroups(source)
     groups.push(...localGroups)
@@ -51,6 +53,10 @@ export function summarizeWorkSources(sources: WorkSource[]) {
     )
     for (const part of calls.values()) {
       tools.push(part)
+      if (part.type === ToolNames.EXEC_TOOL_PART_TYPE) {
+        execDescription = getDescription(parseOutputValue(part.input))
+          ?? execDescription
+      }
       const jobId = shellJobId(part)
       if (jobId && reports.has(jobId)) matchedJobs.add(jobId)
       else if (!source.toolErrors?.includes(part.toolCallId)) {
@@ -59,6 +65,9 @@ export function summarizeWorkSources(sources: WorkSource[]) {
       }
     }
   }
+  running ||= groups.some(isThinking)
+  if (execDescription) return { label: execDescription, running }
+
   const reportCommands = reports.size - matchedJobs.size
   const activity =
     tools.length || reportCommands ? activityLabel(tools, reportCommands) : ''
@@ -68,7 +77,7 @@ export function summarizeWorkSources(sources: WorkSource[]) {
 
   return {
     label: label[0].toUpperCase() + label.slice(1),
-    running: running || groups.some(isThinking),
+    running,
   }
 }
 
