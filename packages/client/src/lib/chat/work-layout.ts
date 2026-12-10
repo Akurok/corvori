@@ -9,10 +9,7 @@ export type GroupAddress = { segmentIndex: number; groupIndex: number }
 
 export type ReasoningAddress = GroupAddress & { messageId: string }
 
-export type WorkShellReport = Pick<
-  ShellReportPart,
-  'jobId' | 'status' | 'exitCode'
->
+export type WorkShellReport = Pick<ShellReportPart, 'jobId' | 'status' | 'exitCode'>
 
 export type WorkGroup = {
   id: string
@@ -31,8 +28,7 @@ export const ESTIMATED_WORK_ROW_HEIGHT = 36
 /** Estimates the space a work detail will take with its tools collapsed. */
 export function estimateWorkDetailHeight(group: PartGroup) {
   if (group.type !== 'tools') return ESTIMATED_WORK_ROW_HEIGHT
-  const toolHeight = group.toolName === ToolNames.SHELL_TOOL_NAME ? 56 : 28
-  return ESTIMATED_WORK_ROW_HEIGHT + group.parts.length * toolHeight
+  return ESTIMATED_WORK_ROW_HEIGHT + group.parts.length * 28
 }
 
 export type ResolveWorkId = (
@@ -91,8 +87,7 @@ export function buildWorkLayout(
   message: UIMessage,
   record: MessageRecord | undefined,
   slices: SegmentGroups[],
-  resolveId: ResolveWorkId = (scope, calls) =>
-    JSON.stringify([scope, calls[0]]),
+  resolveId: ResolveWorkId = (scope, calls) => JSON.stringify([scope, calls[0]]),
 ): WorkLayout {
   const all = renderableGroups(slices)
 
@@ -102,8 +97,7 @@ export function buildWorkLayout(
     // user tool calls keep their inline presentation
     return {
       groups: all.filter(
-        ({ group }) =>
-          !(group.type === 'single' && isReasoningUIPart(group.part)),
+        ({ group }) => !(group.type === 'single' && isReasoningUIPart(group.part)),
       ),
       work: [],
     }

@@ -1,4 +1,3 @@
-import { Accordion, Button } from '@/components/ui'
 import { useMessageStore } from '@/hooks/chat/messages'
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { useStreamProcessingMessageId } from '@/hooks/chat/stream'
@@ -12,10 +11,10 @@ import { TRANSCRIPT_OVERSCAN } from '@/lib/chat/transcript-virtualizer'
 import { collapsibleShellKeys } from '@/lib/chat/work-shells'
 import { workExpansion } from '@/lib/chat/work-state'
 import { summarizeWork } from '@/lib/chat/work-summary'
-import { cn } from '@/lib/utils'
 import type { UIMessage } from 'ai'
 import { type MouseEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
+import { CollapsibleTrigger } from './collapsible-block'
 import { useMessageHighlightRef } from './message-highlight-context'
 import { useMessageList } from './message-list/message-list-context'
 import { getMountedTransitionRows } from './virtualized-row-transition'
@@ -53,8 +52,7 @@ export function WorkBlock({
   const summary = useMemo(
     () =>
       row.combined?.summary
-        ?? summarizeWork(row.work, segmentGroupsFor(message, record),
-          toolErrors),
+        ?? summarizeWork(row.work, segmentGroupsFor(message, record), toolErrors),
     [row, message, record, toolErrors],
   )
 
@@ -106,32 +104,23 @@ export function WorkBlock({
   }
 
   return (
-    <Button
+    <CollapsibleTrigger
       ref={highlightRef}
       data-slot='work-block'
       data-open={expanded}
-      variant='plain'
-      size={null}
-      aria-expanded={expanded}
+      isOpen={expanded}
+      shimmer={Boolean(isStreaming && summary.running)}
       aria-label={`${expanded ? 'Collapse' : 'Expand'} work: ${summary.label}`}
       onClick={toggle}
-      className='chat-header-focus chat-summary-row text-muted-foreground flex max-w-full items-center justify-start gap-2 text-left text-xs whitespace-normal focus-visible:ring-0'
-    >
-      <span
-        className={cn(
-          'min-w-0 wrap-anywhere',
-          isStreaming && summary.running && 'text-shimmer',
-        )}
-      >
-        {summary.label}
-        {row.work.partial && ' · partially loaded'}
-      </span>
-      <Accordion.Icon
-        aria-hidden
-        isExpanded={expanded}
-        className='chat-collapsible-chevron shrink-0'
-      />
-    </Button>
+      className='chat-summary-row bg-m3-surface-container-low -mx-1 rounded-lg border'
+      labelClassName='px-1'
+      label={
+        <>
+          {summary.label}
+          {row.work.partial && ' · partially loaded'}
+        </>
+      }
+    />
   )
 }
 

@@ -27,7 +27,7 @@ export function ReadFileBlock({
   const label = (
     <>
       Read{' '}
-      <span className="text-foreground font-medium">
+      <span className='text-foreground font-medium'>
         {parts.length} {parts.length === 1 ? 'file' : 'files'}
       </span>
     </>
@@ -35,7 +35,7 @@ export function ReadFileBlock({
 
   return (
     <CollapsibleBlock
-      data-slot="read-file-block"
+      data-slot='read-file-block'
       collapsible={false}
       dense
       leadingIcon={<ToolIcon name={ToolNames.READ_FILE_TOOL_NAME} />}
@@ -76,7 +76,7 @@ function ReadFileRow({ part, messageId, forceError }: ReadFileRowProps) {
   const label = (
     <span
       className={cn(
-        'chat-tool-list-label font-mono break-all',
+        'chat-tool-list-label min-w-0 truncate font-mono',
         running ? 'text-shimmer' : 'text-foreground',
       )}
     >
@@ -86,7 +86,7 @@ function ReadFileRow({ part, messageId, forceError }: ReadFileRowProps) {
   )
 
   if (!failed) {
-    return <div className="flex items-baseline">{label}</div>
+    return <div className='flex items-baseline'>{label}</div>
   }
 
   return (
@@ -94,6 +94,7 @@ function ReadFileRow({ part, messageId, forceError }: ReadFileRowProps) {
       part={part}
       messageId={messageId}
       forceError={forceError}
+      surface='inset'
       leadingIcon={null}
       label={label}
     />

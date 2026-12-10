@@ -18,25 +18,24 @@ export function SummaryBlock({ message }: { message: UIMessage }) {
 
   return (
     <CollapsibleBlock
-      data-slot="summary-block"
+      data-slot='summary-block'
       label={label}
       shimmer={isStreaming}
       open={open}
       onOpenChange={onOpenChange}
-      expansionAnchor="top"
-      fullWidth
-      bodyClassName="px-4 pt-2 pb-4"
-      className="bg-muted/50 border-border rounded-2xl border p-0.5"
-      labelClassName="text-center w-full"
+      expansionAnchor='top'
+      bodyClassName='px-4 pt-2 pb-4'
+      className='bg-muted/50 border-border rounded-2xl border p-0.5'
+      labelClassName='text-center w-full'
       floatingChevron
-      footer={
-        !isStreaming ? (
+      footer={!isStreaming
+        ? (
           <ContextDivider
-            label="Compacted"
-            className="mt-(--message-compact-block-gap)"
+            label='Compacted'
+            className='mt-(--message-compact-block-gap)'
           />
-        ) : undefined
-      }
+        )
+        : undefined}
     >
       <div
         style={{
@@ -45,9 +44,9 @@ export function SummaryBlock({ message }: { message: UIMessage }) {
         }}
       >
         <EditableText
-          data-slot="summary-block"
+          data-slot='summary-block'
           part={textPart}
-          className="opacity-70"
+          className='opacity-70'
         >
           <SmoothText part={textPart} />
         </EditableText>

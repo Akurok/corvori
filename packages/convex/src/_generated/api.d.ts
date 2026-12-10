@@ -175,6 +175,7 @@ import type * as model_provider_anthropic_inference from "../model/provider/anth
 import type * as model_provider_cache from "../model/provider/cache.js";
 import type * as model_provider_catalog from "../model/provider/catalog.js";
 import type * as model_provider_compatible_inference from "../model/provider/compatible/inference.js";
+import type * as model_provider_compatible_responsesMedia from "../model/provider/compatible/responsesMedia.js";
 import type * as model_provider_connectionActions from "../model/provider/connectionActions.js";
 import type * as model_provider_connectionConfig from "../model/provider/connectionConfig.js";
 import type * as model_provider_connections from "../model/provider/connections.js";
@@ -721,6 +722,7 @@ declare const fullApi: ApiFromModules<{
   "model/provider/cache": typeof model_provider_cache;
   "model/provider/catalog": typeof model_provider_catalog;
   "model/provider/compatible/inference": typeof model_provider_compatible_inference;
+  "model/provider/compatible/responsesMedia": typeof model_provider_compatible_responsesMedia;
   "model/provider/connectionActions": typeof model_provider_connectionActions;
   "model/provider/connectionConfig": typeof model_provider_connectionConfig;
   "model/provider/connections": typeof model_provider_connections;

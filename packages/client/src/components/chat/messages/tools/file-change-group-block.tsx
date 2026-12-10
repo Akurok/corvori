@@ -24,15 +24,14 @@ export function FileChangeGroupBlock({
 
   return (
     <CollapsibleBlock
-      data-slot="file-change-group"
+      data-slot='file-change-group'
       collapsible={false}
       dense
-      fullWidth
       leadingIcon={<ToolIcon name={ToolNames.EDIT_FILE_TOOL_NAME} />}
       label={
         <>
           {verb}{' '}
-          <span className="text-foreground font-medium">
+          <span className='text-foreground font-medium'>
             {parts.length} {parts.length === 1 ? 'file' : 'files'}
           </span>
         </>

@@ -144,7 +144,7 @@ export function HiddenChip({ message, record, placement }: HiddenChipProps) {
       data-message-id={message.id}
       data-placement={placement}
       className={cn(
-        'w-fit max-w-full min-w-0',
+        'w-full min-w-0',
         isTouchDevice() && '[-webkit-touch-callout:none]',
       )}
     >
@@ -210,7 +210,6 @@ function HiddenChipContent({
       onOpenChange={setOpen}
       dense
       surface={grouped ? 'inset-row' : 'inset'}
-      triggerClassName={grouped ? 'py-0' : 'py-(--work-header-padding-y)'}
     >
       <div
         className='wrap-anywhere select-text'

@@ -73,9 +73,7 @@ export function FileChangeBlock({
       part={part}
       messageId={messageId}
       forceError={forceError}
-      fullWidth
       surface={grouped ? 'inset' : true}
-      className='w-full'
       leadingIcon={grouped ? null : undefined}
       label={
         <>
@@ -110,9 +108,7 @@ export function FileChangeBlock({
           noCopyButton
         />
       )}
-      {showLoadFullOutput && (
-        <LoadFullOutput onLoad={loadFull} loading={loadingFull} />
-      )}
+      {showLoadFullOutput && <LoadFullOutput onLoad={loadFull} loading={loadingFull} />}
     </ToolShell>
   )
 }

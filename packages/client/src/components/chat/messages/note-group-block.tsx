@@ -1,4 +1,4 @@
-import { Accordion, Button, ContextMenu } from '@/components/ui'
+import { ContextMenu } from '@/components/ui'
 import { useActiveSession, useMessageStore, useUserProfile } from '@/hooks/chat'
 import { useNoteExpansion } from '@/hooks/chat/note-expansion'
 import { canMutateMessage } from '@/lib/chat'
@@ -6,6 +6,7 @@ import type { MessageRow } from '@/lib/chat/rows'
 import { NotepadTextIcon, Trash2Icon } from 'lucide-react'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 
+import { CollapsibleTrigger } from './collapsible-block'
 import { useConfirmDeletion } from './context-menu/delete-confirmations'
 import { useMessageHighlightMenu } from './message-highlight-context'
 import { useMessageList } from './message-list/message-list-context'
@@ -22,12 +23,10 @@ export function NoteGroupBlock({
 
   return (
     <NoteGroupMenu messageIds={row.messageIds}>
-      <Button
+      <CollapsibleTrigger
         data-slot='note-group-block'
         data-open={open}
-        variant='plain'
-        size={null}
-        aria-expanded={open}
+        isOpen={open}
         aria-label={`${open ? 'Collapse' : 'Expand'} ${count} notes`}
         onClick={() => {
           list?.onLayoutChange()
@@ -37,16 +36,12 @@ export function NoteGroupBlock({
           )
           onOpenChange(!open, mountedRows)
         }}
-        className='chat-header-focus chat-summary-row text-muted-foreground flex max-w-full items-center justify-start gap-2 text-left text-xs whitespace-normal focus-visible:ring-0'
-      >
-        <NotepadTextIcon className='size-3.5' />
-        <span className='min-w-0 wrap-anywhere'>{count} notes</span>
-        <Accordion.Icon
-          aria-hidden
-          isExpanded={open}
-          className='chat-collapsible-chevron shrink-0'
-        />
-      </Button>
+        className='chat-summary-row'
+        leadingIcon={
+          <NotepadTextIcon className='text-muted-foreground size-3.5 shrink-0' />
+        }
+        label={`${count} notes`}
+      />
     </NoteGroupMenu>
   )
 }

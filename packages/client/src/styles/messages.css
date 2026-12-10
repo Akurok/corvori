@@ -38,12 +38,14 @@
 
 @layer components {
   :root {
-    --work-row-gap: --spacing(1);
-    --note-group-row-gap: --spacing(2);
+    --work-header-gap: --spacing(1.5);
+    --work-row-gap: --spacing(0.5);
+    --work-row-inset: --spacing(1.5);
     --work-header-padding-y: --spacing(1);
     --work-body-padding: --spacing(2.5);
     --work-surface-padding: --spacing(4);
     --work-surface-gap: --spacing(2);
+    --work-surface-margin: --spacing(1);
     --work-surface-radius: var(--radius-2xl);
     /* Clamp the inner curve when the inset consumes the outer radius. */
     --work-surface-inner-radius: max(
@@ -56,7 +58,6 @@
     --message-background-edge-inset: --spacing(2);
     --message-block-gap: --spacing(4);
     --message-compact-block-gap: calc(var(--message-block-gap) / 2);
-    --message-group-inset: --spacing(3);
     --message-summary-height: --spacing(9);
     --message-summary-padding-y: --spacing(2.5);
   }
@@ -190,33 +191,6 @@
     }
   }
 
-  .chat-header-focus {
-    position: relative;
-  }
-
-  .chat-header-focus:is(
-      :focus-visible,
-      :has(> [data-block-trigger]:focus-visible)
-    )::after {
-    content: '';
-    position: absolute;
-    inset: var(--chat-header-focus-inset, 0);
-    border-radius: var(--chat-header-focus-radius, inherit);
-    outline: 1px solid var(--base-ring);
-    outline-offset: -1px;
-    pointer-events: none;
-  }
-
-  .chat-block-inset-row > .chat-header-focus {
-    --chat-header-focus-inset: 0 calc(-1 * var(--work-body-padding));
-  }
-
-  :is([data-slot='shell-block'], [data-slot='shell-report-block'])
-    > .chat-header-focus {
-    --chat-header-focus-inset: calc(-1 * --spacing(1));
-    --chat-header-focus-radius: var(--radius-md);
-  }
-
   /* Share the transition with the body so its inline inset stays aligned. */
   .chat-block-inset {
     --work-surface-expansion: 0;
@@ -227,6 +201,9 @@
           var(--work-surface-padding) - var(--work-surface-closed-inline-inset)
         ) *
         var(--work-surface-expansion)
+    );
+    margin-block: calc(
+      var(--work-surface-margin) * var(--work-surface-expansion)
     );
     padding-block-start: calc(
       var(--work-surface-padding) * var(--work-surface-expansion)
@@ -266,7 +243,7 @@
     padding-left: var(--tool-list-indent);
   }
 
-  .chat-tool-list .chat-block-inset > .chat-header-focus {
+  .chat-tool-list .chat-block-inset > .chat-block-header {
     padding-inline: --spacing(2);
   }
 
@@ -335,7 +312,6 @@
   }
 
   .chat-summary-row {
-    --chat-header-focus-inset: 0 calc(-1 * var(--message-summary-padding-y));
     min-height: var(--message-summary-height);
     padding-block: var(--message-summary-padding-y);
   }

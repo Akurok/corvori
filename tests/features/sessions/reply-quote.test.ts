@@ -4,17 +4,8 @@ import { replyTargetFor } from '@/lib/chat/reply-target-store'
 import { buildRows, findPartRow } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  forgetQuotedMessage,
-  getReplyAttachment,
-  quoteMessage,
-  remapReplyQuote,
-} from '@cv/convex/model/chat/replies'
-import {
-  REPLY_QUOTE_MAX_CHARS,
-  clipReplyQuote,
-  quotableText,
-} from '@cv/core/reply-quote'
+import { forgetQuotedMessage, getReplyAttachment, quoteMessage, remapReplyQuote } from '@cv/convex/model/chat/replies'
+import { clipReplyQuote, quotableText, REPLY_QUOTE_MAX_CHARS } from '@cv/core/reply-quote'
 import { describe, expect, test } from 'bun:test'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 import { entry, syncPage } from '~/tests/helpers/older-pages'
@@ -92,18 +83,18 @@ describe('clipReplyQuote', () => {
 
 describe('reply block selection', () => {
   const step = { type: 'step-start' as const }
-  const shell = (toolCallId: string) => ({
-    type: 'tool-shell' as const,
+  const read = (toolCallId: string) => ({
+    type: 'tool-read_file' as const,
     toolCallId,
     state: 'output-available' as const,
-    input: { cmd: 'pwd' },
-    output: '/workspace',
+    input: { path: `${toolCallId}.ts` },
+    output: 'export {}',
   })
   const firstParts = [
     text('First step'),
     step,
-    shell('call_1'),
-    shell('call_2'),
+    read('call_1'),
+    read('call_2'),
     text('Second step'),
   ]
   const lastParts = [text('Final answer')]
@@ -269,7 +260,7 @@ describe('reply block selection', () => {
   test.each([
     { type: 'reasoning' as const, text: 'Thinking' },
     { type: 'file' as const, mediaType: 'image/png', url: '/image.png' },
-    { ...shell('call_3'), type: 'tool-other' as const },
+    { ...read('call_3'), type: 'tool-other' as const },
     text('  '),
   ])('does not offer replies on a $type block beside text', (part) => {
     const mixed = { ...message, parts: [part, text('Unrelated answer')] }
