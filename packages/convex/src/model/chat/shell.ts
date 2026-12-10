@@ -1,5 +1,7 @@
 import type { ShellToolOutput } from '@cv/core/types/tools'
+import { toDisplayName } from '@cv/core/utils/names'
 
+import * as ToolNames from '@cv/core/tool-names'
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -7,19 +9,9 @@ import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
 import { sharedSessionId } from '../../lib/subagent'
-import {
-  type ShellToolPart,
-  isShellToolPart,
-} from '../../lib/userShell'
-import * as ToolNames from '@cv/core/tool-names'
+import { isShellToolPart, type ShellToolPart } from '../../lib/userShell'
 import { generateId } from '../../lib/utils'
-import {
-  getSegmentRow,
-  insertMessage,
-  invalidateCompletedHistory,
-  patchSegmentParts,
-  setSegmentParts,
-} from '../messageContents'
+import { getSegmentRow, insertMessage, invalidateCompletedHistory, patchSegmentParts, setSegmentParts } from '../messageContents'
 import { syncActivity } from '../messages'
 import { notifyUserMessage } from '../notifications/records'
 import { resolveAuthor } from '../session/authorProfiles'
@@ -61,8 +53,7 @@ export async function runShellCommand(
   ctx: AuthMutationCtx,
   args: RunShellCommandArgs,
 ) {
-  const { session, membership, clientSendId, command, silent, hasAttachments } =
-    args
+  const { session, membership, clientSendId, command, silent, hasAttachments } = args
 
   requireRole(ctx.role, 'admin')
   if (hasAttachments) {
@@ -97,7 +88,7 @@ export async function runShellCommand(
     sessionId: session._id,
     senderId: sender.id,
     members,
-    actorName: profile?.name ?? 'User',
+    actorName: toDisplayName(profile?.name),
     actorAvatarId: profile?.avatarId,
     preview: `$ ${command}`,
     sourceMessageId: messageId,
@@ -148,10 +139,9 @@ export async function _beginUserShellWindow(
     })),
   )
 
-  const sender =
-    message.sender.type === 'user'
-      ? await Settings.getByOwnerId(ctx, message.sender.id)
-      : null
+  const sender = message.sender.type === 'user'
+    ? await Settings.getByOwnerId(ctx, message.sender.id)
+    : null
 
   const output = part.output
   const workspace = session.workspace ?? filesystemWorkspace(session)
@@ -198,9 +188,8 @@ export async function _patchUserShell(
     ctx,
     messageId,
     row,
-    mapShellPart(row.parts, toolCallId, (part) =>
-      settleShellPart(part, { output, preliminary: true }),
-    ),
+    mapShellPart(row.parts, toolCallId,
+      (part) => settleShellPart(part, { output, preliminary: true })),
   )
   return true
 }
@@ -237,9 +226,8 @@ export async function _finishUserShell(
       ctx,
       message,
       row,
-      mapShellPart(row.parts, toolCallId, (part) =>
-        settleShellPart(part, { output, errorText }),
-      ),
+      mapShellPart(row.parts, toolCallId,
+        (part) => settleShellPart(part, { output, errorText })),
     )
   }
 
@@ -270,8 +258,8 @@ export async function _reapUserShell(
   if (!message || message.status !== 'processing') return
 
   const row = await getSegmentRow(ctx, messageId, 1, 0)
-  const heartbeatAt =
-    row?.parts.find(isShellToolPart)?.heartbeatAt ?? message._creationTime
+  const heartbeatAt = row?.parts.find(isShellToolPart)?.heartbeatAt
+    ?? message._creationTime
   const idleFor = Date.now() - heartbeatAt
 
   // A stale heartbeat is the one thing that means nobody is watching anymore
@@ -292,7 +280,7 @@ export async function _reapUserShell(
       row.parts.map((part) =>
         isShellToolPart(part) && !isSettledShellPart(part)
           ? settleShellPart(part, { errorText: 'The command did not finish.' })
-          : part,
+          : part
       ),
     )
   }
@@ -317,7 +305,7 @@ function mapShellPart(
   return parts.map((part) =>
     isShellToolPart(part) && part.toolCallId === toolCallId
       ? settle(part)
-      : part,
+      : part
   )
 }
 

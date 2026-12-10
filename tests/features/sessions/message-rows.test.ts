@@ -208,8 +208,7 @@ describe('message rows', () => {
 })
 
 describe('segment rows', () => {
-  const part = (text: string) =>
-    ({ type: 'text', text }) as UIMessage['parts'][number]
+  const part = (text: string) => ({ type: 'text', text }) as UIMessage['parts'][number]
 
   const meta = (
     segments: Array<{ index: number; partCount: number }>,
@@ -464,6 +463,21 @@ describe('sender grouping', () => {
     const rows = rowsFor({ 'message-1': namelessMeta }, false)
 
     expect(rows.map((row) => row.key)).toContain('h:message-1')
+  })
+
+  test('groups an unnamed sender with the fallback display name', () => {
+    const unnamed = { ...agentMeta, senderName: null } as MessageRecord
+    const explicitFallback = {
+      ...agentMeta,
+      senderName: 'Anonymous',
+    } as MessageRecord
+
+    const rows = rowsFor(
+      { 'message-1': unnamed, 'message-2': explicitFallback },
+      true,
+    )
+
+    expect(rows.map((row) => row.key)).not.toContain('h:message-2')
   })
 
   test('a sender change breaks the group', () => {

@@ -1,6 +1,7 @@
 import { Sidebar } from '@/components/ui'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
+import { toDisplayName } from '@cv/core/utils/names'
 import { useQuery } from 'convex/react'
 import { BotIcon, UserIcon } from 'lucide-react'
 
@@ -20,24 +21,22 @@ export function ImportedAuthors({
   if (!authors?.length) return null
 
   return (
-    <Sidebar.Section label="Imported authors">
+    <Sidebar.Section label='Imported authors'>
       <ParticipantList
         items={authors}
         getKey={(author) => author._id}
-        getSearchText={(author) => author.name ?? ''}
-        emptyLabel="No imported authors."
+        getSearchText={(author) => toDisplayName(author.name)}
+        emptyLabel='No imported authors.'
         renderItem={(author) => {
           const fromAgent = author.kind === 'agent'
-          const name = author.name ?? (fromAgent ? 'Assistant' : 'User')
+          const name = toDisplayName(author.name)
           const Icon = fromAgent ? BotIcon : UserIcon
           return (
             <ParticipantRow
               name={name}
               avatarId={author.avatarId}
-              fallbackIcon={<Icon className="size-full" />}
-              editSender={
-                canEdit ? { type: 'archived', id: author._id } : undefined
-              }
+              fallbackIcon={<Icon className='size-full' />}
+              editSender={canEdit ? { type: 'archived', id: author._id } : undefined}
             />
           )
         }}

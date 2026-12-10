@@ -1,6 +1,7 @@
 import { parseFileMentions } from '@cv/core/mentions/parse'
 import { parseShellCommand, unescapeShellPrefix } from '@cv/core/shell/command'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
+import { toDisplayName } from '@cv/core/utils/names'
 import { clampLinkSnapshot } from '@cv/core/workspace/snapshot'
 
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -162,7 +163,7 @@ export async function sendMessage(
       sessionId: args.sessionId,
       senderId: sender.id,
       members,
-      actorName: profile?.name ?? 'User',
+      actorName: role === 'system' ? 'System' : toDisplayName(profile?.name),
       actorAvatarId: profile?.avatarId,
       preview: content.trim() || 'Sent an attachment',
       sourceMessageId: messageId,

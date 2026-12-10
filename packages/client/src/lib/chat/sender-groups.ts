@@ -1,3 +1,4 @@
+import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
 
 import { isShellReportPart } from './parts'
@@ -9,10 +10,9 @@ export function messageDisplayRole(
   message: UIMessage,
   record: MessageRecord | undefined,
 ): UIMessage['role'] {
-  const isAgentReport =
-    message.role === 'user' &&
-    record?.sender.type === 'agent' &&
-    message.parts.some(isShellReportPart)
+  const isAgentReport = message.role === 'user'
+    && record?.sender.type === 'agent'
+    && message.parts.some(isShellReportPart)
   return isAgentReport ? 'assistant' : message.role
 }
 
@@ -33,7 +33,7 @@ export function messageSenderKey(
 ): string | null {
   if (!record?.sender || record.type) return null
   const role = messageDisplayRole(message, record)
-  const name = role === 'system' ? null : record.senderName
+  const name = role === 'system' ? null : toDisplayName(record.senderName)
   return `${role}:${record.sender.type}:${record.sender.id}:${name ?? ''}`
 }
 
