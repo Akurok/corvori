@@ -117,7 +117,10 @@ test('enabling Skills in an existing chat keeps direct definitions frozen', asyn
         {} as never,
       )
 
-    expect(await read()).toMatchObject({ content: instructions })
+    expect(await read()).toMatchObject({
+      content: instructions,
+      description: 'Revise prose',
+    })
 
     await expect(read('../../private.txt')).rejects.toThrow('inside this skill')
     await symlink(

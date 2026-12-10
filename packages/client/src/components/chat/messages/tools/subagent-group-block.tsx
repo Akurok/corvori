@@ -11,13 +11,12 @@ export function SubagentGroupBlock({
   toolErrors,
 }: {
   parts: ToolUIPart[]
-  messageId: string
   toolErrors?: string[]
 }) {
   const label = (
     <>
       Launched{' '}
-      <span className="text-foreground font-medium">
+      <span className="font-medium">
         {parts.length} {parts.length === 1 ? 'sub-agent' : 'sub-agents'}
       </span>
     </>
@@ -28,7 +27,7 @@ export function SubagentGroupBlock({
       data-slot="subagent-group"
       collapsible={false}
       dense
-      leadingIcon={<NetworkIcon className="size-3.5 shrink-0" />}
+      leadingIcon={<NetworkIcon className="text-muted-foreground size-3.5 shrink-0" />}
       label={label}
     >
       <ToolList>

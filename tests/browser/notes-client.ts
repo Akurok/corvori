@@ -349,6 +349,7 @@ function initialMessages() {
     ]
   }
   if (params.has('thinkingWork')) return thinkingWorkMessages()
+  if (params.has('builtinWork')) return builtinWorkMessages()
   if (params.has('mixedWork')) return mixedWorkMessages()
   if (params.has('largeWork')) return largeWorkMessages()
   if (continuationActive) {
@@ -711,6 +712,9 @@ function failedToolWorkMessages() {
 function fileChangeMessages(waitingForInput = false, extraOutput = '') {
   const longShell = params.has('longShell')
   const emptyExit = params.has('emptyShellExit') && !waitingForInput
+  const secondPath = params.has('longFilePath')
+    ? `${'directory/'.repeat(40)}second.ts`
+    : 'second.ts'
   const work = message('work', 0)
   work.segments[0].parts = [
     {
@@ -725,8 +729,8 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
       type: 'tool-write_file',
       toolCallId: 'write',
       state: 'output-available',
-      input: { path: 'second.ts', content: 'newSecond' },
-      output: { path: 'second.ts', diff: '+newSecond' },
+      input: { path: secondPath, content: 'newSecond' },
+      output: { path: secondPath, diff: '+newSecond' },
     },
     {
       type: 'tool-edit_file',
@@ -832,10 +836,83 @@ function groupedWorkMessages() {
   }))
 }
 
+function builtinWorkMessages() {
+  const work = message('work', 1)
+  work.status = 'processing'
+  work.segments[0].parts = [
+    {
+      type: 'tool-sleep',
+      toolCallId: 'waiting',
+      state: 'input-available',
+      input: { seconds: 12 },
+    },
+    {
+      type: 'tool-sleep',
+      toolCallId: 'waited',
+      state: 'output-available',
+      input: { seconds: 3 },
+      output: { wakeAt: 1000 },
+    },
+    {
+      type: 'tool-attach_file',
+      toolCallId: 'attach',
+      state: 'output-available',
+      input: { path: 'report.md' },
+      output: { filename: 'published-report-'.repeat(20) + '.md' },
+    },
+    {
+      type: 'tool-kill_shell',
+      toolCallId: 'kill',
+      state: 'output-available',
+      input: { jobId: '7' },
+      output: 'Killed job 7',
+    },
+    {
+      type: 'tool-read_skill',
+      toolCallId: 'skill',
+      state: 'output-available',
+      input: { skill_id: 'rewrite@agent' },
+      output: { description: 'Revise prose' },
+    },
+    {
+      type: 'tool-list',
+      toolCallId: 'list',
+      state: 'output-available',
+      input: {},
+      output: [{ name: 'read_file' }],
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'script',
+      state: 'output-available',
+      input: { code: '  // Inspect the file\r\n\r\nreturn 42;  \r\n' },
+      output: undefined,
+    },
+    {
+      type: 'tool-web_search',
+      toolCallId: 'stored-search',
+      state: 'output-available',
+      input: { query: 'prime gaps' },
+      output: 'Truncated search response',
+      ...{ outputRef: 'stored-search-output' },
+    },
+    { type: 'text', text: 'The checks finished.' },
+  ]
+  return [work]
+}
+
 function mixedWorkMessages() {
   const work = message('work', 1)
   const payload = Number(params.get('payload') ?? 200)
-  const parts: UIMessage['parts'] = []
+  const parts: UIMessage['parts'] = [
+    {
+      type: 'tool-read_file',
+      state: 'output-available',
+      toolCallId: 'mixed-read',
+      input: { path: 'package.json' },
+      output: 'File contents',
+    },
+  ]
   for (let index = 0; index < 9; index++) {
     if (index === 0 || index === 4) {
       parts.push({
@@ -1269,6 +1346,9 @@ function query(name: string, args: Record<string, unknown>) {
   }
   if (name === 'chat:getToolOutputUrl' && params.has('storedShellOutput')) {
     return `${location.origin}/fixture-shell-output.json`
+  }
+  if (name === 'chat:getToolOutputUrl' && args.toolCallId === 'stored-search') {
+    return `${location.origin}/fixture-search-output.json`
   }
   if (
     name === 'shellJobs:reference' &&

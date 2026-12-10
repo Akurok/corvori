@@ -1,10 +1,13 @@
 import { useToolExpansion } from '@/hooks/chat/tool-expansion'
 import { useToolOutput } from '@/hooks/chat/tool-output'
+import { getToolStatus } from '@/lib/chat/parts'
 import { toolBlockKey } from '@/lib/chat/tool-expansion'
 import { parseOutputValue, parseToolOutput } from '@/lib/chat/tool-output'
 import { attachmentReference } from '@cv/core/attachments'
 import { CircleHelpIcon } from 'lucide-react'
 
+import { ToolBlock } from '../tool-block'
+import { FileToolLabel } from './file-tool-label'
 import { LoadFullOutput } from './load-full-output'
 import type { ToolRendererProps } from './tool-part-block'
 import { ToolShell } from './tool-shell'
@@ -14,6 +17,75 @@ type CopyOutput = { filename?: unknown; path?: unknown }
 
 function nonblankText(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : undefined
+}
+
+function completed({ part, forceError }: ToolRendererProps) {
+  return !forceError && getToolStatus(part) === 'complete'
+}
+
+export function SleepBlock(props: ToolRendererProps) {
+  const input = parseOutputValue<{ seconds?: unknown }>(props.part.input)
+  const seconds = typeof input?.seconds === 'number' ? input.seconds : undefined
+  const action = completed(props) ? 'Waited' : 'Waiting'
+
+  return (
+    <ToolShell
+      {...props}
+      label={seconds === undefined ? action : `${action} for ${seconds}s`}
+    />
+  )
+}
+
+type AttachInput = { path?: unknown; filename?: unknown }
+
+export function AttachFileBlock(props: ToolRendererProps) {
+  const input = parseOutputValue<AttachInput>(props.part.input)
+  const output = parseToolOutput<Pick<AttachInput, 'filename'>>(props.part)
+  const filename = nonblankText(output?.filename)
+    ?? nonblankText(input?.filename)
+    ?? nonblankText(input?.path)?.split('/').pop()
+  const action = completed(props) ? 'Attached' : 'Attach'
+
+  return (
+    <ToolShell
+      {...props}
+      label={<FileToolLabel action={action} path={filename} />}
+    />
+  )
+}
+
+export function KillShellBlock(props: ToolRendererProps) {
+  const input = parseOutputValue<{ jobId?: unknown }>(props.part.input)
+  const number = nonblankText(input?.jobId)
+  const action = completed(props) ? 'Killed shell' : 'Kill shell'
+
+  return (
+    <ToolShell
+      {...props}
+      label={number ? `${action} #${number}` : action}
+    />
+  )
+}
+
+export function ReadSkillBlock(props: ToolRendererProps) {
+  const input = parseOutputValue<{ skill_id?: unknown }>(props.part.input)
+  const name = nonblankText(input?.skill_id)?.split('@', 1)[0]
+  const label = name ? `Read ${name}` : 'Read skill'
+  const output = parseToolOutput<{ description?: unknown }>(props.part)
+  const description = nonblankText(output?.description)
+  if (!description && completed(props)) {
+    return <ToolBlock {...props} label={label} />
+  }
+
+  return (
+    <ToolShell {...props} label={label}>
+      {description && (
+        <p className='text-xs wrap-anywhere whitespace-pre-wrap select-text'>
+          {description}
+        </p>
+      )}
+    </ToolShell>
+  )
 }
 
 export function CopyAttachmentBlock(props: ToolRendererProps) {
@@ -35,13 +107,13 @@ export function CopyAttachmentBlock(props: ToolRendererProps) {
         ? (
           <span className='flex min-w-0 items-baseline gap-x-1'>
             <span className='shrink-0'>Copied</span>
-            <span className='text-foreground min-w-0 truncate font-medium'>
+            <span className='min-w-0 truncate font-medium'>
               {source}
             </span>
           </span>
         )
         : (
-          <span className='text-foreground font-medium'>
+          <span className='font-medium'>
             Copy attachment
           </span>
         )}
@@ -84,7 +156,7 @@ export function InfoToolBlock(props: ToolRendererProps) {
         <CircleHelpIcon className='text-muted-foreground size-3.5' aria-hidden />
       }
       label={
-        <span className='text-foreground font-medium'>
+        <span className='font-medium'>
           {name ? `Inspected ${name}` : 'Inspect tool'}
         </span>
       }
@@ -146,7 +218,7 @@ export function SearchMcpToolsBlock(props: ToolRendererProps) {
       {...props}
       label={
         <span className='flex min-w-0 items-baseline gap-x-2'>
-          <span className='text-foreground min-w-0 truncate font-medium'>
+          <span className='min-w-0 truncate font-medium'>
             Searched tools: {query}
           </span>
           {count !== undefined && (

@@ -243,10 +243,6 @@
     padding-left: var(--tool-list-indent);
   }
 
-  .chat-tool-list .chat-block-inset > .chat-block-header {
-    padding-inline: --spacing(2);
-  }
-
   .chat-tool-list-item::before,
   .chat-tool-list-item::after {
     position: absolute;
@@ -256,10 +252,7 @@
   }
 
   /* Each stem spans its row and the gap, except where the last branch ends it. */
-  .chat-tool-list-item:is(
-      [data-tool-list-last='false'],
-      :not([data-tool-list-last]):not(:last-child)
-    )::before {
+  .chat-tool-list-item:not(:last-child)::before {
     content: '';
     bottom: calc(-1 * var(--tool-list-gap));
     width: 1px;
@@ -273,10 +266,7 @@
     border-bottom: 1px solid var(--base-border);
   }
 
-  .chat-tool-list-item:is(
-      [data-tool-list-last='true'],
-      :not([data-tool-list-last]):last-child
-    )::after {
+  .chat-tool-list-item:last-child::after {
     border-left: 1px solid var(--base-border);
   }
 
@@ -291,14 +281,8 @@
       );
     }
 
-    .chat-tool-list-item .chat-tool-list-anchor,
-    .chat-tool-list-item .chat-tool-list-label::before {
+    .chat-tool-list-item .chat-tool-list-anchor {
       anchor-name: --tool-list-label;
-    }
-
-    /* Keep the anchor on the first line when a label wraps. */
-    .chat-tool-list-item .chat-tool-list-label::before {
-      content: '';
     }
   }
 
@@ -457,7 +441,7 @@
   overflow-wrap: normal;
   word-break: normal;
   color: var(--base-muted-foreground);
-  background-color: var(--surface-container-low);
+  background-color: var(--code-gutter-background, var(--surface-container-low));
   user-select: none;
   -webkit-user-select: none;
 }
@@ -475,6 +459,7 @@
 
 /* --- Diff line and word highlighting --- */
 .shiki-diff {
+  --code-gutter-background: var(--surface-container);
   --diff-edge-padding: --spacing(1);
 }
 
@@ -532,7 +517,7 @@
   background-color: color-mix(
     in oklab,
     var(--diff-accent) 16%,
-    var(--surface-container-low)
+    var(--code-gutter-background)
   );
 }
 

@@ -1,5 +1,8 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { messagesWindow } from '@cv/convex/model/chat/queries'
+import {
+  messagesWindow,
+  processingMessageSegments,
+} from '@cv/convex/model/chat/queries'
 import { autoCompact } from '@cv/convex/model/chat/scheduling'
 import { insertMessage } from '@cv/convex/model/messageContents'
 import { messagePosition } from '@cv/core/message-position'
@@ -35,6 +38,62 @@ async function fixture() {
   }
   return { ctx, db, sessionId, ids }
 }
+
+test('projects exact exec source at the same index in the live and saved transcript', async () => {
+  const { ctx, db, sessionId } = await fixture()
+  const code = '  // Review files\r\n\r\nreturn 42;  \r\n'
+  const tool = {
+    type: 'tool-exec',
+    toolCallId: 'cell',
+    state: 'input-available',
+    input: { code, structured: true },
+    bootId: 'sidecar-boot',
+    cellId: 'sidecar-cell',
+  }
+  const parts = [
+    { type: 'reasoning', text: 'Work in progress' },
+    tool,
+    { type: 'text', text: 'Result' },
+  ]
+  const { messageId } = await insertMessage(ctx, {
+    role: 'assistant',
+    sender: { type: 'user', id: ctx.userId },
+    sessionId,
+    status: 'processing',
+  }, parts)
+
+  const visible = {
+    type: tool.type,
+    toolCallId: tool.toolCallId,
+    state: tool.state,
+    input: { code },
+  }
+  const [live] = await processingMessageSegments(ctx, { sessionId })
+  expect(live.segment.parts).toEqual([parts[0], visible, parts[2]])
+
+  const row = await db.query('messageContents').withIndex(
+    'by_messageId_version_segment',
+    (q) => q.eq('messageId', messageId).eq('version', 1).eq('segmentIndex', 0),
+  ).unique()
+  if (!row) throw new Error('Missing fixture segment')
+  const state = 'output-available'
+  await db.patch(row._id, {
+    parts: [parts[0], { ...tool, state, output: 42, outputRef: 'blob' }, parts[2]],
+  })
+  await db.patch(messageId, { status: 'done' })
+
+  const window = await messagesWindow(ctx, {
+    sessionId,
+    anchor: { messageId },
+    direction: 'older',
+    limit: 1,
+  })
+  expect(window.page[0].segments[0].parts).toEqual([
+    parts[0],
+    { ...visible, state },
+    parts[2],
+  ])
+})
 
 test('exclusive older anchors retain hasNewer even when the excluded message is the newest', async () => {
   const { ctx, sessionId, ids } = await fixture()

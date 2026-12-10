@@ -2,7 +2,7 @@ import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import { hideExecScriptPart } from '@cv/core/workspace/exec'
+import { transcriptExecPart } from '@cv/core/workspace/exec'
 import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
@@ -297,7 +297,12 @@ function query(name: string, args: Record<string, unknown>) {
       : request?.parts
     if (workspaceExec && sessionId === 'parent' && parts) {
       parts = [
-        { type: 'tool-exec', input: { code: 'PRIVATE_SCRIPT_SOURCE' } },
+        {
+          type: 'tool-exec',
+          toolCallId: 'cell',
+          state: 'input-available',
+          input: { code: 'PRIVATE_SCRIPT_SOURCE' },
+        },
         {
           type: 'tool-read_file',
           toolCallId: 'cell/workspace/read',
@@ -307,7 +312,7 @@ function query(name: string, args: Record<string, unknown>) {
           output: 'workspace file contents',
         },
         ...parts,
-      ].map(hideExecScriptPart)
+      ].map(transcriptExecPart)
     }
     return parts
       ? [

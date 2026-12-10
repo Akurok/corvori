@@ -6,9 +6,11 @@ import {
   CircleHelpIcon,
   ClipboardListIcon,
   ClockIcon,
+  CodeIcon,
   ForwardIcon,
   GlobeIcon,
   LibraryIcon,
+  ListIcon,
   ListTodoIcon,
   NetworkIcon,
   PaperclipIcon,
@@ -17,7 +19,9 @@ import {
   SquareTerminalIcon,
 } from 'lucide-react'
 
-const TOOL_ICONS: Record<BuiltinToolName, LucideIcon> = {
+type ToolIconName = BuiltinToolName | typeof ToolNames.EXEC_TOOL_NAME | typeof ToolNames.LIST_TOOL_NAME
+
+const TOOL_ICONS: Record<ToolIconName, LucideIcon> = {
   [ToolNames.WRITE_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.EDIT_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.READ_FILE_TOOL_NAME]: BookOpenTextIcon,
@@ -45,6 +49,8 @@ const TOOL_ICONS: Record<BuiltinToolName, LucideIcon> = {
   [ToolNames.CALL_MCP_TOOL_NAME]: PlugIcon,
   [ToolNames.MCP_PROTOCOL_TOOL_NAME]: PlugIcon,
   [ToolNames.READ_MCP_OUTPUT_TOOL_NAME]: PlugIcon,
+  [ToolNames.EXEC_TOOL_NAME]: CodeIcon,
+  [ToolNames.LIST_TOOL_NAME]: ListIcon,
 }
 
 /** Renders a consistent decorative icon for a built-in tool. */

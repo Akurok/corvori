@@ -105,15 +105,15 @@ export function CollapsibleBlock({
       <>
         <div className={insetSurface ? 'flow-root' : undefined}>
           <div
-            data-open='true'
+            data-open={!insetSurface || Boolean(body)}
             className={shellClassName}
             {...rest}
           >
             <div
               className={cn(
-                'flex items-center px-(--work-body-padding)',
+                'flex items-center',
+                insetSurface && !insetRow ? 'p-0' : 'px-(--work-body-padding)',
                 rowMinH,
-                insetSurface && 'p-0',
                 headerClassName,
               )}
             >
@@ -263,7 +263,7 @@ export function CollapsibleTrigger({
       size='sm'
       aria-expanded={showChevron ? isOpen : undefined}
       className={cn(
-        'w-full min-w-0 shrink grow justify-start gap-2 rounded-lg text-left focus-visible:ring-inset',
+        'w-full min-w-0 shrink grow justify-start gap-2 rounded-lg text-left focus-visible:ring-inset has-[>svg]:px-(--work-body-padding)',
         floatingChevron && 'relative',
         className,
       )}

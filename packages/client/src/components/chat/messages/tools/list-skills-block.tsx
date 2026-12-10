@@ -31,7 +31,7 @@ export function ListSkillsBlock({
       messageId={messageId}
       forceError={forceError}
       className="min-w-0 overflow-x-hidden"
-      label={<span className="text-foreground font-medium">{label}</span>}
+      label={<span className="font-medium">{label}</span>}
     >
       {hasOutput && (
         <>

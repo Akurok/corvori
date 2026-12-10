@@ -7,46 +7,15 @@ import type { ToolUIPart } from 'ai'
 import { CollapsibleBlock } from '../collapsible-block'
 import { LoadFullOutput } from './load-full-output'
 import { ToolIcon } from './tool-icon'
+import type { ToolRendererProps } from './tool-part-block'
 import { ToolShell } from './tool-shell'
 
 /** Reveals the recorded text page or search hits when the row is expanded. */
 export function ReadAttachmentBlock({
-  parts,
-  messageId,
-  toolErrors,
-}: {
-  parts: ToolUIPart[]
-  messageId: string
-  toolErrors?: string[]
-}) {
-  return (
-    <div
-      data-slot='read-attachment-block'
-      className='flex flex-col gap-(--work-row-gap)'
-    >
-      {parts.map((part) => (
-        <AttachmentReadRow
-          key={part.toolCallId}
-          part={part}
-          messageId={messageId}
-          forceError={toolErrors?.includes(part.toolCallId)}
-        />
-      ))}
-    </div>
-  )
-}
-
-type AttachmentReadRowProps = {
-  part: ToolUIPart
-  messageId: string
-  forceError?: boolean
-}
-
-function AttachmentReadRow({
   part,
   messageId,
   forceError,
-}: AttachmentReadRowProps) {
+}: ToolRendererProps) {
   const { label, output } = attachmentToolActivity(part)
   const failed = hasToolFailed(part, forceError)
   const running = !failed && getToolStatus(part) === 'running'
@@ -54,14 +23,13 @@ function AttachmentReadRow({
   const text = output?.kind === 'text' ? output.content : undefined
   const matches = output?.kind === 'search' ? output.matches : undefined
   const hasPreview = typeof text === 'string' || Array.isArray(matches)
-  const surface = hasPreview ? 'inset-row' : false
 
   const heading = (
     <span className='flex min-w-0 items-center gap-x-2'>
       <span
         className={running
           ? 'min-w-0 truncate'
-          : 'text-foreground min-w-0 truncate font-medium'}
+          : 'min-w-0 truncate font-medium'}
       >
         {label[0].toUpperCase() + label.slice(1)}
       </span>
@@ -83,7 +51,6 @@ function AttachmentReadRow({
         part={part}
         messageId={messageId}
         forceError={forceError}
-        surface={surface}
         label={heading}
       >
         {preview}
@@ -93,9 +60,10 @@ function AttachmentReadRow({
 
   return (
     <CollapsibleBlock
+      data-slot='read-attachment-block'
       data-tool-call-id={part.toolCallId}
       collapsible={hasPreview}
-      surface={surface}
+      surface='inset-row'
       dense
       shimmer={running}
       leadingIcon={<ToolIcon name={ToolNames.READ_ATTACHMENT_TOOL_NAME} />}
@@ -106,7 +74,9 @@ function AttachmentReadRow({
   )
 }
 
-type AttachmentPreviewProps = Pick<AttachmentReadRowProps, 'part' | 'messageId'> & {
+type AttachmentPreviewProps = {
+  part: ToolUIPart
+  messageId: string
   text?: string
   matches?: AttachmentSearchHit[]
 }
@@ -131,7 +101,7 @@ function AttachmentPreview({
 function StoredAttachmentText({
   part,
   messageId,
-}: Pick<AttachmentReadRowProps, 'part' | 'messageId'>) {
+}: Pick<AttachmentPreviewProps, 'part' | 'messageId'>) {
   const { output, truncated, loadFull, loadingFull, loadError } = useToolOutput(
     part,
     messageId,

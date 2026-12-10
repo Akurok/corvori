@@ -69,10 +69,10 @@ function TodoToolShell({
       data-slot="todo-block"
       {...props}
       label={
-        <span className="text-foreground font-medium">
+        <span className="font-medium">
           {label}
           {items.length > 0 && (
-            <span className="text-muted-foreground font-normal">
+            <span className="font-normal">
               {' '}
               ({items.length})
             </span>

@@ -19,10 +19,12 @@ export const ToolBlock = memo(
     part,
     messageId,
     forceError,
+    label,
   }: {
     part: ToolUIPart
     messageId: string
     forceError?: boolean
+    label?: string
   }) => {
     const toolName = part.type.replace('tool-', '')
     const [viewMode, setViewMode] = useState<ResultViewMode>('tree')
@@ -97,8 +99,8 @@ export const ToolBlock = memo(
         errorMessage={shellError}
         actions={renderHeaderActions}
         label={
-          <span className='text-foreground font-medium'>
-            {toolDisplayName(toolName, part.input, part.title)}
+          <span className='font-medium'>
+            {label ?? toolDisplayName(toolName, part.input, part.title)}
           </span>
         }
       >

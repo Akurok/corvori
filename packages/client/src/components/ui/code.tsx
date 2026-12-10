@@ -113,7 +113,7 @@ export function CodeContainer({
   const surfaceClassName = cn(
     copyValue && 'col-start-1 row-start-1',
     copyValue && !diff && 'pr-12',
-    diff && 'p-0',
+    diff && 'bg-m3-surface-container rounded-md p-0',
     wordWrap &&
       'overflow-x-hidden wrap-anywhere whitespace-pre-wrap [&_.line]:wrap-anywhere [&_code]:wrap-anywhere [&_code]:whitespace-pre-wrap [&_pre]:wrap-anywhere [&_pre]:whitespace-pre-wrap',
     lineNumbers && 'shiki-numbered',
@@ -129,7 +129,7 @@ export function CodeContainer({
       className={cn(
         'group/code relative isolate grid min-h-17 items-center overflow-clip rounded-2xl',
         !hugParent && 'max-w-[calc(100%-var(--spacing)*5)]',
-        diff && 'min-h-0 items-stretch',
+        diff && 'min-h-0 items-stretch rounded-md',
         className,
       )}
       {...props}

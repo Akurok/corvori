@@ -254,6 +254,7 @@ function Transcript() {
               todoWork ||
               compaction ||
               largeWork > 0 ||
+              composerParams.has('builtinWork') ||
               composerParams.has('mixedWork') ||
               thinkingWork ? (
                 <MessageRowView row={row} />

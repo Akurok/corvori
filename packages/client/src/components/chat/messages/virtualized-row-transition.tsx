@@ -37,7 +37,7 @@ export function VirtualizedRowTransition({
         collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
       )}
     >
-      <div className="min-h-0">
+      <div className="min-h-0 min-w-0">
         <div data-slot="virtualized-row-content" className="flow-root">
           <RowRevealContext.Provider value={!!state}>
             {children}

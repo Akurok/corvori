@@ -131,7 +131,7 @@ export function SubagentLabel({
   return (
     <span className='text-muted-foreground flex min-w-0 items-center gap-1.5'>
       <SessionAvatar avatarId={avatarId} noHover size='xs' />
-      <span className='chat-tool-list-anchor text-foreground shrink-0 font-semibold'>
+      <span className='chat-tool-list-anchor shrink-0 font-semibold'>
         {name ?? 'Sub-agent'}
       </span>
       {title && <span className='min-w-0 truncate font-normal'>{title}</span>}

@@ -10,7 +10,7 @@ import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from 'ai'
 export type PartGroup =
   | { type: 'single'; part: UIMessage['parts'][number]; index: number }
   | { type: 'files'; parts: FileUIPart[]; startIndex: number }
-  | { type: 'tools'; toolName: string; parts: ToolUIPart[]; startIndex: number }
+  | { type: 'tools'; parts: ToolUIPart[]; startIndex: number }
 
 /**
  * A `@path/to/file` workspace reference. The optional snapshot (text/directory
@@ -89,13 +89,6 @@ export function isShellReportPart(part: unknown): part is ShellReportPart {
   )
 }
 
-// Tools whose consecutive calls collapse into a single grouped block
-const GROUPED_TOOLS = new Set([
-  ToolNames.READ_FILE_TOOL_NAME,
-  ToolNames.READ_ATTACHMENT_TOOL_NAME,
-  ToolNames.TASK_TOOL_NAME,
-])
-
 export function groupParts(parts: UIMessage['parts']): PartGroup[] {
   const groups: PartGroup[] = []
   let i = 0
@@ -114,8 +107,7 @@ export function groupParts(parts: UIMessage['parts']): PartGroup[] {
       continue
     }
 
-    const toolName = groupableToolName(parts[i])
-    if (toolName) {
+    if (parts[i].type === ToolNames.TASK_TOOL_PART_TYPE) {
       const startIndex = i
       const toolParts: ToolUIPart[] = []
 
@@ -124,7 +116,7 @@ export function groupParts(parts: UIMessage['parts']): PartGroup[] {
         const next = nextContentIndex(parts, i + 1)
         if (
           next >= parts.length
-          || groupableToolName(parts[next]) !== toolName
+          || parts[next].type !== ToolNames.TASK_TOOL_PART_TYPE
         ) {
           i++
           break
@@ -132,7 +124,7 @@ export function groupParts(parts: UIMessage['parts']): PartGroup[] {
         i = next
       }
 
-      groups.push({ type: 'tools', toolName, parts: toolParts, startIndex })
+      groups.push({ type: 'tools', parts: toolParts, startIndex })
       continue
     }
 
@@ -344,17 +336,6 @@ export function buildFileItemFromPart(
     byteLength,
     file: new File([], filename, { type }),
   }
-}
-
-function groupableToolName(
-  part: UIMessage['parts'][number],
-): string | undefined {
-  if (!part.type.startsWith('tool-')) return undefined
-  const name = part.type.slice('tool-'.length)
-  if (name === ToolNames.WRITE_FILE_TOOL_NAME || name === ToolNames.EDIT_FILE_TOOL_NAME) {
-    return 'file_change'
-  }
-  return GROUPED_TOOLS.has(name) ? name : undefined
 }
 
 function nextContentIndex(parts: UIMessage['parts'], from: number): number {

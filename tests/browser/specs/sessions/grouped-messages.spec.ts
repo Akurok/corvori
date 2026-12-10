@@ -532,7 +532,7 @@ test('failed tools show a label and keep error details collapsed', async ({ page
       input: '"status": "constructor"',
     },
     {
-      name: 'missing.txt failed',
+      name: 'Read missing.txt failed',
       error: 'The file could not be read.',
     },
     {
@@ -542,7 +542,7 @@ test('failed tools show a label and keep error details collapsed', async ({ page
   ]
   for (const { name, error, input } of failures) {
     const trigger = page.getByRole('button', { name, exact: true })
-    const block = trigger.locator('xpath=ancestor::*[@data-slot="tool-block"]')
+    const block = trigger.locator('xpath=ancestor::*[@data-tool-call-id]')
     const detail = block.getByText(error, { exact: true })
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
     await expect(detail).toBeHidden()
@@ -570,8 +570,8 @@ test('transcript chevrons reveal on hover and keyboard focus', async ({ page }) 
   await expect(chevron(work)).toHaveCSS('opacity', '1')
   await work.click()
 
-  const first = page.getByRole('button', { name: 'first.ts', exact: true })
-  const second = page.getByRole('button', { name: 'second.ts' })
+  const first = page.getByRole('button', { name: 'Edited first.ts', exact: true })
+  const second = page.getByRole('button', { name: 'Wrote second.ts' })
   await first.hover()
   await expect(chevron(work)).toHaveCSS('opacity', '0')
   await expect(chevron(first)).toHaveCSS('opacity', '1')
@@ -603,24 +603,30 @@ test.describe('touch transcript', () => {
   })
 })
 
-test('file changes share a list with independent, persistent diff toggles', async ({ page }) => {
-  await page.goto('/?fixture=notes&id=notes&fileChanges')
+test('file changes have individual rows and persistent diff toggles', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&fileChanges&longFilePath')
   const work = page.locator('[data-slot="work-block"]')
   await work.click()
   await expect(
     page.locator('[data-slot="virtualized-row-transition"][data-state]'),
   ).toHaveCount(0)
-  const group = page.locator('[data-slot="file-change-group"]')
-  await expect(group).toContainText('Changed 3 files')
-  const rows = group.getByRole('listitem')
+  const rows = page.locator('[data-slot="message-group"]').filter({
+    has: page.locator('[data-slot="file-change-block"]'),
+  })
   await expect(rows).toHaveCount(3)
   const first = rows.nth(0)
   const second = rows.nth(1)
-  const firstTrigger = first.getByRole('button', { name: 'first.ts' })
+  const firstTrigger = first.getByRole('button', { name: 'Edited first.ts' })
+  const secondTrigger = second.getByRole('button', { name: /^Wrote .*second\.ts$/ })
+  const path = secondTrigger.getByTitle(/second\.ts$/)
+  await expect.poll(() => path.evaluate((element) =>
+    element.scrollWidth > element.clientWidth
+    && getComputedStyle(element).textOverflow === 'ellipsis'
+  )).toBe(true)
   await expect(first.locator('[data-slot="code-container"]')).toBeHidden()
   await expect(second.locator('[data-slot="code-container"]')).toBeHidden()
   const failed = rows.nth(2)
-  const failedTrigger = failed.getByRole('button', { name: 'first.ts failed' })
+  const failedTrigger = failed.getByRole('button', { name: 'Edit first.ts failed' })
   await expect(failedTrigger).toHaveAttribute('aria-expanded', 'false')
   await expect(failed.getByText('Original text was not found')).toBeHidden()
 
@@ -637,7 +643,7 @@ test('file changes share a list with independent, persistent diff toggles', asyn
     'aria-expanded',
     'false',
   )
-  await second.getByRole('button', { name: 'second.ts' }).click()
+  await secondTrigger.click()
   await expect(second.locator('[data-slot="code-container"]')).toBeVisible()
   await expect(second).toContainText('newSecond')
   await firstTrigger.click()
@@ -652,7 +658,7 @@ test('file changes share a list with independent, persistent diff toggles', asyn
   )
 
   await work.click()
-  await expect(group).toBeHidden()
+  await expect(rows).toHaveCount(0)
   await work.click()
   await expect(second.getByRole('button')).toHaveAttribute(
     'aria-expanded',

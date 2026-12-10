@@ -84,12 +84,28 @@ export function isExecTool(name: string) {
   return name === ToolNames.EXEC_TOOL_NAME || isExecDiscoveryTool(name)
 }
 
-/** Hides the control part while preserving indices used by edits and replies. */
-export function hideExecScriptPart(part: unknown) {
-  return (part as { type?: string } | null)?.type
-      === ToolNames.EXEC_TOOL_PART_TYPE
-    ? { type: 'step-start' }
-    : part
+/** Projects the source and lifecycle of a script for the transcript. */
+export function transcriptExecPart(part: unknown) {
+  const script = part as {
+    type?: string
+    toolCallId?: string
+    state?: string
+    input?: Partial<ScriptInput>
+    errorText?: string
+  } | null
+  if (script?.type !== ToolNames.EXEC_TOOL_PART_TYPE) return part
+
+  const { type, toolCallId, state, errorText } = script
+  const code = script.input?.code
+  return {
+    type,
+    toolCallId,
+    state,
+    ...(typeof code === 'string' && { input: { code } }),
+    ...(state === 'output-error' && typeof errorText === 'string' && {
+      errorText,
+    }),
+  }
 }
 
 export function pendingExecScript(part: unknown) {

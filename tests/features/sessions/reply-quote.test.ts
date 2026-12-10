@@ -164,7 +164,7 @@ describe('reply block selection', () => {
         text: 'First step',
       },
       {
-        scope: { segmentIndex: 3, groupIndex: 3 },
+        scope: { segmentIndex: 3, groupIndex: 4 },
         partIndex: 4,
         text: 'Second step',
       },

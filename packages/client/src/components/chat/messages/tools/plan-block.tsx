@@ -81,10 +81,10 @@ export function PlanBlock({
       messageId={messageId}
       forceError={forceError}
       label={
-        <span className="text-foreground font-medium">
+        <span className="font-medium">
           {PLAN_TOOL_LABELS[toolName] ?? toolName}
           {editCount > 0 && (
-            <span className="text-muted-foreground font-normal">
+            <span className="font-normal">
               {' '}
               ({editCount} {editCount === 1 ? 'change' : 'changes'})
             </span>
