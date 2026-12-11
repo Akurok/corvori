@@ -1,5 +1,5 @@
 import type { ButtonProps, ButtonVariant } from '@/components/ui/button'
-import { motion } from 'framer-motion'
+import { motion, PresenceContext } from 'framer-motion'
 import * as React from 'react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
@@ -131,7 +131,9 @@ export function useRipples(
     })
   }, [target, handlePointerEnter, startRipple, fadeRipple])
 
-  return ripples.map((ripple) =>
+  if (ripples.length === 0) return null
+
+  const rippleElements = ripples.map((ripple) =>
     React.createElement(motion.span, {
       key: ripple.id,
       className: `pointer-events-none absolute rounded-full`,
@@ -165,6 +167,13 @@ export function useRipples(
         },
       },
     }),
+  )
+
+  // Pointer feedback should animate even if an ancestor skips enter animations.
+  return React.createElement(
+    PresenceContext.Provider,
+    { value: null },
+    rippleElements,
   )
 }
 

@@ -1,14 +1,7 @@
-import { cn } from '@/lib/utils'
 import { ChevronRightIcon } from '@/components/ui/icons'
+import { cn } from '@/lib/utils'
 import { useReducedMotion } from 'motion/react'
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
 import { Accordion } from './accordion'
 import { RippleButton, type RippleButtonProps } from './ripple-button'
@@ -22,10 +15,11 @@ const CollapsibleContext = createContext<CollapsibleContextValue | null>(null)
 
 function useCollapsible() {
   const ctx = useContext(CollapsibleContext)
-  if (!ctx)
+  if (!ctx) {
     throw new Error(
       'Collapsible components must be used within CollapsibleRoot',
     )
+  }
   return ctx
 }
 
@@ -60,7 +54,7 @@ function CollapsibleRoot({
   return (
     <CollapsibleContext.Provider value={value}>
       <div
-        data-slot="collapsible-root"
+        data-slot='collapsible-root'
         data-open={isOpen}
         className={cn('flex flex-col rounded-xl', className)}
         {...props}
@@ -81,9 +75,9 @@ function CollapsibleTrigger({
 
   return (
     <RippleButton
-      variant="stealth"
-      size="lg"
-      data-slot="collapsible-trigger"
+      variant='stealth'
+      size='lg'
+      data-slot='collapsible-trigger'
       aria-expanded={isOpen}
       className={cn(
         'focus-visible:border-ring hover:bg-m3-surface-container-high group/collapsible flex w-full items-center justify-between rounded-none border border-transparent font-bold transition-colors outline-none focus-visible:border focus-visible:ring-0 disabled:pointer-events-none disabled:opacity-50',
@@ -98,7 +92,7 @@ function CollapsibleTrigger({
       {children}
       <Accordion.Icon
         isExpanded={isOpen}
-        className="text-muted-foreground group-hover/collapsible:text-foreground ml-auto transition-colors"
+        className='text-muted-foreground group-hover/collapsible:text-foreground ml-auto transition-colors'
       />
     </RippleButton>
   )
@@ -125,7 +119,7 @@ function CollapsibleHoverTrigger({
     <button
       {...props}
       type={type}
-      data-slot="collapsible-trigger"
+      data-slot='collapsible-trigger'
       aria-expanded={isOpen}
       className={cn(
         'text-muted-foreground focus-visible:outline-ring flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-sm transition-colors focus-visible:outline-1 focus-visible:-outline-offset-1 disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none',
@@ -139,7 +133,7 @@ function CollapsibleHoverTrigger({
         onClick?.(event)
       }}
     >
-      <span className="flex items-center gap-1.5" aria-hidden="true">
+      <span className='flex items-center gap-1.5' aria-hidden='true'>
         <ChevronRightIcon
           className={cn(
             'size-3 shrink-0 transition-transform motion-reduce:transition-none',
@@ -149,7 +143,7 @@ function CollapsibleHoverTrigger({
         {divider && <span className={cn('flex-1', dividerClassName)} />}
       </span>
       <span>{children}</span>
-      {divider && <span className={dividerClassName} aria-hidden="true" />}
+      {divider && <span className={dividerClassName} aria-hidden='true' />}
     </button>
   )
 }
@@ -181,12 +175,11 @@ function CollapsibleContent({
 
   if (unmountOnClose && isOpen && !retained) setRetained(true)
 
-  const renderChildren =
-    !unmountOnClose || isOpen || (retained && !reducedMotion)
+  const renderChildren = !unmountOnClose || isOpen || (retained && !reducedMotion)
 
   return (
     <div
-      data-slot="collapsible-content"
+      data-slot='collapsible-content'
       inert={!isOpen}
       aria-hidden={!isOpen || undefined}
       className={cn(
@@ -200,17 +193,17 @@ function CollapsibleContent({
       onTransitionEnd={(event) => {
         onTransitionEnd?.(event)
         if (
-          unmountOnClose &&
-          !isOpen &&
-          event.target === event.currentTarget &&
-          event.propertyName === 'grid-template-rows'
+          unmountOnClose
+          && !isOpen
+          && event.target === event.currentTarget
+          && event.propertyName === 'grid-template-rows'
         ) {
           setRetained(false)
         }
       }}
       {...props}
     >
-      <div className="min-h-0 overflow-hidden">
+      <div className='min-h-0 min-w-0 overflow-clip'>
         <div
           className={cn('flex flex-col gap-1.5 px-4 py-2 pt-1.5', className)}
         >
@@ -228,4 +221,4 @@ export const Collapsible = Object.assign(CollapsibleRoot, {
 })
 
 export { useCollapsible }
-export type { CollapsibleRootProps, CollapsibleContentProps }
+export type { CollapsibleContentProps, CollapsibleRootProps }

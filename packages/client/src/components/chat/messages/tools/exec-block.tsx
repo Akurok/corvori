@@ -19,7 +19,7 @@ export function ExecBlock(props: ToolRendererProps) {
       {typeof input?.code === 'string' && input.code.length > 0 && (
         <Code
           text={input.code}
-          highlighting={false}
+          noLoadingIndicator
           className='min-h-0 rounded-md'
           innerClassName='bg-m3-surface-container max-h-[min(384px,50dvh)] rounded-md p-3 text-xs select-text'
           hugParent

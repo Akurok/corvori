@@ -43,8 +43,22 @@ test('shows the unrestricted-access toggle before creating a chat without a work
   await page.goto('/?fixture=empty-chat')
   const ask = page.getByRole('button', { name: /allow unrestricted access/ })
   const unrestricted = page.getByRole('button', { name: /require approvals/ })
+  await ask.evaluate((button) => {
+    const observer = new MutationObserver(() => {
+      const ripple = button.querySelector(':scope > span')
+      if (!ripple) return
+      observer.disconnect()
+      const { transform } = getComputedStyle(ripple)
+      const scale = new DOMMatrixReadOnly(transform).a
+      button.setAttribute('data-ripple-start-scale', String(scale))
+    })
+    observer.observe(button, { childList: true })
+  })
+
   await ask.click()
   await expect(unrestricted).toHaveAttribute('aria-pressed', 'true')
+  const scale = await unrestricted.getAttribute('data-ripple-start-scale')
+  expect(Number.parseFloat(scale ?? '')).toBeLessThan(1)
   await unrestricted.click()
   await expect(ask).toHaveAttribute('aria-pressed', 'false')
 })

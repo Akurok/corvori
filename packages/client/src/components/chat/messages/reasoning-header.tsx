@@ -112,7 +112,7 @@ export function ReasoningHeader({
         )}
         style={{ gridTemplateRows: showBody ? '1fr' : '0fr' }}
       >
-        <div className='min-h-0 overflow-hidden'>
+        <div className='min-h-0 min-w-0 overflow-clip'>
           {showBody && (
             <div
               data-reasoning-address=''

@@ -1,9 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 for (const highlighting of ['on', 'off']) {
-  test(`keeps gutters fixed while scrolling code (highlighting=${highlighting})`, async ({
-    page,
-  }) => {
+  test(`keeps gutters fixed while scrolling code (highlighting=${highlighting})`, async ({ page }) => {
     await page.goto(`/?fixture=code&highlighting=${highlighting}`)
     for (const kind of ['numbered', 'diff']) {
       const block = page.getByTestId(kind)
@@ -44,3 +42,66 @@ for (const highlighting of ['on', 'off']) {
     }
   })
 }
+
+test('keeps the copy button clear of scrollbars and sticky inside collapsible blocks', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 500 })
+  await page.goto('/?fixture=code&highlighting=off')
+
+  const scrollable = page.getByTestId('scrollable-copy')
+  await expect(scrollable.locator('button')).toBeAttached()
+  const verticalClearance = await scrollable.evaluate((block) => {
+    const surface = block.querySelector('[data-slot="code-surface"]')!
+    const button = block.querySelector('button')!
+    const surfaceRect = surface.getBoundingClientRect()
+    const buttonRect = button.getBoundingClientRect()
+    const scrollportRight = surfaceRect.left + surface.clientLeft + surface.clientWidth
+    return {
+      hasVerticalScroll: surface.scrollHeight > surface.clientHeight,
+      buttonRight: buttonRect.right,
+      scrollportRight,
+    }
+  })
+  expect(verticalClearance.hasVerticalScroll).toBe(true)
+  expect(verticalClearance.buttonRight).toBeLessThanOrEqual(
+    verticalClearance.scrollportRight - 7,
+  )
+
+  const singleLine = page.getByTestId('single-line-copy')
+  const horizontalClearance = await singleLine.evaluate((block) => {
+    const surface = block.querySelector('[data-slot="code-surface"]')!
+    const button = block.querySelector('button')!
+    const surfaceRect = surface.getBoundingClientRect()
+    const buttonRect = button.getBoundingClientRect()
+    const scrollportBottom = surfaceRect.top + surface.clientTop + surface.clientHeight
+    return {
+      hasHorizontalScroll: surface.scrollWidth > surface.clientWidth,
+      buttonBottom: buttonRect.bottom,
+      scrollportBottom,
+    }
+  })
+  expect(horizontalClearance.hasHorizontalScroll).toBe(true)
+  expect(horizontalClearance.buttonBottom).toBeLessThanOrEqual(
+    horizontalClearance.scrollportBottom,
+  )
+
+  const nested = page.getByTestId('nested-sticky-copy')
+  await nested.evaluate((block) => {
+    const top = window.scrollY + block.getBoundingClientRect().top
+    window.scrollTo(0, top + 240)
+  })
+  await expect
+    .poll(() =>
+      nested.evaluate((block) =>
+        Math.round(block.querySelector('button')!.getBoundingClientRect().top)
+      )
+    )
+    .toBe(8)
+  const nestedTop = await nested.evaluate((block) =>
+    Math.round(block.getBoundingClientRect().top)
+  )
+  expect(nestedTop).toBeLessThan(-100)
+
+  const collapsible = page.getByTestId('nested-collapsible')
+  await collapsible.locator('[data-block-trigger]').click()
+  await expect(nested).toHaveCount(0)
+})

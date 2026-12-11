@@ -88,7 +88,7 @@ export function CollapsibleBlock({
   )
 
   const shellClassName = cn(
-    'group w-full overflow-x-auto rounded-none border border-transparent motion-safe:transition-[background-color,border-color,border-radius,box-shadow]',
+    'group w-full min-w-0 rounded-none border border-transparent motion-safe:transition-[background-color,border-color,border-radius,box-shadow]',
     surface
       && 'data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border rounded-2xl',
     insetSurface
@@ -371,7 +371,7 @@ function Content({ id, children }: { id: string; children?: React.ReactNode }) {
       )}
       style={{ gridTemplateRows: expanded ? '1fr' : '0fr' }}
     >
-      <div className='min-h-0 overflow-hidden'>{children}</div>
+      <div className='min-h-0 min-w-0 overflow-clip'>{children}</div>
     </div>
   )
 }
