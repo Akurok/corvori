@@ -11,6 +11,8 @@ import type { UIMessage } from 'ai'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
+import type { StreamExecutionArgs } from '../../validators/streams'
+import { convertRecallHistory, planRecall, recallForReply, retainedRecall } from '../memory/recall'
 import type { MessageWithParts } from '../messageContents'
 import { buildPrompts } from '../prompt/prompts'
 import { execHistory, execHistoryTools } from '../workspaceExec/history'
@@ -41,6 +43,7 @@ type ProviderHistoryOptions = {
   manifestVersion?: number
   contextId?: string
   historyRows?: MessageWithParts[]
+  recallExecution?: StreamExecutionArgs
   trim?: TrimHistoryOptions
 }
 
@@ -54,6 +57,7 @@ export async function buildProviderHistory(
     manifestVersion,
     contextId = data.sessionCache?.tools?.contextId,
     historyRows,
+    recallExecution,
     trim,
   }: ProviderHistoryOptions = {},
 ) {
@@ -158,22 +162,22 @@ export async function buildProviderHistory(
     import('../tool/readFileOutput'),
   ])
 
-  let modelMessages = await convertToModelMessages(attributed, {
-    ignoreIncompleteToolCalls: true,
-    // Maps shell outputs so replayed history never contains terminal scrollback
-    tools: {
-      ...execHistoryTools(),
-      ...shellHistoryTools(),
-      ...attachmentHistoryTools(ctx),
-      ...readFileHistoryTools(),
-      ...mcpHistoryTools(
-        attributed,
-        data.stream.omitActiveMedia,
-        names.includes(ToolNames.READ_MCP_OUTPUT_TOOL_NAME),
-      ),
-    },
-  })
-  modelMessages = removeOrphanToolCalls(modelMessages)
+  // Maps shell outputs so replayed history never contains terminal scrollback.
+  const tools = {
+    ...execHistoryTools(),
+    ...shellHistoryTools(),
+    ...attachmentHistoryTools(ctx),
+    ...readFileHistoryTools(),
+    ...mcpHistoryTools(
+      attributed,
+      data.stream.omitActiveMedia,
+      names.includes(ToolNames.READ_MCP_OUTPUT_TOOL_NAME),
+    ),
+  }
+  const recall = recallExecution && planRecall(data, history)
+  const converted = await convertRecallHistory(attributed, recall,
+    rows => convertToModelMessages(rows, { ignoreIncompleteToolCalls: true, tools }))
+  let modelMessages = removeOrphanToolCalls(converted.messages)
 
   const mediaNote = data.stream.omitActiveMedia
     ? ({
@@ -187,8 +191,9 @@ export async function buildProviderHistory(
       ),
     } as const)
     : undefined
+  let remainingTokens: number | undefined
   if (trim) {
-    modelMessages = await trimProviderHistory(
+    const trimmed = await trimProviderHistory(
       modelMessages,
       {
         ...trim,
@@ -199,9 +204,28 @@ export async function buildProviderHistory(
         ],
       },
       approvalNotes,
+      converted,
     )
+    modelMessages = trimmed.messages
+    remainingTokens = trimmed.remainingTokens
   } else {
     modelMessages = insertApprovalNoteMessages(modelMessages, approvalNotes)
+  }
+
+  if (recall && recallExecution) {
+    const retained = retainedRecall(modelMessages, converted.notes)
+    modelMessages = retained.messages
+    if (retained.pendingIndex !== undefined) {
+      const note = await recallForReply(
+        ctx,
+        recallExecution,
+        data.agent._id,
+        recall,
+        retained.seen,
+        remainingTokens,
+      )
+      if (note) modelMessages.splice(retained.pendingIndex, 0, note)
+    }
   }
 
   if (mediaNote) modelMessages.push(mediaNote)

@@ -10,7 +10,6 @@ import {
   effectiveAgentSelection,
   unavailableModelOverride,
 } from '../agent/modelOverride'
-import { withRecalledMemories } from '../memory/recall'
 import type { PromptItem } from '../prompt/prompts'
 import { appendOperationMessages, applyPromptCaching } from '../provider/cache'
 import { getProviderOptions, supportsAttachmentClips } from '../provider/options'
@@ -113,7 +112,8 @@ async function prepareRequestPrefix(
     replay,
     trimWindow: trimContext ? contextWindow : undefined,
     operationMessages,
-    historyRows: await withRecalledMemories(ctx, execution, data, historyRows),
+    historyRows,
+    recallExecution: execution,
   })
 }
 

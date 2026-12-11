@@ -44,6 +44,7 @@ export const messageStatusValidator = v.union(
 
 export const messageMetaValidator = v.object({
   recalledMemories: v.optional(v.array(memoryExcerpt)),
+  replayRecalledMemories: v.optional(v.literal(true)),
   duration: v.optional(v.number()),
   toolErrors: v.optional(v.array(v.string())),
   warnings: v.optional(v.array(v.string())),

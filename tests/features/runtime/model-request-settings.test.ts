@@ -183,7 +183,7 @@ test('trims whole historical tool exchanges and keeps the active exchange and ap
     },
   ]
   const active = exchange('current-call', 'Latest input')
-  const prepared = await trimProviderHistory(
+  const { messages: prepared } = await trimProviderHistory(
     [...exchange('old-call', 'old '.repeat(80)), ...active],
     { contextWindow: 32, messages: [], tools: {} },
     new Map([['current-call', 'Approved current work']]),

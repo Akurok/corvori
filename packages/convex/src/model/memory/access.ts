@@ -80,11 +80,12 @@ export async function saveRecall(
     return record?.agentId === stream.agentId
       && record.revision === hit.revision
   })
+  const recall = { recalledMemories: current, replayRecalledMemories: true } as const
   await ctx.db.patch(row._id, {
-    metadata: { ...row.metadata, recalledMemories: current },
+    metadata: { ...row.metadata, ...recall },
   })
   await ctx.db.patch(message._id, {
-    metadata: { ...message.metadata, recalledMemories: current },
+    metadata: { ...message.metadata, ...recall },
   })
   return current
 }

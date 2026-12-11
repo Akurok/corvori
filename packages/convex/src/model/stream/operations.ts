@@ -4,6 +4,7 @@ import type { ModelMessage } from '@ai-sdk/provider-utils'
 
 import type { Doc } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
+import type { StreamExecutionArgs } from '../../validators/streams'
 import type { MessageWithParts } from '../messageContents'
 import {
   buildExtraInstructions,
@@ -85,6 +86,7 @@ type PrefixOptions = {
   trimWindow?: number
   operationMessages?: ModelMessage[]
   historyRows?: MessageWithParts[]
+  recallExecution?: StreamExecutionArgs
   clips?: ClipEmbedding
 }
 
@@ -100,6 +102,7 @@ export async function buildProviderPrefix(
     trimWindow,
     operationMessages,
     historyRows,
+    recallExecution,
     clips,
   }: PrefixOptions,
 ) {
@@ -113,6 +116,7 @@ export async function buildProviderPrefix(
     manifestVersion: manifest.version ?? 1,
     contextId: manifest.contextId,
     historyRows,
+    recallExecution,
     trim: trimWindow
       ? {
           contextWindow: trimWindow,

@@ -422,6 +422,25 @@ test.each([false, true])(
   },
 )
 
+test('drops an unconsumed recall decision when the reply is repurposed as a summary', async () => {
+  const f = await fixture()
+  const claimed = (await _claim(f.ctx, f.execution))!
+  const replyId = claimed.state.processingMessageId!
+  const segmentId = claimed.state.processingContentId!
+  const metadata = { recalledMemories: [], replayRecalledMemories: true as const, duration: 10 }
+  await f.ctx.db.patch(replyId, { metadata })
+  await f.ctx.db.patch(segmentId, { metadata })
+
+  expect(await _compactAtThreshold(f.ctx, f.threshold)).toBe(true)
+  const summary = await f.ctx.db.get(replyId)
+  expect(summary?.type).toBe('summary')
+  for (const row of [summary, await f.ctx.db.get(segmentId)]) {
+    expect(row?.metadata?.recalledMemories).toBeUndefined()
+    expect(row?.metadata?.replayRecalledMemories).toBeUndefined()
+    expect(row?.metadata?.duration).toBe(10)
+  }
+})
+
 test('seals settled tool output into the summary and resumes without requiring new input', async () => {
   const f = await fixture({ withHistory: false })
   const parentId = await f.ctx.db.insert('sessions', { ownerId: userId })

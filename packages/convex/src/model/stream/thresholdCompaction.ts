@@ -243,6 +243,7 @@ async function prepareSummaryOutput(
   const invokedBy = stream.invokedBy
   if (!hasOutput) {
     await detachContextNotes(ctx, message)
+    await clearPreparedRecall(ctx, message, row)
     return { processingMessageId: message._id, processingContentId: row._id }
   }
 
@@ -273,6 +274,24 @@ async function prepareSummaryOutput(
   return {
     processingMessageId: output.messageId,
     processingContentId: output.contentId,
+  }
+}
+
+/** Discards recall prepared for a reply that was repurposed as a summary. */
+async function clearPreparedRecall(
+  ctx: MutationCtx,
+  message: Doc<'messages'>,
+  row: Doc<'messageContents'>,
+) {
+  for (const { _id, metadata } of [message, row]) {
+    if (!metadata?.recalledMemories) continue
+    await ctx.db.patch(_id, {
+      metadata: {
+        ...metadata,
+        recalledMemories: undefined,
+        replayRecalledMemories: undefined,
+      },
+    })
   }
 }
 

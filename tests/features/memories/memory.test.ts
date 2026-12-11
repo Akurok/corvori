@@ -1,7 +1,6 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { saveRecall, searchAgent, toolChange } from '@cv/convex/model/memory/access'
 import { keywordQuery, recallExcerpts, semanticMatches } from '@cv/convex/model/memory/ranking'
-import { withRecalledMemories } from '@cv/convex/model/memory/recall'
 import { changeMemory, installVector } from '@cv/convex/model/memory/records'
 import { mergeSegmentMetadata } from '@cv/convex/model/messageContents'
 import { MEMORY_VECTOR_DIMENSIONS } from '@cv/core/memory-model'
@@ -74,10 +73,17 @@ test('memory tools honor their own selections with automatic recall off', async 
   await expect(searchAgent(ctx, execution)).rejects.toThrow('disabled')
   const id = await toolChange(ctx, execution, 'call', change)
   rows('messageContents').push({
-    _id: 'next-segment', segmentIndex: 1, version: 1, messageId: execution.messageId,
+    _id: 'next-segment',
+    segmentIndex: 1,
+    version: 1,
+    messageId: execution.messageId,
   })
   await db.patch(execution.streamId, {
-    state: { phase: 'streaming', processingMessageId: execution.messageId, processingContentId: 'next-segment' },
+    state: {
+      phase: 'streaming',
+      processingMessageId: execution.messageId,
+      processingContentId: 'next-segment',
+    },
   })
   expect(await toolChange(ctx, execution, 'call', change)).toBe(id)
   expect(rows('agentMemories')).toHaveLength(1)
@@ -107,43 +113,15 @@ test('a reply freezes only current excerpts from its own bank, including an empt
   expect(await saveRecall(ctx, rolledOver, [hit])).toEqual([])
   await changeMemory(ctx, agent, { kind: 'edit', id, revision: 1, text: 'New' })
   expect(await saveRecall(ctx, execution, [])).toEqual(picked)
-  expect(
-    mergeSegmentMetadata([{ metadata: { recalledMemories: picked } }, {}])
-      ?.recalledMemories,
-  ).toEqual(picked)
+  const segment = await ctx.db.get('segment' as Id<'messageContents'>)
+  expect(mergeSegmentMetadata([segment!, {}])).toMatchObject({
+    recalledMemories: picked,
+    replayRecalledMemories: true,
+  })
   await db.patch('message', { metadata: undefined })
   expect(await saveRecall(ctx, execution, [hit])).toEqual([])
   expect(await saveRecall(ctx, execution, [{ id, revision: 2, text: 'New' }]))
     .toEqual([])
-})
-
-test('a later tool step reuses the saved excerpts without changing the user transcript', async () => {
-  const recalledMemories = [{
-    id: 'memory',
-    text: 'From another chat',
-    revision: 1,
-  }]
-  const data = {
-    stream: { command: { kind: 'invoke' } },
-    agent: { memoriesEnabled: true },
-    output: { metadata: { recalledMemories } },
-  }
-  const user = {
-    role: 'user',
-    parts: [{ type: 'text', text: 'Continue the story' }],
-  }
-  const rows = [user]
-  const enriched = await withRecalledMemories({} as never, execution,
-    data as never, rows as never)
-  expect(enriched[0].parts[1]).toMatchObject({
-    text: expect.stringContaining('From another chat'),
-  })
-  expect(user.parts).toHaveLength(1)
-  data.stream.command.kind = 'compact'
-  expect(
-    await withRecalledMemories({} as never, execution, data as never,
-      rows as never),
-  ).toBe(rows as never)
 })
 
 test('automatic recall can be empty and bounds the context passed to the model', () => {

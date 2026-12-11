@@ -581,6 +581,7 @@ export function mergeSegmentMetadata(
   let usage: TokenUsage | undefined
   let errorMessage: string | undefined
   let recalledMemories: NonNullable<Doc<'messages'>['metadata']>['recalledMemories']
+  let replayRecalledMemories: true | undefined
 
   for (const { metadata } of rows) {
     if (!metadata) continue
@@ -594,12 +595,16 @@ export function mergeSegmentMetadata(
       warnings = [...new Set([...(warnings ?? []), ...metadata.warnings])]
     }
     if (metadata.usage !== undefined) usage = metadata.usage
-    recalledMemories ??= metadata.recalledMemories
+    if (!recalledMemories && metadata.recalledMemories) {
+      recalledMemories = metadata.recalledMemories
+      replayRecalledMemories = metadata.replayRecalledMemories
+    }
     if (metadata.error !== undefined) errorMessage = metadata.error
   }
 
   const merged = {
     ...(recalledMemories && { recalledMemories }),
+    ...(replayRecalledMemories && { replayRecalledMemories }),
     duration, toolErrors, warnings, usage, error: errorMessage,
   }
   return Object.values(merged).some((value) => value !== undefined)

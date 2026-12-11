@@ -18,20 +18,30 @@ export type TrimHistoryOptions = RequestToEstimate & {
   enforceContextWindow?: boolean
 }
 
+type RecallTrim = {
+  notes: Pick<ReadonlyMap<ModelMessage, unknown>, 'has'>
+  pending?: ModelMessage
+}
+
 /** Removes whole history turns while keeping the latest input and its replies. */
 export async function trimProviderHistory(
   history: ModelMessage[],
   fixed: TrimHistoryOptions,
   approvalNotes = new Map<string, string>(),
+  recall?: RecallTrim,
 ) {
-  const turns = groupTurns(history).map((turn) =>
+  const turns = groupTurns(history, recall).map((turn) =>
     insertApprovalNoteMessages(turn, approvalNotes),
   )
-  if (turns.length <= 1 && !fixed.enforceContextWindow) return turns.flat()
+  if (turns.length <= 1 && !fixed.enforceContextWindow && !recall?.pending) {
+    return { messages: turns.flat() }
+  }
   const costs = await Promise.all(
     turns.map(async (turn) => {
       const costs = await Promise.all(
-        turn.map((message) => estimateMessageTokens(message)),
+        turn.map((message) =>
+          message === recall?.pending ? 0 : estimateMessageTokens(message)
+        ),
       )
       return costs.reduce((total, cost) => total + cost, 0)
     }),
@@ -49,17 +59,20 @@ export async function trimProviderHistory(
     error('Operation instructions and required context exceed the model context window', 413) // prettier-ignore
   }
 
-  return turns.slice(start).flat()
+  return {
+    messages: turns.slice(start).flat(),
+    remainingTokens: Math.max(0, threshold - total),
+  }
 }
 
-function groupTurns(history: ModelMessage[]) {
+function groupTurns(history: ModelMessage[], recall?: RecallTrim) {
   const turns: ModelMessage[][] = []
   let start = 0
   let hasReply = false
 
   for (const [index, message] of history.entries()) {
     if (message.role === 'assistant') hasReply = true
-    if (message.role === 'user' && hasReply) {
+    if (message.role === 'user' && hasReply && !recall?.notes.has(message)) {
       turns.push(history.slice(start, index))
       start = index
       hasReply = false
