@@ -1,3 +1,4 @@
+import { normalizeBrowserUrl } from '@/lib/auth/site-url'
 import type { SourceMessagePart } from '@/lib/chat/combine'
 import { readTextPreview } from '@/lib/text-file-preview'
 import { api } from '@cv/convex/_generated/api'
@@ -27,7 +28,7 @@ export function useToolOutput(
   const result = loaded?.reference === outputRef ? loaded : undefined
   const active = !!outputRef && (autoLoad || requested === outputRef)
 
-  const url = useQuery(
+  const storageUrl = useQuery(
     api.chat.getToolOutputUrl,
     active
       ? {
@@ -36,6 +37,7 @@ export function useToolOutput(
       }
       : 'skip',
   )
+  const url = storageUrl ? normalizeBrowserUrl(storageUrl) : storageUrl
 
   useEffect(() => {
     if (!active || !url || !outputRef || result) return
