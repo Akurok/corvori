@@ -80,8 +80,8 @@ export function MessageHeader({
         )}
       >
         {label}
-        {timestamp !== undefined && <MessageTimestamp timestamp={timestamp} />}
         {!!recalledMemories?.length && <MemoryRecall records={recalledMemories} />}
+        {timestamp !== undefined && <MessageTimestamp timestamp={timestamp} />}
       </div>
     )
     : gutter

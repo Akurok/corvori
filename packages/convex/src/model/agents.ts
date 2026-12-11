@@ -1,4 +1,3 @@
-import { enableMemoryTools } from '@cv/core/tool-capabilities'
 import type { Prompt } from '@cv/core/types/prompts'
 
 import { internal } from '../_generated/api'
@@ -107,7 +106,6 @@ export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
     categoryEdit,
     ...rest
   } = args
-  if (rest.memoriesEnabled && !rest.tools) rest.tools = enableMemoryTools()
   assertCustomCssCap(rest.customCss)
   assertShellPathCap(rest.shell)
 
@@ -175,9 +173,6 @@ export async function update(
     )
   }
 
-  if (patch.memoriesEnabled && agent.memoriesEnabled === undefined && !patch.tools) {
-    patch.tools = enableMemoryTools(agent.tools)
-  }
   assertCustomCssCap(patch.customCss)
   assertShellPathCap(patch.shell)
 

@@ -1,25 +1,28 @@
-import { paginationOptsValidator } from 'convex/server'
+import { MEMORY_PAGE_SIZE } from '@cv/core/memory-model'
 import { v } from 'convex/values'
 
 import { internalMutation, internalQuery } from './_generated/server'
 import { authMutation, authQuery } from './functions'
 import { saveRecall, searchAgent, toolChange } from './model/memory/access'
-import { candidates } from './model/memory/candidates'
-import { changeMemory, cleanBank, installVector } from './model/memory/records'
+import { candidates, semanticRecords } from './model/memory/candidates'
+import { changeMemory, cleanBank, installVector, listMemories } from './model/memory/records'
 import { requireOwnedAgent } from './model/session/sessionAccess'
-import { installVectorArgs, memoryCandidatesArgs, memoryChange, memoryExcerpt } from './validators/memories'
+import { installVectorArgs, memoryCandidatesArgs, memoryChange, memoryExcerpt, memoryListArgs, memorySemanticResultsArgs } from './validators/memories'
 import { memoryToolChangeArgs, memoryTurn } from './validators/memoryTools'
 
 const agentId = v.id('agents')
 
 export const list = authQuery({
-  args: { agentId, paginationOpts: paginationOptsValidator },
-  handler: async (ctx, args) => {
-    await requireOwnedAgent(ctx, args.agentId)
-    return ctx.db.query('agentMemories').withIndex('by_agent_updated',
-      q => q.eq('agentId', args.agentId)).order('desc').paginate(
-        args.paginationOpts,
-      )
+  args: memoryListArgs.fields,
+  handler: listMemories,
+})
+
+export const semanticResults = authQuery({
+  args: memorySemanticResultsArgs.fields,
+  handler: async (ctx, { agentId, hits }) => {
+    await requireOwnedAgent(ctx, agentId)
+    const selected = [...new Set(hits.slice(0, MEMORY_PAGE_SIZE))]
+    return semanticRecords(ctx, agentId, selected)
   },
 })
 

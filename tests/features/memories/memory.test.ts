@@ -67,8 +67,9 @@ test('only the current record revision can install a vector or change a memory',
   expect(rows('agentMemories')).toHaveLength(0)
 })
 
-test('tool execution enforces independent selections and repeated writes are idempotent', async () => {
+test('memory tools honor their own selections with automatic recall off', async () => {
   const { ctx, rows, db } = fixture()
+  await db.patch(agent, { memoriesEnabled: false })
   const change = { kind: 'add', text: 'Avoid dairy' } as const
   await expect(searchAgent(ctx, execution)).rejects.toThrow('disabled')
   const id = await toolChange(ctx, execution, 'call', change)
@@ -84,14 +85,13 @@ test('tool execution enforces independent selections and repeated writes are ide
   expect(await searchAgent(ctx, execution)).toBe(agent)
   await expect(toolChange(ctx, execution, 'other-call', change)).rejects
     .toThrow('disabled')
-  await db.patch(agent, { memoriesEnabled: false })
-  await expect(searchAgent(ctx, execution)).rejects.toThrow('disabled')
   await expect(toolChange(ctx, { ...execution, generation: 2 }, 'call', change))
     .rejects.toThrow('active')
 })
 
 test('a reply freezes only current excerpts from its own bank, including an empty recall', async () => {
   const { ctx, db } = fixture()
+  await db.patch(agent, { tools: [] })
   const id = await changeMemory(ctx, agent, { kind: 'add', text: 'First' })
   const other = await changeMemory(ctx, neighbor, {
     kind: 'add',

@@ -1,27 +1,49 @@
 'use node'
 
-import { internal } from '../../_generated/api'
+import { MEMORY_PAGE_SIZE } from '@cv/core/memory-model'
+
+import { api, internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import type { IndexMemoryArgs, MemoryExcerpt } from '../../validators/memories'
+import { error } from '../../errors'
+import type { IndexMemoryArgs, MemoryExcerpt, MemorySemanticSearchArgs } from '../../validators/memories'
 import { postSidecar } from '../sidecar'
 import { keywordQuery, semanticMatches } from './ranking'
 
-async function vectorHits(ctx: ActionCtx, agentId: Id<'agents'>, text: string) {
+async function vectorHits(
+  ctx: ActionCtx,
+  agentId: Id<'agents'>,
+  text: string,
+  limit: number,
+) {
+  const vector = await postSidecar<number[]>('/embeddings', {
+    kind: 'query',
+    text: text.slice(0, 8192),
+  }, AbortSignal.timeout(8000))
+  const hits = await ctx.vectorSearch('memoryVectors', 'semantic', {
+    vector,
+    limit,
+    filter: q => q.eq('agentId', agentId),
+  })
+  return semanticMatches(hits).map(hit => hit._id)
+}
+
+/** Searches only the vectors in a bank the current user owns. */
+export async function searchByMeaning(
+  ctx: ActionCtx,
+  { agentId, query }: MemorySemanticSearchArgs,
+): Promise<Id<'memoryVectors'>[]> {
+  const { page } = await ctx.runQuery(api.memories.list, {
+    agentId,
+    paginationOpts: { cursor: null, numItems: 1 },
+  })
+  const text = query.trim()
+  if (!text || !page.length) return []
+
   try {
-    const vector = await postSidecar<number[]>('/embeddings', {
-      kind: 'query',
-      text: text.slice(0, 8192),
-    }, AbortSignal.timeout(8000))
-    const hits = await ctx.vectorSearch('memoryVectors', 'semantic', {
-      vector,
-      limit: 10,
-      filter: q => q.eq('agentId', agentId),
-    })
-    return semanticMatches(hits).map(hit => hit._id)
+    return await vectorHits(ctx, agentId, text, MEMORY_PAGE_SIZE)
   } catch {
-    // The full-text index remains available during a sidecar outage.
-    return []
+    error('Semantic search is unavailable. Try again or use keyword search.', 503)
   }
 }
 
@@ -32,7 +54,8 @@ export async function search(
 ): Promise<MemoryExcerpt[]> {
   if (!query.trim()) return []
   if (!await ctx.runQuery(internal.memories._hasRecords, { agentId })) return []
-  const hits = await vectorHits(ctx, agentId, query)
+  // Keep the full-text search available during a sidecar outage.
+  const hits = await vectorHits(ctx, agentId, query, 10).catch(() => [])
   return ctx.runQuery(internal.memories._candidates, {
     agentId,
     keywords: keywordQuery(query),

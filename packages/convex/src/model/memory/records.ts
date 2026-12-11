@@ -1,11 +1,41 @@
-import { MEMORY_MODEL_REVISION, MEMORY_TEXT_LIMIT, MEMORY_VECTOR_DIMENSIONS } from '@cv/core/memory-model'
+import { MEMORY_MODEL_REVISION, MEMORY_PAGE_SIZE, MEMORY_TEXT_LIMIT, MEMORY_VECTOR_DIMENSIONS } from '@cv/core/memory-model'
 import type { Infer } from 'convex/values'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import type { installVectorArgs, MemoryChange } from '../../validators/memories'
+import type { AuthQueryCtx } from '../../functions'
+import type { installVectorArgs, MemoryChange, MemoryListArgs } from '../../validators/memories'
+import { requireOwnedAgent } from '../session/sessionAccess'
+
+export async function listMemories(
+  ctx: AuthQueryCtx,
+  { agentId, search, paginationOpts }: MemoryListArgs,
+) {
+  await requireOwnedAgent(ctx, agentId)
+  const text = search?.slice(0, MEMORY_TEXT_LIMIT).trim()
+  // Convex full-text search accepts up to 16 terms per query.
+  const keywords = text?.match(/[\p{Alphabetic}\p{N}]+/gu)
+    ?.slice(0, 16).join(' ')
+  if (text && !keywords) return { page: [], isDone: true, continueCursor: '' }
+
+  const memories = ctx.db.query('agentMemories')
+  const page = {
+    ...paginationOpts,
+    numItems: Math.min(paginationOpts.numItems, MEMORY_PAGE_SIZE),
+  }
+  if (keywords) {
+    return memories
+      .withSearchIndex('text', (q) => q.search('text', keywords).eq('agentId', agentId))
+      .paginate(page)
+  }
+
+  return memories
+    .withIndex('by_agent_updated', (q) => q.eq('agentId', agentId))
+    .order('desc')
+    .paginate({ ...page, maximumRowsRead: 100 })
+}
 
 export function excerpt(record: Doc<'agentMemories'>) {
   return { id: record._id, text: record.text, revision: record.revision }

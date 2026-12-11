@@ -1,10 +1,13 @@
+import { cn } from '@/lib/utils'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 /** Shows a two-line description with an explicit control for the full text. */
 export function ExpandableDescription({
   description,
+  className,
 }: {
   description: string
+  className?: string
 }) {
   const text = useRef<HTMLParagraphElement>(null)
   const [expanded, setExpanded] = useState(false)
@@ -25,7 +28,11 @@ export function ExpandableDescription({
     <>
       <p
         ref={text}
-        className={`text-muted-foreground text-sm wrap-anywhere ${expanded ? '' : 'line-clamp-2'}`}
+        className={cn(
+          'text-muted-foreground text-sm wrap-anywhere',
+          !expanded && 'line-clamp-2',
+          className,
+        )}
       >
         {description}
       </p>

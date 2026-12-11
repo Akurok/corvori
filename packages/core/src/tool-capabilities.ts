@@ -192,15 +192,6 @@ export function hasFilesystemTools(names: readonly string[]) {
   return FILESYSTEM_TOOL_NAMES.some((name) => names.includes(name))
 }
 
-/** Selects both memory capabilities on first enable, retaining existing tools. */
-export function enableMemoryTools(names: readonly string[] = []) {
-  return [...new Set([
-    ...names,
-    ToolNames.SEARCH_MEMORIES_TOOL_NAME,
-    ToolNames.UPDATE_MEMORY_TOOL_NAME,
-  ])]
-}
-
 /** Drops retired member selections while preserving independent external choices. */
 export function normalizeToolSelection(names: readonly string[] = []) {
   return [...new Set(names)].filter(

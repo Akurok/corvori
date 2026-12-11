@@ -58,7 +58,7 @@ export type ToolAvailability = {
 
 export type ManifestInput = {
   toolkitContext?: ToolkitContext[]
-  agent: Pick<Doc<'agents'>, 'tools' | 'shell' | 'memoriesEnabled'>
+  agent: Pick<Doc<'agents'>, 'tools' | 'shell'>
   invoker: Pick<Doc<'users'>, 'role'>
   session: Pick<Session, 'workspace' | 'parent'>
   resources: ToolResources
@@ -142,9 +142,6 @@ function builtinEligible(
 ) {
   const subagent = !!data.session.parent
   switch (name) {
-    case ToolNames.SEARCH_MEMORIES_TOOL_NAME:
-    case ToolNames.UPDATE_MEMORY_TOOL_NAME:
-      return data.agent.memoriesEnabled === true
     case ToolNames.ASK_TOOL_NAME:
     case ToolNames.YIELD_TOOL_NAME:
     case ToolNames.ENTER_PLAN_MODE_TOOL_NAME:

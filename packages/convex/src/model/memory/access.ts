@@ -26,7 +26,7 @@ async function memoryActor(
   const stream = await ctx.db.get(execution.streamId)
   if (!ownsMemoryTurn(stream, execution)) error('Turn is no longer active', 409)
   const agent = await ctx.db.get(stream.agentId)
-  if (!agent?.memoriesEnabled || !agent.tools?.includes(tool)) {
+  if (!agent?.tools?.includes(tool)) {
     error('Agent memory access is disabled', 403)
   }
   return stream

@@ -1,4 +1,18 @@
+import { paginationOptsValidator } from 'convex/server'
 import { type Infer, v } from 'convex/values'
+
+export const memoryListArgs = v.object({
+  agentId: v.id('agents'),
+  search: v.optional(v.string()),
+  paginationOpts: paginationOptsValidator,
+})
+export type MemoryListArgs = Infer<typeof memoryListArgs>
+
+export const memorySemanticSearchArgs = v.object({
+  agentId: v.id('agents'),
+  query: v.string(),
+})
+export type MemorySemanticSearchArgs = Infer<typeof memorySemanticSearchArgs>
 
 export const memorySchema = v.object({
   agentId: v.id('agents'),
@@ -52,8 +66,11 @@ export const installVectorArgs = v.object({
   embedding: v.array(v.float64()),
 })
 export const searchVectorHits = v.array(v.id('memoryVectors'))
-export const memoryCandidatesArgs = v.object({
+export const memorySemanticResultsArgs = v.object({
   agentId: v.id('agents'),
-  keywords: v.string(),
   hits: searchVectorHits,
+})
+export const memoryCandidatesArgs = v.object({
+  ...memorySemanticResultsArgs.fields,
+  keywords: v.string(),
 })

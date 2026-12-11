@@ -33,7 +33,7 @@ function input(
   extra: Partial<ManifestInput> = {},
 ): ManifestInput {
   return {
-    agent: { tools, memoriesEnabled: true },
+    agent: { tools },
     invoker: { role: 'admin' },
     session: { workspace: { workspaceId: 'workspace' } },
     resources: {
@@ -73,9 +73,12 @@ test('every built-in is uniquely registered and its factory builds the selected 
   }
 })
 
-test('turning memory off hides both capabilities even when selected', () => {
+test('selected memory tools are available with automatic recall off', () => {
   const agent = { tools: ['update_memory', 'search_memories'], memoriesEnabled: false }
-  expect(resolveToolManifest(input([], { agent })).names).toEqual([])
+  expect(resolveToolManifest(input([], { agent })).names).toEqual([
+    'search_memories',
+    'update_memory',
+  ])
 })
 
 test('configured resources never grant unselected built-ins or delegation context', () => {

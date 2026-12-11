@@ -4,3 +4,4 @@ export const MEMORY_MODEL_DIRECTORY = 'models/multilingual-e5-large/'
   + MEMORY_MODEL_REVISION
 export const MEMORY_VECTOR_DIMENSIONS = 1024
 export const MEMORY_TEXT_LIMIT = 4000
+export const MEMORY_PAGE_SIZE = 20
