@@ -1,18 +1,9 @@
-import {
-  EDIT_FILE_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-} from '@cv/core/const'
-import {
-  TOOL_DESCRIPTIONS,
-  editFileFields,
-  fileToolDescription,
-  readFileFields,
-  writeFileFields,
-} from '@cv/core/types'
+import * as ToolNames from '@cv/core/tool-names'
+import { editFileFields, readFileFields, TOOL_DESCRIPTIONS, writeFileFields } from '@cv/core/types'
 
 import { ToolError } from '../../errors'
-import { type WorkspaceToolContext, fileWorkspaceArgs } from './context'
+import { isUnrestrictedAccess } from '../../lib/tool/approval'
+import { fileWorkspaceArgs, type WorkspaceToolContext } from './context'
 import type { FilesystemCall } from './executionApprovals'
 import { approvalsForFilesystemCall } from './filesystemApprovals'
 import { callMcpTool, callSidecarMcpTool, sidecarMcpText } from './mcp'
@@ -25,22 +16,17 @@ export async function createReadFileTool(
 ) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: fileToolDescription(
-      TOOL_DESCRIPTIONS[READ_FILE_TOOL_NAME],
-      context.hasAgentHome ?? !!context.workspace?.agentHome,
-      context.workspace?.sessionFiles,
-    ),
+    description: TOOL_DESCRIPTIONS[ToolNames.READ_FILE_TOOL_NAME],
     inputSchema: z.strictObject(readFileFields),
-    needsApproval: ({ path }) =>
-      fileNeedsApproval(READ_FILE_TOOL_NAME, path, context),
+    needsApproval: ({ path }) => fileNeedsApproval(path, context),
     execute: async (input, { toolCallId, abortSignal }) => {
       const args = await approvedFileArgs(context, {
         id: toolCallId,
-        name: READ_FILE_TOOL_NAME,
+        name: ToolNames.READ_FILE_TOOL_NAME,
         input,
       })
       const content = await callSidecarMcpTool(
-        READ_FILE_TOOL_NAME,
+        ToolNames.READ_FILE_TOOL_NAME,
         {
           ...args,
           path: input.path,
@@ -64,45 +50,43 @@ async function assertNotPlanMode(context: WorkspaceToolContext) {
   }
 }
 
-/** Carries this invocation's passed approval gate without saving a path grant. */
+/** Passes the current path grants and any one-time authorization to the sidecar. */
 async function approvedFileArgs(
   context: WorkspaceToolContext,
   call: FilesystemCall & { input: { path: string } },
 ) {
-  const approvals = await approvalsForFilesystemCall(context, call, (current) =>
-    fileNeedsApproval(call.name, call.input.path, current),
-  )
-  return {
+  const approvals = await approvalsForFilesystemCall(context, call,
+    (current) => fileNeedsApproval(call.input.path, current))
+  const args = {
     ...fileWorkspaceArgs(context),
     allowedPaths: approvals?.paths,
-    ...(context.pathApprovedCalls?.has(call.id)
-      ? { requirePathGrant: true }
-      : { allowOutsideWorkspace: true }),
   }
+  if (context.pathApprovedCalls?.has(call.id)) {
+    return { ...args, requirePathGrant: true }
+  }
+  const allowOutsideWorkspace = call.name === ToolNames.READ_FILE_TOOL_NAME
+    || isUnrestrictedAccess(approvals)
+    || await context.manuallyApproved?.(call) === true
+  return { ...args, allowOutsideWorkspace }
 }
 
 export async function createWriteFileTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: fileToolDescription(
-      TOOL_DESCRIPTIONS[WRITE_FILE_TOOL_NAME],
-      context.hasAgentHome ?? !!context.workspace?.agentHome,
-      context.workspace?.sessionFiles,
-    ),
+    description: TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
     inputSchema: z.strictObject(writeFileFields),
-    needsApproval: ({ path }) =>
-      fileNeedsApproval(WRITE_FILE_TOOL_NAME, path, context),
-    execute: async (input, { toolCallId }) => {
+    needsApproval: ({ path }) => fileNeedsApproval(path, context),
+    execute: async (input, { toolCallId, abortSignal }) => {
       await assertNotPlanMode(context)
-      return callMcpTool(WRITE_FILE_TOOL_NAME, {
+      return callMcpTool(ToolNames.WRITE_FILE_TOOL_NAME, {
         ...(await approvedFileArgs(context, {
           id: toolCallId,
-          name: WRITE_FILE_TOOL_NAME,
+          name: ToolNames.WRITE_FILE_TOOL_NAME,
           input,
         })),
         path: input.path,
         content: input.content,
-      })
+      }, abortSignal)
     },
   })
 }
@@ -110,25 +94,20 @@ export async function createWriteFileTool(context: WorkspaceToolContext) {
 export async function createEditFileTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: fileToolDescription(
-      TOOL_DESCRIPTIONS[EDIT_FILE_TOOL_NAME],
-      context.hasAgentHome ?? !!context.workspace?.agentHome,
-      context.workspace?.sessionFiles,
-    ),
+    description: TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
     inputSchema: z.strictObject(editFileFields),
-    needsApproval: ({ path }) =>
-      fileNeedsApproval(EDIT_FILE_TOOL_NAME, path, context),
-    execute: async (input, { toolCallId }) => {
+    needsApproval: ({ path }) => fileNeedsApproval(path, context),
+    execute: async (input, { toolCallId, abortSignal }) => {
       await assertNotPlanMode(context)
-      return callMcpTool(EDIT_FILE_TOOL_NAME, {
+      return callMcpTool(ToolNames.EDIT_FILE_TOOL_NAME, {
         ...(await approvedFileArgs(context, {
           id: toolCallId,
-          name: EDIT_FILE_TOOL_NAME,
+          name: ToolNames.EDIT_FILE_TOOL_NAME,
           input,
         })),
         path: input.path,
         edits: input.edits,
-      })
+      }, abortSignal)
     },
   })
 }

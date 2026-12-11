@@ -18,7 +18,7 @@ const siblingId = 'sibling' as never
 const approval = (toolCallId: string, type = 'tool-shell') => ({
   type,
   toolCallId,
-  input: { command: 'git push', path: 'output.txt', content: 'hello' },
+  input: { cmd: 'git push', path: 'output.txt', content: 'hello' },
   state: 'approval-requested',
   approval: { id: `approval_${toolCallId}` },
 })
@@ -251,7 +251,7 @@ describe('sub-agent unrestricted access', () => {
     for (const mode of ['unrestricted', 'ask', 'unrestricted'] as const) {
       await setApprovalMode(ctx, parentId, mode)
       const expected = mode !== 'unrestricted'
-      expect(await needsApproval(shell, { command: 'rm -rf .git' })).toBe(
+      expect(await needsApproval(shell, { cmd: 'rm -rf .git' })).toBe(
         expected,
       )
       expect(
@@ -291,7 +291,7 @@ describe('shared remembered approvals', () => {
     },
   )
 
-  test('remembers a child tool approval in the main session', async () => {
+  test('allows a legacy child edit once without saving a tool-wide grant', async () => {
     const { ctx } = setup([approval('write', 'tool-write_file')])
     await approveTool(ctx, {
       sessionId: parentId,
@@ -301,7 +301,9 @@ describe('shared remembered approvals', () => {
       remember: 'patterns',
     })
     for (const sessionId of [parentId, childId, siblingId]) {
-      expect((await getApprovals(ctx, sessionId)).tools).toContain('write_file')
+      expect((await getApprovals(ctx, sessionId)).tools ?? []).not.toContain(
+        'write_file',
+      )
     }
   })
 

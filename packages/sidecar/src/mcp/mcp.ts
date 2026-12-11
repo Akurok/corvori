@@ -1,45 +1,21 @@
-import {
-  CHECK_PATHS_TOOL_NAME,
-  EDIT_FILE_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  SHELL_TOOL_NAME,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-} from '@cv/core/const'
-import {
-  TOOL_DESCRIPTIONS,
-  webFetchQuerySchema,
-  webSearchSchema,
-} from '@cv/core/types'
+import * as ToolNames from '@cv/core/tool-names'
+import { TOOL_DESCRIPTIONS, webFetchQuerySchema, webSearchSchema } from '@cv/core/types'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import type { Context } from 'hono'
 import { z } from 'zod'
 
 import { fetchWeb } from './fetch/web_fetch'
-import {
-  checkPathsFields,
-  editFileFields,
-  readFileFields,
-  shellFields,
-  writeFileFields,
-} from './tool-fields'
+import { checkPathsFields, editFileFields, readFileFields, shellFields, writeFileFields } from './tool-fields'
 import { searchWeb } from './web_search'
-import {
-  checkFlaggedPaths,
-  editWorkspaceFile,
-  readWorkspaceFile,
-  runWorkspaceCommand,
-  writeWorkspaceFile,
-} from './workspace/workspace'
+import { checkFlaggedPaths, editWorkspaceFile, readWorkspaceFile, runWorkspaceCommand, writeWorkspaceFile } from './workspace/workspace'
 
 export async function handleMcpRequest(c: Context): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   })
-  const server = buildMcpServer()
+  const server = buildMcpServer(c.req.raw.signal)
 
   try {
     await server.connect(transport)
@@ -63,13 +39,13 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
   }
 }
 
-function buildMcpServer(): McpServer {
+function buildMcpServer(requestSignal: AbortSignal): McpServer {
   const server = new McpServer({ name: 'chat-tools', version: '1.0.0' })
 
   server.registerTool(
-    WEB_FETCH_TOOL_NAME,
+    ToolNames.WEB_FETCH_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[WEB_FETCH_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.WEB_FETCH_TOOL_NAME],
       inputSchema: webFetchQuerySchema.shape,
     },
     async (input, { signal }) => {
@@ -79,9 +55,9 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    WEB_SEARCH_TOOL_NAME,
+    ToolNames.WEB_SEARCH_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[WEB_SEARCH_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.WEB_SEARCH_TOOL_NAME],
       inputSchema: webSearchSchema.shape,
     },
     async (input, { signal }) => {
@@ -91,9 +67,9 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    READ_FILE_TOOL_NAME,
+    ToolNames.READ_FILE_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[READ_FILE_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.READ_FILE_TOOL_NAME],
       inputSchema: z.strictObject(readFileFields),
     },
     async ({
@@ -138,21 +114,24 @@ function buildMcpServer(): McpServer {
   )
 
   server.registerTool(
-    WRITE_FILE_TOOL_NAME,
+    ToolNames.WRITE_FILE_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[WRITE_FILE_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
       inputSchema: z.strictObject(writeFileFields),
     },
-    async ({
-      sessionId,
-      workspaceId,
-      workspace,
-      path,
-      content,
-      allowedPaths,
-      allowOutsideWorkspace,
-      requirePathGrant,
-    }) => {
+    async (
+      {
+        sessionId,
+        workspaceId,
+        workspace,
+        path,
+        content,
+        allowedPaths,
+        allowOutsideWorkspace,
+        requirePathGrant,
+      },
+      { signal },
+    ) => {
       const result = await writeWorkspaceFile({
         sessionId,
         workspaceId,
@@ -162,27 +141,31 @@ function buildMcpServer(): McpServer {
         allowOutsideWorkspace,
         requirePathGrant,
         content,
+        signal: AbortSignal.any([signal, requestSignal]),
       })
       return { content: [{ type: 'text' as const, text: formatJson(result) }] }
     },
   )
 
   server.registerTool(
-    EDIT_FILE_TOOL_NAME,
+    ToolNames.EDIT_FILE_TOOL_NAME,
     {
-      description: TOOL_DESCRIPTIONS[EDIT_FILE_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
       inputSchema: z.strictObject(editFileFields),
     },
-    async ({
-      sessionId,
-      workspaceId,
-      workspace,
-      path,
-      edits,
-      allowedPaths,
-      allowOutsideWorkspace,
-      requirePathGrant,
-    }) => {
+    async (
+      {
+        sessionId,
+        workspaceId,
+        workspace,
+        path,
+        edits,
+        allowedPaths,
+        allowOutsideWorkspace,
+        requirePathGrant,
+      },
+      { signal },
+    ) => {
       const result = await editWorkspaceFile({
         sessionId,
         workspaceId,
@@ -192,27 +175,23 @@ function buildMcpServer(): McpServer {
         allowOutsideWorkspace,
         requirePathGrant,
         edits,
+        signal: AbortSignal.any([signal, requestSignal]),
       })
       return { content: [{ type: 'text' as const, text: formatJson(result) }] }
     },
   )
 
   server.registerTool(
-    SHELL_TOOL_NAME,
+    ToolNames.SHELL_TOOL_NAME,
     {
       description:
         'Run a (bash) shell command in the configured session workspace and return stdout/stderr.',
       inputSchema: z.strictObject(shellFields),
     },
-    async ({
-      sessionId,
-      workspaceId,
-      workspace,
-      command,
-      cwd,
-      allowedPaths,
-      timeout,
-    }) => {
+    async (
+      { sessionId, workspaceId, workspace, command, cwd, allowedPaths, timeout },
+      { signal },
+    ) => {
       const result = await runWorkspaceCommand({
         sessionId,
         workspaceId,
@@ -221,13 +200,14 @@ function buildMcpServer(): McpServer {
         cwd,
         allowedPaths,
         timeout,
+        signal: AbortSignal.any([signal, requestSignal]),
       })
       return { content: [{ type: 'text' as const, text: result.output }] }
     },
   )
 
   server.registerTool(
-    CHECK_PATHS_TOOL_NAME,
+    ToolNames.CHECK_PATHS_TOOL_NAME,
     {
       description:
         'Report which of the given paths are sensitive (git-ignored or outside the workspace). Globs are expanded.',

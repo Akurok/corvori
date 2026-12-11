@@ -237,6 +237,7 @@ describe('/autoCompact schedules', () => {
   test('a manual stop cancels the pending compaction', async () => {
     const state = fakeCtx(baseRows())
     await autoCompact(state.ctx, { sessionId: 'session_1' as never })
+    const queuedPosition = state.rows('messages')[0].position
     const source = state.rows('streams')[0]
     await state.remove(source._id)
 
@@ -249,6 +250,7 @@ describe('/autoCompact schedules', () => {
       status: 'cancelled',
       reason: 'Turn was stopped',
     })
+    expect(state.rows('messages')[0].position).toBe(queuedPosition)
     expect(state.rows('streams')).toHaveLength(0)
   })
 
@@ -356,6 +358,7 @@ describe('/autoCompact schedules', () => {
     })
     await autoCompact(state.ctx, { sessionId: 'session_1' as never })
     const source = state.rows('streams')[0]
+    const queuedPosition = state.rows('messages').at(-1)?.position
     Object.assign(source.state as object, {
       processingMessageId: 'source_message',
     })
@@ -373,6 +376,7 @@ describe('/autoCompact schedules', () => {
       name: 'autoCompact',
       status: 'ran',
     })
+    expect(state.rows('messages').at(-1)?.position).toBe(queuedPosition)
     expect(state.rows('streams')).toContainEqual(
       expect.objectContaining({
         contextBoundaryMessageId: 'source_message',

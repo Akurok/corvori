@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 import { buildRows, findToolRow } from '@/lib/chat'
 import type { MessageRecord } from '@/lib/chat/types'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import type { UIMessage } from 'ai'
 import { describe, expect, test } from 'bun:test'
 
@@ -167,7 +168,7 @@ describe('message rows', () => {
       type: 'tool-shell',
       toolCallId: 'call-1',
       state: 'output-available',
-      input: { command: 'ls -la' },
+      input: { cmd: 'ls -la' },
       output: 'index.html',
     } as unknown as UIMessage['parts'][number]
 
@@ -180,7 +181,7 @@ describe('message rows', () => {
 
     expect(rows.map((row) => row.key)).toEqual([
       'h:message-1',
-      'g:message-1:s0:tools:call-1',
+      'g:message-1:s0:tool:call-1',
     ])
   })
 
@@ -208,8 +209,7 @@ describe('message rows', () => {
 })
 
 describe('segment rows', () => {
-  const part = (text: string) =>
-    ({ type: 'text', text }) as UIMessage['parts'][number]
+  const part = (text: string) => ({ type: 'text', text }) as UIMessage['parts'][number]
 
   const meta = (
     segments: Array<{ index: number; partCount: number }>,
@@ -370,6 +370,25 @@ describe('sender grouping', () => {
     expect(rows.at(-1)).toMatchObject({ duration: 2 })
   })
 
+  test('keeps the header on a reply that used recalled memories', () => {
+    const withRecall: MessageRecord = {
+      ...agentMeta,
+      metadata: {
+        recalledMemories: [{
+          id: 'memory' as Id<'agentMemories'>,
+          text: 'An excerpt',
+          revision: 1,
+        }],
+      },
+    }
+    const rows = rowsFor({ first: agentMeta, recalled: withRecall }, true)
+
+    expect(rows.filter((row) => row.kind === 'header').map((row) => row.messageId))
+      .toEqual(['first', 'recalled'])
+    expect(rows.filter((row) => row.kind === 'footer').map((row) => row.duration))
+      .toEqual([1, 1])
+  })
+
   test('waits for the grouped continuation to finish across a hidden note', () => {
     const ids = ['message-1', 'note', 'message-2']
     const getMetadata = (id: string) =>
@@ -466,6 +485,21 @@ describe('sender grouping', () => {
     expect(rows.map((row) => row.key)).toContain('h:message-1')
   })
 
+  test('groups an unnamed sender with the fallback display name', () => {
+    const unnamed = { ...agentMeta, senderName: null } as MessageRecord
+    const explicitFallback = {
+      ...agentMeta,
+      senderName: 'Anonymous',
+    } as MessageRecord
+
+    const rows = rowsFor(
+      { 'message-1': unnamed, 'message-2': explicitFallback },
+      true,
+    )
+
+    expect(rows.map((row) => row.key)).not.toContain('h:message-2')
+  })
+
   test('a sender change breaks the group', () => {
     const rows = rowsFor(
       { 'message-1': agentMeta, 'message-2': otherAgentMeta },
@@ -494,7 +528,8 @@ describe('sender grouping', () => {
         kind: 'hidden',
         key: 'hid:message-2',
         messageId: 'message-2',
-        placement: 'standalone',
+        placement: 'inline',
+        noteSurfaceId: 'message-1',
       },
     ])
   })
@@ -569,7 +604,7 @@ describe('tool rows', () => {
       type: 'tool-shell',
       toolCallId: id,
       state: 'output-available',
-      input: { command: `echo ${id}` },
+      input: { cmd: `echo ${id}` },
     }) as unknown as UIMessage['parts'][number]
 
   const meta = (segments: Array<{ index: number; partCount: number }>) =>
@@ -596,16 +631,32 @@ describe('tool rows', () => {
     return findToolRow(rows, target, record, toolCallId)
   }
 
-  test('consecutive shell calls share the row they render in', () => {
-    const parts = [shell('call-1'), shell('call-2')]
+  const read = (toolCallId: string) =>
+    ({
+      type: 'tool-read_file',
+      toolCallId,
+      state: 'output-available',
+      input: { path: `${toolCallId}.ts` },
+      output: '',
+    }) as unknown as UIMessage['parts'][number]
+
+  test('consecutive shell calls render in separate rows while grouped reads share one', () => {
+    const shells = [shell('call-1'), shell('call-2')]
+    expect(locate(shells, undefined, 'call-1')?.key).toBe(
+      'g:message-1:s0:tool:call-1',
+    )
+    expect(locate(shells, undefined, 'call-2')?.key).toBe(
+      'g:message-1:s0:tool:call-2',
+    )
 
     // Grouped tools collapse into one row, so the row alone can't tell the
     // blocks apart: the seek falls back to the block's own element
-    expect(locate(parts, undefined, 'call-1')?.key).toBe(
-      'g:message-1:s0:tools:call-1',
+    const reads = [read('read-1'), read('read-2')]
+    expect(locate(reads, undefined, 'read-1')?.key).toBe(
+      'g:message-1:s0:tools:read-1',
     )
-    expect(locate(parts, undefined, 'call-2')?.key).toBe(
-      'g:message-1:s0:tools:call-1',
+    expect(locate(reads, undefined, 'read-2')?.key).toBe(
+      'g:message-1:s0:tools:read-1',
     )
   })
 
@@ -618,7 +669,7 @@ describe('tool rows', () => {
 
     // The segment break splits the run, so the second call rows on its own
     expect(locate(parts, record, 'call-2')).toMatchObject({
-      key: 'g:message-1:s1:tools:call-2',
+      key: 'g:message-1:s1:tool:call-2',
       segmentIndex: 1,
       groupIndex: 0,
     })

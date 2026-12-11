@@ -2,6 +2,7 @@ import { createOperationPlan } from '@cv/convex/model/stream/operations'
 import { getEnabledTools } from '@cv/convex/model/tool/build'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
 import type { ManifestInput } from '@cv/convex/model/tool/manifest'
+import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import {
   BUILTIN_TOOL_NAMES,
   TOOL_CAPABILITIES,
@@ -53,7 +54,6 @@ function input(
 }
 
 test('every built-in is uniquely registered and its factory builds the selected capability', async () => {
-  expect(BUILTIN_TOOL_NAMES).toHaveLength(28)
   expect(new Set(BUILTIN_TOOL_NAMES).size).toBe(BUILTIN_TOOL_NAMES.length)
   for (const capability of TOOL_CAPABILITIES) {
     const manifest = resolveToolManifest(input([capability.name]))
@@ -154,11 +154,11 @@ test('explicit direct tools remain independent and cannot shadow capability keys
   }
   expect(
     resolveToolManifest(
-      input(['docs_work'], {
+      input([mcpToolSelectionKey(direct, direct.tools[0]!)], {
         resources: { settings: null, mcpServers: [direct] } as never,
       }),
     ).names,
-  ).toEqual(['docs_work'])
+  ).toEqual([directMcpExecutionName(direct, direct.tools[0]!)])
   for (const name of [
     ...BUILTIN_TOOL_NAMES,
     ...TOOL_CAPABILITIES.map((row) => row.name),

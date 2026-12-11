@@ -10,7 +10,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useQuery } from 'convex/react'
 import { ConvexError } from 'convex/values'
-import { Loader2Icon, LogInIcon } from 'lucide-react'
+import { LoaderCircleIcon as Loader2Icon, LogInIcon } from '@/components/ui/icons'
 import { useRef, useState } from 'react'
 import { useLocation } from 'wouter'
 

@@ -60,6 +60,7 @@ export async function duplicate(
     reasoningEffort: session.reasoningEffort,
     mode: session.mode,
     announcedMode: session.announcedMode,
+    modeNotePendingSend: session.modeNotePendingSend,
     // A copy starts enabled even when its source was disabled
     settings: session.settings
       ? { ...session.settings, disabled: undefined }

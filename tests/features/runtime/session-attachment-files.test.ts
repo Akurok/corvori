@@ -1,20 +1,16 @@
 import { resolveAttachmentHistoryParts } from '@cv/convex/model/stream/attachmentHistory'
+import { FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import { canReplayToolContext } from '@cv/core/tool-context'
 import * as checkpointModule from '@cv/sidecar/checkpoints/manager'
 import { CheckpointManager } from '@cv/sidecar/checkpoints/manager'
 import { createApp } from '@cv/sidecar/main'
-import {
-  readWorkspaceFile,
-  writeWorkspaceFile,
-} from '@cv/sidecar/mcp/workspace/workspace'
+import { readWorkspaceFile, writeWorkspaceFile } from '@cv/sidecar/mcp/workspace/workspace'
 import { resolveShellDirectory } from '@cv/sidecar/shell/directory'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
-import { link, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { link, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import {
-  CheckpointBarrierStorage,
-  checkpointDeadline,
-} from '~/tests/helpers/checkpoint-barrier'
+import { CheckpointBarrierStorage, checkpointDeadline } from '~/tests/helpers/checkpoint-barrier'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
 
 const original = new TextEncoder().encode('original attachment\n')
@@ -120,6 +116,162 @@ test('copies once, edits in a chat without a project, and publishes an independe
   expect(await (await fetch(storage.url)).text()).toBe('original attachment\n')
 })
 
+test('copies and publishes through relative and absolute paths using file tool access', async () => {
+  const project = await mkdtemp(path.join(root, 'project-'))
+  const linked = await mkdtemp(path.join(root, 'linked-'))
+  const external = path.join(root, 'external', 'report.txt')
+  const context = {
+    sessionId: 'ordinary-paths',
+    workspaceId: 'project',
+    workspace: {
+      workspaceId: 'project',
+      path: project,
+      label: 'Project',
+      sources: [
+        { id: 'primary', path: project, label: 'Primary' },
+        { id: 'linked', path: linked, label: 'Linked' },
+      ],
+    },
+  }
+  const relative = 'nested/report.txt'
+  const absolute = path.join(linked, 'report.txt')
+  const inputs = [relative, absolute, external]
+  const resolve = (paths: string[], allowedPaths?: string[]) =>
+    app.request('/workspace/resolve-aliases', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...context,
+        paths,
+        allowedPaths,
+        allowUnscoped: true,
+      }),
+    })
+
+  expect((await resolve([external])).ok).toBe(false)
+  const resolved = await resolve(inputs, [external])
+  expect(resolved.ok).toBe(true)
+  const targets = await resolved.json() as {
+    path: string
+    authority: unknown
+  }[]
+  expect(targets.map(({ path }) => path)).toEqual([
+    path.join(project, relative),
+    absolute,
+    external,
+  ])
+
+  for (const [index, resolved] of targets.entries()) {
+    const target = {
+      sessionId: context.sessionId,
+      operationId: `ordinary-copy-${index}`,
+      path: inputs[index],
+      binding: { ...resolved, authority: JSON.stringify(resolved.authority) },
+    }
+    const copy = {
+      ...target,
+      url: storage.url.href,
+      byteLength: original.length,
+    }
+    expect((await call('stage-copy', copy)).ok).toBe(true)
+    expect(await (await call('commit-copy', target)).json()).toEqual({
+      status: 'committed',
+    })
+    await call('cleanup-transfer', {
+      operationId: target.operationId,
+      discardUpload: false,
+    })
+    expect(await readFile(resolved.path)).toEqual(Buffer.from(original))
+    const published = await call('publish', {
+      ...target,
+      operationId: `ordinary-publish-${index}`,
+      url: storage.url.href,
+    })
+    expect(published.ok).toBe(true)
+    expect(Buffer.from(uploaded!)).toEqual(Buffer.from(original))
+  }
+  expect(await (await resolve(inputs, [external])).json()).toEqual(targets)
+})
+
+test.skipIf(process.platform !== 'linux' || !existsSync('/dev/shm'))(
+  'copies across volumes without overwrite and rolls back only its own file',
+  async () => {
+    const external = await mkdtemp('/dev/shm/corvori-transfer-')
+    try {
+      const { dev, ino } = await lstat(external)
+      expect(dev).not.toBe((await lstat(root)).dev)
+      const pathOnVolume = path.join(external, 'report.txt')
+      const target = {
+        sessionId: 'external-copy',
+        operationId: 'copy-external',
+        path: 'workspace://report.txt',
+        binding: {
+          path: pathOnVolume,
+          root: { path: external, dev, ino },
+          authority: 'fixture',
+        },
+      }
+      const staged = {
+        ...target,
+        url: storage.url.href,
+        byteLength: original.length,
+      }
+      expect((await call('stage-copy', staged)).ok).toBe(true)
+      expect(await (await call('commit-copy', target)).json()).toEqual({
+        status: 'committed',
+      })
+      expect(await (await call('commit-copy', target)).json()).toEqual({
+        status: 'committed',
+      })
+      expect(await readFile(pathOnVolume)).toEqual(Buffer.from(original))
+      const conflict = { ...staged, operationId: 'copy-conflict' }
+      expect((await call('stage-copy', conflict)).ok).toBe(true)
+      expect(await (await call('commit-copy', conflict)).json()).toEqual({
+        status: 'occupied',
+      })
+      expect(
+        (await call('cleanup-transfer', {
+          operationId: conflict.operationId,
+          rollback: conflict,
+          discardUpload: false,
+        })).ok,
+      ).toBe(true)
+      expect(await readFile(pathOnVolume)).toEqual(Buffer.from(original))
+      await rm(pathOnVolume)
+      await writeFile(pathOnVolume, 'replacement')
+      expect(
+        (await call('cleanup-transfer', {
+          operationId: target.operationId,
+          rollback: target,
+          discardUpload: false,
+        })).ok,
+      ).toBe(true)
+      expect(await readFile(pathOnVolume, 'utf8')).toBe('replacement')
+      expect(
+        (await call('publish', {
+          ...target,
+          operationId: 'publish-external',
+          url: storage.url.href,
+        })).ok,
+      ).toBe(true)
+      expect(new TextDecoder().decode(uploaded)).toBe('replacement')
+      expect(
+        (await call('publish', {
+          ...target,
+          operationId: 'bad-root',
+          binding: {
+            ...target.binding,
+            root: { ...target.binding.root, ino: ino + 1 },
+          },
+          url: storage.url.href,
+        })).ok,
+      ).toBe(false)
+    } finally {
+      await rm(external, { recursive: true, force: true })
+    }
+  },
+)
+
 test('transfer routes reject escapes, hard links, incomplete copies, and existing targets', async () => {
   const sessionId = 'isolated'
   const session = await resolveShellDirectory(workspace(sessionId))
@@ -200,8 +352,7 @@ test('two staged copies cannot commit to the same filename', async () => {
     'committed',
     'occupied',
   ])
-  const loser =
-    copies[outcomes.findIndex(({ status }) => status === 'occupied')]
+  const loser = copies[outcomes.findIndex(({ status }) => status === 'occupied')]
   const next = { ...loser, path: 'session://attachments/notes-2.txt' }
   expect(await (await call('commit-copy', next)).json()).toEqual({
     status: 'committed',
@@ -247,7 +398,7 @@ test('duplicates working files and permanently fences a deleted root', async () 
   )
 })
 
-test('provides the original PDF reference alongside an active preview', async () => {
+test('keeps a PDF and its preview local while offering the original reference', async () => {
   const ctx = {
     runQuery: async () => ({
       storageId: 'original',
@@ -257,7 +408,11 @@ test('provides the original PDF reference alongside an active preview', async ()
       mediaType: 'application/pdf',
       byteLength: 99,
     }),
-    storage: { get: async () => new Blob(['preview']) },
+    storage: {
+      get: async () => {
+        throw new Error('unexpected blob read')
+      },
+    },
   } as never
   const part = {
     type: 'file',
@@ -275,13 +430,42 @@ test('provides the original PDF reference alongside an active preview', async ()
       type: 'text',
       text: expect.stringContaining('attachment:original/scan.pdf'),
     },
-    {
-      type: 'file',
-      url: 'data:image/jpeg;base64,cHJldmlldw==',
-      mediaType: 'image/jpeg',
-      filename: 'scan.pdf',
-    },
   ])
+})
+
+test('workspace links snapshot only complete text within the shared byte limit', async () => {
+  const context = workspace('file-link-limit')
+  const { cwd } = await resolveShellDirectory(context)
+  const text = 'é'.repeat(FILE_TEXT_MAX_BYTES / 2)
+  await writeFile(path.join(cwd, 'at-limit.ts'), text)
+  await writeFile(path.join(cwd, 'over-limit.ts'), text + 'x')
+  await writeFile(path.join(cwd, 'fixture.pdf'), '%PDF-1.7')
+
+  async function snapshot(file: string) {
+    const response = await app.request('/workspace/read-file', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...context, path: file }),
+    })
+    expect(response.ok).toBe(true)
+    return response.json()
+  }
+
+  expect(await snapshot('at-limit.ts')).toMatchObject({
+    kind: 'text',
+    truncated: false,
+    content: text,
+  })
+  expect(await snapshot('over-limit.ts')).toEqual({
+    kind: 'skipped',
+    path: 'over-limit.ts',
+    reason: 'text exceeds 50000 bytes',
+  })
+  expect(await snapshot('fixture.pdf')).toEqual({
+    kind: 'skipped',
+    path: 'fixture.pdf',
+    reason: 'only UTF-8 text files are included',
+  })
 })
 
 test('replays session notes only to agents with an effective file tool', () => {
@@ -311,7 +495,7 @@ test('replays session notes only to agents with an effective file tool', () => {
   ).toBe(false)
 })
 
-test('a copy commit waits for an overlapping baseline and retries after release', async () => {
+test('a copy commit and rollback wait for overlapping captures without retry', async () => {
   const target = {
     sessionId: 'copy-fence',
     operationId: 'copy-fence',
@@ -331,8 +515,10 @@ test('a copy commit waits for an overlapping baseline and retries after release'
   const mock = spyOn(checkpointModule, 'checkpoints').mockReturnValue(manager)
   const write = manager.write.bind(manager)
   const reached = Promise.withResolvers<void>()
+  const rollbackReached = Promise.withResolvers<void>()
   const writeSpy = spyOn(manager, 'write').mockImplementation((...args) => {
-    reached.resolve()
+    if (writeSpy.mock.calls.length === 1) reached.resolve()
+    else rollbackReached.resolve()
     return write(...args)
   })
   const owner = {
@@ -340,7 +526,7 @@ test('a copy commit waits for an overlapping baseline and retries after release'
     groupId: 'copy-fence-owner',
     participantId: 'owner',
   }
-  const paused = manager.begin({
+  const capture = {
     ...owner,
     workspace: {
       ...copyWorkspace,
@@ -349,29 +535,39 @@ test('a copy commit waits for an overlapping baseline and retries after release'
       sessionFiles: false,
       sources: [{ id: 'shared', path: directory.cwd, label: 'Shared' }],
     },
-  })
+  }
+  const paused = manager.begin(capture)
 
   let commit: ReturnType<typeof call> | undefined
+  let rollback: ReturnType<typeof call> | undefined
+  const destination = path.join(directory.cwd, 'copy.txt')
   try {
     await checkpointDeadline(checkpointStorage.until(1))
     commit = call('commit-copy', target)
     await checkpointDeadline(reached.promise)
+    checkpointStorage.release()
+    expect(await paused).toEqual({ queued: false })
+    expect(await Bun.file(destination).exists()).toBe(false)
+    await manager.finish({ ...owner, root: true, checkpointId: 'copy-fence' })
+    expect((await checkpointDeadline(Promise.resolve(commit))).ok).toBe(true)
+    expect(await readFile(destination)).toEqual(Buffer.from(original))
+
+    const cleanupOwner = { ...capture, groupId: 'copy-rollback-fence' }
+    expect(await manager.begin(cleanupOwner)).toEqual({ queued: false })
+    rollback = call('cleanup-transfer', {
+      operationId: target.operationId,
+      rollback: target,
+      discardUpload: false,
+    })
+    await checkpointDeadline(rollbackReached.promise)
+    expect(await readFile(destination)).toEqual(Buffer.from(original))
+    await manager.finish({ ...cleanupOwner, root: true, checkpointId: 'rollback-fence' })
+    expect((await checkpointDeadline(Promise.resolve(rollback))).ok).toBe(true)
+    await expect(readFile(destination)).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
     checkpointStorage.release()
-    await Promise.allSettled([paused, commit])
+    await Promise.allSettled([paused, commit, rollback])
     writeSpy.mockRestore()
     mock.mockRestore()
   }
-
-  expect(await paused).toEqual({ queued: false })
-  expect((await commit)!.ok).toBe(false)
-  const destination = path.join(directory.cwd, 'copy.txt')
-  expect(await Bun.file(destination).exists()).toBe(false)
-  await manager.finish({ ...owner, root: true, checkpointId: 'copy-fence' })
-  expect((await call('commit-copy', target)).ok).toBe(true)
-  expect(await readFile(destination)).toEqual(Buffer.from(original))
-  await call('cleanup-transfer', {
-    operationId: target.operationId,
-    discardUpload: false,
-  })
 })

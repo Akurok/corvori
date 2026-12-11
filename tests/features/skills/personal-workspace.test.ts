@@ -1,4 +1,3 @@
-import { buildWorkspaceNoteContent } from '@cv/convex/model/chat/notes'
 import { catalogNote } from '@cv/convex/model/skills/runtime'
 import { selectFileWorkspace, withAgentHome } from '@cv/core/workspace/personal'
 import { parseSkillMetadata } from '@cv/sidecar/agent-files/metadata'
@@ -36,12 +35,6 @@ test('home-only sessions require explicit personal scope', () => {
   expect(() => selectFileWorkspace(context, 'workspace://')).toThrow(
     'no project',
   )
-  const note = buildWorkspaceNoteContent(undefined, {
-    ...context,
-    folderId: undefined,
-  })
-  expect(note).toContain('agent://')
-  expect(note).toContain('Use agent://')
   expect(() => selectFileWorkspace(context)).toThrow('agent://')
 })
 
@@ -74,12 +67,12 @@ test('metadata rejects missing fields, duplicate YAML keys and aliases', () => {
   expect(() =>
     parseSkillMetadata(
       '---\nname: review\nname: other\ndescription: Test\n---',
-    ),
+    )
   ).toThrow('YAML')
   expect(() =>
     parseSkillMetadata(
       '---\nname: review\ndescription: &a Test\nmetadata: { x: *a }\n---',
-    ),
+    )
   ).toThrow()
 })
 
@@ -106,31 +99,21 @@ test('description compatibility preserves standard YAML and rejects unrelated ma
   expect(() =>
     parseSkillMetadata(
       '---\nname: review\nnot a field\ndescription: Test\n---',
-    ),
+    )
   ).toThrow('YAML')
   expect(() =>
     parseSkillMetadata(
       '---\nname: review\ndescription: Test\nContinuation.\nname: other\n---',
-    ),
+    )
   ).toThrow('YAML')
   expect(() =>
     parseSkillMetadata(
       '---\nname: review\ndescription: "Test"\nContinuation.\n---',
-    ),
+    )
   ).toThrow('YAML')
 })
 
-test('agents without a personal folder receive no personal-scope guidance', async () => {
-  const { TOOL_DESCRIPTIONS, shellToolDescription } =
-    await import('@cv/core/types/tool-descriptions')
-  for (const text of [
-    buildWorkspaceNoteContent(undefined, undefined),
-    buildWorkspaceNoteContent(undefined, project),
-    TOOL_DESCRIPTIONS.read_file,
-    shellToolDescription(),
-  ]) {
-    expect(text ?? '').not.toContain('"agent"')
-  }
+test('the missing-project error avoids offering an unavailable personal folder', () => {
   expect(() => selectFileWorkspace({ ...project, agentOnly: true })).toThrow(
     'no project workspace',
   )

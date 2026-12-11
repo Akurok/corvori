@@ -43,10 +43,13 @@ export function ChatShortcutsProvider({
     if (!message) return false
 
     const content = extractTextFromMessage(message)
-    editCtx?.startEditing(id, content, { caretOffset: content.length })
+    editCtx?.startEditing(id, content, {
+      caretOffset: content.length,
+      onEditorReady: (editor) => editor.commands.scrollIntoView(),
+    })
 
-    // Wait for the editor/dock layout to settle before scrolling into view
-    requestAnimationFrame(() => messageListRef.current?.scrollToMessage(id))
+    // The transcript mounts ordinary offscreen rows. Collapsed notes need a seek.
+    requestAnimationFrame(() => messageListRef.current?.revealCollapsedNote(id))
     return true
   }, [store, editCtx, messageListRef])
 

@@ -2,7 +2,7 @@ import { ContextMenu } from '@/components/ui'
 import { downloadAttachment } from '@/lib/chat/attachment-download'
 import { writeClipboardText } from '@/lib/clipboard'
 import { toast, toastError } from '@/lib/notifications'
-import { DownloadIcon, LinkIcon } from 'lucide-react'
+import { DownloadIcon, LinkIcon } from '@/components/ui/icons'
 
 export type MessageTarget = {
   attachment?: HTMLElement

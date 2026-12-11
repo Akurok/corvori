@@ -1,7 +1,7 @@
 import { extractErrorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useConvexAuth } from 'convex/react'
-import { RotateCwIcon } from 'lucide-react'
+import { RotateCwIcon } from '@/components/ui/icons'
 import {
   ErrorBoundary as Boundary,
   type FallbackProps,

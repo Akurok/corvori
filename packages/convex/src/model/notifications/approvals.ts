@@ -1,8 +1,9 @@
 import { approvalRememberOption, PLAN_APPROVALS } from '@cv/core/approval-presentation'
-import { SHELL_TOOL_NAME } from '@cv/core/const'
 import type { NotificationApprovalOption } from '@cv/core/notification-actions'
 import { shellRetry } from '@cv/core/shell/retry'
+import * as ToolNames from '@cv/core/tool-names'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
+import { acceptsExecApproval } from '@cv/core/workspace/exec'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
 import type { Doc } from '../../_generated/dataModel'
@@ -40,7 +41,10 @@ async function pendingRequest(
 
   const stream = await ctx.db.get(target.streamId)
   if (!stream || stream.leaseExpiresAt < Date.now()) return null
-  if (stream.state.phase !== 'awaiting_approval') return null
+  if (
+    stream.state.phase !== 'awaiting_approval'
+    && !acceptsExecApproval(stream)
+  ) return null
   if (stream.state.processingMessageId !== target.messageId) return null
 
   const row = await getProcessingSegmentRow(ctx, stream)
@@ -76,7 +80,7 @@ async function requestOptions(
 ) {
   const toolName = part.type.slice(5)
   const plan = PLAN_APPROVALS[toolName]
-  const retry = toolName === SHELL_TOOL_NAME
+  const retry = toolName === ToolNames.SHELL_TOOL_NAME
     ? shellRetry(part.input)
     : undefined
   const options: NotificationApprovalOption[] = [{

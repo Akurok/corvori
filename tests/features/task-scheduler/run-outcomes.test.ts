@@ -2,7 +2,8 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { sendMessage } from '@cv/convex/model/chat/send'
 import { remove } from '@cv/convex/model/session/sessionTeardown'
 import { _claim } from '@cv/convex/model/stream/lifecycleClaims'
-import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
+import { _saveMeta } from '@cv/convex/model/stream/lifecycleMeta'
+import { _complete, _fail } from '@cv/convex/model/stream/lifecycleTerminal'
 import { runDestination } from '@cv/convex/model/tasks/definitions'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
@@ -99,9 +100,9 @@ test('a follow-up before the first claim interrupts the scheduled run and contin
   ).toEqual(['task_failed'])
 })
 
-test('a persisted mailbox tool error fails the run even without SDK error metadata', async () => {
+test('a completed turn succeeds with tool errors preserved in the transcript', async () => {
   const { ctx, rows } = pendingRun()
-  await _claim(ctx, execution)
+  const stream = (await _claim(ctx, execution))!
   rows('messageContents')[0].parts = [
     {
       type: 'tool-mailbox',
@@ -109,16 +110,48 @@ test('a persisted mailbox tool error fails the run even without SDK error metada
       state: 'output-error',
       errorText: 'Mailbox unavailable',
     },
-    { type: 'text', text: 'Finished checking.' },
+    { type: 'text', text: 'Finished checking with the fallback.' },
   ]
+  await _saveMeta(ctx, {
+    ...execution,
+    duration: 1,
+    toolErrors: ['Mailbox unavailable'],
+    warnings: [],
+    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+  })
+  expect(rows('scheduledTaskRuns')[0].detail).toBeUndefined()
   await _complete(ctx, execution)
   expect(rows('scheduledTaskRuns')[0]).toMatchObject({
+    status: 'succeeded',
+    detail: 'Finished checking with the fallback.',
+  })
+  expect(rows('notifications')[0]).toMatchObject({
+    kind: 'task_succeeded',
+    preview: 'Finished checking with the fallback.',
+  })
+  expect(rows('scheduledTasks')[0].latestStatus).toBe('succeeded')
+  expect(rows('messageContents')[0].parts).toContainEqual(
+    expect.objectContaining({
+      state: 'output-error',
+      errorText: 'Mailbox unavailable',
+    }),
+  )
+  expect(await ctx.db.get(stream.state.processingMessageId!)).toMatchObject({
+    metadata: { toolErrors: ['Mailbox unavailable'] },
+  })
+})
+
+test('a terminal turn failure records the cause in the task and notification', async () => {
+  const { ctx, rows } = pendingRun()
+  await _claim(ctx, execution)
+  await _fail(ctx, { ...execution, message: 'Provider unavailable' })
+  expect(rows('scheduledTaskRuns')[0]).toMatchObject({
     status: 'failed',
-    detail: 'Mailbox unavailable',
+    detail: 'Provider unavailable',
   })
   expect(rows('notifications')[0]).toMatchObject({
     kind: 'task_failed',
-    preview: 'Mailbox unavailable',
+    preview: 'Provider unavailable',
   })
 })
 

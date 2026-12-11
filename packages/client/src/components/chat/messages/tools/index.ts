@@ -3,7 +3,6 @@
  */
 
 export * from './file-change-block'
-export * from './file-change-group-block'
 export * from './highlighted-command'
 export * from './list-skills-block'
 export * from './load-full-output'
@@ -14,7 +13,6 @@ export * from './question-block'
 export * from './read-attachment-block'
 export * from './read-file-block'
 export * from './shell-block'
-export * from './shell-group-block'
 export * from './subagent-block'
 export * from './subagent-group-block'
 export * from './todo-block'

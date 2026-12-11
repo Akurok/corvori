@@ -8,12 +8,7 @@ import { useScrollIntoView } from '@/hooks/chat/scroll-into-view'
 import type { SourceMessagePart } from '@/lib/chat/combine'
 import { hasToolFailed } from '@/lib/chat/parts'
 import { api } from '@cv/convex/_generated/api'
-import {
-  EDIT_PLAN_TOOL_NAME,
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-  WRITE_PLAN_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 import { useQuery } from 'convex/react'
 import { useLayoutEffect, useRef } from 'react'
@@ -22,10 +17,10 @@ import { useMessageList } from '../message-list/message-list-context'
 import { ToolShell, useToolPart } from './tool-shell'
 
 const PLAN_TOOL_LABELS: Record<string, string> = {
-  [WRITE_PLAN_TOOL_NAME]: 'Write plan',
-  [EDIT_PLAN_TOOL_NAME]: 'Edit plan',
-  [ENTER_PLAN_MODE_TOOL_NAME]: 'Enter plan mode',
-  [EXIT_PLAN_MODE_TOOL_NAME]: 'Present plan',
+  [ToolNames.WRITE_PLAN_TOOL_NAME]: 'Write plan',
+  [ToolNames.EDIT_PLAN_TOOL_NAME]: 'Edit plan',
+  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: 'Enter plan mode',
+  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: 'Present plan',
 }
 
 const PRE_APPROVAL_STATES: ReadonlySet<string> = new Set([
@@ -49,15 +44,15 @@ export function PlanBlock({
   const processingMessageId = useStreamProcessingMessageId()
   const plan = useQuery(
     api.plans.get,
-    session && toolName === EXIT_PLAN_MODE_TOOL_NAME
+    session && toolName === ToolNames.EXIT_PLAN_MODE_TOOL_NAME
       ? { sessionId: session._id }
       : 'skip',
   )
   const edits = (part.input as { edits?: unknown[] } | undefined)?.edits
-  const editCount = toolName === EDIT_PLAN_TOOL_NAME ? (edits?.length ?? 0) : 0
+  const editCount = toolName === ToolNames.EDIT_PLAN_TOOL_NAME ? (edits?.length ?? 0) : 0
 
   const showPlan =
-    toolName === EXIT_PLAN_MODE_TOOL_NAME &&
+    toolName === ToolNames.EXIT_PLAN_MODE_TOOL_NAME &&
     plan &&
     !hasToolFailed(part, forceError)
   if (showPlan) {
@@ -86,10 +81,10 @@ export function PlanBlock({
       messageId={messageId}
       forceError={forceError}
       label={
-        <span className="text-foreground font-medium">
+        <span className="font-medium">
           {PLAN_TOOL_LABELS[toolName] ?? toolName}
           {editCount > 0 && (
-            <span className="text-muted-foreground font-normal">
+            <span className="font-normal">
               {' '}
               ({editCount} {editCount === 1 ? 'change' : 'changes'})
             </span>

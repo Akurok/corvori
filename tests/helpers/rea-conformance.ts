@@ -215,7 +215,7 @@ function brokerCalls(
 ) {
   const options = { toolCallId: 'search', messages: [], context: {} }
   async function search(query = '', cursor?: string) {
-    return (await broker.search_mcp_tools.execute!(
+    const result = await broker.search_mcp_tools.execute!(
       {
         server,
         query,
@@ -226,7 +226,10 @@ function brokerCalls(
         length: 32_768,
       },
       options,
-    )) as SearchPage
+    )
+    return (typeof result === 'string'
+      ? JSON.parse(result)
+      : result) as SearchPage
   }
   async function invoke(
     name: string,

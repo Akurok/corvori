@@ -1,8 +1,6 @@
-import { TASK_TOOL_PART_TYPE } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 
 import type { Doc, Id } from '../_generated/dataModel'
-
-export { TASK_TOOL_NAME, TASK_TOOL_PART_TYPE } from '@cv/core/const'
 
 export type TaskToolInput = {
   agent_name: string
@@ -71,7 +69,7 @@ export function isTaskPart(part: unknown): part is TaskToolPart {
     typeof part === 'object' &&
     part !== null &&
     'type' in part &&
-    part.type === TASK_TOOL_PART_TYPE &&
+    part.type === ToolNames.TASK_TOOL_PART_TYPE &&
     'toolCallId' in part &&
     typeof (part as TaskToolPart).toolCallId === 'string'
   )

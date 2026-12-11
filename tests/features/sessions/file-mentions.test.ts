@@ -193,4 +193,21 @@ describe('filterMentions', () => {
   test('honors the limit', () => {
     expect(paths('o', 1)).toHaveLength(1)
   })
+
+  test('suggests each filesystem scope and preserves it when browsing', () => {
+    const scoped = [
+      'agent://report.txt',
+      'session://report.txt',
+      'workspace://report.txt',
+    ]
+    const matches = (query: string) =>
+      filterMentions(scoped, query).map(({ path }) => path)
+    expect(matches('')).toEqual([
+      'agent://', 'session://', 'workspace://', 'report.txt',
+    ])
+    expect(matches('workspace:')[0]).toBe('workspace://')
+    for (const prefix of ['agent://', 'session://', 'workspace://']) {
+      expect(matches(`${prefix}rep`)).toEqual([`${prefix}report.txt`])
+    }
+  })
 })

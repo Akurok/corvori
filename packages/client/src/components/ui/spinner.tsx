@@ -3,8 +3,8 @@ import {
   LoaderCircleIcon,
   LoaderIcon,
   LoaderPinwheelIcon,
-  type LucideProps,
-} from 'lucide-react'
+  type IconProps,
+} from '@/components/ui/icons'
 
 type SpinnerVariantProps = Omit<SpinnerProps, 'variant'>
 
@@ -238,7 +238,7 @@ const Infinite = ({ size = 24, ...props }: SpinnerVariantProps) => (
   </svg>
 )
 
-export type SpinnerProps = LucideProps & {
+export type SpinnerProps = IconProps & {
   variant?:
     | 'default'
     | 'circle'

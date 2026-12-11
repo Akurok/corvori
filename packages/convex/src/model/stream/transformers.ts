@@ -2,50 +2,6 @@ import type { TextStreamPart, ToolSet } from 'ai'
 
 import { generateId } from '../../lib/utils'
 
-export function omitLargeStrings(value: unknown): unknown {
-  if (typeof value === 'string') {
-    return omitBinaryData(value)
-  }
-  if (Array.isArray(value)) return value.map(omitLargeStrings)
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, val]) => [key, omitLargeStrings(val)]),
-    )
-  }
-  return value
-}
-
-const MIN_BASE64_BINARY_CHARS = 1024
-const DATA_URL_BASE64_PATTERN =
-  /(data:[^,;]+(?:;[^,;]+)*;base64,)([A-Za-z0-9+/_-]{1024,}={0,2})/g
-const BASE64_BINARY_PATTERN =
-  /(?<![A-Za-z0-9+/_-])([A-Za-z0-9+/_-]{1024,}={0,2})(?![A-Za-z0-9+/_-])/g
-
-function omitBinaryData(value: string) {
-  return value
-    .replace(
-      DATA_URL_BASE64_PATTERN,
-      (_, prefix: string, data: string) =>
-        `${prefix}${formatBinaryOmission(data.length)}`,
-    )
-    .replace(BASE64_BINARY_PATTERN, (data: string) =>
-      isLikelyBase64Binary(data) ? formatBinaryOmission(data.length) : data,
-    )
-}
-
-function isLikelyBase64Binary(value: string) {
-  if (value.length < MIN_BASE64_BINARY_CHARS) return false
-  const padding = value.match(/=+$/)?.[0].length ?? 0
-  if (padding > 2) return false
-
-  const unpaddedLength = value.length - padding
-  return unpaddedLength % 4 !== 1
-}
-
-function formatBinaryOmission(length: number) {
-  return `[omitted binary data ${length} chars]`
-}
-
 export type StreamTracker = { hasOutput: boolean }
 
 export const trackGeneratedOutput =

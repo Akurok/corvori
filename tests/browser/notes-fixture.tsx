@@ -3,6 +3,7 @@ import { ChatSessionView } from '@/components/chat/chat-session-view'
 import { AppearanceSettings } from '@/components/chat/entities/user/appearance-settings'
 import { settingsFormSchema } from '@/components/chat/entities/user/settings-schema'
 import { defaultSettingsValues } from '@/components/chat/entities/user/user-settings-values'
+import { DeleteConfirmationProvider } from '@/components/chat/messages/context-menu/delete-confirmations'
 import { HiddenChip } from '@/components/chat/messages/hidden-chip'
 import { MessageHighlightProvider } from '@/components/chat/messages/message-highlight-context'
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
@@ -19,6 +20,7 @@ import { ChatSearchProvider } from '@/components/chat/search/chat-search-context
 import { SessionAgentList } from '@/components/chat/sessions/session-agent-list'
 import { SessionMemberList } from '@/components/chat/sessions/session-member-list'
 import { SessionPlanSection } from '@/components/chat/sessions/session-plan-section'
+import { LightboxProvider } from '@/components/ui/lightbox'
 import { Toaster } from '@/components/ui/sonner'
 import '@/globals.css'
 import { AttachmentUrlProvider } from '@/hooks/chat/attachment-urls'
@@ -55,6 +57,7 @@ import type { WindowVirtualizerHandle } from 'virtua'
 import {
   appendNote,
   appendWaitingShellOutput,
+  appendWorkDetail,
   finishShellInput,
   isNoteRow,
   notesClient,
@@ -75,6 +78,7 @@ const longShell = new URLSearchParams(location.search).has('longShell')
 const compaction = new URLSearchParams(location.search).has('compaction')
 const thinkingWork = new URLSearchParams(location.search).has('thinkingWork')
 const composerParams = new URLSearchParams(location.search)
+const largeWork = Number(composerParams.get('largeWork') ?? 0)
 const backgrounds = composerParams.has('backgrounds')
 const showComposer =
   backgrounds ||
@@ -181,6 +185,21 @@ function Transcript() {
             Seek report
           </button>
         )}
+        {largeWork > 0 && (
+          <>
+            <button
+              onClick={() =>
+                requestScrollToMessage('work', 1, 0, {
+                  toolCallId: composerParams.has('shellWork')
+                    ? `shell-work-${largeWork - 1}`
+                    : `large-work-${largeWork - 2}`,
+                })}
+            >
+              Seek last work detail
+            </button>
+            <button onClick={appendWorkDetail}>Append work detail</button>
+          </>
+        )}
         <button
           data-seek-settled={groupSettled}
           onClick={() => {
@@ -207,7 +226,7 @@ function Transcript() {
       </nav>
       <main
         ref={scrollRef as React.RefObject<HTMLDivElement | null>}
-        className="mx-auto w-full max-w-xl px-3 pb-24"
+        className="mx-auto w-full max-w-xl px-4 pb-24 sm:px-3"
       >
         <MessageListContent
           revealed
@@ -234,6 +253,9 @@ function Transcript() {
               fileChanges ||
               todoWork ||
               compaction ||
+              largeWork > 0 ||
+              composerParams.has('builtinWork') ||
+              composerParams.has('mixedWork') ||
               thinkingWork ? (
                 <MessageRowView row={row} />
               ) : isNoteRow(row) || row.kind === 'work' ? (
@@ -315,6 +337,7 @@ function Composer() {
       onRunCommand={async () => {}}
       onContinueAgent={noop}
       hasActiveAgent={false}
+      onDeleteError={console.error}
       onDismissError={noop}
       fileIndex={useWorkspaceFileIndex(undefined, false)}
     />
@@ -323,6 +346,14 @@ function Composer() {
 
 /** Uses production note rendering, row projection, virtualization, and seeking. */
 export function NotesFixture() {
+  return (
+    <LightboxProvider>
+      <NotesSession />
+    </LightboxProvider>
+  )
+}
+
+function NotesSession() {
   return (
     <ConvexProvider client={notesClient}>
       {composerParams.has('rejectQuoteRemoval') && <Toaster />}
@@ -341,6 +372,9 @@ export function NotesFixture() {
         ) : composerParams.has('contextReset') ||
           composerParams.has('editHistory') ||
           composerParams.has('keyboardEdit') ||
+          composerParams.has('activeAgent') ||
+          composerParams.has('holdMessageDeletion') ||
+          composerParams.has('holdAttachmentDeletion') ||
           composerParams.has('replyQuoteEditing') ? (
           <ChatSearchProvider>
             <ChatSession
@@ -357,7 +391,9 @@ export function NotesFixture() {
                   <Composer />
                 </ChatSearchProvider>
               ) : (
-                <Transcript />
+                <DeleteConfirmationProvider onError={console.error}>
+                  <Transcript />
+                </DeleteConfirmationProvider>
               )}
             </StreamStoreProvider>
           </ChatMessagesProvider>

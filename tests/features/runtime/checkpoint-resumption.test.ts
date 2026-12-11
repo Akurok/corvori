@@ -44,7 +44,7 @@ test('resumes a restarted capture without losing its baseline or external file r
       participantId: 'other',
       sessionId: 'other',
     }),
-  ).toEqual({ queued: true })
+  ).toEqual({ queued: false })
   const finished = await restarted.finish(f.finish)
   expect(finished.released).toBe(true)
   expect(finished.publication?.issues.join(' ')).toContain('restarted')
@@ -65,28 +65,30 @@ test('resumes a restarted capture without losing its baseline or external file r
 test('waits for inherited shell processes before resuming and retires their identities', async () => {
   const f = await checkpointFixture(cleanup)
   await f.manager.begin(f.begin)
+  const external = path.join(f.base, 'live-writer-grant.txt')
   const child = spawn('sh', ['-c', 'read value'], {
     cwd: f.root,
     stdio: ['pipe', 'ignore', 'ignore'],
   })
   await once(child, 'spawn')
   try {
-    await f.manager.write('session', [f.root], (writer) =>
-      writer.trackJob(child.pid),
-    )
+    await f.manager.write('session', [f.root, external],
+      (writer) => writer.trackJob(child.pid))
     const restarted = new CheckpointManager(f.storage)
     expect(await restarted.begin(f.begin)).toEqual({ queued: true })
     await expect(
       restarted.write('session', [f.root], async () => {}),
     ).rejects.toThrow('capture was interrupted')
+    await restarted.write('unrelated', [external],
+      () => writeFile(external, 'concurrent'))
+    expect(await readFile(external, 'utf8')).toBe('concurrent')
     const exited = once(child, 'close')
     child.stdin.end('finished\n')
     await exited
 
     expect(await restarted.begin(f.begin)).toEqual({ queued: false })
-    await restarted.write('session', [f.root], () =>
-      writeFile(path.join(f.root, 'resumed.txt'), 'resumed'),
-    )
+    await restarted.write('session', [f.root],
+      () => writeFile(path.join(f.root, 'resumed.txt'), 'resumed'))
     expect((await restarted.finish(f.finish)).released).toBe(true)
   } finally {
     if (child.exitCode === null && child.signalCode === null) {

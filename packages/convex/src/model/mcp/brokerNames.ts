@@ -4,7 +4,7 @@ import { error } from '../../errors'
 
 type Kind = Doc<'mcpBrokerNames'>['kind']
 
-/** Reserves names for immutable targets until the actual session is removed. */
+/** Keeps one preferred name for an immutable target, alongside any aliases. */
 export async function assignName(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
@@ -17,6 +17,7 @@ export async function assignName(
     .withIndex('by_target', (q) =>
       q.eq('sessionId', sessionId).eq('kind', kind).eq('target', target),
     )
+    .filter((q) => q.neq(q.field('alias'), true))
     .unique()
   if (previous) return previous.name
 
@@ -24,6 +25,31 @@ export async function assignName(
   const name = first ? await suffixedName(ctx, first, base) : base
   await ctx.db.insert('mcpBrokerNames', { sessionId, kind, target, name })
   return name
+}
+
+/** Gives a qualified call the same immutable name binding as a search result. */
+export async function bindToolAlias(
+  ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
+  target: Id<'mcpCatalogTools'>,
+  name: string,
+) {
+  const previous = await findName(ctx, sessionId, 'tool', name)
+  if (previous?.target === target) return
+  if (previous) {
+    error(
+      'MCP tool name is already bound to another target. ' +
+        'Use the name returned by search_mcp_tools.',
+      409,
+    )
+  }
+  await ctx.db.insert('mcpBrokerNames', {
+    sessionId,
+    kind: 'tool',
+    target,
+    name,
+    alias: true,
+  })
 }
 
 async function suffixedName(

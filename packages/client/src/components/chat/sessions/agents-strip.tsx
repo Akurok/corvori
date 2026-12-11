@@ -12,7 +12,7 @@ import {
 } from '@/hooks/chat/participants'
 import { setEditingAgentId } from '@/lib/chat/agent-editor-store'
 import { cn } from '@/lib/utils'
-import { PencilIcon, ReplyIcon, Unlink2Icon } from 'lucide-react'
+import { PencilIcon, ReplyIcon, Unlink2Icon } from '@/components/ui/icons'
 
 import { SessionAvatar } from './session-avatar'
 

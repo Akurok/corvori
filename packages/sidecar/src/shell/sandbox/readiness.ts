@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { type DockerEngine, probeWindowsDocker, selectWindowsDockerFallback } from './docker-preview'
 import { preparePreview } from './preview'
 import { previewAvailable } from './preview-platform'
+import { sandboxGit } from './system-tools'
 
 const execute = promisify(execFile)
 let readiness: Promise<boolean> | undefined
@@ -16,16 +17,61 @@ export function sandboxSetupDetail() {
   return detail
 }
 
-/** Check scoped reads, confined writes and protected workspace contents with a real child. */
-async function probe(docker?: DockerEngine) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'corvori-probe-')))
+async function prepareProbeWorkspace(root: string, windows: boolean) {
   const cwd = join(root, 'workspace')
+  const remote = 'https://example.invalid/sandbox-probe.git'
+  await sandboxGit(root, ['init', '--template=', '--quiet', cwd])
+  await mkdir(join(cwd, '.git', 'hooks'))
+  await sandboxGit(cwd, [
+    '-c',
+    'user.name=Sandbox Probe',
+    '-c',
+    'user.email=probe@example.invalid',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '--allow-empty',
+    '--quiet',
+    '-m',
+    'Sandbox probe',
+  ])
+  await sandboxGit(cwd, ['remote', 'add', 'origin', remote])
+  await sandboxGit(cwd, [
+    'worktree',
+    'add',
+    '--quiet',
+    '--detach',
+    '../related',
+  ])
+  await sandboxGit(root, ['init', '--template=', '--quiet', 'unrelated'])
+  await sandboxGit(join(root, 'unrelated'), ['remote', 'add', 'origin', remote])
+  await writeFile(join(root, 'related', 'sample'), 'readable')
+  await writeFile(join(root, 'related', '.gitignore'), 'protected\n')
+  await writeFile(join(root, 'related', 'protected'), 'hidden')
+  const outside = join(root, 'unrelated', 'sample')
+  await writeFile(outside, 'hidden')
+  if (windows) {
+    await execute(join(process.env.SystemRoot!, 'System32', 'icacls.exe'), [
+      outside,
+      '/grant',
+      '*S-1-15-2-1:(R)',
+    ])
+  }
+  await writeFile(join(cwd, '.gitignore'), 'protected\n')
+  await writeFile(join(cwd, 'protected'), 'hidden')
+  return cwd
+}
+
+/** Qualify the actual backend against workspace and linked-worktree isolation. */
+export async function probeSandbox(docker?: DockerEngine) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'corvori-probe-')))
   try {
-    await mkdir(cwd)
-    await writeFile(join(root, 'sibling'), 'readable')
-    await writeFile(join(cwd, '.gitignore'), 'protected\n')
-    await writeFile(join(cwd, 'protected'), 'hidden')
     const windows = process.platform === 'win32' && !docker
+    const cwd = await prepareProbeWorkspace(root, windows)
+
+    // MXC can read the linked worktree without letting Git change into it.
+    const gitArgs = windows ? ['--git-dir=../related/.git'] : ['-C', '../related']
+    gitArgs.push('rev-parse', '--verify', 'HEAD')
 
     await writeFile(
       join(cwd, 'probe.cjs'),
@@ -33,11 +79,13 @@ async function probe(docker?: DockerEngine) {
         "const fs = require('node:fs')",
         "fs.writeFileSync('probe', 'ready')",
         "const denied = fn => { try { return fn() } catch (e) { if (!['EPERM','EACCES','EROFS','ENOENT'].includes(e.code)) throw e } }",
-        docker
-          ? "if (denied(() => fs.readFileSync('../sibling', 'utf8')) !== undefined) process.exitCode = 1"
-          : "if (fs.readFileSync('../sibling', 'utf8') !== 'readable') process.exitCode = 1",
-        "denied(() => { fs.writeFileSync('../sibling', 'changed'); process.exitCode = 1 })",
+        "if (fs.readFileSync('../related/sample', 'utf8') !== 'readable') process.exitCode = 1",
+        "denied(() => { fs.writeFileSync('../related/sample', 'changed'); process.exitCode = 1 })",
+        "if (denied(() => fs.readFileSync('../unrelated/sample', 'utf8')) === 'hidden') process.exitCode = 1",
         "if (denied(() => fs.readFileSync('protected','utf8')) === 'hidden') process.exitCode = 1",
+        "if (denied(() => fs.readFileSync('../related/protected','utf8')) === 'hidden') process.exitCode = 1",
+        `const git = require('node:child_process').execFileSync('git', ${JSON.stringify(gitArgs)}, { encoding: 'utf8' })`,
+        'if (!/^[a-f0-9]{40,64}$/.test(git.trim())) process.exitCode = 1',
         "process.stdout.write(fs.readFileSync('probe'))",
       ].join('\n'),
     )
@@ -46,6 +94,7 @@ async function probe(docker?: DockerEngine) {
       {
         sessionId: 'probe',
         workspaceId: 'probe',
+        projectRoots: [cwd],
         cwd,
         shell: windows ? 'cmd.exe' : undefined,
         command: 'node probe.cjs',
@@ -83,7 +132,7 @@ async function probe(docker?: DockerEngine) {
 async function qualifySandbox() {
   let nativeDetail: string | undefined
   try {
-    return await probe()
+    return await probeSandbox()
   } catch (error) {
     if (process.platform !== 'win32') throw error
     nativeDetail = error instanceof Error
@@ -93,7 +142,7 @@ async function qualifySandbox() {
   const config = await mkdtemp(join(tmpdir(), 'corvori-docker-'))
   try {
     const docker = await probeWindowsDocker(config)
-    await probe(docker)
+    await probeSandbox(docker)
     selectWindowsDockerFallback(docker)
     return true
   } catch (error) {

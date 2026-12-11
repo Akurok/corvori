@@ -40,17 +40,11 @@ export async function refresh(
 ): Promise<{ toolkitId: Id<'toolkits'>; changed: boolean }> {
   const { subject } = await authorizeAdmin(ctx)
   const row = await ctx.runQuery(api.toolkits.get, { toolkitId })
+  let inspection: Inspection
   try {
-    const inspection = await toolkitRequest<Inspection>('inspect', {
+    inspection = await toolkitRequest<Inspection>('inspect', {
       root: row.root,
     })
-    await ctx.runMutation(internal.toolkits._publish, {
-      subject,
-      toolkitId,
-      previousRevision: row.revision,
-      ...publicationFields(inspection),
-    })
-    return { toolkitId, changed: inspection.revision !== row.revision }
   } catch (cause) {
     await ctx.runMutation(internal.toolkits._missing, {
       subject,
@@ -60,6 +54,13 @@ export async function refresh(
     })
     throw cause
   }
+  await ctx.runMutation(internal.toolkits._publish, {
+    subject,
+    toolkitId,
+    previousRevision: row.revision,
+    ...publicationFields(inspection),
+  })
+  return { toolkitId, changed: inspection.revision !== row.revision }
 }
 
 /** Inspects only explicitly opted-in source roots; discovery never registers or launches. */

@@ -48,6 +48,40 @@ async function readAll(f: Backend, tool: string, view = 'input') {
   return JSON.parse(text)
 }
 
+test('exact search prioritizes the native name and returns only its compact input contract', async () => {
+  const f = await mcpCatalogBackend()
+  try {
+    await f.publish()
+    const earlier = f.rows('mcpCatalogTools').find((row) =>
+      row.name === 'tool_000'
+    )!
+    await f.db.patch(earlier._id, { description: 'See tool_003' })
+    const search = (query: string) =>
+      f.broker.search_mcp_tools.execute!(
+        mcpBrokerSearchSchema.parse({ server: 'Local', query, limit: 1 }),
+        f.options(),
+      )
+    const result = await search('tool_003')
+    if (typeof result !== 'string') {
+      throw new Error('Expected search with input schema')
+    }
+    expect(() => convexToJson(result)).not.toThrow()
+    expect(JSON.parse(result)).toMatchObject({
+      total: 2,
+      tools: [{
+        name: 'tool_003',
+        inputSchema: { $defs: { savedValue: { type: 'string' } } },
+      }],
+    })
+    expect(result).not.toContain('Detailed output')
+    const broad = await search('tool_00')
+    expect(broad).toMatchObject({ tools: [{ name: 'tool_000' }] })
+    expect(JSON.stringify(broad)).not.toContain('inputSchema')
+  } finally {
+    await f.close()
+  }
+})
+
 test('default definitions are call-ready JSON with intact references and no output-schema bloat', async () => {
   const f = await mcpCatalogBackend()
   try {
@@ -87,11 +121,6 @@ test('default definitions are call-ready JSON with intact references and no outp
       ),
     ).rejects.toThrow('arguments rejected')
     expect(f.rows('mcpOperations')).toHaveLength(0)
-    const wireCall = {
-      name: 'call_tool',
-      input: { name: 'call_mcp_tool', arguments: input },
-    }
-    f.wireCalls.set(f.options().toolCallId, wireCall)
     await expect(
       f.broker.call_mcp_tool.execute!(
         { ...input, arguments: { invalidOutput: true } },
@@ -103,16 +132,13 @@ test('default definitions are call-ready JSON with intact references and no outp
     expect(operation.error).toContain('MCP output rejected')
     const recovered = await mergeOperationParts(f.ctx, f.contentId, [])
     expect(recovered[0]).toMatchObject({
-      wireCall,
+      type: 'tool-call_mcp_tool',
+      input: { ...input, arguments: { invalidOutput: true } },
       toolCallId: operation.toolCallId,
     })
     const projected = await mergeOperationParts(f.ctx, f.contentId, [
       {
         type: 'tool-call_mcp_tool',
-        wireCall: {
-          name: 'call_tool',
-          input: { name: 'call_mcp_tool', arguments: input },
-        },
         toolCallId: operation.toolCallId,
         state: 'output-available',
         errorText: undefined,
@@ -121,10 +147,6 @@ test('default definitions are call-ready JSON with intact references and no outp
     expect(projected).toMatchObject([
       {
         state: 'output-error',
-        wireCall: {
-          name: 'call_tool',
-          input: { name: 'call_mcp_tool', arguments: input },
-        },
         errorText: operation.error,
         output: { kind: 'mcp-result' },
       },
@@ -154,10 +176,6 @@ test('default definitions are call-ready JSON with intact references and no outp
     expect((await f.db.get(f.contentId))?.parts).toMatchObject([
       {
         state: 'output-error',
-        wireCall: {
-          name: 'call_tool',
-          input: { name: 'call_mcp_tool', arguments: input },
-        },
         errorText: operation.error,
       },
     ])
@@ -256,7 +274,17 @@ test('large input contracts and full definitions round-trip with explicit termin
   const f = await mcpCatalogBackend()
   try {
     await f.publish()
-    const input = await f.target()
+    const search = await f.broker.search_mcp_tools.execute!(
+      mcpBrokerSearchSchema.parse({ server: 'Local', query: 'tool_249' }),
+      f.options(),
+    )
+    expect(search).toMatchObject({
+      tools: [{ name: 'tool_249', definitionLookup: { tool: 'tool_249' } }],
+    })
+    if (typeof search === 'string' || !('tools' in search))
+      throw new Error('Expected compact search summaries')
+    expect(search.tools[0]).not.toHaveProperty('inputSchema')
+    const input = { tool: search.tools[0].name }
     const contract = await readAll(f, input.tool)
     expect(contract.description).toBe(
       'Tool 249 for static investigation. ' + 'Long description '.repeat(100),

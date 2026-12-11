@@ -1,5 +1,6 @@
 import type { ShellDenial } from '@cv/core/shell/retry'
 
+import type { CheckpointScope } from '../checkpoints/scope'
 import { type ShellJobStatus } from './job-protocol'
 import { type OutputRing } from './output-ring'
 import { type ShellJobProcess } from './pty'
@@ -21,7 +22,10 @@ export type ShellJob = {
   messageCreatedAt?: number
   toolCallId?: string
   workspaceId: string
-  roots?: string[]
+  scopes: CheckpointScope[]
+  captureGroupId: string | null
+  publicationAbort: AbortController
+  processExited?: boolean
   command: string
   proc: ShellJobProcess
   ring: OutputRing

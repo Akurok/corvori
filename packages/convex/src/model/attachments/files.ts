@@ -3,24 +3,12 @@ import { attachmentShareUrl } from '@cv/core/attachments'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import {
-  type AuthMutationCtx,
-  type AuthQueryCtx,
-  getSubject,
-} from '../../functions'
-import type {
-  AttachmentImageDimensions,
-  ConfirmAttachmentWithDimensionsArgs,
-  CreateGeneratedAttachmentArgs,
-} from '../../validators/attachments'
+import { type AuthMutationCtx, type AuthQueryCtx, getSubject } from '../../functions'
+import type { AttachmentImageDimensions, ConfirmAttachmentWithDimensionsArgs, CreateGeneratedAttachmentArgs, PrepareAttachmentConfirmationArgs } from '../../validators/attachments'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { requireAttachmentSend } from '../chat/attachmentSendRecords'
 import { allVersionParts } from '../messageContents'
-import {
-  getMember,
-  requireEnabled,
-  requireMember,
-} from '../session/memberships'
+import { getMember, requireEnabled, requireMember } from '../session/memberships'
 import { ownsExecution } from '../stream/execution'
 import { findUserBySubject } from '../users'
 import { allocateAttachmentName } from './names'
@@ -37,21 +25,13 @@ export async function confirm(
   uploaderId: Id<'users'>,
 ) {
   const { imageDimensions, pendingSend, ...attachment } = args
-  const { session } = await requireMember(ctx, args.sessionId, uploaderId)
-
-  requireEnabled(session)
-
-  if (pendingSend) {
-    const send = await requireAttachmentSend(
-      ctx,
-      pendingSend.id,
-      args.sessionId,
-      uploaderId,
-    )
-    const slot = send.slots.find(
-      ({ occurrenceId }) => occurrenceId === pendingSend.occurrenceId,
-    )
-    if (!slot) error('Unknown attachment occurrence', 409)
+  const reservation = await requireConfirmationSlot(
+    ctx,
+    { sessionId: args.sessionId, pendingSend },
+    uploaderId,
+  )
+  if (reservation) {
+    const { send, slot } = reservation
     if (slot.attachmentId) return slot.attachmentId
     const { attachmentId } = await storeAttachment(ctx, {
       ...attachment,
@@ -60,7 +40,7 @@ export async function confirm(
       pendingSendId: send._id,
     })
     const slots = send.slots.map((item) =>
-      item === slot ? { ...item, attachmentId } : item,
+      item === slot ? { ...item, attachmentId } : item
     )
     await ctx.db.patch(send._id, { slots })
     return attachmentId
@@ -81,7 +61,57 @@ export async function confirmWithDimensions(
 ) {
   const user = await findUserBySubject(ctx, await getSubject(ctx))
   if (!user) error('Profile not initialized', 409)
-  return confirm(ctx, args, user._id)
+  const id = await confirm(ctx, args, user._id)
+  return confirmedAttachment(ctx, id)
+}
+
+export async function prepareConfirmation(
+  ctx: QueryCtx,
+  { subject, ...upload }: PrepareAttachmentConfirmationArgs,
+) {
+  const user = await findUserBySubject(ctx, subject)
+  if (!user) error('Profile not initialized', 409)
+  const reservation = await requireConfirmationSlot(ctx, upload, user._id)
+  const id = reservation?.slot.attachmentId
+  if (id) return { confirmed: await confirmedAttachment(ctx, id) }
+
+  const metadata = await ctx.db.system.get('_storage', upload.storageId)
+  if (!metadata) error('Attachment data is no longer available', 404)
+
+  return { size: metadata.size }
+}
+
+async function requireConfirmationSlot(
+  ctx: QueryCtx,
+  { sessionId, pendingSend }: Pick<
+    ConfirmAttachmentWithDimensionsArgs,
+    'sessionId' | 'pendingSend'
+  >,
+  uploaderId: Id<'users'>,
+) {
+  const { session } = await requireMember(ctx, sessionId, uploaderId)
+  requireEnabled(session)
+  if (!pendingSend) return
+
+  const send = await requireAttachmentSend(ctx, pendingSend.id, sessionId, uploaderId)
+  const slot = send.slots.find(
+    ({ occurrenceId }) => occurrenceId === pendingSend.occurrenceId,
+  )
+  if (!slot) error('Unknown attachment occurrence', 409)
+  return { send, slot }
+}
+
+async function confirmedAttachment(ctx: QueryCtx, id: Id<'attachments'>) {
+  const attachment = await ctx.db.get(id)
+  const file = attachment && await ctx.db.get(attachment.fileId)
+  if (!file) error('Attachment data is no longer available', 404)
+  return {
+    id,
+    filename: file.filename,
+    mediaType: file.mediaType,
+    imageDimensions: file.imageDimensions,
+    previewStorageId: file.previewStorageId,
+  }
 }
 
 type CreateFileArgs = {
@@ -99,8 +129,9 @@ async function createFile(ctx: MutationCtx, args: CreateFileArgs) {
   const previewMetadata = args.previewStorageId
     ? await ctx.db.system.get('_storage', args.previewStorageId)
     : null
-  if (args.previewStorageId && !previewMetadata)
+  if (args.previewStorageId && !previewMetadata) {
     error('Attachment preview is no longer available', 404)
+  }
 
   return ctx.db.insert('attachmentFiles', {
     storageId: args.storageId,
@@ -138,11 +169,15 @@ export async function _get(
 
   const file = await ctx.db.get(attachment.fileId)
   if (!file) return null
+  const preview = file.previewStorageId
+    ? await ctx.db.system.get('_storage', file.previewStorageId)
+    : null
 
   return {
     storageId: file.storageId,
     previewStorageId: file.previewStorageId,
     previewMediaType: file.previewMediaType,
+    previewByteLength: preview?.size,
     mediaType: file.mediaType,
     filename: file.filename,
     byteLength: file.byteLength,
@@ -159,8 +194,9 @@ export async function getToolFile(
   const id = ctx.db.normalizeId('attachments', args.attachmentId)
   if (!id) return null
   const attachment = await ctx.db.get(id)
-  if (attachment?.sessionId !== stream.sessionId || attachment.pendingSendId)
+  if (attachment?.sessionId !== stream.sessionId || attachment.pendingSendId) {
     return null
+  }
 
   const member = await getMember(ctx, stream.sessionId, stream.invokedBy)
   if (!member) return null
@@ -186,8 +222,9 @@ export async function remove(
 ) {
   const attachment = await ctx.db.get(attachmentId)
   if (!attachment) return
-  if (attachment.pendingSendId)
+  if (attachment.pendingSendId) {
     error('Discard the pending message instead', 409)
+  }
 
   const { session } = await requireMember(ctx, attachment.sessionId, ctx.userId)
   if (attachment.messageId) {
@@ -201,19 +238,16 @@ export async function remove(
 }
 
 export async function getUrlMap(ctx: AuthQueryCtx, { ids }: { ids: string[] }) {
-  const result: Record<
-    string,
-    {
-      url: string
-      previewUrl: string | null
-      shareUrl: string
-      byteLength: number | null
-      imageDimensions?: AttachmentImageDimensions
-      mediaType: string
-      filename: string
-      createdAt: number
-    }
-  > = {}
+  const result: Record<string, {
+    url: string
+    previewUrl: string | null
+    shareUrl: string
+    byteLength: number | null
+    imageDimensions?: AttachmentImageDimensions
+    mediaType: string
+    filename: string
+    createdAt: number
+  }> = {}
   for (const value of ids) {
     const id = ctx.db.normalizeId('attachments', value)
     if (!id) continue
@@ -229,7 +263,7 @@ export async function getUrlMap(ctx: AuthQueryCtx, { ids }: { ids: string[] }) {
       ? await ctx.storage.getUrl(previewStorageId)
       : url
 
-    if (url)
+    if (url) {
       result[id] = {
         url,
         previewUrl,
@@ -240,6 +274,7 @@ export async function getUrlMap(ctx: AuthQueryCtx, { ids }: { ids: string[] }) {
         filename: file.filename,
         createdAt: attachment._creationTime,
       }
+    }
   }
   return result
 }
@@ -266,10 +301,9 @@ export async function createGeneratedAttachment(
   return { attachmentId, metadata: (await ctx.db.get(fileId))! }
 }
 
-type NewAttachment = Omit<
-  Doc<'attachments'>,
-  '_id' | '_creationTime' | 'fileId'
-> & { imageDimensions?: AttachmentImageDimensions }
+type NewAttachment = Omit<Doc<'attachments'>, '_id' | '_creationTime' | 'fileId'> & {
+  imageDimensions?: AttachmentImageDimensions
+}
 
 async function storeAttachment(ctx: MutationCtx, args: NewAttachment) {
   const { imageDimensions, ...attachment } = args
@@ -351,8 +385,9 @@ export async function pruneOrphans(ctx: MutationCtx) {
     .collect()
 
   for (const attachment of staged) {
-    if (!attachment.pendingSendId && attachment._creationTime < cutoff)
+    if (!attachment.pendingSendId && attachment._creationTime < cutoff) {
       await removeAttachment(ctx, attachment)
+    }
   }
 
   // AI-generated files whose stream ended without running its own cleanup
@@ -381,10 +416,10 @@ export function referencedAttachmentIds(parts: unknown[]): Set<string> {
   const ids = new Set<string>()
   for (const part of parts) {
     if (
-      typeof part === 'object' &&
-      part !== null &&
-      (part as { type?: unknown }).type === 'file' &&
-      typeof (part as { attachmentId?: unknown }).attachmentId === 'string'
+      typeof part === 'object'
+      && part !== null
+      && (part as { type?: unknown }).type === 'file'
+      && typeof (part as { attachmentId?: unknown }).attachmentId === 'string'
     ) {
       ids.add((part as { attachmentId: string }).attachmentId)
     }

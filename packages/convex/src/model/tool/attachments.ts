@@ -1,37 +1,24 @@
 'use node'
 
 import { attachmentRef, attachmentReference } from '@cv/core/attachments'
-import {
-  ATTACHMENT_READ_DEFAULT_BYTES,
-  ATTACHMENT_READ_MAX_BYTES,
-  READ_ATTACHMENT_TOOL_NAME,
-  READ_ATTACHMENT_TOOL_PART_TYPE,
-} from '@cv/core/const'
-import {
-  type ReadAttachmentInput,
-  TOOL_DESCRIPTIONS,
-  readAttachmentFields,
-} from '@cv/core/types'
+import { ATTACHMENT_READ_DEFAULT_BYTES, ATTACHMENT_READ_MAX_BYTES } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
+import { readAttachmentFields, type ReadAttachmentInput, TOOL_DESCRIPTIONS } from '@cv/core/types'
 import { isKnownTextFile } from '@cv/core/workspace/files'
 import type { Tool, ToolSet } from 'ai'
 import { randomBytes } from 'node:crypto'
 
 import { internal } from '../../_generated/api'
-import type { Doc } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
-import type {
-  AttachmentCursorCall,
-  AttachmentCursorSettings,
-  SaveAttachmentCursorArgs,
-} from '../../validators/attachments'
+import type { AttachmentCursorCall, AttachmentCursorSettings, SaveAttachmentCursorArgs } from '../../validators/attachments'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import { isAttachmentImage } from '../attachments/media'
+import { attachmentProviderImage, getProviderAttachment } from '../attachments/providerContent'
 import { readAttachmentPage } from './attachmentPaging'
 import { type AttachmentRanges, attachmentRanges } from './attachmentRanges'
-import {
-  type AttachmentSearchOutput,
-  searchAttachment,
-} from './attachmentSearch'
+import { type AttachmentSearchOutput, searchAttachment } from './attachmentSearch'
 
 type TextAttachmentOutput = Awaited<ReturnType<typeof readAttachmentPage>> & {
   kind: 'text'
@@ -43,8 +30,7 @@ type TextAttachmentOutput = Awaited<ReturnType<typeof readAttachmentPage>> & {
 type AttachmentPage = TextAttachmentOutput | AttachmentSearchOutput
 
 type MediaAttachmentOutput = {
-  kind: 'media' | 'expired-media'
-  url: string
+  kind: 'image' | 'media' | 'local-media' | 'expired-media'
   reference: string
   filename: string
   mediaType: string
@@ -52,7 +38,9 @@ type MediaAttachmentOutput = {
 }
 
 type AttachmentOutput =
-  TextAttachmentOutput | AttachmentSearchOutput | MediaAttachmentOutput
+  | TextAttachmentOutput
+  | AttachmentSearchOutput
+  | MediaAttachmentOutput
 
 type AttachmentFile = Pick<
   Doc<'attachmentFiles'>,
@@ -68,10 +56,11 @@ type CallOptions = {
 export async function createReadAttachmentTool(
   ctx: ActionCtx,
   execution?: StreamExecutionArgs,
+  omitMedia?: boolean,
 ) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool<ReadAttachmentInput, AttachmentOutput, never>({
-    description: TOOL_DESCRIPTIONS[READ_ATTACHMENT_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.READ_ATTACHMENT_TOOL_NAME],
     inputSchema: z.strictObject(readAttachmentFields),
     execute: (input, options) =>
       readAttachment(ctx, input, {
@@ -79,7 +68,8 @@ export async function createReadAttachmentTool(
         callId: options.toolCallId,
         signal: options.abortSignal,
       }),
-    toModelOutput: attachmentToModelOutput,
+    toModelOutput: ({ output }) =>
+      attachmentToModelOutput(ctx, output, omitMedia),
   })
 }
 
@@ -89,23 +79,20 @@ async function readAttachment(
   options: CallOptions,
 ) {
   validateInput(input)
-  if (!options.execution)
+  if (!options.execution) {
     throw new ToolError('Attachment reading requires an active chat execution')
+  }
 
   // Media still uses the existing single-call path and does not create an operation.
   const initialFile = input.reference
     ? await findAttachment(ctx, input.reference, options.execution)
     : undefined
-  const isMediaAttachment =
-    initialFile &&
-    !isKnownTextFile(initialFile.file.mediaType, initialFile.file.filename)
+  const isMediaAttachment = initialFile
+    && (isAttachmentImage(initialFile.file.mediaType)
+      || !isKnownTextFile(initialFile.file.mediaType,
+        initialFile.file.filename))
   if (isMediaAttachment) {
-    return readAttachmentMedia(
-      ctx,
-      input,
-      initialFile.file,
-      initialFile.reference,
-    )
+    return readAttachmentMedia(input, initialFile.file, initialFile.reference)
   }
 
   const call: AttachmentCursorCall = {
@@ -125,17 +112,18 @@ async function readAttachment(
   const stored = await ctx.runQuery(internal.attachments._readCursor, call)
   const cursor = stored?.cursor
   const reference = initialFile?.reference ?? cursor?.reference
-  if (!reference)
+  if (!reference) {
     throw new ToolError('Attachment operation is unavailable or expired')
+  }
 
-  const resolved =
-    initialFile ?? (await findAttachment(ctx, reference, options.execution))
-  const attachmentChanged =
-    cursor &&
-    (cursor.fileId !== resolved.file._id ||
-      cursor.storageId !== resolved.file.storageId)
-  if (attachmentChanged)
+  const resolved = initialFile
+    ?? (await findAttachment(ctx, reference, options.execution))
+  const attachmentChanged = cursor
+    && (cursor.fileId !== resolved.file._id
+      || cursor.storageId !== resolved.file.storageId)
+  if (attachmentChanged) {
     throw new ToolError('Attachment link is invalid or expired')
+  }
 
   if (stored?.page) return JSON.parse(stored.page) as AttachmentPage
 
@@ -149,8 +137,9 @@ async function readAttachment(
 function validateInput(input: ReadAttachmentInput) {
   const { operationId, reference, pattern, from, offset, limit } = input
   if (operationId !== undefined) {
-    if (!/^[a-zA-Z0-9_-]{12}$/.test(operationId))
+    if (!/^[a-zA-Z0-9_-]{12}$/.test(operationId)) {
       throw new ToolError('Invalid attachment operation ID')
+    }
     const hasNewReadOptions = [reference, pattern, from, offset, limit].some(
       (value) => value !== undefined,
     )
@@ -162,10 +151,11 @@ function validateInput(input: ReadAttachmentInput) {
   } else if (!reference) {
     throw new ToolError('Start an attachment read with reference')
   }
-  const offsetWithSearchOrBackwardRead =
-    offset !== undefined && (from !== undefined || pattern !== undefined)
-  if (offsetWithSearchOrBackwardRead)
+  const offsetWithSearchOrBackwardRead = offset !== undefined
+    && (from !== undefined || pattern !== undefined)
+  if (offsetWithSearchOrBackwardRead) {
     throw new ToolError('Use offset only for forward plain attachment reads')
+  }
 }
 
 export async function findAttachment(
@@ -180,8 +170,9 @@ export async function findAttachment(
     ...execution,
     attachmentId: reference.attachmentId,
   })
-  if (!file || file.filename !== reference.filename)
+  if (!file || file.filename !== reference.filename) {
     throw new ToolError('Attachment is unavailable in this session')
+  }
 
   return {
     file,
@@ -203,11 +194,10 @@ async function readAndSave(
 ) {
   const { file, reference } = resolved
   const settings = cursor ?? initialSettings(file, reference, input)
-  const operationId =
-    cursor?.operationId ?? randomBytes(9).toString('base64url')
-  const position =
-    cursor?.position ??
-    (settings.backward
+  const operationId = cursor?.operationId
+    ?? randomBytes(9).toString('base64url')
+  const position = cursor?.position
+    ?? (settings.backward
       ? file.byteLength
       : Math.min(input.offset ?? 0, file.byteLength))
   const url = await ctx.storage.getUrl(file.storageId)
@@ -267,8 +257,9 @@ async function attachmentPage(
   options: PageOptions,
 ) {
   const { pattern, position, limit, backward, operationId } = options
-  if (pattern !== undefined)
+  if (pattern !== undefined) {
     return searchAttachment(ranges, { ...options, pattern })
+  }
 
   const range = await readAttachmentPage(ranges, position, limit, backward)
   const output: TextAttachmentOutput = {
@@ -288,28 +279,22 @@ async function attachmentPage(
   }
 }
 
-async function readAttachmentMedia(
-  ctx: ActionCtx,
+function readAttachmentMedia(
   input: ReadAttachmentInput,
   file: AttachmentFile,
   reference: string,
-): Promise<MediaAttachmentOutput> {
-  const hasSearchOrPagingOptions =
-    input.pattern !== undefined ||
-    input.from !== undefined ||
-    input.operationId !== undefined
+): MediaAttachmentOutput {
+  const hasSearchOrPagingOptions = input.pattern !== undefined
+    || input.from !== undefined
+    || input.operationId !== undefined
   if (hasSearchOrPagingOptions) {
     throw new ToolError(
       'Attachment search and paging require a UTF-8 text file',
     )
   }
 
-  const url = await ctx.storage.getUrl(file.storageId)
-  if (!url) throw new ToolError('Attachment data is no longer available')
-
   return {
-    kind: 'media',
-    url,
+    kind: isAttachmentImage(file.mediaType) ? 'image' : 'local-media',
     reference,
     filename: file.filename,
     mediaType: file.mediaType,
@@ -317,65 +302,77 @@ async function readAttachmentMedia(
   }
 }
 
-export function attachmentToModelOutput({
-  output,
-}: {
-  output: AttachmentOutput
-}) {
-  if (output.kind === 'media') {
-    return {
-      type: 'content' as const,
-      value: [
-        {
-          type: 'text' as const,
-          text: `Loaded ${output.filename} (${output.mediaType}, ${output.byteLength} bytes) from ${output.reference}`,
-        },
-        {
-          type: 'file' as const,
-          data: { type: 'url' as const, url: new URL(output.url) },
-          mediaType: output.mediaType,
-          filename: output.filename,
-        },
-      ],
+export async function attachmentToModelOutput(
+  ctx: ActionCtx,
+  output: AttachmentOutput,
+  omitMedia = false,
+) {
+  if ('reference' in output) {
+    if (output.kind === 'image' && !omitMedia) {
+      const preview = await loadAttachmentReadImage(ctx, output)
+      if (preview) return preview
     }
-  }
-  if (output.kind === 'expired-media') {
     return {
       type: 'text' as const,
-      value: `Media attachment ${output.filename} (${output.mediaType}, ${output.byteLength} bytes) is no longer loaded. Read or reattach ${output.reference} to load it again.`,
+      value:
+        `${output.filename} (${output.mediaType}, ${output.byteLength} bytes) is available at ${output.reference}. Use copy_attachment if available to work with the original.`,
     }
   }
   return { type: 'json' as const, value: output }
 }
 
+async function loadAttachmentReadImage(
+  ctx: ActionCtx,
+  output: MediaAttachmentOutput,
+) {
+  const reference = attachmentReference(output.reference)
+  if (!reference) return
+  const file = await getProviderAttachment(ctx,
+    reference.attachmentId as Id<'attachments'>)
+  if (!file || reference.filename !== file.filename) return
+  const image = await attachmentProviderImage(ctx, file)
+  if (!image) return
+  return {
+    type: 'content' as const,
+    value: [
+      { type: 'text' as const, text: `Image from ${output.reference}` },
+      {
+        type: 'file' as const,
+        data: { type: 'data' as const, data: image.data },
+        mediaType: image.mediaType,
+        filename: file.filename,
+      },
+    ],
+  }
+}
+
 /** Tool result mapper used while reconstructing provider history. */
-export function attachmentHistoryTools(): ToolSet {
-  const mapper = { toModelOutput: attachmentToModelOutput } as unknown as Tool
-  return { [READ_ATTACHMENT_TOOL_NAME]: mapper }
+export function attachmentHistoryTools(ctx: ActionCtx): ToolSet {
+  const mapper = {
+    toModelOutput: ({ output }: { output: AttachmentOutput }) =>
+      attachmentToModelOutput(ctx, output),
+  } as unknown as Tool
+  return { [ToolNames.READ_ATTACHMENT_TOOL_NAME]: mapper }
 }
 
 /** Replaces a settled media output with metadata after its response turn. */
 export function expireAttachmentToolPart(part: unknown): unknown {
   if (
-    typeof part !== 'object' ||
-    part === null ||
-    (part as { type?: unknown }).type !== READ_ATTACHMENT_TOOL_PART_TYPE ||
-    (part as { state?: unknown }).state !== 'output-available'
+    typeof part !== 'object'
+    || part === null
+    || (part as { type?: unknown }).type
+      !== ToolNames.READ_ATTACHMENT_TOOL_PART_TYPE
+    || (part as { state?: unknown }).state !== 'output-available'
   ) {
     return part
   }
 
   const output = (part as { output?: unknown }).output
-  if (
-    typeof output !== 'object' ||
-    output === null ||
-    (output as { kind?: unknown }).kind !== 'media'
-  ) {
-    return part
-  }
+  const kind = (output as { kind?: unknown } | null)?.kind
+  if (kind !== 'image' && kind !== 'media') return part
 
   return {
     ...part,
-    output: { ...output, kind: 'expired-media' },
+    output: { ...(output as MediaAttachmentOutput), kind: 'expired-media' },
   }
 }

@@ -20,6 +20,8 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/react'
 import { useEffect, useRef } from 'react'
 
+import { ExitFinalBlock } from './exit-final-block'
+import { KeepCaretVisible } from './keep-caret-visible'
 import { EditorContextMenu } from './menu/editor-context-menu'
 import type { EditCaret, PendingSelection } from './message-edit-context'
 
@@ -87,9 +89,12 @@ export function InlineEditor({
         math: mathMode,
         tables: true,
         sourceLinks: true,
+        trailingLines: false,
         placeholder,
       }),
       ParagraphLines,
+      ExitFinalBlock,
+      KeepCaretVisible,
       QuotedTextDecoration,
       MentionDecoration,
     ],

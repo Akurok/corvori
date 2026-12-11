@@ -8,7 +8,7 @@ import type { SessionMode } from '../../validators/sessionModes'
 import type { ListSessionsArgs } from '../../validators/sessions'
 import { resolveAuthor } from './authorProfiles'
 import { readFolderTrail } from './folderTree'
-import { getMember } from './memberships'
+import { getMember, getMembership } from './memberships'
 import { sessionListQuery, sessionSearchMatcher } from './sessionSearch'
 import { getApprovals, getState } from './state'
 import type { SessionListItem, SessionParticipant } from './types'
@@ -177,4 +177,15 @@ export async function getMode(
   sessionId: Id<'sessions'>,
 ): Promise<SessionMode | null> {
   return (await ctx.db.get(sessionId))?.mode ?? null
+}
+
+export async function getMemberMode(
+  ctx: AuthQueryCtx,
+  { sessionId }: { sessionId: Id<'sessions'> },
+): Promise<SessionMode | null> {
+  const member = await getMembership(ctx, sessionId, ctx.userId)
+  if (!member) return null
+
+  const session = await ctx.db.get(sessionId)
+  return session ? session.mode ?? 'normal' : null
 }

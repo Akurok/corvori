@@ -112,7 +112,7 @@ export const SESSION_ENV: SessionEnvEntry[] = [
       {
         name: 'path',
         description:
-          'Workspace-relative, absolute, workspace:// or agent:// path',
+          'Workspace-relative, absolute, workspace://, agent:// or session:// path',
       },
     ],
     snippet: "fileExists('${1:path}')",
@@ -125,7 +125,7 @@ export const SESSION_ENV: SessionEnvEntry[] = [
       {
         name: 'path',
         description:
-          'Workspace-relative, absolute, workspace:// or agent:// path',
+          'Workspace-relative, absolute, workspace://, agent:// or session:// path',
       },
       READ_FILE_OPTIONS,
     ],

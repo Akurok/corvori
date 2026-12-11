@@ -17,17 +17,6 @@ export async function readStoredAttachmentImageDimensions(
 export async function readAttachmentImageDimensions(
   bytes: Uint8Array,
 ): Promise<AttachmentImageDimensions | undefined> {
-  const { imageSize } = await import('image-size-next')
-  try {
-    const { width, height, orientation } = imageSize(bytes)
-    if (!Number.isSafeInteger(width) || width <= 0) return
-    if (!Number.isSafeInteger(height) || height <= 0) return
-
-    const swapsAxes =
-      orientation !== undefined && orientation >= 5 && orientation <= 8
-    return swapsAxes ? { width: height, height: width } : { width, height }
-  } catch {
-    // Unrecognized images can still be rendered by the browser.
-    return undefined
-  }
+  const { readImageHeader } = await import('@cv/core/image-header')
+  return readImageHeader(bytes)?.imageDimensions
 }

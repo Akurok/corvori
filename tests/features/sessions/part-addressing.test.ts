@@ -359,6 +359,69 @@ describe('editMessagePart', () => {
       }),
     ).rejects.toThrow()
   })
+
+  test('removes a cleared block and keeps content in another segment', async () => {
+    const data = fixture()
+    data.segments[0].parts = [{ type: 'file', url: 'attachment:a' }]
+    data.segments[1].parts = [text('Caption')]
+    const { ctx, rows, deletes } = mutationCtx(data)
+
+    const deleted = await editMessagePart(ctx, {
+      messageId: 'm_1' as never,
+      segmentIndex: 1,
+      partIndex: 0,
+      text: '\n ',
+    })
+
+    expect(deleted).toBe(false)
+    expect(deletes).toEqual(['c_1'])
+    expect(rows).toEqual([data.segments[0]])
+  })
+
+  test('deletes the message when clearing its final content block', async () => {
+    const data = fixture()
+    data.segments[0].parts = [{ type: 'step-start' }]
+    data.segments[1].parts = [text('Final block')]
+    const { ctx, rows, deletes } = mutationCtx(data)
+
+    const deleted = await editMessagePart(ctx, {
+      messageId: 'm_1' as never,
+      segmentIndex: 1,
+      partIndex: 0,
+      text: '',
+    })
+
+    expect(deleted).toBe(true)
+    expect(rows).toBeEmpty()
+    expect(deletes).toContain('m_1')
+  })
+})
+
+test('saving a blank message deletes it and all its versions', async () => {
+  const data = fixture()
+  data.message.versionCount = 2
+  data.segments.push({ ...data.segments[0], _id: 'c_old', version: 2 })
+  const { ctx, rows, deletes } = mutationCtx(data)
+
+  const deleted = await editMessage(ctx, {
+    messageId: 'm_1' as never,
+    content: ' \n\t ',
+  })
+
+  expect(deleted).toBe(true)
+  expect(rows).toBeEmpty()
+  expect(deletes).toContain('m_1')
+})
+
+test('a blank edit still requires permission to change the message', async () => {
+  const data = fixture()
+  data.message.sender = { type: 'user', id: 'user_1' }
+  const { ctx, deletes } = mutationCtx(data, 'another_user')
+
+  await expect(
+    editMessage(ctx, { messageId: 'm_1' as never, content: '' }),
+  ).rejects.toThrow('Forbidden')
+  expect(deletes).toBeEmpty()
 })
 
 describe('removing a reply quote while editing', () => {

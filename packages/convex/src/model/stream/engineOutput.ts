@@ -1,5 +1,6 @@
 'use node'
 
+import { isMcpResult } from '@cv/core/types/mcp-result'
 import { isFileImageOutput } from '@cv/core/workspace/read-image'
 import type { UIMessage } from 'ai'
 
@@ -17,6 +18,7 @@ import {
 } from './generatedFiles'
 import {
   OFFLOAD_THRESHOLD,
+  hasReservedOutputKeys,
   isFileImagePart,
   isOffloadableToolPart,
   makeOutputPreview,
@@ -114,7 +116,7 @@ export async function offloadGeneratedFiles(
   return result as UIMessage['parts']
 }
 
-/** Offload large tool outputs to the storage. */
+/** Stores large or Convex-incompatible tool outputs as JSON blobs. */
 export async function offloadToolOutputs(
   ctx: ActionCtx,
   parts: UIMessage['parts'],
@@ -136,25 +138,31 @@ export async function offloadToolOutputs(
 
       const serialized = serializeToolOutput(output)
       const hasImage = isFileImagePart(part) && isFileImageOutput(output)
-      if (serialized.length <= OFFLOAD_THRESHOLD && !hasImage) return part
+      const needsStorage = hasImage || serialized.length > OFFLOAD_THRESHOLD
+      const reservedMcpKeys = isMcpResult(output) && hasReservedOutputKeys(output)
+      if (!needsStorage && !reservedMcpKeys) return part
 
-      const outputRef = await ctx.storage.store(
+      const outputRef = await storeTrackedToolOutput(
+        ctx, { ...execution, messageId },
         new Blob([serialized], { type: 'application/json' }),
       )
-
-      const tracked = await trackToolOutput(ctx, {
-        ...execution,
-        messageId,
-        storageId: outputRef,
-      })
-
-      if (!tracked) return withoutFileImageBytes(part)
+      if (!outputRef && !reservedMcpKeys) return withoutFileImageBytes(part)
       const compact = { ...part, output: makeOutputPreview(output), outputRef }
+      if (!outputRef) return compact
       cache.set(toolCallId, compact)
       return compact
     }),
   )
   return result as UIMessage['parts']
+}
+
+export async function storeTrackedToolOutput(
+  ctx: ActionCtx,
+  args: Omit<TrackStreamOutputArgs, 'storageId'>,
+  blob: Blob,
+) {
+  const storageId = await ctx.storage.store(blob)
+  if (await trackToolOutput(ctx, { ...args, storageId })) return storageId
 }
 
 async function trackToolOutput(ctx: ActionCtx, args: TrackStreamOutputArgs) {

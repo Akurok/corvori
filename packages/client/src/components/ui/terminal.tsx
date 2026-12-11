@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { Suspense, lazy } from 'react'
+import { lazy, Suspense } from 'react'
 
 import type { TerminalProps } from './terminal-view'
 
@@ -10,9 +10,22 @@ export const TERMINAL_BOX = 'h-72 overflow-hidden'
 
 export function TerminalOutputLoading({ className }: { className?: string }) {
   return (
-    <span className={cn('text-muted-foreground text-xs', className)}>
+    <span
+      className={cn(
+        'text-muted-foreground font-mono text-xs leading-[1.35] select-none',
+        className,
+      )}
+    >
       Loading shell output…
     </span>
+  )
+}
+
+export function TerminalLoading({ className }: { className?: string }) {
+  return (
+    <div aria-busy='true' className={cn(TERMINAL_BOX, className)}>
+      <TerminalOutputLoading />
+    </div>
   )
 }
 
@@ -21,7 +34,7 @@ const importTerminalView = () => import('./terminal-view')
 const TerminalView = lazy(() =>
   importTerminalView().then((module) => ({
     default: module.TerminalView,
-  })),
+  }))
 )
 
 /**
@@ -30,13 +43,7 @@ const TerminalView = lazy(() =>
  */
 export function Terminal(props: TerminalProps) {
   return (
-    <Suspense
-      fallback={
-        <div aria-busy="true" className={cn(TERMINAL_BOX, props.className)}>
-          <TerminalOutputLoading />
-        </div>
-      }
-    >
+    <Suspense fallback={<TerminalLoading className={props.className} />}>
       <TerminalView {...props} />
     </Suspense>
   )

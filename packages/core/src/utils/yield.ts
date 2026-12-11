@@ -1,7 +1,5 @@
-import { YIELD_TOOL_NAME } from '../const'
+import * as ToolNames from '../tool-names'
 import type { DeclinedYieldToolOutput, YieldToolInput } from '../types'
-
-export const YIELD_TOOL_PART_TYPE = `tool-${YIELD_TOOL_NAME}` as const
 
 /** Model-facing result used when the user stops a turn during a yield request. */
 export const ABORTED_YIELD_TOOL_OUTPUT: DeclinedYieldToolOutput = {
@@ -10,7 +8,7 @@ export const ABORTED_YIELD_TOOL_OUTPUT: DeclinedYieldToolOutput = {
 }
 
 export type PendingYieldPart = {
-  type: typeof YIELD_TOOL_PART_TYPE
+  type: typeof ToolNames.YIELD_TOOL_PART_TYPE
   toolCallId: string
   state: 'input-available'
   input: YieldToolInput
@@ -20,7 +18,7 @@ export type PendingYieldPart = {
 export function isPendingYieldPart(part: unknown): part is PendingYieldPart {
   const typed = part as Partial<PendingYieldPart>
   return (
-    typed?.type === YIELD_TOOL_PART_TYPE &&
+    typed?.type === ToolNames.YIELD_TOOL_PART_TYPE &&
     typed.state === 'input-available' &&
     typeof typed.toolCallId === 'string'
   )

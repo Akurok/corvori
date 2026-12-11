@@ -1,7 +1,7 @@
 'use node'
 
-import { SEARCH_MEMORIES_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME } from '@cv/core/const'
 import { MEMORY_TEXT_LIMIT } from '@cv/core/memory-model'
+import { SEARCH_MEMORIES_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME } from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
 
 import { internal } from '../../_generated/api'
@@ -21,8 +21,7 @@ export async function createMemoryTool(
       description: TOOL_DESCRIPTIONS[SEARCH_MEMORIES_TOOL_NAME],
       inputSchema: z.object({ query: z.string().trim().min(1).max(8192) }),
       execute: async ({ query }) => {
-        const agentId = await ctx.runQuery(internal.memories._searchAgent,
-          execution)
+        const agentId = await ctx.runQuery(internal.memories._searchAgent, execution)
         const records = await search(ctx, agentId, query)
         await ctx.runQuery(internal.memories._searchAgent, execution)
         return records

@@ -12,7 +12,7 @@ import { setSelectedSessionFolder } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
 import type { FolderView } from '@cv/convex/model/session/types'
 import { useDraggable } from '@dnd-kit/core'
-import { ChevronsDownUpIcon, PinIcon, SquarePenIcon } from 'lucide-react'
+import { ChevronsDownUpIcon, PinIcon, SquarePenIcon } from '@/components/ui/icons'
 import { memo, useCallback, useRef } from 'react'
 import { useLocation } from 'wouter'
 

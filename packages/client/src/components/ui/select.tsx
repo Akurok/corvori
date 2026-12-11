@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 import { useThemeScope } from '@/providers/theme-scope'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from '@/components/ui/icons'
 
 import { RippleButton, type RippleButtonProps } from './ripple-button'
 

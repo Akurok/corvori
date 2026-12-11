@@ -1,7 +1,6 @@
 import type { PendingMessage } from '@/lib/chat'
 import {
   composerShellText,
-  serializeComposerContent,
   setComposerContent,
 } from '@/lib/chat/composer-content'
 import { useComposerDraft } from '@/lib/chat/composer-draft-store'
@@ -18,6 +17,19 @@ import {
 import type { MouseEvent, Ref, RefObject } from 'react'
 
 const INTERACTIVE = 'a,button,img,input,select,textarea,[contenteditable]'
+
+/** Captures the draft while keeping intentional blank lines. */
+function draftDocument(editor: Editor) {
+  const { doc } = editor.state
+  const first = doc.firstChild
+  if (
+    doc.childCount === 1 && first?.type.name === 'paragraph'
+    && !first.childCount
+  ) {
+    return undefined
+  }
+  return doc.toJSON()
+}
 
 // Only one composer is mounted, so it shares a fixed fullscreen view id.
 export const COMPOSER_FULLSCREEN_ID = 'composer'
@@ -116,11 +128,11 @@ export function useComposerEditor({
         const editor = editorRef.current
         const moveAttachments = prepareAttachmentMove?.()
         if (!editor || !moveAttachments) return null
-        const text = serializeComposerContent(editor)
+        const document = draftDocument(editor)
         const currentDraft = draft
         return async (destination) => {
           await moveAttachments(destination)
-          currentDraft.moveTo(destination, text)
+          currentDraft.moveTo(destination, document)
         }
       },
     }),
@@ -152,9 +164,16 @@ export function useComposerEditor({
       if (!draftKey || restoredKeyRef.current === draftKey) return
       restoredKeyRef.current = draftKey
       const saved = draftRef.current.read()
-      if (saved && editor.isEmpty) applyContent(editor, saved)
+      if (!saved || !editor.isEmpty) return
+
+      suppressTypingRef.current = true
+      editor
+        .chain()
+        .setMeta('preventAutolink', true)
+        .setContent(saved)
+        .run()
     },
-    [applyContent, draftKey],
+    [draftKey],
   )
 
   useEffect(() => {
@@ -178,7 +197,7 @@ export function useComposerEditor({
       editorRef.current = editor
       editor.on('update', () => {
         syncFromEditor(editor)
-        draftRef.current.save(serializeComposerContent(editor))
+        draftRef.current.save(draftDocument(editor))
         if (suppressTypingRef.current) {
           suppressTypingRef.current = false
           return

@@ -1,12 +1,12 @@
-import { READ_FILE_TOOL_NAME, SHELL_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import { isCanonicalPathAllowed, pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
 
-import { analyzeShellPathCandidates, isReadOnlyShellCommand } from '../../lib/tool/approval'
+import { analyzeShellPathCandidates, fileToolPath, isReadOnlyShellCommand } from '../../lib/tool/approval'
 import type { PathDecision } from '../../validators/approvals'
 import type { WorkspaceToolContext } from './context'
 import type { FilesystemCall } from './executionApprovals'
-import { checkShellToolPaths, checkToolPaths, fileApprovalRequired } from './paths'
+import { checkShellToolPaths, checkToolPaths } from './paths'
 import type { ShellJobInput } from './shell'
 import { shellLaunchPolicy, workspaceSandbox } from './shellLaunchPolicy'
 
@@ -35,26 +35,22 @@ export async function rememberedPathDecision(
   paths: string[],
 ): Promise<Decision> {
   const approvals = await context.approvals?.()
-  if (call.name === SHELL_TOOL_NAME) {
+  if (call.name === ToolNames.SHELL_TOOL_NAME) {
     const input = call.input as ShellJobInput | null
-    if (typeof input?.command !== 'string' || input.retry) return unverifiable
+    if (typeof input?.cmd !== 'string' || input.retry) return unverifiable
     return reviewShell(context, input, paths, approvals)
   }
 
-  const path = (call.input as { path?: string } | null)?.path
+  const path = fileToolPath(call.name, call.input)
   if (typeof path !== 'string') return unverifiable
   const result = await checkToolPaths([path], context, approvals?.paths, {
     literal: true,
   })
   const decision = pathDecision(result, paths)
-  if (call.name !== READ_FILE_TOOL_NAME && await context.isPlanMode?.()) {
+  if (call.name !== ToolNames.READ_FILE_TOOL_NAME && await context.isPlanMode?.()) {
     return { ...decision, approved: false, hold: 'plan' }
   }
-  return {
-    ...decision,
-    approved: decision.approved
-      && !fileApprovalRequired(call.name, result, approvals),
-  }
+  return decision
 }
 
 async function reviewShell(
@@ -63,11 +59,11 @@ async function reviewShell(
   paths: string[],
   approvals?: ToolApprovals,
 ): Promise<Decision> {
-  const result = await checkShellToolPaths(input.command, context,
+  const result = await checkShellToolPaths(input.cmd, context,
     approvals?.paths, input.cwd)
   const decision = pathDecision(result, paths)
   const review = { ...decision, approved: false }
-  if (await context.isPlanMode?.() && !isReadOnlyShellCommand(input.command)) {
+  if (await context.isPlanMode?.() && !isReadOnlyShellCommand(input.cmd)) {
     return { ...review, hold: 'plan' }
   }
 
@@ -78,7 +74,7 @@ async function reviewShell(
   if (gate !== 'allow') return review
 
   // Sandboxed scripts can be gated on cwd even when their operands are opaque. dprint-ignore
-  if (input.cwd && !result && !analyzeShellPathCandidates(input.command).complete) {
+  if (input.cwd && !result && !analyzeShellPathCandidates(input.cmd).complete) {
     const directory = await checkToolPaths([], context, approvals?.paths, {
       cwd: input.cwd,
     })

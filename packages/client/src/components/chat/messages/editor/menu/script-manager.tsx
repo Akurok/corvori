@@ -1,4 +1,4 @@
-import { type IconName, IconPicker } from '@/components/icon-picker'
+import { IconPicker } from '@/components/icon-picker'
 import { MarkdownRenderer } from '@/components/markdown'
 import {
   CodeEditor,
@@ -26,8 +26,8 @@ import {
   PanelLeftOpenIcon,
   PinIcon,
   PlusIcon,
-  Trash2Icon,
-} from 'lucide-react'
+  TrashIcon as Trash2Icon,
+} from '@/components/ui/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 
@@ -279,7 +279,7 @@ export function ScriptManager() {
                       className="h-8 flex-1 text-sm"
                     />
                     <IconPicker
-                      value={selected.icon as IconName}
+                      value={selected.icon}
                       onValueChange={(icon) => setItem(selectedIndex, { icon })}
                       side="bottom"
                     />

@@ -1,114 +1,125 @@
 'use node'
 
+import { canEmbedAttachmentClip, canEmbedAttachmentText, isAttachmentClip } from '@cv/core/attachment-embedding'
 import { attachmentRef } from '@cv/core/attachments'
+import { ATTACHMENT_IMAGE_HARD_LIMIT_BYTES, ATTACHMENT_IMAGE_TARGET_BYTES } from '@cv/core/const'
 import { block } from '@cv/core/utils/blocks'
+import { fileBlock } from '@cv/core/workspace/blocks'
 import { isKnownTextFile } from '@cv/core/workspace/files'
 
-import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import { encodeBase64 } from '../io/base64'
+import { isAttachmentImage } from '../attachments/media'
+import { attachmentProviderClip, attachmentProviderImage, attachmentProviderText, getProviderAttachment, type ProviderAttachment } from '../attachments/providerContent'
 
 export { activeAttachmentMessages } from '../attachments/media'
 
+export type ClipEmbedding = {
+  supported: boolean
+  remainingBytes: number
+  warnings: string[]
+}
+
 export type AttachmentResolveOptions = {
   mediaActive: boolean
+  omitMedia?: boolean
   copyEnabled?: boolean
   readerEnabled: boolean
   toolMediaActive: boolean
+  clips?: ClipEmbedding
 }
 
-/** Adds the original reference even when the provider receives inline preview bytes. */
+/** Keeps an original reference alongside any provider-visible preview. */
 export async function resolveAttachmentHistoryParts(
   ctx: ActionCtx,
   part: unknown,
   options: AttachmentResolveOptions,
 ) {
-  const toolEnabled = options.readerEnabled || options.copyEnabled
-  if (!toolEnabled || !isAttachmentPart(part) || part.publishedByTool)
-    return [await resolveAttachmentPart(ctx, part, options)]
+  if (!isAttachmentPart(part)) return [unavailableAttachment(part)]
+  const attachment = await getProviderAttachment(ctx, part.attachmentId)
+  if (!attachment) return [unavailableAttachment(part)]
 
-  const attachment = await getAttachment(ctx, part.attachmentId)
-  if (!attachment) return [part]
-
-  const resolved = await resolveStoredAttachment(ctx, part, options, attachment)
-  if (!isFilePart(resolved)) return [resolved]
-
-  return [
-    {
-      type: 'text' as const,
-      text: attachmentDescriptor(part.attachmentId, attachment, options),
-    },
-    resolved,
-  ]
+  const embed = options.mediaActive && part.embed !== false && !part.publishedByTool
+  const preview = embed
+    ? await attachmentPreview(ctx, part, attachment, options)
+    : undefined
+  const descriptor = attachmentDescriptor(part.attachmentId, attachment, options)
+  const metadata = { type: 'text' as const, text: descriptor }
+  return preview ? [metadata, preview] : [metadata]
 }
 
-function isFilePart(part: unknown) {
-  return (part as { type?: string } | null)?.type === 'file'
-}
-
-/** Resolves one stored attachment into bounded metadata or active media. */
-export async function resolveAttachmentPart(
-  ctx: ActionCtx,
-  part: unknown,
-  options: AttachmentResolveOptions,
-) {
-  if (!isAttachmentPart(part) || part.url.startsWith('data:')) return part
-
-  const attachment = await getAttachment(ctx, part.attachmentId)
-  if (!attachment) return part
-  return resolveStoredAttachment(ctx, part, options, attachment)
-}
-
-type StoredAttachment = NonNullable<Awaited<ReturnType<typeof getAttachment>>>
-
-function getAttachment(ctx: ActionCtx, attachmentId: Id<'attachments'>) {
-  return ctx.runQuery(internal.attachments._get, { attachmentId })
-}
-
-async function resolveStoredAttachment(
-  ctx: ActionCtx,
-  part: { attachmentId: string; publishedByTool?: boolean },
-  options: AttachmentResolveOptions,
-  attachment: StoredAttachment,
-) {
-  if (isKnownTextFile(attachment.mediaType, attachment.filename)) {
-    return {
-      type: 'text' as const,
-      text: attachmentDescriptor(part.attachmentId, attachment, options),
-    }
+function unavailableAttachment(part: unknown) {
+  const { filename, mediaType } = (part ?? {}) as {
+    filename?: string
+    mediaType?: string
   }
-  if (!options.mediaActive || part.publishedByTool) {
-    return {
-      type: 'text' as const,
-      text: attachmentDescriptor(part.attachmentId, attachment, {
-        ...options,
-        readerEnabled: false,
-      }),
-    }
-  }
-
-  const blob = await ctx.storage.get(
-    attachment.previewStorageId ?? attachment.storageId,
-  )
-  if (!blob)
-    return {
-      type: 'text' as const,
-      text: attachmentDescriptor(part.attachmentId, attachment, options),
-    }
-
-  const mediaType =
-    (attachment.previewStorageId && attachment.previewMediaType) ||
-    attachment.mediaType ||
-    'application/octet-stream'
-  const base64 = encodeBase64(new Uint8Array(await blob.arrayBuffer()))
-
   return {
-    type: 'file' as const,
-    url: `data:${mediaType};base64,${base64}`,
-    mediaType,
-    filename: attachment.filename,
+    type: 'text' as const,
+    text: block('attachment', 'Attachment contents are unavailable.', {
+      filename: filename ?? 'attachment',
+      mediaType: mediaType ?? 'application/octet-stream',
+    }),
   }
+}
+
+async function attachmentPreview(
+  ctx: ActionCtx,
+  { attachmentId, embed }: AttachmentPart,
+  file: ProviderAttachment,
+  options: AttachmentResolveOptions,
+) {
+  if (isAttachmentClip(file.mediaType)) {
+    if (embed !== true || options.omitMedia || !options.clips) return
+    return embedClip(ctx, file, options.clips)
+  }
+  if (isAttachmentImage(file.mediaType)) {
+    if (options.omitMedia) return
+    const byteLimit = embed
+      ? ATTACHMENT_IMAGE_HARD_LIMIT_BYTES
+      : ATTACHMENT_IMAGE_TARGET_BYTES
+    const image = await attachmentProviderImage(ctx, file, byteLimit)
+    if (!image) return
+    return {
+      type: 'file' as const,
+      url: `data:${image.mediaType};base64,${image.data}`,
+      mediaType: image.mediaType,
+      filename: file.filename,
+    }
+  }
+
+  if (!canEmbedAttachmentText(file)) return
+  const text = await attachmentProviderText(ctx, file)
+  if (text === undefined) return
+  return {
+    type: 'text' as const,
+    text: fileBlock(attachmentRef(attachmentId, file.filename), text),
+  }
+}
+
+async function embedClip(
+  ctx: ActionCtx,
+  file: ProviderAttachment,
+  clips: ClipEmbedding,
+) {
+  if (!clips.supported) {
+    clips.warnings.push(
+      `“${file.filename}” stayed local because this connection does not support clip embedding.`,
+    )
+    return
+  }
+  if (
+    !canEmbedAttachmentClip(file.mediaType, file.byteLength)
+    || file.byteLength > clips.remainingBytes
+  ) {
+    clips.warnings.push(
+      `“${file.filename}” stayed local because it exceeds the clip embedding limit.`,
+    )
+    return
+  }
+  const clip = await attachmentProviderClip(ctx, file)
+  if (clip) clips.remainingBytes -= file.byteLength
+  else clips.warnings.push(`“${file.filename}” could not be loaded for embedding.`)
+  return clip
 }
 
 function attachmentDescriptor(
@@ -121,18 +132,22 @@ function attachmentDescriptor(
   { readerEnabled, copyEnabled }: AttachmentResolveOptions,
 ) {
   const reference = attachmentRef(attachmentId, attachment.filename)
+  const canRead = readerEnabled && (
+    isKnownTextFile(attachment.mediaType, attachment.filename)
+    || isAttachmentImage(attachment.mediaType)
+  )
   return block(
     'attachment',
     [
-      ...(readerEnabled
+      ...(canRead
         ? ['Use read_attachment with this reference to read its contents.']
         : []),
       ...(copyEnabled
         ? [
-            'Use copy_attachment with this reference to work with the original file.',
-          ]
+          'Use copy_attachment with this reference to work with the original file.',
+        ]
         : []),
-    ].join(' ') || 'Reader unavailable; attachment contents were not loaded.',
+    ].join(' ') || 'Original file stored in this session.',
     {
       reference,
       filename: attachment.filename,
@@ -142,17 +157,18 @@ function attachmentDescriptor(
   )
 }
 
-function isAttachmentPart(part: unknown): part is {
+type AttachmentPart = {
   type: 'file'
-  url: string
   attachmentId: Id<'attachments'>
+  embed?: boolean
   publishedByTool?: boolean
-} {
+}
+
+function isAttachmentPart(part: unknown): part is AttachmentPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: unknown }).type === 'file' &&
-    typeof (part as { attachmentId?: unknown }).attachmentId === 'string' &&
-    typeof (part as { url?: unknown }).url === 'string'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: unknown }).type === 'file'
+    && typeof (part as { attachmentId?: unknown }).attachmentId === 'string'
   )
 }

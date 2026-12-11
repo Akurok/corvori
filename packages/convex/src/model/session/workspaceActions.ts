@@ -1,21 +1,17 @@
 'use node'
 
-import type {
-  FolderWorkspace,
-  WorkspaceFileLink,
-  WorkspaceLinkSnapshot,
-} from '@cv/core/types/workspace'
-import { MAX_BINARY_LINK_BYTES } from '@cv/core/workspace/files'
+import type { FolderWorkspace, WorkspaceFileLink, WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
+import { WORKSPACE_BINARY_LINK_REASON, WORKSPACE_TEXT_LIMIT_REASON } from '@cv/core/workspace/files'
+import { isCompleteTextSnapshot } from '@cv/core/workspace/snapshot'
 
 import { api, internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import { error } from '../../errors'
 import { authorizeAdmin } from '../../functions'
 import type { ApprovalMode } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
-import { decodeBase64 } from '../io/base64'
-import type { Session } from './types'
+import { resolvePersonalWorkspace } from '../skills/runtime'
+import { filesystemWorkspace } from '../tool/sessionFilesystem'
 
 export async function createSession(
   ctx: ActionCtx,
@@ -48,13 +44,8 @@ export async function listWorkspaceFiles(
   ctx: ActionCtx,
   args: { sessionId: Id<'sessions'> },
 ): Promise<{ files: string[]; truncated: boolean }> {
-  const data = await requireAdminWorkspaceAction(ctx, args.sessionId)
-  if (!data.workspace) error('No workspace configured', 409)
-  return postWorkspaceSidecar('/workspace/list-files', {
-    sessionId: args.sessionId,
-    workspaceId: data.workspace.workspaceId,
-    workspace: data.workspace,
-  })
+  const scope = await workspaceLinkScope(ctx, args.sessionId)
+  return postWorkspaceSidecar('/workspace/list-files', scope)
 }
 
 export async function listFilesByRoot(
@@ -93,23 +84,18 @@ export async function resolveFileLinks(
   ctx: ActionCtx,
   args: { sessionId: Id<'sessions'>; paths: string[] },
 ): Promise<ResolvedFileLink[]> {
-  const data = await requireAdminWorkspaceAction(ctx, args.sessionId)
-  const workspace = data.workspace
-  if (!workspace) error('No workspace configured', 409)
+  const scope = await workspaceLinkScope(ctx, args.sessionId)
 
   const unique = [...new Set(args.paths)]
   const results = await Promise.allSettled(
     unique.map(async (path) => {
       const link = await readWorkspaceFileLink({
-        sessionId: args.sessionId,
-        workspaceId: workspace.workspaceId,
-        workspace,
+        ...scope,
         path,
       })
       return {
         path: link.path,
-        snapshot:
-          link.kind === 'binary' ? await freezeBinaryLink(ctx, link) : link,
+        snapshot: snapshotFileLink(link),
       }
     }),
   )
@@ -119,47 +105,47 @@ export async function resolveFileLinks(
   )
 }
 
-/**
- * Moves a binary link's bytes into storage so history resolves them from an
- * immutable blob instead of re-reading the workspace on every request. Files
- * over the cap stay linkable but are never injected.
- */
-async function freezeBinaryLink(
-  ctx: ActionCtx,
-  link: Extract<WorkspaceFileLink, { kind: 'binary' }>,
-): Promise<WorkspaceLinkSnapshot<Id<'_storage'>>> {
-  const bytes = decodeBase64(link.base64)
-  if (bytes.byteLength > MAX_BINARY_LINK_BYTES) {
+function snapshotFileLink(
+  link: WorkspaceFileLink,
+): WorkspaceLinkSnapshot<Id<'_storage'>> {
+  if (link.kind === 'binary') {
     return {
       kind: 'skipped',
       path: link.path,
-      reason: `larger than ${MAX_BINARY_LINK_BYTES} bytes`,
+      reason: WORKSPACE_BINARY_LINK_REASON,
     }
   }
-
-  const storageId = await ctx.storage.store(
-    new Blob([bytes as BlobPart], { type: link.mediaType }),
-  )
-  return {
-    kind: 'binary-ref',
-    path: link.path,
-    storageId,
-    mediaType: link.mediaType,
-    filename: link.filename,
+  if (link.kind === 'text' && !isCompleteTextSnapshot(link)) {
+    return {
+      kind: 'skipped',
+      path: link.path,
+      reason: WORKSPACE_TEXT_LIMIT_REASON,
+    }
   }
+  return link
 }
 
-async function requireAdminWorkspaceAction(
+async function workspaceLinkScope(
   ctx: ActionCtx,
   sessionId: Id<'sessions'>,
-): Promise<{
-  workspace?: Session['workspace']
-}> {
+) {
   const identity = await authorizeAdmin(ctx)
-  return ctx.runQuery(internal.sessions._getWorkspaceContext, {
+  const scope = await ctx.runQuery(internal.sessions._getWorkspaceContext, {
     sessionId,
     subject: identity.subject,
   })
+  const project = scope.agent
+    ? await resolvePersonalWorkspace(scope.agent, scope.workspace)
+    : scope.workspace
+  const workspace = filesystemWorkspace({
+    _id: scope.rootId,
+    workspace: project,
+  })
+  return {
+    sessionId: scope.rootId,
+    workspaceId: workspace.workspaceId,
+    workspace,
+  }
 }
 
 async function postWorkspaceSidecar<T>(path: string, body: unknown) {

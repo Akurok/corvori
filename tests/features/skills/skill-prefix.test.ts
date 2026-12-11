@@ -23,7 +23,7 @@ async function writeSkill(
   )
 }
 
-test('enabling Skills in an existing chat makes assigned instructions readable through the dispatcher', async () => {
+test('enabling Skills in an existing chat keeps direct definitions frozen', async () => {
   const root = await createTempDirectory('assigned-skill-')
   const fixture = skillRequests(root)
   const previousData = process.env.CHAT_SIDECAR_DATA_DIR
@@ -56,6 +56,12 @@ test('enabling Skills in an existing chat makes assigned instructions readable t
       'read_skill',
     ])
     expect(runtime.frozen).toEqual(before.toolRuntime!.frozen)
+    expect(runtime.wireDefinitions.map(entry => entry.name)).toEqual([
+      'read_attachment',
+      'exec',
+      'list',
+      'info',
+    ])
     expect(JSON.stringify(after.messages)).toContain('rewrite@agent')
     expect(JSON.stringify(after.messages)).toContain(
       'Use read_skill with a skill_id',
@@ -79,8 +85,8 @@ test('enabling Skills in an existing chat makes assigned instructions readable t
           {
             type: 'tool-call',
             toolCallId: 'read',
-            toolName: 'call_tool',
-            input: JSON.stringify({ name: 'read_skill', arguments: input }),
+            toolName: 'read_skill',
+            input: JSON.stringify(input),
           },
         ],
         finishReason: { unified: 'tool-calls', raw: undefined },
@@ -97,22 +103,24 @@ test('enabling Skills in an existing chat makes assigned instructions readable t
       tools: runtime.tools,
       maxRetries: 0,
     })
-    expect(result.content.filter((part) => part.type === 'tool-error')).toEqual(
-      [],
+    expect(result.content).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-error',
+        error: expect.objectContaining({
+          message: expect.stringContaining('Call info'),
+        }),
+      }),
     )
-    expect(result.toolResults).toMatchObject([
-      {
-        toolName: 'read_skill',
-        output: { content: instructions, origin: 'agent' },
-      },
-    ])
     const read = (resource?: string) =>
       after.tools.read_skill.execute!(
-        { skill_id: 'rewrite@agent', resource, offset: 0, length: 500 },
+        { ...input, skill_id: 'rewrite@agent', resource },
         {} as never,
       )
 
-    expect(await read()).toMatchObject({ content: instructions })
+    expect(await read()).toMatchObject({
+      content: instructions,
+      description: 'Revise prose',
+    })
 
     await expect(read('../../private.txt')).rejects.toThrow('inside this skill')
     await symlink(
@@ -254,7 +262,7 @@ test('skill notes do not interrupt tool execution, and listing rechecks live dis
       request.tools.read_file.execute!({ path: 'file' }, {} as never),
     ).rejects.toThrow('Forbidden')
     const shell = request.tools.shell.execute!(
-      { command: 'pwd' },
+      { cmd: 'pwd' },
       {} as never,
     ) as AsyncGenerator<unknown>
     await expect(shell.next()).rejects.toThrow('Forbidden')
@@ -300,7 +308,7 @@ test('folder renames, source changes, and personal-folder changes preserve the f
     const originalNote = structuredClone(fixture.rows('messageContents')[2])
     expect(previous.systemPrompt).toBe('Frozen instructions')
     expect((previous.messages[1] as { content: string }).content).toContain(
-      'Folder: "Repo"',
+      'Linked source directories for "Repo"',
     )
 
     await rename({ ...fixture.ctx, userId: 'owner' } as never, {
@@ -379,17 +387,15 @@ test('folder renames, source changes, and personal-folder changes preserve the f
   }
 })
 
-test('tools captured with personal-folder guidance retain it after the home disappears', async () => {
+test('removing the personal folder updates the note without changing the tool prefix', async () => {
   const root = await createTempDirectory('workspace-prefix-')
   const fixture = skillRequests(root)
   try {
     fixture.agent.home = { path: '/fixture-personal-home', revision: 1 }
     const first = (await fixture.nextTurn())!
-    expect(
-      first.toolRuntime!.frozen.definitions!.find(
-        (tool) => tool.name === 'read_file',
-      )!.description,
-    ).toContain('agent://')
+    expect(JSON.stringify(first.messages)).toContain('agent://')
+    expect(JSON.stringify(first.toolRuntime!.frozen.definitions))
+      .not.toContain('agent://')
     fixture.agent.home = null
     const second = (await fixture.nextTurn())!
     expect(second.toolRuntime!.frozen.definitions).toEqual(
@@ -398,6 +404,12 @@ test('tools captured with personal-folder guidance retain it after the home disa
     expect(second.messages.slice(0, first.messages.length)).toEqual(
       first.messages,
     )
+    const updatedContext = JSON.stringify(
+      second.messages.slice(first.messages.length),
+    )
+    expect(updatedContext).toContain('session://')
+    expect(updatedContext).toContain('The filesystem context changed.')
+    expect(updatedContext).not.toContain('agent://')
   } finally {
     fixture.restore()
     await rm(root, { recursive: true, force: true })

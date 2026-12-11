@@ -13,7 +13,7 @@ import { assertToolkitRevision } from './manifest'
 const sourceSchema = z.object({
   root: z.string(),
   origin: z.string(),
-  toolkitId: z.string().optional(),
+  toolkitName: z.string().min(1).optional(),
   projectSourceId: z.string().optional(),
   agentDir: z.string().optional(),
   revision: z.string().optional(),
@@ -104,7 +104,7 @@ async function mergeSource(
   scans: Map<string, ReturnType<typeof projectSkillCatalog>>,
   exactName?: string,
 ) {
-  if (source.toolkitId) {
+  if (source.toolkitName) {
     await assertToolkitRevision({
       root: source.root,
       revision: source.revision!,
@@ -156,13 +156,13 @@ async function mergeEntry(
     ...new Set([...(previous?.origins ?? []), source.origin]),
   ].sort()
 
-  const toolkit = source.toolkitId && !entry.error
+  const toolkit = source.toolkitName && !entry.error
   const projectId =
     source.projectSourceId && !entry.error
       ? `${entry.name}@project:${source.projectSourceId}`
       : undefined
   const skillId = toolkit
-    ? `${entry.name}@toolkit:${source.toolkitId}`
+    ? `${entry.name}@toolkit:${source.toolkitName}`
     : (previous?.skill_id ?? projectId)
 
   entries.set(canonical, {

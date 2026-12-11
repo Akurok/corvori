@@ -7,7 +7,7 @@ import { AttachmentUrlProvider } from '@/hooks/chat/attachment-urls'
 import { useAbortStream } from '@/hooks/chat/message-actions'
 import { ChatMessagesProvider } from '@/hooks/chat/messages'
 import { useSendMessage } from '@/hooks/chat/send'
-import { useActiveSessionId } from '@/hooks/chat/session'
+import { useActiveSession, useActiveSessionId } from '@/hooks/chat/session'
 import { StreamStoreProvider, useChatStatus } from '@/hooks/chat/stream'
 import { useWorkspaceFileIndex } from '@/hooks/chat/workspace'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
@@ -21,6 +21,7 @@ import {
 } from './subagent-approvals-client'
 
 function View() {
+  const session = useActiveSession()
   return (
     <ChatSessionView
       dockWidth="min(95%, 800px)"
@@ -33,8 +34,10 @@ function View() {
       onContinueAgent={() => {}}
       hasActiveAgent={false}
       activeAgentName="Explore"
+      onDeleteError={console.error}
       onDismissError={() => {}}
-      fileIndex={useWorkspaceFileIndex(undefined, false)}
+      fileIndex={useWorkspaceFileIndex(session?._id,
+        new URLSearchParams(location.search).has('scopedMentions'))}
     />
   )
 }

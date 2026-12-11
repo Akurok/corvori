@@ -1,9 +1,5 @@
 /// <reference types="bun-types" />
-import {
-  getAuthSiteUrl,
-  getConvexClientUrl,
-  normalizeBrowserUrl,
-} from '@/lib/auth/site-url'
+import { getAuthSiteUrl, getConvexClientUrl, normalizeBrowserUrl } from '@/lib/auth/site-url'
 import { describe, expect, test } from 'bun:test'
 
 describe('getAuthSiteUrl', () => {
@@ -95,6 +91,27 @@ describe('normalizeBrowserUrl', () => {
         'http://192.168.1.10:5173',
       ),
     ).toBe('http://192.168.1.10:3211/api/storage/file')
+    expect(
+      normalizeBrowserUrl(
+        'http://127.0.0.1:3210/api/storage/file',
+        'http://192.168.1.10:5173',
+      ),
+    ).toBe('http://192.168.1.10:3210/api/storage/file')
+    expect(
+      normalizeBrowserUrl(
+        'http://[::1]:3210/api/storage/file',
+        'http://192.168.1.10:5173',
+      ),
+    ).toBe('http://192.168.1.10:3210/api/storage/file')
+  })
+
+  test('resolves relative URLs and preserves non-http URLs intact', () => {
+    expect(
+      normalizeBrowserUrl('/mcp-definitions/tool.json', 'http://192.168.1.10:5173'),
+    ).toBe('http://192.168.1.10:5173/mcp-definitions/tool.json')
+    expect(
+      normalizeBrowserUrl('data:text/plain,abc/', 'http://192.168.1.10:5173'),
+    ).toBe('data:text/plain,abc/')
   })
 
   test('keeps remote URLs unchanged', () => {

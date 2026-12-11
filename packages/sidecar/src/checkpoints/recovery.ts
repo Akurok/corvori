@@ -1,18 +1,9 @@
 import { recoverJournal } from './restore'
 import type { CheckpointStorage } from './storage'
-import type {
-  CaptureGroup,
-  CaptureWaiter,
-  Checkpoint,
-  RestoreJournal,
-} from './types'
+import type { CaptureGroup, Checkpoint, RestoreJournal } from './types'
 
 /** Reconciles persisted transitions before new filesystem writers can start. */
 export async function recoverCaptures(storage: CheckpointStorage) {
-  const waiters = (await storage.records<CaptureWaiter>('waiters')).sort(
-    (a, b) => a.createdAt - b.createdAt,
-  )
-
   for (const journal of await storage.records<RestoreJournal>('journals')) {
     try {
       await recoverJournal(storage, journal)
@@ -23,8 +14,9 @@ export async function recoverCaptures(storage: CheckpointStorage) {
 
   const groups = new Map<string, CaptureGroup>()
   for (const group of await storage.records<CaptureGroup>('groups')) {
-    if (group.version !== 1)
+    if (group.version !== 1) {
       throw new Error('Unsupported checkpoint group version')
+    }
     if (group.released) continue
     await recoverSealedBaseline(storage, group)
     group.interrupted = true
@@ -35,7 +27,7 @@ export async function recoverCaptures(storage: CheckpointStorage) {
     await storage.save('groups', group.id, group)
   }
 
-  return { groups, waiters }
+  return { groups }
 }
 
 export async function recoverSealedBaseline(

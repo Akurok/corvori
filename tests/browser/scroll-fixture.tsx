@@ -6,6 +6,7 @@ import {
 } from '@/components/chat/messages/message-list/message-list-context'
 import { useFollowEdges } from '@/hooks/chat/message-list/follow-edges'
 import { useSeek } from '@/hooks/chat/message-list/seek'
+import { useScrollIntoView } from '@/hooks/chat/scroll-into-view'
 import { useScroller } from '@/hooks/scroller'
 import { createMessageStore } from '@/lib/chat/message-store'
 import type { MessageRow } from '@/lib/chat/rows'
@@ -31,17 +32,28 @@ function DelayedChangesSummary({ phase }: { phase: ChangesPhase }) {
   )
 }
 
+function PendingPlan({ reveal }: { reveal: boolean }) {
+  const blockRef = useRef<HTMLElement>(null)
+  useScrollIntoView({ active: reveal, blockRef })
+  return (
+    <section ref={blockRef} style={{ height: 1600 }}>Presented plan</section>
+  )
+}
+
 /** Uses production scrolling hooks and virtua with deterministic local rows. */
 export function ScrollFixture() {
   const params = new URLSearchParams(location.search)
   const trimWindow = params.has('trim-window')
   const streamDetails = params.has('stream-details')
+  const showPlan = params.has('plan')
+  const [revealPlan, setRevealPlan] = useState(false)
   const [windowPhase, setWindowPhase] = useState<WindowPhase>('expanded')
   const [count, setCount] = useState(80)
   const [editing, setEditing] = useState(false)
   const [inset, setInset] = useState(80)
   const [streaming, setStreaming] = useState(false)
   const [changes, setChanges] = useState<ChangesPhase>('off')
+  const isAtLiveTail = !trimWindow || windowPhase === 'trimmed'
   const messageOffset = windowPhase === 'expanded' ? 0 : 60
   const rows = useMemo<MessageRow[]>(
     () =>
@@ -68,7 +80,7 @@ export function ScrollFixture() {
   const metaRef = useRef({
     canLoadOlder: false,
     canLoadNewer: false,
-    isAtLiveTail: true,
+    isAtLiveTail,
     isLoadingOlder: false,
     isLoadingNewer: false,
   })
@@ -76,8 +88,9 @@ export function ScrollFixture() {
   useLayoutEffect(() => {
     rowsRef.current = rows
     docScrollRef.current = document.documentElement
+    metaRef.current.isAtLiveTail = isAtLiveTail
     metaRef.current.isLoadingNewer = windowPhase === 'loading'
-  }, [rows, windowPhase])
+  }, [rows, windowPhase, isAtLiveTail])
   const deps: ScrollDeps = {
     scroller,
     rowsRef,
@@ -94,8 +107,7 @@ export function ScrollFixture() {
     },
     returnToOldest: () => {},
     status: streaming ? 'streaming' : 'ready',
-    isAtLiveTail: true,
-    canLoadOlder: false,
+    isAtLiveTail,
     rows,
     setFollowOverride: () => {},
   })
@@ -117,6 +129,7 @@ export function ScrollFixture() {
     <MessageListContext
       value={{
         scrollRef: docScrollRef,
+        scrollCoordinator: scroller.coordinator,
         onLayoutChange: scroller.holdLayoutPosition,
         releaseFollow: scroller.holdPosition,
         resumeFollow: () => scroller.unlockScroll(true),
@@ -136,8 +149,11 @@ export function ScrollFixture() {
           zIndex: 10,
         }}
       >
-        <button onClick={followToTop}>Top</button>
+        <button data-jump-to-top onClick={followToTop}>Top</button>
         <button onClick={() => followToBottom()}>Bottom</button>
+        {showPlan && (
+          <button onClick={() => setRevealPlan(true)}>Reveal plan</button>
+        )}
         {trimWindow && (
           <button onClick={() => setWindowPhase('trimmed')}>
             Resolve window
@@ -215,6 +231,7 @@ export function ScrollFixture() {
             </CollapsibleBlock>
           </div>
         )}
+        {showPlan && <PendingPlan reveal={revealPlan} />}
         <div ref={sentinelRef} style={{ height: 1 }} />
       </div>
     </MessageListContext>

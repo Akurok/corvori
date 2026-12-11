@@ -1,4 +1,4 @@
-import { toolkitWorkspaceSettings } from '@cv/core/types/toolkit'
+import { toolkitRequiresChat } from '@cv/core/types/toolkit'
 
 import type { Doc } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
@@ -14,10 +14,12 @@ export async function launchConnection(
 ) {
   if (server.toolkitId) {
     const toolkit = await ctx.db.get(server.toolkitId)
-    if (!toolkit || toolkit.status !== 'ready')
+    if (!toolkit || toolkit.status !== 'ready') {
       error('Toolkit is unavailable or needs a refresh', 409)
-    if (!options.allowWorkspaceTemplate)
-      toolkitWorkspaceSettings(launchFields(server))
+    }
+    if (!options.allowWorkspaceTemplate && toolkitRequiresChat(server)) { // dprint-ignore
+      error('Test this server from a chat with the required filesystem roots', 409)
+    }
   }
   const secret = await Credentials.get(
     ctx,

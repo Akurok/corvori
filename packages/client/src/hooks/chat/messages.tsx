@@ -1,24 +1,11 @@
 import { useMessageWindow } from '@/hooks/chat/message-window'
 import { useActiveSession } from '@/hooks/chat/session'
 import { useSettings } from '@/hooks/chat/settings'
-import {
-  useChatStatus,
-  useStreamProcessingMessageId,
-  useStreamStore,
-} from '@/hooks/chat/stream'
+import { useChatStatus, useStreamProcessingMessageId, useStreamStore } from '@/hooks/chat/stream'
 import { createUsableContext } from '@/hooks/context'
 import { ChatError, ChatWarning, RateLimitError } from '@/lib/chat/errors'
-import {
-  type MessageStore,
-  type MessageWindowMetadata,
-  type WindowControls,
-  createMessageStore,
-} from '@/lib/chat/message-store'
-import {
-  convertMessages,
-  isVisibleMessage,
-  runningShellSender,
-} from '@/lib/chat/messages'
+import { createMessageStore, type MessageStore, type MessageWindowMetadata, type WindowControls } from '@/lib/chat/message-store'
+import { convertMessages, isVisibleMessage, runningShellSender } from '@/lib/chat/messages'
 import { projectNoteRows } from '@/lib/chat/note-rows'
 import { noteExpansion } from '@/lib/chat/note-state'
 import type { MessageRow } from '@/lib/chat/rows'
@@ -26,30 +13,19 @@ import { isTranscriptDivider } from '@/lib/chat/sender-groups'
 import { isOngoingStream } from '@/lib/chat/stream'
 import { openToolBlock } from '@/lib/chat/tool-expansion'
 import type { UIMetadata } from '@/lib/chat/types'
-import { projectWorkRows } from '@/lib/chat/work-rows'
-import {
-  type ShellRowSource,
-  isWaitingForegroundShell,
-  waitingShellsByRow,
-} from '@/lib/chat/work-shells'
+import { indexWorkRows } from '@/lib/chat/work-rows'
+import { isWaitingForegroundShell, type ShellRowSource, waitingShellsByRow } from '@/lib/chat/work-shells'
 import { workExpansion } from '@/lib/chat/work-state'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type { UIMessage } from 'ai'
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 import { useSessionJobs } from './terminals'
 import { useIsWorkspaceAdmin } from './tools'
 
-const [MessageStoreContext, useMessageStore] =
-  createUsableContext<MessageStore>('MessageStore')
+const [MessageStoreContext, useMessageStore] = createUsableContext<
+  MessageStore
+>('MessageStore')
 
 export { useMessageStore }
 
@@ -63,13 +39,13 @@ export function ChatMessagesProvider({ children }: { children: ReactNode }) {
   const converted = useMemo(() => {
     const conversion = convertMessages(messages)
     const filtered = conversion.messages.filter((message) =>
-      isVisibleMessage(message, conversion.byId.get(message.id)),
+      isVisibleMessage(message, conversion.byId.get(message.id))
     )
     return { ...conversion, messages: filtered }
   }, [messages])
 
-  const groupBySender =
-    settings?.groupBySender ?? DEFAULT_SETTINGS.groupBySender
+  const groupBySender = settings?.groupBySender
+    ?? DEFAULT_SETTINGS.groupBySender
 
   useLayoutEffect(() => {
     store.sync({
@@ -103,21 +79,49 @@ export function useMessageRows(): MessageRow[] {
   )
   const noteTransitions = useSyncExternalStore(
     noteExpansion.subscribe,
-    noteExpansion.getTransitions,
+    noteExpansion.getProjection,
   )
-  const open = useSyncExternalStore(workExpansion.subscribe, workExpansion.getSnapshot) // prettier-ignore
-  const transitions = useSyncExternalStore(workExpansion.subscribe, workExpansion.getTransitions) // prettier-ignore
-  const { source, waiting } = useWaitingShells(rows, store)
+  const open = useSyncExternalStore(
+    workExpansion.subscribe,
+    workExpansion.getSnapshot,
+  )
+  const transitions = useSyncExternalStore(
+    workExpansion.subscribe,
+    workExpansion.getProjection,
+  )
+  const waiting = useWaitingShells(rows, store)
+  const index = useMemo(() => indexWorkRows(rows), [rows])
+  const sessionId = useActiveSession()?._id
+  const previousIndex = useRef(index)
+
+  useLayoutEffect(() => {
+    const previous = previousIndex.current
+    previousIndex.current = index
+    finishStagedWork((id) => previous.has(id) && !index.has(id))
+  }, [index])
+
+  useLayoutEffect(
+    () => () => finishStagedWork(previousIndex.current.has),
+    [sessionId],
+  )
 
   return useMemo(
     () =>
       projectNoteRows(
-        projectWorkRows(rows, { ...source, open, transitions }, waiting),
+        index.project(open, transitions, waiting),
         openNotes,
         noteTransitions,
       ),
-    [rows, open, transitions, source, waiting, openNotes, noteTransitions],
+    [index, open, transitions, waiting, openNotes, noteTransitions],
   )
+}
+
+function finishStagedWork(shouldFinish: (id: string) => boolean) {
+  for (const [id, transition] of workExpansion.getProjection()) {
+    if (transition.detailWindow && shouldFinish(id)) {
+      workExpansion.setOpen(id, true)
+    }
+  }
 }
 
 function useWaitingShells(rows: MessageRow[], store: MessageStore) {
@@ -135,15 +139,14 @@ function useWaitingShells(rows: MessageRow[], store: MessageStore) {
   )
   // A part can acquire its job ID or settle without changing the row keys.
   const hasPrompt = jobs.some(isWaitingForegroundShell)
-  const messages = useSyncExternalStore(store.subscribe, () =>
-    hasPrompt ? store.getResults() : undefined,
-  )
+  const messages = useSyncExternalStore(store.subscribe,
+    () => hasPrompt ? store.getResults() : undefined)
   const waiting = useMemo(
     () => waitingShellsByRow(messages ? rows : [], source),
     [messages, rows, source],
   )
   useRevealShellPrompts(session?._id, source.jobs, waiting)
-  return { source, waiting }
+  return waiting
 }
 
 /** Reveal once per wait, even if its row leaves and re-enters the loaded window. */
@@ -195,11 +198,10 @@ export function useUnseenTailActivity(isAtBottom: boolean): boolean {
     const last = ids[ids.length - 1]
     const seen = seenRef.current
 
-    const caughtUp =
-      isAtBottom ||
-      !isAtLiveTail ||
-      seen === undefined ||
-      !store.getMessage(seen)
+    const caughtUp = isAtBottom
+      || !isAtLiveTail
+      || seen === undefined
+      || !store.getMessage(seen)
 
     if (caughtUp) {
       seenRef.current = last
@@ -222,21 +224,16 @@ export function useAllMessages(): UIMessage[] {
 /** Granular single message hook. */
 export function useChatMessage(messageId: string) {
   const store = useMessageStore()
-  const message = useSyncExternalStore(store.subscribe, () =>
-    store.getMessage(messageId),
-  )
-  const isLast = useSyncExternalStore(store.subscribe, () =>
-    store.getIsLast(messageId),
-  )
-  const agentId = useSyncExternalStore(store.subscribe, () =>
-    store.getagentId(messageId),
-  )
-  const messageMeta = useSyncExternalStore(store.subscribe, () =>
-    store.getMessageMetadata(messageId),
-  )
-  const partMeta = useSyncExternalStore(store.subscribe, () =>
-    store.getPartMetadata(messageId),
-  )
+  const message = useSyncExternalStore(store.subscribe,
+    () => store.getMessage(messageId))
+  const isLast = useSyncExternalStore(store.subscribe,
+    () => store.getIsLast(messageId))
+  const agentId = useSyncExternalStore(store.subscribe,
+    () => store.getagentId(messageId))
+  const messageMeta = useSyncExternalStore(store.subscribe,
+    () => store.getMessageMetadata(messageId))
+  const partMeta = useSyncExternalStore(store.subscribe,
+    () => store.getPartMetadata(messageId))
 
   return { message, isLast, agentId, messageMeta, partMeta }
 }
@@ -250,9 +247,8 @@ export function useRunningShellSender(): string | null {
 /** Whether the session has messages newer than the given one. */
 export function useHasNewerMessages(messageId: string): boolean {
   const store = useMessageStore()
-  const isLast = useSyncExternalStore(store.subscribe, () =>
-    store.getIsLast(messageId),
-  )
+  const isLast = useSyncExternalStore(store.subscribe,
+    () => store.getIsLast(messageId))
   const { canLoadNewer } = useWindowMetadata()
   return !isLast || canLoadNewer
 }

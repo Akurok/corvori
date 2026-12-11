@@ -6,15 +6,20 @@ import type { z } from 'zod'
 
 import { withAgentFiles } from '../agent-files/access'
 import { workspaceRoots } from '../checkpoints/group'
-import { checkpoints, finishCheckpointJob } from '../checkpoints/manager'
+import { sameScopes } from '../checkpoints/scope'
 import { withWorkspaceOperation } from '../mcp/workspace/context'
-import { resolveShellDirectory } from '../shell/directory'
+import { runAuxiliaryWrite } from '../shell/auxiliary-write'
+import { resolveShellDirectory, sandboxDirectoryScope, shellWriteScopes } from '../shell/directory'
 import { shellWord, spawnShellPipes } from '../shell/launch'
 import { prepareAuxiliaryShell } from '../shell/sandbox/auxiliary'
+import { windowsDockerFallback } from '../shell/sandbox/docker-preview'
+import { resolveShellCommand } from '../shell/scoped-command'
 import { killProcessTree } from '../shell/system-shell'
 import type { evaluationShellSchema } from './schemas'
 
-export type EvaluationShell = z.infer<typeof evaluationShellSchema>
+export type EvaluationShell = z.infer<typeof evaluationShellSchema> & {
+  allowedPaths?: string[]
+}
 
 export async function runEvaluationShell(
   input: EvaluationShell,
@@ -25,68 +30,83 @@ export async function runEvaluationShell(
   try {
     const home = input.workspace.agentHome
     return await withAgentFiles(home?.homeId ?? home?.agentId, () => (
-      withWorkspaceOperation(input.sessionId, async () => {
-        const directory = await resolveShellDirectory(input)
-        const roots = [
-          ...(await workspaceRoots(input.sessionId, input.workspace)),
-          ...directory.roots,
-          directory.cwd,
-        ]
-        const command = await checkpoints().write(
-          input.sessionId,
-          roots,
-          async (writer) => {
-            const command = await launch(
-              input,
-              directory,
-              roots,
-              args,
-              kind,
-              signal,
-            )
-            try {
-              await writer.trackJob(command.pid)
-              return command
-            } catch (error) {
-              command.kill()
-              await command.output
-              throw error
-            }
-          },
-        )
-        try {
-          return await command.output
-        } finally {
-          await finishCheckpointJob(input.sessionId, command.pid)
-        }
-      })
+      withWorkspaceOperation(input.sessionId,
+        () => runScopedShell(input, args, signal, kind))
     ))
   } catch {
     return 'Error: could not run shell command'
   }
 }
 
-type ShellDirectory = Awaited<ReturnType<typeof resolveShellDirectory>>
-
-async function launch(
+async function runScopedShell(
   input: EvaluationShell,
-  directory: ShellDirectory,
-  roots: string[],
   args: string[],
-  kind: EvaluationRequest['kind'],
   signal: AbortSignal,
+  kind: EvaluationRequest['kind'],
 ) {
-  signal.throwIfAborted()
+  const resolved = await resolveEvaluationWorkspace(input)
+  const { directory, scopes } = resolved
+  const command = await resolveEvaluationCommand(input, args)
+  const job = await prepareEvaluationShell(input, resolved, command, args)
+  const launch = { input, directory, command, job, signal, kind }
+  if (!input.unrestricted && input.readOnlyWorkspace) {
+    try {
+      return await launchEvaluation(launch)
+    } finally {
+      await job?.cleanup()
+    }
+  }
 
-  const command = args.length === 1
-    ? args[0]
+  return runAuxiliaryWrite({
+    sessionId: input.sessionId,
+    job,
+    scopes,
+    home: directory.environment.AGENT_DIR,
+    signal,
+    async revalidate() {
+      const current = await resolveEvaluationWorkspace(input)
+      const resolvedCommand = await resolveEvaluationCommand(input, args)
+      if (
+        current.directory.cwd !== directory.cwd || !sameScopes(scopes, current.scopes)
+        || (typeof command === 'string' && resolvedCommand !== command)
+      ) {
+        throw new Error('Shell workspace changed while waiting to launch')
+      }
+    },
+  }, (control) => launchEvaluation({ ...launch, ...control }))
+}
+
+async function resolveEvaluationWorkspace(input: EvaluationShell) {
+  const directory = await resolveShellDirectory(input)
+  const roots = [
+    ...(await workspaceRoots(input.sessionId, input.workspace)),
+    ...directory.roots,
+    directory.cwd,
+  ]
+  const authority = await sandboxDirectoryScope(input, directory)
+  const scopes = shellWriteScopes(roots, directory.environment, authority.grantedPaths)
+  return { directory, roots, authority, scopes }
+}
+
+function resolveEvaluationCommand(input: EvaluationShell, args: string[]) {
+  return args.length === 1
+    ? resolveShellCommand({ ...input, command: args[0]! },
+      !input.unrestricted && !!windowsDockerFallback())
     : { file: args[0], args: args.slice(1) }
+}
 
-  const job = input.unrestricted
+async function prepareEvaluationShell(
+  input: EvaluationShell,
+  { directory, roots, authority }: Awaited<ReturnType<typeof resolveEvaluationWorkspace>>,
+  command: Awaited<ReturnType<typeof resolveEvaluationCommand>>,
+  args: string[],
+) {
+  return input.unrestricted
     ? undefined
     : await prepareAuxiliaryShell(
       {
         ...input,
+        ...authority,
         cwd: directory.cwd,
         environment: directory.environment,
         command: typeof command === 'string'
@@ -96,45 +116,45 @@ async function launch(
       roots,
       typeof command === 'string' ? undefined : args,
     )
+}
 
-  const start = () =>
-    spawnShellPipes(
-      {
-        prepared: job?.prepared,
-        command,
-        cwd: directory.cwd,
-        environment: directory.environment,
-        shell: input.shell,
-      },
-      'ignore',
-    )
+type EvaluationLaunch = {
+  input: EvaluationShell
+  directory: Awaited<ReturnType<typeof resolveShellDirectory>>
+  command: Awaited<ReturnType<typeof resolveEvaluationCommand>>
+  job: Awaited<ReturnType<typeof prepareEvaluationShell>>
+  kind: EvaluationRequest['kind']
+  signal: AbortSignal
+  trackJob?: (pid?: number) => Promise<void>
+  publish?: () => Promise<void>
+}
 
-  let child: ChildProcess
-  try {
-    signal.throwIfAborted()
-    child = start()
-  } catch (error) {
-    await job?.cleanup()
-    throw error
-  }
+async function launchEvaluation(
+  { input, directory, command, job, kind, signal, trackJob, publish }: EvaluationLaunch,
+) {
+  signal.throwIfAborted()
+  const child = spawnShellPipes({
+    prepared: job?.prepared,
+    command,
+    cwd: directory.cwd,
+    environment: directory.environment,
+    shell: input.shell,
+  }, 'ignore')
   const kill = () => killProcessTree(child.pid, () => child.kill())
 
   signal.addEventListener('abort', kill, { once: true })
-  const publish = job?.publish
-  const onSuccess = publish
-    && (() =>
-      checkpoints().write(input.sessionId, roots, async (writer) => {
-        signal.throwIfAborted()
-        await publish(writer.trackFile)
-      }))
-  const output = collectOutput(child, kill, kind, onSuccess).finally(
-    async () => {
-      signal.removeEventListener('abort', kill)
-      await job?.cleanup()
-    },
+  const output = collectOutput(child, kill, kind, publish).finally(
+    () => signal.removeEventListener('abort', kill),
   )
 
-  return { pid: child.pid, kill, output }
+  try {
+    await trackJob?.(child.pid)
+  } catch (error) {
+    kill()
+    await output.catch(() => {})
+    throw error
+  }
+  return output
 }
 
 function collectOutput(

@@ -11,6 +11,7 @@ import { useQuery } from 'convex/react'
 import { useMessageSeek } from '../message-seek-context'
 import { DeferredShellOutput } from './deferred-shell-output'
 import { LoadFullOutput } from './load-full-output'
+import { ShellTerminalPlaceholder, ShellTextOutput } from './shell-terminal'
 import { ToolShell } from './tool-shell'
 
 type ShellReadProps = {
@@ -39,7 +40,7 @@ export function ShellReadBlock(props: ShellReadProps) {
   const label = (
     <>
       {waiting ? 'Waiting for job ' : 'Read output of job '}
-      <span className="font-mono">
+      <span className='font-mono'>
         {number === undefined ? (jobId ?? '…') : `#${number}`}
       </span>
     </>
@@ -51,10 +52,9 @@ export function ShellReadBlock(props: ShellReadProps) {
   return (
     <ToolShell
       {...props}
-      data-slot="shell-block"
-      className="overflow-visible"
-      surface="inset-row"
-      fullWidth
+      data-slot='shell-block'
+      className='overflow-visible'
+      surface='inset-row'
       onLabelClick={() => jump?.(ref)}
       label={label}
     />
@@ -65,7 +65,7 @@ function SavedShellRead({
   label,
   ...props
 }: ShellReadProps & { label: React.ReactNode }) {
-  const { output, truncated, loadFull, loadingFull } = useToolOutput(
+  const { output, hasStoredOutput, truncated, loadFull, loadingFull } = useToolOutput(
     props.part,
     props.messageId,
   )
@@ -73,26 +73,29 @@ function SavedShellRead({
   const text = saved
     ? saved.text
     : typeof output === 'string'
-      ? output
-      : undefined
+    ? output
+    : undefined
 
   return (
     <ToolShell
       {...props}
-      data-slot="shell-block"
-      className="overflow-visible"
-      surface="inset-row"
-      fullWidth
+      data-slot='shell-block'
+      className='overflow-visible'
+      surface='inset-row'
       label={label}
     >
       {text && (
-        <DeferredShellOutput>
-          <pre className="bg-m3-surface-container-lowest max-h-72 overflow-auto rounded-(--work-surface-inner-radius) border p-2 font-mono text-xs whitespace-pre-wrap">
-            {text}
-          </pre>
+        <DeferredShellOutput fallback={<ShellTerminalPlaceholder />}>
+          <ShellTextOutput text={text} />
         </DeferredShellOutput>
       )}
-      {truncated && <LoadFullOutput onLoad={loadFull} loading={loadingFull} />}
+      {hasStoredOutput && (
+        <LoadFullOutput
+          onLoad={loadFull}
+          loading={loadingFull}
+          loaded={!truncated}
+        />
+      )}
     </ToolShell>
   )
 }

@@ -1,6 +1,6 @@
 import { useRender } from '@base-ui/react/use-render'
 import { animate, motion, useMotionValue } from 'framer-motion'
-import { RefreshCwIcon } from 'lucide-react'
+import { RefreshCwIcon } from '@/components/ui/icons'
 import { useRef } from 'react'
 
 import { type Button, RippleButton } from '.'

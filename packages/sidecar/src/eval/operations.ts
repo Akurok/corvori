@@ -12,13 +12,15 @@ const bootId = randomUUID()
 const leaseMs = 90_000
 const operations = new Map<string, Operation>()
 
+type ShellApproval = { allowed: boolean; allowedPaths?: string[] }
+
 type Operation = {
   abort: AbortController
   lease?: ReturnType<typeof setTimeout>
   settled?: Promise<void>
   result?: EvaluationResult
   error?: string
-  waiting?: { call: number; authorize: (allowed: boolean) => void }
+  waiting?: { call: number; authorize: (approval: ShellApproval) => void }
   calls: number
 }
 
@@ -27,7 +29,11 @@ const startSchema = evaluationOperationSchema.extend({
 })
 
 const statusSchema = evaluationOperationSchema.extend({
-  grant: z.object({ call: z.number().int(), allowed: z.boolean() }).optional(),
+  grant: z.object({
+    call: z.number().int(),
+    allowed: z.boolean(),
+    allowedPaths: z.array(z.string()).optional(),
+  }).optional(),
 })
 
 export const evaluationRoutes = new Hono()
@@ -48,7 +54,7 @@ export const evaluationRoutes = new Hono()
     const operation = req.bootId === bootId ? operations.get(req.id) : undefined
     if (!operation) return c.json({ state: 'lost' })
     if (req.grant && operation.waiting?.call === req.grant.call) {
-      operation.waiting.authorize(req.grant.allowed)
+      operation.waiting.authorize(req.grant)
     }
     if (!operation.abort.signal.aborted) renew(req.id, operation)
     return c.json(status(operation))
@@ -86,35 +92,34 @@ function status(operation: Operation) {
 async function evaluate(
   {
     shell,
-    shellWorkspaceRequired,
     ...request
   }: z.infer<typeof authoredEvaluationSchema>,
   operation: Operation,
 ) {
   const signal = operation.abort.signal
   try {
-    const result = await withAgentFiles(request.authorizedAgentId, () =>
-      evaluateInWorker(
-        { ...request, authored: true },
-        {
-          signal,
-          shell:
-            (shell || shellWorkspaceRequired) &&
-            (async (args, commandSignal) => {
-              if (!(await authorizeCall(operation, commandSignal)))
-                return 'Error: not an admin'
-              if (!shell)
-                return 'Error: a workspace is required to run shell commands'
-              return runEvaluationShell(
-                shell,
-                args,
-                commandSignal,
-                request.kind,
-              )
-            }),
-        },
-      ),
-    )
+    const result = await withAgentFiles(request.authorizedAgentId,
+      () =>
+        evaluateInWorker(
+          { ...request, authored: true },
+          {
+            signal,
+            shell: shell
+              && (async (args, commandSignal) => {
+                const { allowed, allowedPaths } = await authorizeCall(operation,
+                  commandSignal)
+                if (!allowed) {
+                  return 'Error: not an admin'
+                }
+                return runEvaluationShell(
+                  { ...shell, allowedPaths },
+                  args,
+                  commandSignal,
+                  request.kind,
+                )
+              }),
+          },
+        ))
     if (!signal.aborted) operation.result = result
   } catch (error) {
     operation.error ??=
@@ -122,15 +127,15 @@ async function evaluate(
   }
 }
 
-function authorizeCall(operation: Operation, signal: AbortSignal) {
-  if (signal.aborted) return false
-  return new Promise<boolean>((resolve) => {
-    const authorize = (allowed: boolean) => {
+async function authorizeCall(operation: Operation, signal: AbortSignal) {
+  if (signal.aborted) return { allowed: false }
+  return new Promise<ShellApproval>((resolve) => {
+    const authorize = (approval: ShellApproval) => {
       delete operation.waiting
       signal.removeEventListener('abort', cancelCall)
-      resolve(allowed)
+      resolve(approval)
     }
-    const cancelCall = () => authorize(false)
+    const cancelCall = () => authorize({ allowed: false })
     operation.waiting = { call: ++operation.calls, authorize }
     signal.addEventListener('abort', cancelCall, { once: true })
   })

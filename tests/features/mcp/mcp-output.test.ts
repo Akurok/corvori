@@ -1,15 +1,18 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx } from '@cv/convex/_generated/server'
+import { offloadToolOutputs } from '@cv/convex/model/stream/engineOutput'
 import { resolveOffloadedOutput } from '@cv/convex/model/stream/historyContent'
 import { makeOutputPreview } from '@cv/convex/model/stream/toolOutput'
 import {
   hasToolResultMedia,
   mcpHistoryTools,
   mcpToModelOutput,
+  mcpToScriptOutput,
 } from '@cv/convex/model/tool/mcpOutput'
 import { mcpResult, mcpResultPreview } from '@cv/core/types/mcp-result'
 import { type UIMessage, convertToModelMessages } from 'ai'
 import { expect, test } from 'bun:test'
+import { convexToJson, type Value } from 'convex/values'
 
 function result() {
   return mcpResult(
@@ -97,20 +100,59 @@ test('bounded previews explicitly refer back to full output', () => {
   expect(output.result.content.at(-1)?.data).toHaveLength(300_000)
 })
 
+test('script previews expose complete structured content within the text budget', () => {
+  const output = result()
+  const full = mcpToScriptOutput(output, true, true)
+  expect(full.structuredContent).toEqual({ value: 42 })
+  expect(full.value).not.toContainEqual({ type: 'text', text: '{"value":42}' })
+
+  output.result.structuredContent = { value: 'λ'.repeat(100_000) }
+  const preview = mcpToScriptOutput(output, true, true)
+  expect(preview.structuredContent).toBeUndefined()
+  const text = JSON.stringify(preview)
+  expect(text.length).toBeLessThan(40_000)
+  expect(text).toContain('read_mcp_output')
+})
+
 test('offloading, reconstruction and removed-server history use identical result conversion', async () => {
   const output = result()
+  output.result.structuredContent = {
+    documents: [{ $schema: 'https://json-schema.org/draft/2020-12/schema' }],
+  }
+  let blob: Blob | undefined
   const ctx = {
-    storage: { get: async () => new Blob([JSON.stringify(output)]) },
+    runMutation: async () => true,
+    storage: {
+      store: async (value: Blob) => {
+        blob = value
+        return 'blob'
+      },
+      get: async () => blob,
+    },
   } as unknown as ActionCtx
   const original = {
     type: 'tool-removed_server_mixed',
     toolCallId: 'one',
     state: 'output-available',
     input: {},
-    output: makeOutputPreview(output),
-    outputRef: 'blob' as Id<'_storage'>,
+    output,
   }
-  const resolved = await resolveOffloadedOutput(ctx, original)
+  const [stored] = await offloadToolOutputs(
+    ctx,
+    [original] as UIMessage['parts'],
+    new Map(),
+    { streamId: 'stream' as Id<'streams'>, generation: 1 },
+    'message' as Id<'messages'>,
+  )
+  expect(stored).toMatchObject({
+    output: mcpResultPreview(output),
+    outputRef: 'blob',
+  })
+  expect(() => convexToJson(stored as Value)).not.toThrow()
+  const resolved = await resolveOffloadedOutput(
+    ctx,
+    stored as typeof stored & { outputRef: Id<'_storage'> },
+  )
   expect(resolved).toMatchObject({ output, outputRef: undefined })
   const messages = [
     { id: 'message', role: 'assistant', parts: [resolved] },

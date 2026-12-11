@@ -17,6 +17,7 @@ import {
 import type { PromptItem } from '../prompt/prompts'
 import type { ToolManifest } from '../tool/manifest'
 import type { ToolReplay } from '../tool/sessionTools'
+import type { ClipEmbedding } from './attachmentHistory'
 import { buildProviderHistory } from './history'
 import type { StreamContext } from './types'
 
@@ -84,6 +85,7 @@ type PrefixOptions = {
   trimWindow?: number
   operationMessages?: ModelMessage[]
   historyRows?: MessageWithParts[]
+  clips?: ClipEmbedding
 }
 
 /** Builds the chat prefix before adding any operation-specific instructions. */
@@ -98,6 +100,7 @@ export async function buildProviderPrefix(
     trimWindow,
     operationMessages,
     historyRows,
+    clips,
   }: PrefixOptions,
 ) {
   const { systemPrompt, remainingPrompts } = buildSystemPrompt(
@@ -105,10 +108,10 @@ export async function buildProviderPrefix(
     (value) => value,
   )
   const messages = await buildProviderHistory(ctx, data, remainingPrompts, {
+    clips,
     toolNames,
     manifestVersion: manifest.version ?? 1,
     contextId: manifest.contextId,
-    replay,
     historyRows,
     trim: trimWindow
       ? {

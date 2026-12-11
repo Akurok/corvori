@@ -3,76 +3,69 @@ import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useDebouncedState } from '@/hooks/debounce'
-import { cn, isClient } from '@/lib/utils'
+import { cn } from '@/lib/utils'
+import { Folder01Icon, ScrollTextIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import Fuse from 'fuse.js'
-import type { IconName } from 'lucide-react/dynamic'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 
-export type { IconName }
+import { type IconData, useIconCatalog } from './icon-catalog'
+
+export const DEFAULT_FOLDER_ICON = 'folder-01'
+
+const defaultIcons = new Map([
+  [DEFAULT_FOLDER_ICON, Folder01Icon],
+  ['scroll-text', ScrollTextIcon],
+])
 
 export function IconSvg({
   name,
   className,
 }: {
-  name: IconName
+  name: string
   className?: string
 }) {
-  const [svgContent, setSvgContent] = useState<string | undefined>()
-
-  useEffect(() => {
-    loadIconData().then((icons) => {
-      setSvgContent(icons.find((i) => i.name === name)?.svgContent)
-    })
-  }, [name])
-
-  if (!svgContent) return null
-
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      dangerouslySetInnerHTML={{ __html: svgContent }}
-    />
-  )
+  const defaultIcon = defaultIcons.get(name)
+  const catalog = useIconCatalog(!defaultIcon)
+  const customIcon = typeof catalog === 'object' ? catalog.byName.get(name) : undefined
+  const icon = defaultIcon ?? customIcon
+  if (!icon) return null
+  return <HugeiconsIcon icon={icon} size={16} className={className} aria-hidden='true' />
 }
 
-type IconData = {
-  name: string
-  categories: string[]
-  tags: string[]
-  svgContent: string
-}
-
-type Row =
-  { type: 'category'; name: string } | { type: 'icons'; items: IconData[] }
+type IconRow = { type: 'icons'; items: IconData[] }
+type Row = { type: 'group'; name: string } | IconRow
 
 const COLS = 8
 const PAGE_ROWS = 30
 const SCROLL_THRESHOLD = 300
 
-let dataPromise: Promise<IconData[]> | null = null
-
-export function loadIconData(): Promise<IconData[]> {
-  if (!dataPromise) {
-    dataPromise = fetch('/assets/misc/icons-data.json').then((r) => r.json())
+function iconRows(icons: IconData[]): IconRow[] {
+  const rows: IconRow[] = []
+  for (let i = 0; i < icons.length; i += COLS) {
+    rows.push({ type: 'icons', items: icons.slice(i, i + COLS) })
   }
-  return dataPromise
+  return rows
 }
 
-if (isClient) {
-  loadIconData()
+function groupedRows(icons: IconData[]): Row[] {
+  const groups = new Map<string, IconData[]>()
+  for (const icon of icons) {
+    const name = icon.name.charAt(0).toUpperCase()
+    const group = groups.get(name)
+    if (group) group.push(icon)
+    else groups.set(name, [icon])
+  }
+  return [...groups].flatMap(([name, items]): Row[] => [
+    { type: 'group', name },
+    ...iconRows(items),
+  ])
 }
 
 export type IconPickerProps = {
-  value?: IconName | null
-  onValueChange?: (value: IconName) => void
+  value?: string | null
+  onValueChange?: (value: string) => void
   side?: 'top' | 'bottom' | 'left' | 'right'
   align?: 'start' | 'center' | 'end'
 }
@@ -86,62 +79,27 @@ export function IconPicker({
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useDebouncedState('', 200)
-  const [icons, setIcons] = useState<IconData[] | null>(null)
+  const catalog = useIconCatalog(open)
+  const icons = typeof catalog === 'object' ? catalog.icons : undefined
   const scrollRef = useRef<HTMLDivElement>(null)
   const virtuaRef = useRef<VirtualizerHandle>(null)
-
-  useEffect(() => {
-    if (!open || icons) return
-    loadIconData().then(setIcons)
-  }, [open, icons])
 
   const fuse = useMemo(
     () =>
       icons
         ? new Fuse(icons, {
-            keys: ['name', 'tags', 'categories'],
-            threshold: 0.3,
-            ignoreLocation: true,
-          })
+          keys: ['name', 'tags'],
+          threshold: 0.3,
+          ignoreLocation: true,
+        })
         : null,
     [icons],
   )
 
   const rows = useMemo<Row[]>(() => {
-    if (!icons) return []
-
-    const filtered =
-      debouncedSearch.trim() && fuse
-        ? fuse.search(debouncedSearch.trim()).map((r) => r.item)
-        : icons
-
-    if (debouncedSearch.trim()) {
-      const result: Row[] = []
-      for (let i = 0; i < filtered.length; i += COLS) {
-        result.push({ type: 'icons', items: filtered.slice(i, i + COLS) })
-      }
-      return result
-    }
-
-    const categoryMap = new Map<string, IconData[]>()
-    for (const icon of filtered) {
-      const cats = icon.categories.length > 0 ? icon.categories : ['other']
-      for (const cat of cats) {
-        if (!categoryMap.has(cat)) categoryMap.set(cat, [])
-        categoryMap.get(cat)!.push(icon)
-      }
-    }
-
-    const result: Row[] = []
-    for (const [catName, catIcons] of [...categoryMap.entries()].sort(
-      ([a], [b]) => a.localeCompare(b),
-    )) {
-      result.push({ type: 'category', name: catName })
-      for (let i = 0; i < catIcons.length; i += COLS) {
-        result.push({ type: 'icons', items: catIcons.slice(i, i + COLS) })
-      }
-    }
-    return result
+    if (!icons || !fuse) return []
+    const query = debouncedSearch.trim()
+    return query ? iconRows(fuse.search(query).map((r) => r.item)) : groupedRows(icons)
   }, [icons, fuse, debouncedSearch])
 
   const [rowLimit, setRowLimit] = useState(PAGE_ROWS)
@@ -172,7 +130,7 @@ export function IconPicker({
   )
 
   const handleSelect = useCallback(
-    (name: IconName) => {
+    (name: string) => {
       onValueChange?.(name)
       setOpen(false)
     },
@@ -193,54 +151,65 @@ export function IconPicker({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <Popover.Trigger
-        render={<RippleButton variant="input" size="icon" />}
-        title="Choose icon"
+        render={<RippleButton variant='input' size='icon' />}
+        aria-label='Choose icon'
+        title='Choose icon'
       >
-        {value ? (
-          <IconSvg name={value} className="size-4" />
-        ) : (
-          <span className="text-muted-foreground text-[10px] leading-none">
-            icon
-          </span>
-        )}
+        {value
+          ? <IconSvg name={value} className='size-4' />
+          : (
+            <span className='text-muted-foreground text-[10px] leading-none'>
+              icon
+            </span>
+          )}
       </Popover.Trigger>
-      <Popover.Content className="w-75 gap-2 p-2" side={side} align={align}>
+      <Popover.Content className='w-75 gap-2 p-2' side={side} align={align}>
         <Input
           value={search}
           onChange={handleSearchChange}
-          placeholder="Search icons…"
-          className="h-8 text-sm"
+          placeholder='Search icons…'
+          className='h-8 text-sm'
         />
         <Tooltip.Provider delay={500}>
-          <div ref={scrollRef} className="max-h-64 overflow-y-auto">
-            {!icons ? (
-              <p className="text-muted-foreground py-6 text-center text-xs">
-                Loading…
-              </p>
-            ) : rows.length === 0 ? (
-              <p className="text-muted-foreground py-6 text-center text-xs">
-                No icons found
-              </p>
-            ) : (
-              <Virtualizer
-                ref={virtuaRef}
-                scrollRef={scrollRef as React.RefObject<HTMLElement>}
-                data={visibleRows}
-                onScroll={handleScroll}
-              >
-                {(row) =>
-                  row.type === 'category' ? (
-                    <CategoryHeader name={row.name} />
-                  ) : (
-                    <IconsRow
-                      icons={row.items}
-                      value={value}
-                      onSelect={handleSelect}
-                    />
-                  )
-                }
-              </Virtualizer>
-            )}
+          <div ref={scrollRef} className='max-h-64 overflow-y-auto'>
+            {catalog === 'error'
+              ? (
+                <p
+                  className='text-muted-foreground py-6 text-center text-xs'
+                  role='status'
+                >
+                  Could not load icons. Close and reopen the picker to retry.
+                </p>
+              )
+              : !icons
+              ? (
+                <p className='text-muted-foreground py-6 text-center text-xs'>
+                  Loading…
+                </p>
+              )
+              : rows.length === 0
+              ? (
+                <p className='text-muted-foreground py-6 text-center text-xs'>
+                  No icons found
+                </p>
+              )
+              : (
+                <Virtualizer
+                  ref={virtuaRef}
+                  scrollRef={scrollRef as React.RefObject<HTMLElement>}
+                  data={visibleRows}
+                  onScroll={handleScroll}
+                >
+                  {(row) =>
+                    row.type === 'group' ? <GroupHeader name={row.name} /> : (
+                      <IconsRow
+                        icons={row.items}
+                        value={value}
+                        onSelect={handleSelect}
+                      />
+                    )}
+                </Virtualizer>
+              )}
           </div>
         </Tooltip.Provider>
       </Popover.Content>
@@ -248,10 +217,10 @@ export function IconPicker({
   )
 }
 
-function CategoryHeader({ name }: { name: string }) {
+function GroupHeader({ name }: { name: string }) {
   return (
-    <div className="px-1 pt-2 pb-0.5">
-      <p className="text-muted-foreground text-[11px] font-medium capitalize">
+    <div className='px-1 pt-2 pb-0.5'>
+      <p className='text-muted-foreground text-[11px] font-medium capitalize'>
         {name}
       </p>
     </div>
@@ -264,11 +233,11 @@ function IconsRow({
   onSelect,
 }: {
   icons: IconData[]
-  value?: IconName | null
-  onSelect: (name: IconName) => void
+  value?: string | null
+  onSelect: (name: string) => void
 }) {
   return (
-    <div className="grid grid-cols-8 gap-0.5 py-0.5">
+    <div className='grid grid-cols-8 gap-0.5 py-0.5'>
       {icons.map((icon) => (
         <IconCell
           key={icon.name}
@@ -288,30 +257,21 @@ const IconCell = memo(function IconCell({
 }: {
   icon: IconData
   isSelected: boolean
-  onSelect: (name: IconName) => void
+  onSelect: (name: string) => void
 }) {
   return (
     <Tooltip longPress>
       <Tooltip.Trigger
+        aria-label={icon.name}
+        aria-pressed={isSelected}
         className={cn(
           'flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors',
           'hover:bg-m3-surface-container-high',
           isSelected && 'bg-primary/15 text-primary',
         )}
-        onClick={() => onSelect(icon.name as IconName)}
+        onClick={() => onSelect(icon.name)}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          dangerouslySetInnerHTML={{ __html: icon.svgContent }}
-        />
+        <HugeiconsIcon icon={icon.icon} size={16} aria-hidden='true' />
       </Tooltip.Trigger>
       <Tooltip.Content>{icon.name}</Tooltip.Content>
     </Tooltip>

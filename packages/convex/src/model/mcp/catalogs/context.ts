@@ -3,20 +3,23 @@
 import { internal } from '@cv/convex/_generated/api'
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
-import { MCP_PROTOCOL_TOOL_NAME, SEARCH_MCP_TOOLS_NAME } from '@cv/core/const'
+import { directMcpExecutionName } from '@cv/core/mcp-tool-selection'
 import { sha256 } from '@cv/core/sha256'
+import { selectedBuiltinTools } from '@cv/core/tool-capabilities'
 import { contextDependencies } from '@cv/core/tool-context'
-import { mcpToolName } from '@cv/core/types'
+import * as ToolNames from '@cv/core/tool-names'
 
 import type { StreamContext } from '../../stream/types'
-import { isMcpToolSelected } from '../toolPolicy'
+import { canCallDirectMcpTool, isMcpToolSelected } from '../toolPolicy'
 import { refreshStaleCatalogs } from './actions'
 
 type ServerSummary = {
   name: string
+  label?: string
   enabled: boolean
   count?: number
   error?: string
+  startupError?: string
   availableTools?: number
 }
 
@@ -44,21 +47,37 @@ export function mcpContextNote(
 
 function serverListItem(server: ServerSummary) {
   const status = server.enabled ? 'enabled' : 'disabled'
-  const item = `- ${inlineCode(server.name)} (${status}, ${toolCount(server)})`
-  return server.error
-    ? `${item}\n  - Catalog error: ${inlineCode(server.error)}`
-    : item
+  const label = server.label && server.label !== server.name
+    ? `${inlineCode(server.label)}, `
+    : ''
+  const lines = [
+    `- ${inlineCode(server.name)} (${label}${status}, ${toolCount(server)})`,
+  ]
+  if (server.startupError) {
+    lines.push(`  - Startup failed: ${inlineCode(server.startupError)}`)
+  }
+  if (server.error) {
+    lines.push(`  - Catalog error: ${inlineCode(server.error)}`)
+  }
+  return lines.join('\n')
 }
 
-function toolCount({ count, availableTools }: ServerSummary) {
-  if (availableTools === undefined) {
-    if (count === undefined) return 'tool count unknown'
-    return `${count} ${count === 1 ? 'tool' : 'tools'} cataloged`
+function toolCount({
+  count,
+  error,
+  startupError,
+  availableTools,
+}: ServerSummary) {
+  if (count === undefined) {
+    if (startupError) return 'startup failed'
+    if (error) return 'catalog discovery failed'
+    return 'catalog not yet discovered'
   }
-  if (count !== undefined) {
-    return `${availableTools} of ${count} ${count === 1 ? 'tool' : 'tools'} available`
+  const tools = count === 1 ? 'tool' : 'tools'
+  if (availableTools === undefined || count === 0) {
+    return `${count} ${tools} cataloged`
   }
-  return `${availableTools} ${availableTools === 1 ? 'tool' : 'tools'} available`
+  return `${availableTools} of ${count} ${tools} available`
 }
 
 /** Keeps server labels and diagnostics on one line as literal Markdown. */
@@ -103,12 +122,15 @@ export async function prepareMcpCatalogContext(
     execution,
   )
   const hasBrokerAccess =
-    names.includes(SEARCH_MCP_TOOLS_NAME) ||
-    names.includes(MCP_PROTOCOL_TOOL_NAME)
-  const visibleServers = available.filter(
-    (server) =>
-      hasBrokerAccess ||
-      server.tools?.some((tool) => names.includes(mcpToolName(server, tool))),
+    names.includes(ToolNames.SEARCH_MCP_TOOLS_NAME) ||
+    names.includes(ToolNames.MCP_PROTOCOL_TOOL_NAME)
+  const selected = new Set(data.agent.tools)
+  const builtins = new Set(selectedBuiltinTools(data.agent.tools))
+  const visibleServers = available.filter(server =>
+    hasBrokerAccess || server.tools?.some(tool =>
+      canCallDirectMcpTool(selected, builtins, server, tool)
+      && names.includes(directMcpExecutionName(server, tool))
+    )
   )
   await refreshStaleCatalogs(
     ctx,
@@ -118,9 +140,11 @@ export async function prepareMcpCatalogContext(
   const catalog = hasBrokerAccess
     ? visibleServers.map((server) => ({
         name: server.name,
+        label: server.label,
         enabled: server.enabled,
         count: server.catalogCount,
         error: server.catalogError,
+        startupError: server.startupError,
         availableTools: server.enabled
           ? server.tools?.filter((tool) =>
               isMcpToolSelected(data.agent, server, tool),
@@ -139,7 +163,7 @@ export async function prepareMcpCatalogContext(
       )?.name,
       initialization: runtime.initialization,
     })),
-    names.includes(MCP_PROTOCOL_TOOL_NAME),
+    names.includes(ToolNames.MCP_PROTOCOL_TOOL_NAME),
   )
   const content = mcpContextNote(catalog, guidance)
   if (!content) return true
@@ -184,7 +208,7 @@ export function guidanceSnapshot(
         complete: initialization.length <= length,
         ...(protocolAvailable && {
           fullGuidance: {
-            tool: MCP_PROTOCOL_TOOL_NAME,
+            tool: ToolNames.MCP_PROTOCOL_TOOL_NAME,
             method: 'get_server_info',
             server: runtime.server,
           },

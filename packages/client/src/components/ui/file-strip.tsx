@@ -7,33 +7,17 @@ import {
 } from '@/hooks/file-previews'
 import { downloadAttachment } from '@/lib/chat/attachment-download'
 import { writeClipboardText } from '@/lib/clipboard'
-import {
-  ACCEPTED_IMAGE_TYPES,
-  ACCEPTED_VIDEO_TYPES,
-  isDisplayableUrl,
-} from '@/lib/io'
+import { isDisplayableUrl } from '@/lib/io'
 import { toast, toastError } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import { formatByteLength } from '@cv/core/utils/size'
-import {
-  DownloadIcon,
-  FileIcon,
-  LinkIcon,
-  TextCursorInputIcon,
-  VideoIcon,
-  XIcon,
-} from 'lucide-react'
-import {
-  AnimatePresence,
-  motion,
-  useIsPresent,
-  usePresenceData,
-  useReducedMotion,
-} from 'motion/react'
-import type { ReactNode } from 'react'
+import { DownloadIcon, FileIcon, LinkIcon, TextCursorInputIcon, XIcon } from '@/components/ui/icons'
+import { AnimatePresence, motion, useIsPresent, usePresenceData, useReducedMotion } from 'motion/react'
+import { type ReactNode, useState } from 'react'
 
 import { FilterableList, RippleButton, Skeleton } from '../ui'
 import type { FilterableListProps } from '../ui'
+import { describeFileStripMedia, FileStripThumbnail } from './file-strip-media'
 import { type LightboxEntry, useLightbox } from './lightbox'
 import { TextFileViewer } from './text-file-viewer'
 import { WavyProgressBar } from './wavy-progress-bar'
@@ -80,10 +64,17 @@ export function FileStrip(props: FileStripProps) {
   } = props
   const previews = useFilePreviews(files)
   const lightbox = useLightbox()
+  const [failedSources, setFailedSources] = useState<Set<string>>(() =>
+    new Set()
+  )
   const previewsById = new Map(
     files.map((item, index) => {
       const preview = previews[index]
-      return [item.id, { index, preview, ...describePreview(item, preview) }]
+      const source = preview.thumbnailUrl ?? preview.url
+      const description = failedSources.has(source)
+        ? { media: null, awaitingMedia: false }
+        : describeFileStripMedia(item, preview)
+      return [item.id, { index, preview, source, ...description }]
     }),
   )
   const gallery = [...previewsById.values()].flatMap(({ media }) =>
@@ -112,16 +103,16 @@ export function FileStrip(props: FileStripProps) {
             actionsInContextMenu={actionsInContextMenu}
             onRemove={onRemove}
             onInsertInline={onInsertInline}
-            onDiscardMessage={
-              discardMessage?.fileId === item.id
-                ? discardMessage.onClick
-                : undefined
-            }
-            onOpen={
-              lightbox
-                ? (trigger) => lightbox.openGallery(gallery, item.id, trigger)
-                : undefined
-            }
+            onMediaError={() =>
+              setFailedSources((failed) =>
+                new Set(failed).add(description.source)
+              )}
+            onDiscardMessage={discardMessage?.fileId === item.id
+              ? discardMessage.onClick
+              : undefined}
+            onOpen={lightbox
+              ? (trigger) => lightbox.openGallery(gallery, item.id, trigger)
+              : undefined}
           />
         )
       }}
@@ -171,7 +162,8 @@ type FileStripItemProps = {
   onRemove?: (id: string) => void
   onInsertInline?: (id: string) => void
   onDiscardMessage?: () => void
-  onOpen?: MediaThumbnailProps['onOpen']
+  onMediaError: () => void
+  onOpen?: (trigger: HTMLElement) => void
 }
 
 function FileStripItem(props: FileStripItemProps) {
@@ -328,82 +320,19 @@ function FileActions({
   )
 }
 
-function matchesMediaType(
-  types: readonly { mime: string; extensions: readonly string[] }[],
-  mime: string,
-  filename: string,
+function SquarePreview(
+  { item, media, preview, onOpen, onMediaError }: FileStripItemProps,
 ) {
-  const unknownType = !mime || mime === 'application/octet-stream'
-  return types.some(({ mime: type, extensions }) => {
-    return (
-      mime === type ||
-      (unknownType &&
-        extensions.some((extension) => filename.endsWith(`.${extension}`)))
-    )
-  })
-}
-
-function describePreview(item: FileItem, preview: FilePreview) {
-  const mime = item.file.type.split(';', 1)[0]
-  const name = item.file.name.toLowerCase()
-  const video = matchesMediaType(ACCEPTED_VIDEO_TYPES, mime, name)
-  const hasImageType = mime.startsWith('image/')
-  const knownMedia =
-    video || hasImageType || matchesMediaType(ACCEPTED_IMAGE_TYPES, mime, name)
-
-  return {
-    media: galleryEntry(item, preview, mime, video),
-    awaitingMedia: knownMedia && preview.isThumbnailable,
-  }
-}
-
-function galleryEntry(
-  item: FileItem,
-  preview: FilePreview,
-  mime: string,
-  video: boolean,
-): LightboxEntry | null {
-  if (!isDisplayableUrl(preview.url) || isTextFileItem(item)) return null
-
-  const { url: src, thumbnailUrl } = preview
-  const entry = { id: item.id, src, alt: item.file.name }
-
-  if (video) {
-    const poster =
-      thumbnailUrl !== item.url ? (thumbnailUrl ?? undefined) : undefined
-    return { ...entry, kind: 'video', poster }
-  }
-  if (
-    mime.startsWith('image/') ||
-    (thumbnailUrl && !mime.startsWith('video/'))
-  ) {
-    const poster =
-      thumbnailUrl ??
-      (preview.previewUrl !== src ? preview.previewUrl : undefined)
-    return { ...entry, kind: 'image', poster, dimensions: item.imageDimensions }
-  }
-  return null
-}
-
-function SquarePreview({ item, media, preview, onOpen }: FileStripItemProps) {
   const { byteLength } = item
   return (
     <>
       {media ? (
-        <MediaThumbnail
-          src={
-            media.kind === 'video'
-              ? media.poster
-              : (preview.thumbnailUrl ?? undefined)
-          }
-          localVideo={
-            item.localPreview?.kind === 'video'
-              ? item.localPreview.url
-              : undefined
-          }
-          video={media.kind === 'video'}
-          alt={item.file.name}
+        <FileStripThumbnail
+          item={item}
+          media={media}
+          preview={preview}
           onOpen={onOpen}
+          onError={onMediaError}
         />
       ) : (
         <Skeleton className="size-full rounded-lg" />
@@ -427,53 +356,6 @@ function SquarePreview({ item, media, preview, onOpen }: FileStripItemProps) {
         </div>
       )}
     </>
-  )
-}
-
-type MediaThumbnailProps = {
-  src?: string
-  video: boolean
-  localVideo?: string
-  alt: string
-  onOpen?: (trigger: HTMLElement) => void
-}
-
-function MediaThumbnail({
-  src,
-  video,
-  localVideo,
-  alt,
-  onOpen,
-}: MediaThumbnailProps) {
-  const content = src ? (
-    <img src={src} alt={alt} className="size-full object-cover" />
-  ) : localVideo ? (
-    <video
-      src={localVideo}
-      muted
-      playsInline
-      preload="metadata"
-      aria-hidden
-      className="size-full object-cover"
-    />
-  ) : video ? (
-    <span className="bg-m3-surface-container-high flex size-full items-center justify-center">
-      <VideoIcon />
-    </span>
-  ) : (
-    <Skeleton className="size-full rounded-lg" />
-  )
-
-  if (!onOpen) return content
-  return (
-    <button
-      type="button"
-      aria-label={`Open ${alt}`}
-      className="file-preview-focus border-input block size-full cursor-zoom-in overflow-hidden rounded-lg border"
-      onClick={(event) => onOpen(event.currentTarget)}
-    >
-      {content}
-    </button>
   )
 }
 

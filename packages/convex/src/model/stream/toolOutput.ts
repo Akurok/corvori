@@ -1,8 +1,4 @@
-import {
-  READ_FILE_TOOL_PART_TYPE,
-  SHELL_OUTPUT_TOOL_PART_TYPE,
-  SHELL_TOOL_PART_TYPE,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { isMcpResult, mcpResultPreview } from '@cv/core/types/mcp-result'
 import {
   type FileImageMetadata,
@@ -10,9 +6,18 @@ import {
 } from '@cv/core/workspace/read-image'
 
 import type { Id } from '../../_generated/dataModel'
+import type { StoredExecResult } from '../workspaceExec/resultRefs'
 
 /** Size threshold for tool outputs to be offloaded as blobs to the storage. */
 export const OFFLOAD_THRESHOLD = 8_000
+
+/** Detects fields that Convex can't store inline in a JSON tool result. */
+export function hasReservedOutputKeys(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  return Object.entries(value).some(([key, child]) =>
+    key.startsWith('$') || hasReservedOutputKeys(child)
+  )
+}
 
 const PREVIEW_STRING_HEAD = 1_500
 const PREVIEW_STRING_TAIL = 1_500
@@ -26,6 +31,7 @@ type ToolPartRecord = {
   preliminary?: boolean
   toolCallId?: string
   outputRef?: Id<'_storage'>
+  storedExecResults?: StoredExecResult[]
 }
 
 function asRecord(part: unknown): ToolPartRecord | null {
@@ -45,7 +51,7 @@ export function isFileImagePart(
 ): part is ToolPartRecord & { output: FileImageMetadata } {
   const record = asRecord(part)
   return (
-    record?.type === READ_FILE_TOOL_PART_TYPE &&
+    record?.type === ToolNames.READ_FILE_TOOL_PART_TYPE &&
     record.state === 'output-available' &&
     (record.output as { kind?: unknown } | null)?.kind === 'image'
   )
@@ -77,8 +83,8 @@ export function isOffloadableToolPart(part: unknown): part is ToolPartRecord {
 
 function isPendingShellOutput(record: ToolPartRecord) {
   if (
-    record.type !== SHELL_TOOL_PART_TYPE &&
-    record.type !== SHELL_OUTPUT_TOOL_PART_TYPE
+    record.type !== ToolNames.SHELL_TOOL_PART_TYPE &&
+    record.type !== ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE
   )
     return false
   const output = record.output as { waitUntil?: unknown } | null
@@ -141,6 +147,10 @@ export function collectToolOutputStorageIds(
   const ids: Id<'_storage'>[] = []
   for (const part of parts) {
     if (hasOutputRef(part)) ids.push(part.outputRef)
+    const record = asRecord(part)
+    if (record?.type === ToolNames.EXEC_TOOL_PART_TYPE) {
+      for (const ref of record.storedExecResults ?? []) ids.push(ref.storageId)
+    }
   }
   return ids
 }

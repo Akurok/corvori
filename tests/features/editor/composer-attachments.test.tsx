@@ -88,11 +88,11 @@ function file(name = 'same.txt') {
   return new File(['identical content'], name, { type: 'text/plain' })
 }
 
-test('adding a large archive uses file metadata without reading its contents', async () => {
+test('adding a large archive only reads a bounded sample', async () => {
   await mount()
   const archive = new File([], 'backup.zip', { type: 'application/zip' })
   Object.defineProperty(archive, 'size', { value: 1_272_925_388 })
-  const read = spyOn(FileReader.prototype, 'readAsDataURL')
+  const slice = spyOn(archive, 'slice')
   try {
     await act(async () => {
       await attachments.addFiles([archive])
@@ -100,13 +100,14 @@ test('adding a large archive uses file metadata without reading its contents', a
     const [part] = attachments.fileParts
     expect(part).toMatchObject({
       filename: 'backup.zip',
-      mediaType: 'application/zip',
+      mediaType: 'application/octet-stream',
     })
     expect(attachments.files[0]?.byteLength).toBe(archive.size)
     expect(attachments.originalFiles[part!.id]).toBe(archive)
-    expect(read).not.toHaveBeenCalled()
+    expect(slice).toHaveBeenCalledTimes(1)
+    expect(slice).toHaveBeenCalledWith(0, 256 * 1024)
   } finally {
-    read.mockRestore()
+    slice.mockRestore()
   }
 })
 

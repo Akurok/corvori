@@ -1,15 +1,20 @@
-import { KILL_SHELL_TOOL_NAME, SHELL_OUTPUT_TOOL_NAME, SHELL_TOOL_NAME } from '@cv/core/const'
+import { normalizeToolDescription } from '@cv/core/approval-presentation'
 import { hasShellPrefixGrant, literalPowerShellCandidate, mixedShellPipeline } from '@cv/core/shell/direct-command'
+import { scopedShellOperands } from '@cv/core/shell/scoped-operands'
 import { stableStringify } from '@cv/core/stable-json'
+import * as ToolNames from '@cv/core/tool-names'
 import { shellToolDescription, TOOL_DESCRIPTIONS } from '@cv/core/types'
 import type { ShellToolOutput, ToolApprovals } from '@cv/core/types/tools'
-import { parseScopedPath } from '@cv/core/workspace/scoped-path'
+import { isScopedPath, parseScopedPath } from '@cv/core/workspace/scoped-path'
 
 import { ToolError } from '../../errors'
 import { analyzeShellPathCandidates, isUnrestrictedAccess } from '../../lib/tool/approval'
 import { postSidecar } from '../sidecar'
 import { type WatchedJobRef, workspaceArgs, type WorkspaceToolContext } from './context'
 import { approvalsForFilesystemCall } from './filesystemApprovals'
+import { bindPathArguments } from './mcpArguments'
+import type { McpOperationContext } from './mcpOperation'
+import { resolveScopedArguments } from './scopedArguments'
 import { executeShellJob, executeShellOutput, killShell, type ShellJobInput, shellLaunchRequest, type ShellOutputInput, shellToModelOutput } from './shell'
 import { killShellFields, shellFields, shellOutputFields, shellRetryField } from './shellFields'
 import { shellLaunchPolicy, shellNeedsApproval, workspaceSandbox } from './shellLaunchPolicy'
@@ -19,7 +24,10 @@ const dockerDescription =
   ' Commands run in a Linux container. Use $WORKSPACE_DIR for the projected'
   + ' checkout. The cwd argument uses the host path.'
 
-export async function createShellTool(context: WorkspaceToolContext) {
+export async function createShellTool(
+  context: WorkspaceToolContext,
+  binding?: Pick<McpOperationContext, 'ctx' | 'execution' | 'messageId'>,
+) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
   const fallbackRequests = new Map<string, string>()
@@ -41,15 +49,40 @@ export async function createShellTool(context: WorkspaceToolContext) {
       shell: context.shell,
     }
 
+  async function checkAliases(input: ShellJobInput, toolCallId: string) {
+    const operands = scopedShellOperands(input.cmd, docker ? 'sh' : hostShell)
+    const paths = [...new Set(operands.map(({ path }) => path))]
+    if (input.cwd && isScopedPath(input.cwd) && !paths.includes(input.cwd)) {
+      paths.push(input.cwd)
+    }
+    if (!paths.length || !binding) return
+    const resolved = await resolveScopedArguments(binding.ctx,
+      binding.execution, paths, (await context.approvals?.())?.paths, true)
+    const saved = {
+      toolCallId,
+      target: ['shell', hostShell, docker],
+      input,
+      args: resolved.map(({ path }) => path),
+      authority: resolved.map(({ authority }) => authority),
+    }
+    return {
+      targets: paths.map((alias, index) => ({
+        alias,
+        target: resolved[index]!.path,
+      })),
+      bind: (create: boolean) => bindPathArguments(binding, saved, create),
+    }
+  }
+
   function hasHostPrefix(input: ShellJobInput, approvals?: ToolApprovals) {
     // The sidecar validates newly qualified commands with the selected engine.
     if (
       qualified && !context.allowInteractiveShells
-      && input.command.includes('|')
-      && literalPowerShellCandidate(input.command)
+      && input.cmd.includes('|')
+      && literalPowerShellCandidate(input.cmd)
     ) return false
     return workspaceShell && !input.retry
-      && hasShellPrefixGrant(input.command, approvals?.shell, hostShell)
+      && hasShellPrefixGrant(input.cmd, approvals?.shell, hostShell)
   }
 
   async function needsLaunchApproval(
@@ -108,7 +141,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
       const approved = requestedFallback === stableStringify(input)
         && (await context.manuallyApproved?.({
           id: toolCallId,
-          name: SHELL_TOOL_NAME,
+          name: ToolNames.SHELL_TOOL_NAME,
           input,
         }))
       if (!approved) {
@@ -150,7 +183,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
     const canSplit = mixedPipeline && sandbox && !planMode && !retry
       && !pathApproved && !context.allowInteractiveShells
     const pipeline = canSplit
-      ? mixedShellPipeline(input.command, approvals?.shell, hostShell)
+      ? mixedShellPipeline(input.cmd, approvals?.shell, hostShell)
       : undefined
 
     return {
@@ -162,26 +195,27 @@ export async function createShellTool(context: WorkspaceToolContext) {
           ? approvals?.shell
           : pipeline?.matchingPrefixes,
         retry,
-        bindSessionDir: shouldBindSessionDir(input.command, context),
+        bindSessionDir: shouldBindSessionDir(input.cmd, context),
       },
     }
   }
 
-  const description = shellToolDescription(
-    docker ? '/bin/bash' : context.shell,
-    context.hasAgentHome ?? !!context.workspace?.agentHome,
-  )
+  const description = shellToolDescription(docker ? '/bin/bash' : context.shell)
+  const fields = sandboxAvailable && !docker
+    ? { ...shellFields, retry: shellRetryField }
+    : shellFields
 
   return tool<ShellJobInput, ShellToolOutput, never>({
     description: docker ? description + dockerDescription : description,
-    inputSchema: z.strictObject(sandboxAvailable && !docker
-      ? { ...shellFields, retry: shellRetryField }
-      : shellFields),
+    inputSchema: z.preprocess(normalizeToolDescription, z.strictObject(fields)),
     needsApproval: async (input, execution) => {
+      const aliases = await checkAliases(input, execution?.toolCallId ?? '')
       if (!input.retry) {
-        return workspaceShell
-          ? needsLaunchApproval(input, context, execution.toolCallId)
-          : shellNeedsApproval(input.command, context, input.cwd)
+        const needsApproval = workspaceShell
+          ? await needsLaunchApproval(input, context, execution.toolCallId)
+          : await shellNeedsApproval(input.cmd, context, input.cwd)
+        await aliases?.bind(needsApproval)
+        return needsApproval
       }
 
       const { job, options } = await launch(
@@ -190,7 +224,7 @@ export async function createShellTool(context: WorkspaceToolContext) {
         await context.approvals?.(),
       )
 
-      if (!input.cwd || !input.description?.trim()) {
+      if (!input.cwd || !input.desc?.trim()) {
         throw new ToolError(
           'A retry requires the original working directory and a reason for running outside the sandbox',
         )
@@ -198,16 +232,23 @@ export async function createShellTool(context: WorkspaceToolContext) {
 
       await postSidecar(
         '/shell/retry/check',
-        shellLaunchRequest(job, input, options),
+        shellLaunchRequest(job, input, {
+          ...options,
+          scopedPaths: aliases?.targets,
+        }),
       )
+
+      await aliases?.bind(true)
 
       return true
     },
     toModelOutput: shellToModelOutput,
     execute: async function*(input, { abortSignal, toolCallId }) {
+      const aliases = await checkAliases(input, toolCallId)
+      await aliases?.bind(false)
       const approvals = await approvalsForFilesystemCall(
         context,
-        { id: toolCallId, name: SHELL_TOOL_NAME, input },
+        { id: toolCallId, name: ToolNames.SHELL_TOOL_NAME, input },
         (current) => needsLaunchApproval(input, current, toolCallId),
       )
       const { job, options } = await launch(input, toolCallId, approvals)
@@ -217,19 +258,19 @@ export async function createShellTool(context: WorkspaceToolContext) {
           job,
           {
             ...input,
-            wait_seconds: shellWaitSeconds(input.wait_seconds),
+            wait: shellWaitSeconds(input.wait),
           },
           {
             abortSignal,
             ...options,
+            scopedPaths: aliases?.targets,
             windowDeadline: context.shellWindowDeadline,
             onStarted: context.bindShell
-              && ((jobId) =>
-                context.bindShell!(jobId, toolCallId, input.command)),
+              && ((jobId) => context.bindShell!(jobId, toolCallId, input.cmd)),
           },
         ),
         context,
-        { command: input.command, toolCallId },
+        { command: input.cmd, toolCallId },
       )
     },
   })
@@ -249,14 +290,14 @@ function shouldBindSessionDir(
 export async function createShellOutputTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool<ShellOutputInput, ShellToolOutput, never>({
-    description: TOOL_DESCRIPTIONS[SHELL_OUTPUT_TOOL_NAME],
-    inputSchema: z.object(shellOutputFields),
+    description: TOOL_DESCRIPTIONS[ToolNames.SHELL_OUTPUT_TOOL_NAME],
+    inputSchema: z.strictObject(shellOutputFields),
     toModelOutput: shellToModelOutput,
     execute: async function*(input, { abortSignal }) {
       const ref = await requireShellReference(context, input.jobId)
       const { jobId } = ref
       const wait = input.offset === undefined
-        ? shellWaitSeconds(input.wait_seconds)
+        ? shellWaitSeconds(input.wait)
         : 0
       const jobContext = workspaceArgs(context)
       if (wait > 0) await context.releaseJob?.(jobId)
@@ -279,7 +320,7 @@ export async function createShellOutputTool(context: WorkspaceToolContext) {
         )
         : executeShellOutput(
           jobContext,
-          { ...input, jobId, wait_seconds: 0 },
+          { ...input, jobId, wait: 0 },
           options,
         )
 
@@ -295,7 +336,7 @@ export async function createShellOutputTool(context: WorkspaceToolContext) {
 export async function createKillShellTool(context: WorkspaceToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: TOOL_DESCRIPTIONS[KILL_SHELL_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.KILL_SHELL_TOOL_NAME],
     inputSchema: z.object(killShellFields),
     execute: async ({ jobId: handle }) => {
       const { jobId } = await requireShellReference(context, handle)

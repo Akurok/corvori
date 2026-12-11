@@ -15,12 +15,14 @@ import type {
   McpCatalogPublishArgs,
 } from '@cv/convex/validators/mcpCatalogs'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
+import { MAX_MCP_STDERR_CHARS } from '@cv/core/types/mcp'
 import {
   MAX_MCP_CATALOG_BYTES,
   MAX_MCP_CATALOG_TOOLS,
 } from '@cv/core/types/mcp-catalog'
 
 import { launchConnection } from '../launch'
+import { assertUniquePublishedNames } from '../nameConflicts'
 import { revokeRestrictedTargets } from '../policyRevocation'
 import { isAuthorized, runtimeScope } from '../runtime'
 import { available } from './access'
@@ -59,11 +61,11 @@ export async function ownedServer(
 /** Reserves a refresh without changing the usable catalog. */
 export async function begin(ctx: AuthMutationCtx, args: McpCatalogBeginArgs) {
   const server = await ownedServer(ctx, args.serverId)
-  if (server.toolkitId) error('Toolkit servers are discovered by agents', 403)
+  if (server.toolkitId) error('Use Test connection in Toolkits settings', 403)
   return beginRefresh(ctx, server)
 }
 
-async function beginRefresh(ctx: MutationCtx, server: Doc<'mcpServers'>) {
+export async function beginRefresh(ctx: MutationCtx, server: Doc<'mcpServers'>) {
   const revisions = await ctx.db
     .query('mcpCatalogs')
     .withIndex('by_serverId', (q) => q.eq('serverId', server._id))
@@ -100,6 +102,7 @@ async function beginRefresh(ctx: MutationCtx, server: Doc<'mcpServers'>) {
     pendingCatalogId: catalogId,
     catalogRetryAt: undefined,
     catalogError: undefined,
+    catalogStartupStderr: undefined,
   })
   await ctx.scheduler.runAfter(
     30 * 60_000,
@@ -114,6 +117,11 @@ async function beginRefresh(ctx: MutationCtx, server: Doc<'mcpServers'>) {
 export async function launch(ctx: QueryCtx, args: McpCatalogIdArgs) {
   const catalog = await staging(ctx, args.catalogId)
   const server = (await ctx.db.get(catalog.serverId))!
+  if (server.toolkitId && !catalog.runtimeId) {
+    const owner = await ctx.db.get(server.ownerId)
+    if (!server.enabled || !minRole(owner?.role, 'admin'))
+      error('Toolkit connection check was revoked', 403)
+  }
   return launchConnection(ctx, server, {
     allowWorkspaceTemplate: !!catalog.runtimeId,
   })
@@ -207,6 +215,12 @@ export async function publish(ctx: MutationCtx, args: McpCatalogPublishArgs) {
     previous?.fingerprint === args.fingerprint &&
     previous.configRevision === catalog.configRevision
 
+  const servers = await ctx.db
+    .query('mcpServers')
+    .withIndex('by_ownerId_order', (q) => q.eq('ownerId', catalog.ownerId))
+    .collect()
+  await assertUniquePublishedNames(ctx, catalog, servers)
+
   if (unchangedDefinitions) {
     await ctx.db.patch(catalog._id, { state: 'redundant' })
     await ctx.db.patch(catalog.serverId, {
@@ -220,7 +234,7 @@ export async function publish(ctx: MutationCtx, args: McpCatalogPublishArgs) {
     return previous._id
   }
 
-  await assertActiveCapacity(ctx, catalog)
+  assertActiveCapacity(servers, catalog)
   await ctx.db.patch(catalog._id, {
     state: 'ready',
     fingerprint: args.fingerprint,
@@ -254,6 +268,7 @@ export async function fail(ctx: MutationCtx, args: McpCatalogFailureArgs) {
     await ctx.db.patch(server._id, {
       pendingCatalogId: undefined,
       catalogError: message,
+      catalogStartupStderr: args.startupStderr?.slice(-MAX_MCP_STDERR_CHARS),
       catalogRetryAt: Date.now() + 60_000,
     })
   }
@@ -450,14 +465,10 @@ async function assertRuntimeCurrent(
   }
 }
 
-async function assertActiveCapacity(
-  ctx: QueryCtx,
+function assertActiveCapacity(
+  servers: Doc<'mcpServers'>[],
   catalog: Doc<'mcpCatalogs'>,
 ) {
-  const servers = await ctx.db
-    .query('mcpServers')
-    .withIndex('by_ownerId_order', (q) => q.eq('ownerId', catalog.ownerId))
-    .collect()
   const otherCount = servers
     .filter((server) => server._id !== catalog.serverId)
     .reduce((sum, server) => sum + (server.catalogCount ?? 0), 0)

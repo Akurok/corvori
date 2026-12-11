@@ -26,6 +26,12 @@ import { TableCell } from '@tiptap/extension-table-cell'
 import { TableHeader } from '@tiptap/extension-table-header'
 import { TableRow } from '@tiptap/extension-table-row'
 
+/** Require a URL prefix or email address before linking a Linkify match. */
+function shouldAutoLink(text: string): boolean {
+  return /^(?:[a-z][a-z\d+.-]*:\/\/|www\.|mailto:)/i.test(text)
+    || /^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/.test(text)
+}
+
 export type EditorKitOptions = {
   /**
    * Adds math tokenizing and preview. Pass the current mode even when it is
@@ -41,6 +47,8 @@ export type EditorKitOptions = {
   placeholder?: string
   /** Highlight delay for code blocks while typing. */
   debounce?: number
+  /** Keeps loaded trailing blank lines and appends space after terminal blocks. */
+  trailingLines?: boolean
   /**
    * Stores a block break as a single newline rather than a blank line, which
    * copied text follows (see `serializeBlocksToMarkdown`).
@@ -55,17 +63,22 @@ export function editorKit({
   sourceLinks = false,
   placeholder,
   debounce,
+  trailingLines = true,
   collapseBlocks = false,
 }: EditorKitOptions = {}): Extensions {
   return [
     LineStarterKit.configure({
       codeBlock: false,
       hardBreak: false,
-      trailingNode: { notAfter: ['bulletList', 'orderedList'] },
+      // Enter can create a paragraph after these blocks as needed.
+      trailingNode: trailingLines && {
+        notAfter: ['bulletList', 'orderedList', 'heading'],
+      },
       sourceLinks,
       link: {
         protocols: ['attachment'],
         openOnClick: false,
+        shouldAutoLink,
         ...(sourceLinks ? { autolink: false, linkOnPaste: false } : {}),
       },
     }),
@@ -78,7 +91,10 @@ export function editorKit({
     }),
     SourceMarkdown,
     InlineSource.configure({ sourceLinks }),
-    EditableLines.configure({ collapseBlocks }),
+    EditableLines.configure({
+      collapseBlocks,
+      trimTrailingBlankLinesOnLoad: !trailingLines,
+    }),
     ProseCaret,
     ...(math
       ? [MarkdownMath, MathDecoration.configure({ mathMode: math })]

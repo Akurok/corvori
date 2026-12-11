@@ -1,43 +1,53 @@
+import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
+import { transcriptExecPart } from '@cv/core/workspace/exec'
 import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
 const pathOverlap = new URLSearchParams(location.search).has('pathOverlap')
+const sessionApprovalPaths = new URLSearchParams(location.search).has(
+  'sessionApprovalPaths',
+)
+const sessionRoot = '/data/sidecar/sessions/parent'
 
 type Part = {
   approvalPathStatus?: 'paths'
+  approvalPaths?: string[]
+  approvalSessionRoot?: string
   approvalRecheck?: string
   type: 'tool-shell'
-  wireCall?: { name: string; input: unknown }
   toolCallId: string
-  input: { command: string }
+  input: { cmd: string; cwd?: string }
   state: string
   approval: { id: string; approved?: boolean; note?: string }
 }
 
 const part = (id: string): Part => ({
   type: 'tool-shell',
-  toolCallId: id,
-  ...(new URLSearchParams(location.search).has('dispatched')
-    ? {
-        wireCall: {
-          name: 'call_tool',
-          input: {
-            name: 'shell',
-            arguments: { command: `git push origin ${id}` },
-          },
-        },
-      }
-    : {}),
+  toolCallId: workspaceExec ? 'cell/workspace/' + id : id,
   ...(pathOverlap && { approvalPathStatus: 'paths' }),
-  input: { command: `git push origin ${id}` },
+  ...(sessionApprovalPaths && {
+    approvalPathStatus: 'paths',
+    approvalPaths: [
+      `${sessionRoot}/tasks/report.txt`,
+      `${sessionRoot}-other/report.txt`,
+    ],
+    approvalSessionRoot: sessionRoot,
+  }),
+  input: {
+    cmd: `git push origin ${id}`,
+    ...(sessionApprovalPaths && { cwd: sessionRoot }),
+  },
   state: 'approval-requested',
   approval: { id },
 })
 
+const workspaceExec = new URLSearchParams(location.search).has(
+  'workspaceExec',
+)
 const hasLocalApproval = new URLSearchParams(location.search).has('localApproval') // prettier-ignore
 const hasQuestion = new URLSearchParams(location.search).has('question')
 const hasParentRequest = hasLocalApproval || hasQuestion
@@ -96,6 +106,23 @@ const sent: WindowMessage[] = savedPreview
   ? JSON.parse(sessionStorage.getItem('saved-preview-messages') ?? '[]')
   : []
 let attachmentCount = 0
+const uploadedFiles = new Map<string, Map<string, File>>()
+const xhrSend = XMLHttpRequest.prototype.send
+XMLHttpRequest.prototype.send = function(body) {
+  if (body instanceof File) {
+    const rememberFile = () => {
+      if (this.readyState !== XMLHttpRequest.DONE) return
+      this.removeEventListener('readystatechange', rememberFile)
+      const { storageId } = this.response ?? {}
+      if (typeof storageId !== 'string') return
+      const files = uploadedFiles.get(storageId) ?? new Map<string, File>()
+      files.set(body.name, body)
+      uploadedFiles.set(storageId, files)
+    }
+    this.addEventListener('readystatechange', rememberFile)
+  }
+  xhrSend.call(this, body)
+}
 let attachmentUrlsReady = false
 let typingCount = Number(
   new URLSearchParams(location.search).get('typing') ?? 0,
@@ -236,6 +263,10 @@ function query(name: string, args: Record<string, unknown>) {
         : 'admin',
     }
   if (name === 'settings:get') return DEFAULT_SETTINGS
+  if (name === 'sessionAgents:list' && sessionId === 'parent') {
+    const userOnly = new URLSearchParams(location.search).has('userOnly')
+    return userOnly ? [] : [{ _id: 'agent', name: 'Writer' }]
+  }
   if (name === 'sessions:get')
     return {
       _id: sessionId,
@@ -261,7 +292,28 @@ function query(name: string, args: Record<string, unknown>) {
   }
   if (name === 'chat:processingMessageSegments') {
     const request = requests.find((request) => request.sessionId === sessionId)
-    const parts = sessionId === 'parent' && hasQuestion ? [questionPart] : request?.parts // prettier-ignore
+    let parts: unknown[] | undefined = sessionId === 'parent' && hasQuestion
+      ? [questionPart]
+      : request?.parts
+    if (workspaceExec && sessionId === 'parent' && parts) {
+      parts = [
+        {
+          type: 'tool-exec',
+          toolCallId: 'cell',
+          state: 'input-available',
+          input: { code: 'PRIVATE_SCRIPT_SOURCE' },
+        },
+        {
+          type: 'tool-read_file',
+          toolCallId: 'cell/workspace/read',
+          scriptId: 'cell',
+          input: { path: 'package.json' },
+          state: 'output-available',
+          output: 'workspace file contents',
+        },
+        ...parts,
+      ].map(transcriptExecPart)
+    }
     return parts
       ? [
           {
@@ -403,13 +455,34 @@ async function respond(
 }
 
 export const approvalFixtureClient = {
-  async action(reference: FunctionReference<'action'>) {
+  async action(
+    reference: FunctionReference<'action'>,
+    args: Record<string, unknown>,
+  ) {
     const name = getFunctionName(reference)
-    if (name === 'actions/attachments:confirmImage')
+    if (name === 'actions/workspaces:listFiles') {
+      return {
+        files: ['session://report.txt', 'agent://private.txt'],
+        truncated: false,
+      }
+    }
+    if (name === 'actions/attachments:confirm') {
+      mutations.push({ name, args })
+      const { filename, storageId } = args as {
+        filename: string
+        storageId: string
+      }
+      const files = uploadedFiles.get(storageId)
+      const file = files?.get(filename) ?? files?.values().next().value
+      if (!file) throw new Error(`Fixture upload missing for ${filename}`)
+      const { mediaType, imageDimensions } = await analyzeLocalAttachment(file)
       return {
         id: `attachment-${++attachmentCount}`,
-        imageDimensions: { width: 16, height: 16 },
+        filename,
+        mediaType,
+        imageDimensions,
       }
+    }
     throw new Error(`Unexpected action: ${name}`)
   },
   watchQuery(
@@ -468,8 +541,6 @@ export const approvalFixtureClient = {
     } else if (name === 'chat:discardAttachmentSend') {
       notify()
       return
-    } else if (name === 'attachments:confirm') {
-      return `attachment-${++attachmentCount}`
     } else if (name === 'attachments:remove') {
       return
     } else if (name === 'chat:stopStream' || name === 'subagents:stop') {

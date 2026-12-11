@@ -4,25 +4,14 @@ import type { SessionSummary } from '@cv/convex/model/session/types'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
 import type { ReplyQuote } from '@cv/convex/validators/messages'
 import type { TokenUsage } from '@cv/convex/validators/providers'
-import type {
-  ApproveToolArgs as CoreApproveToolArgs,
-  CreateAgentArgs as CoreCreateAgentArgs,
-  SessionListItem as CoreSessionListItem,
-  SessionMember as CoreSessionMember,
-  SessionParticipant as CoreSessionParticipant,
-  UpdateAgentArgs as CoreUpdateAgentArgs,
-  MessageRole,
-} from '@cv/core/types'
+import type { ApproveToolArgs as CoreApproveToolArgs, CreateAgentArgs as CoreCreateAgentArgs, MessageRole, SessionListItem as CoreSessionListItem, SessionMember as CoreSessionMember, SessionParticipant as CoreSessionParticipant, UpdateAgentArgs as CoreUpdateAgentArgs } from '@cv/core/types'
 import type { ChatStatus, FileUIPart, UIMessage } from 'ai'
 import type { FunctionReturnType } from 'convex/server'
 
 export type { UIMessage }
 export type * from '@cv/core/types'
 
-export type SessionMember = CoreSessionMember<
-  Doc<'userSessions'>,
-  Id<'avatars'>
->
+export type SessionMember = CoreSessionMember<Doc<'userSessions'>, Id<'avatars'>>
 
 export type SessionParticipant = CoreSessionParticipant<
   Id<'users'>,
@@ -71,31 +60,33 @@ export type MessageSegmentInfo = {
   linkPreviews?: TranscriptLinkPreview[]
 }
 
-export type MessageRecord = Pick<
-  Doc<'messages'>,
-  | 'clientSendId'
-  | 'sender'
-  | 'senderName'
-  | 'type'
-  | 'hidden'
-  | 'extra'
-  | 'replyTo'
-  | 'selectedVersion'
-  | 'versionCount'
-  | 'hasChanges'
-  | '_creationTime'
-  | 'position'
-> & {
-  metadata?: Pick<MessageMetadata, 'error' | 'warnings' | 'usage' | 'recalledMemories'>
-  /** Sum of the loaded segments' serialized sizes. */
-  sizeBytes: number
-  segments: MessageSegmentInfo[]
-  /** Total files for an attachment-only message across all selected segments. */
-  attachmentReplyCount?: number
-  /** Whether older segments of this message exist but aren't loaded. */
-  hasOlderSegments: boolean
-  hasNewerSegments: boolean
-}
+export type MessageRecord =
+  & Pick<
+    Doc<'messages'>,
+    | 'clientSendId'
+    | 'sender'
+    | 'senderName'
+    | 'type'
+    | 'hidden'
+    | 'extra'
+    | 'replyTo'
+    | 'selectedVersion'
+    | 'versionCount'
+    | 'hasChanges'
+    | '_creationTime'
+    | 'position'
+  >
+  & {
+    metadata?: Pick<MessageMetadata, 'error' | 'warnings' | 'usage' | 'recalledMemories'>
+    /** Sum of the loaded segments' serialized sizes. */
+    sizeBytes: number
+    segments: MessageSegmentInfo[]
+    /** Total files for an attachment-only message across all selected segments. */
+    attachmentReplyCount?: number
+    /** Whether older segments of this message exist but aren't loaded. */
+    hasOlderSegments: boolean
+    hasNewerSegments: boolean
+  }
 
 export type SessionMessage = {
   message: UIMessage
@@ -124,11 +115,14 @@ export type SharedAttachment = NonNullable<
 export type PendingFilePart = FileUIPart & {
   id: string
   share?: SharedAttachment
+  canEmbed?: boolean
 }
 
 export type PendingMessage = {
   content: string
   files: PendingFilePart[]
+  /** Attachment occurrences approved for embedding in the provider request. */
+  embeddedFileIds?: string[]
   role?: MessageRole
   /** Original files keyed by attachment occurrence ID. */
   originalFiles?: Record<string, File>
@@ -146,6 +140,7 @@ export type ReplyTarget = ReplyQuote & {
 
 export type ToolMetadata = {
   name: string
+  selectionKey?: string
   label?: string
   description?: string
   category?: string

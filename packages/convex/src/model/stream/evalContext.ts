@@ -1,5 +1,6 @@
 'use node'
 
+import { mcpExecutionAlias } from '@cv/core/mcp-tool-selection'
 import type { EvalContext } from '@cv/core/interpreter/types'
 import { parseModelReference } from '@cv/core/model-reference'
 import { toDisplayName, toOptionalName } from '@cv/core/utils/names'
@@ -53,7 +54,7 @@ export function buildEvalContext({
     modelName:
       model?.label ??
       (model ? parseModelReference(model.id).modelId : undefined),
-    tools: toolNames,
+    tools: toolNames.map(name => mcpExecutionAlias(name) ?? name),
     isAdmin: minRole(invoker.role, 'admin'),
     userCount,
     agentCount,

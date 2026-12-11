@@ -3,9 +3,10 @@ import { useFilePreviews } from '@/hooks/file-previews'
 import { buildFileItemFromPart } from '@/lib/chat/parts'
 import { api } from '@cv/convex/_generated/api'
 import type { ReplyQuote } from '@cv/convex/validators/messages'
+import { attachmentKind } from '@cv/core/attachment-analysis'
 import { useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
-import { FileIcon } from 'lucide-react'
+import { FileIcon } from '@/components/ui/icons'
 import { useMemo, useState } from 'react'
 
 type ReplyFile = NonNullable<
@@ -31,17 +32,18 @@ function AttachmentThumbnail({ file }: { file: ReplyFile }) {
   )
   const urls = useAttachmentUrls(ids)
   const resolved = attachmentId ? urls[attachmentId] : undefined
-  const items = useMemo(
-    () => [
-      buildFileItemFromPart(
-        file,
+  const items = useMemo(() => {
+    const mediaType = resolved?.mediaType ?? file.mediaType
+    return [{
+      ...buildFileItemFromPart(
+        { ...file, mediaType },
         attachmentId ?? file.url,
         resolved?.url ?? undefined,
         resolved?.previewUrl ?? undefined,
       ),
-    ],
-    [file, attachmentId, resolved?.url, resolved?.previewUrl],
-  )
+      attachmentKind: attachmentId ? attachmentKind(mediaType) : undefined,
+    }]
+  }, [file, attachmentId, resolved])
   const [preview] = useFilePreviews(items)
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const src = preview.thumbnailUrl

@@ -14,6 +14,7 @@ import { AvatarUrlProvider } from '@/hooks/chat/avatars'
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { StreamStoreProvider } from '@/hooks/chat/stream'
 import { useView, useViewCloseGuard } from '@/hooks/view'
+import type { PendingMessage } from '@/lib/chat/types'
 import { applyTheme, exportSchemeCss } from '@/lib/theme'
 import { generateThemeCss } from '@/lib/theme-worker'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
@@ -35,11 +36,11 @@ function SessionThemeFixture() {
   const activeSessionId = useActiveSessionId()
   return (
     <>
-      <output aria-label="Current session">{activeSessionId}</output>
-      <Link href="?fixture=empty-chat&shellTheme&id=agent-1">
+      <output aria-label='Current session'>{activeSessionId}</output>
+      <Link href='?fixture=empty-chat&shellTheme&id=agent-1'>
         Switch to themed agent
       </Link>
-      <Link href="?fixture=empty-chat&shellTheme&id=agent-2">
+      <Link href='?fixture=empty-chat&shellTheme&id=agent-2'>
         Switch to unthemed agent
       </Link>
       <button
@@ -70,25 +71,25 @@ function SessionThemeFixture() {
 
 function CreateSessionFixture() {
   const sessionId = useActiveSessionId()
-  const [firstMessage, setFirstMessage] = useState('')
+  const [firstMessage, setFirstMessage] = useState<PendingMessage>()
   const [handoffs, setHandoffs] = useState(0)
   if (!sessionId) {
     return (
       <>
         {params.has('deferCreate') && (
-          <Link href="/?id=other-session">Other session</Link>
+          <Link href='/?id=other-session'>Other session</Link>
         )}
         <EmptyChat
           onFirstMessage={(message) => {
             setHandoffs((count) => count + 1)
-            setFirstMessage(message.content)
+            setFirstMessage(message)
           }}
         />
       </>
     )
   }
   return (
-    <div className="w-full">
+    <div className='w-full'>
       {params.has('deferCreate') && (
         <button
           onClick={() => window.dispatchEvent(new Event('complete-create'))}
@@ -96,13 +97,16 @@ function CreateSessionFixture() {
           Complete creation
         </button>
       )}
-      <output aria-label="First-message handoffs">{handoffs}</output>
-      <output aria-label="Opening message">{firstMessage || 'None'}</output>
-      <output aria-label="Session create calls">
+      <output aria-label='First-message handoffs'>{handoffs}</output>
+      <output aria-label='Opening message'>{firstMessage?.content || 'None'}</output>
+      <output aria-label='Embedded attachment count'>
+        {firstMessage?.embeddedFileIds?.length ?? 0}
+      </output>
+      <output aria-label='Session create calls'>
         {JSON.stringify(sentMessages)}
       </output>
       <ChatComposer
-        status="ready"
+        status='ready'
         hideTokenWidget
         draftKey={sessionId}
         onSubmit={() => {}}
@@ -122,25 +126,21 @@ function TaskNavigationFixture() {
   })
 
   return (
-    <div className="w-full">
-      <Link href="/tasks">Open tasks</Link>
-      {path.startsWith('/tasks') ? (
-        <TasksPage />
-      ) : (
+    <div className='w-full'>
+      <Link href='/tasks'>Open tasks</Link>
+      {path.startsWith('/tasks') ? <TasksPage /> : (
         <>
-          <output aria-label="Current session">{sessionId}</output>
-          {view.active ? (
-            <button onClick={() => setDirty(true)}>Edit settings</button>
-          ) : (
-            <button onClick={() => view.open('profile')}>Open settings</button>
-          )}
+          <output aria-label='Current session'>{sessionId}</output>
+          {view.active
+            ? <button onClick={() => setDirty(true)}>Edit settings</button>
+            : <button onClick={() => view.open('profile')}>Open settings</button>}
         </>
       )}
       <ConfirmDialog
         open={guard.pending}
-        title="Discard settings changes?"
-        confirmText="Discard"
-        cancelText="Keep editing"
+        title='Discard settings changes?'
+        confirmText='Discard'
+        cancelText='Keep editing'
         onConfirm={guard.confirm}
         onCancel={guard.cancel}
       />
@@ -159,29 +159,33 @@ export function EmptyChatFixture() {
     <ConvexProviderWithAuth client={emptyChatClient} useAuth={useFixtureAuth}>
       <ConvexQueryCacheProvider>
         <StreamStoreProvider>
-          <main className="bg-background text-foreground flex min-h-dvh w-full">
-            {params.has('taskNavigation') ? (
-              <TaskNavigationFixture />
-            ) : shellTheme ? (
-              <SessionThemeFixture />
-            ) : params.has('createSession') ? (
-              <LightboxProvider>
-                <CreateSessionFixture />
-              </LightboxProvider>
-            ) : params.has('joinSession') ? (
-              <>
-                <AvatarUrlProvider />
-                <JoinSessionButton />
-              </>
-            ) : params.has('withNavigation') ? (
-              <ChatSearchProvider>
-                <NotificationProvider>
-                  <ChatSidebars className="min-w-0 flex-1">{chat}</ChatSidebars>
-                </NotificationProvider>
-              </ChatSearchProvider>
-            ) : (
-              chat
-            )}
+          <main className='bg-background text-foreground flex min-h-dvh w-full'>
+            {params.has('taskNavigation')
+              ? <TaskNavigationFixture />
+              : shellTheme
+              ? <SessionThemeFixture />
+              : params.has('createSession')
+              ? (
+                <LightboxProvider>
+                  <CreateSessionFixture />
+                </LightboxProvider>
+              )
+              : params.has('joinSession')
+              ? (
+                <>
+                  <AvatarUrlProvider />
+                  <JoinSessionButton />
+                </>
+              )
+              : params.has('withNavigation')
+              ? (
+                <ChatSearchProvider>
+                  <NotificationProvider>
+                    <ChatSidebars className='min-w-0 flex-1'>{chat}</ChatSidebars>
+                  </NotificationProvider>
+                </ChatSearchProvider>
+              )
+              : chat}
           </main>
         </StreamStoreProvider>
       </ConvexQueryCacheProvider>

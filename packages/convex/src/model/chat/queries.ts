@@ -4,6 +4,7 @@ import {
 } from '@cv/core/const'
 import { attachmentReplyCount } from '@cv/core/reply-quote'
 import { serializedSize } from '@cv/core/utils/size'
+import { isSavedExecResult, transcriptExecPart } from '@cv/core/workspace/exec'
 import { type IndexKey, getPage } from 'convex-helpers/server/pagination'
 import type { PaginationOptions } from 'convex/server'
 
@@ -12,6 +13,7 @@ import type { AuthQueryCtx } from '../../functions'
 import schema from '../../schema'
 import type { TranscriptLinkPreview } from '../../validators/linkPreviews'
 import type { MessageWindowArgs } from '../../validators/messages'
+import { visibleMessageChangeSet } from '../changes/visibility'
 import { transcriptLinkPreviews } from '../linkPreviews/records'
 import {
   getActiveSegmentRow,
@@ -95,7 +97,7 @@ export async function processingMessageSegments(
               message.activeSegmentIndex,
             )
       if (!row) return null
-      const parts = stripLinkSnapshotParts(row.parts)
+      const parts = transcriptParts(row.parts)
       return {
         messageId: message._id,
         selectedVersion: message.selectedVersion,
@@ -426,7 +428,7 @@ export async function joinSegmentsWithinBudget(
         partial = true
         break
       }
-      const parts = stripLinkSnapshotParts(segment.parts)
+      const parts = transcriptParts(segment.parts)
       const linkPreviews =
         'linkPreviews' in segment && segment.linkPreviews
           ? await transcriptLinkPreviews(ctx, segment.linkPreviews)
@@ -456,8 +458,13 @@ export async function joinSegmentsWithinBudget(
 
     const minLoaded = segments[0].segmentIndex
     const maxLoaded = segments[segments.length - 1].segmentIndex
+    // The stored flag can outlive a capture or refer to another version.
+    const changeSet = row.hasChanges
+      ? await visibleMessageChangeSet(ctx, row._id, row.selectedVersion)
+      : null
     messages.push({
       ...row,
+      ...(row.hasChanges && { hasChanges: changeSet !== null }),
       segments,
       attachmentReplyCount: attachmentReplyCount(
         stableSegments.map(({ parts }) => parts),
@@ -477,15 +484,8 @@ export async function joinSegmentsWithinBudget(
   return { messages, trimmed: false }
 }
 
-/** Strip link part snapshots before sending parts to clients. */
-function stripLinkSnapshotParts(parts: unknown[]): unknown[] {
-  if (
-    !parts.some(
-      (part) => isSnapshottedFileLink(part) || isSnapshottedPlanLink(part),
-    )
-  ) {
-    return parts
-  }
+/** Prepares client-facing parts while preserving their stored indices. */
+function transcriptParts(parts: unknown[]): unknown[] {
   return parts.map((part) => {
     if (isSnapshottedFileLink(part)) {
       const { snapshot: _snapshot, ...rest } = part
@@ -495,7 +495,7 @@ function stripLinkSnapshotParts(parts: unknown[]): unknown[] {
       // Keep the status for the client, drop the plan content
       return { ...part, snapshot: { status: part.snapshot.status } }
     }
-    return part
+    return transcriptExecPart(part)
   })
 }
 
@@ -665,8 +665,8 @@ export async function getToolOutputUrl(
   const joined = await withParts(ctx, message)
   const part = joined.parts.find(
     (candidate) =>
-      hasOutputRef(candidate) &&
-      (candidate as { toolCallId?: string }).toolCallId === toolCallId,
+      hasOutputRef(candidate) && !isSavedExecResult(candidate)
+      && (candidate as { toolCallId?: string }).toolCallId === toolCallId,
   )
   if (!part || !hasOutputRef(part)) return null
 

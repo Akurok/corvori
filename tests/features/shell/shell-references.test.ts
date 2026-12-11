@@ -20,7 +20,7 @@ test('only chat members can resolve a child shell command and its saved terminal
       {
         type: 'tool-shell',
         toolCallId: 'start',
-        input: { command: 'pwd' },
+        input: { cmd: 'pwd' },
         output: { jobId, status: 'background', term: '' },
       },
     ],

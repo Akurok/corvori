@@ -1,4 +1,4 @@
-import { CALL_MCP_TOOL_NAME, SEARCH_MCP_TOOLS_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   type McpBrokerCall,
   type McpBrokerSearch,
@@ -8,9 +8,13 @@ import {
 import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
 
 import { internal } from '../../_generated/api'
+import type { Id } from '../../_generated/dataModel'
 import { ToolError } from '../../errors'
 import { createExternalMcpTool } from './mcp'
-import { readMcpBrokerDefinition } from './mcpBrokerDefinition'
+import {
+  includeExactInputSchema,
+  readMcpBrokerDefinition,
+} from './mcpBrokerDefinition'
 import { createMcpDefinitionReader } from './mcpDefinition'
 import type { McpOperationContext } from './mcpOperation'
 import { mcpToModelOutput } from './mcpOutput'
@@ -30,6 +34,7 @@ export type McpBrokerContext = {
 
 type BrokerContext = McpBrokerContext & {
   readDefinition: ReturnType<typeof createMcpDefinitionReader>
+  catalogLoads: Map<string, Promise<void>>
 }
 
 /** Exposes two stable schemas while target definitions and authorization remain live. */
@@ -41,23 +46,24 @@ export async function createMcpBrokerTools(context: McpBrokerContext) {
       context.operation.ctx,
       context.operation.execution,
     ),
+    catalogLoads: new Map(),
   }
 
   return {
-    [SEARCH_MCP_TOOLS_NAME]: tool({
-      description: TOOL_DESCRIPTIONS[SEARCH_MCP_TOOLS_NAME],
+    [ToolNames.SEARCH_MCP_TOOLS_NAME]: tool({
+      description: TOOL_DESCRIPTIONS[ToolNames.SEARCH_MCP_TOOLS_NAME],
       inputSchema: mcpBrokerSearchSchema,
       toModelOutput: (options) => mcpToModelOutput(options),
       execute: (input) => searchTools(broker, input),
     }),
-    [CALL_MCP_TOOL_NAME]: tool({
+    [ToolNames.CALL_MCP_TOOL_NAME]: tool({
       toModelOutput: (options) =>
         mcpToModelOutput(
           options,
           context.operation.omitMedia,
           context.operation.canReadOutput,
         ),
-      description: TOOL_DESCRIPTIONS[CALL_MCP_TOOL_NAME],
+      description: TOOL_DESCRIPTIONS[ToolNames.CALL_MCP_TOOL_NAME],
       inputSchema: mcpBrokerCallSchema,
       needsApproval: async (input, options) => {
         const target = await targetTool(broker, input)
@@ -74,20 +80,13 @@ export async function createMcpBrokerTools(context: McpBrokerContext) {
 }
 
 async function targetTool(context: BrokerContext, input: McpBrokerCall) {
-  const { ctx, execution } = context.operation
-
-  const target = await ctx.runQuery(internal.mcpBroker._target, {
-    ...execution,
-    tool: input.tool,
-  })
+  const target = await resolveCallTarget(context, input.tool)
   const definition = await context.readDefinition(target.tool)
   if (definition.diagnostic) throw new ToolError(definition.diagnostic)
 
-  await validateArguments(definition.inputSchema, input.arguments)
-
   return createExternalMcpTool(
     {
-      name: CALL_MCP_TOOL_NAME,
+      name: ToolNames.CALL_MCP_TOOL_NAME,
       serverId: target.server.id,
       toolName: target.tool.name,
       description: definition.description,
@@ -106,25 +105,69 @@ async function targetTool(context: BrokerContext, input: McpBrokerCall) {
   )
 }
 
+async function resolveCallTarget(context: BrokerContext, tool: string) {
+  const { ctx, execution } = context.operation
+  const bound = await ctx.runQuery(internal.mcpBroker._target, {
+    ...execution,
+    tool,
+  })
+  if (bound) return bound
+
+  const separator = tool.indexOf('.')
+  if (separator <= 0 || separator === tool.length - 1) {
+    throw new ToolError(
+      `Unknown MCP tool name ${JSON.stringify(tool)}. ` +
+        'Use server.tool or copy the name returned by search_mcp_tools.',
+    )
+  }
+  const server = await discoverServer(context, tool.slice(0, separator))
+  return ctx.runMutation(internal.mcpBroker._bindQualifiedTool, {
+    ...execution,
+    tool,
+    serverId: server.recordId as Id<'mcpServers'>,
+    nativeName: tool.slice(separator + 1),
+  })
+}
+
+async function discoverServer(context: BrokerContext, name: string) {
+  const { ctx, execution } = context.operation
+  const { ensureToolkitCatalog } = await import('./toolkitCatalog')
+  const server = await ctx.runMutation(internal.mcpBroker._selectServer, {
+    ...execution,
+    server: name,
+  })
+  const { recordId } = server
+  let pending = context.catalogLoads.get(recordId)
+  if (!pending) {
+    pending = ensureToolkitCatalog(context, recordId).finally(() => {
+      context.catalogLoads.delete(recordId)
+    })
+    context.catalogLoads.set(recordId, pending)
+  }
+  await pending
+  return server
+}
+
 async function searchTools(context: BrokerContext, input: McpBrokerSearch) {
   const { ctx, execution } = context.operation
 
   if (!input.tool) {
-    const { ensureToolkitCatalog } = await import('./toolkitCatalog')
     const server = input.server
-      ? await ctx.runQuery(internal.mcpBroker._server, {
-          ...execution,
-          server: input.server,
-        })
+      ? await discoverServer(context, input.server)
       : undefined
-    await ensureToolkitCatalog(context, server?.recordId)
-    return ctx.runMutation(internal.mcpBroker._search, {
+    const page = await ctx.runMutation(internal.mcpBroker._search, {
       ...execution,
       query: input.query,
-      server: input.server,
+      server: server?.name,
       cursor: input.cursor,
       limit: input.limit,
     })
+    return includeExactInputSchema(
+      context.operation,
+      input,
+      page,
+      context.readDefinition,
+    )
   }
 
   return readMcpBrokerDefinition(
@@ -132,12 +175,4 @@ async function searchTools(context: BrokerContext, input: McpBrokerSearch) {
     input,
     context.readDefinition,
   )
-}
-
-async function validateArguments(schema: string, input: unknown) {
-  const { mcpInputValidator } = await import('@cv/core/mcp-schema-validation')
-  const validate = mcpInputValidator(schema)
-  const result = validate(input)
-  if (!result.valid)
-    throw new ToolError(`MCP arguments rejected: ${result.errorMessage}`)
 }

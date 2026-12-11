@@ -48,8 +48,8 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .ProseMirror[data-prose-caret]:focus::after {
-      animation: blink 1s step-end infinite;
+    .ProseMirror[data-prose-caret]:focus:not([data-prose-caret-steady])::after {
+      animation: blink 1.2s step-end infinite;
     }
   }
 }
@@ -82,15 +82,11 @@
   --markdown-selection-gutter: var(--message-surface-outset);
 }
 
-/* Use the full chat gutter only while the primary mouse button is held. */
-[data-transcript-selection]:active .chat-transcript-column .chat-markdown {
-  --markdown-selection-gutter: var(--message-column-margin, 0px);
-}
-
-/* Let the browser find the closest line when the pointer crosses a block gap. */
-[data-transcript-selection]:active
+/* Extend drag hit areas through the gutters and the gaps between blocks. */
+[data-transcript-selecting]:active
   .chat-transcript-column
   .chat-markdown:not(.ProseMirror) {
+  --markdown-selection-gutter: var(--message-column-margin, 0px);
   margin-inline: calc(-1 * var(--markdown-selection-gutter));
   padding-inline: var(--markdown-selection-gutter);
 }
@@ -178,11 +174,12 @@
 .ProseMirror li + li,
 .ProseMirror li > :is(ul, ol),
 .ProseMirror :is(ul, ol) + :is(ul, ol) {
-  --message-block-gap: --spacing(2);
+  --message-block-gap: --spacing(0);
   margin-block-start: var(--message-block-gap);
 }
 
-.ProseMirror li > p {
+.ProseMirror li > p,
+[data-slot='chat-box'] .ProseMirror[data-slot='editor'] > p {
   @apply my-0 leading-normal;
 }
 

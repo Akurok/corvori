@@ -2,36 +2,20 @@ import { useAccountId } from '@/hooks/account-scope'
 import type { FileItem } from '@/hooks/file-previews'
 import { useLocalFilePreviews } from '@/hooks/local-file-previews'
 import { normalizeBrowserUrl } from '@/lib/auth/site-url'
-import {
-  type ComposerAttachmentDraft,
-  clearComposerAttachmentDraft,
-  readComposerAttachmentDraft,
-  sharedFilePart,
-  writeComposerAttachmentDraft,
-} from '@/lib/chat/composer-attachment-draft-store'
+import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
+import { clearComposerAttachmentDraft, type ComposerAttachmentDraft, readComposerAttachmentDraft, sharedFilePart, writeComposerAttachmentDraft } from '@/lib/chat/composer-attachment-draft-store'
 import { describeUpload } from '@/lib/chat/io'
 import { buildFileItemFromPart } from '@/lib/chat/parts'
-import type {
-  PendingFilePart,
-  PendingMessage,
-  SharedAttachment,
-} from '@/lib/chat/types'
+import type { PendingFilePart, PendingMessage, SharedAttachment } from '@/lib/chat/types'
 import { toastError } from '@/lib/notifications'
 import { generateId } from '@/lib/utils'
-import {
-  attachmentNameSuffix,
-  suffixFilename,
-} from '@cv/core/utils/attachment-names'
+import { attachmentKind } from '@cv/core/attachment-analysis'
+import { canEmbedAttachmentClip } from '@cv/core/attachment-embedding'
+import { ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
+import { attachmentNameSuffix, suffixFilename } from '@cv/core/utils/attachment-names'
 import type { Editor } from '@tiptap/react'
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
 import type { RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 type PastedText = NonNullable<PendingMessage['pastedText']>
 
@@ -54,8 +38,8 @@ export function useComposerAttachments({
   draftKey: resourceKey,
   editorRef,
 }: UseComposerAttachmentsOptions) {
-  const userId = useAccountId()
-  const draftKey = resourceKey ? JSON.stringify([userId, resourceKey]) : undefined // prettier-ignore
+  const userId = useAccountId() // dprint-ignore
+  const draftKey = resourceKey ? JSON.stringify([userId, resourceKey]) : undefined
   const [fileParts, setFileParts] = useState<PendingFilePart[]>([])
   const [originalFiles, setOriginalFiles] = useState<Record<string, File>>({})
   const [pastedText, setPastedText] = useState<PastedText>({})
@@ -135,7 +119,7 @@ export function useComposerAttachments({
     }
   }
 
-  const localPreviews = useLocalFilePreviews(originalFiles)
+  const localPreviews = useLocalFilePreviews(originalFiles, fileParts)
   const files = useMemo<FileItem[]>(
     () =>
       fileParts.map((part) => ({
@@ -180,8 +164,7 @@ export function useComposerAttachments({
       setFileParts((previous) => {
         const unique = new Map(previous.map((part) => [part.id, part]))
         for (const part of parts) unique.set(part.id, part)
-        const position = (part: PendingFilePart) =>
-          queue.order.get(part.id) ?? -1
+        const position = (part: PendingFilePart) => queue.order.get(part.id) ?? -1
         return [...unique.values()].sort((a, b) => position(a) - position(b))
       })
     },
@@ -189,19 +172,22 @@ export function useComposerAttachments({
   )
 
   const addFiles = useCallback(
-    async (picked: ComposerFileBatch) => {
+    async (
+      picked: ComposerFileBatch,
+      paste?: { text: string; position: number },
+    ) => {
       const queue = attachmentQueue.current
       if (!queue) return false
       const order = queue.nextOrder++
-      const isDeferred = !Array.isArray(picked)
-      if (isDeferred) {
-        queue.pending++
-        setProcessingKey(draftKey ?? null)
-      }
+      queue.pending++
+      setProcessingKey(draftKey ?? null)
       try {
         const files = Array.isArray(picked) ? picked : await picked
         if (queue.signal.aborted || !files.length) return false
-        const parts = files.map((file) => describeComposerFile(file))
+        const parts = await Promise.all(
+          files.map((file) => describeComposerFile(file)),
+        )
+        if (queue.signal.aborted) return false
         insertBatch(queue, order, parts)
         setOriginalFiles((previous) => ({
           ...previous,
@@ -209,15 +195,17 @@ export function useComposerAttachments({
             parts.map((part, index) => [part.id, files[index]]),
           ),
         }))
+        if (paste) {
+          setPastedText((previous) => ({ ...previous, [parts[0].id]: paste }))
+        }
         return true
       } catch (error) {
         if (!queue.signal.aborted) toastError(error, 'Failed to attach files')
         return false
       } finally {
         if (
-          isDeferred &&
-          --queue.pending === 0 &&
-          attachmentQueue.current === queue
+          --queue.pending === 0
+          && attachmentQueue.current === queue
         ) {
           setProcessingKey(undefined)
         }
@@ -228,28 +216,18 @@ export function useComposerAttachments({
 
   const addLargeTextPaste = useCallback(
     (text: string, position: number) => {
-      const queue = attachmentQueue.current
-      if (!queue || queue.signal.aborted) return
       const filename = suffixFilename('pasted-text.txt', attachmentNameSuffix())
-      const file = new File([text], filename, {
-        type: 'text/plain;charset=utf-8',
-      })
-      const part = describeComposerFile(file)
-      insertBatch(queue, queue.nextOrder++, [part])
-      setOriginalFiles((previous) => ({ ...previous, [part.id]: file }))
-      setPastedText((previous) => ({
-        ...previous,
-        [part.id]: { text, position },
-      }))
+      return addFiles([new File([text], filename)], { text, position })
     },
-    [insertBatch],
+    [addFiles],
   )
 
   const addSharedFiles = useCallback(
     (shares: SharedAttachment[]) => {
       const queue = attachmentQueue.current
-      if (queue)
+      if (queue) {
         insertBatch(queue, queue.nextOrder++, shares.map(sharedFilePart))
+      }
     },
     [insertBatch],
   )
@@ -346,6 +324,7 @@ function buildDraftFileItem(
   return {
     ...file,
     originalFile,
+    attachmentKind: originalFile ? attachmentKind(part.mediaType) : undefined,
     canInsertInline,
     imageDimensions: share?.imageDimensions,
   }
@@ -355,11 +334,13 @@ async function restoreAttachmentDraft(
   draftKey: string,
 ): Promise<RestoredAttachmentDraft | null> {
   const saved = await readComposerAttachmentDraft(draftKey)
-  const restored = saved.map((item): RestoredDraftFile => {
-    if ('share' in item) return { part: sharedFilePart(item.share) }
-    const { id, file, pastePosition } = item
-    return { part: describeComposerFile(file, id), file, pastePosition }
-  })
+  const restored = await Promise.all(
+    saved.map(async (item): Promise<RestoredDraftFile> => {
+      if ('share' in item) return { part: sharedFilePart(item.share) }
+      const { id, file, pastePosition } = item
+      return { part: await describeComposerFile(file, id), file, pastePosition }
+    }),
+  )
   if (restored.length === 0) return null
 
   const pastedEntries = await Promise.allSettled(
@@ -367,12 +348,12 @@ async function restoreAttachmentDraft(
       !file || pastePosition === undefined
         ? []
         : [
-            file
-              .text()
-              .then(
-                (text) => [part.id, { text, position: pastePosition }] as const,
-              ),
-          ],
+          file
+            .text()
+            .then(
+              (text) => [part.id, { text, position: pastePosition }] as const,
+            ),
+        ]
     ),
   )
 
@@ -383,15 +364,20 @@ async function restoreAttachmentDraft(
     ),
     pastedText: Object.fromEntries(
       pastedEntries.flatMap((result) =>
-        result.status === 'fulfilled' ? [result.value] : [],
+        result.status === 'fulfilled' ? [result.value] : []
       ),
     ),
   }
 }
 
-/** Assigns an occurrence ID independently of the local file contents. */
-function describeComposerFile(file: File, id = generateId()) {
-  return { ...describeUpload(file, id), id }
+/** Describes a draft occurrence using the cached local file analysis. */
+async function describeComposerFile(file: File, id = generateId()) {
+  const { mediaType, kind, imageDimensions } = await analyzeLocalAttachment(file)
+  const canEmbedStandard = kind === 'text' || mediaType === 'image/svg+xml'
+    ? file.size <= FILE_TEXT_MAX_BYTES
+    : !!imageDimensions && file.size <= ATTACHMENT_IMAGE_SOURCE_LIMIT_BYTES
+  const canEmbed = canEmbedStandard || canEmbedAttachmentClip(mediaType, file.size)
+  return { ...describeUpload(file, id, mediaType), id, canEmbed }
 }
 
 function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {

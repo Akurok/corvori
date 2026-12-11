@@ -1,4 +1,5 @@
-import { TEXT_READ_BYTES, readTextPage } from '@cv/sidecar/files/read-text'
+import { FILE_TEXT_MAX_BYTES } from '@cv/core/const'
+import { readTextPage } from '@cv/sidecar/files/read-text'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,22 +18,22 @@ test('bounds reads of huge single-line files and supplies byte continuation', as
   const file = await open(filename, 'w')
   await file.truncate(1024 * 1024 * 1024)
   await file.write(
-    Buffer.alloc(TEXT_READ_BYTES * 2 + 10, 120),
+    Buffer.alloc(FILE_TEXT_MAX_BYTES * 2 + 10, 120),
     0,
-    TEXT_READ_BYTES * 2 + 10,
+    FILE_TEXT_MAX_BYTES * 2 + 10,
     0,
   )
   await file.close()
   const first = await readTextPage(filename)
-  expect(Buffer.byteLength(first.content)).toBe(TEXT_READ_BYTES)
+  expect(Buffer.byteLength(first.content)).toBe(FILE_TEXT_MAX_BYTES)
   expect(first.truncated).toBe(true)
-  expect(first.nextByteOffset).toBe(TEXT_READ_BYTES)
+  expect(first.nextByteOffset).toBe(FILE_TEXT_MAX_BYTES)
   expect(first.totalLines).toBeUndefined()
   const next = await readTextPage(filename, {
     byteOffset: first.nextByteOffset,
   })
-  expect(next.content.length).toBe(TEXT_READ_BYTES)
-  expect(next.nextByteOffset).toBe(TEXT_READ_BYTES * 2)
+  expect(next.content.length).toBe(FILE_TEXT_MAX_BYTES)
+  expect(next.nextByteOffset).toBe(FILE_TEXT_MAX_BYTES * 2)
 })
 
 test('retains line offset/limit behavior and handles CRLF', async () => {
@@ -48,7 +49,7 @@ test('retains line offset/limit behavior and handles CRLF', async () => {
 
 test('does not split multibyte characters between pages', async () => {
   const filename = path.join(root, 'unicode.txt')
-  const text = 'x'.repeat(TEXT_READ_BYTES - 1) + '🌍end'
+  const text = 'x'.repeat(FILE_TEXT_MAX_BYTES - 1) + '🌍end'
   await writeFile(filename, text)
   const first = await readTextPage(filename)
   const second = await readTextPage(filename, {

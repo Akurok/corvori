@@ -1,73 +1,87 @@
-import {
-  ASK_TOOL_NAME,
-  EDIT_FILE_TOOL_NAME,
-  EDIT_PLAN_TOOL_NAME,
-  EDIT_TODO_TOOL_NAME,
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-  LIST_SKILLS_TOOL_NAME,
-  SHELL_OUTPUT_TOOL_NAME,
-  SHELL_TOOL_NAME,
-  TASK_TOOL_NAME,
-  WEB_FETCH_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-  WRITE_PLAN_TOOL_NAME,
-  WRITE_TODO_TOOL_NAME,
-  YIELD_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 
 import { ToolBlock } from '../tool-block'
+import { ExecBlock } from './exec-block'
 import { FileChangeBlock } from './file-change-block'
 import { ListSkillsBlock } from './list-skills-block'
 import { PlanBlock } from './plan-block'
 import { QuestionBlock } from './question-block'
+import { ReadAttachmentBlock } from './read-attachment-block'
+import { ReadFileBlock } from './read-file-block'
 import { ShellBlock } from './shell-block'
-import { ShellGroupBlock } from './shell-group-block'
 import { SubagentBlock } from './subagent-block'
 import { EditTodoBlock, WriteTodoBlock } from './todo-block'
+import {
+  AttachFileBlock,
+  CopyAttachmentBlock,
+  InfoToolBlock,
+  KillShellBlock,
+  ReadSkillBlock,
+  SearchMcpToolsBlock,
+  SleepBlock,
+} from './tool-summary-blocks'
 import { WebFetchBlock } from './web-fetch-block'
+import { WebSearchBlock } from './web-search-block'
 import { YieldBlock } from './yield-block'
 
 export type ToolRendererProps = {
   part: ToolUIPart
   messageId: string
   forceError?: boolean
+  alwaysExpand?: boolean
 }
 
 export function ToolPartBlock(props: ToolRendererProps) {
   switch (props.part.type.slice('tool-'.length)) {
-    case WRITE_FILE_TOOL_NAME:
-    case EDIT_FILE_TOOL_NAME:
+    case ToolNames.READ_FILE_TOOL_NAME:
+      return <ReadFileBlock {...props} />
+    case ToolNames.READ_ATTACHMENT_TOOL_NAME:
+      return <ReadAttachmentBlock {...props} />
+    case ToolNames.ATTACH_FILE_TOOL_NAME:
+      return <AttachFileBlock {...props} />
+    case ToolNames.WRITE_FILE_TOOL_NAME:
+    case ToolNames.EDIT_FILE_TOOL_NAME:
       return <FileChangeBlock {...props} />
-    case SHELL_TOOL_NAME:
-      return (
-        <ShellGroupBlock
-          parts={[props.part]}
-          messageId={props.messageId}
-          toolErrors={props.forceError ? [props.part.toolCallId] : undefined}
-        />
-      )
-    case SHELL_OUTPUT_TOOL_NAME:
+    case ToolNames.SHELL_TOOL_NAME:
+    case ToolNames.SHELL_OUTPUT_TOOL_NAME:
       return <ShellBlock {...props} />
-    case WEB_FETCH_TOOL_NAME:
+    case ToolNames.KILL_SHELL_TOOL_NAME:
+      return <KillShellBlock {...props} />
+    case ToolNames.WEB_FETCH_TOOL_NAME:
       return <WebFetchBlock {...props} />
-    case LIST_SKILLS_TOOL_NAME:
+    case ToolNames.WEB_SEARCH_TOOL_NAME:
+      return <WebSearchBlock {...props} />
+    case ToolNames.LIST_SKILLS_TOOL_NAME:
       return <ListSkillsBlock {...props} />
-    case TASK_TOOL_NAME:
+    case ToolNames.READ_SKILL_TOOL_NAME:
+      return <ReadSkillBlock {...props} />
+    case ToolNames.COPY_ATTACHMENT_TOOL_NAME:
+      return <CopyAttachmentBlock {...props} />
+    case ToolNames.INFO_TOOL_NAME:
+      return <InfoToolBlock {...props} />
+    case ToolNames.LIST_TOOL_NAME:
+      return <ToolBlock {...props} label='Listed tools' />
+    case ToolNames.EXEC_TOOL_NAME:
+      return <ExecBlock {...props} />
+    case ToolNames.SEARCH_MCP_TOOLS_NAME:
+      return <SearchMcpToolsBlock {...props} />
+    case ToolNames.TASK_TOOL_NAME:
       return <SubagentBlock {...props} />
-    case WRITE_PLAN_TOOL_NAME:
-    case EDIT_PLAN_TOOL_NAME:
-    case ENTER_PLAN_MODE_TOOL_NAME:
-    case EXIT_PLAN_MODE_TOOL_NAME:
+    case ToolNames.WRITE_PLAN_TOOL_NAME:
+    case ToolNames.EDIT_PLAN_TOOL_NAME:
+    case ToolNames.ENTER_PLAN_MODE_TOOL_NAME:
+    case ToolNames.EXIT_PLAN_MODE_TOOL_NAME:
       return <PlanBlock {...props} />
-    case WRITE_TODO_TOOL_NAME:
+    case ToolNames.WRITE_TODO_TOOL_NAME:
       return <WriteTodoBlock {...props} />
-    case EDIT_TODO_TOOL_NAME:
+    case ToolNames.EDIT_TODO_TOOL_NAME:
       return <EditTodoBlock {...props} />
-    case ASK_TOOL_NAME:
+    case ToolNames.ASK_TOOL_NAME:
       return <QuestionBlock {...props} />
-    case YIELD_TOOL_NAME:
+    case ToolNames.SLEEP_TOOL_NAME:
+      return <SleepBlock {...props} />
+    case ToolNames.YIELD_TOOL_NAME:
       return <YieldBlock {...props} />
     default:
       return <ToolBlock {...props} />

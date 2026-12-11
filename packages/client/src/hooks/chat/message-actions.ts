@@ -1,7 +1,8 @@
 import { useMessageStore } from '@/hooks/chat/messages'
 import { useActiveSession } from '@/hooks/chat/session'
 import { useStreamStore } from '@/hooks/chat/stream'
-import type { PartAddress } from '@/lib/chat/parts'
+import { flattenWindowPages } from '@/lib/chat/message-window-pages'
+import { attachmentPartSelection, type PartAddress } from '@/lib/chat/parts'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs } from '@cv/convex/validators/messages'
@@ -137,9 +138,15 @@ export function useDeleteMessagesFrom() {
 }
 
 export function useEditMessage() {
+  const messageStore = useMessageStore()
   const editMutation = useMutation(api.chat.editMessage).withOptimisticUpdate(
     (store, { messageId, content }) => {
       if (content === undefined) return
+      if (!content.trim()) {
+        updateMessagePages(store,
+          (page) => page.filter((message) => message._id !== messageId))
+        return
+      }
 
       updateMessagePages(store, (page) =>
         page.map((message) => {
@@ -174,21 +181,31 @@ export function useEditMessage() {
   )
 
   return useCallback(
-    (id: string, content?: string, removeReplyQuote?: true) =>
-      editMutation({
+    async (id: string, content?: string, removeReplyQuote?: true) => {
+      const deleted = await editMutation({
         messageId: id as Id<'messages'>,
         content,
         removeReplyQuote,
-      }),
-    [editMutation],
+      })
+      if (deleted) messageStore.evict(id)
+    },
+    [editMutation, messageStore],
   )
 }
 
 export function useEditMessagePart() {
+  const messageStore = useMessageStore()
   const editMutation = useMutation(
     api.chat.editMessagePart,
   ).withOptimisticUpdate(
     (store, { messageId, segmentIndex, partIndex, text }) => {
+      if (!text.trim()) {
+        removeMessagePartsFromPages(store, {
+          messageId,
+          addresses: [{ segmentIndex, partIndex }],
+        })
+        return
+      }
       updateMessagePages(store,
         (page) =>
           page.map((message) =>
@@ -214,15 +231,22 @@ export function useEditMessagePart() {
   )
 
   return useCallback(
-    (id: string, address: PartAddress, text: string, removeReplyQuote?: true) =>
-      editMutation({
+    async (
+      id: string,
+      address: PartAddress,
+      text: string,
+      removeReplyQuote?: true,
+    ) => {
+      const deleted = await editMutation({
         messageId: id as Id<'messages'>,
         segmentIndex: address.segmentIndex,
         partIndex: address.partIndex,
         text,
         removeReplyQuote,
-      }),
-    [editMutation],
+      })
+      if (deleted) messageStore.evict(id)
+    },
+    [editMutation, messageStore],
   )
 }
 
@@ -230,25 +254,7 @@ export function useDeleteMessageParts() {
   const messageStore = useMessageStore()
   const deleteMutation = useMutation(
     api.chat.deleteMessageParts,
-  ).withOptimisticUpdate((store, { messageId, addresses, from, expected }) => {
-    const remove = partRemovalFilter(addresses, from)
-    updateMessagePages(store, (page) =>
-      page.flatMap((message) => {
-        if (message._id !== messageId) return [message]
-        if (
-          expected
-          && !matchesPartSelection(
-            message.selectedVersion,
-            message.segments,
-            addresses,
-            expected,
-          )
-        ) {
-          return [message]
-        }
-        return retainedMessageParts(message, remove, message.hasNewerSegments)
-      }))
-  })
+  ).withOptimisticUpdate(removeMessagePartsFromPages)
 
   return useCallback(
     async (args: DeleteMessagePartsArgs) => {
@@ -260,7 +266,14 @@ export function useDeleteMessageParts() {
 
 export function useDeleteMessageAttachment() {
   const messageStore = useMessageStore()
-  const remove = useMutation(api.chat.deleteMessageAttachment)
+  const remove = useMutation(
+    api.chat.deleteMessageAttachment,
+  ).withOptimisticUpdate((store, args) => {
+    removeMessagePartsFromPages(store, {
+      messageId: args.messageId,
+      ...attachmentPartSelection(args),
+    })
+  })
 
   return useCallback(
     async (args: DeleteMessageAttachmentArgs) => {
@@ -272,7 +285,9 @@ export function useDeleteMessageAttachment() {
 
 export function useDeleteWorkGroup() {
   const messageStore = useMessageStore()
-  const remove = useMutation(api.chat.deleteWorkGroup)
+  const remove = useMutation(api.chat.deleteWorkGroup).withOptimisticUpdate(
+    removeWorkGroupFromPages,
+  )
 
   return useCallback(
     async (args: DeleteWorkGroupArgs) => {
@@ -304,6 +319,62 @@ export function useSelectMessageVersion() {
   )
 }
 
+function removeMessagePartsFromPages(
+  store: OptimisticLocalStore,
+  { messageId, addresses, from, expected }: DeleteMessagePartsArgs,
+) {
+  const remove = partRemovalFilter(addresses, from)
+  updateMessagePages(store, (page) =>
+    page.flatMap((message) => {
+      if (message._id !== messageId) return [message]
+      if (
+        expected
+        && !matchesPartSelection(
+          message.selectedVersion,
+          message.segments,
+          addresses,
+          expected,
+        )
+      ) return [message]
+      return retainedMessageParts(message, remove, message.hasNewerSegments)
+    }))
+}
+
+function removeWorkGroupFromPages(
+  store: OptimisticLocalStore,
+  { selections }: DeleteWorkGroupArgs,
+) {
+  const pages = store.getAllQueries(api.chat.messagesWindow)
+    .flatMap(({ value }) => value ?? [])
+  const messages = new Map(
+    flattenWindowPages(pages).map((message) => [message._id, message]),
+  )
+  const removals = new Map<string, ReturnType<typeof partRemovalFilter>>()
+
+  for (const { messageId, segments } of selections) {
+    const message = messages.get(messageId)
+    if (!message) return
+    const matches = segments.every(({ addresses, expected }) =>
+      matchesPartSelection(
+        message.selectedVersion,
+        message.segments,
+        addresses,
+        expected,
+      )
+    )
+    if (!matches) return
+    const addresses = segments.flatMap((segment) => segment.addresses)
+    removals.set(messageId, partRemovalFilter(addresses))
+  }
+
+  updateMessagePages(store, (page) => page.flatMap((message) => {
+    const remove = removals.get(message._id)
+    return remove
+      ? retainedMessageParts(message, remove, message.hasNewerSegments)
+      : [message]
+  }))
+}
+
 function retainedMessageParts(
   message: WindowMessage,
   remove: (segment: number, index: number) => boolean,
@@ -328,9 +399,7 @@ function retainedMessageParts(
     !message.hasOlderSegments
     && !hasNewerSegments
     && !segments.some((s) => s.parts.some(isMessageContent))
-  ) {
-    return []
-  }
+  ) return []
   return [
     {
       ...message,

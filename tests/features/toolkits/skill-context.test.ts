@@ -208,7 +208,8 @@ test('provider preparation refreshes toolkit notes within a turn and preserves s
   const f = skillRequests(root)
   try {
     await mkdir(path.join(root, '.agents/skills/review'), { recursive: true })
-    await writeFile(path.join(root, '.agents/toolkit.json'), '{}')
+    await writeFile(path.join(root, '.agents/toolkit.json'),
+      '{"name":"Toolkit"}')
     await writeFile(
       path.join(root, '.agents/skills/review/SKILL.md'),
       '---\nname: review\ndescription: Inspect evidence\n---\nInstructions',
@@ -238,7 +239,7 @@ test('provider preparation refreshes toolkit notes within a turn and preserves s
       first.messages.slice(0, -1),
     )
     expect(JSON.stringify(second.messages.at(-1))).toContain(
-      `review@toolkit:${toolkitId}`,
+      'review@toolkit:toolkit',
     )
     const notes = structuredClone(f.rows('messageContents'))
     expect(notes.slice(0, initialNotes.length)).toEqual(initialNotes)
@@ -267,7 +268,7 @@ test('provider preparation refreshes toolkit notes within a turn and preserves s
       second.messages.slice(0, -1),
     )
     expect(JSON.stringify(refreshed.messages.at(-1))).toContain(
-      'Updated toolkit',
+      'review@toolkit:updated toolkit',
     )
     expect(f.rows('messageContents').slice(0, notes.length)).toEqual(notes)
     const refreshedNotes = structuredClone(f.rows('messageContents'))

@@ -4,7 +4,7 @@ import { parseModelExtraParameters } from '@cv/core/model-parameters'
 import { normalizeReasoningEffort } from '@cv/core/model-reasoning'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import {
   captureFetch,
   captureRequest,
@@ -55,6 +55,31 @@ describe('provider request body adapter', () => {
       },
     ])
     expect(JSON.parse(logs[0])).toEqual(bodies[0])
+  })
+
+  test('sends the provider request when the diagnostic log write fails', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const fetch = createProviderFetch({
+      providerId: OPENAI_COMPATIBLE_PROVIDER_KEY,
+      fetch: captureFetch(bodies),
+      onRequest: async () => {
+        throw new Error('Storage unavailable')
+      },
+    })
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const body = { model: 'model', messages: [] }
+
+    try {
+      const response = await fetch('https://example.com/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      expect(response.ok).toBe(true)
+      expect(bodies).toEqual([body])
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   test('sends max through the provider wire mapping', async () => {

@@ -259,35 +259,49 @@ describe('authored prompt shell operations', () => {
     await operation('acknowledge', ref)
   })
 
-  test('renders a workspace error for a user send without opening a shell', async () => {
-    const { bootId } = await operation<{ bootId: string }>('instance')
-    const ref = { id: crypto.randomUUID(), bootId }
-    await operation('start', {
-      ...ref,
-      input: {
-        kind: 'message',
-        texts: ["{{ shell('printf unsafe') }}"],
-        context: { isAdmin: true },
-        shellWorkspaceRequired: true,
-      },
-    })
-    const waiting = await poll(
-      ref,
-      (result) => result.state === 'running' && result.call !== undefined,
-    )
-    expect(waiting).toMatchObject({ state: 'running', call: 1 })
-    const status = await poll(ref, (result) => result.state !== 'running', {
-      call: 1,
-      allowed: true,
-    })
-    expect(status).toMatchObject({
-      state: 'complete',
-      result: {
-        texts: ['Error: a workspace is required to run shell commands'],
-      },
-    })
-    await operation('acknowledge', ref)
-  })
+  test.each(['message', 'prompt'] as const)(
+    'starts an authorized %s shell in the managed session directory',
+    async (kind) => {
+      const { bootId } = await operation<{ bootId: string }>('instance')
+      const ref = { id: crypto.randomUUID(), bootId }
+      await operation('start', {
+        ...ref,
+        input: {
+          kind,
+          texts: [nodeShell('process.stdout.write(process.cwd())')],
+          context: { isAdmin: true },
+          shell: {
+            unrestricted: true,
+            sessionId: 'without-workspace',
+            workspaceId: 'without-workspace',
+            workspace: {
+              workspaceId: 'without-workspace',
+              path: '.',
+              label: 'Session directory',
+              sessionFiles: true,
+              sessionOnly: true,
+            },
+          },
+        },
+      })
+      const waiting = await poll(
+        ref,
+        (result) => result.state === 'running' && result.call !== undefined,
+      )
+      expect(waiting).toMatchObject({ state: 'running', call: 1 })
+      const status = await poll(ref, (result) => result.state !== 'running', {
+        call: 1,
+        allowed: true,
+      })
+      expect(status).toMatchObject({
+        state: 'complete',
+        result: {
+          texts: [join(root, 'sessions', 'without-workspace')],
+        },
+      })
+      await operation('acknowledge', ref)
+    },
+  )
 
   test('returns full literal stdout and stderr, passes literal argv and runs once', async () => {
     const source = nodeShell(

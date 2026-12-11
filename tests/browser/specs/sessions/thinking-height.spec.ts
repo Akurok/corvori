@@ -1,14 +1,14 @@
-import { type Locator, type Page, expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 
 async function openThinking(page: Page) {
   await page.goto('/?fixture=notes&id=notes&tailWork')
   const work = page.locator('[data-slot="work-block"]')
   await work.click()
+  const blocks = page.locator('[data-slot="reasoning-block"]')
+  await expect(blocks.first()).toBeVisible()
   await expect(
     page.locator('[data-slot="virtualized-row-transition"][data-state]'),
   ).toHaveCount(0)
-  const blocks = page.locator('[data-slot="reasoning-block"]')
-  await expect(blocks.first()).toBeVisible()
   return blocks
 }
 
@@ -59,18 +59,16 @@ async function expectNoRetainedSpace(block: Locator) {
         )!.firstElementChild!
         const group = element.closest('[data-slot="message-group"]')!
         return (
-          wrapper.getBoundingClientRect().height -
-          group.getBoundingClientRect().height
+          wrapper.getBoundingClientRect().height
+          - group.getBoundingClientRect().height
         )
-      }),
+      })
     )
     .toBeLessThanOrEqual(1)
 }
 
-test('delayed thinking collapse releases its retained height', async ({
-  page,
-}) => {
-  const block = (await openThinking(page)).first()
+test('delayed thinking collapse releases its retained height', async ({ page }) => {
+  const block = (await openThinking(page)).last()
   await expectAnimatedExpansion(block)
   await waitForAnimations(block)
   await block.evaluate((element) => {
@@ -85,11 +83,9 @@ test('delayed thinking collapse releases its retained height', async ({
 })
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
-  test(`interrupted thinking collapse releases its height (reducedMotion=${reducedMotion})`, async ({
-    page,
-  }) => {
+  test(`interrupted thinking collapse releases its height (reducedMotion=${reducedMotion})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion })
-    const block = (await openThinking(page)).first()
+    const block = (await openThinking(page)).last()
     await block.getByRole('button').press('Enter')
     await expect(block).toHaveAttribute('data-open', 'true')
     await waitForAnimations(block)

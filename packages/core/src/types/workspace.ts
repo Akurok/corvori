@@ -23,7 +23,10 @@ export type WorkspaceDirectoryLink = {
 }
 
 export type WorkspaceFileLink =
-  WorkspaceTextLink | WorkspaceBinaryLink | WorkspaceDirectoryLink
+  | WorkspaceTextLink
+  | WorkspaceBinaryLink
+  | WorkspaceDirectoryLink
+  | WorkspaceSkippedLink
 
 /** A binary link cached at send time. */
 export type WorkspaceBinaryRefLink<TStorageId extends string = string> = {

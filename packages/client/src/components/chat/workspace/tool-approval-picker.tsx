@@ -3,11 +3,12 @@ import { useApprovalInteraction } from '@/hooks/chat/tool-approval-interaction'
 import { cn } from '@/lib/utils'
 import { type api } from '@cv/convex/_generated/api'
 import { HOLD_HINTS, summarizeInput, toolDisplayName } from '@cv/core/approval-presentation'
-import { SHELL_TOOL_NAME } from '@cv/core/const'
 import { describeShellDenial } from '@cv/core/shell/retry'
+import { aliasSessionPath } from '@cv/core/workspace/scoped-path'
 import type { FunctionReturnType } from 'convex/server'
 import { lazy, type RefObject, Suspense, useRef } from 'react'
 
+import { SHELL_TOOL_NAME } from '@cv/core/tool-names'
 import { Button, Code, T } from '../../ui'
 import { Command } from '../../ui/command'
 
@@ -43,6 +44,11 @@ export function ToolApprovalPicker({
     selectAction,
     handleNoteReady,
   } = useToolApprovalPicker({ request, onAbort, childApproval })
+
+  const cwd = toolName === SHELL_TOOL_NAME
+    ? (part.input as { cwd?: unknown } | undefined)?.cwd
+    : undefined
+  const sessionRoot = part.approvalSessionRoot
 
   const {
     rootRef,
@@ -102,7 +108,7 @@ export function ToolApprovalPicker({
         {!planApproval && (
           <>
             <Code
-              text={summarizeInput(part.input)}
+              text={summarizeInput(toolName, part.input)}
               language={toolName === SHELL_TOOL_NAME ? 'shell' : undefined}
               className='mx-auto w-full'
               innerClassName='max-h-40 py-0 border-0'
@@ -110,17 +116,24 @@ export function ToolApprovalPicker({
               wordWrap
             />
             {retry
-              && part.sandboxDenials?.map((denial) => (
-                <div
-                  key={describeShellDenial(denial)}
-                  className='text-muted-foreground ml-6 text-xs break-all'
-                >
-                  Sandbox blocked {describeShellDenial(denial)}
-                </div>
-              ))}
-            <div className='text-muted-foreground -mt-2 ml-6 text-xs break-all'>
-              cwd: {(part.input as { cwd: string }).cwd}
-            </div>
+              && part.sandboxDenials?.map((denial) => {
+                const target = denial.access === 'filesystem' && denial.target
+                  ? aliasSessionPath(denial.target, sessionRoot)
+                  : denial.target
+                return (
+                  <div
+                    key={describeShellDenial(denial)}
+                    className='text-muted-foreground ml-6 text-xs break-all'
+                  >
+                    Sandbox blocked {describeShellDenial({ ...denial, target })}
+                  </div>
+                )
+              })}
+            {typeof cwd === 'string' && cwd.trim() && (
+              <div className='text-muted-foreground -mt-2 ml-6 text-xs break-all'>
+                cwd: {aliasSessionPath(cwd, sessionRoot)}
+              </div>
+            )}
             {description && (
               <div className='text-muted-foreground -mt-1 mr-2.5 ml-6 text-xs font-semibold'>
                 {description}
@@ -134,7 +147,9 @@ export function ToolApprovalPicker({
             {HOLD_HINTS[hold]}
             {hold === 'paths'
               && part.approvalPaths?.map((path) => (
-                <div key={path} className='break-all'>{path}</div>
+                <div key={path} className='break-all'>
+                  {aliasSessionPath(path, sessionRoot)}
+                </div>
               ))}
           </div>
         )}

@@ -22,7 +22,14 @@ type Props = {
   onSkills: (enabled: boolean, disabled: string[], name?: string) => void
 }
 
-/** Shows toolkit availability and refresh feedback without launching tools. */
+function toolkitStatus(row: ToolkitView) {
+  if (row.status !== 'ready') return 'Unavailable'
+  if (row.catalogFailed) return 'Connection check failed'
+  if (row.catalogChecking) return 'Checking connections…'
+  return 'Ready'
+}
+
+/** Shows toolkit availability and server settings. */
 export function ToolkitCard({
   row,
   busy,
@@ -38,21 +45,21 @@ export function ToolkitCard({
         actions={
           <>
             <span className="text-muted-foreground rounded-full bg-black/10 px-4 py-2 text-xs whitespace-nowrap">
-              {row.status === 'ready' ? 'Ready' : 'Unavailable'}
+              {toolkitStatus(row)}
             </span>
-            <div className="flex max-w-48 flex-col items-end gap-1">
-              <TrashButton
-                aria-label={`Remove ${row.name} link`}
-                title="Remove link"
-                disabled={busy}
-                onClick={() => onCommand('remove')}
-              />
-              <ToolkitFeedback feedback={feedback?.remove} />
-            </div>
+            <TrashButton
+              aria-label={`Remove ${row.name} link`}
+              title="Remove link"
+              disabled={busy}
+              onClick={() => onCommand('remove')}
+            />
           </>
         }
       >
         <p className="text-muted-foreground text-xs break-all">{row.root}</p>
+        {feedback?.remove && (
+          <ToolkitFeedback className="h-auto" feedback={feedback.remove} />
+        )}
         <div className="flex flex-col items-start gap-1">
           <RippleButton
             variant="input"
@@ -70,7 +77,7 @@ export function ToolkitCard({
             }
           />
         </div>
-        <ToolkitBindings toolkitId={row._id} />
+        <ToolkitBindings toolkitId={row._id} ready={row.status === 'ready'} />
         <SettingsSwitch
           label="Include skills"
           reserveActionSpace={false}

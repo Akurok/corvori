@@ -1,5 +1,6 @@
 import type { MathMode } from '@/lib/chat'
 import { attachmentUrlTransform } from '@/lib/markdown/attachment-link'
+import { separateQuoteLines } from '@/lib/markdown/blockquote'
 import { normalizeMathDelimiters } from '@/lib/markdown/helpers'
 import {
   type MarkdownComponents,
@@ -67,10 +68,10 @@ export function MarkdownRenderer({
   ...props
 }: MarkdownRendererProps) {
   const mathEnabled = !!mathMode && mathMode !== 'off'
-  const content =
-    mathEnabled && typeof children === 'string'
-      ? normalizeMathDelimiters(children)
-      : children
+  const markdown = mathEnabled && children
+    ? normalizeMathDelimiters(children)
+    : children
+  const content = markdown ? separateQuoteLines(markdown) : markdown
   const mathPlugin: RemarkPlugin =
     mathMode === 'double'
       ? [remarkMath, { singleDollarTextMath: false }]

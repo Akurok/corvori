@@ -4,12 +4,12 @@ import {
   FolderInputIcon,
   FolderTreeIcon,
   FolderUpIcon,
-  MoreHorizontalIcon,
+  EllipsisIcon as MoreHorizontalIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
   TrashIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 
 export type FolderMenuActions = {
   edit: () => void

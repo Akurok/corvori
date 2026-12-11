@@ -2,14 +2,8 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import { ioError } from '../http-errors'
-import {
-  withFilesystemOperation,
-  workspaceContextSchema,
-} from '../mcp/workspace/context'
-import {
-  checkpointLocationChanged,
-  checkpointLocationsSchema,
-} from './locations'
+import { withFilesystemOperation, workspaceContextSchema } from '../mcp/workspace/context'
+import { checkpointLocationChanged, checkpointLocationsSchema } from './locations'
 import { checkpoints } from './manager'
 
 const beginSchema = z.object({
@@ -82,7 +76,8 @@ export const checkpointRoutes = new Hono()
     try {
       const input = restoreSchema.parse(await c.req.json())
       return c.json(
-        await withRestoreScopes(input, () => checkpoints().restore(input)),
+        await withRestoreScopes(input,
+          () => checkpoints().restore(input, c.req.raw.signal)),
       )
     } catch (error) {
       return ioError(c, error)
@@ -92,8 +87,9 @@ export const checkpointRoutes = new Hono()
     try {
       const input = locationSchema.parse(await c.req.json())
       const checkpoint = await checkpoints().read(input.checkpointId)
-      if (!checkpoint || checkpoint.sessionId !== input.sessionId)
+      if (!checkpoint || checkpoint.sessionId !== input.sessionId) {
         throw new Error('Checkpoint not found')
+      }
       return c.json({
         stale: await checkpointLocationChanged(checkpoint, input.locations),
       })
@@ -122,9 +118,8 @@ function withRestoreScopes<T>(
   const run = (index: number): Promise<T> => {
     const workspace = scopes[index]
     return workspace
-      ? withFilesystemOperation({ sessionId: input.sessionId, workspace }, () =>
-          run(index + 1),
-        )
+      ? withFilesystemOperation({ sessionId: input.sessionId, workspace },
+        () => run(index + 1))
       : operation()
   }
   return run(0)

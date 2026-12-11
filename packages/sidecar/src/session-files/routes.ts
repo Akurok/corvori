@@ -1,24 +1,15 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 
+import { withAgentFiles } from '../agent-files/access'
 import { checkpoints } from '../checkpoints/manager'
 import { withWorkspaceOperation } from '../mcp/workspace/context'
 import { duplicateDirectory, removeDirectory } from './lifecycle'
-import { assertSessionDirectoryLive, sessionFilePath } from './storage'
-import {
-  commitCopy,
-  publishSnapshot,
-  removeTransfer,
-  rollbackCopy,
-  stageCopy,
-  uploadedSnapshot,
-} from './transfers'
+import { assertSessionDirectoryLive, sessionDirectory } from './storage'
+import { resolveTransferTarget, transferTargetSchema } from './transfer-target'
+import { commitCopy, publishSnapshot, removeTransfer, rollbackCopy, stageCopy, uploadedSnapshot } from './transfers'
 
-const transfer = z.object({
-  sessionId: z.string(),
-  operationId: z.string(),
-  path: z.string(),
-})
+const transfer = transferTargetSchema
 
 const copy = transfer.extend({
   url: z.url(),
@@ -35,8 +26,9 @@ const operation = transfer.pick({ operationId: true })
 const pending = new Set<string>()
 
 async function exclusive<T>(id: string, action: () => Promise<T>) {
-  if (pending.has(id))
+  if (pending.has(id)) {
     throw new Error('Session file operation is still running')
+  }
   pending.add(id)
   try {
     return await action()
@@ -51,9 +43,8 @@ async function duplicateOnce(input: Parameters<typeof duplicateDirectory>[0]) {
   const existing = duplications.get(input.targetId)
   if (existing) return existing
 
-  const duplicate = exclusive(`duplicate:${input.targetId}`, () =>
-    duplicateDirectory(input),
-  )
+  const duplicate = exclusive(`duplicate:${input.targetId}`,
+    () => duplicateDirectory(input))
   duplications.set(input.targetId, duplicate)
   try {
     await duplicate
@@ -71,44 +62,59 @@ function activeSession<T>(id: string, action: () => Promise<T>) {
 
 type Transfer = z.infer<typeof transfer>
 
-function writeTransfer<T>(
+async function writeTransfer<T>(
   input: Transfer,
   write: (input: Transfer) => Promise<T>,
+  signal: AbortSignal,
 ) {
-  const target = sessionFilePath(input.sessionId, input.path)
-  return checkpoints().write(input.sessionId, [target], async (writer) => {
-    await writer.trackFile(target)
-    return write(input)
+  return withAgentFiles(input.binding?.root.homeId, async () => {
+    const target = await resolveTransferTarget(input)
+    return checkpoints().write(input.sessionId, [target], async (writer) => {
+      if (await resolveTransferTarget(input) !== target) {
+        throw new Error('Attachment transfer target changed while waiting')
+      }
+      await writer.trackFile(target)
+      signal.throwIfAborted()
+      return write(input)
+    }, { signal })
   })
 }
 
 export function sessionFileRoutes() {
   const app = new Hono()
 
+  app.post('/root', async (c) => {
+    const { sessionId } = z.object({ sessionId: z.string() }).parse(
+      await c.req.json(),
+    )
+    return c.json({ root: sessionDirectory(sessionId) })
+  })
+
   app.post('/stage-copy', async (c) => {
     const input = copy.parse(await c.req.json())
-    await exclusive(input.operationId, () =>
-      activeSession(input.sessionId, () => stageCopy(input, c.req.raw.signal)),
-    )
+    await exclusive(input.operationId,
+      () => activeSession(input.sessionId, () => stageCopy(input, c.req.raw.signal)))
     return c.json({ ok: true })
   })
 
   app.post('/commit-copy', async (c) => {
     const input = transfer.parse(await c.req.json())
-    const status = await exclusive(input.operationId, () =>
-      activeSession(input.sessionId, () => writeTransfer(input, commitCopy)),
-    )
+    const status = await exclusive(input.operationId,
+      () =>
+        activeSession(input.sessionId,
+          () => writeTransfer(input, commitCopy, c.req.raw.signal)))
     return c.json({ status })
   })
 
   app.post('/publish', async (c) => {
     const input = publish.parse(await c.req.json())
     return c.json(
-      await exclusive(input.operationId, () =>
-        activeSession(input.sessionId, () =>
-          publishSnapshot(input, c.req.raw.signal),
-        ),
-      ),
+      await exclusive(input.operationId,
+        () =>
+          activeSession(input.sessionId,
+            () =>
+              withAgentFiles(input.binding?.root.homeId,
+                () => publishSnapshot(input, c.req.raw.signal)))),
     )
   })
 
@@ -121,7 +127,12 @@ export function sessionFileRoutes() {
       .parse(await c.req.json())
     return c.json(
       await exclusive(input.operationId, async () => {
-        if (input.rollback) await writeTransfer(input.rollback, rollbackCopy)
+        if (
+          input.rollback
+          && await resolveTransferTarget(input.rollback).catch(() => undefined)
+        ) {
+          await writeTransfer(input.rollback, rollbackCopy, c.req.raw.signal)
+        }
         const upload = input.discardUpload
           ? await uploadedSnapshot(input.operationId)
           : undefined
@@ -146,9 +157,8 @@ export function sessionFileRoutes() {
 
   app.post('/delete', async (c) => {
     const input = z.object({ sessionId: z.string() }).parse(await c.req.json())
-    await exclusive(`duplicate:${input.sessionId}`, () =>
-      removeDirectory(input.sessionId),
-    )
+    await exclusive(`duplicate:${input.sessionId}`,
+      () => removeDirectory(input.sessionId))
     return c.json({ ok: true })
   })
   return app

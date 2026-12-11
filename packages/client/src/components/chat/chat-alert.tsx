@@ -84,7 +84,12 @@ export function ChatAlert({ error, onDismiss, ...props }: ChatAlertProps) {
   }
 
   return (
-    <AlertMessage onDismiss={onDismiss} variant={variant} {...props}>
+    <AlertMessage
+      role={isWarning ? 'status' : 'alert'}
+      onDismiss={onDismiss}
+      variant={variant}
+      {...props}
+    >
       {error.message}
     </AlertMessage>
   )

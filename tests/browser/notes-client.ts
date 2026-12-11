@@ -11,6 +11,7 @@ import {
 } from '@cv/convex/model/chat/mutations'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { quoteMessage } from '@cv/convex/model/chat/replies'
+import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type {
   DeleteMessageAttachmentArgs,
@@ -26,13 +27,22 @@ import { messagePosition } from '@cv/core/message-position'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
 import { type UIMessage, isFileUIPart } from 'ai'
-import type { ConvexReactClient } from 'convex/react'
+import type { OptimisticLocalStore } from 'convex/browser'
+import { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 import { readMessageWindow } from '~/tests/helpers/message-window-client'
 
 type NoteType =
-  'skills' | 'mcp' | 'workspace' | 'command' | 'todo' | 'contextReset'
+  | 'skills'
+  | 'mcp'
+  | 'workspace'
+  | 'command'
+  | 'todo'
+  | 'contextReset'
+  | 'mode'
+
+const NOTE_TAIL_COUNT = 35
 
 function message(id: string, time: number, type?: NoteType) {
   const text = noteText(id)
@@ -71,12 +81,21 @@ function message(id: string, time: number, type?: NoteType) {
 
 function noteText(id: string) {
   if (id === 'keyboard-edit') {
+    if (params.get('keyboardEdit') === 'newlines') {
+      return Array.from({ length: 16 }, (_, index) => `Test line ${index + 1}`)
+        .join('\n')
+    }
     if (params.has('selectionFooter')) {
       return 'Start of the message.\n\n' +
         'Last paragraph with `inline code`.  \nFinal line of the message.'
     }
     if (params.has('selectionDividers')) {
       return '# Wide heading\n\n## Second heading\n\n---\n\nThe next paragraph.'
+    }
+    if (params.has('selectionInlineCode')) {
+      return '- `fileResults: "structured"` returned objects from `write_file`, ' +
+        '`edit_file`, and `read_file`. Malformed IDs produced ' +
+        'JavaScript `Error` objects.'
     }
     return Array.from(
       { length: 36 },
@@ -94,6 +113,9 @@ function noteText(id: string) {
 }
 
 function noteExtra(type?: NoteType) {
+  if (type === 'mode') {
+    return { from: 'normal', to: 'plan', afterUserSend: true } as const
+  }
   return type === 'workspace'
     ? { label: 'Reverse Engineering' }
     : type === 'command'
@@ -107,6 +129,10 @@ function noteExtra(type?: NoteType) {
 }
 
 const params = new URLSearchParams(location.search)
+const combinedShellWork = params.get('shellReports') === 'combined'
+const planModeClient = params.has('planMode')
+  ? new ConvexReactClient('https://plan-mode.fixture.test')
+  : undefined
 const attachmentActions = params.has('attachmentActions')
 const attachmentGuest = params.has('attachmentGuest')
 const replyQuoteEditing = params.has('replyQuoteEditing')
@@ -167,15 +193,12 @@ if (params.has('liveAuthors')) {
     refresh()
   })
   window.addEventListener('send-fixture-author-message', () => {
-    messages = [
-      messages[0],
-      {
-        ...message('new', 1.5),
-        role: 'assistant',
-        senderName: currentAuthorName(),
-      },
-      ...messages.slice(1),
-    ]
+    const reply = {
+      ...message('new', 1.5),
+      role: 'assistant',
+      senderName: currentAuthorName(),
+    }
+    messages = [messages[0], reply, ...messages.slice(1)]
     refresh()
   })
 }
@@ -219,7 +242,7 @@ function deletionMessages(): ReturnType<typeof message>[] {
       type: 'tool-shell',
       toolCallId: 'background-command',
       state: 'output-available',
-      input: { command: 'bun lint' },
+      input: { cmd: 'bun lint' },
       output: { jobId: 'work-job', status: 'background' },
     })
     const final = detail.parts.pop()!
@@ -265,6 +288,8 @@ function deletionMessages(): ReturnType<typeof message>[] {
 function initialMessages() {
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
+  if (params.has('planTranscript')) return planTranscriptMessages()
+  if (params.has('selectionAvatarPath')) return selectionAvatarMessages()
   if (params.has('selectionNotes')) {
     return [
       message('earlier', 0),
@@ -324,6 +349,9 @@ function initialMessages() {
     ]
   }
   if (params.has('thinkingWork')) return thinkingWorkMessages()
+  if (params.has('builtinWork')) return builtinWorkMessages()
+  if (params.has('mixedWork')) return mixedWorkMessages()
+  if (params.has('largeWork')) return largeWorkMessages()
   if (continuationActive) {
     const [earlier, current] = groupedWorkMessages()
     return [
@@ -361,6 +389,12 @@ function initialMessages() {
   if (params.has('tailWork') || backgrounds) return tailWorkMessages()
   if (params.has('groupedWork')) {
     const [first, second] = groupedWorkMessages()
+    if (params.get('groupedWork') === 'reply') {
+      second.segments[0].parts.push({
+        type: 'text',
+        text: 'Reply after combined work.',
+      })
+    }
     if (params.get('groupedWork') === 'separated') {
       return [
         first,
@@ -379,7 +413,77 @@ function initialMessages() {
     ...Array.from({ length: Number(params.get('extraNotes') ?? 0) }, (_, i) =>
       message(`note${i}`, 44 + i / 1000, 'skills'),
     ),
-    ...Array.from({ length: 35 }, (_, i) => message(`after${i}`, 50 + i)),
+    ...Array.from({ length: NOTE_TAIL_COUNT }, (_, i) =>
+      message(`after${i}`, 50 + i),
+    ),
+  ]
+}
+
+function planTranscriptMessages() {
+  const prompt = message('plan-request', 1)
+  const work = message('work', 2)
+  work.segments[0].parts.push({
+    type: 'tool-exit_plan_mode',
+    toolCallId: 'present-plan',
+    state: 'output-available',
+    input: {},
+    output: 'Plan presented',
+  })
+  const followup = message('plan-followup', 3)
+  const snapshots = [
+    [prompt, 'draft'],
+    [followup, 'approved'],
+  ] as const
+  for (const [entry, status] of snapshots) {
+    entry.segments[0].parts.unshift({
+      type: 'plan-link',
+      snapshot: { status },
+    } as unknown as UIMessage['parts'][number])
+  }
+  return [
+    prompt,
+    message('plan-mode', 1.1, 'mode'),
+    message('skills', 1.2, 'skills'),
+    work,
+    followup,
+  ]
+}
+
+function selectionAvatarMessages() {
+  const work = message('work', 3)
+  const reasoning: ReasoningPart = {
+    type: 'reasoning',
+    text: 'Checking the context.',
+    duration: 3900,
+  }
+  const read = {
+    type: 'tool-read_file' as const,
+    toolCallId: 'read-first',
+    state: 'output-available' as const,
+    input: { path: 'example.md' },
+    output: 'Example contents',
+  }
+  work.segments[0].parts = [
+    reasoning,
+    {
+      type: 'text',
+      text: 'First paragraph checks the `example` and describes the next steps ' +
+        'with enough text to wrap onto another line in the transcript.',
+    },
+    read,
+    {
+      type: 'text',
+      text: 'Second paragraph describes the findings from `example` in enough ' +
+        'detail to wrap onto another line in the transcript.',
+    },
+    { ...read, toolCallId: 'read-again' },
+    { type: 'text', text: 'Final paragraph explains what to check next.' },
+  ]
+  return [
+    message('earlier', 0),
+    message('mcp', 1, 'mcp'),
+    message('workspace', 2, 'workspace'),
+    { ...work, metadata: { duration: 8300 } },
   ]
 }
 
@@ -607,6 +711,10 @@ function failedToolWorkMessages() {
 
 function fileChangeMessages(waitingForInput = false, extraOutput = '') {
   const longShell = params.has('longShell')
+  const emptyExit = params.has('emptyShellExit') && !waitingForInput
+  const secondPath = params.has('longFilePath')
+    ? `${'directory/'.repeat(40)}second.ts`
+    : 'second.ts'
   const work = message('work', 0)
   work.segments[0].parts = [
     {
@@ -621,8 +729,8 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
       type: 'tool-write_file',
       toolCallId: 'write',
       state: 'output-available',
-      input: { path: 'second.ts', content: 'newSecond' },
-      output: { path: 'second.ts', diff: '+newSecond' },
+      input: { path: secondPath, content: 'newSecond' },
+      output: { path: secondPath, diff: '+newSecond' },
     },
     {
       type: 'tool-edit_file',
@@ -635,13 +743,15 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
       type: 'tool-shell',
       toolCallId: 'verify',
       state: 'output-available',
-      input: { command: 'bun test', description: 'Verify file changes.' },
+      input: { cmd: 'bun test', desc: 'Verify file changes.' },
       output: {
         jobId: 'verify-job',
         status: waitingForInput ? 'running' : 'done',
         exitCode: waitingForInput ? null : 0,
         waiting: waitingForInput,
-        term: 'All checks passed.\r\n'.repeat(longShell ? 30 : 1) + extraOutput,
+        term: emptyExit
+          ? ''
+          : 'All checks passed.\r\n'.repeat(longShell ? 30 : 1) + extraOutput,
         termOffset: 0,
       },
     },
@@ -654,7 +764,7 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
       type: 'tool-shell' as const,
       toolCallId: `replay-${index}`,
       state: 'output-available' as const,
-      input: { command: `echo ${index}` },
+      input: { cmd: `echo ${index}` },
       output: { status: 'done', jobId: `job-${index}`, term: output },
     }))
   }
@@ -726,24 +836,268 @@ function groupedWorkMessages() {
   }))
 }
 
-function groupedReplyMessages() {
+function builtinWorkMessages() {
+  const work = message('work', 1)
+  work.status = 'processing'
+  work.segments[0].parts = [
+    {
+      type: 'tool-sleep',
+      toolCallId: 'waiting',
+      state: 'input-available',
+      input: { seconds: 12 },
+    },
+    {
+      type: 'tool-sleep',
+      toolCallId: 'waited',
+      state: 'output-available',
+      input: { seconds: 3 },
+      output: { wakeAt: 1000 },
+    },
+    {
+      type: 'tool-attach_file',
+      toolCallId: 'attach',
+      state: 'output-available',
+      input: { path: 'report.md' },
+      output: { filename: 'published-report-'.repeat(20) + '.md' },
+    },
+    {
+      type: 'tool-kill_shell',
+      toolCallId: 'kill',
+      state: 'output-available',
+      input: { jobId: '7' },
+      output: 'Killed job 7',
+    },
+    {
+      type: 'tool-read_skill',
+      toolCallId: 'skill',
+      state: 'output-available',
+      input: { skill_id: 'rewrite@agent' },
+      output: { description: 'Revise prose' },
+    },
+    {
+      type: 'tool-list',
+      toolCallId: 'list',
+      state: 'output-available',
+      input: {},
+      output: [{ name: 'read_file' }],
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'script',
+      state: 'output-available',
+      input: {
+        code: '  // Inspect the file\r\n\r\nreturn 42;  \r\n',
+        desc: 'Inspect the file',
+      },
+      output: undefined,
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'unnamed-complete',
+      state: 'output-available',
+      input: { code: 'return 1' },
+      output: undefined,
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'described-running',
+      state: 'input-available',
+      input: { code: 'return 2', desc: 'Check the results' },
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'unnamed-running',
+      state: 'input-available',
+      input: { code: 'return 3', desc: '  ' },
+    },
+    {
+      type: 'tool-web_search',
+      toolCallId: 'stored-search',
+      state: 'output-available',
+      input: { query: 'prime gaps' },
+      output: 'Truncated search response',
+      ...{ outputRef: 'stored-search-output' },
+    },
+    { type: 'text', text: 'The checks finished.' },
+  ]
+  return [work]
+}
+
+function mixedWorkMessages() {
+  const work = message('work', 1)
+  const payload = Number(params.get('payload') ?? 200)
+  const parts: UIMessage['parts'] = [
+    {
+      type: 'tool-read_file',
+      state: 'output-available',
+      toolCallId: 'mixed-read',
+      input: { path: 'package.json' },
+      output: 'File contents',
+    },
+  ]
+  for (let index = 0; index < 9; index++) {
+    if (index === 0 || index === 4) {
+      parts.push({
+        type: 'tool-edit_todo',
+        state: 'output-available',
+        toolCallId: `mixed-todo-${index}`,
+        input: { edits: [{ task: 'Check the implementation', status: 'done' }] },
+        output: 'Updated todos',
+      })
+    }
+    if (index === 0 || index === 4 || index === 7) {
+      parts.push(...mixedWorkEdits(index, payload))
+    }
+    const thought: ReasoningPart = {
+      type: 'reasoning',
+      state: 'done',
+      text: 'Consider how this change affects the surrounding code. '.repeat(40),
+      duration: 1830,
+    }
+    parts.push(thought)
+    if (index < 8) parts.push(...mixedWorkCommands(index, payload))
+  }
+  parts.push({ type: 'text', text: 'The checks finished.' })
+  work.segments[0].parts = parts
+  return workWithHistory(work)
+}
+
+function mixedWorkOutput(output: object) {
+  return params.has('serializedWork') ? JSON.stringify(output) : output
+}
+
+function mixedWorkEdits(index: number, payload: number): UIMessage['parts'] {
+  const diff = '-Earlier source line\n+Updated source line\n'.repeat(payload)
+  return Array.from({ length: 5 }, (_, file) => {
+    const path = `packages/client/src/components/chat/mixed-${index}-${file}.tsx`
+    return {
+      type: 'tool-edit_file',
+      state: 'output-available',
+      toolCallId: `mixed-edit-${index}-${file}`,
+      input: { path },
+      output: mixedWorkOutput({ path, diff }),
+    }
+  })
+}
+
+function mixedWorkCommands(index: number, payload: number): UIMessage['parts'] {
+  const term = '\x1b[32mChecks passed.\x1b[0m\r\n'.repeat(payload)
+  const args = './tests/features/sessions/transcript-layout.test.ts '
+    .repeat(index % 4 + 1)
+  return Array.from({ length: index === 4 ? 3 : 1 }, (_, command) => {
+    const id = `mixed-shell-${index}-${command}`
+    return {
+      type: 'tool-shell',
+      state: 'output-available',
+      toolCallId: id,
+      input: {
+        cmd: `bun test ${args}--reporter dots`,
+        desc: 'Verify the transcript layout and scroll behavior',
+      },
+      output: mixedWorkOutput({
+        jobId: id,
+        jobNumber: index * 3 + command + 1,
+        status: index === 4 ? 'background' : 'done',
+        term,
+        termOffset: 0,
+      }),
+    }
+  })
+}
+
+function workWithHistory(work: ReturnType<typeof message>) {
   return [
+    ...Array.from({ length: 10 }, (_, index) =>
+      message(`before${index}`, index - 10)
+    ),
+    work,
+    ...(params.has('tail') ? [] : Array.from({ length: 10 }, (_, index) =>
+      message(`after${index}`, index + 2)
+    )),
+  ]
+}
+
+function largeWorkMessages() {
+  const count = Number(params.get('largeWork'))
+  const work = message('work', 1)
+  const shellWork = params.has('shellWork')
+  const parts: UIMessage['parts'] = Array.from({ length: count }, (_, index) => {
+    if (shellWork) {
+      return {
+        type: 'tool-shell',
+        toolCallId: `shell-work-${index}`,
+        state: 'output-available',
+        input: { cmd: `printf '%s\\n' "Command ${index}"` },
+        output: `Command ${index}`,
+      }
+    }
+    if (!params.has('longToolList') && index % 2 === 1) {
+      return { type: 'reasoning', text: `Thinking ${index}`, state: 'done' }
+    }
+    return {
+      type: 'tool-read_file',
+      toolCallId: `large-work-${index}`,
+      state: 'output-available',
+      input: { path: `large-work-${index}.ts` },
+      output: 'File contents',
+    }
+  })
+  if (shellWork) {
+    parts.splice(Math.ceil(count / 2), 0, {
+      type: 'reasoning',
+      text: 'Checking the command results.',
+      state: 'done',
+    })
+  }
+  work.segments[0].parts = parts
+  return workWithHistory(work)
+}
+
+export function appendWorkDetail() {
+  const tool: UIMessage['parts'][number] = {
+    type: 'tool-read_file',
+    toolCallId: 'large-work-appended',
+    state: 'output-available',
+    input: { path: 'appended.ts' },
+    output: 'File contents',
+  }
+  messages = messages.map((entry) => {
+    if (entry._id !== 'work') return entry
+    const [segment] = entry.segments
+    return {
+      ...entry,
+      segments: [{ ...segment, parts: [...segment.parts, tool] }],
+    } as typeof entry
+  })
+  refresh()
+}
+
+function groupedReplyMessages() {
+  const withNotes = params.get('groupedReply') === 'notes'
+  return [
+    ...(withNotes ? [message('leading-note', -1, 'skills')] : []),
     { ...message('answer', 0), role: 'assistant' },
+    ...(withNotes ? [message('middle-note', 0.5, 'skills')] : []),
     { ...message('followup', 1), role: 'assistant' },
     message('next', 2),
+    ...(withNotes
+      ? [message('trailing-note', 3, 'skills'), message('last-note', 4, 'mcp')]
+      : []),
   ]
 }
 
 function shellMessages() {
   const migrated = params.has('migratedShell')
+  const storedOutput = params.has('storedShellOutput')
   const jobId = 'shell-agent-job'
   const shellCwd = params.has('shellCwd')
   const failedShell = params.has('failedShell')
   const shell = (id: string, cwd?: string) => ({
-    type: 'tool-shell',
+    type: 'tool-shell' as const,
     toolCallId: id,
-    state: 'output-available',
-    input: { command: `printf ${id}`, cwd },
+    state: 'output-available' as const,
+    input: { cmd: `printf ${id}`, cwd },
+    ...(storedOutput && id === 'user' && { outputRef: 'stored-user-output' }),
     output:
       id === 'user' && params.has('interactiveShell')
         ? {
@@ -806,6 +1160,7 @@ function shellMessages() {
         toolCallId: 'poll-next',
         state: 'output-available',
         input: { jobId: '4' },
+        ...(storedOutput && { outputRef: 'stored-read-output' }),
         output: {
           jobId: 'shell-deleted-command',
           jobNumber: 4,
@@ -817,7 +1172,7 @@ function shellMessages() {
     ],
   ] as unknown as UIMessage['parts'][]
 
-  return parts.map((parts, index) => ({
+  const rows = parts.map((parts, index) => ({
     ...message('work', index),
     _id: `shell${index}`,
     role: index === 0 || index === 2 ? 'user' : 'assistant',
@@ -832,17 +1187,68 @@ function shellMessages() {
     },
     segments: [{ segmentIndex: 0, parts, sizeBytes: 100 }],
   }))
+  if (combinedShellWork) {
+    const source = rows[1]
+    const segment = source.segments[0]
+    const command = {
+      ...shell('agent1'),
+      output: {
+        jobId: 'shell-running-job',
+        status: 'running',
+        exitCode: null,
+        term: 'Running command\n',
+        termOffset: 0,
+      },
+    }
+    rows.splice(1, 0, {
+      ...source,
+      _id: 'shell-prelude',
+      _creationTime: 0.5,
+      metadata: { duration: 0 },
+      segments: [{ ...segment, parts: [command] }],
+    })
+    segment.parts = segment.parts.slice(2)
+  }
+  return rows
 }
 const cache = new Map<string, unknown>()
 const listeners = new Set<() => void>()
 
+function queryKey(name: string, args: Record<string, unknown>) {
+  return `${name}:${JSON.stringify(args)}`
+}
+
+const optimisticStore = {
+  getQuery(
+    reference: FunctionReference<'query'>,
+    args: Record<string, unknown>,
+  ) {
+    return cache.get(queryKey(getFunctionName(reference), args))
+  },
+  getAllQueries(reference: FunctionReference<'query'>) {
+    const prefix = `${getFunctionName(reference)}:`
+    return [...cache].flatMap(([key, value]) =>
+      key.startsWith(prefix)
+        ? [{ args: JSON.parse(key.slice(prefix.length)), value }]
+        : [],
+    )
+  },
+  setQuery(
+    reference: FunctionReference<'query'>,
+    args: Record<string, unknown>,
+    value: unknown,
+  ) {
+    cache.set(queryKey(getFunctionName(reference), args), value)
+  },
+} as OptimisticLocalStore
+
 function query(name: string, args: Record<string, unknown>) {
   if (attachmentActions && name === 'chat:replyAttachment') {
     const original = messages.find((message) => message._id === args.messageId)
-    return (
-      original?.segments.flatMap(({ parts }) => parts).find(isFileUIPart) ??
-      null
+    const parts = original?.segments.flatMap<UIMessage['parts'][number]>(
+      ({ parts }) => parts,
     )
+    return parts?.find(isFileUIPart) ?? null
   }
   if (attachmentActions && name === 'attachments:getUrlMap') {
     const url = 'https://storage.example.test/first.png'
@@ -933,27 +1339,39 @@ function query(name: string, args: Record<string, unknown>) {
   if (name === 'users:getProfile')
     return {
       _id: attachmentGuest ? 'guest' : readOnly ? 'viewer' : 'owner',
-      role: params.has('shellComposer') ? 'admin' : 'user',
+      role: params.has('shellComposer') && !params.has('nonAdmin')
+        ? 'admin'
+        : 'user',
     }
   if (name === 'sessions:get')
     return {
       _id: 'notes',
       ownerId: 'owner',
       settings: { disabled: readOnly },
-      ...(params.has('shellComposer') && {
+      ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
+      ...(planModeClient && {
         workspace: { workspaceId: 'workspace', folderId: 'folder' },
       }),
     }
-  if (name === 'plans:get' && params.has('plan')) {
+  const hasPlan = params.has('plan') || params.has('planTranscript')
+  if (name === 'plans:get' && hasPlan) {
     return { status: 'draft', content: planContent }
   }
   if (
-    name === 'tools:list' &&
-    (params.has('longShell') ||
-      params.has('interactiveShell') ||
-      params.has('shellComposer'))
-  )
+    name === 'tools:list'
+    && (combinedShellWork
+      || params.has('longShell')
+      || params.has('interactiveShell')
+      || params.has('shellComposer'))
+  ) {
     return [{ name: 'shell' }]
+  }
+  if (name === 'chat:getToolOutputUrl' && params.has('storedShellOutput')) {
+    return `${location.origin}/fixture-shell-output.json`
+  }
+  if (name === 'chat:getToolOutputUrl' && args.toolCallId === 'stored-search') {
+    return `${location.origin}/fixture-search-output.json`
+  }
   if (
     name === 'shellJobs:reference' &&
     (args.jobId === '3' || args.jobId === 'shell-agent-job')
@@ -995,26 +1413,25 @@ function query(name: string, args: Record<string, unknown>) {
         return { page: sent, hasOlder: true, hasNewer: false, atTail: true }
       }
     }
-    if (params.has('unloadedShell')) {
+    const unloadedShell = params.has('unloadedShell')
+    if (unloadedShell || params.has('unloaded')) {
       const windowArgs = args as MessageWindowArgs
       const history = messages.map((message) => ({
         ...message,
         position: messagePosition(message),
       })) as WindowMessage[]
-      // Limit the initial tail. A seek and its subsequent range subscription
-      // must both see the original command.
+      // Limit the initial tail so a seek has to load the target's range.
       const initialTail =
         !windowArgs.anchor && !windowArgs.range && windowArgs.direction === 'older'
+      const tailLimit = unloadedShell ? 1 : NOTE_TAIL_COUNT
       return readMessageWindow(
         history,
-        initialTail ? { ...windowArgs, limit: 1 } : windowArgs,
+        initialTail ? { ...windowArgs, limit: tailLimit } : windowArgs,
       )
     }
-    const unloaded =
-      new URLSearchParams(location.search).has('unloaded') && !args.anchor
     return {
-      page: unloaded ? messages.filter((m) => !m.hidden) : messages,
-      hasOlder: unloaded,
+      page: messages,
+      hasOlder: false,
       hasNewer: false,
       atTail: !args.anchor,
     }
@@ -1036,7 +1453,9 @@ export const notesClient = {
     args: Record<string, unknown>,
   ) {
     const name = getFunctionName(reference)
-    const key = `${name}:${JSON.stringify(args)}`
+    if (planModeClient && name === 'sessions:getMode')
+      return planModeClient.watchQuery(reference, args)
+    const key = queryKey(name, args)
     return {
       onUpdate(callback: () => void) {
         listeners.add(callback)
@@ -1064,6 +1483,7 @@ export const notesClient = {
     reference: FunctionReference<'mutation'>,
     args: {
       messageId?: string
+      groupMembers?: string[]
       content?: string
       name?: string
       agentId?: string
@@ -1072,9 +1492,17 @@ export const notesClient = {
       clientSendId?: string
       replyToId?: Id<'messages'>
       replyToPart?: PartAddress
+      mode?: 'normal' | 'plan'
     },
+    options?: Parameters<ConvexReactClient['mutation']>[2],
   ) {
     const name = getFunctionName(reference)
+    if (planModeClient && name === 'sessions:setMode')
+      return planModeClient.mutation(reference, args, options)
+    if (name === 'chat:invokeAgent' && params.has('activeAgent')) {
+      document.body.dataset.agentInvoked = 'true'
+      return
+    }
     if (
       params.has('deleteSteps') &&
       (name === 'chat:deleteMessagesFrom' ||
@@ -1082,67 +1510,74 @@ export const notesClient = {
         name === 'chat:deleteWorkGroup' ||
         name === 'chat:deleteMessage')
     ) {
-      const { ctx, rows } = messageDb()
-      const deleted =
-        name === 'chat:deleteWorkGroup'
+      const hold = params.has('holdMessageDeletion')
+      if (hold) {
+        options?.optimisticUpdate?.(optimisticStore, args)
+        listeners.forEach((listener) => listener())
+      }
+      try {
+        if (hold) {
+          const response = await fetch('/fixture-message-deletion')
+          if (!response.ok) throw new Error('Message deletion rejected')
+        }
+        const { ctx, rows } = messageDb()
+        const deleted = name === 'chat:deleteWorkGroup'
           ? await deleteWorkGroup(ctx, args as unknown as DeleteWorkGroupArgs)
           : name === 'chat:deleteMessage'
-            ? await deleteMessage(
-                ctx,
-                args as Parameters<typeof deleteMessage>[1],
-              )
-            : name === 'chat:deleteMessageParts'
-              ? await deleteMessageParts(ctx, args as DeleteMessagePartsArgs)
-              : await deleteMessagesFrom(ctx, args as DeleteMessagesFromArgs)
-      const survivors = new Set(rows('messages').map((row) => row._id))
-      messages = deletionMessages()
-        .filter((row) => survivors.has(row._id))
-        .map((row) => ({
-          ...row,
-          segments: rows('messageContents')
-            .filter((s) => s.messageId === row._id)
-            .map((s) => ({
-              segmentIndex: Number(s.segmentIndex),
-              sizeBytes: Number(s.sizeBytes),
-              parts: s.parts as UIMessage['parts'],
-            })),
-        }))
-      sessionStorage.setItem(
-        'delete-steps-transcript',
-        JSON.stringify(messages),
-      )
-      refresh()
-      return deleted
+          ? await deleteMessage(
+            ctx,
+            args as Parameters<typeof deleteMessage>[1],
+          )
+          : name === 'chat:deleteMessageParts'
+          ? await deleteMessageParts(ctx, args as DeleteMessagePartsArgs)
+          : await deleteMessagesFrom(ctx, args as DeleteMessagesFromArgs)
+        const survivors = new Set(rows('messages').map((row) => row._id))
+        messages = deletionMessages()
+          .filter((row) => survivors.has(row._id))
+          .map((row) => ({
+            ...row,
+            segments: rows('messageContents')
+              .filter((s) => s.messageId === row._id)
+              .map((s) => ({
+                segmentIndex: Number(s.segmentIndex),
+                sizeBytes: Number(s.sizeBytes),
+                parts: s.parts as UIMessage['parts'],
+              })),
+          }))
+        sessionStorage.setItem(
+          'delete-steps-transcript',
+          JSON.stringify(messages),
+        )
+        return deleted
+      } finally {
+        refresh()
+      }
     }
     if (attachmentActions && name === 'chat:deleteMessageAttachment') {
-      const { ctx, rows } = messageDb()
-      const deleted = await deleteMessageAttachment(
-        ctx,
-        args as DeleteMessageAttachmentArgs,
-      )
-      if (deleted) {
-        messages = messages.filter((row) => row._id !== args.messageId)
-      } else {
-        const parts = rows('messageContents').find(
-          (segment) => segment.messageId === args.messageId,
-        )?.parts as UIMessage['parts']
-        messages = messages.map((row) =>
-          row._id === args.messageId
-            ? ({
-                ...row,
-                segments: [{ ...row.segments[0], parts }],
-              } as typeof row)
-            : row,
+      options?.optimisticUpdate?.(optimisticStore, args)
+      listeners.forEach((listener) => listener())
+      try {
+        if (params.has('holdAttachmentDeletion')) {
+          const response = await fetch('/fixture-attachment-deletion')
+          if (!response.ok) throw new Error('Attachment deletion rejected')
+        }
+        return await deleteFixtureAttachment(
+          args as DeleteMessageAttachmentArgs,
         )
+      } finally {
+        refresh()
       }
-      refresh()
-      return deleted
     }
     if (replyQuoteEditing && name === 'chat:editMessage') {
       if (params.has('rejectQuoteRemoval'))
         throw new Error('Quote removal rejected')
       const { ctx, rows } = messageDb()
-      await editMessage(ctx, args as EditMessageArgs)
+      const deleted = await editMessage(ctx, args as EditMessageArgs)
+      if (deleted) {
+        messages = messages.filter((row) => row._id !== args.messageId)
+        refresh()
+        return deleted
+      }
       const saved = rows('messages').find((row) => row._id === args.messageId)
       const parts = rows('messageContents').find(
         (segment) => segment.messageId === args.messageId,
@@ -1157,7 +1592,7 @@ export const notesClient = {
           : row,
       )
       refresh()
-      return
+      return deleted
     }
     if (backgrounds && name === 'settings:update') {
       localStorage.setItem(
@@ -1247,7 +1682,7 @@ export const notesClient = {
           type: 'tool-shell',
           toolCallId: 'submitted-shell',
           state: 'input-available',
-          input: { command },
+          input: { cmd: command },
         },
       ]
       submittedShell = shell
@@ -1256,8 +1691,10 @@ export const notesClient = {
       return shell._id
     }
     const anchor = messages.find((m) => m._id === args.messageId)
-    if (name === 'chat:deleteMessage')
-      messages = messages.filter((m) => m._id !== args.messageId)
+    if (name === 'chat:deleteMessage') {
+      const selected = new Set([args.messageId, ...(args.groupMembers ?? [])])
+      messages = messages.filter((m) => !selected.has(m._id))
+    }
     if (name === 'chat:deleteMessagesFrom' && anchor)
       messages = messages.filter((m) => m._creationTime < anchor._creationTime)
     refresh()
@@ -1277,6 +1714,16 @@ let verifyWaiting = false
 let submittedShellWaiting = false
 
 function terminalJobs() {
+  if (combinedShellWork) {
+    return [{
+      ...interactiveShellJob,
+      jobId: 'shell-running-job',
+      messageId: 'shell-prelude',
+      toolCallId: 'agent1',
+      command: 'printf agent1',
+      startedAt: Date.now(),
+    }]
+  }
   if (params.has('longShell'))
     document.body.dataset.verifyWaiting = String(verifyWaiting)
   if (params.has('interactiveShell')) return [interactiveShellJob]
@@ -1337,6 +1784,24 @@ export function publishSubmittedShellOutput(event: Event) {
   submittedShell = updated
   messages = messages.map((entry) => (entry === shell ? updated : entry))
   refresh()
+}
+
+async function deleteFixtureAttachment(args: DeleteMessageAttachmentArgs) {
+  const { ctx, rows } = messageDb()
+  const deleted = await deleteMessageAttachment(ctx, args)
+  if (deleted) {
+    messages = messages.filter((row) => row._id !== args.messageId)
+  } else {
+    const parts = rows('messageContents').find(
+      (segment) => segment.messageId === args.messageId,
+    )?.parts as UIMessage['parts']
+    messages = messages.map((row) =>
+      row._id === args.messageId
+        ? ({ ...row, segments: [{ ...row.segments[0], parts }] } as typeof row)
+        : row,
+    )
+  }
+  return deleted
 }
 
 function refresh() {

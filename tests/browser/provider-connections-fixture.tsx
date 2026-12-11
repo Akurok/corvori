@@ -3,6 +3,7 @@ import {
   newAgentFormValues,
 } from '@/components/chat/entities/agent/agent-form'
 import { ModelOverrideSettings } from '@/components/chat/entities/agent/model-override-settings'
+import { ProfileSettings } from '@/components/chat/entities/agent/profile-settings'
 import { SubagentSettings } from '@/components/chat/entities/agent/subagent-settings'
 import { ModelSettings } from '@/components/chat/entities/user/model-settings'
 import type { SettingsFormValues } from '@/components/chat/entities/user/settings-schema'
@@ -11,9 +12,11 @@ import { ModelPicker } from '@/components/chat/models/model-picker'
 import { ChatAgentPicker } from '@/components/chat/sessions/chat-agent-picker'
 import { Input, RippleButton, SettingsList } from '@/components/ui'
 import '@/globals.css'
+import { useAgentSettingsPersistence } from '@/hooks/chat/agent-settings-save'
 import { useUserSettingsPersistence } from '@/hooks/chat/user-settings-persistence'
 import { providerForm } from '@/lib/provider-settings'
 import { api } from '@cv/convex/_generated/api'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { listProviderIds } from '@cv/convex/model/provider/known'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexProvider, useQuery } from 'convex/react'
@@ -41,9 +44,41 @@ export function ProviderConnectionsFixture() {
 
 function AgentOverrides() {
   const form = useForm<AgentFormValues>({ defaultValues: newAgentFormValues() })
+  const agentId = 'inherited' as Id<'agents'>
+  const persist = useAgentSettingsPersistence({
+    agentId,
+    newAgent: false,
+    pendingAvatar: null,
+    avatarCleared: false,
+  })
   return (
     <main className="bg-background text-foreground min-h-screen p-8">
       <ChatAgentPicker />
+      {new URLSearchParams(location.search).has('agentProfile') && (
+        <form
+          onSubmit={form.handleSubmit(async (values) => {
+            await persist(values)
+            form.reset({ ...values, categoryEdit: null })
+          })}
+        >
+          <ProfileSettings
+            agentId={agentId}
+            loading={false}
+            control={form.control}
+            pendingAvatar={null}
+            avatarCleared={false}
+            onStageAvatar={() => {}}
+            onClearAvatar={() => {}}
+          />
+          <RippleButton type="submit">Save agent settings</RippleButton>
+          <RippleButton type="button" onClick={() => form.reset()}>
+            Discard agent settings
+          </RippleButton>
+          <output aria-label="Agent settings draft dirty">
+            {String(form.formState.isDirty)}
+          </output>
+        </form>
+      )}
       <SettingsList>
         <ModelOverrideSettings control={form.control} />
       </SettingsList>

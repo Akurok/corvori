@@ -40,7 +40,7 @@ const shellPart = (
   ({
     type: 'tool-shell',
     toolCallId: 'c1',
-    input: { command: 'ls -la /workspace/' },
+    input: { cmd: 'ls -la /workspace/' },
     ...overrides,
   }) as unknown as UIMessage['parts'][number]
 

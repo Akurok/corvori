@@ -5,6 +5,7 @@ import * as CatalogAccess from '@cv/convex/model/mcp/catalogs/access'
 import * as Catalogs from '@cv/convex/model/mcp/catalogs/records'
 import * as Cleanup from '@cv/convex/model/mcp/cleanup'
 import * as Operations from '@cv/convex/model/mcp/operations/records'
+import { bindPaths } from '@cv/convex/model/mcp/operations/reservations'
 import { connected, updateStatus } from '@cv/convex/model/mcp/runtime'
 import { _getExecution, replaceAll } from '@cv/convex/model/mcp/servers'
 import { getApprovals } from '@cv/convex/model/session/state'
@@ -14,7 +15,9 @@ import {
   _patchMessage,
 } from '@cv/convex/model/stream/lifecycle'
 import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
+import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
 import { trackStreamOutputArgsValidator } from '@cv/convex/validators/streams'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { mcpConnectionSchema } from '@cv/core/types'
 import { validate } from 'convex-helpers/validators'
 import { getFunctionName } from 'convex/server'
@@ -48,7 +51,7 @@ export async function mcpBackendFixture(fixture?: URL) {
   const agentId = (await db.insert('agents', {
     ownerId: 'owner',
     name: 'Agent',
-    tools: ['local_work'],
+    tools: [],
   })) as Id<'agents'>
   const sessionId = (await db.insert('sessions', {
     ownerId: 'owner',
@@ -96,6 +99,12 @@ export async function mcpBackendFixture(fixture?: URL) {
         tools: [{ name: 'work' }],
       },
     ],
+  })
+  await db.patch(agentId, {
+    tools: [mcpToolSelectionKey(
+      { id: 'local', recordId: database.rows('mcpServers')[0]._id },
+      { name: 'work' },
+    )],
   })
   const execution = { streamId, generation: 1 }
   const live = (await _getExecution(ctx, {
@@ -146,6 +155,7 @@ export async function mcpBackendFixture(fixture?: URL) {
     _updateRuntimeStatus: updateStatus,
     _cleanupDone: Cleanup.done,
     _reserve: Operations.reserve,
+    _bindPaths: bindPaths,
     _observe: Operations.observe,
     _deliver: Operations.deliver,
     _acknowledged: Operations.acknowledged,
@@ -155,6 +165,9 @@ export async function mcpBackendFixture(fixture?: URL) {
     storage: ctx.storage,
     runQuery: async (ref: Reference, input: unknown) => {
       const reference = getFunctionName(ref)
+      if (reference === 'streams:_getFilesystemContext') {
+        return filesystemToolContext(ctx, input as typeof execution)
+      }
       if (reference === 'sessions:_getApprovals') {
         return getApprovals(
           ctx,
@@ -204,6 +217,8 @@ export async function mcpBackendFixture(fixture?: URL) {
         const handlers = {
           _search: BrokerAccess.search,
           _servers: BrokerAccess.servers,
+          _selectServer: BrokerAccess.selectServer,
+          _bindQualifiedTool: BrokerAccess.bindQualifiedTool,
         }
         return handlers[reference.split(':')[1] as keyof typeof handlers](
           ctx,

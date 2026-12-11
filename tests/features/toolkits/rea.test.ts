@@ -230,7 +230,7 @@ async function verifyCatalog(f: ReaFixture, turn: Turn, session: ReaSession) {
       {
         root: f.snapshot.root,
         origin: 'REA',
-        toolkitId: f.toolkitId,
+        toolkitName: 'rea',
         revision: f.snapshot.revision,
         disabledSkills: [],
       },

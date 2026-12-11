@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Loader2Icon } from 'lucide-react'
+import { LoaderCircleIcon as Loader2Icon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 // For this to work, the parent element must have relative position

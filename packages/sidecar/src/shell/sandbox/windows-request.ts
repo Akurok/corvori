@@ -1,14 +1,14 @@
 import { WindowsSandboxError } from '@anthropic-ai/sandbox-runtime'
 import { buildShellCommandLine, joinWindowsCommandLine } from '@anthropic-ai/sandbox-runtime/dist/sandbox/mxc-sandbox-utils.js'
 import type { ContainerRequest } from '@microsoft/mxc-sdk/v1'
-import { realpath, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, parse, resolve } from 'node:path'
+import { copyFile, link, mkdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { basename, delimiter, dirname, join, parse, resolve } from 'node:path'
 
 import { isOutside } from '../../mcp/workspace/access'
 import type { PreparedShell } from '../launch'
 import { shellInvocation } from '../system-shell'
 import { windowsTerminal } from './windows-terminal'
-import { mountedDrives } from './windows-volumes'
+import { mountedVolumes } from './windows-volumes'
 
 export function windowsWorker() {
   return resolve(
@@ -34,14 +34,26 @@ type WindowsLaunch = {
 }
 
 /** A narrower read-only rule must not reopen a hidden subtree. */
-function readable(path: string, input: WindowsLaunch) {
-  return input.hidden.every((deny) => {
+function readable(path: string, hidden: string[], exceptions: string[]) {
+  return hidden.every((deny) => {
     if (isOutside(deny, path)) return true
-    return input.exceptions.some(
+    return exceptions.some(
       (root) =>
         root !== deny && !isOutside(deny, root) && !isOutside(root, path),
     )
   })
+}
+
+/** Keep Node startup within the job's read-only runtime directory. */
+async function stageWindowsRuntime(runtime: string, temporary: string) {
+  const bin = join(temporary, 'bin')
+  await mkdir(bin)
+  const node = join(bin, 'node.exe')
+  await link(runtime, node).catch(() => copyFile(runtime, node))
+  // Use OpenSSL defaults without reading a host-wide configuration file.
+  const opensslConfig = join(bin, 'openssl.cnf')
+  await writeFile(opensslConfig, '', { flag: 'wx' })
+  return { bin, opensslConfig }
 }
 
 /** Compile a per-command BaseContainer request with explicit filesystem grants. */
@@ -53,7 +65,7 @@ export async function windowsRequest(
     : shellInvocation(input.command, input.shell)
   const executable = await realpath(shell?.file ?? input.argv![0])
   const name = basename(executable).toLowerCase()
-  const drives = await mountedDrives()
+  const { drives, denied } = await mountedVolumes()
   const required = [
     input.cwd,
     input.runtime,
@@ -73,10 +85,18 @@ export async function windowsRequest(
         + unsupported)
   }
 
+  const system = input.env.SystemRoot
+  if (!system) throw new Error('Missing Windows system directory')
+  const components = ['System32', 'SysWOW64', 'WinSxS', 'Globalization/ICU']
+  const systemReads = await Promise.all(components.map(async (directory) => {
+    const path = join(system, directory)
+    if (await stat(path).then((info) => info.isDirectory(), () => false)) {
+      return path
+    }
+  }))
   const reads = [
-    ...drives,
-    ...input.roots.map((root) => parse(root).root),
     ...input.readonly,
+    ...systemReads.filter((path) => path !== undefined),
   ]
 
   if (shell) {
@@ -91,6 +111,7 @@ export async function windowsRequest(
     ) {
       throw new Error('The Windows shell installation overlaps the workspace')
     }
+    reads.push(shellHome)
   }
 
   const command = shell && name === 'cmd.exe'
@@ -102,17 +123,23 @@ export async function windowsRequest(
       executable,
       ...(shell?.args ?? input.argv!.slice(1)),
     ])
-
+  const { bin, opensslConfig } = await stageWindowsRuntime(
+    input.runtime,
+    input.temporary,
+  )
+  const exceptions = [...input.exceptions, bin]
   const request: ContainerRequest = {
     command,
     workingDirectory: input.cwd,
     containment: { type: 'processcontainer' },
     filesystem: {
-      readonlyPaths: [...new Set(reads)].filter(
-        (path) => !input.writable.includes(path) && readable(path, input),
+      readonlyPaths: [...new Set([...reads, bin])].filter(
+        (path) =>
+          !input.writable.includes(path)
+          && readable(path, input.hidden, exceptions),
       ),
       readwritePaths: input.writable,
-      deniedPaths: input.hidden,
+      deniedPaths: [...denied, ...input.hidden],
     },
     network: {
       egress: { default: 'deny' },
@@ -121,7 +148,13 @@ export async function windowsRequest(
         hostLoopback: 'deny',
       },
     },
-    environment: input.env,
+    environment: {
+      ...input.env,
+      PATH: [bin, input.env.PATH].filter(Boolean).join(delimiter),
+      OPENSSL_CONF: opensslConfig,
+      // Node otherwise tries to stat the denied drive root during module resolution.
+      NODE_OPTIONS: '--preserve-symlinks-main --preserve-symlinks',
+    },
     inheritDefaultEnvironment: false,
     ui: { disable: false, clipboard: 'none', allowInputInjection: false },
   }

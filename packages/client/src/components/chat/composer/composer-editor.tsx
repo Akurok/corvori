@@ -3,9 +3,11 @@ import { usePlaceholder } from '@/hooks/chat/composer-placeholder'
 import { isCovered } from '@/lib/focus-return'
 import { MentionDecoration } from '@/lib/tiptap/decorations/mention'
 import { ShellHighlight } from '@/lib/tiptap/decorations/shell'
+import { BlankLineNavigation } from '@/lib/tiptap/extensions/blank-line-navigation'
 import { editorKit } from '@/lib/tiptap/kit'
 import { cn } from '@/lib/utils'
 import type { Slice } from '@tiptap/pm/model'
+import { Selection, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/react'
@@ -47,6 +49,7 @@ export function ComposerEditor({
   const extensions = useMemo(
     () => [
       ...editorKit({ debounce: 60, collapseBlocks: true }),
+      BlankLineNavigation,
       MentionDecoration,
       ShellHighlight,
       placeholderExtension,
@@ -57,6 +60,9 @@ export function ComposerEditor({
   const editor = useEditor({
     extensions,
     immediatelyRender: false,
+    onSelectionUpdate: ({ editor, transaction }) => {
+      if (!transaction.getMeta('pointer')) scheduleComposerStart(editor.view)
+    },
     editorProps: {
       attributes: {
         'data-slot': 'editor',
@@ -65,8 +71,12 @@ export function ComposerEditor({
           editorClassName,
         ),
       },
-      handleKeyDown: (view, event) =>
-        handleKeyDownRef.current?.(view, event) ?? false,
+      handleKeyDown: (view, event) => {
+        if (handleKeyDownRef.current?.(view, event)) return true
+        // Home can leave the selection unchanged after manual scrolling.
+        if (event.key === 'Home') scheduleComposerStart(view)
+        return false
+      },
       handlePaste: (view, event, slice) =>
         handlePasteRef.current?.(view, event, slice) ?? false,
     },
@@ -94,4 +104,23 @@ export function ComposerEditor({
       <EditorContent className={fullscreenGrow} editor={editor} />
     </div>
   )
+}
+
+/** Reveals the top inset after the browser has scrolled the caret into view. */
+function scheduleComposerStart(view: EditorView) {
+  const viewport = view.dom.closest<HTMLElement>(
+    '[data-slot="composer-scroll-viewport"]',
+  )
+  if (!viewport?.scrollTop) return
+
+  const { doc, selection } = view.state
+  if (!(selection instanceof TextSelection) || !selection.empty) return
+  const start = Selection.atStart(doc)
+  if (!selection.$head.sameParent(start.$head)) return
+
+  requestAnimationFrame(() => {
+    if (view.isDestroyed || !view.hasFocus() || view.composing) return
+    if (!view.state.selection.eq(selection)) return
+    if (view.endOfTextblock('up')) viewport.scrollTop = 0
+  })
 }

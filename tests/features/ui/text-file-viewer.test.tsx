@@ -1,9 +1,6 @@
 /// <reference types="bun-types" />
 import { type FileItem, isTextFileItem } from '@/hooks/file-previews'
-import {
-  readAttachmentTextPreview,
-  readTextPreview,
-} from '@/lib/text-file-preview'
+import { readAttachmentTextPreview, readTextPreview } from '@/lib/text-file-preview'
 import { describe, expect, mock, spyOn, test } from 'bun:test'
 
 function fileItem(
@@ -84,5 +81,45 @@ describe('text file viewer', () => {
       await pages.return()
     }
     expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  test('normalizes loopback storage URLs to the remote browser host when fetching previews', async () => {
+    const previousWindow = globalThis.window
+    const requests: string[] = []
+    using _fetch = spyOn(globalThis, 'fetch').mockImplementation(
+      (async (input: RequestInfo | URL) => {
+        requests.push(String(input))
+        return new Response('{"ok":true}', { status: 200 })
+      }) as typeof fetch,
+    )
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { location: { origin: 'http://192.168.1.10:5173' } },
+    })
+
+    try {
+      const result = await readTextPreview(
+        'http://127.0.0.1:3210/api/storage/tool-output',
+        new AbortController().signal,
+        1024,
+      )
+      expect(result).toEqual({
+        text: '{"ok":true}',
+        shownBytes: 11,
+        truncated: false,
+      })
+      expect(requests).toEqual([
+        'http://192.168.1.10:3210/api/storage/tool-output',
+      ])
+    } finally {
+      if (previousWindow === undefined) {
+        Reflect.deleteProperty(globalThis, 'window')
+      } else {
+        Object.defineProperty(globalThis, 'window', {
+          configurable: true,
+          value: previousWindow,
+        })
+      }
+    }
   })
 })

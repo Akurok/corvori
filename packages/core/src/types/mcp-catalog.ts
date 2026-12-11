@@ -1,30 +1,24 @@
 import { z } from 'zod'
 
-import {
-  APP_ID,
-  CALL_MCP_TOOL_NAME,
-  LIST_SKILLS_TOOL_NAME,
-  MCP_PROTOCOL_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
-  READ_SKILL_TOOL_NAME,
-  SEARCH_MCP_TOOLS_NAME,
-} from '../const'
+import { APP_ID } from '../const'
+import * as ToolNames from '../tool-names'
 
 export const MCP_BROKER_TOOLS = [
-  SEARCH_MCP_TOOLS_NAME,
-  CALL_MCP_TOOL_NAME,
-  MCP_PROTOCOL_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
+  ToolNames.SEARCH_MCP_TOOLS_NAME,
+  ToolNames.CALL_MCP_TOOL_NAME,
+  ToolNames.MCP_PROTOCOL_TOOL_NAME,
+  ToolNames.READ_MCP_OUTPUT_TOOL_NAME,
 ] as const
 
 export const SKILL_BROKER_TOOLS = [
-  LIST_SKILLS_TOOL_NAME,
-  READ_SKILL_TOOL_NAME,
+  ToolNames.LIST_SKILLS_TOOL_NAME,
+  ToolNames.READ_SKILL_TOOL_NAME,
 ] as const
 export const MCP_MANIFEST_VERSION = 7
 export const MAX_MCP_CATALOG_TOOLS = 5_000
 export const MAX_MCP_CATALOG_BYTES = 64 * 1024 * 1024
 export const MAX_MCP_DEFINITION_BYTES = 8 * 1024 * 1024
+export const DEFAULT_MCP_DEFINITION_LENGTH = 16_384
 export const MCP_DEFINITION_CONTENT_TYPE = `application/vnd.${APP_ID}.mcp-definition+json` // prettier-ignore
 
 const mcpBrokerCallFields = {
@@ -33,7 +27,7 @@ const mcpBrokerCallFields = {
     .min(1)
     .max(1024)
     .describe(
-      'Callable name returned by search_mcp_tools. Copy any numeric suffix exactly.',
+      'Use server.tool for a known native tool, or copy a callable name from search_mcp_tools including any suffix.',
     ),
   arguments: z.object({}).catchall(z.unknown()),
 } as const
@@ -60,7 +54,7 @@ const mcpBrokerSearchFields = {
     .max(1024)
     .optional()
     .describe(
-      'Server name returned by this tool. Provide to search its tools; omit to list servers.',
+      'Server name from the MCP catalog or a unique toolkit MCP key. Omit to list servers.',
     ),
   tool: z
     .string()
@@ -102,7 +96,7 @@ const mcpBrokerSearchFields = {
     .int()
     .min(1)
     .max(32_768)
-    .default(16_384)
+    .default(DEFAULT_MCP_DEFINITION_LENGTH)
     .describe('Maximum characters returned per definition read.'),
 } as const
 

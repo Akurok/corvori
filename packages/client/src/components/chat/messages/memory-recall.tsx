@@ -4,7 +4,7 @@ import type { MemoryExcerpt } from '@cv/convex/validators/memories'
 export function MemoryRecall({ records }: { records: MemoryExcerpt[] }) {
   return (
     <Popover>
-      <Popover.Trigger className='text-muted-foreground hover:text-foreground shrink-0 rounded px-1 text-xs'>
+      <Popover.Trigger className='text-muted-foreground hover:text-foreground rounded shrink-0 px-1 text-xs'>
         Recalled {records.length} {records.length === 1 ? 'memory' : 'memories'}
       </Popover.Trigger>
       <Popover.Content

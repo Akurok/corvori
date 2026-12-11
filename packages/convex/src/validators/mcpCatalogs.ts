@@ -53,6 +53,20 @@ export const catalogBeginValidator = v.object({
 
 export type McpCatalogBeginArgs = Infer<typeof catalogBeginValidator>
 
+export const toolkitCatalogProbeValidator = v.object({
+  ...catalogBeginValidator.fields,
+  toolkitRevision: v.string(),
+})
+
+export type ToolkitCatalogProbeArgs = Infer<typeof toolkitCatalogProbeValidator>
+
+export const toolkitCatalogQueueValidator = v.object({
+  serverIds: v.array(v.id('mcpServers')),
+  toolkitRevision: v.string(),
+})
+
+export type ToolkitCatalogQueueArgs = Infer<typeof toolkitCatalogQueueValidator>
+
 export const catalogActiveValidator = v.object({
   immediate: v.optional(v.boolean()),
   ...streamExecutionArgsValidator.fields,
@@ -89,6 +103,7 @@ export type McpCatalogPublishArgs = Infer<typeof catalogPublishValidator>
 export const catalogFailureValidator = v.object({
   ...catalogIdValidator.fields,
   error: v.string(),
+  startupStderr: v.optional(v.string()),
 })
 
 export type McpCatalogFailureArgs = Infer<typeof catalogFailureValidator>

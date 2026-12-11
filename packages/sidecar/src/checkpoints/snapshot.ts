@@ -1,15 +1,13 @@
 import ignore, { type Ignore } from 'ignore'
-import {
-  type ExecFileOptionsWithStringEncoding,
-  execFile,
-} from 'node:child_process'
+import { execFile, type ExecFileOptionsWithStringEncoding } from 'node:child_process'
 import { constants } from 'node:fs'
-import { lstat, open, readFile, readdir, readlink } from 'node:fs/promises'
+import { lstat, open, readdir, readFile, readlink } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { assertPlainPath, isMissing } from '../agent-files/storage'
 import { isOutside } from '../mcp/workspace/access'
+import { type CheckpointScope, contains } from './scope'
 import { type CheckpointStorage } from './storage'
 import type { FileState, Snapshot } from './types'
 
@@ -42,7 +40,7 @@ export function excludedPath(target: string) {
 /** Enumerates tracked and unignored files without truncating silently. */
 export async function snapshot(
   storage: CheckpointStorage,
-  roots: string[],
+  roots: (string | CheckpointScope)[],
   explicit: string[] = [],
 ) {
   const context: ScanContext = {
@@ -54,11 +52,13 @@ export async function snapshot(
     unavailable: [],
   }
 
-  for (const root of roots) {
+  for (const entry of roots) {
+    const scope = typeof entry === 'string' ? { path: entry } : entry
+    const root = scope.path
     try {
       await assertPlainPath(root)
-      const indexed = await gitFiles(root, context)
-      if (!indexed) await walk(root, [], context)
+      const indexed = await gitFiles(scope, context)
+      if (!indexed) await walk(root, [], scope, context)
     } catch (error) {
       context.issues.push(`${root}: ${String(error)}`)
       context.unavailable.push(root)
@@ -106,13 +106,19 @@ export async function snapshot(
   }
 }
 
-async function walk(root: string, parents: IgnoreSource[], scan: ScanContext) {
+async function walk(
+  root: string,
+  parents: IgnoreSource[],
+  scope: CheckpointScope,
+  scan: ScanContext,
+) {
   const sources = await readIgnore(root, parents)
   for (const entry of await readdir(root, { withFileTypes: true })) {
     if (++scan.visited > MAX_FILES)
       throw new Error('Snapshot file budget exceeded')
 
     const target = path.join(root, entry.name)
+    if (!contains(scope, target)) continue
 
     const ignored = sources.reduce((previous, { root: base, rules }) => {
       const relative = path.relative(base, target).split(path.sep).join('/')
@@ -128,7 +134,7 @@ async function walk(root: string, parents: IgnoreSource[], scan: ScanContext) {
     }
     if (entry.isDirectory()) {
       try {
-        await walk(target, sources, scan)
+        await walk(target, sources, scope, scan)
       } catch (error) {
         scan.issues.push(`${target}: ${String(error)}`)
         scan.unavailable.push(target)
@@ -151,7 +157,8 @@ async function readIgnore(root: string, parents: IgnoreSource[]) {
   }
 }
 
-async function gitFiles(root: string, scan: ScanContext): Promise<boolean> {
+async function gitFiles(scope: CheckpointScope, scan: ScanContext) {
+  const root = scope.path
   try {
     const options = {
       cwd: root,
@@ -184,14 +191,16 @@ async function gitFiles(root: string, scan: ScanContext): Promise<boolean> {
       ...ignored.stdout
         .split('\0')
         .filter(Boolean)
-        .map((relative) => path.resolve(root, relative)),
+        .map((relative) => path.resolve(root, relative))
+        .filter((target) => contains(scope, target)),
     )
 
     for (const relative of stdout.split('\0').filter(Boolean)) {
       const target = path.resolve(root, relative)
       const checkpointStore = !isOutside(scan.storageRoot, target)
-      if (isOutside(root, target) || excludedPath(target) || checkpointStore)
+      if (!contains(scope, target) || excludedPath(target) || checkpointStore) {
         continue
+      }
       if (scan.paths.size >= MAX_FILES)
         throw new Error('Snapshot file budget exceeded')
       scan.paths.add(target)

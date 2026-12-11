@@ -1,4 +1,5 @@
 import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
+import { acceptsExecApproval } from '@cv/core/workspace/exec'
 
 import type { Id } from '../../_generated/dataModel'
 import type { AuthQueryCtx } from '../../functions'
@@ -20,7 +21,11 @@ export async function pendingApprovals(
   const pending = await Promise.all(
     children.map(async (child) => {
       const stream = await getActiveStream(ctx, child._id)
-      if (stream?.state.phase !== 'awaiting_approval') return null
+      if (
+        !stream
+        || (stream.state.phase !== 'awaiting_approval'
+          && !acceptsExecApproval(stream))
+      ) return null
       const row = await getProcessingSegmentRow(ctx, stream)
       if (!row) return null
       if (!row.parts.some(isReviewableToolApproval)) return null

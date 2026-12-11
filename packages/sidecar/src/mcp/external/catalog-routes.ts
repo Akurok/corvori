@@ -6,6 +6,7 @@ import { ioError } from '../../http-errors'
 import { withWorkspaceOperation } from '../workspace/context'
 import { catalogSnapshots } from './catalog-snapshots'
 import { withClient } from './client'
+import { McpDiagnostics } from './diagnostics'
 import { discoverTools } from './discovery'
 import { mcpRegistry } from './registry'
 import { assertMcpLease, mcpScopeSchema } from './scope'
@@ -25,12 +26,33 @@ export function mcpCatalogRoutes(
   const app = new Hono()
 
   app.post('/probe', async (c) => {
+    let diagnostics: McpDiagnostics | undefined
     try {
       const connection = mcpConnectionSchema.parse(await c.req.json())
-      const { value, transport } = await withClient(connection, discoverTools)
+      const capture = new McpDiagnostics(connection)
+      diagnostics = capture
+      const signal = AbortSignal.any([
+        c.req.raw.signal,
+        AbortSignal.timeout(60_000),
+      ])
+      const { value, transport } = await withClient(
+        connection,
+        (client) => discoverTools(client, signal),
+        { stderr: (chunk) => capture.append(chunk), signal },
+      )
       return c.json({ ...snapshots.create(value), transport })
     } catch (error) {
-      return ioError(c, error)
+      if (!diagnostics) return ioError(c, error)
+      const message = error instanceof Error
+        ? error.message
+        : 'MCP connection check failed'
+      return c.json(
+        {
+          error: diagnostics.redact(message),
+          startupStderr: diagnostics.stderr || undefined,
+        },
+        502,
+      )
     }
   })
 

@@ -16,7 +16,7 @@ import {
   ChevronsUpIcon,
   Redo2Icon,
   Undo2Icon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useEffect, useState } from 'react'
 
 import { useGrowOnly } from '../grow-only'

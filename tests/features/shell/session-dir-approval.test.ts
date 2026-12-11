@@ -1,5 +1,5 @@
 import { analyzeShellPathCandidates } from '@cv/convex/lib/tool/approval'
-import { withApprovalPaths } from '@cv/convex/model/stream/engineApproval'
+import { attachApprovalPreviews } from '@cv/convex/model/stream/engineApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import type { ShellToolOutput } from '@cv/core/types/tools'
@@ -54,27 +54,37 @@ async function needsApproval(
 ) {
   const tool = await createShellTool({ ...context, ...overrides })
   const predicate = tool.needsApproval as (input: {
-    command: string
+    cmd: string
     cwd?: string
   }) => Promise<boolean>
-  return predicate({ command, cwd })
+  return predicate({ cmd: command, cwd })
 }
 
-function approvalPreview(
+async function approvalPreview(
   command: string,
   overrides: Partial<WorkspaceToolContext> = {},
   cwd?: string,
 ) {
-  return withApprovalPaths(
-    { ...context, ...overrides },
+  const setup = {
+    stream: { sessionId: 'invoking-child' },
+    agent: {},
+    workspace: overrides.workspace ?? context.workspace,
+    workspaceSessionId: context.sessionId,
+    toolRuntime: { current: { shell: overrides.shell } },
+  } as Parameters<typeof attachApprovalPreviews>[1]
+  const action = {
+    runQuery: async () => undefined,
+  } as unknown as Parameters<typeof attachApprovalPreviews>[0]
+  const [preview] = await attachApprovalPreviews(action, setup, [
     {
       type: 'tool-shell',
       state: 'approval-requested',
       toolCallId: 'test',
       approval: { id: 'test' },
-      input: { command, cwd },
+      input: { cmd: command, cwd },
     },
-  )
+  ])
+  return preview
 }
 
 describe.skipIf(process.platform === 'win32')(
@@ -116,6 +126,46 @@ describe.skipIf(process.platform === 'win32')(
       })
     })
 
+    test('resolves the same literal operand for approval and execution without changing comments', async () => {
+      const { checkShellToolPaths } = await import(
+        '@cv/convex/model/tool/paths'
+      )
+      const { resolveShellCommand } = await import(
+        '@cv/sidecar/shell/scoped-command'
+      )
+      const file = 'report $(ignored); # [1].txt'
+      await writeFile(path.join(sessionRoot, file), 'scoped data')
+      const command = `cat 'session://${file}' # session://leave-this`
+      const check = await checkShellToolPaths(command, context)
+      expect(check).toMatchObject({ complete: true, uncovered: [] })
+      expect(
+        check?.resolved.some(({ absolutePath }) =>
+          absolutePath === path.join(sessionRoot, file)
+        ),
+      ).toBe(true)
+      const rendered = await resolveShellCommand({
+        ...context,
+        workspace: context.workspace!,
+        command,
+      })
+      expect(rendered).toEndWith('# session://leave-this')
+      const result = Bun.spawnSync(['/bin/bash', '-c', rendered])
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout.toString()).toBe('scoped data')
+    })
+
+    test('gives guidance for scoped redirects and preserves here-document contents', async () => {
+      const { scopedShellOperands } = await import(
+        '@cv/core/shell/scoped-operands'
+      )
+      expect(() => scopedShellOperands("echo x >'session://with spaces'"))
+        .toThrow('scoped cwd or a root environment variable')
+      expect(() => scopedShellOperands('cat <workspace://input.txt'))
+        .toThrow('scoped cwd or a root environment variable')
+      expect(scopedShellOperands("cat <<'EOF'\nsession://literal\nEOF\n"))
+        .toEqual([])
+    })
+
     test('applies ignore and canonical path grants to literal session filenames', async () => {
       expect(Bun.spawnSync(['git', 'init', '-q', sessionRoot]).exitCode).toBe(0)
       const ignored = path.join(sessionRoot, 'private.html')
@@ -132,6 +182,8 @@ describe.skipIf(process.platform === 'win32')(
       expect(await approvalPreview(command, {}, cwd)).toMatchObject({
         approvalPathStatus: 'paths',
         approvalPaths: [external, ignored],
+        approvalSessionRoot: sessionRoot,
+        input: { cmd: command, cwd },
       })
       expect(await needsApproval(command, {}, cwd)).toBe(true)
       const approved = {
@@ -197,7 +249,7 @@ describe.skipIf(process.platform === 'win32')(
           const command = 'cat -- "${SESSION_DIR}/Nuke Sim.original.html"'
           expect(await needsApproval(command)).toBe(false)
           const outputs = await tool.execute!(
-            { command, wait_seconds: 2 },
+            { cmd: command, wait: 2 },
             { toolCallId: 'test', messages: [], context: undefined as never },
           )
           let result: ShellToolOutput | undefined

@@ -4,6 +4,7 @@ import {
   fromAddressForGroup,
   groupPartAddresses,
   groupParts,
+  isRenderablePartGroup,
 } from '@/lib/chat/parts'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { Role } from '@cv/convex/lib/roles'
@@ -144,7 +145,7 @@ test('deletes from the position of an anchored note in the transcript', async ()
     version: 1,
     segmentIndex: 0,
     parts: [
-      { type: 'tool-shell', toolCallId: 'shell', input: { command: 'pwd' } },
+      { type: 'tool-shell', toolCallId: 'shell', input: { cmd: 'pwd' } },
     ],
   })
   await deleteMessagesFrom(ctx, { messageId: note as Id<'messages'> })
@@ -154,8 +155,8 @@ test('deletes from the position of an anchored note in the transcript', async ()
 })
 
 const text = (text: string) => ({ type: 'text', text })
-const read = (id: string) => ({
-  type: 'tool-read_file',
+const tool = (type: string, id: string) => ({
+  type: `tool-${type}`,
   toolCallId: id,
   state: 'output-available',
 })
@@ -172,12 +173,21 @@ function groupAt(parts: UIMessage['parts'], index: number): PartGroup {
 }
 
 describe('part addresses', () => {
-  test('addresses a group of parts within its segment', () => {
-    const parts = partsOf(text('a'), read('1'), step, read('2'), text('b'))
+  test('addresses consecutive file tools individually across steps', () => {
+    const parts = partsOf(
+      tool('read_file', 'read1'),
+      step,
+      tool('read_file', 'read2'),
+      tool('write_file', 'write'),
+      tool('edit_file', 'edit'),
+    )
 
-    expect(groupPartAddresses(2, parts, groupAt(parts, 1))).toEqual([
-      { segmentIndex: 2, partIndex: 1 },
-      { segmentIndex: 2, partIndex: 3 },
+    const calls = groupParts(parts).filter(isRenderablePartGroup)
+    expect(calls.map((group) => groupPartAddresses(2, parts, group))).toEqual([
+      [{ segmentIndex: 2, partIndex: 0 }],
+      [{ segmentIndex: 2, partIndex: 2 }],
+      [{ segmentIndex: 2, partIndex: 3 }],
+      [{ segmentIndex: 2, partIndex: 4 }],
     ])
   })
 
@@ -190,7 +200,13 @@ describe('part addresses', () => {
   })
 
   test('fromAddressForGroup points at the group start', () => {
-    const parts = partsOf(text('a'), read('1'), step, read('2'), text('b'))
+    const parts = partsOf(
+      text('a'),
+      tool('task', '1'),
+      step,
+      tool('task', '2'),
+      text('b'),
+    )
 
     expect(fromAddressForGroup(1, groupAt(parts, 1))).toEqual({
       segmentIndex: 1,

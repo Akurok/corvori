@@ -11,6 +11,7 @@ import {
 } from '@cv/convex/model/mcp/operations/records'
 import { revoke } from '@cv/convex/model/mcp/runtime'
 import { _patchMessage } from '@cv/convex/model/stream/lifecycle'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { afterEach, expect, test } from 'bun:test'
 import { mcpBackendFixture } from '~/tests/helpers/mcp-backend'
 
@@ -132,7 +133,10 @@ test('tool-specific revocation is checked even when another tool on the server r
   const operation = await reserve(ctx, args)
   const server = rows('mcpServers')[0]
   await db.insert('mcpTools', { serverId: server._id, name: 'other', order: 1 })
-  await db.patch(agentId, { tools: ['local_other'] })
+  await db.patch(agentId, {
+    tools: [mcpToolSelectionKey({ id: 'local', recordId: server._id },
+      { name: 'other' })],
+  })
   expect(await allowed(ctx, { ...execution, operationId: operation._id })).toBe(
     'revoked',
   )

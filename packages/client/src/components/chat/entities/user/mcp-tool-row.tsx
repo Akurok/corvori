@@ -1,7 +1,7 @@
 import { Accordion, Input, RippleButton, Switch } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { mcpToolAlias } from '@cv/core/types'
-import { RotateCcwIcon } from 'lucide-react'
+import { RotateCcwIcon } from '@/components/ui/icons'
 import type { ReactNode } from 'react'
 
 import { McpToolDescription } from './mcp-tool-description'
@@ -61,8 +61,7 @@ export function McpToolRow({
           </p>
           {clashing && (
             <span className="text-destructive text-sm">
-              Conflict: another enabled tool resolves to the same name. Only one
-              will be used.
+              Another MCP tool resolves to this name. Rename one before saving.
             </span>
           )}
           <div className="flex items-center justify-between">

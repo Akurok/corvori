@@ -1,7 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { realpath } from 'node:fs/promises'
 import { promisify } from 'node:util'
 
 import { isOutside } from '../../mcp/workspace/access'
@@ -48,28 +46,17 @@ export async function stageWindowsGitStatus(
     true,
   )
 
-  // Git for Windows walks the parents of its cwd. A junction gives it a
-  // traversable name without opening the real worktree or private service data.
-  const alias = await mkdtemp(join(tmpdir(), 'corvori-git-view-'))
-  const worktree = join(alias, 'worktree')
-  const cleanup = () => rm(alias, { recursive: true, force: true })
-  try {
-    await symlink(view.staged(root), worktree, 'junction')
-    return {
-      cwd: join(worktree, relative(root, cwd)),
-      stagedRoot: view.staged(root),
-      cleanup,
-      argv: [
-        argv[0]!,
-        '--git-dir',
-        metadata,
-        '--work-tree',
-        worktree,
-        ...argv.slice(1),
-      ],
-    }
-  } catch (error) {
-    await cleanup()
-    throw error
+  const worktree = view.staged(root)
+  return {
+    cwd: view.staged(cwd),
+    stagedRoot: worktree,
+    argv: [
+      argv[0]!,
+      '--git-dir',
+      metadata,
+      '--work-tree',
+      worktree,
+      ...argv.slice(1),
+    ],
   }
 }

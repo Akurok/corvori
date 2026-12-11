@@ -2,11 +2,7 @@ import type { FolderWorkspace } from '@cv/core/types/workspace'
 import { assertPersonalScope } from '@cv/core/workspace/personal'
 import path from 'node:path'
 
-import {
-  assertCheckpointTarget,
-  isOutside,
-  resolveToolPath,
-} from '../mcp/workspace/access'
+import { assertCheckpointTarget, isOutside, resolveToolPath } from '../mcp/workspace/access'
 import { selectFileToolScope } from '../mcp/workspace/file-path'
 import { requireWorkspace } from '../mcp/workspace/resolve-workspace'
 import { sessionDirectory } from '../session-files/storage'
@@ -21,12 +17,7 @@ export async function planRestore(
   checkpoint: Checkpoint,
   input: RestoreInput,
 ) {
-  const reverting = input.direction === 'revert'
-  const candidates = checkpoint.files.filter(
-    (file) =>
-      (file.reverted ?? checkpoint.publication.state === 'reverted') !==
-      reverting,
-  )
+  const candidates = restoreCandidates(checkpoint, input.direction)
   const issues: string[] = []
   const original: CheckpointFile[] = []
   const conflicts: string[] = []
@@ -46,6 +37,16 @@ export async function planRestore(
     if (file.after) await storage.bytes(file.after.hash)
   }
   return { original, conflicts, issues }
+}
+
+export function restoreCandidates(
+  checkpoint: Checkpoint,
+  direction: RestoreInput['direction'],
+) {
+  const reverting = direction === 'revert'
+  return checkpoint.files.filter((file) =>
+    (file.reverted ?? checkpoint.publication.state === 'reverted') !== reverting
+  )
 }
 
 async function prepareFile(

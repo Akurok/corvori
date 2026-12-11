@@ -1,136 +1,80 @@
-import { createMoonshotAI } from '@ai-sdk/moonshotai'
 import type { LanguageModelV3 } from '@ai-sdk/provider'
-import { withModelRoutes } from '@cv/convex/model/provider/modelMiddleware'
+import type { ModelMessage } from '@ai-sdk/provider-utils'
 import { getProviderOptions } from '@cv/convex/model/provider/options'
-import { withProviderMiddleware } from '@cv/convex/model/provider/providerMiddleware'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
-import {
-  type UIMessage,
-  readUIMessageStream,
-  streamText,
-  toUIMessageStream,
-} from 'ai'
+import { jsonSchema, readUIMessageStream, streamText, tool, toUIMessageStream, type UIMessage } from 'ai'
 import { describe, expect, test } from 'bun:test'
-import {
-  captureQwenReasoningFetch,
-  captureStreamFetch,
-  captureStreamRequests,
-  capturingModel,
-  mixedVideoPdfPrompt,
-  videoPrompt,
-} from '~/tests/helpers/provider-middleware'
+import { captureQwenReasoningFetch, captureStreamRequests } from '~/tests/helpers/provider-middleware'
 
 describe('provider model middleware', () => {
-  test('serializes compatible video as video_url content', async () => {
-    const bodies: Record<string, unknown>[] = []
-    const model = createMoonshotAI({
-      apiKey: 'test-key',
-      baseURL: 'https://example.com/v1',
-      fetch: captureStreamFetch(bodies),
-    })('video-model') as unknown as LanguageModelV3
+  test.each([
+    ['openrouter', undefined, 'https://openrouter.ai/api/v1/chat/completions'],
+    [
+      OPENAI_COMPATIBLE_PROVIDER_KEY,
+      'https://custom.example/v1/chat/completions',
+      'https://custom.example/v1/chat/completions',
+    ],
+    [
+      OPENAI_COMPATIBLE_PROVIDER_KEY,
+      'https://custom.example/v1/responses/',
+      'https://custom.example/v1/responses',
+    ],
+  ])('sends mixed media directly through %s at %s', async (providerId, baseURL, url) => {
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = []
+    let loggedRequest: Record<string, unknown> | undefined
+    const options = await getProviderOptions(
+      'media-model',
+      'none',
+      {
+        providerId,
+        apiKey: 'test-key',
+        baseURL,
+        model: { id: 'media-model' },
+      },
+      {
+        fetch: captureStreamRequests(requests),
+        onRequest: (body) => {
+          loggedRequest = JSON.parse(body)
+        },
+      },
+    )
+    const result = streamText({
+      model: options.languageModel,
+      messages: mixedMediaPrompt(),
+      providerOptions: options.providerOptions,
+      tools: {
+        lookup: tool({ inputSchema: jsonSchema({ type: 'object', properties: {} }) }),
+      },
+      maxRetries: 0,
+    })
+    expect(await result.finishReason).toBe('stop')
 
-    await model.doStream({ prompt: videoPrompt() } as never)
-
-    const messages = bodies[0].messages as Array<{
+    expect(requests[0]?.url).toBe(url)
+    const body = requests[0]?.body
+    const responses = url.endsWith('/responses')
+    const loggedMessages = (responses ? loggedRequest?.input : loggedRequest?.messages) as
+      Array<{ content: unknown[] }>
+    const loggedMedia = JSON.stringify(loggedMessages[0].content.slice(0, 2))
+    expect(loggedMedia).not.toContain('AQID')
+    expect(loggedMedia).toContain('[omitted binary data 4 chars]')
+    const messages = (responses ? body.input : body.messages) as Array<{
       content: Array<Record<string, unknown>>
     }>
     expect(messages[0].content).toEqual([
-      {
-        type: 'video_url',
-        video_url: { url: 'data:video/mp4;base64,AQID' },
-      },
+      { type: 'input_audio', input_audio: { data: 'AQID', format: 'mp3' } },
+      responses
+        ? { type: 'input_video', video_url: 'data:video/mp4;base64,AQID' }
+        : { type: 'video_url', video_url: { url: 'data:video/mp4;base64,AQID' } },
+      expect.objectContaining({ type: responses ? 'input_file' : 'file' }),
     ])
-  })
-
-  test('routes video to the compatible model', async () => {
-    const standard = capturingModel('standard')
-    const video = capturingModel('video')
-    const routed = await withProviderMiddleware({
-      model: standard.model,
-      videoModel: video.model,
-    })
-
-    await routed.doStream({ prompt: videoPrompt() } as never)
-
-    expect(standard.calls).toBe(0)
-    expect(video.calls).toBe(1)
-    expect(await routed.supportedUrls).toHaveProperty('video/*')
-  })
-
-  test('does not reject video or mixed media based on provider guesses', async () => {
-    const standard = capturingModel('standard')
-    const passthrough = await withProviderMiddleware({
-      model: standard.model,
-    })
-
-    await passthrough.doStream({ prompt: videoPrompt() } as never)
-    expect(standard.calls).toBe(1)
-
-    const video = capturingModel('video')
-    const routed = await withProviderMiddleware({
-      model: standard.model,
-      videoModel: video.model,
-    })
-    await routed.doStream({ prompt: mixedVideoPdfPrompt() } as never)
-    expect(video.calls).toBe(1)
-  })
-
-  test('optimistically forwards video through known chat transports', async () => {
-    const cases = [
-      ['openai', undefined, 'https://api.openai.com/v1/chat/completions'],
-      [
-        'openrouter',
-        undefined,
-        'https://openrouter.ai/api/v1/chat/completions',
-      ],
-      ['deepseek', undefined, 'https://api.deepseek.com/chat/completions'],
-      ['mistral', undefined, 'https://api.mistral.ai/v1/chat/completions'],
-      [
-        'alibaba',
-        undefined,
-        'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
-      ],
-      [
-        'qwen',
-        'https://qwen.example/v1',
-        'https://qwen.example/v1/chat/completions',
-      ],
-      [
-        OPENAI_COMPATIBLE_PROVIDER_KEY,
-        'https://example.com/v1/responses',
-        'https://example.com/v1/chat/completions',
-      ],
-    ] as const
-
-    for (const [providerId, baseURL, expectedUrl] of cases) {
-      const requests: Array<{ url: string; body: Record<string, unknown> }> = []
-      const fetch = captureStreamRequests(requests)
-      const options = await getProviderOptions(
-        'video-model',
-        'none',
-        {
-          providerId,
-          apiKey: 'test-key',
-          baseURL,
-          model: { id: 'video-model' },
-        },
-        { fetch },
-      )
-
-      await (options.languageModel as unknown as LanguageModelV3).doStream({
-        prompt: videoPrompt(),
-      } as never)
-
-      expect(requests[0]?.url).toBe(expectedUrl)
-      const messages = requests[0]?.body.messages as Array<{
-        content: Array<Record<string, unknown>>
-      }>
-      expect(messages[0]?.content).toEqual([
-        {
-          type: 'video_url',
-          video_url: { url: 'data:video/mp4;base64,AQID' },
-        },
-      ])
+    if (responses) {
+      expect(body.store).toBe(false)
+      expect(body.tools).toContainEqual(expect.objectContaining({ name: 'lookup' }))
+      expect(body.input).toContainEqual(expect.objectContaining({
+        type: 'function_call_output',
+        call_id: 'lookup-1',
+        output: 'found',
+      }))
     }
   })
 
@@ -222,20 +166,36 @@ describe('provider model middleware', () => {
       state: 'done',
     })
   })
-
-  test('generic routes can proxy unrelated model conditions', async () => {
-    const standard = capturingModel('standard')
-    const alternate = capturingModel('alternate')
-    const routed = await withModelRoutes(standard.model, [
-      {
-        matches: ({ prompt }) => prompt.length > 0,
-        model: alternate.model,
-      },
-    ])
-
-    await routed.doStream({ prompt: videoPrompt() } as never)
-
-    expect(standard.calls).toBe(0)
-    expect(alternate.calls).toBe(1)
-  })
 })
+
+function mixedMediaPrompt(): ModelMessage[] {
+  const parts = [
+    ['audio/mpeg', 'audio.mp3'],
+    ['video/mp4', 'video.mp4'],
+    ['application/pdf', 'document.pdf'],
+  ]
+  return [
+    {
+      role: 'user',
+      content: parts.map(([mediaType, filename]) => ({
+        type: 'file',
+        mediaType,
+        filename,
+        data: { type: 'url', url: new URL(`data:${mediaType};base64,AQID`) },
+      })),
+    },
+    {
+      role: 'assistant',
+      content: [{ type: 'tool-call', toolName: 'lookup', toolCallId: 'lookup-1', input: {} }],
+    },
+    {
+      role: 'tool',
+      content: [{
+        type: 'tool-result',
+        toolName: 'lookup',
+        toolCallId: 'lookup-1',
+        output: { type: 'text', value: 'found' },
+      }],
+    },
+  ]
+}

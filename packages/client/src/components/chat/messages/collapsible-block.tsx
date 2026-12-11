@@ -1,15 +1,12 @@
 import { Accordion } from '@/components/ui/accordion'
-import { Button } from '@/components/ui/button'
 import { Collapsible, useCollapsible } from '@/components/ui/collapsible'
+import { RippleButton, type RippleButtonProps } from '@/components/ui/ripple-button'
 import type { ScrollLayoutAnchor } from '@/lib/scroll-layout'
 import { cn } from '@/lib/utils'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { useGrowOnly } from './grow-only'
-import {
-  useMessageList,
-  usePendingMessageLayout,
-} from './message-list/message-list-context'
+import { useMessageList, usePendingMessageLayout } from './message-list/message-list-context'
 
 export type CollapsibleBlockProps = React.ComponentPropsWithoutRef<'div'> & {
   label: React.ReactNode
@@ -28,12 +25,13 @@ export type CollapsibleBlockProps = React.ComponentPropsWithoutRef<'div'> & {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   expansionAnchor?: ScrollLayoutAnchor
-  fullWidth?: boolean
   footer?: React.ReactNode
   headerClassName?: string
   triggerClassName?: string
   bodyClassName?: string
   labelClassName?: string
+  /** Keep the expand chevron visible even when the header is not hovered. */
+  alwaysShowChevron?: boolean
   /** Make the chevron icon absolutely positioned on the right. */
   floatingChevron?: boolean
   /** Replaces the expand toggle as the header click action (hides the chevron). */
@@ -53,13 +51,13 @@ export function CollapsibleBlock({
   open,
   onOpenChange,
   expansionAnchor,
-  fullWidth = false,
   footer,
   className,
   headerClassName,
   triggerClassName,
   bodyClassName,
   labelClassName,
+  alwaysShowChevron,
   floatingChevron,
   onLabelClick,
   children,
@@ -90,15 +88,14 @@ export function CollapsibleBlock({
   )
 
   const shellClassName = cn(
-    'group overflow-x-auto rounded-none border border-transparent motion-safe:transition-[background-color,border-color,border-radius,box-shadow]',
-    fullWidth ? 'w-full' : 'w-fit max-w-full',
-    surface &&
-      'data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border rounded-2xl',
-    insetSurface &&
-      'chat-block-inset data-[open=true]:rounded-(--work-surface-radius) motion-safe:transition-[--work-surface-expansion,background-color,border-color,border-radius,box-shadow] motion-safe:duration-200 motion-safe:ease-in-out',
-    insetSurface &&
-      surface !== true &&
-      'data-[open=true]:inset-ring-border rounded-none border-0 data-[open=true]:inset-ring',
+    'group w-full min-w-0 rounded-none border border-transparent motion-safe:transition-[background-color,border-color,border-radius,box-shadow]',
+    surface
+      && 'data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border rounded-2xl',
+    insetSurface
+      && 'chat-block-inset data-[open=true]:rounded-(--work-surface-radius) motion-safe:transition-[--work-surface-expansion,background-color,border-color,border-radius,box-shadow] motion-safe:duration-200 motion-safe:ease-in-out',
+    insetSurface
+      && surface !== true
+      && 'data-[open=true]:inset-ring-border rounded-none border-0 data-[open=true]:inset-ring',
     insetRow && 'chat-block-inset-row',
     className,
   )
@@ -106,30 +103,31 @@ export function CollapsibleBlock({
   if (!collapsible) {
     return (
       <>
-        <div
-          data-open="true"
-          data-full-width={fullWidth ? '' : undefined}
-          className={shellClassName}
-          {...rest}
-        >
+        <div className={insetSurface ? 'flow-root' : undefined}>
           <div
-            className={cn(
-              'flex items-center px-(--work-body-padding)',
-              rowMinH,
-              insetSurface && 'p-0',
-              headerClassName,
-            )}
+            data-open={!insetSurface || Boolean(body)}
+            className={shellClassName}
+            {...rest}
           >
-            <Header
-              leadingIcon={leadingIcon}
-              label={label}
-              shimmer={shimmer}
-              dense={dense}
-              labelClassName={labelClassName}
-            />
-            {actions}
+            <div
+              className={cn(
+                'flex items-center',
+                insetSurface && !insetRow ? 'p-0' : 'px-(--work-body-padding)',
+                rowMinH,
+                headerClassName,
+              )}
+            >
+              <Header
+                leadingIcon={leadingIcon}
+                label={label}
+                shimmer={shimmer}
+                dense={dense}
+                labelClassName={labelClassName}
+              />
+              {actions}
+            </div>
+            {body}
           </div>
-          {body}
         </div>
         {footer}
       </>
@@ -138,7 +136,7 @@ export function CollapsibleBlock({
 
   return (
     <>
-      <div>
+      <div className={insetSurface ? 'flow-root' : undefined}>
         <Collapsible
           defaultOpen={defaultOpen}
           open={open}
@@ -146,31 +144,26 @@ export function CollapsibleBlock({
             messageList?.onLayoutChange(next ? expansionAnchor : undefined)
             onOpenChange?.(next)
           }}
-          data-full-width={fullWidth ? '' : undefined}
           className={shellClassName}
           {...rest}
         >
           <div
             className={cn(
-              'chat-header-focus flex items-center rounded-3xl',
+              'chat-block-header flex min-w-0 items-center',
               !insetSurface && 'px-(--work-body-padding)',
               rowMinH,
               headerClassName,
             )}
           >
             <Trigger
-              className={cn(
-                insetSurface && 'py-0',
-                insetRow && 'py-(--work-header-padding-y)',
-                triggerClassName,
-              )}
+              className={triggerClassName}
               contentId={contentId}
               leadingIcon={leadingIcon}
               label={label}
               canExpand={canExpand}
               shimmer={shimmer}
-              dense={dense}
               labelClassName={labelClassName}
+              alwaysShowChevron={alwaysShowChevron}
               floatingChevron={floatingChevron}
               onLabelClick={onLabelClick}
             />
@@ -197,7 +190,7 @@ function Label({ leadingIcon, label, shimmer, className }: LabelProps) {
       {leadingIcon}
       <span
         className={cn(
-          'min-w-0 text-xs wrap-anywhere',
+          'min-w-0 truncate text-xs',
           shimmer ? 'text-shimmer' : 'text-muted-foreground',
           className,
         )}
@@ -238,48 +231,43 @@ function Header({
   )
 }
 
-type TriggerProps = {
-  className?: string
-  contentId: string
-  leadingIcon?: React.ReactNode
-  label: React.ReactNode
-  canExpand: boolean
-  shimmer?: boolean
-  dense?: boolean
-  labelClassName?: string
-  floatingChevron?: boolean
-  onLabelClick?: () => void
-}
+export type CollapsibleTriggerProps =
+  & Omit<RippleButtonProps, 'children' | 'size' | 'variant'>
+  & {
+    leadingIcon?: React.ReactNode
+    label: React.ReactNode
+    isOpen: boolean
+    showChevron?: boolean
+    shimmer?: boolean
+    labelClassName?: string
+    alwaysShowChevron?: boolean
+    floatingChevron?: boolean
+  }
 
-function Trigger({
+/** Shared collapsible row trigger button with leading icon, label, and chevron. */
+export function CollapsibleTrigger({
   className,
-  contentId,
   leadingIcon,
   label,
-  canExpand,
+  isOpen,
+  showChevron = true,
   shimmer,
-  dense,
   labelClassName,
+  alwaysShowChevron,
   floatingChevron,
-  onLabelClick,
-}: TriggerProps) {
-  const { isOpen, toggle } = useCollapsible()
-  const showChevron = canExpand && !onLabelClick
-
+  ...props
+}: CollapsibleTriggerProps) {
   return (
-    <Button
-      variant="plain"
-      size={null}
-      data-block-trigger=""
+    <RippleButton
+      variant='stealth'
+      size='sm'
       aria-expanded={showChevron ? isOpen : undefined}
-      aria-controls={showChevron ? contentId : undefined}
-      onClick={onLabelClick ?? (canExpand ? toggle : undefined)}
       className={cn(
-        'flex min-w-0 shrink grow items-center justify-start gap-2 rounded-none text-left whitespace-normal focus-visible:ring-0',
-        dense ? 'chat-work-header' : 'min-h-9 py-2',
+        'w-full min-w-0 shrink grow justify-start gap-2 rounded-lg text-left focus-visible:ring-inset has-[>svg]:px-(--work-body-padding)',
         floatingChevron && 'relative',
         className,
       )}
+      {...props}
     >
       <Label
         leadingIcon={leadingIcon}
@@ -292,27 +280,82 @@ function Trigger({
           aria-hidden
           isExpanded={isOpen}
           className={cn(
-            'chat-collapsible-chevron text-muted-foreground shrink-0',
+            !alwaysShowChevron && 'chat-collapsible-chevron',
+            'text-muted-foreground shrink-0',
+            alwaysShowChevron && 'size-3.5',
             floatingChevron && 'absolute right-1',
           )}
         />
       )}
-    </Button>
+    </RippleButton>
+  )
+}
+
+type TriggerProps = {
+  className?: string
+  contentId: string
+  leadingIcon?: React.ReactNode
+  label: React.ReactNode
+  canExpand: boolean
+  shimmer?: boolean
+  labelClassName?: string
+  alwaysShowChevron?: boolean
+  floatingChevron?: boolean
+  onLabelClick?: () => void
+}
+
+function Trigger({
+  contentId,
+  canExpand,
+  onLabelClick,
+  ...props
+}: TriggerProps) {
+  const { isOpen, toggle } = useCollapsible()
+  const showChevron = canExpand && !onLabelClick
+
+  return (
+    <CollapsibleTrigger
+      data-block-trigger=''
+      isOpen={isOpen}
+      showChevron={showChevron}
+      aria-controls={showChevron ? contentId : undefined}
+      onClick={onLabelClick ?? (canExpand ? toggle : undefined)}
+      {...props}
+    />
   )
 }
 
 function Content({ id, children }: { id: string; children?: React.ReactNode }) {
   const { isOpen } = useCollapsible()
+  return (
+    <CollapsibleContent open={isOpen} id={id}>
+      {children}
+    </CollapsibleContent>
+  )
+}
+
+export type CollapsibleContentProps = {
+  open: boolean
+  id?: string
+  children?: React.ReactNode
+}
+
+/** Smoothly expands and collapses block content while keeping layout tracking in sync. */
+export function CollapsibleContent({
+  open,
+  id,
+  children,
+}: CollapsibleContentProps) {
   const contentRef = useRef<HTMLDivElement>(null)
-  const [present, setPresent] = useState(isOpen)
-  const [expanded, setExpanded] = useState(isOpen)
+  const [present, setPresent] = useState(open)
+  const [expanded, setExpanded] = useState(open)
   const beginShrink = useGrowOnly()?.beginShrink
 
-  usePendingMessageLayout(present && !isOpen)
-  useOpeningLayout(isOpen, expanded, contentRef)
+  usePendingMessageLayout(present && !open)
+  useOpeningLayout(open, expanded, contentRef)
 
   useLayoutEffect(() => {
-    if (isOpen || !present) return
+    if (open || !present) return
     const finishShrink = beginShrink?.()
     let cancelled = false
     void waitForBlockAnimations(contentRef.current).then(() => {
@@ -322,16 +365,16 @@ function Content({ id, children }: { id: string; children?: React.ReactNode }) {
       cancelled = true
       finishShrink?.()
     }
-  }, [isOpen, present, beginShrink])
+  }, [open, present, beginShrink])
 
-  if (isOpen && !present) setPresent(true)
-  if (!isOpen && expanded) setExpanded(false)
+  if (open && !present) setPresent(true)
+  if (!open && expanded) setExpanded(false)
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!open) return
     const frame = requestAnimationFrame(() => setExpanded(true))
     return () => cancelAnimationFrame(frame)
-  }, [isOpen])
+  }, [open])
 
   if (!present) return null
 
@@ -339,15 +382,15 @@ function Content({ id, children }: { id: string; children?: React.ReactNode }) {
     <div
       ref={contentRef}
       id={id}
-      inert={!isOpen}
-      aria-hidden={!isOpen || undefined}
+      inert={!open}
+      aria-hidden={!open || undefined}
       className={cn(
         'grid transition-[grid-template-rows,opacity] duration-200 ease-in-out motion-reduce:transition-none',
         expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
       )}
       style={{ gridTemplateRows: expanded ? '1fr' : '0fr' }}
     >
-      <div className="min-h-0 overflow-hidden">{children}</div>
+      <div className='min-h-0 min-w-0 overflow-clip'>{children}</div>
     </div>
   )
 }
@@ -368,16 +411,23 @@ function useOpeningLayout(
   }, [isOpen, expanded, contentRef, trackPendingLayout])
 }
 
+const SURFACE_SIZE_TRANSITIONS = new Set([
+  '--work-surface-expansion',
+  'padding-top',
+  'padding-bottom',
+  'padding-left',
+  'padding-right',
+])
+
 /** Waits for the body and its surrounding padding to finish changing size. */
 function waitForBlockAnimations(content: HTMLElement | null) {
   if (!content) return Promise.resolve()
-  const padding =
-    content.parentElement?.getAnimations().filter((animation) => {
-      return (
-        animation instanceof CSSTransition &&
-        animation.transitionProperty === '--work-surface-expansion'
-      )
-    }) ?? []
+  const padding = content.parentElement?.getAnimations().filter((animation) => {
+    return (
+      animation instanceof CSSTransition
+      && SURFACE_SIZE_TRANSITIONS.has(animation.transitionProperty)
+    )
+  }) ?? []
   const animations = [...content.getAnimations(), ...padding]
   return Promise.allSettled(animations.map((animation) => animation.finished))
 }

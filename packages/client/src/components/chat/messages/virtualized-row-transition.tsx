@@ -13,9 +13,9 @@ import {
 } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
-import { usePendingMessageLayout } from './message-list/message-list-context'
+import { RowRevealContext, usePendingMessageLayout } from './message-list/message-list-context'
 
-/** Animates each measured child without adding another scrolling container. */
+/** Animates reserved height while the transcript positions the content layer. */
 export function VirtualizedRowTransition({
   state,
   children,
@@ -33,13 +33,16 @@ export function VirtualizedRowTransition({
       className={cn(
         'grid',
         (state === 'opening' || state === 'closing') &&
-          'transition-[grid-template-rows,opacity,translate] duration-200 ease-in-out motion-reduce:transition-none',
+          'transition-[grid-template-rows,opacity] duration-200 ease-in-out motion-reduce:transition-none',
         collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
-        state === 'preparing' && '-translate-y-2 opacity-0',
       )}
     >
-      <div className={cn('min-h-0', state && 'overflow-hidden')}>
-        {children}
+      <div className="min-h-0 min-w-0">
+        <div data-slot="virtualized-row-content" className="flow-root">
+          <RowRevealContext.Provider value={!!state}>
+            {children}
+          </RowRevealContext.Provider>
+        </div>
       </div>
     </div>
   )
@@ -65,17 +68,65 @@ export function useRowTransitions(
       ([, transition]) => transition.phase === 'preparing',
     )
     if (!preparing.length) return
+    const start = () => {
+      for (const [id, transition] of preparing) {
+        store.startOpening(id, transition)
+      }
+    }
+    // Let the collapsed rows paint before changing their transition targets.
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        for (const [id, transition] of preparing)
-          store.startOpening(id, transition)
-      })
+      frame = requestAnimationFrame(start)
     })
     return () => cancelAnimationFrame(frame)
   }, [store, transitions])
 
+  useOpeningRows(store, transitions, layout.root)
   useClosingRows(store, transitions, layout)
   return transitions
+}
+
+function useOpeningRows(
+  store: ReturnType<typeof createRowExpansionStore>,
+  transitions: ReadonlyMap<string, RowTransition>,
+  root: TransitionLayout['root'],
+) {
+  useLayoutEffect(() => {
+    let opening = [...transitions].filter(
+      ([, transition]) =>
+        transition.phase === 'opening' && transition.detailWindow,
+    )
+    const container = root.current
+    if (!opening.length || !container) return
+    const settledFrames = new Map<string, number>()
+
+    let frame = requestAnimationFrame(function check() {
+      opening = opening.filter(([id, transition]) => {
+        const panels = container.querySelectorAll(
+          `[data-work-id="${CSS.escape(id)}"] > [data-state="opening"]`,
+        )
+        if (Array.from(panels).some(isAnimating)) {
+          settledFrames.delete(id)
+          return true
+        }
+        // Give the virtualizer time to commit the final row measurements.
+        const frames = settledFrames.get(id) ?? 0
+        if (frames < 2) {
+          settledFrames.set(id, frames + 1)
+          return true
+        }
+        store.finishOpening(id, transition)
+        return false
+      })
+      if (opening.length) frame = requestAnimationFrame(check)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [root, store, transitions])
+}
+
+function isAnimating(element: Element) {
+  return element.getAnimations().some((animation) =>
+    animation.playState !== 'finished'
+  )
 }
 
 function useClosingRows(
@@ -119,14 +170,22 @@ function closingRowSettled(
 ) {
   if (index === undefined) return true
 
-  const row = root.querySelector(
-    `[data-row-key="${CSS.escape(key)}"] > [data-slot="virtualized-row-transition"][data-state="closing"]`,
+  const item = root.querySelector(`[data-row-key="${CSS.escape(key)}"]`)
+  const row = item?.querySelector(
+    ':scope > [data-slot="virtualized-row-transition"][data-state="closing"]',
   )
-  if (!row) return true
-  if (virtualizer.getItemSize(index) > MAX_COLLAPSED_ROW_HEIGHT) return false
-  return row
-    .getAnimations()
-    .every((animation) => animation.playState === 'finished')
+  if (!item || !row) return true
+
+  const collapsedHeight = row.getBoundingClientRect().height
+  if (collapsedHeight > MAX_COLLAPSED_ROW_HEIGHT) return false
+
+  // The measured item can include fixed message padding below the transition.
+  const itemHeight = item.getBoundingClientRect().height
+  const measured = Math.abs(virtualizer.getItemSize(index) - itemHeight)
+    <= MAX_COLLAPSED_ROW_HEIGHT
+  if (!measured) return false
+
+  return !isAnimating(row)
 }
 
 /** Limits closing animations to mounted rows and respects reduced motion. */

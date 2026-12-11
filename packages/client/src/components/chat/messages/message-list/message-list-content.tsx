@@ -10,11 +10,10 @@ import type { WindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { workExpansion } from '@/lib/chat/work-state'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'motion/react'
-import { createContext, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, type CSSProperties, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { CustomItemComponentProps, WindowVirtualizerHandle } from 'virtua'
 
 import { EmptyMessage } from '../../empty-message'
-import { DeleteConfirmationProvider } from '../context-menu/delete-confirmations'
 import { useRowTransitions, VirtualizedRowTransition } from '../virtualized-row-transition'
 import { VirtualizedRowsContext } from './message-list-context'
 import { MessageMenuGap } from './message-menu-gap'
@@ -42,15 +41,7 @@ type MessageListContentProps = {
   messages: MessageRowsProps
 }
 
-export function MessageListContent(props: MessageListContentProps) {
-  return (
-    <DeleteConfirmationProvider>
-      <TranscriptContent {...props} />
-    </DeleteConfirmationProvider>
-  )
-}
-
-function TranscriptContent({
+export function MessageListContent({
   revealed,
   isEmpty,
   showLoadingIndicator,
@@ -74,15 +65,6 @@ function TranscriptContent({
     )
   }
 
-  function handleSelection(event: PointerEvent<HTMLDivElement>): void {
-    const isSelectionGesture = event.pointerType === 'mouse'
-      && event.button === 0 && !event.ctrlKey
-    event.currentTarget.toggleAttribute(
-      'data-transcript-selection',
-      isSelectionGesture,
-    )
-  }
-
   return (
     <>
       <AnimatePresence>
@@ -98,7 +80,6 @@ function TranscriptContent({
         ref={selectionRoot}
         // Let native selection start in the gutter while text opts in per surface.
         className='@container w-full select-text *:select-none'
-        onPointerDownCapture={handleSelection}
         initial={{ opacity: 0 }}
         animate={{ opacity: revealed ? 1 : 0 }}
         transition={CONTENT_FADE_TRANSITION}
@@ -189,6 +170,7 @@ type MessageRowsProps = {
   hasMore: boolean
   isLoadingOlder?: boolean
   hasNewer: boolean
+  isLoadingNewer?: boolean
   /** Whether virtua should shift to preserve position. */
   shiftItems: boolean
   scrollAnchors?: WindowScrollAnchor
@@ -210,6 +192,7 @@ function MessageRows({
   hasMore,
   isLoadingOlder,
   hasNewer,
+  isLoadingNewer,
   shiftItems,
   scrollAnchors,
   onLoadMore,
@@ -226,6 +209,12 @@ function MessageRows({
     () => new Map([...workTransitions, ...noteTransitions]),
     [workTransitions, noteTransitions],
   )
+  const workProjection = workExpansion.getProjection()
+  const noteProjection = noteExpansion.getProjection()
+  const projection = useMemo(
+    () => new Map([...workProjection, ...noteProjection]),
+    [workProjection, noteProjection],
+  )
 
   const rowOptions = useMemo(
     () => ({ rows, showBackgrounds }),
@@ -233,7 +222,7 @@ function MessageRows({
   )
   const layout = useVirtualizedLayout({
     rows,
-    transitions,
+    transitions: projection,
     virtualizer: virtuaRef,
   })
 
@@ -276,6 +265,7 @@ function MessageRows({
               editingRowIndex={editingRowIndex}
               showBackgrounds={showBackgrounds}
               transitions={transitions}
+              projection={projection}
               item={VirtualizedItem}
               shift={shiftItems || layout.shift}
               scrollAnchors={scrollAnchors}
@@ -287,7 +277,11 @@ function MessageRows({
       </div>
       {hasNewer && (
         <div className='mx-auto w-full pt-8' style={innerStyle}>
-          <LoadWindowButton onClick={onLoadNewer} label='Load newer messages' />
+          <LoadWindowButton
+            onClick={onLoadNewer}
+            label='Load newer messages'
+            loading={isLoadingNewer}
+          />
         </div>
       )}
     </>
@@ -310,7 +304,7 @@ function LoadWindowButton({
         onClick={onClick}
         disabled={loading}
         aria-busy={loading}
-        data-load-older={label === 'Load older messages' ? '' : undefined}
+        data-load-page=''
       >
         {loading && <WavyProgressCircle size={16} />}
         {label}
@@ -332,6 +326,7 @@ function VirtualizedItem({
   const nextRow = rows[index + 1]
   const precedesNote = isNoteBoundaryRow(nextRow)
   const precedesDivider = isTranscriptDividerRow(nextRow)
+  const noteGroupId = row?.kind === 'hidden' ? row.noteGroupId : undefined
   const spacing = getRowSpacing(row, previousRow)
   const workDetailTrailingSpacing = getWorkDetailTrailingSpacing(row, nextRow)
 
@@ -343,18 +338,22 @@ function VirtualizedItem({
   const endsBackground = backgroundGroup
     && messageBackgroundGroup(nextRow) !== backgroundGroup
 
+  const gap = spacing && (
+    <MessageMenuGap height={spacing} row={row} adjacent={previousRow} />
+  )
+  const backgroundEnd = endsBackground && (
+    <MessageMenuSpace className='h-(--message-background-padding-block-end)' />
+  )
+  const needsTrailingNoteGap = nextRow
+    && !precedesNote && !precedesDivider && !endsBackground
   const content = (
     <>
-      {spacing && (
-        <MessageMenuGap height={spacing} row={row} adjacent={previousRow} />
-      )}
+      {gap}
       {startsBackground && (
         <MessageMenuSpace className='h-(--message-background-padding-block-start)' />
       )}
       {children}
-      {endsBackground && (
-        <MessageMenuSpace className='h-(--message-background-padding-block-end)' />
-      )}
+      {backgroundEnd}
     </>
   )
 
@@ -370,7 +369,7 @@ function VirtualizedItem({
       data-row-kind={row?.kind}
       data-message-id={row?.messageId}
       data-row-key={row?.key}
-      data-note-group-id={row?.kind === 'hidden' ? row.noteGroupId : undefined}
+      data-note-group-id={noteGroupId}
       data-work-id={row?.kind === 'group' ? row.workId : undefined}
       data-segment-index={row?.kind === 'group' ? row.segmentIndex : undefined}
       style={overhang}
@@ -385,7 +384,7 @@ function VirtualizedItem({
             {row.promotedToolCallIds ? content : (
               <div
                 className={cn(
-                  'chat-work-row border-border/60 border-l',
+                  'chat-work-row',
                   precedesNote && 'chat-work-before-note',
                 )}
               >
@@ -402,18 +401,22 @@ function VirtualizedItem({
             )}
           </VirtualizedRowTransition>
         )
-        : row?.kind === 'hidden' && row.noteGroupId
+        : noteGroupId
         ? (
-          <VirtualizedRowTransition
-            state={transitions.get(row.noteGroupId)?.phase}
-          >
-            <div className='border-border/60 border-l pl-(--message-group-inset)'>
-              {content}
-            </div>
-            {nextRow && !precedesNote && !precedesDivider && (
-              <div aria-hidden className='h-(--message-compact-block-gap)' />
-            )}
-          </VirtualizedRowTransition>
+          <>
+            <VirtualizedRowTransition
+              state={transitions.get(noteGroupId)?.phase}
+            >
+              <div className='pl-(--work-row-inset)'>
+                {gap}
+                {children}
+              </div>
+              {needsTrailingNoteGap && (
+                <div aria-hidden className='h-(--message-compact-block-gap)' />
+              )}
+            </VirtualizedRowTransition>
+            {backgroundEnd}
+          </>
         )
         : content}
     </div>

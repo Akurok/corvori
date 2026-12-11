@@ -89,6 +89,8 @@ export const skillsExtraValidator = v.object({
 export const modeExtraValidator = v.object({
   from: sessionModeValidator,
   to: sessionModeValidator,
+  /** Keeps the note visible after the user message that released it. */
+  afterUserSend: v.optional(v.boolean()),
 })
 
 export const shellReportExtraValidator = v.object({
@@ -197,8 +199,12 @@ export const sendMessageArgsValidator = v.object({
         v.object({
           id: v.id('attachments'),
           data: v.optional(v.string()), // used for client optimistic updates
+          embed: v.optional(v.boolean()),
         }),
-        v.object({ shareUrl: v.string() }),
+        v.object({
+          shareUrl: v.string(),
+          embed: v.optional(v.boolean()),
+        }),
       ),
     ),
   ),
@@ -284,9 +290,7 @@ export const deleteMessagesFromArgsValidator = v.object({
   from: v.optional(addressedPartSelectionValidator),
 })
 
-export type DeleteMessagesFromArgs = Infer<
-  typeof deleteMessagesFromArgsValidator
->
+export type DeleteMessagesFromArgs = Infer<typeof deleteMessagesFromArgsValidator>
 
 export const deleteMessagePartsArgsValidator = v.object({
   messageId: v.id('messages'),
@@ -295,9 +299,7 @@ export const deleteMessagePartsArgsValidator = v.object({
   from: v.optional(partAddressValidator),
 })
 
-export type DeleteMessagePartsArgs = Infer<
-  typeof deleteMessagePartsArgsValidator
->
+export type DeleteMessagePartsArgs = Infer<typeof deleteMessagePartsArgsValidator>
 
 export const deleteWorkGroupArgsValidator = v.object({
   selections: v.array(
@@ -374,6 +376,7 @@ export const messageSchema = v.object({
   summaryBoundaryCreationTime: v.optional(v.number()),
   selectedVersion: v.number(),
   versionCount: v.number(),
+  /** Marks a message that may have an associated file-change checkpoint. */
   hasChanges: v.optional(v.boolean()),
   /** Mutable tail while processing; lets history queries skip hot content. */
   activeSegmentIndex: v.optional(v.number()),
@@ -393,6 +396,14 @@ export const messageContentSchema = v.object({
   /** This segment's index, starting from 0. Gaps allowed after part deletion. */
   segmentIndex: v.number(),
   parts: v.array(v.any()),
+  /** Reserved store numbers keyed by exec cell and call sequence. */
+  execResultReservations: v.optional(
+    v.record(v.string(), v.record(v.string(), v.number())),
+  ),
+  pathApprovalBindings: v.optional(v.array(v.object({
+    toolCallId: v.string(),
+    fingerprint: v.string(),
+  }))),
   linkPreviews: v.optional(v.array(linkPreviewRecord)),
   linkPreviewGeneration: v.optional(v.number()),
   /** This segment's slice of the turn metadata. */

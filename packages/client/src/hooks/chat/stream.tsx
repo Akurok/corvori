@@ -1,26 +1,17 @@
 import { useActiveSession } from '@/hooks/chat/session'
 import { createUsableContext } from '@/hooks/context'
-import {
-  hasInFlightTool,
-  hasVisibleMessageContent,
-  messageActivitySignature,
-} from '@/lib/chat/messages'
+import { hasInFlightTool, hasVisibleMessageContent, messageActivitySignature } from '@/lib/chat/messages'
 import type { ActiveStream } from '@/lib/chat/stream'
-import { type StreamStore, createStreamStore } from '@/lib/chat/stream-store'
+import { createStreamStore, type StreamStore } from '@/lib/chat/stream-store'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ChatStatus, UIMessage } from 'ai'
 import { useQuery } from 'convex/react'
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 
-const [StreamStoreContext, useStreamStore] =
-  createUsableContext<StreamStore>('StreamStore')
+const [StreamStoreContext, useStreamStore] = createUsableContext<StreamStore>(
+  'StreamStore',
+)
 
 export { useStreamStore }
 
@@ -28,11 +19,10 @@ export function StreamStoreProvider({ children }: { children: ReactNode }) {
   const session = useActiveSession()
   const [store] = useState(createStreamStore)
 
-  const stream =
-    useQuery(
-      api.chat.getActiveStream,
-      session ? { sessionId: session._id } : 'skip',
-    ) ?? null
+  const stream = useQuery(
+    api.chat.getActiveStream,
+    session ? { sessionId: session._id } : 'skip',
+  ) ?? null
 
   useLayoutEffect(() => {
     store.sync(stream)
@@ -73,7 +63,10 @@ export function useStreamAwaitingApproval(): boolean {
 export function useStreamAwaitingAnswer(): boolean {
   const awaitingInput = useStreamRawStatus() === 'awaiting_input'
   const yieldRequest = useStreamYield()
-  return awaitingInput && !yieldRequest
+  const store = useStreamStore()
+  const execInputPending = useSyncExternalStore(store.subscribe,
+    store.getExecInputPending)
+  return execInputPending || (awaitingInput && !yieldRequest)
 }
 
 /** The yield request the parked turn is waiting on, if any. */

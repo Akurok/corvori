@@ -4,7 +4,7 @@ import { ToolkitSelection } from '@/components/chat/toolkits/toolkit-selection'
 import { AlertMessage, ConfirmDialog, Dialog, ErrorBoundary, type FallbackProps, LoadingOverlay, RippleButton, type RippleButtonProps, SettingsDialogTitle, SettingsFooter, SettingsSwitchButton, SettingsTabs } from '@/components/ui'
 import { useStableValue } from '@/hooks'
 import { useAccountId } from '@/hooks/account-scope'
-import { useAgentPromptSets, useEditingAgentId, useNewAgent, useOwnedAgent, useSettings } from '@/hooks/chat'
+import { useAgentPromptSets, useEditingAgentId, useNewAgent, useOwnedAgent, useSettings, useTools } from '@/hooks/chat'
 import { AGENT_EDITOR_DEFAULT_TAB, AGENT_EDITOR_VIEW, useAgentEditorView, useOpenAgentEditor } from '@/hooks/chat/agent-editor'
 import { useAgentSettingsPersistence } from '@/hooks/chat/agent-settings-save'
 import { useFormDraft } from '@/hooks/chat/form-draft'
@@ -16,8 +16,9 @@ import { agentSettingsDraftKey, getEditorDraft, NEW_AGENT_DRAFT_KEY, setEditorDr
 import { extractErrorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { ThemeScope } from '@/providers/theme-scope'
-import { TASK_TOOL_NAME } from '@cv/core/const'
-import { ActivityIcon, BookOpenIcon, BotIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from 'lucide-react'
+import { clearBlockedMcpSelections } from '@cv/core/mcp-tool-selection'
+import { TASK_TOOL_NAME } from '@cv/core/tool-names'
+import { ActivityIcon, BookOpenIcon, BotIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
 import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 
@@ -215,11 +216,17 @@ function AgentSettingsDialog() {
     avatarCleared,
   })
 
-  async function persist(values: AgentFormValues) {
+  const { tools } = useTools()
+
+  async function persist(draftValues: AgentFormValues) {
+    const values = {
+      ...draftValues,
+      tools: clearBlockedMcpSelections(draftValues.tools, tools),
+    }
     if (newAgent) draft.flush(values)
     const savedId = await persistSettings(values)
 
-    form.reset(values)
+    form.reset({ ...values, categoryEdit: null })
     draft.clear()
     setPendingAvatar(null)
     setAvatarCleared(false)
@@ -306,6 +313,8 @@ function AgentSettingsDialog() {
 
                 <SettingsTabs.Content value='profile'>
                   <ProfileSettings
+                    agentId={newAgent ? getCreatedAgentId(userId) : liveAgent?._id}
+                    loading={!newAgent && loading}
                     control={form.control}
                     avatarId={editingAgent?.avatarId}
                     pendingAvatar={pendingAvatar}

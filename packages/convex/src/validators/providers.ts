@@ -1,5 +1,7 @@
 import { type Infer, v } from 'convex/values'
 
+import { itemCategoryEdit } from './userCategories'
+
 export const reasoningTierValidator = v.union(
   v.literal('low'),
   v.literal('medium'),
@@ -175,6 +177,9 @@ export const saveProvidersArgsValidator = v.object({
       previewId: v.optional(v.id('discoveryPreviews')),
       modelRenames: v.optional(
         v.array(v.object({ from: v.string(), to: v.string() })),
+      ),
+      modelCategoryEdits: v.optional(
+        v.array(v.object({ modelId: v.string(), edit: itemCategoryEdit })),
       ),
     }),
   ),

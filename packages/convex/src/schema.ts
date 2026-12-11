@@ -3,6 +3,7 @@ import { memorySchema, memoryVectorSchema } from './validators/memories'
 import { defineSchema, defineTable } from 'convex/server'
 
 import * as V from './validators'
+import { execResultSchema } from './validators/execResults'
 import { runSchema, taskSchema } from './validators/scheduledTasks'
 
 const schemaValidation = true
@@ -106,6 +107,9 @@ export default defineSchema({
   avatars: defineTable(V.avatarSchema)
     .index('by_storageId', ['storageId'])
     .index('by_thumbStorageId', ['thumbStorageId']),
+
+  userCategories: defineTable(V.userCategoriesSchema)
+    .index('by_ownerId', ['ownerId']),
 
   settings: defineTable(V.settingsSchema)
     .index('by_ownerId', ['ownerId'])
@@ -300,6 +304,11 @@ export default defineSchema({
 
   offloadedOutputs: defineTable(V.offloadedOutputSchema)
     .index('by_streamId', ['streamId']),
+
+  execResults: defineTable(execResultSchema)
+    .index('by_sessionId_number', ['sessionId', 'number'])
+    .index('by_messageId_version_call', ['messageId', 'version', 'toolCallId', 'sequence'])
+    .index('by_storageId', ['storageId']),
 
   shellReferences: defineTable(V.shellReferenceSchema)
     .index('by_messageId_version', ['messageId', 'version'])

@@ -6,10 +6,10 @@ import * as Catalogs from '@cv/convex/model/mcp/catalogs/records'
 import { connected } from '@cv/convex/model/mcp/runtime'
 import { _getExecution } from '@cv/convex/model/mcp/servers'
 import { createMcpBrokerTools } from '@cv/convex/model/tool/mcpBroker'
-import type { WireToolCall } from '@cv/core/tool-dispatch'
 import { mcpCatalogRoutes } from '@cv/sidecar/mcp/external/catalog-routes'
 import { CatalogSnapshots } from '@cv/sidecar/mcp/external/catalog-snapshots'
 import { mcpOperationRoutes } from '@cv/sidecar/mcp/external/operation-routes'
+import { resolveAliases, resolveAliasesSchema } from '@cv/sidecar/mcp/workspace/resolve-aliases'
 import { mock } from 'bun:test'
 import { Hono } from 'hono'
 
@@ -23,6 +23,10 @@ export async function mcpCatalogBackend() {
   await f.db.patch(serverId, { brokerEnabled: true })
   await f.db.patch(f.agentId, { tools: ['mcp_server:local'] })
   const app = new Hono()
+  app.post('/workspace/resolve-aliases', async (c) =>
+    c.json(
+      await resolveAliases(resolveAliasesSchema.parse(await c.req.json())),
+    ))
   app.route(
     '/mcp-ext/catalog',
     mcpCatalogRoutes(f.sidecar.registry, new CatalogSnapshots()),
@@ -46,10 +50,8 @@ export async function mcpCatalogBackend() {
     return refreshCatalog(f.action, catalogId)
   }
   const approvals: { tools: string[] } = { tools: [] }
-  const wireCalls = new Map<string, WireToolCall>()
   const broker = await createMcpBrokerTools({
     operation: {
-      wireCalls,
       ctx: f.action,
       execution: f.execution,
       messageId: f.messageId,
@@ -98,7 +100,6 @@ export async function mcpCatalogBackend() {
     catalogId,
     publish,
     broker,
-    wireCalls,
     approvals,
     target,
     identity,

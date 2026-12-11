@@ -1,3 +1,4 @@
+import { separateQuoteLines } from '@/lib/markdown/blockquote'
 import { keepMarksOnOneLine } from '@/lib/tiptap/markdown-lines'
 import type { MarkdownToken } from '@tiptap/core'
 import { MarkdownManager, Markdown as TiptapMarkdown } from '@tiptap/markdown'
@@ -91,6 +92,11 @@ serializeTextLiterally(MarkdownManager.prototype)
 keepHtmlLiteral(MarkdownManager.prototype)
 recoverAbsorbedBlankLines(MarkdownManager.prototype)
 keepMarksOnOneLine(MarkdownManager.prototype)
+
+const parse = MarkdownManager.prototype.parse
+MarkdownManager.prototype.parse = function (markdown) {
+  return parse.call(this, separateQuoteLines(markdown))
+}
 
 /**
  * Markdown support that stores exactly what was typed, matching how assistant

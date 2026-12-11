@@ -37,11 +37,12 @@ export function shellLaunchRequest(
     toolCallId: context.toolCallId,
     workspaceId: context.workspaceId,
     workspace: context.workspace,
-    command: input.command,
+    command: input.cmd,
     ...(options.bindSessionDir && { bindSessionDir: true }),
+    ...(options.scopedPaths && { scopedPaths: options.scopedPaths }),
     cwd: input.cwd,
     allowedPaths: context.allowedPaths,
-    background: shellWaitSeconds(input.wait_seconds) === 0,
+    background: shellWaitSeconds(input.wait) === 0,
     ...(options.readOnlyWorkspace && { readOnlyWorkspace: true }),
     ...(options.mixedPipelinePrefixes && {
       mixedPipelinePrefixes: options.mixedPipelinePrefixes,
@@ -62,14 +63,15 @@ export async function* executeShellJob(
   options: ShellJobOptions = {},
 ): AsyncGenerator<ShellToolOutput> {
   const post = options.post ?? postSidecar
-  const wait = input.wait_seconds === undefined
+  const wait = input.wait === undefined
     ? undefined
-    : shellWaitSeconds(input.wait_seconds)
+    : shellWaitSeconds(input.wait)
   const background = wait === 0
 
   const { jobId } = await post<StartResponse>(
     options.sandbox ? '/shell/sandbox/start' : '/shell/start',
     shellLaunchRequest(context, input, options),
+    options.abortSignal,
   )
 
   const jobNumber = await options.onStarted?.(jobId)

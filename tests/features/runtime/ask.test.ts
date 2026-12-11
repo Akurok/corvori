@@ -3,10 +3,7 @@ import { safeValidateTypes } from '@ai-sdk/provider-utils'
 import { answerQuestions, buildAskToolOutput } from '@cv/convex/model/chat/ask'
 import { createAskTool } from '@cv/convex/model/tool/ask'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
-import {
-  MAX_ASK_OPTION_LABEL_CHARS,
-  MAX_ASK_RESPONSE_CHARS,
-} from '@cv/core/limits'
+import { MAX_ASK_OPTION_LABEL_CHARS, MAX_ASK_RESPONSE_CHARS } from '@cv/core/limits'
 import { describe, expect, test } from 'bun:test'
 
 const input = {
@@ -180,7 +177,7 @@ describe('ask tool output derivation', () => {
           { questionIndex: 0, customAnswer: 'B' },
         ],
         'Ada',
-      ),
+      )
     ).toThrow()
     expect(() =>
       buildAskToolOutput(
@@ -194,7 +191,7 @@ describe('ask tool output derivation', () => {
           { questionIndex: 1, customAnswer: 'Purple' },
         ],
         'Ada',
-      ),
+      )
     ).toThrow()
     expect(() =>
       buildAskToolOutput(
@@ -207,7 +204,7 @@ describe('ask tool output derivation', () => {
           },
         ],
         'Ada',
-      ),
+      )
     ).toThrow()
     expect(() =>
       buildAskToolOutput(
@@ -217,7 +214,7 @@ describe('ask tool output derivation', () => {
           { questionIndex: 1, customAnswer: 'Purple' },
         ],
         'Ada',
-      ),
+      )
     ).toThrow()
   })
 
@@ -261,14 +258,14 @@ describe('ask tool output derivation', () => {
         { questions: [{ ...multi.questions[0]!, multiple: false }] },
         [{ questionIndex: 0, selectedOptionIndices: [0, 1] }],
         'Ada',
-      ),
+      )
     ).toThrow()
     expect(() =>
       buildAskToolOutput(
         multi,
         [{ questionIndex: 0, selectedOptionIndices: [0, 0] }],
         'Ada',
-      ),
+      )
     ).toThrow()
   })
 })
@@ -334,7 +331,7 @@ describe('stored question validation', () => {
     },
   ])('preserves the first error: $message', ({ question, message }) => {
     expect(() =>
-      buildAskToolOutput({ questions: [question] } as never, [], 'Ada'),
+      buildAskToolOutput({ questions: [question] } as never, [], 'Ada')
     ).toThrow(message)
   })
 
@@ -384,106 +381,116 @@ describe('stored question validation', () => {
         { questions: [input.questions[0]!] },
         [{ questionIndex: 0, ...draft }] as never,
         'Ada',
-      ),
+      )
     ).toThrow(message)
   })
 })
 
 describe('answerQuestions mutation', () => {
-  test('allows a session member to answer once and resumes the stream', async () => {
-    const session = { _id: 'session_1' }
-    const stream = {
-      _id: 'stream_1',
-      sessionId: session._id,
-      agentId: 'agent_1',
-      invokedBy: 'user_1',
-      leaseExpiresAt: Date.now() + 60_000,
-      state: {
-        phase: 'awaiting_input',
-        processingMessageId: 'message_1',
-        processingContentId: 'content_1',
-      },
-      command: { kind: 'invoke' },
-    }
-    const message = { _id: 'message_1' }
-    const content = {
-      _id: 'content_1',
-      messageId: message._id,
-      sessionId: session._id,
-      version: 1,
-      segmentIndex: 0,
-      parts: [
-        {
-          type: 'tool-ask',
-          toolCallId: 'call_1',
-          state: 'input-available',
-          input: { questions: [input.questions[0]!] },
+  test.each(['awaiting_input', 'streaming'])(
+    'accepts a member response once while the turn is %s',
+    async phase => {
+      const session = { _id: 'session_1' }
+      const stream = {
+        _id: 'stream_1',
+        sessionId: session._id,
+        agentId: 'agent_1',
+        invokedBy: 'user_1',
+        leaseExpiresAt: Date.now() + 60_000,
+        state: {
+          phase,
+          processingMessageId: 'message_1',
+          processingContentId: 'content_1',
         },
-      ],
-    }
-    const docs = new Map(
-      [
-        session,
-        stream,
-        message,
-        content,
-        { _id: 'agent_1', tools: ['ask'] },
-        { _id: 'user_1', role: 'admin' },
-      ].map((doc) => [doc._id, doc]),
-    )
-    const scheduled: unknown[][] = []
-    const ctx = {
-      userId: 'user_2',
-      db: {
-        get: async (id: string) => docs.get(id) ?? null,
-        patch: async (id: string, patch: Record<string, unknown>) => {
-          Object.assign(docs.get(id)!, patch)
+        command: { kind: 'invoke' },
+        ...(phase === 'streaming' && { execInputPending: true }),
+      }
+      const message = { _id: 'message_1' }
+      const content = {
+        _id: 'content_1',
+        messageId: message._id,
+        sessionId: session._id,
+        version: 1,
+        segmentIndex: 0,
+        parts: [
+          {
+            type: 'tool-ask',
+            ...(phase === 'streaming'
+              && { scriptId: 'outer', scriptWaitingForInput: true }),
+            toolCallId: 'call_1',
+            state: 'input-available',
+            input: { questions: [input.questions[0]!] },
+          },
+        ],
+      }
+      const docs = new Map(
+        [
+          session,
+          stream,
+          message,
+          content,
+          { _id: 'agent_1', tools: ['ask'] },
+          { _id: 'user_1', role: 'admin' },
+        ].map((doc) => [doc._id, doc]),
+      )
+      const scheduled: unknown[][] = []
+      const ctx = {
+        userId: 'user_2',
+        db: {
+          get: async (id: string) => docs.get(id) ?? null,
+          patch: async (id: string, patch: Record<string, unknown>) => {
+            Object.assign(docs.get(id)!, patch)
+          },
+          query: (table: string) => {
+            const chain = {
+              withIndex: () => chain,
+              collect: async () => [],
+              first: async () => (table === 'streams' ? stream : null),
+              unique: async () => {
+                if (table === 'userSessions') {
+                  return { _id: 'membership_1', role: 'member' }
+                }
+                if (table === 'settings') {
+                  return { _id: 'settings_1', displayName: 'Ada' }
+                }
+                return null
+              },
+            }
+            return chain
+          },
         },
-        query: (table: string) => {
-          const chain = {
-            withIndex: () => chain,
-            collect: async () => [],
-            first: async () => (table === 'streams' ? stream : null),
-            unique: async () => {
-              if (table === 'userSessions') {
-                return { _id: 'membership_1', role: 'member' }
-              }
-              if (table === 'settings') {
-                return { _id: 'settings_1', displayName: 'Ada' }
-              }
-              return null
-            },
-          }
-          return chain
+        scheduler: {
+          runAfter: async (...args: unknown[]) => {
+            scheduled.push(args)
+            return 'job_1'
+          },
         },
-      },
-      scheduler: {
-        runAfter: async (...args: unknown[]) => {
-          scheduled.push(args)
-          return 'job_1'
-        },
-      },
-    } as never
+      } as never
 
-    const args = {
-      sessionId: session._id as never,
-      toolCallId: 'call_1',
-      answers: [{ questionIndex: 0, selectedOptionIndices: [0] }],
-    }
-    await answerQuestions(ctx, args)
+      const args = {
+        sessionId: session._id as never,
+        toolCallId: 'call_1',
+        answers: [{ questionIndex: 0, selectedOptionIndices: [0] }],
+      }
+      await answerQuestions(ctx, args)
 
-    expect(content.parts[0]).toMatchObject({
-      state: 'output-available',
-      output: {
-        answeredBy: 'Ada',
-        answers: [expect.objectContaining({ answer: 'PostgreSQL' })],
-      },
-    })
-    expect(stream).toMatchObject({
-      state: { phase: 'pending', jobId: 'job_1' },
-    })
-    expect(scheduled).toHaveLength(1)
+      expect(content.parts[0]).toMatchObject({
+        state: 'output-available',
+        output: {
+          answeredBy: 'Ada',
+          answers: [expect.objectContaining({ answer: 'PostgreSQL' })],
+        },
+      })
+      if (phase === 'awaiting_input') {
+        expect(stream.state).toMatchObject({ phase: 'pending', jobId: 'job_1' })
+        expect(scheduled).toHaveLength(1)
+      } else {
+        expect(stream.state.phase).toBe('streaming')
+        expect(stream.execInputPending).toBeUndefined()
+        expect(scheduled).toHaveLength(0)
+      }
 
-    await expect(answerQuestions(ctx, args)).rejects.toThrow()
-  })
+      await expect(answerQuestions(ctx, args)).rejects.toThrow()
+    },
+  )
 })

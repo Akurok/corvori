@@ -76,17 +76,19 @@ test('a tool-free chat refreshes configuration and prompts without capability no
 test('live selections append updates while OpenAI and Anthropic keep their tool prefix frozen', async () => {
   const f = await fixture()
   try {
+    f.agent.tools = ['ask']
     const first = (await f.nextTurn())!
     const frozen = structuredClone(first.toolRuntime!.frozen)
-    expect(first.tools).toHaveProperty('get_tool')
-    expect(first.tools).toHaveProperty('call_tool')
-    expect(JSON.stringify(first.messages)).not.toMatch(/get_tool|call_tool/)
-    expect(
-      f.rows('messages').filter((row) => row.type === 'capabilities'),
-    ).toHaveLength(0)
-    f.agent.tools = ['todo']
+    expect(first.toolRuntime!.wireDefinitions.map(entry => entry.name)).toEqual(
+      ['ask', 'exec', 'list', 'info'],
+    )
+    expect(first.tools).not.toHaveProperty('get_tool')
+    expect(first.tools).not.toHaveProperty('call_tool')
+
+    f.agent.tools = ['ask', 'todo']
     const second = (await f.repeat())!
     expect(second.toolRuntime!.current.names).toEqual([
+      'ask',
       'write_todo',
       'edit_todo',
     ])
@@ -98,27 +100,20 @@ test('live selections append updates while OpenAI and Anthropic keep their tool 
       'Enabled: write_todo, edit_todo',
     )
     expect(JSON.stringify(second.messages.at(-1))).toContain(
-      'Use get_tool({ name })',
+      'tools.info(name)',
     )
-    expect(JSON.stringify(second.messages.at(-1))).toContain(
-      'Use call_tool({ name, arguments })',
-    )
-    const definition = await second.tools.get_tool.execute!(
-      { name: 'write_todo' },
-      {} as never,
-    )
-    expect(JSON.parse(definition as string)).toMatchObject({
-      name: 'write_todo',
-      inputSchema: { type: 'object' },
-    })
+    expect(
+      second.toolRuntime!.discovery?.find(entry => entry.name === 'write_todo'),
+    ).toBeDefined()
     for (const provider of ['openai', 'anthropic']) {
       const a = await captureRequest(provider, first)
       const b = await captureRequest(provider, second)
       expect(b.tools).toEqual(a.tools)
       expect(JSON.stringify(b.tools)).not.toContain('write_todo')
     }
+
     expect((await f.repeat())!.messages).toEqual(second.messages)
-    f.agent.tools = []
+    f.agent.tools = ['ask']
     const third = (await f.repeat())!
     expect(third.toolRuntime!.frozen).toEqual(frozen)
     expect(third.messages.slice(0, second.messages.length)).toEqual(
@@ -126,11 +121,9 @@ test('live selections append updates while OpenAI and Anthropic keep their tool 
     )
     const removal = JSON.stringify(third.messages.at(-1))
     expect(removal).toContain('Disabled or unavailable: write_todo, edit_todo')
-    expect(removal).toContain('Available targets: none.')
-    expect(removal).not.toMatch(/get_tool|call_tool/)
-    await expect(
-      second.tools.write_todo.execute!({ todos: [] }, {} as never),
-    ).rejects.toThrow('no longer enabled')
+    expect(removal).toContain('Available targets: ask.')
+    await expect(second.tools.write_todo.execute!({ todos: [] }, {} as never))
+      .rejects.toThrow('no longer enabled')
   } finally {
     await f.dispose()
   }
@@ -145,51 +138,121 @@ test('introduces session paths on live enablement and drops guidance when access
 
     f.agent.tools = ['process_attachments']
     const enabled = (await f.repeat())!
-    expect(enabled.toolRuntime!.frozen).toEqual(first.toolRuntime!.frozen)
+    expect(enabled.toolRuntime!.frozen.contextId).not.toBe(
+      first.toolRuntime!.frozen.contextId,
+    )
     expect(enabled.toolRuntime!.current.names).toEqual([
       'copy_attachment',
       'attach_file',
     ])
     expect(JSON.stringify(enabled.messages)).toContain('session://')
-    const definition = await enabled.tools.get_tool.execute!(
-      { name: 'copy_attachment' },
-      {} as never,
+    const definition = enabled.toolRuntime!.discovery?.find(entry =>
+      entry.name === 'copy_attachment'
     )
-    expect(JSON.parse(definition as string)).toMatchObject({
-      name: 'copy_attachment',
-      inputSchema: { type: 'object' },
+    expect(JSON.parse(definition!.inputSchema)).toMatchObject({
+      type: 'object',
     })
+    const request = await captureRequest('openai', enabled)
+    expect(request.tools).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        name: 'copy_attachment',
+        description: expect.stringContaining('session://attachments'),
+      }),
+    ]))
 
     f.agent.tools = ['read_attachment']
     const disabled = (await f.repeat())!
     expect(disabled.toolRuntime!.current.names).toEqual(['read_attachment'])
     expect(JSON.stringify(disabled.messages)).not.toContain('session://')
-    await expect(
-      enabled.tools.get_tool.execute!({ name: 'copy_attachment' }, {} as never),
-    ).rejects.toThrow('no longer enabled')
+    expect(disabled.toolRuntime!.discovery?.map(entry => entry.name)).toEqual([
+      'read_attachment',
+    ])
   } finally {
     await f.dispose()
   }
 })
 
-test('contract changes include dispatcher guidance until the native contract is restored', async () => {
+test('live shell contract changes preserve provider tool prefixes and refresh discovery', async () => {
   const f = await fixture()
   try {
-    f.agent.tools = ['shell']
+    f.agent.tools = ['shell', 'ask']
     const first = (await f.nextTurn())!
     await f.db.patch('agent', { shell: '/bin/zsh' })
+    const info = await first.tools.info.execute!({ name: 'shell' }, {
+      messages: [],
+      toolCallId: 'describe-shell',
+      context: undefined,
+    })
+    expect(info).toMatchObject({
+      name: 'shell',
+      description: expect.stringContaining('zsh'),
+      inputSchema: expect.objectContaining({ type: 'object' }),
+    })
+    const refreshed = await first.toolRuntime!.refreshLiveTools!()
+    expect(
+      refreshed?.discovery?.find(entry => entry.name === 'shell')?.description,
+    ).toContain('zsh')
+    expect(refreshed?.wireDefinitions).toEqual(
+      first.toolRuntime!.wireDefinitions,
+    )
     const updated = (await f.repeat())!
     expect(updated.toolRuntime!.frozen).toEqual(first.toolRuntime!.frozen)
     const update = JSON.stringify(updated.messages.at(-1))
     expect(update).toContain('Updated: shell.')
-    expect(update).toContain('Use get_tool({ name })')
-    expect(update).toContain('Use call_tool({ name, arguments })')
+    expect(update).toContain('tools.info(name)')
+    expect(update).not.toContain('Use call_tool')
+    const definition = updated.toolRuntime!.discovery?.find(entry =>
+      entry.name === 'shell'
+    )
+    expect(definition?.description).toContain('zsh')
 
     await f.db.patch('agent', { shell: undefined })
     const restored = (await f.repeat())!
     const restoration = JSON.stringify(restored.messages.at(-1))
     expect(restoration).toContain('Updated: shell.')
     expect(restoration).not.toMatch(/get_tool|call_tool/)
+
+    f.agent.tools = ['ask']
+    const disabled = (await f.repeat())!
+    for (const provider of ['openai', 'anthropic']) {
+      const original = await captureRequest(provider, first)
+      expect(JSON.stringify(original.tools)).toContain('"name":"exec"')
+      for (const step of [updated, restored, disabled]) {
+        expect((await captureRequest(provider, step)).tools).toEqual(
+          original.tools,
+        )
+      }
+    }
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('crossing the zero tool boundary rebuilds definitions for OpenAI and Anthropic', async () => {
+  const f = await fixture()
+  try {
+    const first = (await f.nextTurn())!
+    f.agent.tools = ['read_file']
+    const enabled = (await f.repeat())!
+    expect(enabled.toolRuntime!.wireDefinitions.map(({ name }) => name))
+      .toEqual(['read_file', 'exec', 'list', 'info'])
+    expect(enabled.tools.exec).toBeDefined()
+    expect(enabled.tools.list).toBeDefined()
+    expect(enabled.tools.info).toBeDefined()
+
+    f.agent.tools = []
+    const disabled = (await f.repeat())!
+    expect(disabled.toolRuntime!.wireDefinitions).toEqual([])
+    expect(disabled.tools.exec).toBeUndefined()
+    expect(disabled.tools.list).toBeUndefined()
+    expect(disabled.tools.info).toBeUndefined()
+    for (const provider of ['openai', 'anthropic']) {
+      const original = await captureRequest(provider, first)
+      const withTools = await captureRequest(provider, enabled)
+      const withoutTools = await captureRequest(provider, disabled)
+      expect(withTools.tools).not.toEqual(original.tools)
+      expect(withoutTools.tools).toEqual(original.tools)
+    }
   } finally {
     await f.dispose()
   }
@@ -244,7 +307,7 @@ test('/eval rebuilds prompts, native definitions, and automatic catalogs through
     f.agent.tools = ['skills', 'todo']
     const before = (await f.repeat())!
     expect(before.toolRuntime!.frozen.names).not.toContain('write_todo')
-    expect(JSON.stringify(before.messages)).toContain('Use call_tool(')
+    expect(JSON.stringify(before.messages)).toContain('tools.info(name)')
     const prompt = f.rows('prompts')[0]!.item as { content: string }
     prompt.content = 'Updated instructions'
     await _complete(f.ctx, f.execution)
@@ -277,7 +340,7 @@ test('unchanged skill configurations scan once per invocation and refresh an ini
     await f.nextTurn()
     const catalogCalls = () =>
       fetch.mock.calls.filter(([url]) =>
-        String(url).endsWith('/toolkits/catalog'),
+        String(url).endsWith('/toolkits/catalog')
       ).length
     const before = catalogCalls()
     await f.repeat()
@@ -290,7 +353,7 @@ test('unchanged skill configurations scan once per invocation and refresh an ini
     )
     const next = (await f.nextTurn())!
     expect(next.toolRuntime!.current.names).toContain('list_skills')
-    expect(next.toolRuntime!.frozen.names).not.toContain('list_skills')
+    expect(next.toolRuntime!.frozen.names).toContain('list_skills')
     expect(JSON.stringify(next.messages)).toContain('New skill')
   } finally {
     fetch.mockRestore()
@@ -326,7 +389,7 @@ test('stale capability preparation cannot acknowledge newer configuration or ins
   }
 })
 
-test('a dispatcher call approved before revocation cannot execute on resume', async () => {
+test('a native call approved before revocation cannot execute on resume', async () => {
   const f = await fixture()
   try {
     await f.nextTurn()
@@ -335,21 +398,17 @@ test('a dispatcher call approved before revocation cannot execute on resume', as
     const runtime = prepared.toolRuntime!
     const { convertToModelMessages, generateText } = await import('ai')
     const { MockLanguageModelV4 } = await import('ai/test')
-    const { dispatchLanguageModel, rememberWireCalls } =
-      await import('@cv/convex/model/tool/dispatchTransport')
-    const args = { command: 'pwd', description: 'Read the current directory' }
+    const { dispatchLanguageModel } = await import(
+      '@cv/convex/model/tool/dispatchTransport'
+    )
+    const args = { cmd: 'pwd', desc: 'Read the current directory' }
     const part = {
       type: 'tool-shell',
       toolCallId: 'approved',
       state: 'approval-responded',
       input: args,
       approval: { id: 'approval', approved: true },
-      wireCall: {
-        name: 'call_tool',
-        input: { name: 'shell', arguments: args },
-      },
     }
-    rememberWireCalls([part], runtime)
     const messages = await convertToModelMessages(
       [{ id: 'assistant', role: 'assistant', parts: [part] } as never],
       { tools: runtime.tools },
@@ -378,7 +437,7 @@ test('a dispatcher call approved before revocation cannot execute on resume', as
     expect(results).toContainEqual(
       expect.objectContaining({
         type: 'tool-result',
-        toolName: 'call_tool',
+        toolName: 'shell',
         output: expect.objectContaining({ type: 'error-text' }),
       }),
     )

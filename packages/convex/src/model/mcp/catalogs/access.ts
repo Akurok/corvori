@@ -11,7 +11,10 @@ import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import { sha256 } from '@cv/core/sha256'
 import { type McpServer, mcpToolName } from '@cv/core/types'
 
-import { getSessionWithWorkspace } from '../../session/folderContext'
+import {
+  getSessionWithWorkspace,
+  workspaceKey,
+} from '../../session/folderContext'
 import { requireExecution } from '../operations/access'
 import { hasInvocationAccess } from '../runtime'
 import { resolve } from '../servers'
@@ -38,11 +41,14 @@ async function catalogActor(ctx: QueryCtx, execution: StreamExecutionArgs) {
     error('MCP catalog access revoked', 403)
   }
 
-  return { stream, agent, invoker }
+  return { stream, agent, invoker, workspaceKey: workspaceKey(session.workspace) }
 }
 
 export async function available(ctx: QueryCtx, execution: StreamExecutionArgs) {
-  const { stream, agent, invoker } = await catalogActor(ctx, execution)
+  const { stream, agent, invoker, workspaceKey } = await catalogActor(
+    ctx,
+    execution,
+  )
 
   const servers = (
     await resolve(ctx, agent.ownerId, {
@@ -56,7 +62,7 @@ export async function available(ctx: QueryCtx, execution: StreamExecutionArgs) {
     return isMcpServerSelected(agent, server)
   })
 
-  return { stream, agent, servers }
+  return { stream, agent, servers, workspaceKey }
 }
 
 /** Rejects handles from other owners, servers, revisions or unselected targets. */
@@ -104,21 +110,27 @@ export async function target(ctx: QueryCtx, args: McpCatalogTargetArgs) {
 
 /** Lists servers first, then searches a selected server's bounded catalog page. */
 export async function search(ctx: QueryCtx, args: McpCatalogSearchArgs) {
-  const { agent, servers } = await available(ctx, args)
+  const { stream, agent, servers, workspaceKey } = await available(ctx, args)
+  const runtime = {
+    sessionId: stream.sessionId,
+    agentId: stream.agentId,
+    workspaceKey,
+  }
   const limit = Math.max(1, Math.min(25, args.limit))
   if (args.query.length > 200) error('MCP search query is too long', 400)
 
-  if (!args.serverId) return listServers(ctx, servers, args, limit)
+  if (!args.serverId) return listServers(ctx, runtime, servers, args, limit)
   const stored = await ctx.db.get(args.serverId)
   const server = servers.find((server) => server.id === stored?.key)
-  if (!server || stored?.ownerId !== agent.ownerId)
+  if (!server || stored?.ownerId !== agent.ownerId) {
     error('MCP server unavailable', 404)
+  }
 
   if (!server.catalogId) {
+    const failures = await catalogStartupFailures(ctx, runtime, [server])
     return {
       tools: [],
-      diagnostic:
-        'Refresh this saved server in MCP settings to recover its complete catalog.',
+      diagnostic: catalogDiagnostic(server, failures.get(server.id)),
       nextCursor: null,
     }
   }
@@ -163,6 +175,8 @@ export async function search(ctx: QueryCtx, args: McpCatalogSearchArgs) {
       `${row.name} ${policy.nameOverride ?? ''} ${row.description ?? ''}`.toLocaleLowerCase()
     return selected && text.includes(needle)
   })
+  const exactIndex = matches.findIndex((row) => row.name === args.query)
+  if (exactIndex > 0) matches.unshift(...matches.splice(exactIndex, 1))
 
   return {
     catalogId: server.catalogId,
@@ -184,6 +198,7 @@ export async function search(ctx: QueryCtx, args: McpCatalogSearchArgs) {
 
 async function listServers(
   ctx: QueryCtx,
+  runtime: CatalogRuntimeScope,
   servers: McpServer[],
   args: McpCatalogSearchArgs,
   limit: number,
@@ -197,24 +212,22 @@ async function listServers(
   const matching = servers.filter((server) =>
     server.label.toLowerCase().includes(args.query.toLowerCase()),
   )
+  const currentPage = matching.slice(offset, offset + limit)
+  const failures = await catalogStartupFailures(ctx, runtime, currentPage)
   const page = []
 
-  for (const server of matching.slice(offset, offset + limit)) {
+  for (const server of currentPage) {
     const catalog = server.catalogId
       ? await ctx.db.get(server.catalogId as Doc<'mcpCatalogs'>['_id'])
       : null
-    // Legacy servers have no opaque catalog identity until explicitly refreshed
     page.push({
       serverId: server.recordId,
       label: server.label,
-      count: server.catalogCount,
+      componentName: server.componentName,
+      count: catalog?.count,
       catalogId: server.catalogId,
       catalogRevision: catalog?.fingerprint,
-      diagnostic:
-        server.catalogError ??
-        (!catalog
-          ? 'Refresh this server in MCP settings to enable broker access.'
-          : undefined),
+      diagnostic: catalogDiagnostic(server, failures.get(server.id)),
     })
   }
 
@@ -222,6 +235,52 @@ async function listServers(
     servers: page,
     nextCursor: nextCursor(offset, limit, matching.length, fingerprint),
   }
+}
+
+type CatalogRuntimeScope = Pick<Doc<'streams'>, 'sessionId' | 'agentId'> & {
+  workspaceKey: string
+}
+
+/** Reads startup failures for the current agent, session, and configuration. */
+export async function catalogStartupFailures(
+  ctx: QueryCtx,
+  runtime: CatalogRuntimeScope,
+  servers: McpServer[],
+) {
+  const failures = new Map<string, string>()
+  if (!servers.length) return failures
+
+  const revisions = new Map(
+    servers.map((server) => [server.id, String(server.revision ?? 0)]),
+  )
+  const rows = await ctx.db
+    .query('mcpRuntimes')
+    .withIndex('by_sessionId_agentId_serverKey', (q) =>
+      q.eq('sessionId', runtime.sessionId).eq('agentId', runtime.agentId),
+    )
+    .collect()
+
+  for (const row of rows) {
+    if (row.state !== 'lost' || row.bootId) continue
+    if (row.workspaceKey !== runtime.workspaceKey) continue
+    if (revisions.get(row.serverKey) !== row.revision) continue
+    const reason = row.reason?.slice(0, 512) ?? 'MCP connection lost'
+    failures.set(row.serverKey, reason)
+  }
+
+  return failures
+}
+
+function catalogDiagnostic(server: McpServer, startupError?: string) {
+  const settings = server.toolkitId ? 'Toolkits settings' : 'MCP settings'
+  if (startupError) {
+    return `Startup failed. ${startupError} Reconnect in ${settings}.`
+  }
+  if (server.catalogError) return server.catalogError
+  if (server.catalogId) return undefined
+  return server.toolkitId
+    ? 'Catalog not yet discovered. Search this server or call a known tool as server.tool.'
+    : 'Catalog not yet discovered. Refresh the catalog in MCP settings.'
 }
 
 function cursorOffset(cursor: string | undefined, fingerprint: string) {

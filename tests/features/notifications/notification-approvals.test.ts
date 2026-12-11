@@ -6,7 +6,7 @@ import {
   respondApproval,
 } from '@cv/convex/model/notifications/records'
 import { approvalSummary } from '@cv/core/approval-presentation'
-import { ASK_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { describe, expect, test } from 'bun:test'
 import { fakeCtx } from '~/tests/setup/subagents'
 
@@ -15,9 +15,8 @@ const call = (toolCallId: string, type = 'tool-shell') => ({
   toolCallId,
   state: 'approval-requested',
   input: {
-    command: 'git push origin main',
-    description: 'Push changes to the main branch',
-    path: 'src/file.ts',
+    cmd: 'git push origin main',
+    desc: 'Push changes to the main branch',
   },
   approval: { id: `approval_${toolCallId}` },
 })
@@ -103,6 +102,10 @@ describe('approval notification content and delivery', () => {
     expect(approvalSummary('shell', call('shell').input)).toBe(
       'Push changes to the main branch',
     )
+    expect(approvalSummary('shell', {
+      cmd: 'pwd && ls -la',
+      description: 'Show current directory and contents',
+    })).toBe('Show current directory and contents')
     expect(
       approvalSummary('write_file', {
         path: 'src/file.ts',
@@ -319,7 +322,7 @@ describe('request identity', () => {
     Object.assign(content, {
       parts: [
         {
-          type: `tool-${ASK_TOOL_NAME}`,
+          type: `tool-${ToolNames.ASK_TOOL_NAME}`,
           toolCallId: 'ask',
           state: 'input-available',
           input: {

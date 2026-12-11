@@ -11,6 +11,7 @@ import {
 } from '@/components/chat/messages/message-seek-context'
 import { ReplyQuoteCard } from '@/components/chat/messages/reply-quote'
 import '@/globals.css'
+import { useFollowEdges } from '@/hooks/chat/message-list/follow-edges'
 import { useInitialPosition } from '@/hooks/chat/message-list/initial-position'
 import { usePageScroll } from '@/hooks/chat/message-list/page-scroll'
 import { useScrollPersistence } from '@/hooks/chat/message-list/scroll-persistence'
@@ -249,9 +250,19 @@ function Transcript({
   }
   const slide = useWindowSlide(deps, {
     ...window.controls,
-    older: { sessionId: 'pagination', rows, store, meta: window.meta },
+    sessionId: 'pagination',
+    rows,
+    store,
+    meta: window.meta,
   })
   const { scrollByPage } = usePageScroll(deps, slide)
+  const { followToTop } = useFollowEdges(deps, {
+    ...window.controls,
+    status: 'ready',
+    isAtLiveTail: window.meta.isAtLiveTail,
+    rows,
+    setFollowOverride: () => {},
+  })
   const { requestScrollToMessage } = useSeek(deps, {
     rows,
     messageStore: store,
@@ -281,10 +292,9 @@ function Transcript({
     markRevealed,
   })
   useLayoutEffect(() => {
-    metaRef.current = { ...window.meta, isLoadingOlder: slide.isLoadingOlder }
-    scroller.setShiftInProgress(
-      slide.isPositioning || slide.isLoadingOlder || window.meta.isLoadingNewer,
-    )
+    const { isLoadingOlder, isLoadingNewer } = slide
+    metaRef.current = { ...window.meta, isLoadingOlder, isLoadingNewer }
+    scroller.setShiftInProgress(isLoadingOlder || isLoadingNewer)
   })
   useEffect(() => {
     if (persist || replies) return
@@ -310,6 +320,7 @@ function Transcript({
         className="mx-auto w-full max-w-xl pt-16"
         style={{ paddingBottom: clamped ? 200 : undefined }}
         data-pagination-loading={slide.isLoadingOlder}
+        data-newer-loading={slide.isLoadingNewer}
         data-window-positioning={slide.isPositioning}
         data-position-ready={revealed}
         data-window-requests={
@@ -321,6 +332,10 @@ function Transcript({
           if (event.key === 'PageUp' || event.key === 'PageDown') {
             event.preventDefault()
             scrollByPage(event.key === 'PageUp' ? -1 : 1)
+          }
+          if (event.key === 'Home') {
+            event.preventDefault()
+            followToTop()
           }
         }}
       >
@@ -336,6 +351,7 @@ function Transcript({
             hasMore: window.meta.canLoadOlder,
             hasNewer: window.meta.canLoadNewer,
             isLoadingOlder: slide.isLoadingOlder,
+            isLoadingNewer: slide.isLoadingNewer,
             shiftItems: false,
             scrollAnchors: slide.anchors,
             onLoadMore: slide.loadOlder,

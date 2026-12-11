@@ -78,7 +78,7 @@ describe('shell job streaming over http', () => {
     const { jobId, post } = await startedJob('echo streaming-live; sleep 30')
 
     const started = Date.now()
-    const parts = shellTool.executeShellJob(context, { command: 'ignored' }, {
+    const parts = shellTool.executeShellJob(context, { cmd: 'ignored' }, {
       post,
     } as Parameters<typeof shellTool.executeShellJob>[2])
 
@@ -100,7 +100,7 @@ describe('shell job streaming over http', () => {
     const { post } = await startedJob('echo all-done')
 
     const seen = await collect(
-      shellTool.executeShellJob(context, { command: 'ignored' }, {
+      shellTool.executeShellJob(context, { cmd: 'ignored' }, {
         post,
       } as Parameters<typeof shellTool.executeShellJob>[2]),
       (part) => part.status !== 'running',
@@ -125,7 +125,7 @@ describe('shell job streaming over http', () => {
       const outputs = await collect(
         shellTool.executeShellJob(
           { ...context, workspace },
-          { command: 'sleep 30', wait_seconds: 0.1 },
+          { cmd: 'sleep 30', wait: 0.1 },
           {
             onStarted: async (id) => {
               jobId = id
@@ -177,7 +177,7 @@ describe('shell job streaming over http', () => {
         messages: [],
         context: undefined as never,
       }
-      const readResult = read.execute!({ jobId: '3', wait_seconds: 0 }, options)
+      const readResult = read.execute!({ jobId: '3', wait: 0 }, options)
       if (!(Symbol.asyncIterator in readResult))
         throw new Error('Expected a streaming read')
       const reads = await collect(readResult, () => false)
@@ -202,7 +202,7 @@ describe('shell job streaming over http', () => {
       )
 
       const seen = await collect(
-        shellTool.executeShellJob(context, { command: 'ignored' }, {
+        shellTool.executeShellJob(context, { cmd: 'ignored' }, {
           post,
         } as Parameters<typeof shellTool.executeShellJob>[2]),
         (part) => part.waiting === true,
@@ -219,7 +219,7 @@ describe('shell job streaming over http', () => {
     async () => {
       const { post } = await startedJob('read -r line; echo "got:$line"')
       const seen = await collect(
-        shellTool.executeShellJob(context, { command: 'ignored' }, {
+        shellTool.executeShellJob(context, { cmd: 'ignored' }, {
           post,
         } as Parameters<typeof shellTool.executeShellJob>[2]),
         (part) => part.status !== 'running',

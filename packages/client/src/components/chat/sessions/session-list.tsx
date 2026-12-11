@@ -33,7 +33,7 @@ import {
   useSensors,
 } from '@dnd-kit/core'
 import { useAction, useMutation } from 'convex/react'
-import { ChevronsDownUpIcon, FolderPlusIcon } from 'lucide-react'
+import { ChevronsDownUpIcon, FolderPlusIcon } from '@/components/ui/icons'
 import { memo, useMemo, useRef, useState } from 'react'
 
 import { useUnreadNotificationSessionIds } from '../notifications/notification-provider'

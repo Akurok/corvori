@@ -1,3 +1,4 @@
+import { selectFileWorkspace } from '@cv/core/workspace/personal'
 import { managedHome } from '@cv/sidecar/agent-files/storage'
 import { snapshot } from '@cv/sidecar/checkpoints/snapshot'
 import { sessionDirectory } from '@cv/sidecar/session-files/storage'
@@ -51,8 +52,16 @@ describe('checkpoint capture roots', () => {
         const target = path.join(root(), 'notes.txt')
         await mkdir(path.dirname(target), { recursive: true })
         await writeFile(target, 'before')
-        await f.manager.begin({ ...f.begin, workspace: workspace() })
-        await writeFile(target, 'after')
+        const context = workspace()
+        await f.manager.begin({ ...f.begin, workspace: context })
+        if (scope === 'agent') {
+          await f.manager.write(f.begin.sessionId, [target], async (writer) => {
+            await writer.trackFile(target, selectFileWorkspace(context, 'agent://'))
+            await writeFile(target, 'after')
+          })
+        } else {
+          await writeFile(target, 'after')
+        }
         await f.manager.finish(f.finish)
 
         await rename(before, after)
@@ -102,9 +111,12 @@ describe('checkpoint capture roots', () => {
       },
     }
     await f.manager.begin({ ...f.begin, workspace })
-    await writeFile(personal, 'after home\n')
-    await writeFile(ignored, 'after log\n')
-    await writeFile(project, 'after project\n')
+    await f.manager.write(f.begin.sessionId, [f.root, home], async (writer) => {
+      await writer.reserveDirectory(home)
+      await writeFile(personal, 'after home\n')
+      await writeFile(ignored, 'after log\n')
+      await writeFile(project, 'after project\n')
+    })
     const result = await f.manager.finish(f.finish)
     expect(result.publication?.issues).toEqual([])
     expect(result.publication?.files.map((file) => file.path).sort()).toEqual([

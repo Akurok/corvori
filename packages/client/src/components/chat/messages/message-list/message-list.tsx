@@ -104,7 +104,6 @@ export function MessageList({
     canLoadOlder,
     canLoadNewer,
     isAtLiveTail,
-    isLoadingNewer,
   } = windowMeta // prettier-ignore
 
   const {
@@ -249,11 +248,14 @@ export function MessageList({
   const slide = useWindowSlide(deps, {
     extendOlder,
     extendNewer,
-    older: { sessionId, rows, store: messageStore, meta: windowMeta },
+    sessionId,
+    rows,
+    store: messageStore,
+    meta: windowMeta,
   })
-  const { loadOlder, loadNewer, isLoadingOlder } = slide
+  const { loadOlder, loadNewer, isLoadingOlder, isLoadingNewer } = slide
   useLayoutEffect(() => {
-    metaRef.current = { ...windowMeta, isLoadingOlder }
+    metaRef.current = { ...windowMeta, isLoadingOlder, isLoadingNewer }
   })
 
   const { followToBottom, followToTop } = useFollowEdges(deps, {
@@ -261,7 +263,6 @@ export function MessageList({
     returnToOldest,
     status,
     isAtLiveTail,
-    canLoadOlder,
     rows,
     setFollowOverride,
   })
@@ -277,8 +278,8 @@ export function MessageList({
   })
 
   const handleSentMessage = useCallback<MessageListHandle['revealSentMessage']>(
-    (id, { intoView = false } = {}) => {
-      if (autoScroll && !intoView) followToBottom()
+    (id) => {
+      if (autoScroll) followToBottom()
       else revealSentMessage(id)
     },
     [autoScroll, followToBottom, revealSentMessage],
@@ -286,7 +287,7 @@ export function MessageList({
 
   const { scrollByPage } = usePageScroll(deps, slide)
 
-  const { scrollToMessage, requestScrollToMessage } = useSeek(deps, {
+  const { revealCollapsedNote, requestScrollToMessage } = useSeek(deps, {
     anchorAround,
     rows,
     unavailableSeek: windowMeta.unavailableSeek,
@@ -329,7 +330,7 @@ export function MessageList({
       revealSentMessage: handleSentMessage,
       lockScroll,
       scrollByPage,
-      scrollToMessage,
+      revealCollapsedNote,
       capturePosition: capture,
       restoreHistoryPosition,
       requestScrollToMessage,
@@ -351,8 +352,9 @@ export function MessageList({
     handleScrollChange()
   }, [messageIds, handleScrollChange])
 
+  const isPaging = isLoadingOlder || isLoadingNewer
   const shouldRevealStream = isAtBottom === true && isAtLiveTail
-    && !isMidListStream
+    && !isMidListStream && !isPaging
 
   useConditionalFollow(
     visibleActivityMessageId,
@@ -370,16 +372,8 @@ export function MessageList({
   })
 
   useLayoutEffect(() => {
-    const shiftInProgress = isLoadingOlder || isLoadingNewer
-      || slide.isPositioning || !!editingId
-    setShiftInProgress(shiftInProgress)
-  }, [
-    isLoadingOlder,
-    isLoadingNewer,
-    slide.isPositioning,
-    editingId,
-    setShiftInProgress,
-  ])
+    setShiftInProgress(isPaging || !!editingId)
+  }, [isPaging, editingId, setShiftInProgress])
 
   const hasHeaderContainer = !!(header || canLoadOlder)
 
@@ -477,6 +471,7 @@ export function MessageList({
               hasMore: canLoadOlder,
               hasNewer: canLoadNewer,
               isLoadingOlder,
+              isLoadingNewer,
               shiftItems: false,
               scrollAnchors: slide.anchors,
               onLoadMore: loadOlder,

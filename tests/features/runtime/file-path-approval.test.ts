@@ -98,8 +98,13 @@ async function needsApproval(tool: unknown, input: unknown) {
 
 test('once-approved file calls read, write and edit outside without remembering access', async () => {
   const read = await createReadFileTool(context)
-  const write = await createWriteFileTool(context)
-  const edit = await createEditFileTool(context)
+  let approved = false
+  const mutationContext = {
+    ...context,
+    manuallyApproved: async () => approved,
+  }
+  const write = await createWriteFileTool(mutationContext)
+  const edit = await createEditFileTool(mutationContext)
   const readInput = { path: 'external/note' }
   const writeInput = {
     path: path.join(outside, 'new', '$approved.txt'),
@@ -125,7 +130,8 @@ test('once-approved file calls read, write and edit outside without remembering 
   expect(await needsApproval(read, readInput)).toBe(true)
   expect(await needsApproval(write, writeInput)).toBe(true)
   expect(await needsApproval(edit, editInput)).toBe(true)
-  // Execution models Allow for this call, without adding a saved path grant.
+  await expect(write.execute!(writeInput, options)).rejects.toThrow('escapes')
+  approved = true
   const result = await read.execute!(readInput, options)
   expect(JSON.parse(result as string).content).toBe('external note')
   await write.execute!(writeInput, options)
@@ -144,6 +150,24 @@ test('once-approved file calls read, write and edit outside without remembering 
       path: writeInput.path,
     }),
   ).rejects.toThrow('Path escapes the configured workspace')
+})
+
+test('a workspace edit cannot follow a path changed to protected Git metadata', async () => {
+  const edit = await createEditFileTool(context)
+  const input = {
+    path: 'retargeted',
+    edits: [{ oldText: 'original', newText: 'updated' }],
+  }
+  const target = path.join(project, '.git', 'test-config')
+  const alias = path.join(project, input.path)
+  await mkdir(path.dirname(target), { recursive: true })
+  await writeFile(target, 'original')
+  await writeFile(alias, 'original')
+  expect(await needsApproval(edit, input)).toBe(false)
+  await rm(alias)
+  await symlink(target, alias)
+  await expect(edit.execute!(input, options)).rejects.toThrow('.git path')
+  expect(await readFile(target, 'utf8')).toBe('original')
 })
 
 test('unrestricted file execution reaches external files without a saved path grant', async () => {
@@ -319,7 +343,6 @@ async function expectScreenshotOnProviderWire(
   for (const model of [provider.responses('test'), provider.chat('test')]) {
     const wrapped = await replayLanguageModel(model, {
       wireDefinitions: [],
-      wireCalls: new Map(),
     })
     await streamText({
       model: wrapped,
@@ -491,7 +514,7 @@ test('a retry request cannot grant persistent shell or path approval', async () 
   const fixture = await sessionApprovalFixture('project')
   const matched = {
     toolName: 'shell',
-    input: { command: 'touch report', retry: { jobId: '1', unexpected: true } },
+    input: { cmd: 'touch report', retry: { jobId: '1', unexpected: true } },
     paths: [outside],
   }
   await rememberApproval(fixture.ctx, fixture.session, matched, 'patterns')
@@ -515,7 +538,7 @@ test.each([
         ? path.join(project, 'external/note')
         : 'external/note'
     const input = folderApproval
-      ? { command: 'ls', cwd: outside }
+      ? { cmd: 'ls', cwd: outside }
       : { path: filePath }
     const grant = folderApproval ? outside : path.join(outside, 'note')
     const unapprovedPath = folderApproval

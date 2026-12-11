@@ -1,6 +1,6 @@
 import type { SubagentReportPart } from '@/lib/chat/parts'
 import { sessionPath } from '@/lib/chat/paths'
-import { BotIcon, ExternalLinkIcon } from 'lucide-react'
+import { BotIcon, ExternalLinkIcon } from '@/components/ui/icons'
 import { useLocation } from 'wouter'
 
 const STATUS_LABELS: Record<SubagentReportPart['status'], string> = {

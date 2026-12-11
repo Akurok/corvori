@@ -1,11 +1,4 @@
-import {
-  EDIT_PLAN_TOOL_NAME,
-  EDIT_TODO_TOOL_NAME,
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-  WRITE_PLAN_TOOL_NAME,
-  WRITE_TODO_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { systemReminder } from '@cv/core/utils/blocks'
@@ -27,7 +20,7 @@ import {
 export async function createWritePlanTool(context: PlanToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: TOOL_DESCRIPTIONS[WRITE_PLAN_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.WRITE_PLAN_TOOL_NAME],
     inputSchema: z.object(writePlanFields),
     execute: async ({ content }) => {
       await context.ctx.runMutation(internal.plans._write, {
@@ -42,7 +35,7 @@ export async function createWritePlanTool(context: PlanToolContext) {
 export async function createEditPlanTool(context: PlanToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: TOOL_DESCRIPTIONS[EDIT_PLAN_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.EDIT_PLAN_TOOL_NAME],
     inputSchema: z.object(editPlanFields),
     execute: async ({ edits }) => {
       const result = await context.ctx.runMutation(internal.plans._edit, {
@@ -60,14 +53,14 @@ export async function createEnterPlanModeTool(context: PlanToolContext) {
   const planMode = () => isPlanMode(context.ctx, context.sessionId)
 
   return tool({
-    description: TOOL_DESCRIPTIONS[ENTER_PLAN_MODE_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.ENTER_PLAN_MODE_TOOL_NAME],
     inputSchema: z.object(planModeFields),
     // Entering an already active plan mode is a no-op
     needsApproval: async () =>
       !isUnrestrictedAccess(await context.approvals?.()) && !(await planMode()),
     execute: async () => {
       if (!(await planMode())) {
-        await transitionMode(context, ENTER_PLAN_MODE_TOOL_NAME)
+        await transitionMode(context, ToolNames.ENTER_PLAN_MODE_TOOL_NAME)
       }
       // The tools only exist for a non sub-agent session that has them
       return modeNoteBody('plan', {
@@ -84,7 +77,7 @@ export async function createExitPlanModeTool(context: PlanToolContext) {
     context.ctx.runQuery(internal.plans._get, { sessionId: context.sessionId })
 
   return tool({
-    description: TOOL_DESCRIPTIONS[EXIT_PLAN_MODE_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.EXIT_PLAN_MODE_TOOL_NAME],
     inputSchema: z.object(planModeFields),
     needsApproval: async () => {
       if (isUnrestrictedAccess(await context.approvals?.())) return false
@@ -98,7 +91,7 @@ export async function createExitPlanModeTool(context: PlanToolContext) {
           'No plan exists yet. Create one with write_plan first.',
         )
       }
-      await transitionMode(context, EXIT_PLAN_MODE_TOOL_NAME)
+      await transitionMode(context, ToolNames.EXIT_PLAN_MODE_TOOL_NAME)
       return `The plan was approved. Here is the approved plan:\n\n${plan.content}\n\nPlan mode is over, proceed with the implementation.`
     },
   })
@@ -106,7 +99,7 @@ export async function createExitPlanModeTool(context: PlanToolContext) {
 
 async function transitionMode(
   context: PlanToolContext,
-  toolName: typeof ENTER_PLAN_MODE_TOOL_NAME | typeof EXIT_PLAN_MODE_TOOL_NAME,
+  toolName: typeof ToolNames.ENTER_PLAN_MODE_TOOL_NAME | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
 ) {
   await context.ctx.runMutation(internal.plans._applyModeTransition, {
     sessionId: context.sessionId,
@@ -129,12 +122,12 @@ const PLAN_MODE_REMINDER = systemReminder(
 
 /** Tools whose outputs skip the plan mode reminder. */
 const REMINDER_EXEMPT_TOOL_NAMES = new Set([
-  WRITE_PLAN_TOOL_NAME,
-  EDIT_PLAN_TOOL_NAME,
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-  WRITE_TODO_TOOL_NAME,
-  EDIT_TODO_TOOL_NAME,
+  ToolNames.WRITE_PLAN_TOOL_NAME,
+  ToolNames.EDIT_PLAN_TOOL_NAME,
+  ToolNames.ENTER_PLAN_MODE_TOOL_NAME,
+  ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
+  ToolNames.WRITE_TODO_TOOL_NAME,
+  ToolNames.EDIT_TODO_TOOL_NAME,
 ])
 
 /** Adds the plan mode reminder to tool outputs by wrapping `execute`. */

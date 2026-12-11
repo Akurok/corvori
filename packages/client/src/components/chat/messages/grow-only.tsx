@@ -1,13 +1,6 @@
 import { createOptionalContext } from '@/hooks/context'
 import { cn } from '@/lib/utils'
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 type GrowOnlyValue = {
   /** Allow the wrapper to shrink, tracking the content down as it settles. */
@@ -55,7 +48,7 @@ export function GrowOnly({
   }, [])
 
   const release = useCallback(() => {
-    if (shrinkOperationsRef.current.size) return
+    if (!floorRef.current || shrinkOperationsRef.current.size) return
     followingRef.current = true
     cancelRef.current?.()
 
@@ -108,10 +101,6 @@ export function GrowOnly({
     }
   }, [])
 
-  useLayoutEffect(() => {
-    grow(measure())
-  }, [grow])
-
   const prevKeyRef = useRef(growKey)
   useLayoutEffect(() => {
     if (prevKeyRef.current === growKey) return
@@ -125,17 +114,18 @@ export function GrowOnly({
 
     const widthElement = widthRef?.current ?? el
     const shrinkFrames = shrinkFramesRef.current
-    let lastWidth = widthElement.getBoundingClientRect().width
+    let lastWidth: number | undefined
 
+    // The first observation establishes the floor without forcing mount layout.
     const observer = new ResizeObserver(() => {
       if (followingRef.current || shrinkOperationsRef.current.size) return
 
       const rect = el.getBoundingClientRect()
-      const width =
-        widthElement === el
-          ? rect.width
-          : widthElement.getBoundingClientRect().width
-      const widthChanged = Math.abs(width - lastWidth) > 0.5
+      const width = widthElement === el
+        ? rect.width
+        : widthElement.getBoundingClientRect().width
+      const widthChanged = lastWidth !== undefined
+        && Math.abs(width - lastWidth) > 0.5
       lastWidth = width
 
       if (widthChanged && widthElement !== el) {
@@ -150,8 +140,9 @@ export function GrowOnly({
     })
 
     observer.observe(el)
-    if (widthElement !== el)
+    if (widthElement !== el) {
       observer.observe(widthElement, { box: 'border-box' })
+    }
 
     return () => {
       observer.disconnect()
@@ -169,7 +160,7 @@ export function GrowOnly({
   return (
     <GrowOnlyContext.Provider value={value}>
       <div className={cn('w-full', className)} style={{ minHeight }} {...rest}>
-        <div ref={contentRef} className="w-full">
+        <div ref={contentRef} className='w-full'>
           {children}
         </div>
       </div>

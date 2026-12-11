@@ -76,13 +76,14 @@ export function createFileHelper(
   workDir: string | undefined,
   workDirs?: string[],
   agentDir?: string,
+  sessionDir?: string,
 ): (filePath: string, options?: ReadFileOptions) => string {
   return (filePath, options) => {
     if (options && Object.keys(options).some((key) => key !== 'wrap')) {
       throw new Error('Unsupported file option')
     }
     const target = scopedTarget(
-      { workDir, workDirs, agentDir },
+      { workDir, workDirs, agentDir, sessionDir },
       parseScopedPath(filePath),
     )
     if (!target) return ''
@@ -124,11 +125,13 @@ export function createFileExistsHelper(
   workDir: string | undefined,
   workDirs?: string[],
   agentDir?: string,
+  sessionDir?: string,
 ): (filePath: string) => boolean {
   return (filePath) => {
     const parsed = parseScopedPath(filePath)
     try {
-      const target = scopedTarget({ workDir, workDirs, agentDir }, parsed)
+      const target = scopedTarget({ workDir, workDirs, agentDir, sessionDir },
+        parsed)
       return target !== null && statSync(target).isFile()
     } catch {
       return false
@@ -136,13 +139,21 @@ export function createFileExistsHelper(
   }
 }
 
-type HelperRoots = { workDir?: string; workDirs?: string[]; agentDir?: string }
+type HelperRoots = {
+  workDir?: string
+  workDirs?: string[]
+  agentDir?: string
+  sessionDir?: string
+}
 
 function scopedTarget(input: HelperRoots, parsed: ScopedPath) {
   const personal = parsed.scope === 'agent'
-  const root = resolveRoot(personal ? input.agentDir : input.workDir)
+  const session = parsed.scope === 'session'
+  const root = resolveRoot(
+    session ? input.sessionDir : personal ? input.agentDir : input.workDir,
+  )
   if (!root) {
-    if (!personal && resolveRoot(input.agentDir)) {
+    if (!session && !personal && resolveRoot(input.agentDir)) {
       throw new Error(
         'No project workspace. Use an agent:// path for personal files.',
       )

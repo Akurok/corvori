@@ -37,6 +37,7 @@ export function mcpTransportCandidates(
 
 /** A tool discovered from an external MCP server. */
 export const mcpToolMetaSchema = z.object({
+  nameClash: z.boolean().optional(),
   name: z.string(),
   allowInReadOnly: z.boolean().optional(),
   nameOverride: z.string().optional(), // user's custom alias
@@ -90,6 +91,7 @@ export const mcpConnectionSchema = z.union([
 
 export const mcpServerSchema = connectionFields.extend({
   toolkitId: z.string().optional(),
+  componentName: z.string().optional(),
   recordId: z.string().optional(),
   id: z.string(),
   label: z.string().min(1),
@@ -116,6 +118,8 @@ export type McpRuntimeScope = {
   serverId: string
   revision: string
 }
+
+export const MAX_MCP_STDERR_CHARS = 8192
 
 export type McpRuntimeStatus = {
   scope: McpRuntimeScope

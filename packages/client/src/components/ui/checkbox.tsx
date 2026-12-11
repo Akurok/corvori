@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { cva } from 'class-variance-authority'
-import { CheckIcon, MinusIcon } from 'lucide-react'
+import { CheckIcon, MinusIcon } from '@/components/ui/icons'
 
 /** Keeps checked colors until the indicator finishes its exit animation. */
 const checkboxVariants = cva(

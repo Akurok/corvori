@@ -10,6 +10,7 @@ import { deleteVersions, insertMessage } from '../messageContents'
 import * as Memberships from '../session/memberships'
 import { getState, patchState } from '../session/state'
 import { insertCommandChip, markCommandChip } from './commandChips'
+import { findQueuedCompaction, startQueuedCompaction } from './compactionQueue'
 import { executeEval } from './controls'
 import { refreshHistoryContext } from './notes'
 import { executeCompact, executeImpersonate, executeResume } from './send'
@@ -83,7 +84,7 @@ export async function isCommandQueued(
   )
 }
 
-/** Runs a command, or defers it to the next idle moment when the agent is busy. */
+/** Runs a command or queues it while the session has an active stream. */
 async function invokeCommand(
   ctx: AuthMutationCtx,
   sessionId: Id<'sessions'>,
@@ -96,8 +97,17 @@ async function invokeCommand(
   )
   Memberships.requireEnabled(session)
 
+  const active = await Memberships.getActiveStream(ctx, sessionId)
   const queue = (await getState(ctx, sessionId))?.commandQueue ?? []
-  const defer = Boolean(await Memberships.getActiveStream(ctx, sessionId))
+  if (command.name === 'compact') {
+    if (active?.command.kind === 'compact') {
+      error('Compaction is already running', 409)
+    }
+    if (await findQueuedCompaction(ctx, queue)) {
+      error('Compaction is already queued', 409)
+    }
+  }
+  const defer = Boolean(active)
   if (defer && queue.length >= MAX_QUEUED_COMMANDS) {
     error('Too many commands are already waiting', 409)
   }
@@ -144,6 +154,11 @@ export async function drainCommandQueue(
   while (queue.length > 0) {
     if (await Memberships.getActiveStream(ctx, sessionId)) break
 
+    if (queue.some(({ name }) => name === 'compact')) {
+      if (await startQueuedCompaction(ctx, session)) return
+      queue = (await getState(ctx, sessionId))?.commandQueue ?? []
+      continue
+    }
     const [entry, ...rest] = queue
     queue = rest
     // A command that fails is not retried forever

@@ -19,7 +19,7 @@ export function QuestionBlock(props: ToolRendererProps) {
     <ToolShell
       data-slot="question-block"
       {...props}
-      label={<span className="text-foreground font-medium">{label}</span>}
+      label={<span className="font-medium">{label}</span>}
     >
       {output?.aborted ? (
         <p className="text-muted-foreground text-xs">{output.reason}</p>

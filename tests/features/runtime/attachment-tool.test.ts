@@ -4,19 +4,10 @@ import {
   save as saveCursor,
 } from '@cv/convex/model/attachments/cursors'
 import { getToolFile } from '@cv/convex/model/attachments/files'
-import {
-  activeAttachmentMessages,
-  hasLoadedAttachmentMedia,
-} from '@cv/convex/model/attachments/media'
-import {
-  attachmentToModelOutput,
-  createReadAttachmentTool,
-  expireAttachmentToolPart,
-} from '@cv/convex/model/tool/attachments'
-import type {
-  AttachmentCursorCall,
-  SaveAttachmentCursorArgs,
-} from '@cv/convex/validators/attachments'
+import { activeAttachmentMessages, hasLoadedAttachmentMedia } from '@cv/convex/model/attachments/media'
+import { attachmentToModelOutput, createReadAttachmentTool, expireAttachmentToolPart } from '@cv/convex/model/tool/attachments'
+import type { AttachmentCursorCall, SaveAttachmentCursorArgs } from '@cv/convex/validators/attachments'
+import { FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import type { ReadAttachmentInput } from '@cv/core/types'
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { type FunctionReference, getFunctionName } from 'convex/server'
@@ -51,31 +42,24 @@ test('text attachment tool output remains pageable history', () => {
   expect(expireAttachmentToolPart(part)).toBe(part)
 })
 
-test('media attachment tool output maps to provider file content', () => {
-  const output = {
-    kind: 'media' as const,
-    url: 'https://storage.test/file',
-    reference: 'attachment:local/file.png',
-    filename: 'file.png',
-    mediaType: 'image/png',
-    byteLength: 123,
-  }
+test('legacy attachment results and local binaries expose only the reference', async () => {
+  for (const kind of ['media', 'local-media'] as const) {
+    const output = {
+      kind,
+      url: 'https://storage.test/file',
+      reference: 'attachment:local/file.pdf',
+      filename: 'file.pdf',
+      mediaType: 'application/pdf',
+      byteLength: 123,
+    }
 
-  expect(attachmentToModelOutput({ output })).toEqual({
-    type: 'content',
-    value: [
-      {
-        type: 'text',
-        text: 'Loaded file.png (image/png, 123 bytes) from ' + output.reference,
-      },
-      {
-        type: 'file',
-        data: { type: 'url', url: new URL(output.url) },
-        mediaType: 'image/png',
-        filename: 'file.png',
-      },
-    ],
-  })
+    expect(await attachmentToModelOutput({} as never, output)).toEqual({
+      type: 'text',
+      value: expect.stringContaining(output.reference),
+    })
+    expect(JSON.stringify(await attachmentToModelOutput({} as never, output)))
+      .not.toContain(output.url)
+  }
 })
 
 describe('active attachment media', () => {
@@ -107,7 +91,7 @@ describe('active attachment media', () => {
     const part = {
       type: 'tool-read_attachment',
       state: 'output-available',
-      output: { kind: 'media' },
+      output: { kind: 'image' },
     }
     expect(hasLoadedAttachmentMedia([part])).toBe(true)
     expect(
@@ -316,25 +300,27 @@ describe('read_attachment tool', () => {
     expect(ranges).toEqual([[6, 11]])
   })
 
-  test('defaults to 8 KiB and clamps legacy limits', async () => {
+  test('defaults to 50,000 bytes and clamps larger limits', async () => {
     const { read, ranges } = await attachmentTool(
       new Blob(['x'.repeat(70_000)]),
     )
     for (const limit of [undefined, 65_536]) {
       const output = await read({ limit })
       if (output.kind !== 'text') throw new Error('Expected text')
-      expect(utf8.encode(output.content)).toHaveLength(8_192)
+      expect(utf8.encode(output.content)).toHaveLength(FILE_TEXT_MAX_BYTES)
       expect(output).toMatchObject({
         offset: 0,
-        endOffset: 8_192,
-        nextOffset: 8_192,
+        endOffset: FILE_TEXT_MAX_BYTES,
+        nextOffset: FILE_TEXT_MAX_BYTES,
         totalBytes: 70_000,
         eof: false,
         done: false,
         truncated: true,
       })
     }
-    expect(ranges.every(([start, end]) => end - start <= 8_199)).toBe(true)
+    expect(
+      ranges.every(([start, end]) => end - start <= FILE_TEXT_MAX_BYTES + 7),
+    ).toBe(true)
   })
 
   test('reports malformed UTF-8 at the end of an attachment', async () => {
@@ -349,7 +335,7 @@ describe('read_attachment tool', () => {
     ).rejects.toThrow('Attachment is unavailable in this session')
   })
 
-  test('returns media as a temporary storage URL plus permanent reference', async () => {
+  test('returns a permanent image reference to be resolved for the provider', async () => {
     const filename = 'pixel.png'
     const { read, ranges } = await attachmentTool(new Blob(['image']), {
       filename,
@@ -357,8 +343,7 @@ describe('read_attachment tool', () => {
     })
     const reference = 'attachment:local/pixel.png'
     expect(await read({ reference })).toEqual({
-      kind: 'media',
-      url: storageUrl,
+      kind: 'image',
       reference,
       filename,
       mediaType: 'image/png',
@@ -460,7 +445,7 @@ describe('read_attachment search', () => {
   for (const from of [undefined, 'end'] as const) {
     test(`pages ${from === 'end' ? 'latest-first' : 'earliest-first'} within the serialized budget`, async () => {
       const lines = Array.from(
-        { length: 15 },
+        { length: 36 },
         (_, index) => `hit ${index + 1} ${'\u0001'.repeat(430)}`,
       )
       const { read } = await attachmentTool(
@@ -471,7 +456,7 @@ describe('read_attachment search', () => {
       let pageCount = 0
       while (page.kind === 'search' && pageCount < lines.length) {
         expect(utf8.encode(JSON.stringify(page)).length).toBeLessThanOrEqual(
-          8_192,
+          FILE_TEXT_MAX_BYTES,
         )
         expect(
           page.matches.every((hit) => utf8.encode(hit.preview).length >= 64),

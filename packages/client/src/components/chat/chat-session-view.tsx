@@ -5,6 +5,7 @@ import {
   useAvatarSize,
   useChatWidth,
   useIsAdmin,
+  useLinkedAgents,
   useSendCooldownUntil,
   useSessionApprovalMode,
   useSessionMode,
@@ -33,7 +34,6 @@ import { isOngoingStream } from '@/lib/chat/stream'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import { parseShellCommand } from '@cv/core/shell/command'
 import { useQuery } from 'convex/react'
 import {
   useCallback,
@@ -55,6 +55,7 @@ import { ChatComposer } from './composer/chat-composer'
 import type { ComposerHandle } from './composer/chat-composer'
 import { ComposerReply } from './composer/composer-reply'
 import { ComposerToolbar } from './composer/composer-toolbar'
+import { DeleteConfirmationProvider } from './messages/context-menu/delete-confirmations'
 import { useMessageEdit } from './messages/editor'
 import { MessageHighlightProvider } from './messages/message-highlight-context'
 import { MessageList, type MessageListHandle } from './messages/message-list'
@@ -75,6 +76,7 @@ type ChatSessionViewProps = {
   topPadding: number
   status: ReturnType<typeof useChatStatus>
   error: Error | null
+  revealError?: boolean
   onSubmit: (msg: PendingMessage) => Promise<string>
   onStop: () => void
   onRunCommand: (
@@ -88,6 +90,7 @@ type ChatSessionViewProps = {
   activeAgentDisplay?: AgentItem
   onInitialPositionSettled?: () => void
   focusComposerOnMount?: boolean
+  onDeleteError: (error: Error) => void
   onDismissError: () => void
   fileIndex: ReturnType<typeof useWorkspaceFileIndex>
 }
@@ -97,6 +100,7 @@ export function ChatSessionView({
   topPadding,
   status,
   error,
+  revealError = false,
   onSubmit,
   onStop,
   onRunCommand,
@@ -106,10 +110,12 @@ export function ChatSessionView({
   activeAgentDisplay,
   onInitialPositionSettled,
   focusComposerOnMount,
+  onDeleteError,
   onDismissError,
   fileIndex,
 }: ChatSessionViewProps) {
   const session = useActiveSession()
+  const linkedAgents = useLinkedAgents()
   // Sub-agent sessions expose approvals and navigation instead of a composer.
   const subagentParent = session?.parent
 
@@ -135,6 +141,7 @@ export function ChatSessionView({
     evaluating ? evaluationStartedAt + 5000 : undefined,
   )
   const slowEvaluation = evaluating && evaluationWarningElapsed
+  const showEvaluationWarning = slowEvaluation && !revealError
 
   // Message editing
   const editCtx = useMessageEdit()
@@ -147,9 +154,8 @@ export function ChatSessionView({
   const awaitingApproval = useStreamAwaitingApproval()
   const awaitingAnswer = useStreamAwaitingAnswer()
   const canApproveTools = useIsAdmin()
-  const { mode, setMode } = useSessionMode()
+  const { mode, setMode } = useSessionMode(session)
   const approval = useSessionApprovalMode()
-  const canUseWorkspace = canApproveTools && workspaceAvailable
 
   // Search
   const { open: openSearch } = useChatSearch()
@@ -222,7 +228,7 @@ export function ChatSessionView({
   const agentActivity =
     streamStatus === 'awaiting_attachments'
       ? 'waiting for attachments'
-      : awaitingApproval || awaitingAnswer
+      : awaitingApproval || awaitingAnswer || streamStatus === 'awaiting_sleep'
         ? 'waiting'
         : 'working'
   const composerDocked =
@@ -240,7 +246,7 @@ export function ChatSessionView({
   const showDock =
     composerDocked ||
     review.showApproval ||
-    (!isEditing && (keepComposerVisible || evaluating))
+    (!isEditing && (keepComposerVisible || evaluating || revealError))
   const showInteractionPicker = review.showApproval || awaitingAnswer
   const showToolbar = !isAtBottom || isEditing
   const showReviewAction = review.showReviewButton && !review.fullscreen && !isEditing // prettier-ignore
@@ -299,12 +305,7 @@ export function ChatSessionView({
     async (msg: PendingMessage) => {
       const messageId = await submitMessage(msg)
       clearTyping()
-      const isUserMessage = !msg.role || msg.role === 'user'
-      const isShellCommand =
-        isUserMessage && parseShellCommand(msg.content.trim()) !== null
-      messageListRef.current?.revealSentMessage(messageId, {
-        intoView: isShellCommand,
-      })
+      messageListRef.current?.revealSentMessage(messageId)
     },
     [submitMessage, clearTyping],
   )
@@ -369,26 +370,28 @@ export function ChatSessionView({
             onScrollbarNavigate={clearComposerReveal}
             bottomInset={keyboardInset}
             mainContent={(bottomPadding, dockHeight) => (
-              <MessageList
-                ref={messageListRef}
-                className="mx-auto w-full flex-1"
-                innerStyle={messageStyle}
-                showBackgrounds={showBackgrounds}
-                topPadding={topPadding}
-                bottomPadding={bottomPadding}
-                // The approval and composer reserve different amounts of space.
-                extraBottomInset={review.request ? dockHeight : 0}
-                header={hasPrompts && <ChatPrompts className="h-fit" />}
-                isAtBottom={isAtBottom}
-                onScrollChange={onMessageListScroll}
-                onScrollSettle={releaseSticky}
-                onInitialPositionSettled={handleInitialPositionSettled}
-                onTranscriptNavigate={clearComposerReveal}
-                restoreComposerFocus={restoreComposerFocus}
-                shellFocusBlocked={
-                  isEditing || searchOpen || showInteractionPicker || hasContent
-                }
-              />
+              <DeleteConfirmationProvider onError={onDeleteError}>
+                <MessageList
+                  ref={messageListRef}
+                  className="mx-auto w-full flex-1"
+                  innerStyle={messageStyle}
+                  showBackgrounds={showBackgrounds}
+                  topPadding={topPadding}
+                  bottomPadding={bottomPadding}
+                  // The approval and composer reserve different amounts of space.
+                  extraBottomInset={review.request ? dockHeight : 0}
+                  header={hasPrompts && <ChatPrompts className="h-fit" />}
+                  isAtBottom={isAtBottom}
+                  onScrollChange={onMessageListScroll}
+                  onScrollSettle={releaseSticky}
+                  onInitialPositionSettled={handleInitialPositionSettled}
+                  onTranscriptNavigate={clearComposerReveal}
+                  restoreComposerFocus={restoreComposerFocus}
+                  shellFocusBlocked={
+                    isEditing || searchOpen || showInteractionPicker || hasContent
+                  }
+                />
+              </DeleteConfirmationProvider>
             )}
             dockHeader={(stackHeight, footerHeight) =>
               !reviewInDock && (
@@ -431,14 +434,14 @@ export function ChatSessionView({
                 alert={
                   <ChatAlert
                     error={
-                      slowEvaluation
+                      showEvaluationWarning
                         ? new ChatWarning(
                             'Prompt evaluation is taking too long...',
                             'prompt-evaluation',
                           )
                         : error
                     }
-                    dismissible={!slowEvaluation}
+                    dismissible={!showEvaluationWarning}
                     onDismiss={onDismissError}
                     className="mb-1.5 w-[calc(100%-var(--spacing)*8)]"
                   />
@@ -495,6 +498,7 @@ export function ChatSessionView({
                     />
                     <ChatComposer
                       onSubmit={handleSubmit}
+                      allowAttachmentEmbedding={hasActiveAgent || linkedAgents.length > 0}
                       onTyping={notify}
                       onStop={onStop}
                       stopDisabled={isStopping}
@@ -551,7 +555,7 @@ export function ChatSessionView({
                       passiveSend={passiveSend}
                       sendDisabled={sendDisabled}
                       fileDropDisabled={isEditing || showInteractionPicker}
-                      shellAvailable={canUseWorkspace}
+                      shellAvailable={canApproveTools}
                       draftKey={session?._id}
                       className={cn(
                         'w-full',

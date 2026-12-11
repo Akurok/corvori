@@ -27,6 +27,8 @@ import { advanceCompletedHistoryRevision } from './session/state'
 import { removeDeliveriesForMessage } from './shell/outputDeliveries'
 import { removeShellReferences } from './shell/references'
 import { collectToolOutputStorageIds } from './stream/toolOutput'
+import { removeExecResultsForMessage } from './workspaceExec/resultRecords'
+import { preserveStoredExecResults } from './workspaceExec/resultRefs'
 
 /** A message doc joined with its selected version's parts (concatenated segments). */
 export type MessageWithParts = Doc<'messages'> & { parts: unknown[] }
@@ -346,6 +348,7 @@ export async function patchSegmentParts(
   row: Doc<'messageContents'>,
   parts: unknown[],
 ) {
+  parts = preserveStoredExecResults(row.parts, parts)
   await ctx.db.patch(row._id, { parts })
   const contextEligible = row.segmentIndex > 0 || isContextEligible(parts)
   const message = await ctx.db.get(messageId)
@@ -382,6 +385,7 @@ export async function sealSegment(
   parts: unknown[],
   metadata?: Doc<'messages'>['metadata'],
 ) {
+  parts = preserveStoredExecResults(row.parts, parts)
   await ctx.db.patch(row._id, {
     parts,
     searchText: searchTextFromParts(parts),
@@ -555,6 +559,7 @@ export async function deleteVersions(
   await removeDeliveriesForMessage(ctx, messageId)
   await removeShellReferences(ctx, messageId)
   await removeMcpOperations(ctx, messageId)
+  await removeExecResultsForMessage(ctx, messageId)
   const rows = await listAllRows(ctx, messageId)
   for (const row of rows) {
     await releaseEvaluation(ctx, row.promptEvaluationId)

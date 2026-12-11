@@ -1,14 +1,8 @@
 import { getApprovals } from '@cv/convex/model/session/state'
 import { _suspendStep } from '@cv/convex/model/stream/subagents'
+import { startScriptTask } from '@cv/convex/model/stream/subagentTasks'
 import { describe, expect, test } from 'bun:test'
-import {
-  explorer,
-  owner,
-  parentAgent,
-  parentApprovals,
-  parentDocs,
-  taskPart,
-} from '~/tests/helpers/subagent-lifecycle'
+import { explorer, owner, parentAgent, parentApprovals, parentDocs, taskPart } from '~/tests/helpers/subagent-lifecycle'
 import { fakeCtx } from '~/tests/setup/subagents'
 
 describe('_suspendStep', () => {
@@ -97,11 +91,35 @@ describe('_suspendStep', () => {
     expect(patches.find(({ id }) => id === 'stream_1')).toBeUndefined()
   })
 
+  test('nested task acknowledges one background launch under its saved call ID', async () => {
+    const task = { ...taskPart(), scriptId: 'outer', scriptTaskPending: true }
+    const { ctx, inserts } = fakeCtx({
+      docs: parentDocs([task]),
+      agents: [parentAgent, explorer],
+    })
+    const args = {
+      generation: 0,
+      streamId: 'stream_1' as never,
+      toolCallId: 'tc_1',
+    }
+    expect(await _suspendStep(ctx, args)).toBe('continue')
+    expect(inserts.filter(row => row.table === 'sessions')).toHaveLength(0)
+    const result = await startScriptTask(ctx, args)
+    expect(result).toMatchObject({
+      toolCallId: 'tc_1',
+      scriptId: 'outer',
+      state: 'output-available',
+      output: expect.stringContaining('started in the background'),
+    })
+    expect(await startScriptTask(ctx, args)).toEqual(result)
+    expect(inserts.filter(row => row.table === 'sessions')).toHaveLength(1)
+  })
+
   test('a configured roster cannot spawn a task when delegation is disabled', async () => {
     const disabled = { ...parentAgent, tools: [] }
     const { ctx, inserts, patches } = fakeCtx({
       docs: parentDocs([taskPart()]).map((row) =>
-        row._id === parentAgent._id ? disabled : row,
+        row._id === parentAgent._id ? disabled : row
       ),
       agents: [disabled, explorer],
     })
@@ -219,7 +237,7 @@ describe('_suspendStep', () => {
     }
     const { ctx, patches, inserts } = fakeCtx({
       docs: parentDocs([askPart, approvalPart]).map((doc) =>
-        doc._id === parentAgent._id ? { ...doc, tools: ['task', 'ask'] } : doc,
+        doc._id === parentAgent._id ? { ...doc, tools: ['task', 'ask'] } : doc
       ),
       membershipsBySession: {
         session_1: [

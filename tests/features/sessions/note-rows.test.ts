@@ -24,8 +24,8 @@ function rowsFor(ids: string[], visible: string[] = [], groupBySender = true) {
         type: visible.includes(id)
           ? undefined
           : id === 'compaction'
-            ? 'command'
-            : types[ids.indexOf(id)],
+          ? 'command'
+          : types[ids.indexOf(id)],
         ...(id === 'compaction' && {
           extra: {
             name: 'autoCompact',
@@ -48,7 +48,7 @@ describe('note rows', () => {
       kind: 'note-group',
       key: 'notes:n0',
       messageId: 'n0',
-      count: 8,
+      messageIds: ids,
     })
     expect(rows.slice(1).map((row) => row.messageId)).toEqual(ids)
     expect(
@@ -73,9 +73,9 @@ describe('note rows', () => {
   test('keeps the automatic compaction chip visible beside collapsed notes', () => {
     const rows = rowsFor(['a', 'b', 'compaction', 'c', 'd'])
     expect(projectNoteRows(rows, new Set())).toMatchObject([
-      { kind: 'note-group', messageId: 'a', count: 2 },
+      { kind: 'note-group', messageId: 'a', messageIds: ['a', 'b'] },
       { kind: 'hidden', messageId: 'compaction', placement: 'standalone' },
-      { kind: 'note-group', messageId: 'c', count: 2 },
+      { kind: 'note-group', messageId: 'c', messageIds: ['c', 'd'] },
     ])
   })
 
@@ -84,11 +84,14 @@ describe('note rows', () => {
     const before = rowsFor(['a', 'b'])
     state.setOpen(before[0].key, true)
     const appended = rowsFor(['a', 'b', 'c'])
-    expect(appended[0]).toMatchObject({ key: before[0].key, count: 3 })
+    expect(appended[0]).toMatchObject({
+      key: before[0].key,
+      messageIds: ['a', 'b', 'c'],
+    })
     expect(projectNoteRows(appended, state.getSnapshot())).toEqual(appended)
     expect(rowsFor(['a', 'c'])[0]).toMatchObject({
       key: before[0].key,
-      count: 2,
+      messageIds: ['a', 'c'],
     })
     expect(rowsFor(['a'])).toEqual([
       { kind: 'hidden', key: 'hid:a', messageId: 'a', placement: 'standalone' },
@@ -96,7 +99,7 @@ describe('note rows', () => {
   })
 
   test.each([true, false])(
-    'only chips within a continuing sender group are inline (groupBySender=%s)',
+    'keeps leading chips standalone and attaches intervening and trailing chips (groupBySender=%s)',
     (groupBySender) => {
       const rows = rowsFor(
         ['start', 'before', 'middle', 'after', 'end'],
@@ -106,8 +109,13 @@ describe('note rows', () => {
       const chips = rows.filter((row) => row.kind === 'hidden')
       expect(chips.map((row) => row.placement)).toEqual([
         'standalone',
-        groupBySender ? 'inline' : 'standalone',
-        'standalone',
+        'inline',
+        'inline',
+      ])
+      expect(chips.map((row) => row.noteSurfaceId)).toEqual([
+        undefined,
+        'before',
+        groupBySender ? 'before' : 'after',
       ])
     },
   )

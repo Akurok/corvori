@@ -23,16 +23,15 @@ export async function readArchivedAuthorKinds(
 ) {
   const refs = new Set<Id<'sessionAuthors'>>()
 
-  const needsKind =
-    agent.maskOtherAgents ||
-    agent.shareUserDisplayNames ||
-    agent.shareAgentDisplayNames
+  const needsKind = agent.maskOtherAgents
+    || agent.shareUserDisplayNames
+    || agent.shareAgentDisplayNames
   if (needsKind) {
     for (const row of rows) {
       if (
-        !row.hidden &&
-        row.role !== 'system' &&
-        row.sender.type === 'archived'
+        !row.hidden
+        && row.role !== 'system'
+        && row.sender.type === 'archived'
       ) {
         refs.add(row.sender.id)
       }
@@ -60,14 +59,12 @@ export function representMessage(
   parts: UIMessage['parts'],
   archivedKind?: AuthorKind,
 ) {
-  const isArchivedAgent =
-    stored.sender.type === 'archived' &&
-    stored.role !== 'system' &&
-    archivedKind === 'agent'
-  const isOtherAgent =
-    !stored.hidden &&
-    (stored.sender.type === 'agent' || isArchivedAgent) &&
-    stored.sender.id !== agent._id
+  const isArchivedAgent = stored.sender.type === 'archived'
+    && stored.role !== 'system'
+    && archivedKind === 'agent'
+  const isOtherAgent = !stored.hidden
+    && (stored.sender.type === 'agent' || isArchivedAgent)
+    && stored.sender.id !== agent._id
   const role = agent.maskOtherAgents && isOtherAgent ? 'user' : stored.role
 
   if (role === 'user') {
@@ -89,21 +86,21 @@ export function prefixSenderName(
   agent: Doc<'agents'>,
   archivedKind?: AuthorKind,
 ) {
-  const { senderName } = stored
-  if (!senderName || stored.hidden || stored.role === 'system')
-    return message.parts
+  if (stored.hidden || stored.role === 'system') return message.parts
 
-  if (!sharesDisplayName(stored.sender, agent, archivedKind))
+  if (!sharesDisplayName(stored.sender, agent, archivedKind)) {
     return message.parts
+  }
 
   // Skip injected context blocks so the actual user message is prefixed instead
   const index = ownTextIndex(message.parts)
   if (index < 0) return message.parts
 
+  const senderName = toDisplayName(stored.senderName)
   return message.parts.map((part, partIndex) =>
     partIndex === index && part.type === 'text'
       ? { ...part, text: `${senderName}: ${part.text}` }
-      : part,
+      : part
   )
 }
 
@@ -139,9 +136,9 @@ function sharesDisplayName(
   const kind = sender.type === 'archived' ? archivedKind : sender.type
   if (kind === 'user') return Boolean(agent.shareUserDisplayNames)
   return (
-    kind === 'agent' &&
-    sender.id !== agent._id &&
-    Boolean(agent.shareAgentDisplayNames)
+    kind === 'agent'
+    && sender.id !== agent._id
+    && Boolean(agent.shareAgentDisplayNames)
   )
 }
 

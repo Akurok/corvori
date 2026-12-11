@@ -1,6 +1,7 @@
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
+import { sharedSessionId } from '../../lib/subagent'
 import { foldPaths, isPathAllowed } from '../../lib/tool/approval'
 import { agentWithHome } from '../skills/homes'
 import { findUserBySubject } from '../users'
@@ -17,6 +18,7 @@ export async function _getWorkspaceContext(
   const { session } = await requireOwner(ctx, sessionId, user._id)
   requireEnabled(session)
   return {
+    rootId: sharedSessionId(session),
     workspace: session.workspace,
     agent: session.activeAgentId
       ? await agentWithHome(ctx, session.activeAgentId)

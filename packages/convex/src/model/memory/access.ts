@@ -1,4 +1,4 @@
-import { SEARCH_MEMORIES_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME } from '@cv/core/const'
+import { SEARCH_MEMORIES_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME } from '@cv/core/tool-names'
 
 import type { Doc } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'

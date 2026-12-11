@@ -2,6 +2,7 @@ import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import type { MessageRow } from '@/lib/chat/rows'
 import { isOngoingStream } from '@/lib/chat/stream'
 import type { ScrollOperation } from '@/lib/scroll-coordinator'
+import type { ScrollLayoutAnchor } from '@/lib/scroll-layout'
 import { trackUntilSettled } from '@/lib/scroll-settle'
 import type { ChatStatus } from 'ai'
 import { useCallback, useEffect, useRef } from 'react'
@@ -11,7 +12,6 @@ type FollowEdgesOptions = {
   returnToOldest: () => void
   status: ChatStatus
   isAtLiveTail: boolean
-  canLoadOlder: boolean
   rows: readonly MessageRow[]
   setFollowOverride: (value: boolean) => void
 }
@@ -24,16 +24,20 @@ export function useFollowEdges(
     returnToOldest,
     status,
     isAtLiveTail,
-    canLoadOlder,
     rows,
     setFollowOverride,
   }: FollowEdgesOptions,
 ) {
   const { scroller, metaRef, docScrollRef } = deps
-  const { scrollToBottom, holdPosition, coordinator, unlockScroll } = scroller
+  const {
+    scrollToBottom,
+    scrollToTop,
+    holdPosition,
+    coordinator,
+    unlockScroll,
+  } = scroller
   const operationRef = useRef<ScrollOperation | null>(null)
   const pendingBottomRef = useRef(false)
-  const pendingTopRef = useRef(false)
 
   const bottomSettleRef = useRef<(() => void) | null>(null)
   // Scroll until sitting at the very bottom
@@ -73,44 +77,45 @@ export function useFollowEdges(
   useEffect(() => () => bottomSettleRef.current?.(), [])
 
   const topSettleRef = useRef<(() => void) | null>(null)
-  // Scroll until sitting at the very top
   const settleToTop = useCallback(() => {
     const operation = operationRef.current
     if (!operation?.isCurrent()) return
-    topSettleRef.current?.()
-    holdPosition()
     topSettleRef.current = trackUntilSettled(
       () => {
         if (!operation.isCurrent()) return 0
-        if (window.scrollY > 1) window.scrollTo({ top: 0, behavior: 'instant' })
+        if (window.scrollY > 0) scrollToTop()
         return window.scrollY
       },
       {
+        pending: () =>
+          metaRef.current.canLoadOlder
+          || metaRef.current.isLoadingOlder
+          || coordinator.layoutPending,
         onDone: () => {
-          if (operation.isCurrent() && !metaRef.current.canLoadOlder)
-            operation.finish()
+          if (!operation.isCurrent()) return
+          operation.finish()
+          holdPosition()
         },
       },
     )
-  }, [holdPosition, metaRef])
+  }, [scrollToTop, coordinator, holdPosition, metaRef])
   useEffect(() => () => topSettleRef.current?.(), [])
 
   const beginNavigation = useCallback(
-    (exclusive = false) => {
-      const operation = coordinator.begin('navigate', { exclusive })
+    (edge: ScrollLayoutAnchor) => {
+      const operation = coordinator.begin('navigate', { edge })
       operationRef.current = operation
       operation?.onCancel(() => {
         bottomSettleRef.current?.()
         topSettleRef.current?.()
         pendingBottomRef.current = false
-        pendingTopRef.current = false
       })
     },
     [coordinator],
   )
 
   const followToBottom = useCallback(() => {
-    beginNavigation(true)
+    beginNavigation('bottom')
     scrollToBottom(true)
     setFollowOverride(isOngoingStream(status))
     const atLiveTail = metaRef.current.isAtLiveTail
@@ -138,20 +143,11 @@ export function useFollowEdges(
 
   // Reload the oldest page if needed, then scroll to the very top
   const followToTop = useCallback(() => {
-    beginNavigation()
-    if (metaRef.current.canLoadOlder) {
-      pendingTopRef.current = true
-      returnToOldest()
-    }
+    beginNavigation('top')
+    scrollToTop()
+    if (metaRef.current.canLoadOlder) returnToOldest()
     settleToTop()
-  }, [settleToTop, returnToOldest, metaRef, beginNavigation])
-
-  // Ensure the list is at the very top once the head window loads
-  useEffect(() => {
-    if (!pendingTopRef.current || canLoadOlder) return
-    pendingTopRef.current = false
-    settleToTop()
-  }, [canLoadOlder, rows, settleToTop])
+  }, [settleToTop, scrollToTop, returnToOldest, metaRef, beginNavigation])
 
   return { followToBottom, followToTop }
 }

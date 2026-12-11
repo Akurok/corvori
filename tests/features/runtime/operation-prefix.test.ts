@@ -1,14 +1,10 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import type { ActionCtx } from '@cv/convex/_generated/server'
+import { estimateTokens } from '@cv/convex/model/context'
 import { prepare } from '@cv/convex/model/stream/engineSetup'
-import {
-  ProviderStreamFailure,
-  consumeProviderStep,
-} from '@cv/convex/model/stream/engineStep'
-import type {
-  StreamCommand,
-  StreamExecutionArgs,
-} from '@cv/convex/validators/streams'
+import { consumeProviderStep, ProviderStreamFailure } from '@cv/convex/model/stream/engineStep'
+import { estimateMessageTokens, estimateToolTokens } from '@cv/convex/model/stream/requestTokens'
+import type { StreamCommand, StreamExecutionArgs } from '@cv/convex/validators/streams'
 import { evaluate } from '@cv/core/interpreter/evaluate'
 import { createVariableStore } from '@cv/core/interpreter/store'
 import type { EvalContext, JsonValue } from '@cv/core/interpreter/types'
@@ -23,7 +19,7 @@ import { z } from 'zod'
 const execution = { streamId: 'stream', generation: 1 } as StreamExecutionArgs
 const operations = ['compact', 'impersonate'] as const
 const inputSchema = { type: 'object', properties: { term: { type: 'string' } } }
-const wireInput = { name: 'docs_lookup', arguments: { term: 'example' } }
+const lookupInput = { term: 'example' }
 
 function prompt(id: string, content: string): Prompt {
   return {
@@ -44,10 +40,9 @@ function historyMessage(
   return {
     _id: id,
     role,
-    sender:
-      role === 'user'
-        ? { type: 'user', id: 'user' }
-        : { type: 'agent', id: 'agent' },
+    sender: role === 'user'
+      ? { type: 'user', id: 'user' }
+      : { type: 'agent', id: 'agent' },
     senderName: role === 'user' ? 'Participant' : 'Agent',
     parts,
   }
@@ -60,9 +55,8 @@ const history = [
       type: 'tool-docs_lookup',
       state: 'output-available',
       toolCallId: 'lookup-call',
-      input: wireInput.arguments,
+      input: lookupInput,
       output: 'A historical result',
-      wireCall: { name: 'call_tool', input: wireInput },
     },
   ]),
   historyMessage('user', 'boundary', [{ type: 'text', text: 'Continue' }]),
@@ -81,7 +75,7 @@ function render({ items, context, environment }: EvalInput) {
     items: items.map((item) =>
       'type' in item || !item.enabled
         ? item
-        : { ...item, content: evaluate(item.content, context, store) },
+        : { ...item, content: evaluate(item.content, context, store) }
     ),
     environment: store.toRecord(),
     dirty: store.isDirty(),
@@ -99,14 +93,9 @@ function operationFixture(
   }
   const frozenManifest = {
     contextId: 'frozen-context',
-    names: ['docs_lookup', 'call_tool'],
+    names: ['docs_lookup'],
     definitions: [
       { name: 'docs_lookup', definitionRef: 'pinned', inputSchema: '' },
-      {
-        name: 'call_tool',
-        description: 'Dispatch a tool',
-        inputSchema: '{"type":"object"}',
-      },
     ],
   }
   const cache = {
@@ -234,8 +223,9 @@ function operationFixture(
           return { bootId: 'fixture', start: true }
         case 'promptEvaluations:_finish': {
           const run = runs.get((args as { id: string }).id)
-          if (run?.result?.dirty)
+          if (run?.result?.dirty) {
             data.environment = run.result.environment as typeof data.environment
+          }
           break
         }
         case 'streams:_saveSessionCache':
@@ -256,13 +246,13 @@ function operationFixture(
       get: async (id: string) =>
         id === 'pinned'
           ? new Blob([
-              JSON.stringify({
-                name: 'lookup',
-                description: 'Pinned lookup contract',
-                inputSchema: JSON.stringify(inputSchema),
-                metadata: '{}',
-              }),
-            ])
+            JSON.stringify({
+              name: 'lookup',
+              description: 'Pinned lookup contract',
+              inputSchema: JSON.stringify(inputSchema),
+              metadata: '{}',
+            }),
+          ])
           : null,
       store: async () => 'log',
     },
@@ -282,7 +272,7 @@ function operationFixture(
       evaluations.push(input)
       run.result = render(input)
       const texts = run.result.items.flatMap((item) =>
-        'content' in item && item.enabled ? [item.content] : [],
+        'content' in item && item.enabled ? [item.content] : []
       )
       return Response.json({ state: 'complete', result: { texts } })
     }
@@ -343,7 +333,7 @@ test.each(operations)(
       ])
       expect(
         f.evaluations.map(({ items }) =>
-          items.map((item) => 'id' in item && item.id),
+          items.map((item) => 'id' in item && item.id)
         ),
       ).toEqual([['agent'], ['operation']])
       expect(f.evaluations[0]).toMatchObject({
@@ -357,7 +347,7 @@ test.each(operations)(
         expect.objectContaining({
           promptEvaluationId: '1',
           tools: expect.objectContaining({
-            names: ['read_file', 'get_tool', 'call_tool'],
+            names: ['read_file'],
           }),
           historyPresentation: {
             maskOtherAgents: false,
@@ -382,15 +372,17 @@ test.each(['openai', 'chatgpt', 'anthropic', 'ollama'] as const)(
       const setup = await f.setup({ kind: 'invoke' })
       expect(f.cacheIds).toEqual([])
       const chat = await capture(f, setup)
-      const messagesKey =
-        provider === 'openai' || provider === 'chatgpt' ? 'input' : 'messages'
+      const messagesKey = provider === 'openai' || provider === 'chatgpt'
+        ? 'input'
+        : 'messages'
       const historyPrefix = chat[messagesKey] as unknown[]
       expect(JSON.stringify(chat)).toContain('Frozen agent rules')
       expect(JSON.stringify(historyPrefix)).toContain('Participant: Continue')
       expect(JSON.stringify(historyPrefix)).toContain('A historical result')
-      expect(JSON.stringify(historyPrefix)).toContain('call_tool')
       expect(JSON.stringify(historyPrefix)).toContain('docs_lookup')
       expect(JSON.stringify(chat.tools)).toContain('Pinned lookup contract')
+      expect(JSON.stringify(chat.tools)).toContain('"exec"')
+      expect(JSON.stringify(chat.tools)).not.toContain('"call_tool"')
       expect(JSON.stringify(chat.tools)).toContain(JSON.stringify(inputSchema))
       if (provider === 'chatgpt') {
         expect(chat.tools).toEqual([
@@ -403,7 +395,7 @@ test.each(['openai', 'chatgpt', 'anthropic', 'ollama'] as const)(
       if (provider === 'ollama') {
         expect(historyPrefix).toContainEqual({
           role: 'tool',
-          tool_name: 'call_tool',
+          tool_name: 'docs_lookup',
           content: 'A historical result',
         })
       }
@@ -428,8 +420,8 @@ test.each(['openai', 'chatgpt', 'anthropic', 'ollama'] as const)(
           provider === 'ollama'
             ? undefined
             : provider === 'anthropic'
-              ? chat.tool_choice
-              : 'none',
+            ? chat.tool_choice
+            : 'none',
         )
       }
       expect(f.evaluations.map((evalInput) => evalInput.items)).toEqual(
@@ -485,7 +477,7 @@ test('Anthropic keeps the operation system text after a systemless chat prefix',
 test('operation instructions trim whole turns only when needed to fit', async () => {
   const f = operationFixture()
   try {
-    f.model.contextWindow = 500
+    f.model.contextWindow = 2_000
     f.model.trimContext = true
     const chat = await f.setup({ kind: 'invoke' })
     const request = await f.setup({
@@ -494,10 +486,19 @@ test('operation instructions trim whole turns only when needed to fit', async ()
     })
     expect(JSON.stringify(chat.messages)).toContain('Look this up')
     expect(request.messages.slice(0, -2)).toEqual(chat.messages)
-    const trimmed = await f.setup({
-      kind: 'impersonate',
-      instructions: 'long '.repeat(390),
-    })
+    const instructions = 'long '.repeat(390)
+    const required = await Promise.all([
+      estimateTokens(chat.systemPrompt ?? ''),
+      ...chat.toolReplay.wireDefinitions.map(estimateToolTokens),
+      ...[request.messages.at(-3)!, request.messages.at(-2)!, {
+        role: 'user' as const,
+        content: instructions,
+      }]
+        .map(message => estimateMessageTokens(message)),
+    ])
+    f.model.contextWindow = required.reduce((total, cost) => total + cost, 0)
+      + 10
+    const trimmed = await f.setup({ kind: 'impersonate', instructions })
     const retained = JSON.stringify(trimmed.messages)
     expect(retained).not.toContain('Look this up')
     expect(retained).not.toContain('A historical result')
@@ -505,7 +506,7 @@ test('operation instructions trim whole turns only when needed to fit', async ()
     expect(retained).toContain('long '.repeat(389))
 
     await expect(
-      f.setup({ kind: 'compact', instructions: 'long '.repeat(600) }),
+      f.setup({ kind: 'compact', instructions: 'long '.repeat(1_000) }),
     ).rejects.toMatchObject({ data: { code: 413 } })
     expect(f.bodies).toHaveLength(0)
   } finally {
@@ -523,18 +524,18 @@ test.each([true, false])(
       request.tools.docs_lookup = tool({ inputSchema: z.object({}), execute })
       const output: LanguageModelV4StreamPart[] = emitsCall
         ? [
-            {
-              type: 'tool-call',
-              toolCallId: 'unexpected',
-              toolName: 'docs_lookup',
-              input: '{}',
-            },
-          ]
+          {
+            type: 'tool-call',
+            toolCallId: 'unexpected',
+            toolName: 'docs_lookup',
+            input: '{}',
+          },
+        ]
         : [
-            { type: 'text-start', id: 'summary' },
-            { type: 'text-delta', id: 'summary', delta: 'Summary' },
-            { type: 'text-end', id: 'summary' },
-          ]
+          { type: 'text-start', id: 'summary' },
+          { type: 'text-delta', id: 'summary', delta: 'Summary' },
+          { type: 'text-end', id: 'summary' },
+        ]
       const model = new MockLanguageModelV4({
         doStream: async () => ({
           stream: simulateReadableStream({
@@ -561,7 +562,7 @@ test.each([true, false])(
       const result = consumeProviderStep(
         f.ctx,
         execution,
-        { ...request, resolved: { languageModel: model } },
+        { ...request, resolved: { ...request.resolved, languageModel: model } },
         Date.now() + 5_000,
       )
       if (emitsCall) {

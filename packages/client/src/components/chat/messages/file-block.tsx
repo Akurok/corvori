@@ -4,6 +4,7 @@ import { getAttachmentSendPreview } from '@/lib/chat/attachment-send-previews'
 import { useMessageUploadState } from '@/lib/chat/message-uploads'
 import { isDisplayableUrl } from '@/lib/io'
 import type { Id } from '@cv/convex/_generated/dataModel'
+import { attachmentKind } from '@cv/core/attachment-analysis'
 import type { FileUIPart } from 'ai'
 import { useMemo } from 'react'
 
@@ -32,8 +33,9 @@ export function FileBlock({ parts, attachmentIds }: FileBlockProps) {
         const attachmentId = attachmentIds?.[part.url]
         const resolved = attachmentId ? urls[attachmentId] : undefined
         const local = getAttachmentSendPreview(attachmentId ?? part.url)
+        const mediaType = resolved?.mediaType ?? part.mediaType
         const file = buildFileItemFromPart(
-          part,
+          { ...part, mediaType },
           local?.key ?? `${index}:${attachmentId ?? part.url}`,
           resolved?.url ?? undefined,
           resolved?.previewUrl ?? local?.preview?.url ?? local?.fallbackUrl,
@@ -45,8 +47,11 @@ export function FileBlock({ parts, attachmentIds }: FileBlockProps) {
 
         return {
           ...file,
-          originalUrl:
-            file.originalUrl ?? (hasDirectSource ? file.url : undefined),
+          attachmentKind: part.url.startsWith('attachment:')
+            ? attachmentKind(mediaType)
+            : undefined,
+          originalUrl: file.originalUrl
+            ?? (hasDirectSource ? file.url : undefined),
           originalFile: local?.file,
           localPreview: local?.preview,
           imageDimensions: resolved?.imageDimensions ?? local?.imageDimensions,

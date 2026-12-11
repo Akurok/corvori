@@ -1,11 +1,5 @@
 import { useAccountId } from '@/hooks/account-scope'
-import type { Prompt } from '@/lib/chat'
-import type {
-  MathMode,
-  ScrollMode,
-  ThemeSnapshot,
-  UpdateAgentArgs,
-} from '@/lib/chat'
+import type { MathMode, Prompt, ScrollMode, ThemeSnapshot } from '@/lib/chat'
 import { getEditingAgentId, isNewAgent } from '@/lib/chat/agent-editor-store'
 import { mergePrompts } from '@/lib/chat/prompts'
 import { uiSettingsStore } from '@/lib/ui-settings'
@@ -255,7 +249,7 @@ export function useEditingAgent(): Doc<'agents'> | null | undefined {
 
 export function useAgentUpdate() {
   return useMutation(api.agents.update).withOptimisticUpdate(
-    (localStore, { agentId, unset, ...patch }: UpdateAgentArgs) => {
+    (localStore, { agentId, unset, categoryEdit: _categoryEdit, ...patch }) => {
       const apply = <T extends object>(agent: T): T => {
         const next = { ...agent, ...patch } as Record<string, unknown>
         for (const key of unset ?? []) delete next[key]

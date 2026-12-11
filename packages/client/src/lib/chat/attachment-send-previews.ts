@@ -1,24 +1,22 @@
 import type { LocalFilePreview } from '@/hooks/file-previews'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import type { AttachmentImageDimensions } from '@cv/convex/validators/attachments'
-import { isKnownTextFile } from '@cv/core/workspace/files'
+import type { ConfirmedAttachment } from '@cv/convex/model/attachments/confirmUpload'
+import { attachmentKind } from '@cv/core/attachment-analysis'
 
 import { createLocalAttachmentPreview } from './local-attachment-preview'
 
-export type StagedAttachment = {
-  id: Id<'attachments'>
-  imageDimensions?: AttachmentImageDimensions
-}
+export type StagedAttachment = ConfirmedAttachment
 
 type LocalAttachment = {
   url: string
   file: File
+  mediaType: string
 }
 
 type SendPreview = {
   key: string
   byteLength: number
-  imageDimensions?: AttachmentImageDimensions
+  imageDimensions?: ConfirmedAttachment['imageDimensions']
   preview?: LocalFilePreview
   fallbackUrl?: string
   file?: File
@@ -33,12 +31,11 @@ export function getAttachmentSendPreview(id: string) {
 
 /** Keeps each preview available before and after its attachment ID is assigned. */
 export function keepAttachmentSendPreviews(files: LocalAttachment[]) {
-  const owned = files.map(({ url, file }) => {
-    const local = createLocalAttachmentPreview(file)
-    const textUrl =
-      !local && isKnownTextFile(file.type, file.name)
-        ? URL.createObjectURL(file)
-        : undefined
+  const owned = files.map(({ url, file, mediaType }) => {
+    const local = createLocalAttachmentPreview(file, mediaType)
+    const textUrl = attachmentKind(mediaType) === 'text'
+      ? URL.createObjectURL(file)
+      : undefined
     const entry: SendPreview = {
       key: url,
       byteLength: file.size,
@@ -47,18 +44,20 @@ export function keepAttachmentSendPreviews(files: LocalAttachment[]) {
       fallbackUrl: textUrl,
     }
     staged.set(url, entry)
-    return { url, entry, local, textUrl }
+    return { url, entry, local, textUrl, mediaType }
   })
   const confirmed = new Set<Id<'attachments'>>()
 
   return {
     confirm(attachments: StagedAttachment[]) {
-      attachments.forEach(({ id, imageDimensions }, index) => {
+      attachments.forEach(({ id, imageDimensions, mediaType }, index) => {
         confirmed.add(id)
-        const { entry } = owned[index]
+        const { entry, mediaType: localType } = owned[index]
         staged.set(id, {
           ...entry,
           imageDimensions,
+          preview: localType === mediaType ? entry.preview : undefined,
+          fallbackUrl: localType === mediaType ? entry.fallbackUrl : undefined,
         })
       })
     },

@@ -21,7 +21,7 @@ describe('shell approval descriptions', () => {
 
   async function run(
     command: string,
-    description?: string,
+    description?: string | { description: string },
     approvals?: ToolApprovals,
     plan = false,
   ) {
@@ -42,6 +42,9 @@ describe('shell approval descriptions', () => {
       text: 'executed',
     }))
     const tools = { shell: { ...shell, execute } } as unknown as ToolSet
+    const descriptionFields = typeof description === 'object'
+      ? description
+      : { desc: description }
     const model = new MockLanguageModelV4({
       doStream: async () => ({
         stream: new ReadableStream({
@@ -51,7 +54,7 @@ describe('shell approval descriptions', () => {
               type: 'tool-call',
               toolName: 'shell',
               toolCallId: 'call',
-              input: JSON.stringify({ command, description }),
+              input: JSON.stringify({ cmd: command, ...descriptionFields }),
             })
             controller.enqueue({
               type: 'finish',
@@ -99,19 +102,22 @@ describe('shell approval descriptions', () => {
     },
   )
 
-  test('requests user approval when an unsafe command is described', async () => {
-    const { parts, execute } = await run(
-      'git push origin main',
-      'Push changes to the main branch',
-    )
-    expect(execute).not.toHaveBeenCalled()
-    expect(parts).toContainEqual(
-      expect.objectContaining({ type: 'tool-approval-request' }),
-    )
-    expect(parts.some((part) => part.type === 'tool-approval-response')).toBe(
-      false,
-    )
-  })
+  test.each([
+    'Push changes to the main branch',
+    { description: 'Push changes to the main branch' },
+  ])(
+    'requests user approval when an unsafe command is described: %j',
+    async (description) => {
+      const { parts, execute } = await run('git push origin main', description)
+      expect(execute).not.toHaveBeenCalled()
+      expect(parts).toContainEqual(
+        expect.objectContaining({ type: 'tool-approval-request' }),
+      )
+      expect(parts.some((part) => part.type === 'tool-approval-response')).toBe(
+        false,
+      )
+    },
+  )
 
   test.each([undefined, 'Print the current directory'])(
     'executes safe commands regardless of description: %s',

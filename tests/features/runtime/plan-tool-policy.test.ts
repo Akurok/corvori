@@ -158,8 +158,8 @@ describe('frozen tool manifest', () => {
       const needsApproval = tools.shell.needsApproval
       if (typeof needsApproval !== 'function') throw new Error('Missing shell gate')
       const execution = { toolCallId: 'shell', messages: [], context: undefined as never }
-      expect(await needsApproval({ command: 'rm -rf src' }, execution)).toBe(true)
-      expect(await needsApproval({ command: 'find . -delete' }, execution)).toBe(true)
+      expect(await needsApproval({ cmd: 'rm -rf src' }, execution)).toBe(true)
+      expect(await needsApproval({ cmd: 'find . -delete' }, execution)).toBe(true)
     } finally {
       fetch.mockRestore()
     }
@@ -170,7 +170,7 @@ describe('frozen tool manifest', () => {
       ctx: planCtx,
     })
 
-    const result = tools.shell.execute?.({ command: 'rm -rf src' }, {} as never)
+    const result = tools.shell.execute?.({ cmd: 'rm -rf src' }, {} as never)
     expect(Symbol.asyncIterator in (result as object)).toBe(true)
 
     // Close without consuming: the generator never started, no sidecar call

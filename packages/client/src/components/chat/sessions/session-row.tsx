@@ -13,7 +13,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useDraggable } from '@dnd-kit/core'
 import { useAction, useMutation } from 'convex/react'
-import { BotIcon, CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, FolderInputIcon, PencilIcon, PinIcon, PinOffIcon, TrashIcon, UserIcon } from 'lucide-react'
+import { BotIcon, CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, FolderInputIcon, PencilIcon, PinIcon, PinOffIcon, TrashIcon, UserIcon } from '@/components/ui/icons'
 import { memo, useState } from 'react'
 import { useLocation } from 'wouter'
 

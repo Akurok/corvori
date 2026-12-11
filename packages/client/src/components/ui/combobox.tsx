@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { mergeProps } from '@base-ui/react'
-import { ChevronsUpDownIcon } from 'lucide-react'
+import { ChevronsUpDownIcon } from '@/components/ui/icons'
 import {
   createContext,
   useCallback,
@@ -205,6 +205,7 @@ function ComboboxDisplayValue({
 }
 
 type ComboboxContentProps = React.ComponentProps<typeof Popover.Content> & {
+  label?: string
   shouldFilter?: boolean
 }
 
@@ -212,6 +213,7 @@ function ComboboxContent({
   className,
   children,
   align = 'start',
+  label,
   shouldFilter,
   ...props
 }: ComboboxContentProps) {
@@ -221,7 +223,7 @@ function ComboboxContent({
       align={align}
       {...props}
     >
-      <Command shouldFilter={shouldFilter}>{children}</Command>
+      <Command label={label} shouldFilter={shouldFilter}>{children}</Command>
     </Popover.Content>
   )
 }

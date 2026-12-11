@@ -14,11 +14,12 @@ type ConvexClientEnv = {
 
 export function normalizeBrowserUrl(
   url: string | null | undefined,
-  currentOrigin = window.location.origin,
+  currentOrigin = currentBrowserOrigin(),
 ): string | null {
   if (!url) return null
 
-  return normalizeLocalUrl(new URL(url), currentOrigin)
+  const parsed = parseUrl(url, currentOrigin)
+  return parsed ? normalizeLocalUrl(parsed, currentOrigin) : url
 }
 
 export function getConvexClientUrl(env: ConvexClientEnv): string {
@@ -80,6 +81,10 @@ function normalizeLocalUrl(
 }
 
 function normalizeUrl(url: URL): string {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return url.toString()
+  }
+
   if (url.hostname === '127.0.0.1') {
     url.hostname = 'localhost'
   }
@@ -87,10 +92,30 @@ function normalizeUrl(url: URL): string {
   return url.toString().replace(/\/$/, '')
 }
 
+function currentBrowserOrigin(): string | undefined {
+  if (typeof window === 'undefined') return undefined
+
+  const { origin } = window.location
+  return origin && origin !== 'null' ? origin : undefined
+}
+
+function parseUrl(url: string, base: string | undefined): URL | undefined {
+  try {
+    return new URL(url, base)
+  } catch {
+    return undefined
+  }
+}
+
 function isLocalConvexBackend(url: URL): boolean {
   return url.port === '3210' && isLoopbackHostname(url.hostname)
 }
 
 function isLoopbackHostname(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '127.0.0.1'
+  return (
+    hostname === 'localhost'
+    || hostname === '127.0.0.1'
+    || hostname === '[::1]'
+    || hostname === '::1'
+  )
 }

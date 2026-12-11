@@ -1,118 +1,54 @@
-#!/usr/bin/env node
-/**
- * Generates packages/client/public/assets/misc/icons-data.json.
- *
- * SVG content is read directly from the installed lucide-react package
- * (handles aliases automatically). Metadata (tags, categories) is fetched
- * from GitHub for icons that have it.
- *
- * Usage: node scripts/generate-icons-data.mjs
- */
-import { readFileSync, writeFileSync } from 'fs'
-import { dirname, join } from 'path'
-import { fileURLToPath } from 'url'
+#!/usr/bin/env bun
+/** Generate the picker catalog from the installed Hugeicons Free package. */
+import * as glyphs from '@hugeicons/core-free-icons'
+import { readdirSync, writeFileSync } from 'node:fs'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const root = join(__dirname, '..', '..')
-const iconsDir = join(root, 'node_modules/lucide-react/dist/esm/icons')
+const packageUrl = import.meta.resolve('@hugeicons/core-free-icons')
+const iconFiles = readdirSync(new URL('.', packageUrl)).sort()
+const output = new URL('../../packages/client/public/assets/misc/icons-data.json',
+  import.meta.url)
 
-const { version } = JSON.parse(
-  readFileSync(join(root, 'node_modules/lucide-react/package.json'), 'utf8'),
-)
-console.log(`lucide-react version: ${version}`)
-
-const importsFile = readFileSync(
-  join(root, 'node_modules/lucide-react/dist/esm/dynamicIconImports.js'),
-  'utf8',
-)
-const names = [...importsFile.matchAll(/"([\w-]+)":\s*\(\)/g)].map((m) => m[1])
-console.log(`Found ${names.length} icons`)
-
-// --- SVG from package (sync, handles aliases) ---
-
-function readIconSvg(name, visited = new Set()) {
-  if (visited.has(name)) return ''
-  visited.add(name)
-
-  let content
-  try {
-    content = readFileSync(join(iconsDir, `${name}.js`), 'utf8')
-  } catch {
-    return ''
-  }
-
-  const alias = content.match(/export \{ default \} from '\.\/(.+?)\.js'/)
-  if (alias) return readIconSvg(alias[1], visited)
-
-  const nodeMatch = content.match(/const __iconNode = (\[[\s\S]*?\]);/)
-  if (!nodeMatch) return ''
-
-  // eslint-disable-next-line no-new-func
-  const nodes = Function('return ' + nodeMatch[1])()
-
-  return nodes
-    .map(([tag, attrs]) => {
-      const attrStr = Object.entries(attrs)
-        .filter(([k]) => k !== 'key')
-        .map(([k, v]) => `${k}="${v}"`)
-        .join(' ')
-      return `<${tag} ${attrStr}/>`
-    })
-    .join('')
+function slug(exportName) {
+  return exportName
+    .replace(/(?:FreeIcons|Icon)$/, '')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
+    .replace(/([a-z\d])([A-Z])/g, '$1-$2')
+    .replace(/([a-zA-Z])(\d+)/g, '$1-$2')
+    .toLowerCase()
 }
 
-// --- Metadata from GitHub (async, best-effort) ---
-
-const BASE = `https://raw.githubusercontent.com/lucide-icons/lucide/${version}/icons`
-const CONCURRENCY = 30
-
-async function fetchMeta(name) {
-  try {
-    const res = await fetch(`${BASE}/${name}.json`)
-    if (!res.ok) return { categories: [], tags: [] }
-    const { categories = [], tags = [] } = await res.json()
-    return { categories, tags }
-  } catch {
-    return { categories: [], tags: [] }
+// Individual icon modules provide the picker IDs. Multiple exports can share one glyph.
+const namesByGlyph = new Map()
+for (const filename of iconFiles) {
+  if (!filename.endsWith('Icon.js')) continue
+  const exportName = filename.slice(0, -3)
+  const glyph = glyphs[exportName]
+  if (Array.isArray(glyph) && !namesByGlyph.has(glyph)) {
+    namesByGlyph.set(glyph, slug(exportName))
   }
 }
 
-const metaMap = new Map()
-for (let i = 0; i < names.length; i += CONCURRENCY) {
-  const batch = names.slice(i, i + CONCURRENCY)
-  const results = await Promise.all(
-    batch.map(async (name) => [name, await fetchMeta(name)]),
-  )
-  for (const [name, meta] of results) metaMap.set(name, meta)
-  process.stdout.write(
-    `\r  ${Math.min(i + CONCURRENCY, names.length)}/${names.length}`,
-  )
+const tagsByGlyph = new Map()
+for (const [exportName, glyph] of Object.entries(glyphs)) {
+  const name = namesByGlyph.get(glyph)
+  if (!name) throw new Error(`Missing icon module for ${exportName}`)
+  const tag = slug(exportName)
+  if (tag === name) continue
+  if (!tagsByGlyph.has(glyph)) tagsByGlyph.set(glyph, new Set())
+  tagsByGlyph.get(glyph).add(tag)
 }
-console.log()
 
-// --- Assemble and write ---
+const icons = [...namesByGlyph]
+  .map(([icon, name]) => ({
+    name,
+    tags: [...(tagsByGlyph.get(icon) ?? [])].sort(),
+    icon,
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name, 'en'))
 
-const output = names
-  .map((name) => {
-    const svgContent = readIconSvg(name)
-    const { categories, tags } = metaMap.get(name) ?? {
-      categories: [],
-      tags: [],
-    }
-    return { name, categories, tags, svgContent }
-  })
-  .filter((icon) => icon.svgContent) // drop any that still have no SVG
+if (icons.length === 0 || new Set(icons.map(({ name }) => name)).size !== icons.length) {
+  throw new Error('Expected a non-empty catalog with unique icon names')
+}
 
-const outPath = join(
-  root,
-  'packages',
-  'client',
-  'public',
-  'assets',
-  'misc',
-  'icons-data.json',
-)
-writeFileSync(outPath, JSON.stringify(output))
-console.log(
-  `Wrote ${output.length} entries → packages/client/public/assets/misc/icons-data.json`,
-)
+writeFileSync(output, `[\n${icons.map((icon) => JSON.stringify(icon)).join(',\n')}\n]\n`)
+console.log(`Wrote ${icons.length} Hugeicons Free entries`)

@@ -1,14 +1,20 @@
 import type { ProviderFormValues } from '@/components/chat/entities/user/settings-schema'
+import type { UpdateAgentArgs } from '@cv/convex/validators/agents'
+import type { SaveProvidersArgs } from '@cv/convex/validators/providers'
+import type {
+  CategoryEdit, CategoryKind, ItemEdit, PickerItem, PickerOrganization,
+} from '@cv/convex/validators/userCategories'
 import { modelReference } from '@cv/core/model-reference'
+import type { ReasoningTier } from '@cv/core/types'
+import type { OptimisticLocalStore, OptimisticUpdate } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 import { type Value, convexToJson, jsonToConvex } from 'convex/values'
 
 const listeners = new Set<() => void>()
 const cache = new Map<string, unknown>()
-const agentOverrides = new URLSearchParams(location.search).has(
-  'agentOverrides',
-)
+const params = new URLSearchParams(location.search)
+const agentOverrides = params.has('agentOverrides')
 const modelId = (id: string) => modelReference('personal', id)
 const agents = [
   {
@@ -25,6 +31,10 @@ const agents = [
   },
   { _id: 'inherited', ownerId: 'owner', name: 'Inherited agent' },
 ]
+const organization: Record<CategoryKind, PickerOrganization> = {
+  agent: { categories: [], items: [] },
+  model: { categories: [], items: [] },
+}
 const settings: Record<string, unknown> = agentOverrides
   ? {
       recentAgentId: 'locked',
@@ -32,6 +42,16 @@ const settings: Record<string, unknown> = agentOverrides
       recentReasoning: 'low',
     }
   : {}
+const pickerSession = {
+  _id: 'picker-session',
+  activeAgentId: 'inherited',
+  model: { id: modelId('tiered') },
+  reasoningEffort: 'low',
+}
+type FixtureMutationOptions = {
+  optimisticUpdate?: OptimisticUpdate<Record<string, Value>>
+}
+const optimisticEffortSaves = new Set<() => void>()
 type Row = ProviderFormValues & {
   _id: string
   ownerId: string
@@ -60,7 +80,10 @@ let rows: Row[] = [
             {
               id: 'tiered',
               label: 'Tiered model',
-              reasoning: { type: 'effort' as const, efforts: ['low' as const] },
+              reasoning: {
+                type: 'effort' as const,
+                efforts: ['low', 'medium', 'high', 'xhigh', 'max'] satisfies ReasoningTier[],
+              },
             },
           ]
         : []),
@@ -75,10 +98,16 @@ const models = [
 ]
 function update() {
   cache.clear()
+  for (const apply of optimisticEffortSaves) apply()
   for (const listener of listeners) listener()
 }
 function query(name: string, args: Record<string, unknown>) {
   if (name === 'settings:get') return { ...settings }
+  if (name === 'settings:getUserCategories') return structuredClone(organization)
+  if (name === 'sessions:get') {
+    return args.sessionId === pickerSession._id ? { ...pickerSession } : null
+  }
+  if (name === 'sessionAgents:list') return []
   if (name === 'agents:list') return agentOverrides ? agents : []
   if (name === 'agents:get')
     return agents.find((agent) => agent._id === args.agentId) ?? null
@@ -127,21 +156,91 @@ function create(args: Record<string, unknown>) {
   } as Row)
   return id
 }
+function editCategory(kind: CategoryKind, edit: CategoryEdit) {
+  const { categories, items } = organization[kind]
+  if (edit.action === 'create') {
+    const category = { id: crypto.randomUUID(), name: edit.name.trim() }
+    categories.push(category)
+    return category.id
+  } else if (edit.action === 'rename') {
+    const category = categories.find((category) => category.id === edit.id)
+    if (category) category.name = edit.name
+  } else {
+    organization[kind].categories = categories.filter((category) =>
+      category.id !== edit.id
+    )
+    for (const item of items) {
+      if (item.categoryId === edit.id) delete item.categoryId
+    }
+  }
+}
+
+function editItem(identity: PickerItem, edit: ItemEdit) {
+  const { items } = organization[identity.kind]
+  let item = items.find((item) => item.ref === identity.ref)
+  if (!item) {
+    item = { ref: identity.ref }
+    items.push(item)
+  }
+  if (edit.action === 'assign') item.categoryId = edit.categoryId ?? undefined
+  else if (edit.action === 'createCategory') {
+    item.categoryId = editCategory(identity.kind, { action: 'create', name: edit.name })
+  } else item.pinnedAt = edit.pinned ? Date.now() : undefined
+}
+
+function cachedQuery(reference: FunctionReference<'query'>, args: Record<string, Value>) {
+  const name = getFunctionName(reference)
+  const key = name + JSON.stringify(args)
+  if (!cache.has(key)) cache.set(key, query(name, args))
+  return cache.get(key)
+}
+
+const optimisticStore = {
+  getQuery: cachedQuery,
+  getAllQueries: () => [],
+  setQuery(
+    reference: FunctionReference<'query'>,
+    args: Record<string, Value>,
+    value: unknown,
+  ) {
+    cache.set(getFunctionName(reference) + JSON.stringify(args), value)
+  },
+} as OptimisticLocalStore
+
+async function saveSessionEffort(
+  args: Record<string, Value>,
+  options?: FixtureMutationOptions,
+) {
+  const apply = () => options?.optimisticUpdate?.(optimisticStore, args)
+  optimisticEffortSaves.add(apply)
+  update()
+  try {
+    if (params.has('rejectEffortSave')) {
+      await new Promise<void>((resolve) =>
+        window.addEventListener('reject-effort-save', () => resolve(), { once: true })
+      )
+      throw new Error('Fixture effort save rejected')
+    }
+    pickerSession.reasoningEffort = String(args.reasoningEffort)
+    settings.recentReasoning = args.reasoningEffort
+  } finally {
+    optimisticEffortSaves.delete(apply)
+    update()
+  }
+}
+
 export const providerConnectionsClient = {
   watchQuery(
     reference: FunctionReference<'query'>,
-    args: Record<string, unknown> = {},
+    args: Record<string, Value> = {},
   ) {
-    const name = getFunctionName(reference)
-    const key = name + JSON.stringify(args)
     return {
       onUpdate(callback: () => void) {
         listeners.add(callback)
         return () => listeners.delete(callback)
       },
       localQueryResult() {
-        if (!cache.has(key)) cache.set(key, query(name, args))
-        return cache.get(key)
+        return cachedQuery(reference, args)
       },
       localQueryLogs: () => [],
       journal: () => undefined,
@@ -150,11 +249,31 @@ export const providerConnectionsClient = {
   async mutation(
     reference: FunctionReference<'mutation'>,
     input: Record<string, Value>,
+    options?: FixtureMutationOptions,
   ) {
     const args = jsonToConvex(convexToJson(input)) as typeof input
     const name = getFunctionName(reference)
+    if (name === 'sessions:setReasoningEffort') {
+      return saveSessionEffort(args, options)
+    }
     if (name === 'agents:select') {
       settings.recentAgentId = args.agentId
+      update()
+      return
+    }
+    if (name === 'agents:update') {
+      const { agentId, categoryEdit } = args as UpdateAgentArgs
+      if (categoryEdit) editItem({ kind: 'agent', ref: agentId }, categoryEdit)
+      update()
+      return
+    }
+    if (name === 'settings:editUserCategory') {
+      editCategory(args.kind as CategoryKind, args.edit as CategoryEdit)
+      update()
+      return
+    }
+    if (name === 'settings:editUserCategoryItem') {
+      editItem(args.item as PickerItem, args.edit as ItemEdit)
       update()
       return
     }
@@ -186,8 +305,8 @@ export const providerConnectionsClient = {
       rows = rows.filter(
         (row) => !removed.some((item) => item.providerId === row._id),
       )
-      const result = (args.connections as Record<string, unknown>[]).map(
-        (input) => {
+      const result = (args.connections as SaveProvidersArgs['connections']).map(
+        ({ modelCategoryEdits, ...input }) => {
           const id = (input.providerId as string) || create(input)
           rows = rows.map((row) =>
             row._id === id
@@ -199,6 +318,9 @@ export const providerConnectionsClient = {
                 } as Row)
               : row,
           )
+          for (const { modelId, edit } of modelCategoryEdits ?? []) {
+            editItem({ kind: 'model', ref: modelReference(id, modelId) }, edit)
+          }
           return {
             clientId: input.clientId,
             providerId: id,

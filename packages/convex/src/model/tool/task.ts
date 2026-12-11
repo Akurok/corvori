@@ -1,4 +1,4 @@
-import { TASK_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 
 import { taskFields } from './collaborationFields'
@@ -13,7 +13,7 @@ export async function createTaskTool(roster: string) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
   return tool({
-    description: `${TOOL_DESCRIPTIONS[TASK_TOOL_NAME]}\n\nAvailable agents:\n${roster}`,
+    description: `${TOOL_DESCRIPTIONS[ToolNames.TASK_TOOL_NAME]}\n\nAvailable agents:\n${roster}`,
     inputSchema: z.object(taskFields),
   })
 }

@@ -7,6 +7,7 @@ export const mcpBrokerNameSchema = v.object({
   kind: v.union(v.literal('server'), v.literal('tool'), v.literal('output')),
   target: v.string(),
   name: v.string(),
+  alias: v.optional(v.literal(true)),
   nextSuffix: v.optional(v.number()),
 })
 
@@ -24,6 +25,17 @@ export const brokerTargetValidator = v.object({
 })
 
 export type McpBrokerTargetArgs = Infer<typeof brokerTargetValidator>
+
+export const brokerQualifiedToolValidator = v.object({
+  ...streamExecutionArgsValidator.fields,
+  tool: v.string(),
+  serverId: v.id('mcpServers'),
+  nativeName: v.string(),
+})
+
+export type McpBrokerQualifiedToolArgs = Infer<
+  typeof brokerQualifiedToolValidator
+>
 
 export const brokerSearchValidator = v.object({
   ...streamExecutionArgsValidator.fields,

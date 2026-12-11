@@ -1,4 +1,4 @@
-import { LIST_SKILLS_TOOL_NAME, READ_SKILL_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 
 import { internal } from '../../_generated/api'
@@ -18,8 +18,8 @@ export async function createListSkillsTool(skillsCtx: SkillsContext) {
 
   return tool({
     description:
-      TOOL_DESCRIPTIONS[LIST_SKILLS_TOOL_NAME] +
-      (toolNames.includes(READ_SKILL_TOOL_NAME)
+      TOOL_DESCRIPTIONS[ToolNames.LIST_SKILLS_TOOL_NAME] +
+      (toolNames.includes(ToolNames.READ_SKILL_TOOL_NAME)
         ? ' Pass a skill_id to read_skill to open it.'
         : ''),
     inputSchema: z.object(listSkillsFields),
@@ -60,7 +60,7 @@ export async function createListSkillsTool(skillsCtx: SkillsContext) {
 export async function createReadSkillTool(context: SkillsContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
-    description: TOOL_DESCRIPTIONS[READ_SKILL_TOOL_NAME],
+    description: TOOL_DESCRIPTIONS[ToolNames.READ_SKILL_TOOL_NAME],
     inputSchema: z.strictObject(readSkillFields),
     execute: async (input) => {
       const { readSkill } = await import('../skills/read')

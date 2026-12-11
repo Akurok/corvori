@@ -23,27 +23,41 @@
   initial-value: 0;
 }
 
+/* Per-frame clip updates only affect the content layer, including during mount. */
+@property --transition-content-offset {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --transition-content-clip {
+  syntax: '*';
+  inherits: false;
+  initial-value: inset(100%);
+}
+
 @layer components {
   :root {
-    --work-row-gap: --spacing(1);
-    --note-group-row-gap: --spacing(2);
+    --work-header-gap: --spacing(1.5);
+    --work-row-gap: --spacing(0.5);
+    --work-row-inset: --spacing(1.5);
     --work-header-padding-y: --spacing(1);
     --work-body-padding: --spacing(2.5);
     --work-surface-padding: --spacing(4);
     --work-surface-gap: --spacing(2);
+    --work-surface-margin: --spacing(1);
     --work-surface-radius: var(--radius-2xl);
     /* Clamp the inner curve when the inset consumes the outer radius. */
     --work-surface-inner-radius: max(
       0px,
       var(--work-surface-radius) - var(--work-surface-padding) - 1px
     );
-    --message-background-padding-block-start: --spacing(6);
-    --message-background-padding-block-end: --spacing(6);
+    --message-background-padding-block-start: --spacing(4);
+    --message-background-padding-block-end: --spacing(4);
     --message-background-padding-inline: --spacing(5);
     --message-background-edge-inset: --spacing(2);
     --message-block-gap: --spacing(4);
     --message-compact-block-gap: calc(var(--message-block-gap) / 2);
-    --message-group-inset: --spacing(3);
     --message-summary-height: --spacing(9);
     --message-summary-padding-y: --spacing(2.5);
   }
@@ -64,13 +78,6 @@
         1000,
       var(--avatar-gutter-size, 0px)
     );
-    --message-avatar-outset: min(
-      var(--message-gutter),
-      var(--message-surface-outset)
-    );
-    --message-header-gutter: calc(
-      var(--message-gutter) + var(--message-avatar-outset)
-    );
     --message-sender-gap: --spacing(10);
     --message-note-gap: --spacing(6);
     --message-compaction-gap: calc(var(--message-sender-gap) / 2);
@@ -89,6 +96,7 @@
     );
     --message-sender-gap: --spacing(8);
     --message-note-gap: var(--message-compact-block-gap);
+    --message-header-gap: var(--message-compact-block-gap);
   }
 
   .chat-transcript-full-width {
@@ -97,15 +105,31 @@
   }
 
   .chat-message-header-row {
-    width: calc(100% + var(--message-header-gutter, 0px));
-    margin-left: calc(-1 * var(--message-header-gutter, 0px));
-    padding-left: var(--message-header-gutter, 0px);
+    width: calc(
+      100% + 2 * var(--message-surface-outset, 0px) + var(--message-gutter, 0px)
+    );
+    margin-left: calc(
+      -1 * (var(--message-surface-outset, 0px) + var(--message-gutter, 0px))
+    );
+    padding-left: var(--message-gutter, 0px);
   }
 
   .chat-message-gutter-avatar {
-    --gutter-pull: calc(
-      min(var(--gutter-inset, 0px), var(--message-gutter, 0px)) +
-        var(--message-avatar-outset, 0px)
+    --gutter-pull: min(var(--gutter-inset, 0px), var(--message-gutter, 0px));
+  }
+
+  /* Lift the inline label slightly off the avatar's bottom curve, fading to 0 in gutter mode. */
+  .chat-message-header-label {
+    margin-bottom: clamp(
+      0px,
+      calc(
+        (
+            var(--avatar-size, 40px) - 24px -
+              var(--message-gutter, 0px) * var(--avatar-lift, 0)
+          ) /
+          2
+      ),
+      --spacing(2)
     );
   }
 
@@ -137,7 +161,11 @@
     inset: 0;
     border: 1px solid var(--base-border);
     border-radius: inherit;
-    background: color-mix(in oklab, var(--surface-container-low) 50%, var(--surface));
+    background: color-mix(
+      in oklab,
+      var(--surface-container-low) 50%,
+      var(--surface)
+    );
   }
 
   .chat-work-header {
@@ -147,6 +175,12 @@
   .chat-block-body {
     padding-inline: var(--work-body-padding);
     padding-bottom: var(--work-body-padding);
+  }
+
+  [data-slot='virtualized-row-transition'][data-state]
+    [data-slot='virtualized-row-content'] {
+    translate: 0 var(--transition-content-offset, 0px);
+    clip-path: var(--transition-content-clip, inset(100%));
   }
 
   @media (hover: hover) {
@@ -161,35 +195,42 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .chat-collapsible-chevron {
-      transition: opacity 150ms ease-out, rotate 150ms ease-out;
+      transition:
+        opacity 150ms ease-out,
+        rotate 150ms ease-out;
     }
   }
 
-  .chat-header-focus {
-    position: relative;
+  .chat-reasoning-header-chevron {
+    display: inline-flex;
+    align-items: center;
+    overflow: hidden;
+    width: --spacing(3.5);
+    margin-left: --spacing(0.5);
   }
 
-  .chat-header-focus:is(
-      :focus-visible,
-      :has(> [data-block-trigger]:focus-visible)
-    )::after {
-    content: '';
-    position: absolute;
-    inset: var(--chat-header-focus-inset, 0);
-    border-radius: var(--chat-header-focus-radius, inherit);
-    outline: 1px solid var(--base-ring);
-    outline-offset: -1px;
-    pointer-events: none;
+  @media (hover: hover) {
+    .chat-reasoning-header-chevron {
+      width: 0;
+      margin-left: 0;
+      opacity: 0;
+    }
+
+    :is(:hover, :focus-visible, [aria-expanded='true'])
+      > .chat-reasoning-header-chevron {
+      width: --spacing(3.5);
+      margin-left: --spacing(0.5);
+      opacity: 1;
+    }
   }
 
-  .chat-block-inset-row > .chat-header-focus {
-    --chat-header-focus-inset: 0 calc(-1 * var(--work-body-padding));
-  }
-
-  :is([data-slot='shell-block'], [data-slot='shell-report-block'])
-    > .chat-header-focus {
-    --chat-header-focus-inset: calc(-1 * --spacing(1));
-    --chat-header-focus-radius: var(--radius-md);
+  @media (prefers-reduced-motion: no-preference) {
+    .chat-reasoning-header-chevron {
+      transition:
+        width 150ms ease-out,
+        margin-left 150ms ease-out,
+        opacity 150ms ease-out;
+    }
   }
 
   /* Share the transition with the body so its inline inset stays aligned. */
@@ -202,6 +243,9 @@
           var(--work-surface-padding) - var(--work-surface-closed-inline-inset)
         ) *
         var(--work-surface-expansion)
+    );
+    margin-block: calc(
+      var(--work-surface-margin) * var(--work-surface-expansion)
     );
     padding-block-start: calc(
       var(--work-surface-padding) * var(--work-surface-expansion)
@@ -239,10 +283,6 @@
     gap: var(--tool-list-gap);
     margin-left: --spacing(4);
     padding-left: var(--tool-list-indent);
-  }
-
-  .chat-tool-list .chat-block-inset > .chat-header-focus {
-    padding-inline: --spacing(2);
   }
 
   .chat-tool-list-item::before,
@@ -283,14 +323,8 @@
       );
     }
 
-    .chat-tool-list-item .chat-tool-list-anchor,
-    .chat-tool-list-item .chat-tool-list-label::before {
+    .chat-tool-list-item .chat-tool-list-anchor {
       anchor-name: --tool-list-label;
-    }
-
-    /* Keep the anchor on the first line when a label wraps. */
-    .chat-tool-list-item .chat-tool-list-label::before {
-      content: '';
     }
   }
 
@@ -304,7 +338,6 @@
   }
 
   .chat-summary-row {
-    --chat-header-focus-inset: 0 calc(-1 * var(--message-summary-padding-y));
     min-height: var(--message-summary-height);
     padding-block: var(--message-summary-padding-y);
   }
@@ -450,7 +483,7 @@
   overflow-wrap: normal;
   word-break: normal;
   color: var(--base-muted-foreground);
-  background-color: var(--surface-container-low);
+  background-color: var(--code-gutter-background, var(--surface-container-low));
   user-select: none;
   -webkit-user-select: none;
 }
@@ -468,6 +501,7 @@
 
 /* --- Diff line and word highlighting --- */
 .shiki-diff {
+  --code-gutter-background: var(--surface-container);
   --diff-edge-padding: --spacing(1);
 }
 
@@ -525,7 +559,7 @@
   background-color: color-mix(
     in oklab,
     var(--diff-accent) 16%,
-    var(--surface-container-low)
+    var(--code-gutter-background)
   );
 }
 

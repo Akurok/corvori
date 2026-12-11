@@ -26,6 +26,7 @@ import {
   type ResolveWorkId,
   type WorkGroup,
   buildWorkLayout,
+  estimateWorkDetailHeight,
   latestReasoning,
 } from './work-layout'
 
@@ -53,6 +54,7 @@ type MessageRowKind =
       segmentIndex: number
       groupIndex: number
       workId?: string
+      estimatedWorkDetailHeight?: number
       promotedToolCallIds?: string[]
       grouped?: boolean
     }
@@ -75,7 +77,7 @@ type MessageRowKind =
       kind: 'note-group'
       key: string
       messageId: string
-      count: number
+      messageIds: string[]
       grouped?: boolean
     }
   | {
@@ -96,6 +98,8 @@ type MessageRowKind =
 export type MessageRow = MessageRowKind & {
   /** The message ID of the shared sender header for a grouped message. */
   senderGroupId?: string
+  /** The message background shared by a visually attached note. */
+  noteSurfaceId?: string
   /** This row belongs to a compaction summary. */
   summary?: boolean
 }
@@ -359,7 +363,10 @@ export function buildRows(
         groupIndex: entry.groupIndex,
         ...senderGroup,
         ...summary,
-        ...(work && { workId: work.id }),
+        ...(work && {
+          workId: work.id,
+          estimatedWorkDetailHeight: estimateWorkDetailHeight(entry.group),
+        }),
         ...(first && grouped && { grouped }),
       })
       first = false
@@ -397,12 +404,11 @@ export function buildRows(
     getPartMetadata,
     resolveWorkId,
   })
-  return groupNoteRows(
-    folded,
-    (id) =>
-      messageExtra(getMessageMetadata(id), 'command')?.source ===
-      'contextWindow',
-  )
+  return groupNoteRows(folded, (id) => {
+    const record = getMessageMetadata(id)
+    return messageExtra(record, 'mode')?.afterUserSend === true
+      || messageExtra(record, 'command')?.source === 'contextWindow'
+  })
 }
 
 /**

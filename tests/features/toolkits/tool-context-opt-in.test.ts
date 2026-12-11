@@ -40,10 +40,7 @@ test('all built-ins off makes no capability sidecar requests and injects no work
         (url) => !new URL(url).pathname.startsWith('/eval/operations/'),
       ),
     ).toEqual([])
-    expect(request.toolRuntime!.frozen.names).toEqual(['get_tool', 'call_tool'])
-    await expect(
-      request.tools.get_tool.execute!({ name: 'read_file' }, {} as never),
-    ).rejects.toThrow('disabled')
+    expect(request.toolReplay.wireDefinitions).toEqual([])
     expect(
       f
         .rows('messages')
@@ -57,7 +54,7 @@ test('all built-ins off makes no capability sidecar requests and injects no work
   }
 })
 
-test('reset removes automatic disabled-feature notes from provider history while retaining stored records', async () => {
+test('disabling all tools removes their automatic notes from provider history while retaining stored records', async () => {
   const root = await rootWithSkill()
   const f = skillRequests(root)
   try {
@@ -67,9 +64,9 @@ test('reset removes automatic disabled-feature notes from provider history while
       .filter((row) => ['skills', 'workspace'].includes(String(row.type)))
     expect(notes).toHaveLength(2)
     f.agent.tools = []
-    const frozen = (await f.nextTurn())!
-    expect(frozen.tools.read_file).toBeDefined()
-    expect(JSON.stringify(frozen.messages)).toContain('Review this project')
+    const disabled = (await f.nextTurn())!
+    expect(disabled.toolReplay.wireDefinitions).toEqual([])
+    expect(JSON.stringify(disabled.messages)).not.toContain('Review this project')
     f.rows('sessionCache').splice(0)
     const reset = (await f.nextTurn())!
     expect(reset.toolRuntime!.current.names).toEqual([])
@@ -182,7 +179,7 @@ test('a linked skills-only toolkit exposes its reader through Skills without fil
   const root = await rootWithSkill()
   const f = skillRequests(root)
   try {
-    await writeFile(path.join(root, '.agents/toolkit.json'), '{}')
+    await writeFile(path.join(root, '.agents/toolkit.json'), '{"name":"REA"}')
     await f.db.patch('owner', { subject: 'owner' })
     const snapshot = await inspectToolkit(root)
     const toolkitId = await publish(f.ctx, {
@@ -205,12 +202,12 @@ test('a linked skills-only toolkit exposes its reader through Skills without fil
       'read_skill',
     ])
     expect(JSON.stringify(request.messages)).toContain(
-      `review@toolkit:${toolkitId}`,
+      'review@toolkit:rea',
     )
     expect(
       await request.tools.read_skill.execute!(
         {
-          skill_id: `review@toolkit:${toolkitId}`,
+          skill_id: 'review',
           offset: 0,
           length: 500,
         },
@@ -240,8 +237,10 @@ test('a linked skills-only toolkit exposes its reader through Skills without fil
         { skill_id, resource, offset: 0, length: 500 },
         {} as never,
       )
-    await expect(read('review')).rejects.toThrow('More than one skill is named')
-    expect(await read(`review@toolkit:${toolkitId}`)).toMatchObject({
+    await expect(read('review')).rejects.toThrow(
+      /review@project:other.*review@toolkit:rea/,
+    )
+    expect(await read('review@toolkit:REA')).toMatchObject({
       origin: 'toolkit',
     })
     expect(await read('review@project:other', 'details.txt')).toMatchObject({

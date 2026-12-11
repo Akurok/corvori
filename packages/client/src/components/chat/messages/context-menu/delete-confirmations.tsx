@@ -1,6 +1,7 @@
 import { AlertDialog } from '@/components/ui'
 import { useDeleteMessage, useDeleteMessageAttachment, useDeleteMessageParts, useDeleteMessagesFrom, useDeleteWorkGroup, useHasNewerMessages } from '@/hooks/chat'
 import { createUsableContext } from '@/hooks/context'
+import { attachmentPartSelection } from '@/lib/chat/parts'
 import { extractErrorMessage } from '@/lib/errors'
 import { useState } from 'react'
 
@@ -11,18 +12,24 @@ const [ConfirmDeletionContext, useConfirmDeletion] = createUsableContext<
 >('ConfirmDeletion')
 export { useConfirmDeletion }
 
-/** Keeps confirmation and failures mounted when an optimistic update removes the row. */
+/** Keeps the confirmation independent of its virtualized row. */
 export function DeleteConfirmationProvider({
   children,
+  onError,
 }: {
   children: React.ReactNode
+  onError: (error: Error) => void
 }) {
   const [target, setTarget] = useState<DeletionTarget | null>(null)
   return (
     <ConfirmDeletionContext value={setTarget}>
       {children}
       {target && (
-        <DeleteConfirmation target={target} onClose={() => setTarget(null)} />
+        <DeleteConfirmation
+          target={target}
+          onClose={() => setTarget(null)}
+          onError={onError}
+        />
       )}
     </ConfirmDeletionContext>
   )
@@ -31,9 +38,11 @@ export function DeleteConfirmationProvider({
 function DeleteConfirmation({
   target,
   onClose,
+  onError,
 }: {
   target: DeletionTarget
   onClose: () => void
+  onError: (error: Error) => void
 }) {
   const deleteMessage = useDeleteMessage()
   const deleteParts = useDeleteMessageParts()
@@ -46,15 +55,14 @@ function DeleteConfirmation({
     ? target.args.selections.at(-1)!.messageId
     : target.messageId
   const hasNewer = useHasNewerMessages(lastId)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
   const canDeleteAll = hasNewer || target.hasLaterParts
   const title = target.kind === 'attachment'
     ? 'Delete attachment?'
     : `Delete this ${target.noun}?`
 
   async function remove(all: boolean) {
-    setPending(true)
+    onClose()
+
     try {
       if (all) {
         await deleteFrom(target.messageId, rangeStart(target))
@@ -69,10 +77,9 @@ function DeleteConfirmation({
       } else {
         await deleteMessage(target.messageId)
       }
-      onClose()
     } catch (cause) {
-      setError(extractErrorMessage(cause, 'Could not delete the selection.'))
-      setPending(false)
+      const message = extractErrorMessage(cause, 'Could not delete the selection.')
+      onError(new Error(message))
     }
   }
 
@@ -80,7 +87,7 @@ function DeleteConfirmation({
     <AlertDialog
       open
       onOpenChange={(open) => {
-        if (!open && !pending) onClose()
+        if (!open) onClose()
       }}
     >
       <AlertDialog.Content
@@ -109,16 +116,14 @@ function DeleteConfirmation({
             This action cannot be undone.
           </AlertDialog.Description>
         </AlertDialog.Header>
-        {error && <p role='alert'>{error}</p>}
         <AlertDialog.Footer
           className={canDeleteAll
             ? 'grid grid-cols-2 sm:grid-cols-3'
             : 'grid grid-cols-2'}
         >
-          <AlertDialog.Cancel disabled={pending}>Cancel</AlertDialog.Cancel>
+          <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
           {canDeleteAll && (
             <AlertDialog.Action
-              disabled={pending}
               variant='destructive'
               onClick={() => void remove(true)}
             >
@@ -129,7 +134,6 @@ function DeleteConfirmation({
             className={canDeleteAll
               ? 'col-span-2 w-[calc(50%-0.25rem)] justify-self-center sm:col-span-1 sm:w-auto sm:justify-self-stretch'
               : undefined}
-            disabled={pending}
             variant='destructive'
             onClick={() => void remove(false)}
           >
@@ -144,22 +148,7 @@ function DeleteConfirmation({
 function rangeStart(target: DeletionTarget) {
   if (target.kind === 'message' || target.kind === 'group') return
   if (target.kind === 'work') return target.from
-  if (target.kind === 'attachment') {
-    const {
-      address,
-      expectedVersion,
-      expectedSegmentPartCount,
-      expectedFileKey,
-    } = target.args
-    return {
-      addresses: [address],
-      expected: {
-        version: expectedVersion,
-        partCount: expectedSegmentPartCount,
-        keys: [expectedFileKey],
-      },
-    }
-  }
+  if (target.kind === 'attachment') return attachmentPartSelection(target.args)
   const { addresses, expected } = target.args
   return { addresses, expected }
 }

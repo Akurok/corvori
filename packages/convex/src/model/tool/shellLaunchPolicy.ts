@@ -1,4 +1,4 @@
-import { SHELL_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { supportsMixedPipelineShell } from '@cv/core/shell/direct-command'
 import { MIXED_PIPELINE_VERSION, type PipelineEngine } from '@cv/core/shell/job-protocol'
 import { shellBasename } from '@cv/core/shell/name'
@@ -54,7 +54,7 @@ export async function shellLaunchPolicy(
   approvals?: ToolApprovals,
 ) {
   if (!sandboxAvailable || (await current.isPlanMode?.())) {
-    return await shellNeedsApproval(input.command, current, input.cwd)
+    return await shellNeedsApproval(input.cmd, current, input.cwd)
       ? 'approval'
       : 'allow'
   }
@@ -63,7 +63,7 @@ export async function shellLaunchPolicy(
     '/shell/sandbox/check',
     {
       ...workspaceArgs(current),
-      command: input.command,
+      command: input.cmd,
       allowedPaths: approvals?.paths,
     },
   ).catch(() => undefined)
@@ -102,7 +102,7 @@ export async function shellNeedsApproval(
   if (!isReadOnlyShellCommand(command) && (await context.isPlanMode?.())) {
     return true
   }
-  if (!isToolAutoApproved(SHELL_TOOL_NAME, { command }, approvals)) {
+  if (!isToolAutoApproved(ToolNames.SHELL_TOOL_NAME, { cmd: command }, approvals)) {
     return true
   }
 

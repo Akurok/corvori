@@ -16,14 +16,14 @@ export function composerShellText(doc: Node): string | null {
   return parseShellCommand(text) === null ? null : text
 }
 
-/** Preserves the shell source when saving drafts or sending messages. */
+/** Preserves the shell source when sending messages. */
 export function serializeComposerContent(editor: Editor): string {
   return (
     composerShellText(editor.state.doc) ?? serializeBlocksToMarkdown(editor)
   )
 }
 
-/** Restores a shell draft without interpreting its command as Markdown. */
+/** Restores composer text, interpreting shell commands literally. */
 export function setComposerContent(editor: Editor, content: string): void {
   if (parseShellCommand(content) === null) {
     setEditorMarkdown(editor, content)

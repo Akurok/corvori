@@ -2,13 +2,13 @@ import { cn } from '@/lib/utils'
 import type { TodoItem, TodoStatus } from '@cv/convex/validators/todos'
 import { TODO_EDIT_STATUSES, type TodoEditStatus } from '@cv/core/const'
 import type { ToolUIPart } from 'ai'
-import type { LucideIcon } from 'lucide-react'
-import { CircleCheckIcon, CircleDotIcon, CircleIcon } from 'lucide-react'
+import type { IconComponent } from '@/components/ui/icons'
+import { CircleCheckIcon, CircleDotIcon, CircleIcon } from '@/components/ui/icons'
 
 import { ToolBlock } from '../tool-block'
 import { ToolShell } from './tool-shell'
 
-const STATUS_ICONS: Record<TodoStatus, LucideIcon> = {
+const STATUS_ICONS: Record<TodoStatus, IconComponent> = {
   pending: CircleIcon,
   in_progress: CircleDotIcon,
   completed: CircleCheckIcon,
@@ -69,10 +69,10 @@ function TodoToolShell({
       data-slot="todo-block"
       {...props}
       label={
-        <span className="text-foreground font-medium">
+        <span className="font-medium">
           {label}
           {items.length > 0 && (
-            <span className="text-muted-foreground font-normal">
+            <span className="font-normal">
               {' '}
               ({items.length})
             </span>

@@ -1,5 +1,7 @@
 import type { ShellToolOutput } from '@cv/core/types/tools'
+import { toDisplayName } from '@cv/core/utils/names'
 
+import * as ToolNames from '@cv/core/tool-names'
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -7,19 +9,9 @@ import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
 import { sharedSessionId } from '../../lib/subagent'
-import {
-  SHELL_TOOL_PART_TYPE,
-  type ShellToolPart,
-  isShellToolPart,
-} from '../../lib/userShell'
+import { isShellToolPart, type ShellToolPart } from '../../lib/userShell'
 import { generateId } from '../../lib/utils'
-import {
-  getSegmentRow,
-  insertMessage,
-  invalidateCompletedHistory,
-  patchSegmentParts,
-  setSegmentParts,
-} from '../messageContents'
+import { getSegmentRow, insertMessage, invalidateCompletedHistory, patchSegmentParts, setSegmentParts } from '../messageContents'
 import { syncActivity } from '../messages'
 import { notifyUserMessage } from '../notifications/records'
 import { resolveAuthor } from '../session/authorProfiles'
@@ -27,6 +19,8 @@ import { getSessionWithWorkspace } from '../session/folderContext'
 import * as Memberships from '../session/memberships'
 import type { Session } from '../session/types'
 import * as Settings from '../settings'
+import { filesystemWorkspace } from '../tool/sessionFilesystem'
+import { injectModeNote } from './notes'
 import { reserveOrDebounceTurn } from './reserve'
 
 /**
@@ -59,22 +53,18 @@ export async function runShellCommand(
   ctx: AuthMutationCtx,
   args: RunShellCommandArgs,
 ) {
-  const { session, membership, clientSendId, command, silent, hasAttachments } =
-    args
+  const { session, membership, clientSendId, command, silent, hasAttachments } = args
 
   requireRole(ctx.role, 'admin')
-  if (!session.workspace) {
-    error('A workspace is required to run shell commands', 409)
-  }
   if (hasAttachments) {
     error('Shell commands cannot carry attachments', 400)
   }
 
   const part: ShellToolPart = {
-    type: SHELL_TOOL_PART_TYPE,
+    type: ToolNames.SHELL_TOOL_PART_TYPE,
     toolCallId: clientSendId ?? generateId(),
     state: 'input-available',
-    input: { command },
+    input: { cmd: command },
   }
 
   const sender = { type: 'user' as const, id: ctx.userId }
@@ -98,13 +88,14 @@ export async function runShellCommand(
     sessionId: session._id,
     senderId: sender.id,
     members,
-    actorName: profile?.name ?? 'User',
+    actorName: toDisplayName(profile?.name),
     actorAvatarId: profile?.avatarId,
     preview: `$ ${command}`,
     sourceMessageId: messageId,
   })
   await ctx.db.patch(membership._id, { lastSendAt: Date.now() })
 
+  await injectModeNote(ctx, session, ctx.userId, { afterUserSend: true })
   await ctx.scheduler.runAfter(0, internal.actions.userShell._run, {
     messageId,
     invokedBy: ctx.userId,
@@ -132,11 +123,11 @@ export async function _beginUserShellWindow(
   if (!message || message.status !== 'processing') return null
 
   const session = await getSessionWithWorkspace(ctx, message.sessionId)
-  if (!session?.workspace) return null
+  if (!session) return null
 
   const row = await getSegmentRow(ctx, messageId, 1, 0)
   const part = row?.parts.find(isShellToolPart)
-  if (!row || !part?.input?.command) return null
+  if (!row || !part?.input?.cmd) return null
 
   await patchSegmentParts(
     ctx,
@@ -148,21 +139,21 @@ export async function _beginUserShellWindow(
     })),
   )
 
-  const sender =
-    message.sender.type === 'user'
-      ? await Settings.getByOwnerId(ctx, message.sender.id)
-      : null
+  const sender = message.sender.type === 'user'
+    ? await Settings.getByOwnerId(ctx, message.sender.id)
+    : null
 
   const output = part.output
+  const workspace = session.workspace ?? filesystemWorkspace(session)
   return {
     sessionId: sharedSessionId(session),
     owner: messageId, // guards against agent turn abort
     messageId,
-    workspaceId: session.workspace.workspaceId,
-    workspace: session.workspace,
+    workspaceId: workspace.workspaceId,
+    workspace,
     shell: sender?.shell || undefined,
     allowInteractiveShells: true,
-    command: part.input.command,
+    command: part.input.cmd,
     toolCallId: part.toolCallId,
     startedAt: message._creationTime,
     ...(output?.jobId && {
@@ -197,9 +188,8 @@ export async function _patchUserShell(
     ctx,
     messageId,
     row,
-    mapShellPart(row.parts, toolCallId, (part) =>
-      settleShellPart(part, { output, preliminary: true }),
-    ),
+    mapShellPart(row.parts, toolCallId,
+      (part) => settleShellPart(part, { output, preliminary: true })),
   )
   return true
 }
@@ -236,9 +226,8 @@ export async function _finishUserShell(
       ctx,
       message,
       row,
-      mapShellPart(row.parts, toolCallId, (part) =>
-        settleShellPart(part, { output, errorText }),
-      ),
+      mapShellPart(row.parts, toolCallId,
+        (part) => settleShellPart(part, { output, errorText })),
     )
   }
 
@@ -269,8 +258,8 @@ export async function _reapUserShell(
   if (!message || message.status !== 'processing') return
 
   const row = await getSegmentRow(ctx, messageId, 1, 0)
-  const heartbeatAt =
-    row?.parts.find(isShellToolPart)?.heartbeatAt ?? message._creationTime
+  const heartbeatAt = row?.parts.find(isShellToolPart)?.heartbeatAt
+    ?? message._creationTime
   const idleFor = Date.now() - heartbeatAt
 
   // A stale heartbeat is the one thing that means nobody is watching anymore
@@ -291,7 +280,7 @@ export async function _reapUserShell(
       row.parts.map((part) =>
         isShellToolPart(part) && !isSettledShellPart(part)
           ? settleShellPart(part, { errorText: 'The command did not finish.' })
-          : part,
+          : part
       ),
     )
   }
@@ -316,7 +305,7 @@ function mapShellPart(
   return parts.map((part) =>
     isShellToolPart(part) && part.toolCallId === toolCallId
       ? settle(part)
-      : part,
+      : part
   )
 }
 

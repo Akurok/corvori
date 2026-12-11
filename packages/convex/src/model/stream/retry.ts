@@ -74,6 +74,15 @@ const UNSUPPORTED_IMAGE_INPUT_PATTERNS = [
   /\b(?:only supports?|only accepts?) text input\b/i,
 ]
 
+const UNSUPPORTED_CLIP_INPUT_PATTERNS = [
+  /\b(?:audio|video)[_ -]?(?:input[_ -]?)?(?:is[_ -])?(?:not[_ -]supported|unsupported)\b/i,
+  /\bunsupported (?:file part media type )?(?:audio|video)\b/i,
+  /\b(?:does not|do not|doesn't|don't|cannot) (?:support|accept) (?:audio|video)\b/i,
+  /\bno endpoints? found that support (?:audio|video) input\b/i,
+  /\b(?:input_audio|input_video|video_url)\b.{0,80}\b(?:unsupported|not supported|invalid|unexpected)\b/i,
+  /\b(?:unsupported|invalid|unexpected)\b.{0,80}\b(?:input_audio|input_video|video_url)\b/i,
+]
+
 /** Recognizes explicit provider capability errors for image input. */
 function isProviderImageInputError(error: unknown): boolean {
   return getErrorChain(error).some((value) => {
@@ -100,6 +109,13 @@ export function mediaRetryReason({
     return 'Provider rejected the active media payload as too large'
   if (isProviderImageInputError(error))
     return 'Provider does not accept image input'
+  if (
+    getErrorChain(error).some((value) =>
+      UNSUPPORTED_CLIP_INPUT_PATTERNS.some((pattern) =>
+        pattern.test(stringifyErrorCandidate(value))
+      )
+    )
+  ) return 'Provider rejected audio or video input'
 }
 
 function backoffDelay(retryAttempt: number) {

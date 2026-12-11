@@ -1,13 +1,15 @@
-import { expect, test } from '@playwright/test'
+import { ATTACHMENT_IMAGE_TARGET_BYTES, FILE_TEXT_MAX_BYTES } from '@cv/core/const'
 import type { Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
-const picker = (page: Page) =>
-  page.locator('input[type="file"][name="attachment"]')
-const viewer = (page: Page) =>
-  page.getByRole('dialog', { name: 'Media viewer' })
-const dropOverlay = (page: Page) =>
-  page.locator('[data-slot="composer-file-drop"]')
+const picker = (page: Page) => page.locator('input[type="file"][name="attachment"]')
+const viewer = (page: Page) => page.getByRole('dialog', { name: 'Media viewer' })
+const dropOverlay = (page: Page) => page.locator('[data-slot="composer-file-drop"]')
+const dropCursor = (page: Page) =>
+  page.locator(
+    '.prosemirror-dropcursor-block, .prosemirror-dropcursor-inline',
+  )
 const clipUrl = new URL('../../fixtures/media/clip.webm', import.meta.url)
 
 async function imageFile(page: Page) {
@@ -38,13 +40,46 @@ const sendButton = (page: Page) =>
   composer(page).getByRole('button', { name: 'Send', exact: true })
 const sendingButton = (page: Page) =>
   composer(page).getByRole('button', { name: 'Sending message' })
+const embeddingDialog = (page: Page) =>
+  page.getByRole('alertdialog', { name: 'Embed attachments?' })
+const keepLocal = (page: Page) =>
+  embeddingDialog(page).getByRole('button', { name: 'Keep local' })
 
-async function openSendFixture(page: Page) {
+async function openSendFixture(page: Page, userOnly = false) {
   await page.goto(
-    'http://localhost:4178/?fixture=subagent-approvals&id=parent&deferSend',
+    'http://localhost:4178/?fixture=subagent-approvals&id=parent&deferSend'
+      + (userOnly ? '&userOnly' : ''),
   )
   return composer(page).locator('[contenteditable="true"]')
 }
+
+test('only prompts to embed a clip when the session has an agent participant', async ({ page }) => {
+  await page.route('**/composer-upload',
+    (route) => route.fulfill({ json: { storageId: 'staged' } }))
+  const clip = {
+    name: 'sound.wav',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('524946462400000057415645', 'hex'),
+  }
+
+  const userOnly = await openSendFixture(page, true)
+  await picker(page).setInputFiles(clip)
+  await expect(composer(page).getByText('sound.wav')).toBeVisible()
+  await userOnly.press('Enter')
+  const mutations = page.getByTestId('approval-mutations')
+  await expect(mutations).toContainText('"embed":false')
+  await expect(embeddingDialog(page)).toBeHidden()
+  await completeSend(page, true)
+
+  const withAgent = await openSendFixture(page)
+  await picker(page).setInputFiles(clip)
+  await expect(composer(page).getByText('sound.wav')).toBeVisible()
+  await withAgent.press('Enter')
+  await embeddingDialog(page).getByRole('button', { name: 'Embed', exact: true })
+    .click()
+  await expect(mutations).toContainText('"embed":true')
+  await completeSend(page, true)
+})
 
 function completeSend(page: Page, success: boolean) {
   return page.evaluate((detail) => {
@@ -52,9 +87,136 @@ function completeSend(page: Page, success: boolean) {
   }, success)
 }
 
-test('picking a file keeps typing on the current composer line', async ({
-  page,
-}) => {
+test('uses file bytes for composer and sent attachment previews', async ({ page }) => {
+  await page.route('**/composer-upload',
+    (route) => route.fulfill({ json: { storageId: 'staged' } }))
+  const editor = await openSendFixture(page)
+  const image = await imageFile(page)
+  const zip = Buffer.alloc(22)
+  zip.set([0x50, 0x4b, 0x05, 0x06])
+  const comics = ['', 'application/vnd.comicbook+zip', 'image/png'].map(
+    (mimeType, index) => ({
+      name: `comic-${index}.cbz`,
+      mimeType,
+      buffer: zip,
+    }),
+  )
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>'
+  await picker(page).setInputFiles([
+    ...comics,
+    { ...image, name: 'picture.bin', mimeType: 'text/plain' },
+    {
+      name: 'cover.svg',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(svg),
+    },
+    {
+      name: 'broken.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(svg.replace('/>', '><')),
+    },
+  ])
+  for (const { name } of comics) {
+    await expect(composer(page).getByText(name)).toBeVisible()
+    await expect(composer(page).getByRole('img', { name })).toHaveCount(0)
+  }
+  await expect(composer(page).getByRole('img', { name: 'picture.bin' }))
+    .toBeVisible()
+  await expect(composer(page).getByRole('img', { name: 'cover.svg' }))
+    .toBeVisible()
+  await expect(composer(page).getByText('broken.svg')).toBeVisible()
+
+  await editor.fill('Send these attachments')
+  await sendButton(page).click()
+  await keepLocal(page).click()
+  await expect(page.getByTestId('approval-mutations')).toContainText(
+    '"embed":false',
+  )
+  await completeSend(page, true)
+  const transcript = page.locator(
+    '[data-message-id="sent-0"] [data-slot="file-block"]',
+  )
+  for (const { name } of comics) {
+    await expect(transcript.getByText(name)).toBeVisible()
+    await expect(transcript.getByRole('img', { name })).toHaveCount(0)
+  }
+  await expect(transcript.getByRole('img', { name: 'picture.bin' }))
+    .toBeVisible()
+  await expect(transcript.getByRole('img', { name: 'cover.svg' })).toBeVisible()
+  await expect(transcript.getByText('broken.svg')).toBeVisible()
+})
+
+test('confirms a silent send and embeds only eligible files', async ({ page }) => {
+  let uploads = 0
+  await page.route('**/composer-upload',
+    (route) => route.fulfill({ json: { storageId: `staged-${++uploads}` } }))
+  const editor = await openSendFixture(page)
+  const image = await imageFile(page)
+  await picker(page).setInputFiles([
+    {
+      ...image,
+      buffer: Buffer.concat([image.buffer, Buffer.alloc(ATTACHMENT_IMAGE_TARGET_BYTES)]),
+    },
+    {
+      name: 'long.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.alloc(FILE_TEXT_MAX_BYTES + 1, 'a'),
+    },
+  ])
+  await expect(composer(page).getByText('long.txt', { exact: true })).toBeVisible()
+  await editor.fill('Draft with files')
+  await editor.press('ControlOrMeta+Enter')
+  const dialog = embeddingDialog(page)
+  const mutations = page.getByTestId('approval-mutations')
+  await expect(keepLocal(page)).toBeFocused()
+  await expect(mutations).not.toContainText('chat:beginAttachmentSend')
+  expect(uploads).toBe(0)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(editor).toHaveText('Draft with files')
+  await expect(composer(page).getByText('long.txt', { exact: true })).toBeVisible()
+
+  await editor.press('ControlOrMeta+Enter')
+  await dialog.getByRole('button', { name: 'Embed', exact: true }).click()
+  await expect(mutations).toContainText('chat:sendMessage')
+  const calls = JSON.parse((await mutations.textContent()) ?? '[]')
+  const send = calls.find(({ name }: { name: string }) => name === 'chat:sendMessage')
+  expect(send.args.silent).toBe(true)
+  expect(send.args.attachments.map(({ embed }: { embed: boolean }) => embed))
+    .toEqual([true, false])
+  await completeSend(page, true)
+})
+
+test('sends an oversized text attachment as a reference without a dialog', async ({ page }) => {
+  await page.route('**/composer-upload',
+    (route) => route.fulfill({ json: { storageId: 'staged' } }))
+  const editor = await openSendFixture(page)
+  await picker(page).setInputFiles({
+    name: 'long.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.alloc(FILE_TEXT_MAX_BYTES + 1, 'a'),
+  })
+  await expect(composer(page).getByText('long.txt', { exact: true })).toBeVisible()
+  await editor.press('Enter')
+  await expect(page.getByTestId('approval-mutations')).toContainText('"embed":false')
+  await expect(embeddingDialog(page)).toBeHidden()
+  await completeSend(page, true)
+})
+
+test('offers scoped file mentions in a chat without a project', async ({ page }) => {
+  await page.goto(
+    '/?fixture=subagent-approvals&id=parent&deferSend&scopedMentions',
+  )
+  const editor = composer(page).locator('[contenteditable="true"]')
+  await editor.pressSequentially('@session://rep')
+  const picker = page.locator('[data-slot="file-mention-picker"]')
+  await expect(picker.getByText('report.txt', { exact: true })).toBeVisible()
+  await expect(picker.getByText('session://', { exact: true })).toBeVisible()
+  await editor.press('Enter')
+  await expect(editor).toContainText('@session://report.txt')
+})
+
+test('picking a file keeps typing on the current composer line', async ({ page }) => {
   await page.goto('/?fixture=empty-chat')
   const editor = composer(page).locator('[contenteditable="true"]')
   await editor.pressSequentially('## Review')
@@ -88,9 +250,7 @@ test('picking a file keeps typing on the current composer line', async ({
   await expect(dialog.getByRole('button', { name: 'Load more' })).toHaveCount(0)
 })
 
-test('wraps large drafts and keeps file actions and the editor reachable', async ({
-  page,
-}) => {
+test('wraps large drafts and keeps file actions and the editor reachable', async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 580 })
   await page.goto('/?fixture=empty-chat')
   const longName = `${'long-attachment-name-'.repeat(5)}.txt`
@@ -113,9 +273,7 @@ test('wraps large drafts and keeps file actions and the editor reachable', async
     strip.getByRole('button', { name: `Preview ${longName}` }),
   ).toContainText('0 B')
   await expect
-    .poll(() =>
-      fullName.evaluate((element) => element.scrollWidth > element.clientWidth),
-    )
+    .poll(() => fullName.evaluate((element) => element.scrollWidth > element.clientWidth))
     .toBe(true)
 
   await expect
@@ -123,7 +281,7 @@ test('wraps large drafts and keeps file actions and the editor reachable', async
       strip.evaluate((element) => ({
         hasVerticalOverflow: element.scrollHeight > element.clientHeight,
         hasHorizontalOverflow: element.scrollWidth > element.clientWidth,
-      })),
+      }))
     )
     .toEqual({ hasVerticalOverflow: true, hasHorizontalOverflow: false })
 
@@ -136,9 +294,7 @@ test('wraps large drafts and keeps file actions and the editor reachable', async
   await expect(editor).toHaveText('Draft with files')
 })
 
-test('shows a saved link preview after send, scroll remount, and reload', async ({
-  page,
-}) => {
+test('shows a saved link preview after send, scroll remount, and reload', async ({ page }) => {
   await page.goto(
     '/?fixture=subagent-approvals&id=parent&deferSend&savedPreview&history',
   )
@@ -157,16 +313,12 @@ test('shows a saved link preview after send, scroll remount, and reload', async 
   ).toBeVisible()
   await expect(preview).toHaveCount(0)
 
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('publish-link-preview')),
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event('publish-link-preview')))
   await expect(preview).toBeInViewport()
   await page.mouse.move(600, 300)
   await page.mouse.wheel(0, -1500)
   await expect(preview).toHaveCount(0)
-  await page.evaluate(() =>
-    window.scrollTo(0, document.documentElement.scrollHeight),
-  )
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   await expect(preview).toBeInViewport()
 
   await page.reload()
@@ -179,9 +331,7 @@ test('shows a saved link preview after send, scroll remount, and reload', async 
   await expect(preview).toBeVisible()
 })
 
-test('shows mixed attachments immediately and keeps them visible through confirmation', async ({
-  page,
-}) => {
+test('shows mixed attachments immediately and keeps them visible through confirmation', async ({ page }) => {
   const upload = Promise.withResolvers<void>()
   await page.route('**/composer-upload', async (route) => {
     await upload.promise
@@ -208,6 +358,7 @@ test('shows mixed attachments immediately and keeps them visible through confirm
   try {
     await editor.fill('Send these files')
     await sendButton(page).click()
+    await keepLocal(page).click()
     await expect(sendingButton(page)).toHaveCount(0)
     await expect(
       files.getByRole('progressbar', { name: 'Uploading screen.png' }),
@@ -255,10 +406,9 @@ test('shows mixed attachments immediately and keeps them visible through confirm
   )
   expect(mutations).toContainEqual(
     expect.objectContaining({
-      name: 'attachments:confirm',
+      name: 'actions/attachments:confirm',
       args: expect.objectContaining({
         filename: 'notes.log',
-        mediaType: 'application/octet-stream',
       }),
     }),
   )
@@ -290,9 +440,7 @@ test('shows mixed attachments immediately and keeps them visible through confirm
     await route.fulfill({ contentType: image.mimeType, body: image.buffer })
   })
   try {
-    await page.evaluate(() =>
-      window.dispatchEvent(new Event('release-attachment-urls')),
-    )
+    await page.evaluate(() => window.dispatchEvent(new Event('release-attachment-urls')))
     await expect(
       files.locator('[data-attachment-name="screen.png"]'),
     ).toHaveAttribute('data-attachment-url', /\/composer-file\//)
@@ -308,9 +456,7 @@ test('shows mixed attachments immediately and keeps them visible through confirm
   await expect(preview).toHaveAttribute('src', /^blob:/)
 })
 
-test('collapses the composer strip when sending and restores it if registration fails', async ({
-  page,
-}) => {
+test('collapses the composer strip when sending and restores it if registration fails', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=parent&deferSend&deferRegistration') // prettier-ignore
   const editor = composer(page).locator('[contenteditable="true"]')
   await editor.fill('Restore my draft')
@@ -325,24 +471,24 @@ test('collapses the composer strip when sending and restores it if registration 
     .poll(() =>
       strip.evaluate(
         (list) =>
-          list.parentElement!.getBoundingClientRect().height >=
-          list.getBoundingClientRect().height,
-      ),
+          list.parentElement!.getBoundingClientRect().height
+          >= list.getBoundingClientRect().height,
+      )
     )
     .toBe(true)
 
-  const frames = await strip.evaluate((list) => {
+  await sendButton(page).click()
+  const choice = await keepLocal(page).elementHandle()
+  const frames = await strip.evaluate((list, choice) => {
     const wrapper = list.parentElement!
     const composer = list.closest('[data-slot="chat-box"]')!
     const startHeight = wrapper.getBoundingClientRect().height
-    const transcript =
-      '[data-slot="file-block"] [data-attachment-name="draft.txt"]'
+    const transcript = '[data-slot="file-block"] [data-attachment-name="draft.txt"]'
     let intermediateHeight = false
     let duplicated = false
 
-    composer
-      .querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
-      .click()
+    if (!(choice instanceof HTMLButtonElement)) throw new Error('Missing button')
+    choice.click()
     return new Promise<{ intermediateHeight: boolean; duplicated: boolean }>(
       (resolve) => {
         const observe = () => {
@@ -358,9 +504,11 @@ test('collapses the composer strip when sending and restores it if registration 
         requestAnimationFrame(observe)
       },
     )
-  })
+  }, choice)
   expect(frames).toEqual({ intermediateHeight: true, duplicated: false })
-  const transcriptFile = page.locator('[data-slot="file-block"] [data-attachment-name="draft.txt"]') // prettier-ignore
+  const transcriptFile = page.locator(
+    '[data-slot="file-block"] [data-attachment-name="draft.txt"]',
+  ) // prettier-ignore
   await expect(transcriptFile).toBeVisible()
   await expect(editor).toHaveText('')
   await expect(sendingButton(page)).toBeVisible()
@@ -368,7 +516,7 @@ test('collapses the composer strip when sending and restores it if registration 
   await page.evaluate(() =>
     window.dispatchEvent(
       new CustomEvent('complete-attachment-registration', { detail: false }),
-    ),
+    )
   )
   await expect(transcriptFile).toHaveCount(0)
   await expect(editor).toHaveText('Restore my draft')
@@ -377,13 +525,10 @@ test('collapses the composer strip when sending and restores it if registration 
   ).toBeVisible()
 })
 
-test('retries final delivery with the staged file and leaves newer composer text intact', async ({
-  page,
-}) => {
+test('retries final delivery with the staged file and leaves newer composer text intact', async ({ page }) => {
   let uploads = 0
-  await page.route('**/composer-upload', (route) =>
-    route.fulfill({ json: { storageId: `staged-${++uploads}` } }),
-  )
+  await page.route('**/composer-upload',
+    (route) => route.fulfill({ json: { storageId: `staged-${++uploads}` } }))
   const editor = await openSendFixture(page)
   await picker(page).setInputFiles({
     name: 'restore.txt',
@@ -391,6 +536,7 @@ test('retries final delivery with the staged file and leaves newer composer text
     buffer: Buffer.from('restore'),
   })
   await sendButton(page).click()
+  await embeddingDialog(page).getByRole('button', { name: 'Embed', exact: true }).click()
   await expect(editor).toHaveText('')
   await editor.fill('New draft')
   const file = page.getByRole('button', { name: 'Preview restore.txt' })
@@ -405,11 +551,12 @@ test('retries final delivery with the staged file and leaves newer composer text
   await page.getByRole('button', { name: 'Retry message' }).click()
   await expect(async () => {
     const mutations = await page.getByTestId('approval-mutations').textContent()
-    expect(
-      JSON.parse(mutations ?? '[]').filter(
-        ({ name }: { name: string }) => name === 'chat:sendMessage',
-      ),
-    ).toHaveLength(2)
+    const calls = JSON.parse(mutations ?? '[]').filter(
+      ({ name }: { name: string }) => name === 'chat:sendMessage',
+    )
+    expect(calls).toHaveLength(2)
+    expect(calls[0].args.attachments).toEqual(calls[1].args.attachments)
+    expect(calls[1].args.attachments[0].embed).toBe(true)
   }).toPass()
   await completeSend(page, true)
   await expect(
@@ -418,16 +565,14 @@ test('retries final delivery with the staged file and leaves newer composer text
   expect(uploads).toBe(1)
 })
 
-test('keeps a failed file inline, retries only that file, and discards the pending message', async ({
-  page,
-}) => {
+test('keeps a failed file inline, retries only that file, and discards the pending message', async ({ page }) => {
   const attempts = new Map<string, number>()
   await page.route('**/composer-upload', async (route) => {
     const type = route.request().headers()['content-type']
     const attempt = (attempts.get(type) ?? 0) + 1
     attempts.set(type, attempt)
     await route.fulfill(
-      type === 'text/markdown'
+      type === 'application/octet-stream'
         ? { status: 500 }
         : { json: { storageId: 'staged' } },
     )
@@ -438,17 +583,18 @@ test('keeps a failed file inline, retries only that file, and discards the pendi
     {
       name: 'bad.txt',
       mimeType: 'text/markdown',
-      buffer: Buffer.from('fails'),
+      buffer: Buffer.from([0]),
     },
   ])
   await sendButton(page).click()
+  await keepLocal(page).click()
   await expect(editor).toHaveText('')
   const row = page.locator('[data-slot="file-block"]')
   const failed = row.locator('[data-attachment-name="bad.txt"]')
   await expect(row.getByText('good.txt')).toBeVisible()
   await expect(failed.getByText('Upload failed (HTTP 500)')).toBeVisible()
   await failed.getByRole('button', { name: 'Retry upload for bad.txt' }).click()
-  await expect.poll(() => attempts.get('text/markdown')).toBe(2)
+  await expect.poll(() => attempts.get('application/octet-stream')).toBe(2)
   await expect(failed.getByText('Upload failed (HTTP 500)')).toBeVisible()
   expect(attempts.get('text/plain')).toBe(1)
   await expect(
@@ -461,9 +607,7 @@ test('keeps a failed file inline, retries only that file, and discards the pendi
   )
 })
 
-test('retries a failed send without replacing newer composer text', async ({
-  page,
-}) => {
+test('retries a failed send without replacing newer composer text', async ({ page }) => {
   const editor = await openSendFixture(page)
   await editor.fill('Original message')
   await sendButton(page).click()
@@ -489,9 +633,7 @@ test('retries a failed send without replacing newer composer text', async ({
   await expect(editor).toHaveText('New draft')
 })
 
-test('navigates a mixed gallery in strip order and stops at both ends', async ({
-  page,
-}) => {
+test('navigates a mixed gallery in strip order and stops at both ends', async ({ page }) => {
   await page.goto('/?fixture=empty-chat')
   const image = await imageFile(page)
   const buffer = await readFile(clipUrl)
@@ -521,9 +663,7 @@ test('navigates a mixed gallery in strip order and stops at both ends', async ({
   await expect(video).toHaveJSProperty('muted', true)
   await expect(video).toHaveCSS('opacity', '1')
   await expect
-    .poll(() =>
-      video.evaluate((element: HTMLVideoElement) => element.currentTime),
-    )
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
     .toBeGreaterThan(0)
   await expect(video).toHaveJSProperty('paused', false)
   const playingVideo = await video.elementHandle()
@@ -539,10 +679,6 @@ test('navigates a mixed gallery in strip order and stops at both ends', async ({
   await next.click()
   await expect(video).toHaveJSProperty('paused', false)
   await page.keyboard.press('ArrowRight')
-  await expect(dialog.getByRole('status')).toHaveText(
-    'Could not load broken.webm',
-  )
-  await page.keyboard.press('ArrowRight')
   await expect(next).toBeDisabled()
   await expect(dialog.getByRole('img', { name: 'screen.png' })).toBeVisible()
   await page.keyboard.press('ArrowRight')
@@ -552,19 +688,18 @@ test('navigates a mixed gallery in strip order and stops at both ends', async ({
   await expect(dialog).toBeHidden()
   await expect(videoThumb).toBeFocused()
   await expect(editor).toHaveText('/')
+  await expect(composer(page).getByText('broken.webm')).toBeVisible()
 })
 
-test('uses a blurred video placeholder until the first frame loads', async ({
-  page,
-}) => {
+test('uses a blurred video placeholder until the first frame loads', async ({ page }) => {
   const buffer = await readFile(clipUrl)
-  const { promise: waiting, resolve: releaseVideo } =
-    Promise.withResolvers<void>()
+  const { promise: waiting, resolve: releaseVideo } = Promise.withResolvers<void>()
   await page.addInitScript(() => {
     const play = HTMLMediaElement.prototype.play
-    HTMLMediaElement.prototype.play = function () {
-      if (this.closest('[data-slot="media-viewer"]'))
+    HTMLMediaElement.prototype.play = function() {
+      if (this.closest('[data-slot="media-viewer"]')) {
         this.src = '/delayed-clip.webm'
+      }
       return play.call(this)
     }
   })
@@ -598,9 +733,7 @@ test('uses a blurred video placeholder until the first frame loads', async ({
   await expect(video).toHaveCSS('filter', 'none')
 })
 
-test('opens a single-item viewer over the expanded composer', async ({
-  page,
-}) => {
+test('opens a single-item viewer over the expanded composer', async ({ page }) => {
   await page.goto('/?fixture=empty-chat')
   await picker(page).setInputFiles(await imageFile(page))
   await page.getByRole('button', { name: 'Full screen', exact: true }).click()
@@ -636,11 +769,16 @@ test('opens a single-item viewer over the expanded composer', async ({
   await expect(
     expanded.getByRole('button', { name: 'Preview blocked.txt' }),
   ).toHaveCount(0)
+
+  await expanded.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(keepLocal(page)).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(embeddingDialog(page)).toBeHidden()
+  await expect(expanded.getByRole('button', { name: 'Preview inside.txt' }))
+    .toBeVisible()
 })
 
-test('appends file drops from the chat and desktop sidebar and ignores link drags', async ({
-  page,
-}) => {
+test('appends file drops from the chat and desktop sidebar and ignores link drags', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/?fixture=empty-chat&withNavigation')
   const heading = page.getByRole('heading', { name: 'What’s on your mind?' })
@@ -657,12 +795,9 @@ test('appends file drops from the chat and desktop sidebar and ignores link drag
     const { left, top } = element.getBoundingClientRect()
     return { clientX: left + 8, clientY: top + 2 }
   })
-  const dropCursor = page.locator(
-    '.prosemirror-dropcursor-block, .prosemirror-dropcursor-inline',
-  )
   await editor.dispatchEvent('dragover', { ...coords, dataTransfer })
   await expect(overlay).toBeVisible()
-  await expect(dropCursor).toHaveCount(0)
+  await expect(dropCursor(page)).toHaveCount(0)
   await editor.dispatchEvent('dragleave', { dataTransfer })
   await expect(overlay).toBeHidden()
 
@@ -672,7 +807,7 @@ test('appends file drops from the chat and desktop sidebar and ignores link drag
     return transfer
   })
   await editor.dispatchEvent('dragover', { ...coords, dataTransfer: text })
-  await expect(dropCursor).toBeVisible()
+  await expect(dropCursor(page)).toBeVisible()
   await expect(overlay).toBeHidden()
   await editor.dispatchEvent('dragleave', { dataTransfer: text })
 
@@ -706,9 +841,34 @@ test('appends file drops from the chat and desktop sidebar and ignores link drag
   await expect(files).toHaveCount(3)
 })
 
-test('keeps attachment-only drafts and blocks drops only during review', async ({
-  page,
-}) => {
+test('attaches files dropped directly on composer text', async ({ page }) => {
+  await page.goto('/?fixture=empty-chat')
+  const editor = composer(page).locator('[contenteditable="true"]')
+  await editor.fill('Keep this draft')
+  const dataTransfer = await textTransfer(page, ['over-text.txt'])
+  const paragraph = editor.locator('p').first()
+
+  const drag = (type: 'dragover' | 'drop') =>
+    paragraph.evaluate((element, { type, dataTransfer }) => {
+      const { left, top } = element.getBoundingClientRect()
+      element.firstChild!.dispatchEvent(new DragEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: left + 8,
+        clientY: top + 2,
+        dataTransfer,
+      }))
+    }, { type, dataTransfer })
+
+  await drag('dragover')
+  await expect(dropOverlay(page)).toBeVisible()
+  await expect(dropCursor(page)).toHaveCount(0)
+  await drag('drop')
+  await expect(page.getByRole('button', { name: 'Preview over-text.txt' })).toBeVisible()
+  await expect(editor).toHaveText('Keep this draft')
+})
+
+test('keeps attachment-only drafts and blocks drops only during review', async ({ page }) => {
   await page.goto(
     '/?fixture=subagent-approvals&id=parent&history&delayedApprovals',
   )
@@ -727,9 +887,7 @@ test('keeps attachment-only drafts and blocks drops only during review', async (
     composer.getByRole('button', { name: 'Preview offscreen.txt' }),
   ).toBeInViewport()
 
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('release-approvals')),
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event('release-approvals')))
   const review = page.getByRole('button', {
     name: 'Review approval',
     exact: true,
@@ -760,9 +918,7 @@ test('keeps attachment-only drafts and blocks drops only during review', async (
   ).toBeInViewport()
 })
 
-test('keeps pending approval accessible with the dock hidden or visible', async ({
-  page,
-}) => {
+test('keeps pending approval accessible with the dock hidden or visible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(
     '/?fixture=subagent-approvals&id=parent&history&delayedApprovals&typing=5',
@@ -773,9 +929,7 @@ test('keeps pending approval accessible with the dock hidden or visible', async 
   await page.mouse.wheel(0, -4000)
   await expect(composer).toHaveAttribute('inert', '')
 
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('release-approvals')),
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event('release-approvals')))
   const review = page.getByRole('button', {
     name: 'Review approval',
     exact: true,

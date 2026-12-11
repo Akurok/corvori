@@ -1,13 +1,9 @@
-import { CHECK_PATHS_TOOL_NAME, READ_FILE_TOOL_NAME } from '@cv/core/const'
-import type { ToolApprovals } from '@cv/core/types/tools'
+import { scopedShellOperands } from '@cv/core/shell/scoped-operands'
+import * as ToolNames from '@cv/core/tool-names'
 import type { PathCheckResult } from '@cv/core/workspace/path-policy'
 import { defaultShellDirectory } from '@cv/core/workspace/personal'
 
-import {
-  analyzeShellPathCandidates,
-  isToolAutoApproved,
-  isUnrestrictedAccess,
-} from '../../lib/tool/approval'
+import { analyzeShellPathCandidates, isUnrestrictedAccess } from '../../lib/tool/approval'
 import type { WorkspaceToolContext } from './context'
 import { callMcpTool } from './mcp'
 
@@ -27,7 +23,7 @@ export async function checkToolPaths(
   options: PathCheckOptions = {},
 ): Promise<PathCheckResult | null> {
   try {
-    const text = await callMcpTool(CHECK_PATHS_TOOL_NAME, {
+    const text = await callMcpTool(ToolNames.CHECK_PATHS_TOOL_NAME, {
       sessionId: context.sessionId,
       workspaceId: context.workspaceId,
       workspace: context.workspace,
@@ -57,15 +53,35 @@ export async function checkShellToolPaths(
   const { candidates, complete, fileLoop, sessionPaths } =
     analyzeShellPathCandidates(command)
   if (!complete) return null
-  return checkToolPaths(candidates, context, allowedPaths, {
-    cwd,
-    fileLoop,
-    ...(sessionPaths && { sessionPaths, shell: context.shell }),
+  const scoped = [
+    ...new Set(
+      scopedShellOperands(command, context.shell).map(({ path }) => path),
+    ),
+  ]
+  const ordinary = await checkToolPaths(
+    candidates.filter((path) => !scoped.includes(path)),
+    context,
+    allowedPaths,
+    {
+      cwd,
+      fileLoop,
+      ...(sessionPaths && { sessionPaths, shell: context.shell }),
+    },
+  )
+  if (!scoped.length || !ordinary) return ordinary
+  const aliases = await checkToolPaths(scoped, context, allowedPaths, {
+    literal: true,
   })
+  if (!aliases) return null
+  return {
+    ...ordinary,
+    complete: ordinary.complete && aliases.complete,
+    resolved: [...ordinary.resolved, ...aliases.resolved],
+    uncovered: [...new Set([...ordinary.uncovered, ...aliases.uncovered])],
+  }
 }
 
 export async function fileNeedsApproval(
-  name: string,
   path: string,
   context: WorkspaceToolContext,
 ): Promise<boolean> {
@@ -74,18 +90,7 @@ export async function fileNeedsApproval(
   const result = await checkToolPaths([path], context, approvals?.paths, {
     literal: true,
   })
-  return fileApprovalRequired(name, result, approvals)
-}
-
-export function fileApprovalRequired(
-  name: string, result: PathCheckResult | null, approvals?: ToolApprovals,
-) {
   const target = result?.resolved[0]
   if (!result?.complete || !target) return true
-  if (target.allowed) return false
-  if (target.forbidden || target.outside) return true
-  return (
-    name !== READ_FILE_TOOL_NAME &&
-    !isToolAutoApproved(name, undefined, approvals)
-  )
+  return !target.allowed && (target.forbidden || target.outside)
 }

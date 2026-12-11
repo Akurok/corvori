@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { ArrowLeftRightIcon } from 'lucide-react'
+import { ArrowLeftRightIcon } from '@/components/ui/icons'
 
 import { Dialog } from './dialog'
 import { QuickTooltip } from './quick-tooltip'

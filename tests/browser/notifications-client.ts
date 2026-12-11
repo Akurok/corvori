@@ -37,7 +37,7 @@ export function addApproval(file = false, sessionId = 'approval-chat') {
       kind: 'approval_required',
       status: 'unread',
       preview: file
-        ? 'write_file: `src/server.ts`'
+        ? 'write_file: `../shared/server.ts`'
         : 'Start the [local sidecar](https://example.test/sidecar) test server',
       approval: {
         streamId: 'stream',
@@ -61,7 +61,7 @@ export function addApproval(file = false, sessionId = 'approval-chat') {
           action: 'allow-session',
           label: 'Allow for this session',
           description: file
-            ? 'Allow edits for this session'
+            ? 'Allow access and edits to these paths for this session'
             : 'Allow for this session: `bun run`',
         },
         { action: 'deny', label: 'Deny' },

@@ -1,19 +1,9 @@
 import type { PollResult } from '@cv/core/shell/job-protocol'
-import {
-  type DockerEngine,
-  prepareDockerPreview,
-} from '@cv/sidecar/shell/sandbox/docker-preview'
+import { type DockerEngine, prepareDockerPreview } from '@cv/sidecar/shell/sandbox/docker-preview'
 import { projectDockerWorkspace } from '@cv/sidecar/shell/sandbox/docker-projection'
 import { expect, test } from 'bun:test'
 import { execFile } from 'node:child_process'
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -46,8 +36,7 @@ async function fixture() {
 }
 
 test('Docker publishes only authorized regular-file edits', async () => {
-  const { directory, temporary, source, hidden, readonly, root, policy } =
-    await fixture()
+  const { directory, temporary, source, hidden, readonly, root, policy } = await fixture()
   try {
     const view = await projectDockerWorkspace(temporary, policy)
     await expect(readFile(view.staged(hidden))).rejects.toMatchObject({
@@ -75,8 +64,12 @@ test('Docker publication preserves a host change made after the job started', as
     const view = await projectDockerWorkspace(temporary, policy)
     await writeFile(view.staged(source), 'container edit')
     await writeFile(join(view.staged(root), 'new.txt'), 'container addition')
-    await writeFile(source, 'host edit')
-    await expect(view.publish()).rejects.toThrow(
+    const added = join(root, 'new.txt')
+    await expect(view.publish(undefined, async (targets, apply) => {
+      expect(targets.sort()).toEqual([source, added].sort())
+      await writeFile(source, 'host edit')
+      await apply()
+    })).rejects.toThrow(
       'Workspace changed during the Docker job',
     )
     expect(await readFile(source, 'utf8')).toBe('host edit')
@@ -105,11 +98,11 @@ function initializeGit(cwd: string) {
 
 function dockerCommand(readOnly: boolean) {
   return (
-    'set -e; test ! -e private.txt; test ! -e PRIVATE.TXT; test ! -e ../sibling.txt; ' +
-    (readOnly
+    'set -e; test ! -e private.txt; test ! -e PRIVATE.TXT; test ! -e ../sibling.txt; '
+    + (readOnly
       ? 'git --no-optional-locks status --short --untracked-files=no; if (echo changed > file.txt) 2>/dev/null; then exit 1; fi; '
-      : 'printf updated > file.txt; ') +
-    'cat file.txt'
+      : 'printf updated > file.txt; ')
+    + 'cat file.txt'
   )
 }
 

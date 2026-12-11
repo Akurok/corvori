@@ -3,20 +3,15 @@
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { sanitizeChatError } from '../../errors'
-import type { StreamExecutionArgs } from '../../validators/streams'
-import { resumeOperations } from '../mcp/operations/actions'
+import type { StreamCommand, StreamExecutionArgs } from '../../validators/streams'
 import { waitForPendingHistory } from '../promptEvaluation/historyWait'
 import { compactBeforeDispatch } from './engineCompaction'
-import { prepare } from './engineSetup'
-import { resumeShellWaits } from './engineShellWait'
-import { consumeProviderStep } from './engineStep'
-import { ProviderStreamFailure } from './engineStep'
+import { finishProviderStep, handoffStream, honorSoftStop } from './engineProgress'
+import { prepare, type PreparedStreamStep } from './engineSetup'
+import { consumeProviderStep, ProviderStreamFailure } from './engineStep'
+import { resumeToolBatch, resumeToolWaits } from './engineToolBatch'
 import type { ProviderHistorySnapshot } from './historySnapshot'
-import {
-  getAutoCompactRetryDelay,
-  getProviderRetryDelay,
-  mediaRetryReason,
-} from './retry'
+import { getAutoCompactRetryDelay, getProviderRetryDelay, mediaRetryReason } from './retry'
 
 // Max steps before the turn is handed off to a new action
 const MAX_STEPS = 50
@@ -28,218 +23,135 @@ const MAX_STEPS = 50
 // in-flight step itself (see watchForStop).
 const STREAM_WINDOW_MS = 5 * 60 * 1000
 
+type StreamRun = {
+  command: StreamCommand
+  windowDeadline: number
+  attempt: number
+  hasGeneratedOutput: boolean
+  lastSetup: PreparedStreamStep | null
+}
+
 export async function _stream(ctx: ActionCtx, execution: StreamExecutionArgs) {
-  const claimed = await ctx.runMutation(internal.streams._claim, { ...execution }) // prettier-ignore
+  const claimed = await ctx.runMutation(internal.streams._claim, execution)
   if (!claimed) return
 
-  const historySnapshot: ProviderHistorySnapshot = {}
-  let attempt = claimed.attempt
-  let hasGeneratedOutput = false
-  let lastSetup: Awaited<ReturnType<typeof prepare>> = null
-  const windowDeadline = Date.now() + STREAM_WINDOW_MS
-
+  const run: StreamRun = {
+    command: claimed.command,
+    windowDeadline: Date.now() + STREAM_WINDOW_MS,
+    attempt: claimed.attempt,
+    hasGeneratedOutput: false,
+    lastSetup: null,
+  }
   try {
-    for (let step = 0; step < MAX_STEPS; step++) {
-      if (await honorSoftStop(ctx, execution)) return
-
-      // Hand off between steps to stay below the deadline
-      if (Date.now() >= windowDeadline) {
-        await ctx.runMutation(internal.streams._handoff, { ...execution })
-        return
-      }
-
-      const settled = await resumeOperations(ctx, execution, windowDeadline)
-      const shell = settled
-        ? await resumeShellWaits(ctx, execution, windowDeadline)
-        : 'pending'
-      if (shell === 'pending') {
-        await ctx.runMutation(internal.streams._handoff, execution)
-        return
-      }
-      if (shell === 'settled') {
-        const suspension = await ctx.runMutation(
-          internal.streams._suspendStep,
-          execution,
-        )
-        if (suspension !== 'continue') return
-        await recordStep(ctx, execution, true)
-        if (!(await ctx.runMutation(internal.streams._continue, execution)))
-          return
-      }
-
-      if (!(await waitForPendingHistory(ctx, execution, windowDeadline))) return
-
-      const setup = await prepare(
-        ctx,
-        execution,
-        historySnapshot,
-        windowDeadline,
-      )
-      if (!setup) return
-      lastSetup = setup
-      if (await compactBeforeDispatch(ctx, execution, setup)) return
-
-      const result = await consumeProviderStep(
-        ctx,
-        execution,
-        setup,
-        windowDeadline,
-      )
-      if (result.shouldContinue === null) return
-
-      const {
-        shouldContinue,
-        titleText,
-        hasOutput,
-        usage,
-        awaitingApproval,
-        awaitingQuestions,
-        awaitingTasks,
-        awaitingYield,
-      } = result
-
-      hasGeneratedOutput = hasGeneratedOutput || hasOutput.value
-
-      await ctx.runMutation(internal.streams._saveMeta, {
-        ...execution,
-        duration: hasOutput.duration,
-        toolErrors: hasOutput.toolErrors,
-        warnings: hasOutput.warnings,
-        usage,
-        providerRequestId: setup.cacheDiagnostics?.requestId(),
-        titleText,
-      })
-
-      const pendingMcp = await ctx.runQuery(
-        internal.mcpOperations._pending,
-        execution,
-      )
-      if (
-        pendingMcp.length ||
-        (await ctx.runQuery(internal.shellJobs._pendingWaits, execution))
-      ) {
-        await ctx.runMutation(internal.streams._handoff, execution)
-        return
-      }
-
-      // A final provider step is still a normal completion. Otherwise stop at
-      // this safe seam before suspending, retrying, or starting another step.
-      if (shouldContinue && (await honorSoftStop(ctx, execution))) return
-
-      const needsSuspension =
-        awaitingApproval || awaitingQuestions || awaitingTasks || awaitingYield
-      if (needsSuspension) {
-        const suspended = await ctx.runMutation(internal.streams._suspendStep, {
-          ...execution,
-        })
-        if (suspended === 'abort') return
-        if (suspended === 'suspended') {
-          return
-        }
-      }
-
-      if (!shouldContinue) {
-        await recordStep(ctx, execution, false)
-        if (
-          claimed.command.kind !== 'compact' ||
-          !claimed.command.thresholdResume
-        ) {
-          const { finishStreamChanges } = await import('../changes/actions')
-          await finishStreamChanges(ctx, execution)
-        }
-        await ctx.runMutation(internal.streams._complete, { ...execution })
-        return
-      }
-
-      // Tool/task output is settled and the model will continue. This is the
-      // safe seam for mode notes and interval reminders to interrupt the turn.
-      await recordStep(ctx, execution, true)
-
-      const continued = await ctx.runMutation(internal.streams._continue, {
-        ...execution,
-      })
-      if (!continued) return
-
-      attempt = 0
-    }
-
-    // Hand off once the max step count is reached
-    await ctx.runMutation(internal.streams._handoff, { ...execution })
-  } catch (err) {
-    const failure = err instanceof ProviderStreamFailure ? err : undefined
-    const error = failure ? failure.error : err
-
-    hasGeneratedOutput = hasGeneratedOutput || (failure?.hasOutput ?? false)
-
-    // Once the timeout has elapsed, provider errors do not start another
-    // attempt or handoff; preserve the completed part of the step and stop.
-    if (await honorSoftStop(ctx, execution)) return
-
-    if (failure?.deadlineHit) {
-      // Our own time window elapsed, hand off the turn
-      await ctx.runMutation(internal.streams._handoff, { ...execution })
-      return
-    }
-
-    const failedStepHasOutput = failure
-      ? failure.hasOutput && !failure.hasReplayableToolOutput
-      : hasGeneratedOutput
-
-    const retryOptions = {
-      error,
-      retryAttempt: attempt + 1,
-      hasOutput: failedStepHasOutput,
-      aborted: failure?.aborted ?? false,
-    }
-
-    const retriedWithoutMedia = await retryWithoutMedia(
-      ctx,
-      execution,
-      lastSetup,
-      failedStepHasOutput,
-      error,
-    )
-    if (retriedWithoutMedia) return
-
-    const retryDelay =
-      claimed.command.kind === 'compact' && claimed.command.autoCompact
-        ? getAutoCompactRetryDelay(retryOptions)
-        : getProviderRetryDelay(retryOptions)
-
-    if (retryDelay !== null) {
-      await ctx.runMutation(internal.streams._scheduleRetry, {
-        ...execution,
-        retryAt: Date.now() + retryDelay,
-        retryError: sanitizeChatError(error),
-      })
-
-      return
-    }
-    await ctx.runMutation(internal.streams._fail, {
-      ...execution,
-      message: sanitizeChatError(error),
-    })
+    await runStreamSteps(ctx, execution, run)
+  } catch (error) {
+    await recoverStreamFailure(ctx, execution, run, error)
   }
 }
 
-async function honorSoftStop(ctx: ActionCtx, execution: StreamExecutionArgs) {
-  const state = await ctx.runQuery(internal.streams._getStopState, {
-    ...execution,
-  })
-  if (state === 'active') return false
-  if (state === 'requested')
-    await ctx.runMutation(internal.streams._honorSoftStop, { ...execution })
-  return true
-}
-
-function recordStep(
+async function runStreamSteps(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
-  interruptible: boolean,
+  run: StreamRun,
 ) {
-  return ctx.runMutation(internal.streams._recordStep, {
+  const history: ProviderHistorySnapshot = {}
+  const { windowDeadline, command } = run
+  for (let step = 0; step < MAX_STEPS; step++) {
+    if (!(await readyForStep(ctx, execution, windowDeadline))) return
+
+    const setup = await prepare(ctx, execution, history, windowDeadline)
+    if (!setup) return
+    run.lastSetup = setup
+
+    const batch = await resumeToolBatch(ctx, execution, setup, windowDeadline)
+    if (batch === 'stop') return
+    if (batch === 'reload') continue
+    if (await compactBeforeDispatch(ctx, execution, setup)) return
+
+    const result = await consumeProviderStep(ctx, execution, setup,
+      windowDeadline)
+    if (result.shouldContinue === null) return
+    run.hasGeneratedOutput ||= result.hasOutput.value
+
+    if (!(await finishProviderStep(ctx, execution, command, setup, result))) {
+      return
+    }
+    run.attempt = 0
+  }
+
+  await handoffStream(ctx, execution)
+}
+
+async function readyForStep(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  windowDeadline: number,
+) {
+  if (await honorSoftStop(ctx, execution)) return false
+  if (Date.now() >= windowDeadline) {
+    await handoffStream(ctx, execution)
+    return false
+  }
+  if (!(await resumeToolWaits(ctx, execution, windowDeadline))) return false
+  return waitForPendingHistory(ctx, execution, windowDeadline)
+}
+
+async function recoverStreamFailure(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  run: StreamRun,
+  cause: unknown,
+) {
+  // Preserve the completed part of the step if a soft stop was requested.
+  if (await honorSoftStop(ctx, execution)) return
+
+  const failure = cause instanceof ProviderStreamFailure ? cause : undefined
+  if (failure?.deadlineHit) {
+    await handoffStream(ctx, execution)
+    return
+  }
+
+  const error = failure ? failure.error : cause
+  const hasOutput = failure
+    ? failure.hasOutput && !failure.hasReplayableToolOutput
+    : run.hasGeneratedOutput
+  if (
+    await retryWithoutMedia(ctx, execution, run.lastSetup, hasOutput, error)
+  ) {
+    return
+  }
+
+  const retryOptions = {
+    error,
+    retryAttempt: run.attempt + 1,
+    hasOutput,
+    aborted: failure?.aborted ?? false,
+  }
+  const delay = run.command.kind === 'compact' && run.command.autoCompact
+    ? getAutoCompactRetryDelay(retryOptions)
+    : getProviderRetryDelay(retryOptions)
+  const formatError = failure ? run.lastSetup?.resolved.formatError : undefined
+  const message = (formatError ?? sanitizeChatError)(error)
+  await scheduleRetryOrFail(ctx, execution, message, delay)
+}
+
+async function scheduleRetryOrFail(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  message: string,
+  delay: number | null,
+) {
+  if (delay !== null) {
+    await ctx.runMutation(internal.streams._scheduleRetry, {
+      ...execution,
+      retryAt: Date.now() + delay,
+      retryError: message,
+    })
+    return
+  }
+  await ctx.runMutation(internal.streams._fail, {
     ...execution,
-    interruptible,
+    message,
   })
 }
 
@@ -247,7 +159,7 @@ function recordStep(
 async function retryWithoutMedia(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
-  setup: Awaited<ReturnType<typeof prepare>>,
+  setup: PreparedStreamStep | null,
   stepHasOutput: boolean,
   error: unknown,
 ) {
@@ -259,9 +171,8 @@ async function retryWithoutMedia(
   })
   if (!reason) return false
 
-  const hasActiveMedia =
-    setup.hasActiveMedia ||
-    (await ctx.runQuery(internal.streams._hasActiveMedia, execution))
+  const hasActiveMedia = setup.hasActiveMedia
+    || (await ctx.runQuery(internal.streams._hasActiveMedia, execution))
   if (!hasActiveMedia) return false
 
   await ctx.runMutation(internal.streams._omitActiveMedia, execution)

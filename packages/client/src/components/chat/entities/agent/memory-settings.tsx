@@ -28,8 +28,7 @@ export function MemorySettings({ form, agentId }: MemorySettingsProps) {
             description='Recall facts across conversations. People in shared chats can see the recalled excerpts.'
             onCheckedChange={enabled => {
               if (enabled && field.value === null) {
-                form.setValue('tools',
-                  enableMemoryTools(form.getValues('tools')), {
+                form.setValue('tools', enableMemoryTools(form.getValues('tools')), {
                   shouldDirty: true,
                 })
               }
@@ -58,9 +57,8 @@ export function MemorySettings({ form, agentId }: MemorySettingsProps) {
 }
 
 function MemoryBank({ agentId }: { agentId: Id<'agents'> }) {
-  const { results, status, loadMore } = usePaginatedQuery(api.memories.list, {
-    agentId,
-  }, { initialNumItems: 20 })
+  const { results, status, loadMore } = usePaginatedQuery(api.memories.list, { agentId },
+    { initialNumItems: 20 })
   const mutate = useMutation(api.memories.change)
   const [editing, setEditing] = useState<Doc<'agentMemories'>>()
   const [text, setText] = useState('')

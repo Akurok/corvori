@@ -1,7 +1,12 @@
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { expect, test } from '@playwright/test'
+
+const docsSelection = mcpToolSelectionKey({ id: 'docs' }, { name: 'lookup' })
+const offlineSelection = mcpToolSelectionKey({ id: 'offline' }, { name: 'lookup' })
 
 const labels = [
   'Ask questions',
+  'Wait',
   'Read attachments',
   'Process attachments',
   'Delegate tasks',
@@ -32,7 +37,26 @@ test('only the active tool settings panel scrolls below fixed tab triggers', asy
     .toBeGreaterThan(0)
   expect(await triggerBounds()).toEqual(initialBounds)
 
-  await tabs.getByRole('tab', { name: 'MCP' }).click()
+  const mcpTab = tabs.getByRole('tab', { name: 'MCP' })
+  const { scrollTop, fadingPositions, hidden } = await mcpTab.evaluate(
+    async (button, panelId) => {
+      const panel = document.getElementById(panelId!)!
+      const scrollTop = panel.scrollTop
+      const fadingPositions: number[] = []
+      ;(button as HTMLButtonElement).click()
+      for (let frame = 0; frame < 60 && !panel.hidden; frame++) {
+        await new Promise(requestAnimationFrame)
+        const opacity = Number(getComputedStyle(panel).opacity)
+        if (!panel.hidden && opacity > 0 && opacity < 1) {
+          fadingPositions.push(panel.scrollTop)
+        }
+      }
+      return { scrollTop, fadingPositions, hidden: panel.hidden }
+    },
+    await tools.getAttribute('id'),
+  )
+  expect(new Set(fadingPositions)).toEqual(new Set([scrollTop]))
+  expect(hidden).toBe(true)
   const mcp = page.getByRole('tabpanel', { name: 'MCP' })
   await expect(mcp.getByRole('checkbox', { name: 'Docs lookup' })).toBeVisible()
   expect(await mcp.evaluate((panel) => panel.scrollHeight)).toBe(
@@ -57,7 +81,6 @@ test('approval settings are visible and editable in the Approvals tab', async ({
   await approvals.click()
   const panel = page.getByRole('tabpanel', { name: 'Approvals', exact: true })
   await expect(panel).toBeVisible()
-  await panel.getByRole('checkbox', { name: 'write_file', exact: true }).check()
   await panel
     .getByRole('textbox', { name: 'Command prefix', exact: true })
     .fill('bun test')
@@ -70,8 +93,8 @@ test('approval settings are visible and editable in the Approvals tab', async ({
   await page.getByRole('tab', { name: 'Tools', exact: true }).click()
   await approvals.click()
   await expect(
-    panel.getByRole('checkbox', { name: 'write_file', exact: true }),
-  ).toBeChecked()
+    panel.getByRole('button', { name: 'Remove bun test', exact: true }),
+  ).toBeVisible()
   await panel
     .getByRole('button', { name: 'Remove bun test', exact: true })
     .click()
@@ -105,7 +128,7 @@ test('readable capability labels and master selection persist independently of e
   await page.getByRole('checkbox', { name: 'Docs lookup', exact: true }).click()
   await page.getByRole('tab', { name: 'Tools', exact: true }).click()
   await all.click()
-  await expect(page.getByLabel('Saved selection')).toHaveText('["docs_lookup"]')
+  await expect(page.getByLabel('Saved selection')).toHaveText(JSON.stringify([docsSelection]))
   for (const label of labels)
     await expect(
       page.getByRole('checkbox', { name: label, exact: true }),
@@ -131,7 +154,7 @@ test('readable capability labels and master selection persist independently of e
     page.getByRole('checkbox', { name: 'Skills', exact: true }),
   ).toBeChecked()
   await expect(page.getByLabel('Saved selection')).toHaveText(
-    '["mcp_access","skills","docs_lookup"]',
+    JSON.stringify(['mcp_access', 'skills', docsSelection]),
   )
 })
 
@@ -162,11 +185,10 @@ test('file editing and shell are grouped without selecting read access', async (
 test('the master checkbox preserves saved external choices absent from discovery', async ({
   page,
 }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      'tool-settings-fixture',
-      JSON.stringify(['offline_lookup', 'mcp_server:offline']),
-    ),
+  const choices = [offlineSelection, 'mcp_server:offline']
+  await page.addInitScript((selection) =>
+    localStorage.setItem('tool-settings-fixture', JSON.stringify(selection)),
+    choices,
   )
   await page.goto('/?fixture=tool-settings')
   const all = page.getByRole('checkbox', {
@@ -177,7 +199,7 @@ test('the master checkbox preserves saved external choices absent from discovery
   await expect(all).toBeChecked()
   await all.click()
   await expect(page.getByLabel('Saved selection')).toHaveText(
-    '["offline_lookup","mcp_server:offline"]',
+    JSON.stringify(choices),
   )
 })
 
@@ -198,4 +220,52 @@ test('attachment processing is an independent opt-in', async ({ page }) => {
   await page.getByRole('button', { name: 'Save selection' }).click()
   await page.reload()
   await expect(processing).toBeChecked()
+})
+
+test('built-in and MCP name clashes disable only the opposing checkbox', async ({ page }) => {
+  await page.goto('/?fixture=tool-settings&collision')
+  const toolsTab = page.getByRole('tab', { name: 'Tools', exact: true })
+  const mcpTab = page.getByRole('tab', { name: 'MCP', exact: true })
+  const builtin = page.getByRole('checkbox', { name: 'Web fetch', exact: true })
+  const external = page.getByRole('checkbox', {
+    name: 'web_fetch',
+    exact: true,
+  })
+
+  await builtin.check()
+  await mcpTab.click()
+  await expect(external).toBeDisabled()
+  await expect(external).not.toBeChecked()
+  await expect(external).toHaveAccessibleDescription(
+    'Fetch through the external MCP server. Tool name clashes with a built-in tool. Either rename this tool or disable the built-in one to enable it.',
+  )
+  const allMcp = page.getByRole('checkbox', {
+    name: 'All MCP tools',
+    exact: true,
+  })
+  await allMcp.check()
+  await expect(external).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Docs lookup' }))
+    .toBeChecked()
+
+  await toolsTab.click()
+  await builtin.uncheck()
+  await mcpTab.click()
+  await expect(external).toBeEnabled()
+  await expect(external).not.toBeChecked()
+  await external.check()
+
+  await toolsTab.click()
+  await expect(builtin).toBeDisabled()
+  await expect(builtin).toHaveAccessibleDescription(
+    /Tool name clashes with an enabled MCP tool/,
+  )
+  await page.getByRole('checkbox', { name: 'All built-in tools', exact: true })
+    .check()
+  await expect(builtin).not.toBeChecked()
+  await mcpTab.click()
+  await external.uncheck()
+  await toolsTab.click()
+  await expect(builtin).toBeEnabled()
+  await expect(builtin).not.toBeChecked()
 })

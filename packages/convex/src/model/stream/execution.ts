@@ -36,6 +36,10 @@ export async function cancelScheduledExecution(
   if (state.phase === 'awaiting_input' && state.yield?.jobId) {
     await ctx.scheduler.cancel(state.yield.jobId)
   }
+  if (stream.sleepWake) {
+    await ctx.scheduler.cancel(stream.sleepWake.jobId)
+    await ctx.db.patch(stream._id, { sleepWake: undefined })
+  }
 }
 
 type StreamOutput = {

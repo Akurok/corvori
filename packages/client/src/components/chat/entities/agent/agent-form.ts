@@ -13,6 +13,7 @@ import { snapshotTheme } from '@/lib/theme-worker'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import { createDefaultAgent } from '@cv/convex/model/defaults'
 import { ensurePromptMarkers } from '@cv/convex/model/prompt/markers'
+import type { ItemCategoryEdit } from '@cv/convex/validators/userCategories'
 import { normalizeSubagentOverrides } from '@cv/core/subagent-settings'
 import { normalizeToolSelection } from '@cv/core/tool-capabilities'
 import type {
@@ -76,12 +77,15 @@ export type AgentDocValues = {
 }
 
 /** The full agent settings form shape. */
-export type AgentFormValues = AgentDocValues & AgentPromptSets
+export type AgentFormValues = AgentDocValues & AgentPromptSets & {
+  categoryEdit: ItemCategoryEdit | null
+}
 
 /** The form's shape for an agent that does not exist yet. */
 export const EMPTY_AGENT_FORM: AgentFormValues = {
   name: '',
   description: '',
+  categoryEdit: null,
   prompts: ensurePromptMarkers([], AGENT_PROMPT_MARKERS),
   promptOrder: null,
   reminderPrompts: [],
@@ -130,6 +134,7 @@ export function agentToFormValues(
   return {
     name: agent.name,
     description: agent.description ?? '',
+    categoryEdit: null,
     prompts: ensurePromptMarkers(sets.prompts, AGENT_PROMPT_MARKERS),
     promptOrder: (agent.promptOrder as OrderedItem[] | undefined) ?? null,
     reminderPrompts: sets.reminderPrompts,
@@ -159,10 +164,7 @@ export function agentToFormValues(
   }
 }
 
-/**
- * Separates the two places the form persists to: the agent document, and the
- * prompt and reminder rows.
- */
+/** Splits the agent document fields from the prompt and reminder rows. */
 export function splitAgentForm(values: AgentFormValues): {
   doc: AgentDocValues
   sets: AgentPromptSets
@@ -172,6 +174,7 @@ export function splitAgentForm(values: AgentFormValues): {
     reminderPrompts,
     compactionPrompts,
     impersonationPrompts,
+    categoryEdit: _categoryEdit,
     ...doc
   } = values
 

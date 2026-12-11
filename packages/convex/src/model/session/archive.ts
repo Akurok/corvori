@@ -1,3 +1,5 @@
+import { EXEC_TOOL_PART_TYPE } from '@cv/core/tool-names'
+import { isSavedExecResult } from '@cv/core/workspace/exec'
 import type { Infer } from 'convex/values'
 
 import type { Id } from '../../_generated/dataModel'
@@ -229,7 +231,12 @@ function exportMessage(
 
 function sanitizeParts(parts: unknown[]) {
   return parts.map((part) => {
-    if (!isRecord(part) || part.type !== 'file') return part
+    if (!isRecord(part)) return part
+    if (part.type === EXEC_TOOL_PART_TYPE) {
+      const { storedExecResults: _stores, ...portable } = part
+      return isSavedExecResult(part) ? archiveExecResult(portable) : portable
+    }
+    if (part.type !== 'file') return part
 
     const filename =
       typeof part.filename === 'string' && part.filename.trim()
@@ -241,6 +248,32 @@ function sanitizeParts(parts: unknown[]) {
       text: `[Attachment omitted: ${filename}]`,
     }
   })
+}
+
+function archiveExecResult(part: Record<string, unknown>) {
+  const { execResultNumber: _number, outputRef: _ref, ...portable } = part
+  return {
+    ...portable,
+    output: JSON.stringify({
+      ...archiveResultPreview(part.output),
+      status: 'result_unavailable',
+      message: 'Saved exec results are available in their original session.',
+    }),
+  }
+}
+
+function archiveResultPreview(output: unknown) {
+  if (typeof output !== 'string') return
+  try {
+    const result: unknown = JSON.parse(output)
+    if (!isRecord(result)) return
+    const { bytes, preview } = result
+    if (typeof bytes === 'number' && typeof preview === 'string') {
+      return { bytes, preview }
+    }
+  } catch {
+    // Older or malformed archives can still be imported without a preview.
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

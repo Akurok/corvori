@@ -33,6 +33,8 @@ import { embed, embeddingInput } from './embeddings'
 import { drainEvaluations, evaluationRoutes } from './eval/operations'
 import { messageSchema, promptsSchema } from './eval/schemas'
 import { evaluateMessage, evaluatePrompts } from './eval/service'
+import { drainCells } from './exec/operations'
+import { execRoutes } from './exec/routes'
 import { ioError, sidecarError } from './http-errors'
 import {
   exportAgent,
@@ -69,6 +71,7 @@ import {
   validateSources,
   validateSourcesSchema,
 } from './mcp/workspace/context'
+import { resolveAliases, resolveAliasesSchema } from './mcp/workspace/resolve-aliases'
 import {
   cancelChatGPTSignIn,
   chatGPTModels,
@@ -112,6 +115,7 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.route('/toolkits', toolkitRoutes())
   app.route('/checkpoints', checkpointRoutes)
   app.route('/eval/operations', evaluationRoutes)
+  app.route('/workspace/exec', execRoutes)
 
   app.post('/providers/chatgpt/start', startChatGPTSignIn)
   app.post('/providers/chatgpt/status', chatGPTStatus)
@@ -321,6 +325,16 @@ export function createApp(authenticate: MiddlewareHandler) {
     }
   })
 
+  app.post('/workspace/resolve-aliases', async (c) => {
+    try {
+      return c.json(
+        await resolveAliases(resolveAliasesSchema.parse(await c.req.json())),
+      )
+    } catch (error) {
+      return ioError(c, error)
+    }
+  })
+
   app.post('/workspace/preview-diff', async (c) => {
     try {
       const input = previewDiffSchema.parse(await c.req.json())
@@ -337,7 +351,9 @@ export function createApp(authenticate: MiddlewareHandler) {
 
 if (import.meta.main) {
   const app = createApp(sidecarAuthentication(process.env.SIDECAR_SECRET))
-  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT })
+  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, ({ port }) => {
+    console.log(`Local server running on http://localhost:${port}`)
+  })
   let shuttingDown = false
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
@@ -346,7 +362,9 @@ if (import.meta.main) {
       killAllShellJobs()
       void mcpRegistry
         .close()
-        .then(() => Promise.all([drainMcpOperations(), drainEvaluations()]))
+        .then(() =>
+          Promise.all([drainMcpOperations(), drainEvaluations(), drainCells()])
+        )
         .then(
           () => server.close(() => process.exit(0)),
           () => {
@@ -356,5 +374,4 @@ if (import.meta.main) {
         )
     })
   }
-  console.log(`Local server running on http://localhost:${PORT}`)
 }

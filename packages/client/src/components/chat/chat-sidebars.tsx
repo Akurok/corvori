@@ -20,7 +20,7 @@ import {
   PanelLeftIcon,
   PanelRightIcon,
   SearchIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { memo } from 'react'
 import { useLocation } from 'wouter'
 

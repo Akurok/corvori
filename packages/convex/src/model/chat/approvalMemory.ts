@@ -1,10 +1,12 @@
-import { CALL_MCP_TOOL_NAME, MCP_PROTOCOL_TOOL_NAME, SHELL_TOOL_NAME } from '@cv/core/const'
+import { mcpExecutionSelectionKey } from '@cv/core/mcp-tool-selection'
+import { getCommand } from '@cv/core/approval-presentation'
+import * as ToolNames from '@cv/core/tool-names'
 import { mcpApprovalKey } from '@cv/core/types/mcp-catalog'
 import { mcpProtocolApprovalKey } from '@cv/core/types/mcp-protocol'
 import type { RememberScope } from '@cv/core/types/tools'
 
 import type { AuthMutationCtx } from '../../functions'
-import { analyzeShellCommand, isFileTool, toolNamesForApproval } from '../../lib/tool/approval'
+import { analyzeShellCommand, isFileMutationTool, isFileTool } from '../../lib/tool/approval'
 import { approvalTarget, findName } from '../mcp/brokerNames'
 import { allowToolPaths } from '../session/sessionWorkspace'
 import { appendApprovals, getApprovals } from '../session/state'
@@ -24,18 +26,19 @@ export async function rememberApproval(
   matched: ApprovedTool,
   scope: RememberScope,
 ) {
-  if (matched.toolName === SHELL_TOOL_NAME) {
+  if (matched.toolName === ToolNames.SHELL_TOOL_NAME) {
     const input = matched.input as { retry?: unknown } | null
     if (input?.retry !== undefined) return
   }
   if (scope === 'paths') {
     return rememberPaths(ctx, session, matched)
   }
+  if (isFileMutationTool(matched.toolName)) return
 
   const approvals = await getApprovals(ctx, session._id)
 
-  if (matched.toolName === SHELL_TOOL_NAME) {
-    const command = (matched.input as { command?: string } | undefined)?.command
+  if (matched.toolName === ToolNames.SHELL_TOOL_NAME) {
+    const command = getCommand(matched.input)
     const additions = command
       ? analyzeShellCommand(command, approvals.shell ?? []).unapproved
       : []
@@ -46,20 +49,19 @@ export async function rememberApproval(
   }
 
   const tools = approvals.tools ?? []
-  const targetKey = matched.toolName === CALL_MCP_TOOL_NAME
+  const targetKey = matched.toolName === ToolNames.CALL_MCP_TOOL_NAME
     ? mcpApprovalKey(await approvalTarget(ctx, session._id, matched.input))
-    : matched.toolName === MCP_PROTOCOL_TOOL_NAME
+    : matched.toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME
     ? await protocolApproval(ctx, session, matched.input)
-    : undefined
-  if (matched.toolName === CALL_MCP_TOOL_NAME && !targetKey) return
+    : mcpExecutionSelectionKey(matched.toolName)
+  if (matched.toolName === ToolNames.CALL_MCP_TOOL_NAME && !targetKey) return
 
-  if (matched.toolName === MCP_PROTOCOL_TOOL_NAME && !targetKey) return
+  if (matched.toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME && !targetKey) return
 
-  const names = targetKey ? [targetKey] : toolNamesForApproval(matched.toolName)
-  const additions = names.filter((toolName) => !tools.includes(toolName))
-  if (additions.length === 0) return
+  const name = targetKey ?? matched.toolName
+  if (tools.includes(name)) return
 
-  await appendApprovals(ctx, session._id, 'tools', additions)
+  await appendApprovals(ctx, session._id, 'tools', [name])
 }
 
 async function protocolApproval(
@@ -79,7 +81,7 @@ async function rememberPaths(
   session: Session,
   matched: ApprovedTool,
 ) {
-  const supportsPathGrants = matched.toolName === SHELL_TOOL_NAME
+  const supportsPathGrants = matched.toolName === ToolNames.SHELL_TOOL_NAME
     || isFileTool(matched.toolName)
   if (!supportsPathGrants || !matched.paths?.length) return
 

@@ -1,7 +1,10 @@
 import type { ActionCtx } from '@cv/convex/_generated/server'
+import * as Catalogs from '@cv/convex/model/mcp/catalogs/records'
+import { beginProbe } from '@cv/convex/model/toolkits/catalogs'
 import { publish } from '@cv/convex/model/toolkits/publication'
 import { missing } from '@cv/convex/model/toolkits/settings'
 import { get, sources } from '@cv/convex/model/toolkits/views'
+import { mcpCatalogRoutes } from '@cv/sidecar/mcp/external/catalog-routes'
 import { toolkitRoutes } from '@cv/sidecar/toolkits/routes'
 import { expect } from 'bun:test'
 import { getFunctionName } from 'convex/server'
@@ -21,20 +24,37 @@ export async function toolkitActionsFixture() {
   await f.db.insert('users', { _id: 'owner', subject: 'owner', role: 'admin' })
   const app = new Hono()
   app.route('/toolkits', toolkitRoutes())
+  app.route('/mcp-ext/catalog', mcpCatalogRoutes())
   app.onError((cause, c) => c.json({ error: cause.message }, 400))
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
       app.fetch(new Request(input, init)),
     { preconnect: original.preconnect },
   )
+  const blobs = new Map<string, Blob>()
   const action = {
+    storage: {
+      store: async (blob: Blob) => {
+        const id = crypto.randomUUID()
+        blobs.set(id, blob)
+        return id
+      },
+      delete: async (id: string) => {
+        blobs.delete(id)
+      },
+    },
     auth: { getUserIdentity: async () => ({ subject: 'owner' }) },
+    scheduler: f.ctx.scheduler,
     runQuery: async (
       reference: Parameters<typeof getFunctionName>[0],
       args: unknown,
     ) => {
       const name = getFunctionName(reference)
       if (name === 'users:_getRoleBySubject') return 'admin'
+      if (name === 'mcpCatalogs:_launch')
+        return Catalogs.launch(f.ctx, args as never)
+      if (name === 'mcpCatalogs:_references')
+        return Catalogs.references(f.ctx, args as never)
       if (name === 'toolkits:sources')
         return structuredClone(await sources(f.ctx, args as never))
       return structuredClone(await get(f.ctx, args as never))
@@ -44,9 +64,22 @@ export async function toolkitActionsFixture() {
       args: Record<string, unknown>,
     ) => {
       expect(args).not.toHaveProperty('diagnostics')
-      if (getFunctionName(reference) === 'toolkits:_missing')
-        return missing(f.ctx, args as never)
-      return publish(f.ctx, args as never)
+      switch (getFunctionName(reference)) {
+        case 'toolkits:_publish':
+          return publish(f.ctx, args as never)
+        case 'toolkits:_missing':
+          return missing(f.ctx, args as never)
+        case 'mcpCatalogs:_beginToolkitProbe':
+          return beginProbe(f.ctx, args as never)
+        case 'mcpCatalogs:_append':
+          return Catalogs.append(f.ctx, args as never)
+        case 'mcpCatalogs:_publish':
+          return Catalogs.publish(f.ctx, args as never)
+        case 'mcpCatalogs:_fail':
+          return Catalogs.fail(f.ctx, args as never)
+        default:
+          throw new Error(`Unexpected mutation ${getFunctionName(reference)}`)
+      }
     },
   } as unknown as ActionCtx
   return {

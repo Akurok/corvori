@@ -1,3 +1,5 @@
+import { normalizeToolkitName } from '@cv/core/types/toolkit'
+
 import type { QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { requireRole } from '../../functions'
@@ -23,13 +25,22 @@ export async function skillAccess(ctx: QueryCtx, args: ToolkitSkillReadArgs) {
   if (!session) error('Skill session unavailable', 404)
   requireEnabled(session)
 
-  const { toolkitId, name, resource, offset, length } = args
+  const { name, resource, offset, length } = args
+  const toolkitName = normalizeToolkitName(args.toolkitName)
   const rows = await availableToolkits(ctx, stream.agentId, stream.sessionId)
-  const row = rows.find((row) => row._id === toolkitId)
-  if (!row?.skillsEnabled || row.disabledSkills.includes(name))
+  const matches = rows.filter((row) =>
+    normalizeToolkitName(row.name) === toolkitName,
+  )
+  const row = matches[0]
+  if (matches.length > 1) {
+    error('Toolkit name is ambiguous; rename one toolkit', 409)
+  }
+  if (!row?.skillsEnabled || row.disabledSkills.includes(name)) {
     error('Toolkit skill unavailable', 403)
+  }
 
   return {
+    toolkitId: row._id,
     root: row.root,
     revision: row.revision,
     name,

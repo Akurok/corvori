@@ -1,11 +1,14 @@
-import type { WorkspaceLinkSnapshot } from '../types/workspace'
-import {
-  MAX_DIR_ENTRIES,
-  MAX_SNAPSHOT_LABEL_CHARS,
-  MAX_TEXT_SNAPSHOT_CHARS,
-} from './files'
+import { FILE_TEXT_MAX_BYTES } from '../const'
+import type { WorkspaceLinkSnapshot, WorkspaceTextLink } from '../types/workspace'
+import { MAX_DIR_ENTRIES, MAX_SNAPSHOT_LABEL_CHARS, MAX_TEXT_SNAPSHOT_CHARS } from './files'
 
 const label = (value: string) => value.slice(0, MAX_SNAPSHOT_LABEL_CHARS)
+
+export function isCompleteTextSnapshot(link: WorkspaceTextLink) {
+  return !link.truncated && !link.content.includes('\0')
+    && link.content.length <= FILE_TEXT_MAX_BYTES
+    && new TextEncoder().encode(link.content).length <= FILE_TEXT_MAX_BYTES
+}
 
 /** Reapplies the snapshot caps to a link handed back by the client. */
 export function clampLinkSnapshot<TStorageId extends string>(

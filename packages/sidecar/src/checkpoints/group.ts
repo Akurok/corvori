@@ -2,23 +2,51 @@ import type { FolderWorkspace } from '@cv/core/types/workspace'
 import { selectFileWorkspace } from '@cv/core/workspace/personal'
 import path from 'node:path'
 
+import { dataRoot } from '../agent-files/storage'
 import { isOutside } from '../mcp/workspace/access'
 import { requireWorkspace } from '../mcp/workspace/resolve-workspace'
-import {
-  ensureSessionDirectory,
-  sessionDirectory,
-} from '../session-files/storage'
+import { ensureSessionDirectory, sessionDirectory } from '../session-files/storage'
+import { type CheckpointScope, contains, pathScopes } from './scope'
 import type { CheckpointStorage } from './storage'
-import type {
-  BeginCapture,
-  CaptureGroup,
-  Checkpoint,
-  RestoreJournal,
-  Snapshot,
-} from './types'
+import type { BeginCapture, CaptureGroup, Checkpoint, RestoreJournal, Snapshot } from './types'
 
-export const overlaps = (left: string[], right: string[]) =>
-  left.some((a) => right.some((b) => !isOutside(a, b) || !isOutside(b, a)))
+export function captureScopes(group: Pick<CaptureGroup, 'roots' | 'scopes'>) {
+  return group.scopes ?? pathScopes(group.roots)
+}
+
+/** Project scans leave personal storage to its own checkpoint scopes. */
+export function projectScopes(roots: string[], home?: string) {
+  const managed: string[] = []
+  if (process.env.CHAT_SIDECAR_DATA_DIR) {
+    const data = dataRoot()
+    managed.push(path.join(data, 'agents'), path.join(data, 'sessions'))
+  }
+  return roots.map((root): CheckpointScope => {
+    const excludes = managed.filter((target) =>
+      target !== root && !isOutside(root, target)
+    )
+    if (home && (!isOutside(root, home) || !isOutside(home, root))) {
+      excludes.push(home)
+    }
+    return { path: root, excludes: [...new Set(excludes)].sort() }
+  }).filter((scope) => contains(scope, scope.path))
+}
+
+/** Resolves the roots a turn owns before it starts running tools. */
+export async function initialCaptureScopes(input: BeginCapture) {
+  const { sessionId, workspace } = input
+  const project = workspace.agentOnly || workspace.sessionOnly
+    ? []
+    : (await requireWorkspace(sessionId, workspace.workspaceId, {
+      ...workspace,
+      agentHome: undefined,
+    })).roots
+  const scopes = projectScopes(project, workspace.agentHome?.path)
+  if (workspace.sessionFiles) {
+    scopes.push({ path: await ensureSessionDirectory(sessionId) })
+  }
+  return scopes
+}
 
 export async function workspaceRoots(
   sessionId: string,
@@ -49,25 +77,32 @@ export async function workspaceRoots(
   return [...new Set(workspace.roots)]
 }
 
+export function capturedByDirectory(group: CaptureGroup, target: string) {
+  return captureScopes(group).some((scope) => {
+    if (group.explicit.includes(scope.path) || !contains(scope, target)) {
+      return false
+    }
+    return !group.excluded.some((entry) =>
+      contains(scope, entry) && !isOutside(entry, target)
+    )
+  })
+}
+
 /** Keeps the original before-state when an added source overlaps a prior root. */
 export function mergeBaseline(group: CaptureGroup, files: Snapshot) {
   for (const [target, state] of Object.entries(files)) {
     if (group.baseline[target] || group.explicit.includes(target)) continue
-    const covered = group.roots.some((root) => !isOutside(root, target))
-    const excluded = group.excluded.some((entry) => !isOutside(entry, target))
-    if (!covered || excluded) group.baseline[target] = state
+    if (!capturedByDirectory(group, target)) group.baseline[target] = state
   }
 }
 
-export function createGroup(
-  input: BeginCapture,
-  roots: string[],
-): CaptureGroup {
+export function createGroup(input: BeginCapture): CaptureGroup {
   return {
     version: 1,
     id: input.groupId,
     sessionId: input.sessionId,
-    roots,
+    roots: [],
+    scopes: [],
     participants: [],
     baseline: {},
     explicit: [],

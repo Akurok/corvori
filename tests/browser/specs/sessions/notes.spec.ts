@@ -275,6 +275,61 @@ test('virtualizes expanded notes and makes closing rows inert', async ({
   )
 })
 
+test('keeps note rows at their open spacing while the group changes height', async ({ page }) => {
+  await showGroup(page)
+  const { expanded, opening, closing } = await group(page).evaluate(
+    async (button: HTMLButtonElement) => {
+      const sample = () => {
+        const panels = document.querySelectorAll<HTMLElement>(
+          '[data-note-group-id="notes:mcp"] [data-slot="virtualized-row-transition"]',
+        )
+        const [first, second] = panels
+        if (!first || !second) return
+        const firstNote = first.querySelector('[data-slot="hidden-chip"]')!
+        const secondNote = second.querySelector('[data-slot="hidden-chip"]')!
+        return {
+          phase: first.dataset.state,
+          height: second.getBoundingClientRect().bottom
+            - first.getBoundingClientRect().top,
+          spacing: secondNote.getBoundingClientRect().top
+            - firstNote.getBoundingClientRect().top,
+        }
+      }
+
+      async function record(phase: 'opening' | 'closing') {
+        const frames: NonNullable<ReturnType<typeof sample>>[] = []
+        const deadline = performance.now() + 5000
+        button.click()
+        while (performance.now() < deadline) {
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => setTimeout(resolve, 0))
+          })
+          const frame = sample()
+          if (frame?.phase === phase) frames.push(frame)
+          if (phase === 'opening' && frame && !frame.phase) return frames
+          if (phase === 'closing' && !frame) return frames
+        }
+        throw new Error(`The note group did not finish ${phase}`)
+      }
+
+      const opening = await record('opening')
+      const expanded = sample()!
+      const closing = await record('closing')
+      return { expanded, opening, closing }
+    },
+  )
+
+  for (const frames of [opening, closing]) {
+    const moving = frames.filter(({ height }) =>
+      height > 1 && height < expanded.height - 1
+    )
+    expect(moving.length).toBeGreaterThan(0)
+    for (const frame of moving) {
+      expect(Math.abs(frame.spacing - expanded.spacing)).toBeLessThanOrEqual(1)
+    }
+  }
+})
+
 test('restores a collapsed header without expanding it', async ({ page }) => {
   await showGroup(page)
   await expectAligned(page, 'notes:mcp')
@@ -358,6 +413,80 @@ test('shows command details and retains copy and confirmed deletion actions', as
     .click()
   await expect(note(page, 'command')).toHaveCount(0)
   await expect(group(page)).toHaveAccessibleName('Collapse 3 notes')
+})
+
+test('deletes a collapsed note group and keeps surrounding messages', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=notes&id=notes&backgrounds&selectionNotes')
+  await expect(group(page)).toHaveAccessibleName('Expand 2 notes')
+  await group(page).click({ button: 'right' })
+  await expect(page.locator('[data-slot="message-highlight"]')).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Delete group', exact: true }).click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click()
+  await expect(group(page)).toHaveCount(0)
+  await expect(note(page, 'mcp')).toHaveCount(0)
+  await expect(note(page, 'workspace')).toHaveCount(0)
+  await expect(note(page, 'single-note')).toBeVisible()
+  await expect(
+    page.getByText('Content for after-group', { exact: true }),
+  ).toBeVisible()
+})
+
+test('highlights the note group and individual notes along the message background', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=notes&id=notes&backgrounds&selectionNotes&ungrouped')
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  const menu = page.getByRole('menu')
+  const background = page.locator(
+    '[data-slot="message-background"][data-palette-message-id="after-note"]',
+  )
+  const firstNote = note(page, 'mcp')
+  const workspace = note(page, 'workspace')
+
+  await group(page).click()
+  await waitForGroupAnimation(page)
+  const header = (await group(page).boundingBox())!
+  const firstChild = (await firstNote.boundingBox())!
+  const child = (await workspace.boundingBox())!
+  const surface = (await background.boundingBox())!
+  const bottomRadius = await background.evaluate(
+    (element) => getComputedStyle(element).borderBottomLeftRadius,
+  )
+
+  await group(page).click({ button: 'right' })
+  await expect(highlight).toHaveCSS('opacity', '1')
+  await expect(highlight).toHaveCSS('border-top-left-radius', '0px')
+  await expect(highlight).toHaveCSS('border-bottom-left-radius', bottomRadius)
+  const groupBox = (await highlight.boundingBox())!
+  expect(groupBox.x).toBeCloseTo(surface.x, 0)
+  expect(groupBox.width).toBeCloseTo(surface.width, 0)
+  const backgroundBottom = surface.y + surface.height
+  expect(groupBox.y + groupBox.height).toBeCloseTo(backgroundBottom, 0)
+  expect(groupBox.y).toBeLessThanOrEqual(header.y)
+  expect(groupBox.y + groupBox.height).toBeGreaterThanOrEqual(
+    child.y + child.height,
+  )
+
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(highlight).toHaveCount(0)
+
+  await firstNote.click({ button: 'right' })
+  await expect(highlight).toHaveCSS('opacity', '1')
+  await expect(highlight).toHaveCSS('border-radius', '0px')
+  const noteBox = (await highlight.boundingBox())!
+  expect(noteBox.x).toBeCloseTo(surface.x, 0)
+  expect(noteBox.width).toBeCloseTo(surface.width, 0)
+  expect(noteBox.y).toBeGreaterThan(header.y + header.height / 2)
+  expect(noteBox.y).toBeLessThanOrEqual(firstChild.y)
+  expect(noteBox.y + noteBox.height).toBeGreaterThanOrEqual(
+    firstChild.y + firstChild.height,
+  )
 })
 
 test('Delete all removes later messages and leaves the earlier note as a singleton', async ({

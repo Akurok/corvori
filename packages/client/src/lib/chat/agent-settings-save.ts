@@ -6,9 +6,9 @@ import {
   splitAgentForm,
 } from '@/components/chat/entities/agent/agent-form'
 import type { Id } from '@cv/convex/_generated/dataModel'
+import type { CreateAgentArgs, UpdateAgentArgs } from '@cv/convex/validators/agents'
 
 import { getCreatedAgentId, setCreatedAgentId } from './agent-editor-store'
-import type { CreateAgentArgs, UpdateAgentArgs } from './types'
 
 export type AgentSaveOptions = {
   agentId: Id<'agents'> | null
@@ -38,12 +38,13 @@ export async function persistAgentSettings(
 
   if (!options.newAgent && !id) throw new Error('Select an agent to save.')
 
+  const category = values.categoryEdit ? { categoryEdit: values.categoryEdit } : {}
   if (!id) {
-    id = await actions.create(await formValuesToCreate(values))
+    id = await actions.create({ ...await formValuesToCreate(values), ...category })
     setCreatedAgentId(userId, id)
   } else {
     const { doc, sets } = splitAgentForm(values)
-    await actions.update(await formValuesToPatch(id, doc))
+    await actions.update({ ...await formValuesToPatch(id, doc), ...category })
     await actions.savePromptSets(id, sets)
   }
 

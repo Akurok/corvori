@@ -52,8 +52,8 @@ async function requestedPipeline(
   if (engine && process.platform === 'win32') {
     const runtime = (process.versions.bun && process.env.NODE_BINARY)
       || process.execPath
-    const stages = await powerShellPipeline(engine.path, engine.version,
-      input.command, grants, runtime, engine.nativeBytePipes)
+    const stages = await powerShellPipeline(engine.path, engine.version, input.command,
+      grants, runtime, engine.nativeBytePipes)
     if (stages) {
       return { shell: engine.path, stages, boundaryFailure: BOUNDARY_FAILURE }
     }
@@ -84,6 +84,7 @@ export async function launchPipeline(
   input: StartShellJobInput,
   roots: string[],
   pipeline: MixedPipeline,
+  signal?: AbortSignal,
 ): Promise<LaunchedJob> {
   const launches: ShellLaunch[] = []
   const previews: SandboxPreview[] = []
@@ -98,6 +99,7 @@ export async function launchPipeline(
 
   try {
     for (const stage of pipeline.stages) {
+      signal?.throwIfAborted()
       const current = {
         ...input,
         shell: pipeline.shell,
@@ -115,6 +117,7 @@ export async function launchPipeline(
       }))
     }
 
+    signal?.throwIfAborted()
     const proc = await spawnPipeline(launches, pipeline.boundaryFailure)
     const tags = previews.flatMap((preview) => preview.tag ? [preview.tag] : [])
     return { proc, sandbox: previews.length ? { tags, cleanup } : undefined }
@@ -128,32 +131,34 @@ export async function launchShellJob(
   input: StartShellJobInput,
   roots: string[],
   qualifying?: PipelineEngine,
+  signal?: AbortSignal,
 ): Promise<LaunchedJob> {
   const workspaceRoots = [...new Set(roots)]
   const pipeline = await requestedPipeline(input, workspaceRoots, qualifying)
-  if (pipeline) return launchPipeline(input, workspaceRoots, pipeline)
+  if (pipeline) return launchPipeline(input, workspaceRoots, pipeline, signal)
 
   const preview = input.sandbox && !input.retry
     ? await preparePreview(input, workspaceRoots)
     : undefined
 
-  const proc = await spawnJob({
-    prepared: preview?.prepared,
-    command: boundCommand(input),
-    cwd: input.cwd,
-    environment: input.environment,
-    cols: input.cols ?? 80,
-    rows: input.rows ?? 24,
-    shell: input.shell,
-  }).catch(async (error) => {
+  try {
+    signal?.throwIfAborted()
+    const proc = await spawnJob({
+      prepared: preview?.prepared,
+      command: boundCommand(input),
+      cwd: input.cwd,
+      environment: input.environment,
+      cols: input.cols ?? 80,
+      rows: input.rows ?? 24,
+      shell: input.shell,
+    })
+    const sandbox = preview && {
+      ...preview,
+      tags: preview.tag ? [preview.tag] : [],
+    }
+    return { proc, sandbox }
+  } catch (error) {
     await preview?.cleanup()
     throw error
-  })
-
-  const sandbox = preview && {
-    ...preview,
-    tags: preview.tag ? [preview.tag] : [],
   }
-
-  return { proc, sandbox }
 }

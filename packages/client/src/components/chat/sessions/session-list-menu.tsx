@@ -9,7 +9,7 @@ import { sessionPath } from '@/lib/chat/paths'
 import { toast, toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import { useAction } from 'convex/react'
-import { EyeIcon, MoreHorizontalIcon, UploadIcon } from 'lucide-react'
+import { EyeIcon, EllipsisIcon as MoreHorizontalIcon, UploadIcon } from '@/components/ui/icons'
 import { useRef } from 'react'
 import { useLocation } from 'wouter'
 

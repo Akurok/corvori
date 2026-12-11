@@ -629,7 +629,7 @@ test('a grant revoked during a queued call is blocked while a recorded one-time 
   const approved = {
     id: 'approved',
     name: 'shell',
-    input: { command: 'git status' },
+    input: { cmd: 'git status' },
   }
   await expect(
     approvalsForFilesystemCall(
@@ -664,7 +664,7 @@ test('a grant revoked during a queued call is blocked while a recorded one-time 
   await expect(
     approvalsForFilesystemCall(
       context,
-      { ...approved, input: { command: 'git diff' } },
+      { ...approved, input: { cmd: 'git diff' } },
       async () => true,
     ),
   ).rejects.toThrow('still needs approval')

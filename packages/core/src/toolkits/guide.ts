@@ -1,8 +1,35 @@
 import { APP_NAME } from '../const'
 
 export const TOOLKIT_GUIDE = `
-A toolkit provides MCP tools and skills from a local directory to ${APP_NAME}
-in a self-contained manner.
+A toolkit provides skills and MCP tools from a local directory to ${APP_NAME}
+in a self-contained manner. This lets you keep a set of tools/skills in a single
+folder without having to import every single one. The toolkit can then be toggled
+on or off whenever you need.
+
+To give you a practical example, suppose you want to use the
+[REA](https://github.com/morluto/rea) toolkit but you don't want to install it,
+you could clone that repo and create a \`toolkit.json\` manifest in its \`.agents\`
+folder:
+\`\`\`json
+{
+  "name": "REA",
+  "description": "Reverse engineer anything",
+  "mcpServers": {
+    "rea": {
+      "transport": "stdio",
+      "command": "node",
+      "args": ["scripts/rea.mjs", "mcp"],
+      "startupTimeoutMs": 30000,
+      "requestTimeoutMs": 300000,
+      "maxTotalTimeoutMs": 1800000
+    }
+  }
+}
+\`\`\`
+
+You can then point ${APP_NAME} to the repo and import it as a toolkit. Agents
+that have this toolkit enabled will be able to use the tools listed in the
+manifest, as well as every skill in its \`.agents\` folder.
 
 ### How to link a toolkit
 

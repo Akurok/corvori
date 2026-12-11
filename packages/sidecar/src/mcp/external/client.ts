@@ -145,6 +145,7 @@ export async function connectExternalClient(
 export async function withClient<T>(
   connection: McpConnection,
   fn: (client: Client) => Promise<T>,
+  options?: { stderr: (chunk: string) => void; signal: AbortSignal },
 ): Promise<Negotiated<T>> {
   if (probes >= 4)
     throw new Error(
@@ -153,7 +154,11 @@ export async function withClient<T>(
   probes++
   let connected: ConnectedClient | undefined
   try {
-    connected = await connectExternalClient(connection)
+    connected = await connectExternalClient(
+      connection,
+      options?.stderr,
+      options?.signal,
+    )
     return { value: await fn(connected.client), transport: connected.transport }
   } finally {
     try {

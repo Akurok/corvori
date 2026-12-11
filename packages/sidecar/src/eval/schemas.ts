@@ -24,6 +24,7 @@ const requestSchema = z.object({
   // Set by the authenticated backend from its trusted invoker/workspace state
   authorizedAgentId: z.string().optional(),
   authorizedAgentDir: z.string().optional(),
+  authorizedSessionId: z.string().optional(),
   authorizedWorkDir: z.string().optional(),
   authorizedWorkDirs: z.array(z.string()).optional(),
 })
@@ -49,7 +50,6 @@ export const authoredEvaluationSchema = requestSchema.extend({
   texts: z.array(z.string()).max(MAX_SCOPE_PROMPTS * 4),
   kind: z.enum(['prompt', 'message']),
   shell: evaluationShellSchema.optional(),
-  shellWorkspaceRequired: z.literal(true).optional(),
 })
 
 export const evaluationOperationSchema = z.object({

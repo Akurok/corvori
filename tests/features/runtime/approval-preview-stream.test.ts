@@ -14,7 +14,7 @@ import { startPathSidecar } from '~/tests/helpers/path-sidecar'
 type Setup = Parameters<typeof consumeProviderStep>[2]
 type ApprovalPart = UIMessage['parts'][number] & {
   state?: string
-  input?: { command: string }
+  input?: { cmd: string }
   approvalPathStatus?: PathApprovalStatus
   approvalPaths?: string[]
 }
@@ -32,7 +32,7 @@ function approvalModel(
             type: 'tool-call',
             toolCallId: 'shell-call',
             toolName: 'shell',
-            input: JSON.stringify({ command, description }),
+            input: JSON.stringify({ cmd: command, desc: description }),
           })
           controller.enqueue({
             type: 'finish',
@@ -103,8 +103,8 @@ function streamSetup(
     tools: {
       shell: tool({
         inputSchema: z.object({
-          command: z.string(),
-          description: z.string().optional(),
+          cmd: z.string(),
+          desc: z.string().optional(),
         }),
         needsApproval: true,
       }),

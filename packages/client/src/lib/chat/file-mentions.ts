@@ -1,4 +1,8 @@
+import { isScopedPath } from '@cv/core/workspace/scoped-path'
+
 export type MentionEntry = { path: string; isDir: boolean }
+
+const workspacePrefix = 'workspace://'
 
 /**
  * Resolve `@`-mention candidates from a flat file index.
@@ -12,12 +16,29 @@ export function filterMentions(
   query: string,
   limit = 50,
 ): MentionEntry[] {
+  const projectPrefixQuery = query.length >= 'workspace'.length
+    && workspacePrefix.startsWith(query.toLowerCase())
+
+  if (!isScopedPath(query) && !projectPrefixQuery) {
+    const hasProject = files.some((file) => file.startsWith(workspacePrefix))
+    files = files.map((file) =>
+      file.startsWith(workspacePrefix)
+        ? file.slice(workspacePrefix.length)
+        : file
+    )
+    if (!query && hasProject) files.push(workspacePrefix)
+  }
+
   const slash = query.lastIndexOf('/')
   if (slash >= 0) {
     const dir = query.slice(0, slash + 1)
     return listChildren(files, dir, query.slice(slash + 1), limit)
   }
-  if (!query) return listChildren(files, '', '', limit)
+
+  if (!query) {
+    return listChildren(files, '', '', limit)
+  }
+
   return fuzzyMentions(files, query, limit)
 }
 
@@ -35,6 +56,10 @@ function listChildren(
     if (!file.startsWith(dir)) continue
     const rest = file.slice(dir.length)
     if (!rest) continue
+    if (!dir && isScopedPath(rest)) {
+      dirs.add(rest.slice(0, rest.indexOf('://') + 2))
+      continue
+    }
     const slash = rest.indexOf('/')
     if (slash > 0) dirs.add(rest.slice(0, slash))
     else fileNames.add(rest)
@@ -63,7 +88,8 @@ function fuzzyMentions(
 function collectDirectories(files: string[]): string[] {
   const dirs = new Set<string>()
   for (const file of files) {
-    let slash = file.indexOf('/')
+    let slash = file.indexOf('/',
+      isScopedPath(file) ? file.indexOf('://') + 2 : 0)
     while (slash >= 0) {
       dirs.add(`${file.slice(0, slash)}/`)
       slash = file.indexOf('/', slash + 1)
@@ -94,9 +120,9 @@ function rankEntries(
 
   scored.sort(
     (a, b) =>
-      a.score - b.score ||
-      a.entry.path.length - b.entry.path.length ||
-      a.entry.path.localeCompare(b.entry.path),
+      a.score - b.score
+      || a.entry.path.length - b.entry.path.length
+      || a.entry.path.localeCompare(b.entry.path),
   )
   return scored.slice(0, limit).map((item) => item.entry)
 }

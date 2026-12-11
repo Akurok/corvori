@@ -4,7 +4,7 @@ import { normalizeReasoningEffort } from '@cv/core/model-reasoning'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
 import type { ModelReasoning, ReasoningEffort } from '@cv/core/types'
 
-import { omitLargeStrings } from '../stream/transformers'
+import { writePayloadLog } from '../stream/payloadLog'
 import { providerReasoningField, resolveModelReasoning } from './known'
 import {
   type ProviderPlaceholderResolvers,
@@ -35,6 +35,10 @@ type RequestAdapterOptions = {
   placeholderResolvers?: ProviderPlaceholderResolvers
   fetch?: FetchFunction
   onRequest?: (body: string) => void | Promise<void>
+  trackCredentials?: (
+    headers: HeadersInit | undefined,
+    parameters?: Record<string, unknown>,
+  ) => void
 }
 
 export function createProviderFetch({
@@ -47,6 +51,7 @@ export function createProviderFetch({
   placeholderResolvers,
   fetch: baseFetch = globalThis.fetch,
   onRequest,
+  trackCredentials,
 }: RequestAdapterOptions): FetchFunction {
   const resolvedReasoning = resolveModelReasoning(providerId, reasoning)
   const effort = normalizeReasoningEffort(reasoningEffort, resolvedReasoning)
@@ -67,7 +72,10 @@ export function createProviderFetch({
       ? await resolveProviderPlaceholders(names, resolvePlaceholder)
       : undefined
     const requestInit = mergeRequestHeaders(init, headers, values)
-    if (!body) return adaptResponse(await baseFetch(input, requestInit))
+    if (!body) {
+      trackCredentials?.(requestInit?.headers)
+      return adaptResponse(await baseFetch(input, requestInit))
+    }
 
     const reasoningPatch = reasoningBodyPatch(
       providerId,
@@ -79,12 +87,13 @@ export function createProviderFetch({
       values && parameterPlaceholders.size
         ? expandProviderParameters(extras, values)
         : extras
+    trackCredentials?.(requestInit?.headers, parameters)
     const combined = { ...body, ...reasoningPatch }
     const merged = transformRequest
       ? await transformRequest(combined, parameters, resolvePlaceholder)
       : { ...combined, ...parameters }
     if (onRequest) {
-      await onRequest(JSON.stringify(omitLargeStrings(merged), null, 2))
+      await writePayloadLog(merged, onRequest)
     }
 
     return adaptResponse(

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 const fixture = '/?fixture=notes&id=notes&composer&ungrouped&attachmentActions'
 const fileRow =
@@ -7,6 +7,16 @@ const fileRow =
 const singleRow =
   '[data-slot="message-row"][data-message-id="single-attachment"]:has([data-slot="file-block"])'
 const thumbnail = '[data-slot="reply-attachment-thumbnail"]'
+const deletionResponse = '**/fixture-attachment-deletion'
+
+async function holdAttachmentDeletion(page: Page) {
+  const response = Promise.withResolvers<number>()
+  await page.route(deletionResponse, async (route) => {
+    await route.fulfill({ status: await response.promise })
+  })
+  await page.goto(`${fixture}&holdAttachmentDeletion`)
+  return response.resolve
+}
 
 test.beforeEach(async ({ page }) => {
   await page.route('https://storage.example.test/*.png', (route) =>
@@ -341,8 +351,8 @@ test('a text-block reply shows the first file when the original is outside the l
 })
 
 for (const filename of ['first.png', 'second.png']) {
-  test(`deletes only ${filename} after confirmation`, async ({ page }) => {
-    await page.goto(fixture)
+  test(`hides only ${filename} while deletion is pending`, async ({ page }) => {
+    const completeDeletion = await holdAttachmentDeletion(page)
     const selected = page.getByRole('img', { name: filename })
     const sibling = page.getByRole('img', {
       name: filename === 'first.png' ? 'second.png' : 'first.png',
@@ -365,11 +375,38 @@ for (const filename of ['first.png', 'second.png']) {
     await selected.click({ button: 'right' })
     await deleteAttachment.click()
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
-    await expect(selected).toHaveCount(0)
-    await expect(sibling).toBeVisible()
-    await expect(page.getByText('Keep this caption')).toBeVisible()
+    try {
+      await expect(dialog).toHaveCount(0)
+      await expect(selected).toHaveCount(0)
+      await expect(sibling).toBeVisible()
+      await expect(page.getByText('Keep this caption')).toBeVisible()
+    } finally {
+      completeDeletion(200)
+    }
   })
 }
+
+test('restores a message containing only an attachment when deletion fails', async ({
+  page,
+}) => {
+  const completeDeletion = await holdAttachmentDeletion(page)
+  const row = page.locator('[data-message-id="single-attachment"]')
+  const attachment = row.locator('[data-attachment-name="archive.pdf"]')
+  const dialog = page.getByRole('alertdialog')
+  await attachment.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete Attachment' }).click()
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  try {
+    await expect(dialog).toHaveCount(0)
+    await expect(row).toHaveCount(0)
+  } finally {
+    completeDeletion(409)
+  }
+  await expect(attachment).toBeVisible()
+  const alert = page.locator('[data-slot="chat-dock-alert"]').getByRole('alert')
+  await expect(alert).toContainText('Attachment deletion rejected')
+  await expect(alert).toBeInViewport()
+})
 
 test('opens the message menu just beyond the bottom and side of its highlight', async ({
   page,

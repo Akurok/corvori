@@ -2,54 +2,64 @@ import type { FolderWorkspace } from '@cv/core/types/workspace'
 import { assertPersonalScope } from '@cv/core/workspace/personal'
 
 import { isOutside } from '../mcp/workspace/access'
-import { sessionDirectory } from '../session-files/storage'
+import { capturedByDirectory, captureScopes } from './group'
+import { type CheckpointScope, contains } from './scope'
 import { captureFile } from './snapshot'
 import type { CheckpointStorage } from './storage'
-import type { CaptureGroup } from './types'
+import type { CaptureGroup, FileState } from './types'
+
+export type TrackedFile = {
+  state?: FileState
+  captured: boolean
+}
 
 /** Captures an explicit target before its first write, including ignored files. */
 export async function trackFile(
   storage: CheckpointStorage,
-  roots: string[],
+  scopes: CheckpointScope[],
   group: CaptureGroup | undefined,
   target: string,
   workspace?: FolderWorkspace,
-) {
-  if (!isOutside(storage.root, target))
+): Promise<TrackedFile> {
+  if (!isOutside(storage.root, target)) {
     throw new Error('Cannot edit the checkpoint store')
+  }
 
-  if (roots.every((root) => isOutside(root, target)))
+  if (!scopes.some((scope) => contains(scope, target))) {
     throw new Error('File is outside the checkpoint write scope')
-  if (!group || group.explicit.includes(target)) return
+  }
+
+  let state: FileState | undefined
+  let captured = false
+  let captureError: unknown
+  try {
+    state = await captureFile(storage, target)
+    captured = true
+  } catch (error) {
+    captureError = error
+  }
+
+  if (!group || group.explicit.includes(target)) return { state, captured }
 
   assertPersonalScope(workspace, target)
 
-  if (!group.roots.some((root) => !isOutside(root, target)))
-    group.roots.push(target)
-  const previouslyExcluded = group.excluded.some(
-    (entry) => !isOutside(entry, target),
-  )
-
-  const previouslyCovered = group.participants.some((participant) => {
-    const roots =
-      participant.workspace.sources?.map((source) => source.path) ?? []
-    if (participant.workspace.sessionFiles)
-      roots.push(sessionDirectory(participant.sessionId))
-    if (participant.workspace.agentHome)
-      roots.push(participant.workspace.agentHome.path)
-    return roots.some((root) => !isOutside(root, target))
-  })
-
-  if (!previouslyCovered || previouslyExcluded) {
-    try {
-      const state = await captureFile(storage, target)
+  if (!capturedByDirectory(group, target)) {
+    if (captured) {
       if (!group.baseline[target] && state) group.baseline[target] = state
-    } catch (error) {
-      group.issues.push(`${target}: ${String(error)}`)
+    } else {
+      group.issues.push(`${target}: ${String(captureError)}`)
       group.unavailable = [...(group.unavailable ?? []), target]
     }
   }
 
+  const reserved = captureScopes(group)
+  if (!reserved.some((scope) => contains(scope, target))) {
+    group.scopes = [...reserved, { path: target }]
+  }
+  const home = [workspace, ...group.participants.map((p) => p.workspace)]
+    .map((context) => context?.agentHome?.path)
+    .find((path) => path && !isOutside(path, target))
+  if (home && !group.roots.includes(home)) group.roots.push(home)
   group.explicit.push(target)
   try {
     await storage.save('groups', group.id, group)
@@ -57,4 +67,5 @@ export async function trackFile(
     group.interrupted = true
     throw error
   }
+  return { state, captured }
 }

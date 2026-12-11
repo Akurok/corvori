@@ -1,5 +1,5 @@
 import type { JSONValue } from '@ai-sdk/provider'
-import { READ_FILE_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import {
   FILE_IMAGE_MAX_BYTES,
   fileImageMetadataSchema,
@@ -65,5 +65,5 @@ export function readFileHistoryTools(): ToolSet {
     toModelOutput: ({ output }: { output: unknown }) =>
       readFileToModelOutput(output),
   } as unknown as Tool
-  return { [READ_FILE_TOOL_NAME]: mapper }
+  return { [ToolNames.READ_FILE_TOOL_NAME]: mapper }
 }

@@ -1,16 +1,15 @@
 /// <reference types="bun-types" />
 import { internal } from '@cv/convex/_generated/api'
-import {
-  acceptYield,
-  cancelYield,
-  expireYield,
-  pauseYield,
-} from '@cv/convex/model/chat/yieldTurn'
-import { _finalizeStopped } from '@cv/convex/model/stream/lifecycle'
+import { acceptYield, cancelYield, expireYield, pauseYield } from '@cv/convex/model/chat/yieldTurn'
+import { _claim, _finalizeStopped } from '@cv/convex/model/stream/lifecycle'
+import { wakeSleep } from '@cv/convex/model/stream/sleep'
+import { stopExecution } from '@cv/convex/model/stream/stop'
+import { _suspendStep } from '@cv/convex/model/stream/subagents'
 import { requestYield } from '@cv/convex/model/stream/yieldRequest'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
-import { describe, expect, test } from 'bun:test'
-import { type Row, fakeCtx } from '~/tests/helpers/stream-lifecycle'
+import { describe, expect, spyOn, test } from 'bun:test'
+import { getFunctionName } from 'convex/server'
+import { fakeCtx, type Row } from '~/tests/helpers/stream-lifecycle'
 
 const AGENTS = [
   { _id: 'agent_bob', name: 'Bob' },
@@ -23,6 +22,14 @@ const yieldPart = (name: string) => ({
   toolCallId: 'yield_1',
   state: 'input-available',
   input: { name },
+})
+
+const sleepPart = (wakeAt: number, toolCallId = 'sleep_1') => ({
+  type: 'tool-sleep',
+  state: 'input-available',
+  toolCallId,
+  input: { seconds: 1 },
+  sleepUntil: wakeAt,
 })
 
 type Fixture = {
@@ -51,6 +58,7 @@ function fixture({
     invokedBy: 'user_1',
     command: { kind: 'invoke' },
     attempt: 0,
+    generation: 1,
     leaseExpiresAt: Date.now() + 60_000,
     state: {
       phase,
@@ -191,6 +199,112 @@ describe('yield request', () => {
       yield: { toolCallId: 'yield_1', targetAgentId: 'agent_alice' },
     })
     expect(scheduled).toHaveLength(1)
+  })
+
+  test('waits for the whole tool batch and hands its recorded results to the successor', async () => {
+    const { ctx, stream, session, content, inserts, scheduled } = fixture({
+      phase: 'streaming',
+    })
+    const execution = { streamId: 'stream_1' as never, generation: 1 }
+    const request = {
+      ...yieldPart('Alice'),
+      scriptId: 'outer',
+      scriptYieldQueued: true,
+    }
+    const parent = {
+      type: 'tool-exec',
+      state: 'input-available',
+      toolCallId: 'outer',
+    }
+    const other = {
+      type: 'tool-exec',
+      state: 'input-available',
+      toolCallId: 'other',
+    }
+    content.parts = [parent, request, other]
+
+    expect(await _suspendStep(ctx, execution)).toBe('continue')
+    expect(stream.state).toMatchObject({ phase: 'streaming' })
+    const finished = {
+      ...parent,
+      state: 'output-available',
+      output: 'first result',
+    }
+    content.parts = [finished, request, other]
+    expect(await _suspendStep(ctx, execution)).toBe('continue')
+
+    const wakeAt = Date.now() + 60_000
+    const later = wakeAt + 30_000
+    content.parts = [finished, request, {
+      ...other,
+      state: 'output-available',
+      output: 'second result',
+    }, sleepPart(later, 'sleep_2'), sleepPart(wakeAt)]
+    expect(await _suspendStep(ctx, execution)).toBe('suspended')
+    expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
+    expect(scheduled[0]?.args).toEqual([wakeAt, internal.streams._wakeSleep, execution])
+    await wakeSleep(ctx, execution)
+    expect(stream.generation).toBe(1)
+
+    const clock = spyOn(Date, 'now').mockReturnValue(wakeAt)
+    try {
+      await wakeSleep(ctx, execution)
+      expect(stream.state).toMatchObject({ phase: 'pending' })
+      await wakeSleep(ctx, execution)
+      expect(stream.generation).toBe(2)
+      const resumed = { ...execution, generation: 2 }
+      await _claim(ctx, resumed)
+      expect(await _suspendStep(ctx, resumed)).toBe('suspended')
+      expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
+      expect(scheduled.at(-1)?.args).toEqual([
+        later, internal.streams._wakeSleep, resumed,
+      ])
+      clock.mockReturnValue(later)
+      await wakeSleep(ctx, resumed)
+      const finalWake = { ...execution, generation: 3 }
+      await _claim(ctx, finalWake)
+      expect(await _suspendStep(ctx, finalWake)).toBe('suspended')
+    } finally {
+      clock.mockRestore()
+    }
+    expect(stream.state).toMatchObject({ phase: 'awaiting_input' })
+    await acceptYield(ctx, args)
+    expect(session.activeAgentId).toBe('agent_alice')
+    expect(nextTurns(inserts)).toContainEqual(
+      expect.objectContaining({ agentId: 'agent_alice' }),
+    )
+    expect(content.parts).toContainEqual(finished)
+    expect(content.parts).toContainEqual(
+      expect.objectContaining({ output: 'second result' }),
+    )
+    expect(content.parts).toContainEqual(expect.objectContaining({
+      toolCallId: 'sleep_1',
+      state: 'output-available',
+      output: { wakeAt },
+    }))
+    expect(content.parts).toContainEqual(expect.objectContaining({
+      toolCallId: 'sleep_2',
+      state: 'output-available',
+      output: { wakeAt: later },
+    }))
+  })
+
+  test('stopping a timed wait cancels the wake-up and rejects stale jobs', async () => {
+    const { ctx, stream, content, cancelled, scheduled } = fixture({
+      phase: 'streaming',
+    })
+    const execution = { streamId: 'stream_1' as never, generation: 1 }
+    content.parts = [sleepPart(Date.now() + 60_000)]
+    expect(await _suspendStep(ctx, execution)).toBe('suspended')
+    expect(stream.state).toMatchObject({ phase: 'awaiting_sleep' })
+
+    await stopExecution(ctx, stream as never)
+    expect(cancelled).toEqual(['job_1'])
+    expect(stream.sleepWake).toBeUndefined()
+    await wakeSleep(ctx, execution)
+    expect(stream.state).toMatchObject({ phase: 'stopping' })
+    expect(getFunctionName(scheduled.at(-1)!.args[1] as never))
+      .toBe('streams:_finalizeStopped')
   })
 
   test.each([

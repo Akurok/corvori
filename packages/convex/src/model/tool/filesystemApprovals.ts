@@ -1,4 +1,4 @@
-import { SHELL_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { stableStringify } from '@cv/core/stable-json'
 import { ToolError } from '../../errors'
 import type { WorkspaceToolContext } from './context'
@@ -59,7 +59,7 @@ async function verifyRememberedPath(
     )
   }
 
-  return call.name === SHELL_TOOL_NAME
+  return call.name === ToolNames.SHELL_TOOL_NAME
     ? current.approvals
     : { ...current.approvals, paths: current.sessionPaths }
 }

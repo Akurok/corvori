@@ -153,6 +153,23 @@ describe('editor markdown block spacing', () => {
     expect(roundTrip('first line\nsecond line')).toBe('first line\nsecond line')
   })
 
+  test('an unprefixed line ends the quote at the corresponding depth', () => {
+    const e = open('> > Inner\n> Outer\nOutside\n> Another quote')
+    const doc = e.state.doc
+
+    expect(doc.firstChild?.firstChild?.type.name).toBe('blockquote')
+    expect(doc.firstChild?.firstChild?.textContent).toBe('Inner')
+    expect(doc.firstChild?.lastChild?.textContent).toBe('Outer')
+    expect(doc.child(1).type.name).toBe('paragraph')
+    expect(doc.child(1).textContent).toBe('Outside')
+    expect(doc.lastChild?.textContent).toBe('Another quote')
+  })
+
+  test('line prefixes inside fenced code remain literal', () => {
+    const source = '```text\n> Literal marker\nAnother code line\n```'
+    expect(roundTrip(source)).toBe(source)
+  })
+
   // marked absorbs the blank line after a tag or heading into that token's own
   // `raw`, so it reached the parser with nothing left to rebuild it from.
   test('keeps the blank line that follows a block-level tag', () => {

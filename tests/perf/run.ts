@@ -17,8 +17,11 @@ switch (process.argv[2]) {
   case 'memory':
     await (await import('./memoryUsage')).runMemoryUsage()
     break
+  case 'editor':
+    await (await import('./editor')).runEditor()
+    break
   default:
     throw new Error(
-      'Usage: bun run test:perf <sidebar|checkpoints|shared-sends|tool-turns|active-streaming|memory>',
+      'Usage: bun run test:perf <sidebar|checkpoints|shared-sends|tool-turns|active-streaming|memory|editor>',
     )
 }

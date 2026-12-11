@@ -1,9 +1,4 @@
-import {
-  buildRows,
-  findToolRow,
-  rowKeysEqual,
-  segmentGroupsFor,
-} from '@/lib/chat/rows'
+import { buildRows, findToolRow, rowKeysEqual, segmentGroupsFor } from '@/lib/chat/rows'
 import { findScrollContentRow } from '@/lib/chat/scroll-address'
 import type { MessageRecord } from '@/lib/chat/types'
 import { buildWorkLayout, createWorkIdentity } from '@/lib/chat/work-layout'
@@ -12,17 +7,8 @@ import { createWorkExpansionStore } from '@/lib/chat/work-state'
 import { summarizeWork } from '@/lib/chat/work-summary'
 import type { ShellJobSummary } from '@cv/core/types/tools'
 import { describe, expect, test } from 'bun:test'
-import {
-  layout,
-  message,
-  meta,
-  project,
-  rows,
-  text,
-  thinking,
-  tool,
-} from '~/tests/helpers/work-layout'
 import type { Part } from '~/tests/helpers/work-layout'
+import { layout, message, meta, project, rows, text, thinking, tool } from '~/tests/helpers/work-layout'
 
 describe('work stretches', () => {
   test('text separates runs while empty text and step boundaries do not', () => {
@@ -51,13 +37,19 @@ describe('work stretches', () => {
       'group',
     ])
     expect(result.work[0].groups.map((group) => group.groupIndex)).toEqual([
-      1, 2, 5,
+      1,
+      2,
+      5,
     ])
   })
 
   test.each([
     tool('ask', 'q'),
     tool('task', 't'),
+    tool('write_plan', 'write'),
+    tool('edit_plan', 'edit'),
+    tool('enter_plan_mode', 'enter'),
+    tool('exit_plan_mode', 'exit'),
     { type: 'file', mediaType: 'image/png', url: 'attachment:image' } as Part,
     { type: 'plan-link', snapshot: { status: 'draft' } } as unknown as Part,
     { type: 'file-link', path: 'a.ts' } as unknown as Part,
@@ -199,17 +191,38 @@ test('typed messages without reasoning headers retain their body reasoning', () 
   const record = { type: 'summary' } as MessageRecord
   expect(rows(msg, record).some((row) => row.kind === 'header')).toBe(false)
   expect(layout(msg, record).groups.map((group) => group.groupIndex)).toEqual([
-    0, 1,
+    0,
+    1,
   ])
 })
 
 describe('work summaries', () => {
+  test('uses the newest nonblank exec description across grouped continuations', () => {
+    const first = message([
+      tool('exec', 'first', { desc: 'Read the files' }),
+    ], 'a')
+    const next = message([
+      tool('exec', 'next', { desc: '  check the results  ' }),
+      tool('exec', 'blank', { desc: '  ' }),
+      tool('shell', 'shell', { desc: 'List files' }),
+    ], 'b')
+    const record = { sender: { type: 'agent', id: 'agent' } } as MessageRecord
+    const grouped = buildRows(
+      [first.id, next.id],
+      (id) => id === first.id ? first : next,
+      () => record,
+      undefined,
+      { groupBySender: true },
+    )
+    expect(grouped.find((row) => row.kind === 'work')?.combined?.summary)
+      .toEqual({ label: 'check the results', running: true })
+  })
+
   test('labels skill listings once without counting them as other tools', () => {
     for (const count of [1, 3]) {
       const msg = message(
-        Array.from({ length: count }, (_, index) =>
-          tool('list_skills', `skills-${index}`, { search: 'game' }),
-        ),
+        Array.from({ length: count },
+          (_, index) => tool('list_skills', `skills-${index}`, { search: 'game' })),
       )
       expect(
         summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
@@ -380,8 +393,8 @@ describe('work visibility and identity', () => {
       kind: 'group',
       promotedToolCallIds: ['s2'],
     })
-    expect(open[2].key).toBe(closed[2].key)
-    expect(open[2]).not.toHaveProperty('promotedToolCallIds')
+    expect(open[3].key).toBe(closed[2].key)
+    expect(open[3]).not.toHaveProperty('promotedToolCallIds')
     const closing = projectWorkRows(rows(msg), {
       open: new Set(),
       transitions: new Map([
@@ -389,7 +402,7 @@ describe('work visibility and identity', () => {
           work.id,
           {
             phase: 'closing',
-            mountedRows: new Set([open[2].key]),
+            mountedRows: new Set([open[3].key]),
           },
         ],
       ]),

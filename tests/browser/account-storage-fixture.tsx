@@ -35,6 +35,7 @@ export function AccountStorageFixture() {
 function AccountStoragePanel({ switchAccount }: { switchAccount: () => void }) {
   const userId = useAccountId()
   const draft = useComposerDraft(SESSION_ID)
+  const savedText = draft.read()?.content?.[0]?.content?.[0]?.text
   const editorRef = useRef<Editor>(null)
   const attachments = useComposerAttachments({
     draftKey: SESSION_ID,
@@ -48,6 +49,15 @@ function AccountStoragePanel({ switchAccount }: { switchAccount: () => void }) {
   const [offset, setOffset] = useState(
     () => getSavedScroll(userId, SESSION_ID)?.offset ?? 0,
   )
+
+  function saveDraft(text: string) {
+    draft.save(text
+      ? {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+      }
+      : undefined)
+  }
 
   function saveScroll() {
     setSavedScroll(userId, SESSION_ID, {
@@ -65,7 +75,7 @@ function AccountStoragePanel({ switchAccount }: { switchAccount: () => void }) {
       <button onClick={switchAccount}>Switch account</button>
       <button
         onClick={() => {
-          draft.save('Pending before switch')
+          saveDraft('Pending before switch')
           switchAccount()
         }}
       >
@@ -79,8 +89,8 @@ function AccountStoragePanel({ switchAccount }: { switchAccount: () => void }) {
       </button>
       <textarea
         aria-label="Composer draft"
-        defaultValue={draft.read()}
-        onChange={(event) => draft.save(event.currentTarget.value)}
+        defaultValue={savedText}
+        onChange={(event) => saveDraft(event.currentTarget.value)}
       />
       <button
         disabled={!attachments.isRestored}

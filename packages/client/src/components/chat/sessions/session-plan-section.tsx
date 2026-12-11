@@ -19,7 +19,7 @@ import { toast, toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useMutation, useQuery } from 'convex/react'
-import { EyeIcon, Trash2Icon } from 'lucide-react'
+import { EyeIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import { Suspense, lazy, useEffect, useRef } from 'react'
 
 import type { PlanEditorHandle, PlanSnapshot } from './plan-editor'

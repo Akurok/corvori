@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { type VariantProps, cva } from 'class-variance-authority'
-import { AlertCircleIcon, AlertTriangleIcon, XIcon } from 'lucide-react'
+import { AlertCircleIcon, TriangleAlertIcon as AlertTriangleIcon, XIcon } from '@/components/ui/icons'
 
 export const alertVariants = cva('bg-background rounded-lg', {
   variants: {

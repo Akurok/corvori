@@ -98,6 +98,8 @@ export const sessionSchema = v.object({
   mode: v.optional(sessionModeValidator),
   /** Mode the transcript states. */
   announcedMode: v.optional(sessionModeValidator),
+  /** A manual mode change is waiting for the next user message. */
+  modeNotePendingSend: v.optional(v.boolean()),
   settings: v.optional(sessionSettingsValidator),
   /** Selected model, resolved against the active agent owner's providers. */
   model: v.optional(modelSelectionValidator),
@@ -108,6 +110,7 @@ export const sessionSchema = v.object({
   taskDirectory: v.optional(v.string()),
   parent: v.optional(sessionParentValidator),
   lastShellJobNumber: v.optional(v.number()),
+  lastExecResultNumber: v.optional(v.number()),
   lastMessageAt: v.optional(v.number()),
   lastMessagePreview: v.optional(v.string()),
   /** Title fallback. */

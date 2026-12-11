@@ -1,59 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
-import {
-  notificationPreview,
-  notifyTaskOutcome,
-} from '../notifications/records'
+import { notificationPreview, notifyTaskOutcome } from '../notifications/records'
 import { armTask } from './timing'
-
-/** Carries the first tool failure across segments, compaction, and follow-up streams. */
-export async function recordRunError(
-  ctx: MutationCtx,
-  runId: Id<'scheduledTaskRuns'>,
-  errorText: string,
-) {
-  const run = await ctx.db.get(runId)
-  if (run?.status === 'running' && !run.detail) {
-    await ctx.db.patch(runId, {
-      detail: notificationPreview(errorText, 'Tool failed'),
-    })
-  }
-}
-
-function transcriptToolError(parts: readonly unknown[]) {
-  for (const part of parts) {
-    const tool = part as { type?: string; state?: string; errorText?: unknown }
-
-    if (tool?.state !== 'output-error' && tool?.state !== 'output-denied') {
-      continue
-    }
-    if (
-      typeof tool.type !== 'string' ||
-      !(tool.type.startsWith('tool-') || tool.type === 'dynamic-tool')
-    ) {
-      continue
-    }
-    if (typeof tool.errorText === 'string' && tool.errorText.trim()) {
-      return tool.errorText
-    }
-
-    return tool.state === 'output-denied'
-      ? 'Tool execution denied'
-      : 'Tool failed'
-  }
-}
-
-export async function recordTranscriptError(
-  ctx: MutationCtx,
-  runId: Id<'scheduledTaskRuns'> | undefined,
-  segments: { parts: unknown[] }[],
-) {
-  if (!runId) return
-  for (const segment of segments) {
-    const failure = transcriptToolError(segment.parts)
-    if (failure) return recordRunError(ctx, runId, failure)
-  }
-}
 
 /** Commits the first terminal outcome, its inbox entry, and the next wake-up together. */
 export async function settleRun(
@@ -67,10 +15,8 @@ export async function settleRun(
   const task = await ctx.db.get(run.taskId)
   if (!task || task.activeRunId !== runId) return
 
-  const priorError = status === 'succeeded' ? run.detail : undefined
-  if (priorError) status = 'failed'
   const preview = notificationPreview(
-    priorError || detail,
+    detail,
     status === 'succeeded' ? 'Task completed' : 'Task failed',
   )
 
@@ -113,6 +59,7 @@ export async function settleStoppedRun(
   ctx: MutationCtx,
   runId?: Id<'scheduledTaskRuns'>,
 ) {
-  if (runId)
+  if (runId) {
     await settleRun(ctx, runId, 'failed', 'Turn stopped before completion.')
+  }
 }

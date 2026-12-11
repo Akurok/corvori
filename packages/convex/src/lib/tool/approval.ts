@@ -1,52 +1,57 @@
-import {
-  EDIT_FILE_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  SHELL_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-} from '@cv/core/const'
+import { getCommand } from '@cv/core/approval-presentation'
+import * as ToolNames from '@cv/core/tool-names'
 import type { AgentAutoApprove } from '@cv/core/types/agents'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import { isPathForbidden } from '@cv/core/workspace/path-policy'
+import { isRelativeFilePath } from '@cv/core/workspace/personal'
 
-import { gitSubcommandIndex } from './gitReadOnly'
-import { hasReadOnlyArguments } from './readOnlyArgs'
-import { parseRunnerInvocation } from './runnerInvocation'
-import {
-  DEFAULT_SAFE_SHELL_PATTERNS,
-  ENV_ASSIGNMENT,
-  INTERPRETER_PROGRAMS,
-  WRAPPER_PROGRAMS,
-  isInterpreterPayloadFlag,
-} from './shellConfig'
-import {
-  type ShellToken,
-  expandShellControlSegment,
-  splitShellChain,
-  tokenizeShell,
-} from './shellParse'
-import { extractPathCandidates } from './shellPathAnalysis'
-import { prettierCheckPattern, readOnlyShellQuery } from './shellQueries'
+import { gitSubcommandIndex } from '@cv/core/shell/inspection/gitReadOnly'
+import { hasReadOnlyArguments } from '@cv/core/shell/inspection/readOnlyArgs'
+import { parseRunnerInvocation } from '@cv/core/shell/inspection/runnerInvocation'
+import { DEFAULT_SAFE_SHELL_PATTERNS, ENV_ASSIGNMENT, INTERPRETER_PROGRAMS, isInterpreterPayloadFlag, WRAPPER_PROGRAMS } from '@cv/core/shell/inspection/shellConfig'
+import { extractPathCandidates } from '@cv/core/shell/inspection/shellPathAnalysis'
+import { prettierCheckPattern, readOnlyShellQuery } from '@cv/core/shell/inspection/shellQueries'
+import { expandShellControlSegment, type ShellToken, splitShellChain, tokenizeShell } from '@cv/core/shell/parse'
 
+// TODO clean up these exports
 export {
+  foldPaths,
   isPathAllowed,
   isPathForbidden,
-  foldPaths,
 } from '@cv/core/workspace/path-policy'
 
-export { DEFAULT_SAFE_SHELL_PATTERNS } from './shellConfig'
+export { DEFAULT_SAFE_SHELL_PATTERNS } from '@cv/core/shell/inspection/shellConfig'
 export {
   analyzeShellPathCandidates,
   extractPathCandidates,
-} from './shellPathAnalysis'
-export type { ShellPathAnalysis } from './shellPathAnalysis'
+} from '@cv/core/shell/inspection/shellPathAnalysis'
+export type { ShellPathAnalysis } from '@cv/core/shell/inspection/shellPathAnalysis'
 
 /** Identifies file calls whose approval can grant access to a resolved path. */
 export function isFileTool(name: string): boolean {
-  return (
-    name === READ_FILE_TOOL_NAME ||
-    name === WRITE_FILE_TOOL_NAME ||
-    name === EDIT_FILE_TOOL_NAME
-  )
+  return name === ToolNames.READ_FILE_TOOL_NAME || isFileMutationTool(name)
+}
+
+export function isFileMutationTool(name: string): boolean {
+  return name === ToolNames.WRITE_FILE_TOOL_NAME
+    || name === ToolNames.EDIT_FILE_TOOL_NAME
+    || name === ToolNames.COPY_ATTACHMENT_TOOL_NAME
+    || name === ToolNames.ATTACH_FILE_TOOL_NAME
+}
+
+export function fileToolPath(name: string, input: unknown) {
+  const fields = input as { path?: unknown; destination?: unknown } | null
+  if (name !== ToolNames.COPY_ATTACHMENT_TOOL_NAME) {
+    return typeof fields?.path === 'string' ? fields.path : undefined
+  }
+
+  const destination = fields?.destination
+  if (typeof destination !== 'string') return
+
+  // Keep malformed scope prefixes visible to the path parser.
+  const useSession = isRelativeFilePath(destination)
+    && !/^(?:agent|workspace|session):/.test(destination)
+  return useSession ? `session://${destination}` : destination
 }
 
 /**
@@ -78,10 +83,10 @@ export interface ShellCommandAnalysis {
 // TODO make the lists below more exhaustive
 
 /** Programs whose first non-flag argument is part of the pattern. */
-// prettier-ignore
+// dprint-ignore
 const SUBCOMMAND_PROGRAMS = new Set([
   ...['git', 'gh', 'svn', 'hg', 'jj'],
-  ...['npm', 'pnpm', 'yarn', 'bun', 'bunx', 'npx', 'deno', 'node', 'turbo','nx'],
+  ...['npm', 'pnpm', 'yarn', 'bun', 'bunx', 'npx', 'deno', 'node', 'turbo', 'nx'],
   ...['python', 'python3', 'pip', 'pip3', 'uv', 'uvx', 'poetry'],
   ...['cargo', 'rustup', 'go', 'gem', 'bundle', 'rake', 'composer'],
   ...['mvn', 'gradle', 'dotnet', 'make', 'just', 'mise', 'asdf'],
@@ -105,7 +110,7 @@ export function analyzeShellCommand(
   allowlist: string[],
 ): ShellCommandAnalysis {
   const prefixes = allowlist.map((entry) =>
-    tokenizeShell(entry).map((token) => token.value),
+    tokenizeShell(entry).map((token) => token.value)
   )
   const patterns: string[] = []
   const unapproved: string[] = []
@@ -119,18 +124,16 @@ export function analyzeShellCommand(
     }
     if (!segment.text) continue
 
-    for (const text of expandShellControlSegment(segment.text)) {
-      const { pattern, parts, builtInSafe, scopedParts } =
-        patternFromSegment(text)
+    for (const text of expandShellControlSegment(segment.text)) { // dprint-ignore
+      const { pattern, parts, builtInSafe, scopedParts } = patternFromSegment(text)
       if (!pattern) continue
       if (!patterns.includes(pattern)) patterns.push(pattern)
 
-      const covered =
-        builtInSafe ||
-        prefixes.some(
+      const covered = builtInSafe
+        || prefixes.some(
           (prefix) =>
-            matchesCommandPrefix(parts, prefix) ||
-            matchesScopedPattern(scopedParts, prefix),
+            matchesCommandPrefix(parts, prefix)
+            || matchesScopedPattern(scopedParts, prefix),
         )
       if (!covered && !unapproved.includes(pattern)) unapproved.push(pattern)
     }
@@ -142,9 +145,9 @@ export function analyzeShellCommand(
 /** Matches complete words in a normalized command identity. */
 function matchesCommandPrefix(parts: string[], prefix: string[]): boolean {
   return (
-    prefix.length > 0 &&
-    prefix.length <= parts.length &&
-    prefix.every((word, index) => word === parts[index])
+    prefix.length > 0
+    && prefix.length <= parts.length
+    && prefix.every((word, index) => word === parts[index])
   )
 }
 
@@ -208,28 +211,15 @@ export function isToolAutoApproved(
   approvals: ToolApprovals | undefined,
 ): boolean {
   if (isUnrestrictedAccess(approvals)) return true
-  if (name === SHELL_TOOL_NAME) {
-    const command = (input as { command?: string } | undefined)?.command
+  if (name === ToolNames.SHELL_TOOL_NAME) {
+    const command = getCommand(input)
     return (
-      typeof command === 'string' &&
-      isShellCommandAutoApproved(command, approvals?.shell ?? [])
+      command !== null
+      && isShellCommandAutoApproved(command, approvals?.shell ?? [])
     )
   }
 
-  return toolNamesForApproval(name).some((toolName) =>
-    (approvals?.tools ?? []).includes(toolName),
-  )
-}
-
-/**
- * Tools that share one approval grant. Approving one of these remembers
- * (and covers) the whole group.
- */
-const FILE_EDIT_TOOLS = [WRITE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME]
-
-/** All tool names covered by approving `name`. */
-export function toolNamesForApproval(name: string): string[] {
-  return FILE_EDIT_TOOLS.includes(name) ? FILE_EDIT_TOOLS : [name]
+  return approvals?.tools?.includes(name) ?? false
 }
 
 /** Whether an explicit path operand references a forbidden path. */
@@ -242,8 +232,9 @@ export function commandReferencesForbiddenPath(command: string): boolean {
  * values of flags that accept values (e.g. `git -C dir status` → `status`).
  */
 function subcommandIndex(program: string, rest: ShellToken[]): number {
-  if (program === 'git')
+  if (program === 'git') {
     return gitSubcommandIndex(rest.map((token) => token.value))
+  }
   for (let i = 0; i < rest.length; i++) {
     const token = rest[i]!.value
     if (ENV_ASSIGNMENT.test(token)) continue
@@ -289,17 +280,17 @@ function patternFromSegment(text: string) {
     }
     // Skip the wrapper's own flags / numeric args (e.g. `timeout 5`).
     while (
-      i < tokens.length &&
-      (tokens[i]!.value.startsWith('-') ||
-        /^\d/.test(tokens[i]!.value) ||
-        ENV_ASSIGNMENT.test(tokens[i]!.value))
-    )
-      i++
+      i < tokens.length
+      && (tokens[i]!.value.startsWith('-')
+        || /^\d/.test(tokens[i]!.value)
+        || ENV_ASSIGNMENT.test(tokens[i]!.value))
+    ) i++
   }
 
   const rest = tokens.slice(i)
-  const runner =
-    program && !hasOpaquePayload ? parseRunnerInvocation(program, rest) : null
+  const runner = program && !hasOpaquePayload
+    ? parseRunnerInvocation(program, rest)
+    : null
   if (runner) names.push(...runner.parts)
   else if (program && SUBCOMMAND_PROGRAMS.has(program)) {
     const subIndex = subcommandIndex(program, rest)
@@ -319,16 +310,14 @@ function patternFromSegment(text: string) {
     }
   }
 
-  const helpOnly =
-    program !== null &&
-    rest.length > 0 &&
-    rest.every((token) => VERSION_OR_HELP.test(token.value))
+  const helpOnly = program !== null
+    && rest.length > 0
+    && rest.every((token) => VERSION_OR_HELP.test(token.value))
 
   const pattern = names.join(' ')
-  const readOnly =
-    program !== null &&
-    DEFAULT_SAFE_SHELL_PATTERNS.has(pattern) &&
-    hasReadOnlyArguments(
+  const readOnly = program !== null
+    && DEFAULT_SAFE_SHELL_PATTERNS.has(pattern)
+    && hasReadOnlyArguments(
       program,
       rest.map((token) => token.value),
     )

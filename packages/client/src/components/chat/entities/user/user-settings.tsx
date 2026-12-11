@@ -47,7 +47,7 @@ import {
   ToolboxIcon,
   UserIcon,
   WrenchIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 

@@ -11,7 +11,7 @@ import {
   EyeOffIcon,
   FolderIcon,
   HouseIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { WorkspacePathInput } from './workspace-path-input'

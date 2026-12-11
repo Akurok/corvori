@@ -17,11 +17,8 @@ export function contextThreshold(contextWindow: number) {
   return Math.ceil(contextWindow * 0.9)
 }
 
-export async function estimateMessageTokens(
-  message: ModelMessage,
-  replay?: ToolReplay,
-) {
-  return 5 + (await estimateTokens(messageText(message, replay)))
+export async function estimateMessageTokens(message: ModelMessage) {
+  return 5 + (await estimateTokens(messageText(message)))
 }
 
 export async function requestToolDefinitions(
@@ -53,7 +50,7 @@ export async function reachesCompactionThreshold(
   let tokens = await estimateTokens(request.systemPrompt ?? '')
   for (const message of request.messages) {
     if (tokens >= threshold) return true
-    tokens += await estimateMessageTokens(message, request.toolReplay)
+    tokens += await estimateMessageTokens(message)
   }
   if (tokens >= threshold) return true
 
@@ -64,7 +61,7 @@ export async function reachesCompactionThreshold(
   return false
 }
 
-function messageText(message: ModelMessage, replay?: ToolReplay) {
+function messageText(message: ModelMessage) {
   if (typeof message.content === 'string') return message.content
   return message.content
     .map((part) => {
@@ -74,18 +71,10 @@ function messageText(message: ModelMessage, replay?: ToolReplay) {
           return part.text
         case 'file':
           return inlineFileText(part.data)
-        case 'tool-call': {
-          const wire = replay?.wireCalls.get(part.toolCallId)
-          return JSON.stringify({
-            name: wire?.name ?? part.toolName,
-            input: wire ? wire.input : part.input,
-          })
-        }
-        case 'tool-result': {
-          const name =
-            replay?.wireCalls.get(part.toolCallId)?.name ?? part.toolName
-          return `${name}\n${toolOutputText(part.output)}`
-        }
+        case 'tool-call':
+          return JSON.stringify({ name: part.toolName, input: part.input })
+        case 'tool-result':
+          return `${part.toolName}\n${toolOutputText(part.output)}`
         default:
           return ''
       }

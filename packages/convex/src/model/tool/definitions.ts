@@ -1,5 +1,6 @@
 'use node'
 
+import { mcpArgumentShape } from '@cv/core/types/mcp-paths'
 import type { ToolSet } from 'ai'
 
 import type { ActionCtx } from '../../_generated/server'
@@ -14,10 +15,9 @@ export async function toolDefinitions(
   return Promise.all(
     Object.entries(tools).map(async ([name, definition]) => ({
       name,
-      description:
-        typeof definition.description === 'string'
-          ? definition.description
-          : undefined,
+      description: typeof definition.description === 'string'
+        ? definition.description
+        : undefined,
       inputSchema: JSON.stringify(
         await asSchema(definition.inputSchema).jsonSchema,
       ),
@@ -36,11 +36,11 @@ export function compactDefinitions(
     )
     return external?.definitionRef
       ? {
-          name: definition.name,
-          inputSchema: '',
-          description: external.description,
-          definitionRef: external.definitionRef,
-        }
+        name: definition.name,
+        inputSchema: '',
+        description: external.description,
+        definitionRef: external.definitionRef,
+      }
       : definition
   })
 }
@@ -63,7 +63,9 @@ export async function frozenDefinitions(
       return {
         name: entry.name,
         description: entry.description ?? definition.description,
-        inputSchema: definition.inputSchema,
+        inputSchema: JSON.stringify(
+          mcpArgumentShape(JSON.parse(definition.inputSchema)),
+        ),
       }
     }),
   )

@@ -6,7 +6,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { capitalize } from '@cv/core/utils/strings'
 import type { ToolUIPart } from 'ai'
 import { useQuery } from 'convex/react'
-import { ExternalLinkIcon } from 'lucide-react'
+import { ExternalLinkIcon } from '@/components/ui/icons'
 import { useLocation } from 'wouter'
 
 import { SessionAvatar } from '../../sessions/session-avatar'
@@ -37,7 +37,8 @@ export function useSubagentInfo(
   const [, navigate] = useLocation()
   const input = part.input as TaskInput | undefined
   const childSessionId = (part as TaskPart).subagentSessionId as
-    Id<'sessions'> | undefined
+    | Id<'sessions'>
+    | undefined
 
   const live = useSubagentLive(childSessionId)
 
@@ -81,7 +82,7 @@ export function SubagentBlock({
 
   return (
     <ToolShell
-      data-slot="subagent-block"
+      data-slot='subagent-block'
       part={part}
       messageId={messageId}
       forceError={forceError}
@@ -128,32 +129,30 @@ export function SubagentLabel({
   linked,
 }: SubagentLabelProps) {
   return (
-    <span className="text-muted-foreground flex min-w-0 items-start gap-2">
-      <SessionAvatar avatarId={avatarId} noHover size="xs" />
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="chat-tool-list-anchor text-foreground truncate font-semibold">
-            {name ?? 'Sub-agent'}
-          </span>
-          {status && (
-            <>
-              <span className="shrink-0">•</span>
-              <span className="shrink-0 text-xs">{capitalize(status)}</span>
-            </>
-          )}
-          {tokens ? (
-            <>
-              <span className="shrink-0">•</span>
-              <span className="shrink-0 text-xs tabular-nums">
-                {abbreviateNumber(tokens)} tokens
-              </span>
-            </>
-          ) : null}
-        </span>
-        {title && <span className="truncate font-normal">{title}</span>}
+    <span className='text-muted-foreground flex min-w-0 items-center gap-1.5'>
+      <SessionAvatar avatarId={avatarId} noHover size='xs' />
+      <span className='chat-tool-list-anchor shrink-0 font-semibold'>
+        {name ?? 'Sub-agent'}
       </span>
+      {title && <span className='min-w-0 truncate font-normal'>{title}</span>}
+      {status && (
+        <>
+          <span className='shrink-0'>•</span>
+          <span className='shrink-0 text-xs'>{capitalize(status)}</span>
+        </>
+      )}
+      {tokens
+        ? (
+          <>
+            <span className='shrink-0'>•</span>
+            <span className='shrink-0 text-xs tabular-nums'>
+              {abbreviateNumber(tokens)} tokens
+            </span>
+          </>
+        )
+        : null}
       {linked && (
-        <ExternalLinkIcon className="size-3 shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100" />
+        <ExternalLinkIcon className='size-3 shrink-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100' />
       )}
     </span>
   )

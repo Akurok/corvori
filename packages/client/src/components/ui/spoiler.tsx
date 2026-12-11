@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { Collapsible } from '@base-ui/react/collapsible'
-import { EyeOffIcon } from 'lucide-react'
+import { EyeOffIcon } from '@/components/ui/icons'
 import type { ReactNode } from 'react'
 
 type SpoilerProps = {

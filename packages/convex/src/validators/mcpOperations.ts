@@ -32,8 +32,8 @@ export const mcpOperationSchema = v.object({
   protocolMethod: v.optional(protocolMethodValidator),
   name: v.string(),
   args: v.string(),
+  dispatchArgs: v.optional(v.string()),
   input: v.optional(v.string()),
-  wireCall: v.optional(v.string()),
   catalogToolId: v.optional(v.id('mcpCatalogTools')),
   display: v.optional(
     v.object({ server: v.string(), name: v.string(), output: v.string() }),
@@ -70,7 +70,6 @@ export const mcpOperationFindValidator = v.object({
   toolCallId: v.string(),
   args: v.string(),
   input: v.optional(v.string()),
-  wireCall: v.optional(v.string()),
   catalogToolId: v.optional(v.id('mcpCatalogTools')),
 })
 
@@ -78,6 +77,7 @@ export type McpOperationFindArgs = Infer<typeof mcpOperationFindValidator>
 
 export const mcpReserveArgsValidator = v.object({
   ...mcpOperationFindValidator.fields,
+  dispatchArgs: v.optional(v.string()),
   runtimeId: v.id('mcpRuntimes'),
   key: v.string(),
   bootId: v.string(),
@@ -85,6 +85,16 @@ export const mcpReserveArgsValidator = v.object({
 })
 
 export type McpReserveArgs = Infer<typeof mcpReserveArgsValidator>
+
+export const mcpPathBindingValidator = v.object({
+  ...streamExecutionArgsValidator.fields,
+  messageId: v.id('messages'),
+  toolCallId: v.string(),
+  fingerprint: v.string(),
+  create: v.boolean(),
+})
+
+export type McpPathBindingArgs = Infer<typeof mcpPathBindingValidator>
 
 export const mcpObserveArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,

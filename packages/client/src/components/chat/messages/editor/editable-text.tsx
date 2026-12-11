@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/react'
 import type { TextUIPart } from 'ai'
 import React, { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react'
 
+import { useGrowOnly } from '../grow-only'
 import { useMessage } from '../message-context'
 import { useMessageList } from '../message-list/message-list-context'
 import { SmoothText } from '../smooth-text'
@@ -44,6 +45,7 @@ export function EditableText({
   const scrollRef = messageList?.scrollRef
   const onLayoutChange = messageList?.onLayoutChange
   const scrollCoordinator = messageList?.scrollCoordinator
+  const beginShrink = useGrowOnly()?.beginShrink
   const isStreaming = part.state === 'streaming'
 
   const editingAddress = editCtx?.editingAddress ?? null
@@ -55,6 +57,10 @@ export function EditableText({
       (editingAddress.segmentIndex === (segmentIndex ?? 0) &&
         editingAddress.partIndex === index))
   const shouldEdit = isEditing && !isStreaming
+
+  useLayoutEffect(() => {
+    if (shouldEdit) return beginShrink?.()
+  }, [beginShrink, shouldEdit])
 
   const [editorInstance, setEditorInstance] = useState<Editor | null>(null)
   const editorReady = editorInstance !== null

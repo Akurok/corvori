@@ -1,4 +1,3 @@
-import { mergeToolApprovals } from '@cv/convex/lib/tool/approval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import {
   createEditFileTool,
@@ -41,17 +40,12 @@ describe('tool path approvals', () => {
     await sidecar.close()
   })
 
-  test('file edits use combined grants while unmatched files retain tool approvals', async () => {
-    const write = await createWriteFileTool(context)
-    live = mergeToolApprovals({ paths: ['from-session'] }, { paths: ['src'] })!
-    expect(await needs(write, { path: 'src/file.txt' })).toBe(false)
-    expect(await needs(write, { path: 'from-session/new.txt' })).toBe(false)
-    expect(await needs(write, { path: 'other/new.txt' })).toBe(true)
-    live = { tools: ['write_file'] }
-    expect(await needs(write, { path: 'other/new.txt' })).toBe(false)
-    expect(
-      await needs(await createReadFileTool(context), { path: 'src/file.txt' }),
-    ).toBe(false)
+  test('workspace writes and edits need neither a tool nor a path grant', async () => {
+    live = {}
+    for (const create of [createWriteFileTool, createEditFileTool]) {
+      expect(await needs(await create(context), { path: 'src/file.txt' }))
+        .toBe(false)
+    }
   })
 
   test('all file tools honor explicit .git grants', async () => {
@@ -89,44 +83,44 @@ describe('tool path approvals', () => {
       )
     }
     const shell = await createShellTool(context)
-    expect(await needs(shell, { command: 'cat ../project_2/new.txt' })).toBe(
+    expect(await needs(shell, { cmd: 'cat ../project_2/new.txt' })).toBe(
       false,
     )
     expect(
-      await needs(shell, { command: 'git checkout ../project_2/new.txt' }),
+      await needs(shell, { cmd: 'git checkout ../project_2/new.txt' }),
     ).toBe(true)
     live.shell = ['git checkout']
     expect(
-      await needs(shell, { command: 'git checkout ../project_2/new.txt' }),
+      await needs(shell, { cmd: 'git checkout ../project_2/new.txt' }),
     ).toBe(false)
   })
 
   test('shell commands still need independent approval and complete analysis', async () => {
     const shell = await createShellTool(context)
     live = { paths: ['.git', '/tmp/external-fixture'] }
-    expect(await needs(shell, { command: 'cat .git/config' })).toBe(false)
+    expect(await needs(shell, { cmd: 'cat .git/config' })).toBe(false)
     expect(
-      await needs(shell, { command: 'cat /tmp/external-fixture/new' }),
+      await needs(shell, { cmd: 'cat /tmp/external-fixture/new' }),
     ).toBe(false)
     expect(
-      await needs(shell, { command: 'rm /tmp/external-fixture/new' }),
+      await needs(shell, { cmd: 'rm /tmp/external-fixture/new' }),
     ).toBe(true)
     live.shell = ['rm', 'git checkout']
     expect(
-      await needs(shell, { command: 'rm /tmp/external-fixture/new' }),
+      await needs(shell, { cmd: 'rm /tmp/external-fixture/new' }),
     ).toBe(true) // Unknown operand semantics stay gated.
     expect(
-      await needs(shell, { command: 'git checkout /tmp/external-fixture/new' }),
+      await needs(shell, { cmd: 'git checkout /tmp/external-fixture/new' }),
     ).toBe(false)
-    expect(await needs(shell, { command: 'cat $(pwd)/file' })).toBe(true)
+    expect(await needs(shell, { cmd: 'cat $(pwd)/file' })).toBe(true)
     expect(
       await needs(shell, {
-        command: 'cat /tmp/external-fixture/new > /tmp/output',
+        cmd: 'cat /tmp/external-fixture/new > /tmp/output',
       }),
     ).toBe(true)
-    expect(await needs(shell, { command: 'cat "$HOME/file"' })).toBe(true)
+    expect(await needs(shell, { cmd: 'cat "$HOME/file"' })).toBe(true)
     live = { paths: ['.'] }
-    expect(await needs(shell, { command: 'cat .git/config' })).toBe(true)
+    expect(await needs(shell, { cmd: 'cat .git/config' })).toBe(true)
   })
 
   test('plan mode auto-approves readers and listings but preserves sensitive path checks', async () => {
@@ -139,17 +133,17 @@ describe('tool path approvals', () => {
         'git branch -a && git tag --sort=-creatordate | head -20',
         'git stash list && git worktree list && git reflog show',
       ])
-        expect(await needs(shell, { command })).toBe(false)
+        expect(await needs(shell, { cmd: command })).toBe(false)
       for (const command of [
         'nl -ba .git/config',
         'nl -ba /tmp/external-fixture/new',
         'git -C /tmp/external-fixture branch -a',
         'git -C/tmp/external-fixture branch -a',
       ])
-        expect(await needs(shell, { command })).toBe(true)
+        expect(await needs(shell, { cmd: command })).toBe(true)
       live = { shell: ['git branch', 'git tag'] }
-      expect(await needs(shell, { command: 'git branch new' })).toBe(true)
-      expect(await needs(shell, { command: 'git tag v1' })).toBe(true)
+      expect(await needs(shell, { cmd: 'git branch new' })).toBe(true)
+      expect(await needs(shell, { cmd: 'git tag v1' })).toBe(true)
     } finally {
       plan = false
       live = {}
@@ -172,7 +166,7 @@ describe('tool path approvals', () => {
       live = { paths: ['/tmp/external-fixture'], shell: ['rm'] }
       expect(
         await needs(await createShellTool(context), {
-          command: 'rm /tmp/external-fixture/new',
+          cmd: 'rm /tmp/external-fixture/new',
         }),
       ).toBe(true)
     } finally {
@@ -202,7 +196,7 @@ describe('tool path approvals', () => {
       ).toBe(true)
       expect(
         await needs(await createShellTool(context), {
-          command: 'cat src/file.txt',
+          cmd: 'cat src/file.txt',
         }),
       ).toBe(true)
     } finally {

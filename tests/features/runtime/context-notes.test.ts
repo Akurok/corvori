@@ -43,19 +43,19 @@ test.each([false, true])(
         'system',
       ])
       expect(JSON.stringify(messages[2].content)).toContain(
-        'Folder: \\"Repo\\"',
+        'Linked source directories for \\"Repo\\"',
       )
+      expect(JSON.stringify(messages[2].content)).toContain('workspace://')
+      expect(JSON.stringify(messages[2].content)).toContain('session://')
       expect(JSON.stringify(messages[3].content)).toContain(
         'Review this project',
       )
-      const personalGuidance = personalFolder
-        ? 'Your persistent personal folder is agent://'
-        : 'No personal folder is currently available'
-      expect(JSON.stringify(messages[2].content)).toContain(personalGuidance)
       if (personalFolder) {
-        expect(JSON.stringify(messages)).not.toContain(
-          'No personal folder is currently available',
+        expect(JSON.stringify(messages[2].content)).toContain(
+          'Use `agent://` for long-term, cross-session storage.',
         )
+      } else {
+        expect(JSON.stringify(messages[2].content)).not.toContain('agent://')
       }
       expect((await fixture.repeat())!.messages).toEqual(first.messages)
 

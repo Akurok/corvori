@@ -44,7 +44,7 @@ export function WebFetchBlock({
       label={
         <span title={url}>
           Fetch{' '}
-          <span className="text-foreground font-medium">
+          <span className="font-medium">
             {hostnameOf(url) ?? '…'}
           </span>
         </span>

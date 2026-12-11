@@ -1,11 +1,11 @@
-/** Max characters of inlined text content for a snapshot or text attachment. */
-export const MAX_TEXT_SNAPSHOT_CHARS = 50_000
+import { FILE_TEXT_MAX_BYTES } from '../const'
 
-/**
- * Max bytes of a linked binary file that can be cached into history. Larger
- * files stay linkable but are never injected.
- */
-export const MAX_BINARY_LINK_BYTES = 2_000_000
+/** Max characters of inlined text content for a snapshot or text attachment. */
+export const MAX_TEXT_SNAPSHOT_CHARS = FILE_TEXT_MAX_BYTES
+
+export const WORKSPACE_TEXT_LIMIT_REASON =
+  `text exceeds ${FILE_TEXT_MAX_BYTES} bytes`
+export const WORKSPACE_BINARY_LINK_REASON = 'only UTF-8 text files are included'
 
 /** Max entries of an inlined directory listing. */
 export const MAX_DIR_ENTRIES = 1_000

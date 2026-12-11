@@ -1,7 +1,17 @@
 import { error } from '@cv/convex/errors'
+import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 
 import type { InferenceAdapter } from '../inferenceTypes'
 import { withOpenAICacheUsage } from '../openai/cacheUsage'
+
+export function usesCompatibleResponses(providerId: string, baseURL?: string) {
+  return providerId === OPENAI_COMPATIBLE_PROVIDER_KEY
+    && endpointPath(baseURL).endsWith('/responses')
+}
+
+function endpointPath(baseURL?: string) {
+  return baseURL?.replace(/\/+$/, '') ?? ''
+}
 
 export const create: InferenceAdapter = async ({
   providerId,
@@ -10,10 +20,23 @@ export const create: InferenceAdapter = async ({
   apiKey,
   requestFetch,
 }) => {
-  const { createOpenAI } = await import('@ai-sdk/openai')
   if (!baseURL) error('Provider URL not specified.')
-  const responses = providerId !== 'qwen' && baseURL.endsWith('/responses')
-  const normalized = baseURL.replace(/\/(responses|chat\/completions)$/, '')
+  const responses = usesCompatibleResponses(providerId, baseURL)
+  const normalized = endpointPath(baseURL).replace(/\/(responses|chat\/completions)$/, '')
+  if (providerId === OPENAI_COMPATIBLE_PROVIDER_KEY && !responses) {
+    const { createOpenAICompatible } = await import('@ai-sdk/openai-compatible')
+    const client = createOpenAICompatible({
+      name: providerId,
+      baseURL: normalized,
+      apiKey,
+      fetch: requestFetch,
+      includeUsage: true,
+      supportsStructuredOutputs: true,
+    })
+    return withOpenAICacheUsage(client.chatModel(modelId))
+  }
+
+  const { createOpenAI } = await import('@ai-sdk/openai')
   const client = createOpenAI({
     baseURL: normalized,
     apiKey,

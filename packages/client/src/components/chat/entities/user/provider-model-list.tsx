@@ -1,5 +1,5 @@
 import { Label, RippleButton } from '@/components/ui'
-import { PlusIcon } from 'lucide-react'
+import { PlusIcon } from '@/components/ui/icons'
 
 import { ModelRow } from './model-entry'
 import type { ProviderOption } from './provider-types'
@@ -7,6 +7,7 @@ import type { ModelEntryFormValues } from './settings-schema'
 
 type ProviderModelListProps = {
   catalogOnly?: boolean
+  connectionId?: string
   models: ModelEntryFormValues[]
   editorId: string
   defaultReasoning?: ProviderOption['defaultReasoning']
@@ -20,6 +21,7 @@ type ProviderModelListProps = {
 
 export function ProviderModelList({
   catalogOnly,
+  connectionId,
   models,
   editorId,
   defaultReasoning,
@@ -68,6 +70,7 @@ export function ProviderModelList({
               )}
               <ModelRow
                 catalogOnly={catalogOnly}
+                connectionId={connectionId}
                 key={model._clientId ?? `${model.id}:${idx}`}
                 model={model}
                 editorId={`${editorId}-${idx}`}

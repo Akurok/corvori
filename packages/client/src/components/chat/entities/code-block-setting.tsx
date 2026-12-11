@@ -1,7 +1,7 @@
 import { RippleButton } from '@/components/ui/ripple-button'
 import { SettingsList } from '@/components/ui/settings-list'
 import { Switch } from '@/components/ui/switch'
-import { RotateCcwIcon } from 'lucide-react'
+import { RotateCcwIcon } from '@/components/ui/icons'
 
 import { OverrideLabel } from './agent/override-section'
 

@@ -7,7 +7,7 @@ import {
   LightbulbIcon,
   LockKeyholeIcon,
   LockKeyholeOpenIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 
 type ModeWidgetProps = {
   onDisable: () => void | Promise<void>

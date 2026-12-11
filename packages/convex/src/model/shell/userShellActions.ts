@@ -56,7 +56,7 @@ export async function _run(
   try {
     const outputs = resume
       ? resumeShellJob(job, resume, watch)
-      : executeShellJob(job, { command }, watch)
+      : executeShellJob(job, { cmd: command }, watch)
 
     let lastPatch = 0
     let lastWaiting = false

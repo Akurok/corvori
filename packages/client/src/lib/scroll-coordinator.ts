@@ -1,11 +1,21 @@
+import type { ScrollLayoutAnchor } from './scroll-layout'
+
 export type ScrollOperationKind = 'follow' | 'layout' | 'restore' | 'navigate'
 
 export type ScrollOperation = {
   readonly kind: ScrollOperationKind
   readonly exclusive: boolean
+  readonly edge?: ScrollLayoutAnchor
   isCurrent(): boolean
   onCancel(cleanup: () => void): void
   finish(): void
+}
+
+type ScrollOperationOptions = {
+  exclusive?: boolean
+  edge?: ScrollLayoutAnchor
+  /** Runs after ownership is released, on completion or cancellation. */
+  onEnd?: () => void
 }
 
 const priority: Record<ScrollOperationKind, number> = {
@@ -46,16 +56,21 @@ export class ScrollCoordinator {
     return this.active?.exclusive ?? false
   }
 
+  get navigationEdge() {
+    return this.active?.edge
+  }
+
   begin(
     kind: ScrollOperationKind,
-    options: { exclusive?: boolean } = {},
+    options: ScrollOperationOptions = {},
   ): ScrollOperation | null {
     if (kind === 'follow' && !this.canFollow()) return null
     if (this.active && priority[kind] < priority[this.active.kind]) return null
     this.cancel()
     const operation: ScrollOperation = {
       kind,
-      exclusive: options.exclusive ?? false,
+      exclusive: options.edge !== undefined || options.exclusive === true,
+      edge: options.edge,
       isCurrent: () => this.active === operation,
       onCancel: (cleanup) => {
         if (this.active === operation) this.cleanups.push(cleanup)
@@ -65,10 +80,12 @@ export class ScrollCoordinator {
         if (this.active === operation) {
           this.active = null
           this.cleanups = []
+          options.onEnd?.()
         }
       },
     }
     this.active = operation
+    if (options.onEnd) this.cleanups.push(options.onEnd)
     return operation
   }
 

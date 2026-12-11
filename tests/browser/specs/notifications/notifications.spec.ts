@@ -170,7 +170,7 @@ test('inbox file requests use the existing path summary and support Deny', async
   await page.getByRole('button', { name: 'Notify file', exact: true }).click()
   await page.getByRole('button', { name: /Notifications/ }).click()
   const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
-  await expect(inbox.locator('code')).toHaveText('src/server.ts')
+  await expect(inbox.locator('code')).toHaveText('../shared/server.ts')
   await inbox.getByRole('button', { name: 'Deny', exact: true }).click()
   await expect(
     page.getByRole('status', { name: 'Approval mutations' }),
@@ -182,7 +182,7 @@ test('inbox file requests use the existing path summary and support Deny', async
   await page.getByRole('tab', { name: 'Read', exact: true }).click()
   const read = page.getByRole('tabpanel', { name: 'Read', exact: true })
   await expect(
-    read.getByText('write_file: src/server.ts', { exact: true }),
+    read.getByText('write_file: ../shared/server.ts', { exact: true }),
   ).toBeVisible()
   await expect(
     read.getByRole('button', { name: 'Allow', exact: true }),
@@ -284,7 +284,7 @@ test('new requests surface while minimized requests stay in the inbox across rel
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
   await expect(
     page.locator('[data-sonner-toast][data-front=true]'),
-  ).toContainText('write_file: src/server.ts')
+  ).toContainText('write_file: ../shared/server.ts')
   await page.reload()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
   await expect(page.locator('[data-sonner-toast]')).toContainText('write_file')
@@ -305,7 +305,7 @@ test('new requests surface while minimized requests stay in the inbox across rel
   await expect(entries.nth(0)).toContainText(
     'Start the local sidecar test server',
   )
-  await expect(entries.nth(1)).toContainText('write_file: src/server.ts')
+  await expect(entries.nth(1)).toContainText('write_file: ../shared/server.ts')
   await expect(entries.nth(2)).toContainText('Which deployment target?')
 })
 

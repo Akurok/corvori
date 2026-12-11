@@ -245,6 +245,29 @@ test('lost result response preserves full output and serves completed backend re
   ).toBe(true)
 }, 10_000)
 
+test('stores small MCP results with reserved keys outside the transcript', async () => {
+  const f = await fixture()
+  const operation = await reserve(f.ctx, {
+    ...f.args,
+    args: JSON.stringify({ includeSchema: true }),
+  })
+  const result = await waitForOperation(f.action, f.execution, operation._id, {
+    pollMs: 10,
+    deadlineAt: Date.now() + 2000,
+  })
+  expect(result?.state).toBe('completed')
+  expect(result?.outputRef).toEqual(expect.any(String))
+  expect((await f.db.get(f.contentId))?.parts).toContainEqual(
+    expect.objectContaining({
+      output: expect.objectContaining({ kind: 'mcp-result-preview' }),
+      outputRef: result?.outputRef,
+    }),
+  )
+  expect(await operationOutput(f.action, result!)).toMatchObject({
+    result: { structuredContent: { example: { $schema: 'urn:fixture' } } },
+  })
+}, 10_000)
+
 test.each(['store', 'track', 'observe'] as const)(
   'completed result %s errors surface and recover without redispatching',
   async (stage) => {

@@ -53,7 +53,7 @@ test('unlinking revokes selected agents and queues teardown of live connections'
   await expect(
     skillAccess(f.ctx, {
       ...f.execution,
-      toolkitId: f.toolkitId,
+      toolkitName: 'fixture',
       name: 'review',
       resource: 'SKILL.md',
       offset: 0,
@@ -263,7 +263,7 @@ test('read_skill rechecks role, selection and component controls without grantin
   })
   const input = {
     ...f.execution,
-    toolkitId: f.toolkitId,
+    toolkitName: 'fixture',
     name: 'review',
     resource: 'SKILL.md',
     offset: 0,

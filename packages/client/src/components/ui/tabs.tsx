@@ -1,8 +1,9 @@
 import { createUsableContext } from '@/hooks/context'
 import { cn } from '@/lib/utils'
 import { Tabs as TabsPrimitive } from '@base-ui/react/tabs'
-import { motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useRender } from '@base-ui/react/use-render'
+import { type AnimationDefinition, motion } from 'motion/react'
+import { useEffect, useRef, useState } from 'react'
 
 import type { ButtonProps } from './button'
 import { Button } from './button'
@@ -244,14 +245,22 @@ function TabsPanels({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
+type TabsContentProps = TabsPrimitive.Panel.Props & {
+  resetScrollOnExit?: boolean
+}
+
 function TabsContent({
   className,
   children,
   value,
+  resetScrollOnExit,
   ...props
-}: TabsPrimitive.Panel.Props) {
+}: TabsContentProps) {
   const { currentValue, tabOrder } = useTabsContext()
   const isActive = currentValue === value
+  const panelRef = useRef<HTMLDivElement>(null)
+  const [exitComplete, setExitComplete] = useState(!isActive)
+  if (resetScrollOnExit && isActive && exitComplete) setExitComplete(false)
 
   const nextIndex = tabOrder.indexOf(value ?? '')
   const currentIndex = tabOrder.indexOf(currentValue ?? '')
@@ -259,10 +268,19 @@ function TabsContent({
     nextIndex === -1 || currentIndex === -1 || nextIndex === currentIndex
       ? 0
       : nextIndex < currentIndex
-        ? -PANEL_OFFSET
-        : PANEL_OFFSET
+      ? -PANEL_OFFSET
+      : PANEL_OFFSET
 
-  return (
+  function resetAfterExit(animation: AnimationDefinition) {
+    const finishedExit = typeof animation === 'object'
+      && 'opacity' in animation && animation.opacity === 0
+    if (finishedExit && !isActive) {
+      panelRef.current?.scrollTo({ top: 0, behavior: 'instant' })
+      setExitComplete(true)
+    }
+  }
+
+  const panel = (
     <TabsPrimitive.Panel
       data-slot="tabs-content"
       className={cn(
@@ -282,11 +300,12 @@ function TabsContent({
       }) => (
         <motion.div
           {...renderProps}
+          // Keep the scroll box available until the exit callback resets it.
+          hidden={resetScrollOnExit ? exitComplete : renderProps.hidden}
           initial={{ opacity: 0 }}
-          animate={
-            isActive ? { x: 0, opacity: 1 } : { x: restingOffset, opacity: 0 }
-          }
+          animate={isActive ? { x: 0, opacity: 1 } : { x: restingOffset, opacity: 0 }}
           transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+          onAnimationComplete={resetScrollOnExit ? resetAfterExit : undefined}
         >
           {children}
         </motion.div>
@@ -294,6 +313,8 @@ function TabsContent({
       {...props}
     />
   )
+
+  return useRender({ render: panel, ref: resetScrollOnExit ? panelRef : undefined })
 }
 
 export const Tabs = Object.assign(TabsRoot, {

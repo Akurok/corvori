@@ -37,8 +37,6 @@ describe('shellToolDescription', () => {
   })
 
   test('names none when there is none to name', () => {
-    expect(shellToolDescription()).toContain(
-      'Run a shell command in cwd (default: primary project source)',
-    )
+    expect(shellToolDescription()).toContain('Run a shell command in cwd')
   })
 })

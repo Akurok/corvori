@@ -1,5 +1,5 @@
 import { Combobox } from '@/components/ui'
-import { BookmarkIcon } from 'lucide-react'
+import { BookmarkIcon } from '@/components/ui/icons'
 
 const LIBRARY_SEARCH_THRESHOLD = 3
 

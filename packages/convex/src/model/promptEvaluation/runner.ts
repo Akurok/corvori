@@ -1,6 +1,6 @@
 'use node'
 
-import { READ_FILE_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { EvaluationResult } from '@cv/core/interpreter/request'
 
 import { internal } from '../../_generated/api'
@@ -134,16 +134,26 @@ async function watch(
 
     const grant = status.call === undefined
       ? undefined
-      : {
-        call: status.call,
-        allowed: state.allowed,
-      }
+      : await shellGrant(ctx, state.evaluation.sessionId, status.call,
+        state.allowed)
     if (!grant) await sleep(pollMs)
 
     status = await request<Status>('status', { ...ref, grant })
   }
 
   return { ref, status }
+}
+
+async function shellGrant(
+  ctx: ActionCtx,
+  sessionId: Id<'sessions'>,
+  call: number,
+  allowed: boolean,
+) {
+  const approvals = allowed
+    ? await ctx.runQuery(internal.sessions._getApprovals, { sessionId })
+    : undefined
+  return { call, allowed, allowedPaths: approvals?.paths }
 }
 
 async function openOperation(
@@ -204,7 +214,7 @@ async function sidecarInput(
   })
 
   const canReadFiles = context.isAdmin
-    && toolNames.includes(READ_FILE_TOOL_NAME)
+    && toolNames.includes(ToolNames.READ_FILE_TOOL_NAME)
 
   return {
     texts: inputTexts(data),
@@ -215,6 +225,9 @@ async function sidecarInput(
       ? (session.workspace?.agentHome?.homeId ?? agent?._id)
       : undefined,
     authorizedAgentDir: canReadFiles ? context.agentDir : undefined,
+    authorizedSessionId: canReadFiles
+      ? (session.parent?.sessionId ?? session._id)
+      : undefined,
     authorizedWorkDir: canReadFiles ? context.workDir : undefined,
     authorizedWorkDirs: canReadFiles ? context.workDirs : undefined,
     ...shellInput(data, userSend, sessionWorkspace),
@@ -227,7 +240,6 @@ function shellInput(
   sessionWorkspace: NonNullable<EvaluationInput>['session']['workspace'],
 ) {
   if (!data.allowed) return {}
-  if (userSend && !sessionWorkspace) return { shellWorkspaceRequired: true }
 
   const { session, agent, invokerSettings, ownerSettings } = data
   const workspace = filesystemWorkspace(userSend

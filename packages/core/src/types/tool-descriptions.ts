@@ -1,36 +1,7 @@
-import {
-  ASK_TOOL_NAME,
-  ATTACH_FILE_TOOL_NAME,
-  CALL_MCP_TOOL_NAME,
-  CALL_TOOL_NAME,
-  COPY_ATTACHMENT_TOOL_NAME,
-  EDIT_FILE_TOOL_NAME,
-  EDIT_PLAN_TOOL_NAME,
-  EDIT_TODO_TOOL_NAME,
-  ENTER_PLAN_MODE_TOOL_NAME,
-  EXIT_PLAN_MODE_TOOL_NAME,
-  GET_TOOL_NAME,
-  KILL_SHELL_TOOL_NAME,
-  LIST_SKILLS_TOOL_NAME,
-  MCP_PROTOCOL_TOOL_NAME,
-  READ_ATTACHMENT_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  READ_MCP_OUTPUT_TOOL_NAME,
-  READ_SKILL_TOOL_NAME,
-  SEARCH_MCP_TOOLS_NAME,
-  SEARCH_MEMORIES_TOOL_NAME,
-  UPDATE_MEMORY_TOOL_NAME,
-  SHELL_OUTPUT_TOOL_NAME,
-  TASK_TOOL_NAME,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-  WRITE_PLAN_TOOL_NAME,
-  WRITE_TODO_TOOL_NAME,
-  YIELD_TOOL_NAME,
-} from '../const'
 import { shellLabel } from '../shell/name'
-import { inline } from '../utils/strings'
+import * as ToolNames from '../tool-names'
+import { dedent, inline } from '../utils/strings'
+import { EXEC_LIMITS } from '../workspace/exec'
 
 const webFetch = 'Fetch a web page and return its main content as markdown.'
 
@@ -49,11 +20,12 @@ const readAttachment = inline`
   plain read with reference and set offset to lineStartOffset.`
 
 const copyAttachment = inline`
-  Copy an attachment to a file you can work with to the session:// folder.`
+  Copy an attachment to a file. Relative destinations are rooted at session://.
+  An omitted destination uses session://attachments.`
 
 const attachFile = inline`
-  Publish a snapshot of a regular session:// file as a downloadable attachment
-  in your response.`
+  Publish a snapshot of a regular file as a downloadable attachment in your
+  response.`
 
 const writeFile = inline`
   Create or overwrite a text file in the selected filesystem scope. Prefer
@@ -66,37 +38,20 @@ const editFile = inline`
   unique; include surrounding context if there are multiple occurrences. Merge
   nearby or overlapping changes into one edit.`
 
-/** Adds personal file guidance only when a home is available for this turn. */
-export function fileToolDescription(
-  description: string,
-  hasAgentHome = false,
-  hasSessionFiles = false,
-) {
-  const home = hasAgentHome ? ' Use agent:// paths for personal files.' : ''
-  const session = hasSessionFiles ? ' Use session:// paths for chat files.' : ''
-  return description + home + session
-}
-
-export function shellToolDescription(
-  shell?: string,
-  hasAgentHome = false,
-): string {
+export function shellToolDescription(shell?: string): string {
   const where = shell ? ` with ${shellLabel(shell)}` : ''
-  const personal = hasAgentHome
-    ? ' Set cwd to agent:// or an agent:// subdirectory to run in your personal folder.' +
-      ' Paths inside command use normal shell syntax, not filesystem prefixes.' +
-      ' AGENT_DIR and WORKSPACE_DIR environment variables provide available absolute roots'
-    : 'The WORKSPACE_DIR environment variable provides the absolute root'
   return inline`
-    Run a shell command${where} in cwd (default: primary project source).${personal}.
-    Waits up to wait_seconds for exit and returns recent output. A job still
-    running at the deadline continues in the background and reports when it
-    exits. Pass a description whenever the command isn't self-explanatory, so
-    the user can review it at a glance.`
+    Run a shell command${where} in cwd. The default is the primary workspace source
+    or the session:// directory when no project is bound. For scripts, you can
+    use the WORKSPACE_DIR, SESSION_DIR, and AGENT_DIR environment variables when
+    available. Returns recent output after at most wait seconds. A job still
+    running at the deadline continues in the background and reports when it exits.
+    Pass desc whenever the command isn't self-explanatory, so the user can review
+    it at a glance.`
 }
 
 const shellOutput = inline`
-  Wait for a running job to exit or until wait_seconds elapses. Returns the
+  Wait up to wait seconds for a running job to exit. Returns the
   latest unread output and current status. Background jobs report automatically
   on exit. Use offset only for immediate replay.`
 
@@ -167,23 +122,23 @@ const readSkill = inline`
   Read SKILL.md or a bundled text resource from an available skill. Read
   SKILL.md before following related instructions.`
 
-const getTool =
-  'Read the current description and complete input schema of an enabled tool.'
-
-const callTool =
-  'Call an enabled tool by name with arguments matching its current input schema.'
-
 const searchMcpTools = inline`
-  Discover authorized MCP servers and tools, and retrieve tool definitions
-  without loading the whole catalog. Large definitions return text fragments:
+  List servers by omitting server, or search a server with server and query.
+  Use the server name from the MCP catalog or a unique toolkit MCP key. An exact
+  tool name in query returns its inputSchema when it fits. Use the returned name
+  in call_mcp_tool. If the result includes definitionLookup, pass that object to
+  this tool to read the input schema first. Large definitions return text fragments:
   concatenate all ranges until hasMore is false (nextOffset is null) before
   parsing or calling. inputSchemaComplete means this response contains the whole
   input contract; it is false for fragments, including the last fragment. Reuse
   a previously read input contract for the same callable name and catalogRevision.`
 
 const callMcpTool = inline`
-  Call an MCP tool using tool with name returned by search_mcp_tools and a JSON
-  arguments object matching its input schema.`
+  Call a known tool directly as server.tool. The broker discovers it automatically.
+  Use the server name shown in the server catalog and the exact native tool name.
+  You can also use the callable name from search_mcp_tools, including any numeric
+  suffix. Set arguments to a JSON object matching the input schema. Search when
+  you need the tool's schema or are unsure of its name.`
 
 const mcpProtocol = inline`
   Access an authorized MCP server's information, prompt templates, and resources.
@@ -203,37 +158,81 @@ const readMcpOutput = inline`
   a large JSON result as complete. Partial ranges are literal fragments, not
   complete JSON.`
 
+const exec = inline`
+  Run an async JavaScript function and return its JSON result. Pass desc before
+  code to show the user a short summary as work starts. Call tools with await
+  tools.tool_name(args) or await tools[name](args). Use Promise.all or
+  Promise.allSettled for independent operations. try/catch can catch tool errors
+  as Error objects with a defined message. By default, tool outputs are objects.
+  MCP output includes structuredContent when the server supplies it and it
+  fits within the size limit. Pass structured: false with code to keep
+  JSON-encoded replies as text. Returns over ${EXEC_LIMITS.payload / 1024} KiB
+  are saved up to ${EXEC_LIMITS.savedResult / 1024 / 1024} MiB. Use await
+  results.store(value) to save a JSON snapshot, and await results.load(id) to
+  read it in this session. Pass objects and arrays directly. To store JSON text
+  as an object, parse it first.`
+  + '\n\n' + dedent`
+  Save rows from a JSON file.
+  ${'```'}js
+  const { content } = await tools.read_file({ path: "items.json" });
+  return await results.store(JSON.parse(content));
+  ${'```'}
+
+  Example response.
+  ${'```'}json
+  { "result": "r1", "savedResultIds": ["r1"] }
+  ${'```'}
+
+  Load and filter those rows in a later exec call in the same session.
+  ${'```'}js
+  const rows = await results.load("r1");
+  const overdue = rows.filter(row => row.daysOverdue > 0);
+  const id = await results.store(overdue);
+  return { id, count: overdue.length };
+  ${'```'}`
+
+const list = 'List all the available tools.'
+
+const info =
+  'Get the full current input schema and description of an enabled tool.'
+
+const sleep = inline`
+  Wait for the specified number of seconds before continuing. Independent tool
+  calls can continue during the wait.`
+
 export const TOOL_DESCRIPTIONS = {
-  [SEARCH_MEMORIES_TOOL_NAME]: inline`Search your persistent memory bank for
+  [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: inline`Search your persistent memory bank for
     facts, preferences or past decisions. Returns IDs and revisions for corrections.`,
-  [UPDATE_MEMORY_TOOL_NAME]: inline`Remember durable preferences, decisions and
+  [ToolNames.UPDATE_MEMORY_TOOL_NAME]: inline`Remember durable preferences, decisions and
     useful facts across conversations. Update existing records for corrections.
     Forget a record when asked. Use its ID and current revision from recall or search.`,
-  [WEB_FETCH_TOOL_NAME]: webFetch,
-  [WEB_SEARCH_TOOL_NAME]: webSearch,
-  [READ_FILE_TOOL_NAME]: readFile,
-  [READ_ATTACHMENT_TOOL_NAME]: readAttachment,
-  [COPY_ATTACHMENT_TOOL_NAME]: copyAttachment,
-  [ATTACH_FILE_TOOL_NAME]: attachFile,
-  [WRITE_FILE_TOOL_NAME]: writeFile,
-  [EDIT_FILE_TOOL_NAME]: editFile,
-  [SHELL_OUTPUT_TOOL_NAME]: shellOutput,
-  [KILL_SHELL_TOOL_NAME]: killShell,
-  [WRITE_PLAN_TOOL_NAME]: writePlan,
-  [EDIT_PLAN_TOOL_NAME]: editPlan,
-  [ENTER_PLAN_MODE_TOOL_NAME]: enterPlanMode,
-  [EXIT_PLAN_MODE_TOOL_NAME]: exitPlanMode,
-  [WRITE_TODO_TOOL_NAME]: writeTodo,
-  [EDIT_TODO_TOOL_NAME]: editTodo,
-  [ASK_TOOL_NAME]: ask,
-  [YIELD_TOOL_NAME]: _yield,
-  [TASK_TOOL_NAME]: task,
-  [LIST_SKILLS_TOOL_NAME]: skills,
-  [READ_SKILL_TOOL_NAME]: readSkill,
-  [GET_TOOL_NAME]: getTool,
-  [CALL_TOOL_NAME]: callTool,
-  [SEARCH_MCP_TOOLS_NAME]: searchMcpTools,
-  [CALL_MCP_TOOL_NAME]: callMcpTool,
-  [MCP_PROTOCOL_TOOL_NAME]: mcpProtocol,
-  [READ_MCP_OUTPUT_TOOL_NAME]: readMcpOutput,
+  [ToolNames.EXEC_TOOL_NAME]: exec,
+  [ToolNames.LIST_TOOL_NAME]: list,
+  [ToolNames.INFO_TOOL_NAME]: info,
+  [ToolNames.WEB_FETCH_TOOL_NAME]: webFetch,
+  [ToolNames.WEB_SEARCH_TOOL_NAME]: webSearch,
+  [ToolNames.READ_FILE_TOOL_NAME]: readFile,
+  [ToolNames.READ_ATTACHMENT_TOOL_NAME]: readAttachment,
+  [ToolNames.COPY_ATTACHMENT_TOOL_NAME]: copyAttachment,
+  [ToolNames.ATTACH_FILE_TOOL_NAME]: attachFile,
+  [ToolNames.WRITE_FILE_TOOL_NAME]: writeFile,
+  [ToolNames.EDIT_FILE_TOOL_NAME]: editFile,
+  [ToolNames.SHELL_OUTPUT_TOOL_NAME]: shellOutput,
+  [ToolNames.KILL_SHELL_TOOL_NAME]: killShell,
+  [ToolNames.WRITE_PLAN_TOOL_NAME]: writePlan,
+  [ToolNames.EDIT_PLAN_TOOL_NAME]: editPlan,
+  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: enterPlanMode,
+  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: exitPlanMode,
+  [ToolNames.WRITE_TODO_TOOL_NAME]: writeTodo,
+  [ToolNames.EDIT_TODO_TOOL_NAME]: editTodo,
+  [ToolNames.ASK_TOOL_NAME]: ask,
+  [ToolNames.SLEEP_TOOL_NAME]: sleep,
+  [ToolNames.YIELD_TOOL_NAME]: _yield,
+  [ToolNames.TASK_TOOL_NAME]: task,
+  [ToolNames.LIST_SKILLS_TOOL_NAME]: skills,
+  [ToolNames.READ_SKILL_TOOL_NAME]: readSkill,
+  [ToolNames.SEARCH_MCP_TOOLS_NAME]: searchMcpTools,
+  [ToolNames.CALL_MCP_TOOL_NAME]: callMcpTool,
+  [ToolNames.MCP_PROTOCOL_TOOL_NAME]: mcpProtocol,
+  [ToolNames.READ_MCP_OUTPUT_TOOL_NAME]: readMcpOutput,
 } as const

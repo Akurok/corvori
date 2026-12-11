@@ -15,16 +15,28 @@ type MessageBackgroundSpan = {
   messageId: string
 }
 
+export type MessageBackgroundOptions = {
+  /** Include header rows in computed ranges (used when backgrounds are off). */
+  includeHeaders?: boolean
+}
+
 /** Finds contiguous surfaces in the projected transcript, including open details. */
 export function messageBackgroundRanges(
   rows: readonly MessageRow[],
   selected?: ReadonlySet<string>,
+  options?: MessageBackgroundOptions,
 ): MessageBackgroundRange[] {
   const ranges: MessageBackgroundRange[] = []
   let range: MessageBackgroundRange | undefined
 
   for (const [index, row] of rows.entries()) {
-    const group = messageBackgroundGroup(row)
+    let group = options?.includeHeaders && row.kind === 'header'
+      ? (row.summary ? undefined : (row.senderGroupId ?? row.messageId))
+      : messageBackgroundGroup(row)
+    // A group of notes can have no adjacent message surface.
+    if (selected && !group && isNoteBoundaryRow(row)) {
+      group = row.kind === 'hidden' ? (row.noteGroupId ?? row.key) : row.key
+    }
     // A shared header can display a thought from a later message.
     const owner = row.kind === 'header'
       ? (row.reasoning?.messageId ?? row.messageId)
@@ -59,11 +71,11 @@ export function messageBackgroundRanges(
   return ranges
 }
 
-/** Returns the sender group only for rows that can carry a surface. */
+/** Returns the message surface for content and attached notes. */
 export function messageBackgroundGroup(row?: MessageRow) {
-  if (!row || row.summary) return
+  if (!row || row.summary || row.kind === 'header') return
   if (isTranscriptDividerRow(row)) return
-  if (isNoteBoundaryRow(row)) return row.senderGroupId
+  if (isNoteBoundaryRow(row)) return row.noteSurfaceId
   return row.senderGroupId ?? row.messageId
 }
 
@@ -76,7 +88,13 @@ export function avatarGroupSelection(
   const members = new Set<string>()
   let noteCount = 0
   for (const row of rows) {
-    if (messageBackgroundGroup(row) !== headerId) continue
+    // Group actions use sender membership for notes and detached headers.
+    const group = row.kind === 'header'
+      ? (row.summary ? undefined : row.messageId)
+      : isNoteBoundaryRow(row)
+      ? row.senderGroupId
+      : messageBackgroundGroup(row)
+    if (group !== headerId) continue
     members.add(row.messageId)
     if (row.kind === 'hidden') noteCount++
   }

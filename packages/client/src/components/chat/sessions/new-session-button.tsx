@@ -1,7 +1,7 @@
 import { RippleButton, useOptionalSidebar } from '@/components/ui'
 import type { RippleButtonProps } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import { SquarePenIcon } from 'lucide-react'
+import { SquarePenIcon } from '@/components/ui/icons'
 import type { MouseEvent } from 'react'
 
 export type SessionOptionsProps = Omit<

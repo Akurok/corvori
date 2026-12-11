@@ -56,6 +56,7 @@ export const mcpRuntimeSchema = v.object({
   generation: v.optional(v.string()),
   initialization: v.optional(v.string()),
   reason: v.optional(v.string()),
+  startupStderr: v.optional(v.string()),
   updatedAt: v.number(),
 })
 
@@ -97,6 +98,7 @@ export const mcpRuntimeStatusArgsValidator = v.object({
   key: v.string(),
   state: v.string(),
   reason: v.optional(v.string()),
+  startupStderr: v.optional(v.string()),
 })
 
 export type McpRuntimeStatusArgs = Infer<typeof mcpRuntimeStatusArgsValidator>
@@ -217,6 +219,7 @@ export const mcpServerSchema = v.object({
   revision: v.optional(v.number()),
   catalogId: v.optional(v.id('mcpCatalogs')),
   pendingCatalogId: v.optional(v.id('mcpCatalogs')),
+  catalogStartupStderr: v.optional(v.string()),
   catalogRetryAt: v.optional(v.number()),
   catalogCount: v.optional(v.number()),
   catalogError: v.optional(v.string()),

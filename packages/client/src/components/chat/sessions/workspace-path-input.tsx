@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { useThemeScope } from '@/providers/theme-scope'
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import Fuse from 'fuse.js'
-import { HistoryIcon } from 'lucide-react'
+import { HistoryIcon } from '@/components/ui/icons'
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 type WorkspacePathInputProps = {

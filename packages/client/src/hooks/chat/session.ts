@@ -14,13 +14,12 @@ import { useCallback, useEffect } from 'react'
 import { useLocation } from 'wouter'
 import { useLocationProperty } from 'wouter/use-browser-location'
 
-type OptimisticSessionPatch = Pick<
-  Partial<Doc<'sessions'>>,
-  'settings' | 'mode'
-> & {
-  activeAgentId?: Id<'agents'>
-  title?: string
-}
+type OptimisticSessionPatch =
+  & Pick<Partial<Doc<'sessions'>>, 'reasoningEffort' | 'settings'>
+  & {
+    activeAgentId?: Id<'agents'>
+    title?: string
+  }
 
 function mergePatch<T extends { settings?: Doc<'sessions'>['settings'] }>(
   session: T,
@@ -109,18 +108,20 @@ export function useSessionApprovalMode() {
   return { mode, setMode, toggleMode }
 }
 
-/** The active session's composer mode, with setters cycling/toggling it. */
-export function useSessionMode() {
-  const session = useActiveSession()
+/** Updates composer mode without optimistically replacing the session. */
+export function useSessionMode(
+  session: Pick<Doc<'sessions'>, '_id' | 'mode'> | null,
+) {
   const sessionId = session?._id
-  const mode = resolveSessionMode(session?.mode)
+  const sessionMode = useQuery(
+    api.sessions.getMode,
+    sessionId ? { sessionId } : 'skip',
+  )
+  const mode = resolveSessionMode(sessionMode ?? session?.mode)
 
   const mutate = useMutation(api.sessions.setMode).withOptimisticUpdate(
-    (store, args) =>
-      optimisticallyPatchSession(store, args.sessionId, {
-        // The backend stores 'plan' or clears the field back to normal
-        mode: args.mode === 'normal' ? undefined : args.mode,
-      }),
+    (store, { sessionId, mode }) =>
+      store.setQuery(api.sessions.getMode, { sessionId }, mode),
   )
 
   const setMode = useCallback(

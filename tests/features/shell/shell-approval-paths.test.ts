@@ -227,24 +227,23 @@ describe('extractPathCandidates', () => {
 
 describe('isToolAutoApproved', () => {
   test('shell uses the analyzer even without session approvals', () => {
-    expect(isToolAutoApproved('shell', { command: 'ls' }, undefined)).toBe(true)
-    expect(isToolAutoApproved('shell', { command: 'rm x' }, undefined)).toBe(
+    expect(isToolAutoApproved('shell', { cmd: 'ls' }, undefined)).toBe(true)
+    expect(isToolAutoApproved('shell', { cmd: 'rm x' }, undefined)).toBe(
       false,
     )
     expect(
-      isToolAutoApproved('shell', { command: 'rm x' }, { shell: ['rm'] }),
+      isToolAutoApproved('shell', { cmd: 'rm x' }, { shell: ['rm'] }),
     ).toBe(true)
   })
 
   test('other tools match by name', () => {
-    expect(isToolAutoApproved('edit_file', undefined, undefined)).toBe(false)
+    expect(isToolAutoApproved('lookup', undefined, undefined)).toBe(false)
     expect(
-      isToolAutoApproved('edit_file', undefined, { tools: ['edit_file'] }),
+      isToolAutoApproved('lookup', undefined, { tools: ['lookup'] }),
     ).toBe(true)
-    // write_file and edit_file share one approval grant
     expect(
-      isToolAutoApproved('write_file', undefined, { tools: ['edit_file'] }),
-    ).toBe(true)
+      isToolAutoApproved('lookup', undefined, { tools: ['update'] }),
+    ).toBe(false)
   })
 })
 

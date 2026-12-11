@@ -5,7 +5,6 @@ import { type AuthMutationCtx, requireRole } from '../../functions'
 import type { ApprovalMode } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
 import type { UpdateSessionArgs } from '../../validators/sessions'
-import { injectModeNote } from '../chat/notes'
 import { demoteToDraft } from '../plans'
 import { ensureForUser as ensureSettingsForUser } from '../settings'
 import { stopForSession } from '../stream/lifecycle'
@@ -100,12 +99,15 @@ export async function setMode(
 ) {
   const { session } = await requireMember(ctx, sessionId, ctx.userId)
   const next = mode === 'plan' ? mode : undefined
-  await ctx.db.patch(sessionId, { mode: next })
+  const pending = (next ?? 'normal') !== (session.announcedMode ?? 'normal')
+
+  await ctx.db.patch(sessionId, {
+    mode: next,
+    modeNotePendingSend: pending ? true : undefined,
+  })
 
   // Re-entering plan mode reopens an approved plan for revision
   if (mode === 'plan') await demoteToDraft(ctx, sessionId)
-
-  await injectModeNote(ctx, { ...session, mode: next }, ctx.userId)
 }
 
 export async function setApprovalMode(

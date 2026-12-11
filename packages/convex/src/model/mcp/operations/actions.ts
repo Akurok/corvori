@@ -17,7 +17,7 @@ import {
 } from '@cv/core/types/mcp-result'
 
 import { sidecarRequest } from '../../sidecarTransport'
-import { OFFLOAD_THRESHOLD } from '../../stream/toolOutput'
+import { OFFLOAD_THRESHOLD, hasReservedOutputKeys } from '../../stream/toolOutput'
 import { getSidecarUrl } from '../../tool/mcp'
 import { outputValidationError } from './validation'
 
@@ -144,9 +144,12 @@ function startOperation(operation: Operation, expiresAt: number) {
     expiresAt,
     name: operation.toolName,
     protocol: operation.protocolMethod
-      ? { ...JSON.parse(operation.args), method: operation.protocolMethod }
+      ? {
+        ...JSON.parse(operation.dispatchArgs ?? operation.args),
+        method: operation.protocolMethod,
+      }
       : undefined,
-    args: JSON.parse(operation.args),
+    args: JSON.parse(operation.dispatchArgs ?? operation.args),
     requestTimeoutMs: operation.requestTimeoutMs,
     maxTotalTimeoutMs: operation.maxTotalTimeoutMs,
     deadlineAt: operation._creationTime + operation.maxTotalTimeoutMs,
@@ -208,7 +211,7 @@ async function storeResult(
   )
   const text = JSON.stringify(fullResult)
   const stored = new Blob([text], { type: 'application/json' })
-  if (stored.size <= OFFLOAD_THRESHOLD) {
+  if (stored.size <= OFFLOAD_THRESHOLD && !hasReservedOutputKeys(fullResult)) {
     return { state: 'completed' as const, output: text, error }
   }
 

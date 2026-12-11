@@ -1,4 +1,6 @@
 import { mcpConnectionSchema } from '@cv/core/types'
+import { mapToolkitLaunchValues, toolkitLaunchValues } from '@cv/core/types/toolkit'
+import { isScopedPath } from '@cv/core/workspace/scoped-path'
 import type {
   McpRuntimeScope,
   McpRuntimeStatus,
@@ -9,6 +11,8 @@ import type { Id } from '../../_generated/dataModel'
 import { ToolError } from '../../errors'
 import { sidecarUrl } from '../sidecar'
 import { sidecarRequest } from '../sidecarTransport'
+import type { McpOperationContext } from './mcpOperation'
+import { resolveScopedArguments } from './scopedArguments'
 
 export type RuntimeAuthorization = {
   runtimeId: Id<'mcpRuntimes'>
@@ -30,9 +34,23 @@ export type McpFailed = (
   runtimeId: Id<'mcpRuntimes'>,
   key: string,
   reason: string,
+  startupStderr?: string,
 ) => Promise<void>
 
-type Callbacks = { connected?: McpConnected; failed?: McpFailed }
+type Callbacks = {
+  connected?: McpConnected
+  failed?: McpFailed
+  operation?: McpOperationContext
+}
+
+class McpStartupError extends ToolError {
+  constructor(
+    message: string,
+    readonly stderr: string,
+  ) {
+    super(message)
+  }
+}
 
 export function getSidecarUrl(path: string, root = sidecarUrl()) {
   return new URL(path, root).toString()
@@ -52,9 +70,17 @@ export async function externalRequest<T>(
       signal,
     }),
   )
-  const data = (await response.json()) as T & { error?: string }
-  if (!response.ok || data.error)
-    throw new ToolError(data.error ?? `HTTP ${response.status}`)
+  const data = (await response.json()) as T & {
+    error?: string
+    startupStderr?: string
+  }
+  if (!response.ok || data.error) {
+    const message = data.error ?? `HTTP ${response.status}`
+    if (typeof data.startupStderr === 'string') {
+      throw new McpStartupError(message, data.startupStderr)
+    }
+    throw new ToolError(message)
+  }
   return data
 }
 
@@ -65,11 +91,14 @@ export async function connectMcpRuntime(
   callbacks: Callbacks,
   signal?: AbortSignal,
 ) {
+  const connection = mcpConnectionSchema.parse(
+    await resolveLaunchAliases(server, callbacks.operation),
+  )
   let status: McpRuntimeStatus
   try {
     status = await externalRequest<McpRuntimeStatus>(
       '/mcp-ext/connect',
-      { ...runtime, connection: mcpConnectionSchema.parse(server) },
+      { ...runtime, connection },
       signal,
     )
   } catch (error) {
@@ -77,7 +106,15 @@ export async function connectMcpRuntime(
       runtime.runtimeId,
       runtime.scope.key,
       error instanceof Error ? error.message : 'MCP connection lost',
+      error instanceof McpStartupError ? error.stderr : undefined,
     )
+    if (server.toolkitId && !signal?.aborted) {
+      const reason = error instanceof Error ? error.message : 'Connection lost'
+      throw new ToolError(
+        `MCP server startup failed. ${reason} Reconnect this session in Toolkits settings after fixing the cause.`,
+      )
+    }
+    if (error instanceof McpStartupError) throw new ToolError(error.message)
     throw error
   }
   const accepted = await callbacks.connected?.(
@@ -94,4 +131,24 @@ export async function connectMcpRuntime(
     throw new ToolError('MCP execution was revoked during connection')
   }
   return status
+}
+
+async function resolveLaunchAliases(
+  server: McpServer,
+  operation?: McpOperationContext,
+) {
+  if (!server.toolkitId || server.transport !== 'stdio') return server
+  const aliases = [...new Set(toolkitLaunchValues(server).filter(isScopedPath))]
+  if (!aliases.length) return server
+  if (!operation) {
+    throw new ToolError(
+      'Start this server from a chat with the required filesystem roots',
+    )
+  }
+  const resolved = await resolveScopedArguments(operation.ctx,
+    operation.execution, aliases)
+  const paths = new Map(
+    aliases.map((alias, index) => [alias, resolved[index]!.path]),
+  )
+  return mapToolkitLaunchValues(server, (value) => paths.get(value) ?? value)
 }

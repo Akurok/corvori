@@ -1,4 +1,4 @@
-import { SHELL_OUTPUT_TOOL_NAME, SHELL_TOOL_NAME } from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import { stripTerminalCodes } from '@cv/core/shell/ansi'
 import type { ShellJobStatus } from '@cv/core/shell/job-protocol'
 import {
@@ -42,7 +42,7 @@ export function shellToModelOutput({
 /** Minimal tool mappers for convertToModelMessages without terminal scrollback. */
 export function shellHistoryTools(): ToolSet {
   const mapper = { toModelOutput: shellToModelOutput } as unknown as Tool
-  return { [SHELL_TOOL_NAME]: mapper, [SHELL_OUTPUT_TOOL_NAME]: mapper }
+  return { [ToolNames.SHELL_TOOL_NAME]: mapper, [ToolNames.SHELL_OUTPUT_TOOL_NAME]: mapper }
 }
 
 export function runningPart(jobId: string, state: WatchState): ShellToolOutput {

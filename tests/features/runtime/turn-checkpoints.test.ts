@@ -5,16 +5,7 @@ import type { RestoreJournal } from '@cv/sidecar/checkpoints/types'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import {
-  chmod,
-  mkdir,
-  readFile,
-  rename,
-  rm,
-  symlink,
-  truncate,
-  writeFile,
-} from 'node:fs/promises'
+import { chmod, mkdir, readFile, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { checkpointFixture } from '~/tests/helpers/turn-checkpoints'
@@ -182,7 +173,7 @@ describe('turn checkpoints', () => {
     ])
   })
 
-  test('keeps parent and child deltas disjoint and queues overlapping writers', async () => {
+  test('keeps parent and child deltas disjoint while allowing overlapping writers', async () => {
     const f = await fixture()
     await f.manager.begin(f.begin)
     expect(
@@ -192,7 +183,7 @@ describe('turn checkpoints', () => {
         participantId: 'other',
         sessionId: 'other',
       }),
-    ).toEqual({ queued: true })
+    ).toEqual({ queued: false })
     await f.manager.begin({ ...f.begin, participantId: 'child' })
     await writeFile(path.join(f.root, 'early'), 'early')
     const parent = await f.manager.finish(f.finish)
@@ -206,14 +197,14 @@ describe('turn checkpoints', () => {
     })
     expect(child.publication?.files.map((file) => file.path)).toEqual(['late'])
     expect(child.released).toBe(true)
-    expect(
-      await f.manager.begin({
-        ...f.begin,
-        groupId: 'other',
-        participantId: 'other',
-        sessionId: 'other',
-      }),
-    ).toEqual({ queued: false })
+    const other = await f.manager.finish({
+      ...f.finish,
+      groupId: 'other',
+      participantId: 'other',
+      checkpointId: 'other-turn',
+    })
+    expect(other.publication?.files).toEqual([])
+    expect(other.released).toBe(true)
   })
 
   test('restores permissions and rejects substituted symlinks', async () => {
@@ -329,7 +320,7 @@ describe('turn checkpoints', () => {
     )
   })
 
-  test('queues overlapping roots fairly and releases a cancelled waiter', async () => {
+  test('admits overlapping roots concurrently without queueing', async () => {
     const f = await fixture()
     await f.manager.begin(f.begin)
     const second = {
@@ -344,17 +335,21 @@ describe('turn checkpoints', () => {
       participantId: 'third',
       sessionId: 'third',
     }
-    expect((await f.manager.begin(second)).queued).toBe(true)
-    expect((await f.manager.begin(third)).queued).toBe(true)
+    expect((await f.manager.begin(second)).queued).toBe(false)
+    expect((await f.manager.begin(third)).queued).toBe(false)
     await f.manager.finish(f.finish)
-    expect((await f.manager.begin(third)).queued).toBe(true)
     await f.manager.finish({
       groupId: 'second',
       participantId: 'second',
-      checkpointId: 'cancelled',
+      checkpointId: 'second-turn',
       root: true,
     })
-    expect((await f.manager.begin(third)).queued).toBe(false)
+    expect((await f.manager.finish({
+      groupId: 'third',
+      participantId: 'third',
+      checkpointId: 'third-turn',
+      root: true,
+    })).released).toBe(true)
   })
 
   test('holds pending children that have not started and releases their cancellation', async () => {
@@ -388,10 +383,10 @@ describe('turn checkpoints', () => {
         baseline?: Record<string, unknown>
       }
       if (
-        kind === 'groups' &&
-        !group.pendingCheckpoint &&
-        group.baseline?.[path.join(f.root, 'early')] &&
-        !injected
+        kind === 'groups'
+        && !group.pendingCheckpoint
+        && group.baseline?.[path.join(f.root, 'early')]
+        && !injected
       ) {
         injected = true
         throw new Error('Interrupted group commit')
@@ -423,9 +418,7 @@ describe('turn checkpoints', () => {
     )
     await once(child, 'spawn')
     try {
-      await f.manager.write('session', [f.root], (writer) =>
-        writer.trackJob(child.pid),
-      )
+      await f.manager.write('session', [f.root], (writer) => writer.trackJob(child.pid))
       const frozen = await f.manager.finish(f.finish)
       expect(frozen.released).toBe(false)
       const restarted = new CheckpointManager(f.storage)
@@ -487,18 +480,15 @@ describe('turn checkpoints', () => {
     ])
     const manifest = path.join(storage.root, 'manifest')
     await expect(
-      manager.write('session', [manifest], (writer) =>
-        writer.trackFile(manifest),
-      ),
+      manager.write('session', [manifest], (writer) => writer.trackFile(manifest)),
     ).rejects.toThrow('checkpoint store')
   })
 
   test('retires finished shell identities before their process IDs can be reused', async () => {
     const f = await fixture()
     await f.manager.begin(f.begin)
-    await f.manager.write('session', [f.root], (writer) =>
-      writer.trackJob(process.pid, process.ppid),
-    )
+    await f.manager.write('session', [f.root],
+      (writer) => writer.trackJob(process.pid, process.ppid))
     expect((await f.manager.finish(f.finish)).released).toBe(false)
     await f.manager.finishJob('session', process.pid, process.ppid)
     expect((await f.manager.settle('group', 'background')).released).toBe(true)

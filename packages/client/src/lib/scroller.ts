@@ -165,7 +165,7 @@ export class Scroller {
     }
   }
 
-  private _updateOverflowAnchor() {
+  private _updateOverflowAnchor = () => {
     if (!this.target) return
     // Keep browser anchoring from competing with explicit positioning or follow.
     this.target.setOverflowAnchor(
@@ -397,6 +397,16 @@ export class Scroller {
     this._stopFollowing(true)
   }
 
+  /** Stops following and begins an explicit positioning operation. */
+  beginPositioning = (kind: 'navigate' | 'restore', exclusive: boolean) => {
+    const operation = this.coordinator.begin(kind, {
+      exclusive,
+      onEnd: exclusive ? this._updateOverflowAnchor : undefined,
+    })
+    if (operation) this.holdPosition()
+    return operation
+  }
+
   /** Holds the viewport through a user-triggered expansion or collapse. */
   holdLayoutPosition = (anchor?: ScrollLayoutAnchor) => {
     const target = this.target
@@ -445,6 +455,11 @@ export class Scroller {
   private _syncFollowLayout(heightShrank?: boolean) {
     if (!this.isFollowing || this._stopCondition !== null) return
     if (this._ownsScroll()) this.animation.syncLayout(heightShrank)
+  }
+
+  scrollToTop = () => {
+    this.holdPosition()
+    this.target?.scrollTo({ top: 0, behavior: 'instant' })
   }
 
   scrollToBottom = (immediate = false) => {
@@ -517,8 +532,10 @@ export class Scroller {
             this.layoutPosition.restore()
             return
           }
-          if (this.coordinator.exclusive) {
-            this.scrollToBottom(true)
+          const edge = this.coordinator.navigationEdge
+          if (edge) {
+            if (edge === 'bottom') this.scrollToBottom(true)
+            else if (target.getScrollTop() > 0) this.scrollToTop()
             this.onPositionChange?.(this.autoScrolling)
             return
           }

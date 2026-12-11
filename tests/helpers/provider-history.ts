@@ -103,17 +103,20 @@ export function attachmentHistoryCtx({
   message,
   attachment,
   blobs,
+  readBlob,
 }: {
   message: Doc<'messages'>
   attachment: {
     storageId: string
     previewStorageId?: string
     previewMediaType?: string
+    previewByteLength?: number
     mediaType: string
     filename: string
     byteLength?: number
   }
   blobs: Record<string, Blob>
+  readBlob?: () => void
 }) {
   return {
     runQuery: async (_query: unknown, args: Record<string, unknown>) => {
@@ -122,7 +125,10 @@ export function attachmentHistoryCtx({
       return null
     },
     storage: {
-      get: async (id: string) => blobs[id] ?? null,
+      get: async (id: string) => {
+        readBlob?.()
+        return blobs[id] ?? null
+      },
     },
   } as never
 }
@@ -131,6 +137,7 @@ export function attachmentMessage(
   attachmentId: string,
   mediaType: string,
   filename: string,
+  embed?: boolean,
 ) {
   return userMessage([
     {
@@ -139,6 +146,7 @@ export function attachmentMessage(
       attachmentId,
       mediaType,
       filename,
+      ...(embed !== undefined && { embed }),
     },
   ])
 }

@@ -1,4 +1,6 @@
 {
+  "js/ts.experimental.useTsgo": true,
+  "js/ts.tsdk.path": "./node_modules/typescript-native",
   "tailwindCSS.classFunctions": ["cva", "cn"],
   "tailwindCSS.experimental.classRegex": ["class:\\s*?[\"'`]([^\"'`]*).*?,"],
   "files.associations": {

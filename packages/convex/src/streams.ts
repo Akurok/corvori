@@ -6,25 +6,62 @@ import { internalMutation, internalQuery } from './_generated/server'
 import { authQuery } from './functions'
 import { prepareSkillContext } from './model/skills/context'
 import { prepareCapabilities } from './model/stream/capabilities'
-import {
-  prepareMcpContext,
-  prepareWorkspaceContext,
-} from './model/stream/contextNotes'
+import { prepareMcpContext, prepareWorkspaceContext } from './model/stream/contextNotes'
 import * as StreamLifecycle from './model/stream/lifecycle'
 import * as StreamMeta from './model/stream/lifecycleMeta'
+import { _startManualCompaction as startManualCompaction } from './model/stream/manualCompaction'
 import * as ProviderHistory from './model/stream/providerHistory'
 import * as ProviderRequests from './model/stream/providerRequests'
 import * as StreamReads from './model/stream/reads'
+import { wakeSleep } from './model/stream/sleep'
 import * as StreamSubagents from './model/stream/subagents'
+import { startScriptTask } from './model/stream/subagentTasks'
 import { _compactAtThreshold as compactAtThreshold } from './model/stream/thresholdCompaction'
 import { executionApprovals } from './model/tool/executionApprovals'
-import { filesystemToolContext } from './model/tool/filesystemContext'
+import { attachmentFilesystemContext, filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
+import { readDecisions } from './model/workspaceExec/approval'
+import { checkAgain, parkedCells } from './model/workspaceExec/lifecycle'
+import { commitExecResult, reserveExecResults } from './model/workspaceExec/resultCommit'
+import { savedExecResult } from './model/workspaceExec/resultRecords'
+import { commitExecResultValidator, loadExecResultValidator, reserveExecResultsValidator } from './validators/execResults'
 import * as V from './validators/streams'
-import {
-  saveStreamMetaArgsValidator,
-  scheduleStreamRetryArgsValidator,
-} from './validators/streams'
+import { saveStreamMetaArgsValidator, scheduleStreamRetryArgsValidator } from './validators/streams'
+
+export const _execScriptDecisions = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: readDecisions,
+})
+
+export const _reserveExecResults = internalMutation({
+  args: reserveExecResultsValidator.fields,
+  handler: reserveExecResults,
+})
+
+export const _commitExecResult = internalMutation({
+  args: commitExecResultValidator.fields,
+  handler: commitExecResult,
+})
+
+export const _savedExecResult = internalQuery({
+  args: loadExecResultValidator.fields,
+  handler: savedExecResult,
+})
+
+export const _startScriptTask = internalMutation({
+  args: { ...V.streamExecutionArgsValidator.fields, toolCallId: v.string() },
+  handler: startScriptTask,
+})
+
+export const _parkedExecScripts = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: parkedCells,
+})
+
+export const _checkedExecScripts = internalMutation({
+  args: V.execScriptProbeValidator.fields,
+  handler: (ctx, { lost, ...args }) => checkAgain(ctx, args, lost),
+})
 
 export const activeSessionIdsForSessions = authQuery({
   args: { sessionIds: v.array(v.id('sessions')) },
@@ -76,6 +113,11 @@ export const _compactAtThreshold = internalMutation({
   handler: compactAtThreshold,
 })
 
+export const _startManualCompaction = internalMutation({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: startManualCompaction,
+})
+
 export const _recordStep = internalMutation({
   args: V.recordStreamStepArgsValidator.fields,
   handler: StreamLifecycle._recordStep,
@@ -107,8 +149,13 @@ export const _honorSoftStop = internalMutation({
 })
 
 export const _suspendStep = internalMutation({
-  args: V.streamExecutionArgsValidator.fields,
+  args: V.suspendStreamStepArgsValidator.fields,
   handler: StreamSubagents._suspendStep,
+})
+
+export const _wakeSleep = internalMutation({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: wakeSleep,
 })
 
 export const _fail = internalMutation({
@@ -189,6 +236,11 @@ export const _prepareMcpContext = internalMutation({
 export const _getFilesystemContext = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: filesystemToolContext,
+})
+
+export const _getAttachmentFilesystemContext = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: attachmentFilesystemContext,
 })
 
 export const _getExecutionApprovals = internalQuery({

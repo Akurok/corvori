@@ -3,7 +3,7 @@ import type { ToolApprovalConfiguration, ToolSet } from 'ai'
 
 export const SHELL_DESCRIPTION_REQUIRED =
   'This command requires user approval and was not run because its description is missing. ' +
-  'Re-run the command with a short, nonblank description explaining what it does.'
+  'Re-run the command with a short, nonblank desc value explaining what it does.'
 
 /** Denies undescribed commands only when their normal gate requires approval. */
 export function shellApprovalPolicy(

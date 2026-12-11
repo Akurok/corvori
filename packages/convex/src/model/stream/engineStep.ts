@@ -1,21 +1,18 @@
 'use node'
 
+import type { LanguageModelV4, LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import { truncateTitleExcerpt } from '@cv/core/title-generation'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
 import { hasPendingYield } from '@cv/core/utils/yield'
+import { pendingExecScript } from '@cv/core/workspace/exec'
 import type { UIMessage } from 'ai'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
-import { sanitizeChatError } from '../../errors'
 import { hasPendingTaskParts } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { hasMessageScript } from '../messages'
-import {
-  attachWireCalls,
-  dispatchLanguageModel,
-  replayLanguageModel,
-} from '../tool/dispatchTransport'
+import { dispatchLanguageModel, replayLanguageModel, restoreRejectedCalls } from '../tool/dispatchTransport'
 import { hasAwaitingApproval } from './engineApproval'
 import { attachApprovalPreviews } from './engineApproval'
 import { buildSessionLogBody } from './engineLog'
@@ -26,11 +23,10 @@ import type { PreparedStreamStep } from './engineSetup'
 import { STEP_DEADLINE_GRACE_MS } from './engineWatchdog'
 import { STEP_DEADLINE_REASON } from './engineWatchdog'
 import { watchForStop } from './engineWatchdog'
-import {
-  collectRespondedApprovalNotes,
-  insertApprovalNoteMessages,
-} from './history'
+import { collectRespondedApprovalNotes, insertApprovalNoteMessages } from './history'
+import { writePayloadLog } from './payloadLog'
 import { assertProviderStepOutput, hasReplayableToolOutputSince } from './retry'
+import { isPendingSleep } from './sleep'
 import { toolStateSignature, withoutFileImageBytes } from './toolOutput'
 import { stopWhenInactive } from './transformers'
 import { resolveUsage } from './usage'
@@ -45,11 +41,39 @@ export class ProviderStreamFailure {
   ) {}
 }
 
+/** Allows the SDK to settle saved approvals without asking the provider for a new step. */
+const approvalSettlementModel: LanguageModelV4 = {
+  specificationVersion: 'v4',
+  provider: 'corvori',
+  modelId: 'approval-settlement',
+  supportedUrls: {},
+  doGenerate: async () => {
+    throw new Error('Approval settlement is streaming only')
+  },
+  doStream: async () => ({
+    stream: new ReadableStream<LanguageModelV4StreamPart>({
+      start(controller) {
+        controller.enqueue({ type: 'stream-start', warnings: [] })
+        controller.enqueue({
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: undefined },
+          usage: {
+            inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 0, text: 0, reasoning: 0 },
+          },
+        })
+        controller.close()
+      },
+    }),
+  }),
+}
+
 export async function consumeProviderStep(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   setup: PreparedStreamStep,
   windowDeadline: number,
+  approvalsOnly = false,
 ) {
   const [
     {
@@ -61,7 +85,6 @@ export async function consumeProviderStep(
     },
     {
       deduplicateToolCallIds,
-      omitLargeStrings,
       formatStreamWarnings,
       normalizeUnsupportedWarnings,
       stripProviderMetadata,
@@ -101,7 +124,8 @@ export async function consumeProviderStep(
     initialMessage.parts,
   )
   const command = setup.stream.command
-  const toolsDisabled = command.kind === 'compact' || command.kind === 'impersonate' // prettier-ignore
+  const toolsDisabled = command.kind === 'compact'
+    || command.kind === 'impersonate' // prettier-ignore
   const runtime = toolsDisabled ? undefined : setup.toolRuntime
   const tools = toolsDisabled ? undefined : setup.tools
 
@@ -110,7 +134,7 @@ export async function consumeProviderStep(
     applyReasoningDurations(
       await offloadLargeParts(
         ctx,
-        runtime ? attachWireCalls(parts, runtime) : parts,
+        runtime ? restoreRejectedCalls(parts, runtime) : parts,
         {
           toolCache: offloadCache,
           fileCache,
@@ -143,14 +167,16 @@ export async function consumeProviderStep(
     },
   })
   try {
-    const model = toolsDisabled
+    const model = approvalsOnly
+      ? approvalSettlementModel
+      : toolsDisabled
       ? await replayLanguageModel(
-          setup.resolved.languageModel,
-          setup.toolReplay,
-        )
+        setup.resolved.languageModel,
+        setup.toolReplay,
+      )
       : runtime
-        ? await dispatchLanguageModel(setup.resolved.languageModel, runtime)
-        : setup.resolved.languageModel
+      ? await dispatchLanguageModel(setup.resolved.languageModel, runtime)
+      : setup.resolved.languageModel
     const result = streamText({
       model,
       system: setup.systemPrompt,
@@ -162,14 +188,18 @@ export async function consumeProviderStep(
       stopWhen: stepCountIs(1),
       // Approved tools execute before the first provider call. Add their notes
       // once the SDK tool results exist, without disrupting the resume.
-      prepareStep: toolsDisabled
+      prepareStep: approvalsOnly
+        ? () => ({
+          messages: [{ role: 'user', content: 'Settle the approved calls.' }],
+        })
+        : toolsDisabled
         ? undefined
         : ({ messages }) => ({
-            messages: insertApprovalNoteMessages(
-              messages,
-              respondedApprovalNotes,
-            ),
-          }),
+          messages: insertApprovalNoteMessages(
+            messages,
+            respondedApprovalNotes,
+          ),
+        }),
       maxRetries: 0,
       maxOutputTokens: setup.outputTokens,
       providerOptions: setup.resolved.providerOptions,
@@ -184,9 +214,9 @@ export async function consumeProviderStep(
       },
       experimental_repairToolCall: tools
         ? async ({ toolCall, error }) =>
-            InvalidToolInputError.isInstance(error)
-              ? repairToolCall(toolCall)
-              : null
+          InvalidToolInputError.isInstance(error)
+            ? repairToolCall(toolCall)
+            : null
         : undefined,
       experimental_transform: [
         normalizeUnsupportedWarnings,
@@ -204,26 +234,28 @@ export async function consumeProviderStep(
       stream: toUIMessageStream({
         stream: result.stream,
         tools,
-        // Recoverable errors
-        onError: (error) => sanitizeChatError(error),
+        onError: setup.resolved.formatError,
       }),
       terminateOnError: true,
       onError: (error) => {
         streamError ??= error
       },
     })) {
-      latestParts = message.parts
+      latestParts = approvalsOnly
+        ? message.parts.filter((part, index) =>
+          index < initialPartCount || part.type !== 'step-start'
+        )
+        : message.parts
       // Publish approval requests only after path details and previews are attached
       if (hasAwaitingApproval(latestParts)) continue
       // Tool state transitions bypass the throttle to avoid staleness
       const toolStates = toolStateSignature(latestParts)
-      const firstText: boolean =
-        !hasPatchedText &&
-        latestParts.some(
+      const firstText: boolean = !hasPatchedText
+        && latestParts.some(
           (part, index) =>
-            index >= initialPartCount &&
-            part.type === 'text' &&
-            part.text.length > 0,
+            index >= initialPartCount
+            && part.type === 'text'
+            && part.text.length > 0,
         )
       const write = patches.update(
         latestParts,
@@ -250,10 +282,29 @@ export async function consumeProviderStep(
     const awaitingQuestions = hasPendingQuestions(latestParts)
     const awaitingTasks = hasPendingTaskParts(latestParts)
     const awaitingYield = hasPendingYield(latestParts)
+    const awaitingSleep = latestParts.some(isPendingSleep)
     if (awaitingApproval) {
       latestParts = await attachApprovalPreviews(ctx, setup, latestParts)
     }
     await patchMessage(ctx, execution, latestParts)
+    if (approvalsOnly) {
+      return {
+        shouldContinue: true,
+        awaitingApproval,
+        awaitingQuestions,
+        awaitingTasks,
+        awaitingYield,
+        awaitingSleep,
+        hasOutput: {
+          value: false,
+          duration,
+          toolErrors: [...toolErrorTracker.toolErrors],
+          warnings: [],
+        },
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+        titleText: undefined,
+      }
+    }
 
     const outputText = latestParts
       .map((part) => (part.type === 'text' ? part.text : ''))
@@ -268,22 +319,18 @@ export async function consumeProviderStep(
     const lastStep = steps.at(-1)
     const finishReason = lastStep?.finishReason
 
-    const lastResponseBody = JSON.stringify(
-      omitLargeStrings({ parts: latestParts, usage, finishReason }),
-      null,
-      2,
-    )
+    const response = { parts: latestParts, usage, finishReason }
+    await writePayloadLog(response, (responseBody) =>
+      patchSessionLogBody(ctx, {
+        body: buildSessionLogBody({
+          requestBody: setup.requestLog.body,
+          responseBody,
+        }),
+        execution,
+      }))
 
-    await patchSessionLogBody(ctx, {
-      body: buildSessionLogBody({
-        requestBody: setup.requestLog.body,
-        responseBody: lastResponseBody,
-      }),
-      execution,
-    })
-
-    const needsSummaryText =
-      command.kind === 'compact' && command.thresholdResume
+    const needsSummaryText = command.kind === 'compact'
+      && command.thresholdResume
     const hasExpectedOutput = needsSummaryText
       ? Boolean(lastStep?.text.trim())
       : outputTracker.hasOutput
@@ -295,23 +342,31 @@ export async function consumeProviderStep(
     )
 
     const needsTitle = setup.needsTitle && finishReason !== 'error'
-    const titleText =
-      needsTitle && lastStep && !hasMessageScript(lastStep.text)
-        ? truncateTitleExcerpt(lastStep.text.trim())
-        : ''
+    const titleText = needsTitle && lastStep && !hasMessageScript(lastStep.text)
+      ? truncateTitleExcerpt(lastStep.text.trim())
+      : ''
 
     return {
-      shouldContinue: !toolsDisabled && finishReason === 'tool-calls',
+      shouldContinue: !toolsDisabled
+        && (finishReason === 'tool-calls' || awaitingSleep
+          || latestParts.some(pendingExecScript)),
       titleText: titleText || undefined,
       awaitingApproval,
       awaitingQuestions,
       awaitingTasks,
       awaitingYield,
+      awaitingSleep,
       hasOutput: {
         value: outputTracker.hasOutput,
         duration,
         toolErrors: [...toolErrorTracker.toolErrors],
-        warnings: formatStreamWarnings((await result.warnings) ?? []),
+        warnings: [
+          ...setup.clipWarnings,
+          ...(setup.stream.omitActiveMedia
+            ? ['The provider rejected the media. Continued with attachment references.']
+            : []),
+          ...formatStreamWarnings((await result.warnings) ?? []),
+        ],
       },
       usage,
     }
@@ -320,7 +375,7 @@ export async function consumeProviderStep(
     if (patches.rejected) return stopped()
     await setup.cacheDiagnostics?.fail(abortController.signal.aborted)
     latestParts = await prepareParts(latestParts).catch(() =>
-      latestParts.map(withoutFileImageBytes),
+      latestParts.map(withoutFileImageBytes)
     )
 
     await tryPatchMessage(ctx, execution, latestParts)

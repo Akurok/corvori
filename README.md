@@ -13,14 +13,30 @@ files if you're giving AI access to them.
 
 ## What it does
 
-This application aims to give you full control over your models. Some features:
+Corvori aims to give you full control over your models. Some features:
 
 - Create agents with their own behavior, prompts, tools and appearance
 - Give an agent a memory bank under **Behavior → Enable memories**. Manage records there or inspect recalled excerpts in a reply’s header.
 - Work with files like you would in a coding harness
-- Let your agents spawn sub-agents for side tasks
-- Connect to external MCP servers
+- Schedule tasks that can run at any time and interval
 - Invite anyone to participate in your sessions, be it agents or other humans
+
+### From coding harness to a simple chatbot
+
+Every tool can be switched off, allowing you to choose what your agents can see
+and do. Filesystem access is only given if the required tools are enabled, and
+every command runs inside a sandbox by default.
+
+### Dynamic prompts
+
+Prompts and messages can contain JavaScript code that evaluates before it is
+sent to the chat. Evaluation runs in an environment bound to the session itself,
+which lets you store data and retrieve it in a later prompt or message.
+
+### Built-in guides
+
+Since Corvori has a lot of features, we try our best to document everything in-place.
+Whenever you see a (?) mark, press it to get more information about that setting.
 
 ## Requirements
 
@@ -154,4 +170,4 @@ This project uses some licensed assets:
 - [**Roboto**](https://github.com/googlefonts/roboto-3-classic) as the default UI font · [SIL Open Font License 1.1](packages/client/src/assets/fonts/Roboto/LICENSE.txt)
 - [**Maple Mono**](https://github.com/subframe7536/maple-font) as the default mono font · [SIL Open Font License 1.1](packages/client/src/assets/fonts/Maple%20Mono/LICENSE.txt)
 - [**KaTeX fonts**](https://github.com/KaTeX/KaTeX) used to render math · [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/)
-- **Lucide** icons · [License notices](https://lucide.dev/license)
+- [**Hugeicons Free**](https://github.com/hugeicons/hugeicons) for UI and picker icons · [MIT License](packages/client/public/assets/licenses/hugeicons.txt)

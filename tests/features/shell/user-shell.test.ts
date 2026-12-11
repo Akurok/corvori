@@ -25,7 +25,7 @@ describe('toUserShellBlock', () => {
       type: 'tool-shell',
       toolCallId: TOOL_CALL_ID,
       state: 'output-available',
-      input: { command: 'ls -la' },
+      input: { cmd: 'ls -la' },
       output: output(),
     })
 
@@ -41,7 +41,7 @@ describe('toUserShellBlock', () => {
       type: 'tool-shell',
       toolCallId: TOOL_CALL_ID,
       state: 'output-available',
-      input: { command: 'ls' },
+      input: { cmd: 'ls' },
       output: output({ term: '[31mred[0m' }),
     })
 
@@ -53,7 +53,7 @@ describe('toUserShellBlock', () => {
       type: 'tool-shell',
       toolCallId: TOOL_CALL_ID,
       state: 'output-error',
-      input: { command: 'nope' },
+      input: { cmd: 'nope' },
       errorText: 'Sidecar unreachable',
     })
 
@@ -67,7 +67,7 @@ describe('toUserShellBlock', () => {
       toolCallId: TOOL_CALL_ID,
       state: 'output-available',
       preliminary: true,
-      input: { command: 'sleep 10' },
+      input: { cmd: 'sleep 10' },
       output: output({ status: 'running', text: '', exitCode: null }),
     })
 
@@ -83,7 +83,7 @@ describe('representMessage', () => {
       type: 'tool-shell',
       toolCallId: TOOL_CALL_ID,
       state: 'output-available',
-      input: { command: 'ls' },
+      input: { cmd: 'ls' },
       output: output(),
     })
 
@@ -180,6 +180,20 @@ describe('_finishUserShell', () => {
 })
 
 describe('_beginUserShellWindow', () => {
+  test('claims a user command in the managed session directory without a workspace', async () => {
+    const { ctx } = mutationCtx([shellPart()], {}, false)
+    const claim = await _beginUserShellWindow(ctx as never, {
+      messageId: 'msg-1' as never,
+    })
+
+    expect(claim).toMatchObject({
+      sessionId: 'session-1',
+      workspaceId: 'session-1',
+      workspace: { sessionFiles: true, sessionOnly: true },
+      allowInteractiveShells: true,
+    })
+  })
+
   test('claims the command and leaves a heartbeat for the reaper', async () => {
     const { ctx, row } = mutationCtx([shellPart()])
 

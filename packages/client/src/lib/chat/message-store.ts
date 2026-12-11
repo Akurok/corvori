@@ -43,14 +43,6 @@ export type WindowControls = {
   anchorAround: (anchor: WindowAnchor) => void
 }
 
-/** The oldest loaded segment in transcript order. */
-export type WindowBoundary = WindowAnchor & {
-  position: string
-  segmentIndex: number
-  selectedVersion: number
-  hasOlderSegments: boolean
-}
-
 const NOOP_CONTROLS: WindowControls = {
   extendOlder: () => false,
   extendNewer: () => false,

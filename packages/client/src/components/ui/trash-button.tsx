@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { Trash2Icon } from 'lucide-react'
+import { TrashIcon as Trash2Icon } from '@/components/ui/icons'
 
 import { RippleButton, type RippleButtonProps } from './ripple-button'
 

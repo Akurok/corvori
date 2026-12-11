@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { ChevronRightIcon } from 'lucide-react'
+import { ChevronRightIcon } from '@/components/ui/icons'
 import {
   createContext,
   useCallback,

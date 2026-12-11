@@ -1,24 +1,16 @@
 'use node'
 
-import type {
-  LanguageModelV4Prompt,
-  LanguageModelV4StreamPart,
-  LanguageModelV4ToolCall,
-} from '@ai-sdk/provider'
-import {
-  CALL_TOOL_NAME,
-  DISPATCH_ERROR_TOOL,
-  GET_TOOL_NAME,
-} from '@cv/core/const'
-import { wireToolCall } from '@cv/core/tool-dispatch'
+import type { LanguageModelV4Prompt, LanguageModelV4StreamPart, LanguageModelV4ToolCall } from '@ai-sdk/provider'
+import * as ToolNames from '@cv/core/tool-names'
+import { isExecTool } from '@cv/core/workspace/exec'
 import type { LanguageModel, LanguageModelMiddleware, UIMessage } from 'ai'
 
 import { extractErrorMessage } from '../../errors'
 import { placeFileImagesInPrompt } from './fileImageTransport'
-import { sameDefinition } from './manifest'
+import { findToolName, providerToolName, sameDefinition } from './manifest'
 import type { SessionTools, ToolReplay } from './sessionTools'
 
-/** Freezes wire definitions and translates dispatch before SDK validation and lifecycle handling. */
+/** Keeps provider contracts frozen and checks direct calls before SDK validation. */
 export async function dispatchLanguageModel(
   model: LanguageModel,
   runtime: SessionTools,
@@ -26,7 +18,7 @@ export async function dispatchLanguageModel(
   return wrapToolTransport(model, dispatchMiddleware(runtime))
 }
 
-/** Replays the chat wire format and discards any new tool output. */
+/** Uses the chat definitions and discards any tool calls returned by an operation. */
 export async function replayLanguageModel(
   model: LanguageModel,
   replay: ToolReplay,
@@ -54,8 +46,9 @@ async function wrapToolTransport(
   model: LanguageModel,
   middleware: LanguageModelMiddleware,
 ) {
-  if (typeof model === 'string')
+  if (typeof model === 'string') {
     throw new Error('Tool transport requires a resolved language model')
+  }
   const { wrapLanguageModel } = await import('ai')
   return wrapLanguageModel({ model, middleware })
 }
@@ -71,9 +64,8 @@ function replayMiddleware(replay: ToolReplay): LanguageModelMiddleware {
         description: definition.description,
         inputSchema: JSON.parse(definition.inputSchema),
       })),
-      prompt: restoreWirePrompt(
+      prompt: restoreProviderToolNames(
         placeFileImagesInPrompt(params.prompt, model.provider),
-        replay,
       ),
     }),
   }
@@ -86,7 +78,7 @@ function dispatchMiddleware(runtime: SessionTools): LanguageModelMiddleware {
       const response = await doGenerate()
       const content = await Promise.all(
         response.content.map((part) =>
-          part.type === 'tool-call' ? routeToolCall(part, runtime) : part,
+          part.type === 'tool-call' ? routeToolCall(part, runtime) : part
         ),
       )
       return { ...response, content }
@@ -109,12 +101,17 @@ function dispatchStream(runtime: SessionTools) {
   >({
     async transform(chunk, controller) {
       const toolStart = chunk.type === 'tool-input-start'
-      if (toolStart && needsRouting(chunk.toolName, runtime)) {
+      if (
+        toolStart && (
+          needsRouting(chunk.toolName, runtime)
+          || routedName(chunk.toolName, runtime) !== chunk.toolName
+        )
+      ) {
         suppressed.add(chunk.id)
         return
       }
-      const inputChunk =
-        chunk.type === 'tool-input-delta' || chunk.type === 'tool-input-end'
+      const inputChunk = chunk.type === 'tool-input-delta'
+        || chunk.type === 'tool-input-end'
       if (inputChunk && suppressed.has(chunk.id)) return
       controller.enqueue(
         chunk.type === 'tool-call'
@@ -126,124 +123,85 @@ function dispatchStream(runtime: SessionTools) {
 }
 
 function needsRouting(name: string, runtime: SessionTools) {
-  if (name === CALL_TOOL_NAME) return true
-  if (name === GET_TOOL_NAME) return false
+  if (!runtime.wireDefinitions.some(entry => entry.name === name)) return true
+  if (isExecTool(name)) return runtime.current.names.length === 0
   return !sameDefinition(
-    runtime.frozen.definitions?.find((entry) => entry.name === name),
-    runtime.current.definitions?.find((entry) => entry.name === name),
+    runtime.frozen.definitions?.find(entry =>
+      providerToolName(entry.name) === name
+    ),
+    runtime.current.definitions?.find(entry =>
+      providerToolName(entry.name) === name
+    ),
   )
+}
+
+function routedName(alias: string, runtime: SessionTools) {
+  return findToolName(runtime.current, alias) ?? alias
+}
+
+/** Keeps recorded targets distinct internally while replaying their original aliases. */
+function restoreProviderToolNames(
+  prompt: LanguageModelV4Prompt,
+): LanguageModelV4Prompt {
+  return prompt.map(message => {
+    if (message.role !== 'assistant' && message.role !== 'tool') return message
+    const content = message.content.map(part => {
+      if (part.type !== 'tool-call' && part.type !== 'tool-result') return part
+      return { ...part, toolName: providerToolName(part.toolName) }
+    })
+    return { ...message, content } as typeof message
+  })
 }
 
 async function routeToolCall(
   call: LanguageModelV4ToolCall,
   runtime: SessionTools,
 ) {
-  let input: unknown
+  const name = call.toolName
   try {
-    input = JSON.parse(call.input)
-    if (call.toolName === GET_TOOL_NAME) return call
-    const target = resolveTarget(call, input, runtime)
-    if (call.toolName === CALL_TOOL_NAME) {
-      runtime.wireCalls.set(call.toolCallId, { name: call.toolName, input })
+    if (isExecTool(name)) {
+      if (needsRouting(name, runtime)) throw new Error('No tools are enabled')
+      return call
     }
-    await runtime.assertAccess(target.toolName)
-    return target
+    if (needsRouting(name, runtime)) {
+      throw new Error(
+        'Native tool is unavailable or changed. Call info for its current schema. If enabled, call it by name inside exec (e.g. tools.tool_name(args)).',
+      )
+    }
+    const target = routedName(name, runtime)
+    await runtime.assertAccess(target)
+    return target === name ? call : { ...call, toolName: target }
   } catch (cause) {
-    runtime.wireCalls.set(call.toolCallId, {
-      name: call.toolName,
-      input: input ?? call.input,
+    runtime.rejectedCalls.set(call.toolCallId, {
+      name: findToolName(runtime.frozen, name) ?? name,
+      input: rejectedInput(call.input),
     })
     return {
       ...call,
-      toolName: DISPATCH_ERROR_TOOL,
+      toolName: ToolNames.DISPATCH_ERROR_TOOL,
       input: JSON.stringify({ error: extractErrorMessage(cause) }),
     }
   }
 }
 
-function resolveTarget(
-  call: LanguageModelV4ToolCall,
-  input: unknown,
-  runtime: SessionTools,
-) {
-  if (call.toolName !== CALL_TOOL_NAME) {
-    if (needsRouting(call.toolName, runtime)) {
-      throw new Error(
-        'Native tool is unavailable or changed; use get_tool and call_tool',
-      )
-    }
-    return call
-  }
-
-  const dispatch = input as { name?: unknown; arguments?: unknown } | null
-  if (!dispatch || typeof dispatch.name !== 'string')
-    throw new Error('Dispatcher requires a tool name')
-
-  const argumentsObject =
-    dispatch.arguments &&
-    typeof dispatch.arguments === 'object' &&
-    !Array.isArray(dispatch.arguments)
-  if (!argumentsObject)
-    throw new Error('Dispatcher arguments must be an object')
-
-  if (!runtime.current.names.includes(dispatch.name))
-    throw new Error('Unknown or disabled tool')
-
-  return {
-    ...call,
-    toolName: dispatch.name,
-    input: JSON.stringify(dispatch.arguments),
+function rejectedInput(input: string): unknown {
+  try {
+    return JSON.parse(input)
+  } catch {
+    return input
   }
 }
 
-/** Stores logical target parts so all existing approval and UI handlers share one lifecycle. */
-export function attachWireCalls(
+/** Stores rejected calls under the name the provider originally requested. */
+export function restoreRejectedCalls(
   parts: UIMessage['parts'],
   runtime: SessionTools,
 ): UIMessage['parts'] {
   return parts.map((part) => {
-    const id = (part as { toolCallId?: string }).toolCallId
-    const wireCall = id ? runtime.wireCalls.get(id) : undefined
-    if (!wireCall) return part
-    if (part.type === `tool-${DISPATCH_ERROR_TOOL}`) {
-      return {
-        ...part,
-        type: `tool-${wireCall.name}`,
-        input: wireCall.input,
-        wireCall,
-      }
-    }
-    return { ...part, wireCall }
-  }) as UIMessage['parts']
-}
-
-/** Remembers envelopes before replay conversion or approval resumption. */
-export function rememberWireCalls(
-  parts: readonly unknown[],
-  replay: ToolReplay,
-) {
-  for (const part of parts) {
-    const id = (part as { toolCallId?: string })?.toolCallId
-    const wire = wireToolCall(part)
-    if (id && wire) replay.wireCalls.set(id, wire)
-  }
-}
-
-/** Restores provider names after the SDK has executed approved logical tool calls. */
-export function restoreWirePrompt(
-  prompt: LanguageModelV4Prompt,
-  replay: ToolReplay,
-): LanguageModelV4Prompt {
-  return prompt.map((message) => {
-    if (message.role !== 'assistant' && message.role !== 'tool') return message
-    const content = message.content.map((part) => {
-      if (part.type !== 'tool-call' && part.type !== 'tool-result') return part
-      const wire = replay.wireCalls.get(part.toolCallId)
-      if (!wire) return part
-      return part.type === 'tool-call'
-        ? { ...part, toolName: wire.name, input: wire.input }
-        : { ...part, toolName: wire.name }
-    })
-    return { ...message, content } as typeof message
+    if (part.type !== `tool-${ToolNames.DISPATCH_ERROR_TOOL}`) return part
+    const call = runtime.rejectedCalls.get(part.toolCallId)
+    return call
+      ? { ...part, type: `tool-${call.name}`, input: call.input }
+      : part
   })
 }

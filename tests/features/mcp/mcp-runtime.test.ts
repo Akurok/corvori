@@ -13,6 +13,7 @@ import {
   updateStatus,
 } from '@cv/convex/model/mcp/runtime'
 import { _getExecution, list, replaceAll } from '@cv/convex/model/mcp/servers'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
@@ -23,7 +24,7 @@ async function fixture() {
   const agentId = (await db.insert('agents', {
     ownerId: 'owner',
     name: 'Agent',
-    tools: ['local_counter'],
+    tools: [],
   })) as Id<'agents'>
   const sessionId = (await db.insert('sessions', {
     ownerId: 'owner',
@@ -42,6 +43,12 @@ async function fixture() {
         tools: [{ name: 'counter' }],
       },
     ],
+  })
+  await db.patch(agentId, {
+    tools: [mcpToolSelectionKey(
+      { id: 'local', recordId: fixture.rows('mcpServers')[0]._id },
+      { name: 'counter' },
+    )],
   })
   const input = {
     ownerId: 'owner' as Id<'users'>,

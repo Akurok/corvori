@@ -1,10 +1,4 @@
-import {
-  EDIT_FILE_TOOL_NAME,
-  READ_FILE_TOOL_NAME,
-  SHELL_TOOL_NAME,
-  WRITE_FILE_TOOL_NAME,
-  WRITE_PLAN_TOOL_NAME,
-} from '@cv/core/const'
+import * as ToolNames from '@cv/core/tool-names'
 import type { MessageRole } from '@cv/core/types'
 import { systemNote } from '@cv/core/utils/blocks'
 import { inline } from '@cv/core/utils/strings'
@@ -12,15 +6,8 @@ import { inline } from '@cv/core/utils/strings'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { SessionMode } from '../../validators/sessionModes'
-import {
-  deleteVersions,
-  insertMessage,
-  invalidateCompletedHistory,
-} from '../messageContents'
-import {
-  reserveMessageEvaluation,
-  reserveSegmentEvaluation,
-} from '../promptEvaluation/reserve'
+import { deleteVersions, insertMessage, invalidateCompletedHistory } from '../messageContents'
+import { reserveMessageEvaluation, reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { removeForSession as removeSessionCache } from '../session/cache'
 import type { Session } from '../session/types'
 import { sessionToolNames } from '../tool/selection'
@@ -53,7 +40,7 @@ export async function resolveNoteSender(
 
 /**
  * Persists a note the agent reads as history but the user only sees as a chip.
- * Call before inserting the triggering message or computing a fresh boundary.
+ * Call before computing a fresh history boundary that should include it.
  */
 export async function insertHiddenNote(
   ctx: MutationCtx,
@@ -195,15 +182,18 @@ export function decideModeNote({
     : { remove: false, insert: { from: announced, to: next } }
 }
 
-/**
- * Announces the session mode to the agent when it effectively changes.
- * Call before inserting the triggering message or computing a fresh boundary.
- */
+/** Announces a mode transition, deferring manual changes to a user send. */
 export async function injectModeNote(
   ctx: MutationCtx,
   session: Session,
   invokerId: Id<'users'>,
+  { afterUserSend = false } = {},
 ) {
+  if (session.modeNotePendingSend) {
+    if (!afterUserSend) return
+    await ctx.db.patch(session._id, { modeNotePendingSend: undefined })
+  }
+
   const next = session.mode ?? 'normal'
   const announced = session.announcedMode ?? 'normal'
   if (announced === next) return
@@ -227,6 +217,7 @@ export async function injectModeNote(
     await ctx.db.delete(trailing._id)
   }
 
+  let noteId: Id<'messages'> | undefined
   if (insert && sender) {
     const tools = await sessionToolNames(
       ctx,
@@ -234,18 +225,20 @@ export async function injectModeNote(
       sender.agent,
       invokerId,
     )
-    await insertHiddenNote(ctx, session, invokerId, sender, {
+    noteId = await insertHiddenNote(ctx, session, invokerId, sender, {
       type: 'mode',
       role: 'system',
       content: buildModeNoteContent(next, {
-        planTools: Array.isArray(tools) && tools.includes(WRITE_PLAN_TOOL_NAME),
+        planTools: Array.isArray(tools)
+          && tools.includes(ToolNames.WRITE_PLAN_TOOL_NAME),
         subagent: !!session.parent,
       }),
-      extra: insert satisfies MessageExtra['mode'],
+      extra: afterUserSend ? { ...insert, afterUserSend } : insert,
     })
   }
 
   await ctx.db.patch(session._id, { announcedMode: next })
+  return noteId
 }
 
 /** Marks the mode as unannounced so the next turn states it again. */
@@ -274,78 +267,4 @@ async function trailingModeNote(ctx: MutationCtx, sessionId: Id<'sessions'>) {
     .first()
 
   return newest?.type === 'mode' ? newest : null
-}
-
-type Workspace = Session['workspace']
-
-export const WORKSPACE_CHANGE_GUIDANCE =
-  'The filesystem context changed. Re-read files you need; do not rely on earlier paths or file contents.'
-
-export function buildWorkspaceNoteContent(
-  previous: Workspace,
-  next: Workspace,
-  names?: readonly string[],
-) {
-  if (!previous && !next) return ''
-  return workspaceNoteBody(previous, next, names).join('\n')
-}
-
-function workspaceNoteBody(
-  previous: Workspace,
-  next: Workspace,
-  names?: readonly string[],
-): string[] {
-  const shell = !names || names.includes(SHELL_TOOL_NAME)
-
-  const files =
-    !names ||
-    names.some((name) =>
-      [READ_FILE_TOOL_NAME, WRITE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME].includes(
-        name,
-      ),
-    )
-
-  if (!next) {
-    return [
-      'This session has no folder source directories.',
-      'Earlier filesystem context no longer applies.',
-    ]
-  }
-
-  const personalFileGuidance = next.agentOnly
-    ? 'Use agent:// paths, relative paths, or absolute paths for personal files.'
-    : 'Use agent:// paths for personal files.'
-  const personal = next.agentHome
-    ? [
-        'Your persistent personal folder is agent://.',
-        ...(files ? [personalFileGuidance] : []),
-        ...(shell ? ['Use cwd: "agent://" for shell commands.'] : []),
-      ]
-    : ['No personal folder is currently available.']
-
-  if (next.agentOnly) return personal
-
-  const otherSources = (next.sources ?? []).filter(
-    (source) => source.path !== next.path,
-  )
-
-  return [
-    ...personal,
-    ...(previous?.agentHome && !next.agentHome
-      ? ['Your personal folder is no longer available.']
-      : []),
-    `Folder: "${next.label}". Primary source: ${next.path}.`,
-    ...(files ? ['Relative file paths resolve from the primary source.'] : []),
-    ...(shell
-      ? ['The shell working directory defaults to the primary source.']
-      : []),
-    ...(otherSources.length
-      ? [
-          'Other accessible source directories:',
-          ...otherSources.map((source) => `- ${source.path}`),
-          'Use absolute paths for other source directories.',
-        ]
-      : []),
-    ...(previous ? [WORKSPACE_CHANGE_GUIDANCE] : []),
-  ]
 }

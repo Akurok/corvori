@@ -5,46 +5,23 @@ import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { settleAbandonedTaskParts } from '../../lib/subagent'
-import type {
-  FailStreamArgs,
-  StreamExecutionArgs,
-  StreamState,
-} from '../../validators/streams'
+import type { FailStreamArgs, StreamExecutionArgs, StreamState } from '../../validators/streams'
 import { cleanUpGeneratedAttachments } from '../attachments/files'
 import { expireStreamTransfers } from '../attachments/transfers'
 import { finishChanges } from '../changes/sets'
+import { clearQueuedCompactions } from '../chat/compactionQueue'
 import { refreshHistoryContext } from '../chat/notes'
 import { handleStreamEnd } from '../chat/scheduling'
 import { cancelForStream } from '../mcp/operations/records'
-import {
-  finalizeTurn,
-  getProcessingSegmentRow,
-  listSelectedSegments,
-  reconcileFinishedLinkPreviews,
-  sealSegment,
-} from '../messageContents'
-import {
-  finalizeMessageParts,
-  scheduleTitle,
-  syncActivity,
-  textFromParts,
-} from '../messages'
-import {
-  notificationPreviewFromParts,
-  notifyAgentEvent,
-} from '../notifications/records'
+import { finalizeTurn, getProcessingSegmentRow, listSelectedSegments, reconcileFinishedLinkPreviews, sealSegment } from '../messageContents'
+import { finalizeMessageParts, scheduleTitle, syncActivity, textFromParts } from '../messages'
+import { notificationPreviewFromParts, notifyAgentEvent } from '../notifications/records'
 import { settleStream } from '../notifications/requests'
 import { createPlanLinkPart, getBySession as getPlan } from '../plans'
-import {
-  cancelStreamEvaluations,
-  releaseEvaluation,
-} from '../promptEvaluation/records'
+import { cancelStreamEvaluations, releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
-import {
-  recordTranscriptError,
-  settleRun,
-  settleStoppedRun,
-} from '../tasks/outcomes'
+import { settleRun, settleStoppedRun } from '../tasks/outcomes'
+import { releaseCells } from '../workspaceExec/lifecycle'
 import { ownsExecution } from './execution'
 import { cleanUpOffloadedOutputs } from './lifecycleCleanup'
 import { killSessionJobs } from './lifecycleControl'
@@ -52,7 +29,7 @@ import { reserveFollowUp, reserveHandOff } from './lifecycleReservations'
 import { honorSoftStop } from './stop'
 import { restoreEmptyRetry } from './stoppedRetry'
 import { deliverChildReport } from './subagents'
-import { resumeAfterThresholdCompaction } from './thresholdCompaction'
+import { resumeAfterStepCompaction } from './thresholdCompaction'
 
 /** A stream that has materialized the message it writes into. */
 export type OutputStream = Omit<Doc<'streams'>, 'state'> & {
@@ -84,8 +61,8 @@ export async function completeStream(
   const message = await ctx.db.get(processingMessageId)
   const row = await getProcessingSegmentRow(ctx, stream)
   const parts = row?.parts ?? []
-  const resumesInvocation =
-    stream.command.kind === 'compact' && !!stream.command.thresholdResume
+  const resumesInvocation = stream.command.kind === 'compact'
+    && !!stream.command.thresholdResume
   if (resumesInvocation) {
     if (await honorSoftStop(ctx, stream)) return
     if (!textFromParts(parts).trim()) {
@@ -101,13 +78,12 @@ export async function completeStream(
   }
 
   if (row && message) {
-    const segments = await finalizeTurn(ctx, {
+    await finalizeTurn(ctx, {
       message,
       row,
       parts,
       metadata: row.metadata,
     })
-    await recordTranscriptError(ctx, stream.taskRunId, segments)
   } else {
     await ctx.db.patch(processingMessageId, { status: 'done' })
   }
@@ -116,10 +92,12 @@ export async function completeStream(
     await refreshHistoryContext(ctx, stream.sessionId)
   }
 
-  let scheduledCompact = false
+  let compactionReserved = false
   if (!resumesInvocation) {
     await discardStream(ctx, streamId)
-    scheduledCompact = await handleStreamEnd(ctx, stream, 'complete')
+    compactionReserved = await handleStreamEnd(
+      ctx, stream, 'complete', Boolean(options?.handOff),
+    )
   }
 
   await reserveSegmentEvaluation(ctx, {
@@ -131,17 +109,18 @@ export async function completeStream(
   })
 
   if (resumesInvocation) {
-    await resumeAfterThresholdCompaction(ctx, stream)
+    await clearQueuedCompactions(ctx, stream.sessionId)
+    await resumeAfterStepCompaction(ctx, stream)
     return
   }
 
-  const compactionNeedsFollowUp =
-    stream.command.kind === 'compact' && stream.command.followUpAfterCompact
-  let followUpReserved = scheduledCompact
+  const compactionNeedsFollowUp = stream.command.kind === 'compact'
+    && stream.command.followUpAfterCompact
+  let followUpReserved = compactionReserved
   if (stream.command.kind === 'invoke') {
     await syncActivity(ctx, stream.sessionId, parts)
     await scheduleTitle(ctx, stream.sessionId)
-    if (!scheduledCompact && !stream.suppressFollowUp) {
+    if (!compactionReserved && !stream.suppressFollowUp) {
       followUpReserved = await reserveFollowUp(ctx, stream)
     }
   } else if (compactionNeedsFollowUp) {
@@ -160,13 +139,12 @@ export async function completeStream(
   // A finished sub-agent turn reports back to its parent session
   await deliverChildReport(ctx, stream, { kind: 'complete' })
 
-  const successor =
-    stream.taskRunId && followUpReserved
-      ? await ctx.db
-          .query('streams')
-          .withIndex('by_sessionId', (q) => q.eq('sessionId', stream.sessionId))
-          .first()
-      : null
+  const successor = stream.taskRunId && followUpReserved
+    ? await ctx.db
+      .query('streams')
+      .withIndex('by_sessionId', (q) => q.eq('sessionId', stream.sessionId))
+      .first()
+    : null
   const endsTask = stream.taskRunId && successor?.taskRunId !== stream.taskRunId
   if (endsTask || !followUpReserved) {
     // Retries may span segments, so preview the selected message version
@@ -174,20 +152,12 @@ export async function completeStream(
       ? (await listSelectedSegments(ctx, message)).flatMap((row) => row.parts)
       : parts
 
-    const previewMessage =
-      stream.command.kind === 'compact'
-        ? 'Compaction finished'
-        : notificationPreviewFromParts(previewParts)
+    const previewMessage = stream.command.kind === 'compact'
+      ? 'Compaction finished'
+      : notificationPreviewFromParts(previewParts)
 
     if (stream.taskRunId) {
-      const problem =
-        message?.metadata?.error || message?.metadata?.toolErrors?.[0]
-      await settleRun(
-        ctx,
-        stream.taskRunId,
-        problem ? 'failed' : 'succeeded',
-        problem || previewMessage,
-      )
+      await settleRun(ctx, stream.taskRunId, 'succeeded', previewMessage)
     } else {
       await notifyAgentEvent(ctx, {
         sessionId: stream.sessionId,
@@ -226,8 +196,7 @@ export async function isLatestRetry(
     .withIndex('by_sessionId', (q) =>
       q
         .eq('sessionId', stream.sessionId)
-        .gt('_creationTime', message._creationTime),
-    )
+        .gt('_creationTime', message._creationTime))
     .first()
 
   return !newer
@@ -312,8 +281,8 @@ export async function _finalizeStopped(
     await discardStream(ctx, streamId)
     await handleStreamEnd(ctx, stream, 'stopped')
     if (
-      stream.command.kind === 'invoke' &&
-      stream.command.skipThresholdCompaction
+      stream.command.kind === 'invoke'
+      && stream.command.skipThresholdCompaction
     ) {
       await deliverChildReport(ctx, stream, { kind: 'stopped' })
     }
@@ -334,8 +303,9 @@ export async function _finalizeStopped(
     row?.metadata,
     stream.state.retryError,
   )
-  const restored =
-    row && message ? await restoreEmptyRetry(ctx, stream, message, row) : false
+  const restored = row && message
+    ? await restoreEmptyRetry(ctx, stream, message, row)
+    : false
 
   let previewParts = parts
   if (!restored && row && message) {
@@ -366,9 +336,8 @@ export async function _finalizeStopped(
     })
   }
 
-  const shouldSyncActivity =
-    stream.command.kind === 'invoke' ||
-    (!restored && (await isLatestRetry(ctx, stream, message)))
+  const shouldSyncActivity = stream.command.kind === 'invoke'
+    || (!restored && (await isLatestRetry(ctx, stream, message)))
   if (shouldSyncActivity) {
     await syncActivity(ctx, stream.sessionId, previewParts, {
       keepPreviewIfEmpty: true,
@@ -424,6 +393,7 @@ export async function discardStream(ctx: MutationCtx, streamId: Id<'streams'>) {
   await cleanUpGeneratedAttachments(ctx, streamId)
   await expireStreamTransfers(ctx, streamId)
   const stream = await ctx.db.get(streamId)
+  if (stream) await releaseCells(ctx, stream)
   await cancelStreamEvaluations(ctx, streamId)
   await releaseEvaluation(ctx, stream?.promptEvaluationId)
   await ctx.db.delete(streamId)

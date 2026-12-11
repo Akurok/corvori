@@ -9,19 +9,37 @@ export const attachmentImageDimensions = v.object({
 
 export type AttachmentImageDimensions = Infer<typeof attachmentImageDimensions>
 
-export const confirmAttachmentArgsValidator = v.object({
+const uploadAttachmentArgs = {
   storageId: v.id('_storage'),
-  previewStorageId: v.optional(v.id('_storage')),
   sessionId: v.id('sessions'),
   filename: v.string(),
+}
+
+export const confirmAttachmentArgsValidator = v.object({
+  ...uploadAttachmentArgs,
+  pendingSend: attachmentSendSlot,
+})
+
+export const confirmImageUploadArgsValidator = v.object({
+  ...confirmAttachmentArgsValidator.fields,
+  previewStorageId: v.optional(v.id('_storage')),
   mediaType: v.string(),
-  pendingSend: v.optional(attachmentSendSlot),
 })
 
 export type ConfirmAttachmentArgs = Infer<typeof confirmAttachmentArgsValidator>
 
-export const confirmAttachmentWithDimensionsArgsValidator = v.object({
+export const prepareAttachmentConfirmationArgs = v.object({
   ...confirmAttachmentArgsValidator.fields,
+  subject: v.string(),
+})
+
+export type PrepareAttachmentConfirmationArgs = Infer<
+  typeof prepareAttachmentConfirmationArgs
+>
+
+export const confirmAttachmentWithDimensionsArgsValidator = v.object({
+  ...confirmImageUploadArgsValidator.fields,
+  pendingSend: v.optional(attachmentSendSlot),
   imageDimensions: v.optional(attachmentImageDimensions),
 })
 

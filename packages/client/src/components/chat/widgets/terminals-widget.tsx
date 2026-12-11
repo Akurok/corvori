@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useAction } from 'convex/react'
-import { BanIcon, SquareIcon, SquareTerminalIcon } from 'lucide-react'
+import { BanIcon, SquareIcon, SquareTerminalIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { useMessageSeek } from '../messages/message-seek-context'

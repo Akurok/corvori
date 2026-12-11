@@ -52,9 +52,9 @@ function readQualifiedSkill(
   const target = { ...args, name, resource }
   if (source === 'agent') return readAssignedSkill(ctx, target)
   if (source.startsWith('toolkit:')) {
-    const toolkitId = source.slice('toolkit:'.length)
-    if (!toolkitId) throw new ToolError('Invalid toolkit skill ID')
-    return readToolkitSkill(ctx, { ...target, toolkitId })
+    const toolkitName = source.slice('toolkit:'.length)
+    if (!toolkitName) throw new ToolError('Invalid toolkit skill ID')
+    return readToolkitSkill(ctx, { ...target, toolkitName })
   }
   if (source.startsWith('project:')) {
     const sourceId = source.slice('project:'.length)
@@ -87,8 +87,9 @@ async function findNamedSkill(
     throw new ToolError(`Skill "${name}" is unavailable`)
   }
   if (ids.length > 1) {
+    const choices = ids.map((id) => JSON.stringify(id)).join(', ')
     throw new ToolError(
-      `More than one skill is named "${name}". Choose a skill_id from list_skills`,
+      `More than one skill is named "${name}". Choose a skill ID from ${choices}`,
     )
   }
 

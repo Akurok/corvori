@@ -7,6 +7,7 @@ import { pendingPathCall } from '@cv/convex/model/chat/pendingPathApprovals'
 import { withApprovalActions } from '@cv/convex/model/notifications/approvals'
 import { notifyToolApprovals, respondApproval } from '@cv/convex/model/notifications/records'
 import { setApprovals } from '@cv/convex/model/session/state'
+import { _patchMessage } from '@cv/convex/model/stream/lifecycleProgress'
 import { resumeIfSettled } from '@cv/convex/model/stream/subagents'
 import { createReadFileTool } from '@cv/convex/model/tool/files'
 import { callMcpTool } from '@cv/convex/model/tool/mcp'
@@ -38,7 +39,7 @@ beforeAll(async () => {
   const { handleMcpRequest } = await import('@cv/sidecar/mcp/mcp')
   const app = new Hono()
     .all('/mcp',
-      (c) =>
+      async (c) =>
         pathServiceReady ? handleMcpRequest(c) : c.text('Unavailable', 503))
     .get('/shell/info', (c) =>
       c.json({
@@ -65,7 +66,7 @@ function pending(name: string, path: string, id = name) {
     type: 'tool-' + name,
     toolCallId: id,
     input: name === 'shell'
-      ? { command: 'pwd', cwd: path, description: 'Print directory' }
+      ? { cmd: 'pwd', cwd: path, desc: 'Print directory' }
       : { path },
     approval: { id },
     approvalPaths: [path],
@@ -283,6 +284,80 @@ test('an interrupted check releases review, and its delayed result cannot settle
   expect(f.streams[0]!.generation).toBe(1)
 })
 
+test.each([false, true])(
+  'exec rechecks a late sibling across resume and publishes only if still needed (revoked: %s)',
+  async (revoked) => {
+    const f = fixture()
+    const stream = f.streams[0]!
+    const row = f.contents[0]!
+    stream.state.phase = 'streaming'
+    row.parts = []
+    const parent = {
+      type: 'tool-exec',
+      toolCallId: 'batch',
+      state: 'input-available',
+    }
+    const origin = { ...pending('shell', f.grant), scriptId: 'batch' }
+    const sibling = {
+      ...pending('read_file', join(f.grant, 'note')),
+      scriptId: 'batch',
+    }
+    const db = (f.ctx as { db: { get: (id: string) => Promise<object> } }).db
+    // Convex reads return snapshots, even if this mutation later patches the row.
+    const ctx = {
+      ...f.ctx as object,
+      db: {
+        ...db,
+        get: async (id: string) => structuredClone(await db.get(id)),
+      },
+    } as unknown as Parameters<typeof _patchMessage>[0]
+    const action = {
+      ...f.action,
+      runMutation: (_: unknown, args: FinishPathRecheck) =>
+        finishPathRecheck(ctx, args),
+    } as unknown as ActionCtx
+    const publish = (parts: unknown[]) =>
+      _patchMessage(ctx, {
+        streamId: stream._id as never,
+        generation: 1,
+        parts,
+      })
+    const noticesForSibling = () =>
+      [...f.byId.values()].filter((item) =>
+        (item.approval as { toolCallId?: string })?.toolCallId
+          === sibling.toolCallId
+        && item.sessionId === 'root'
+      )
+    await publish([parent, origin])
+    await f.remember()
+    await publish([parent, origin, sibling])
+
+    const job = f.jobs().find((queued) => queued.streamId === stream._id)!
+    expect(row.parts[1]?.state).toBe('approval-responded')
+    expect(row.parts[2]).toMatchObject({ approvalRecheck: job.token })
+    expect(noticesForSibling()).toHaveLength(0)
+
+    stream.state.phase = 'awaiting_approval'
+    await resumeIfSettled(f.ctx, stream as never, row.parts)
+    expect(stream.generation).toBe(2)
+    if (revoked) await setApprovals(f.ctx, sessionId('root'), 'paths', [])
+    await recheckPaths(action, job)
+    await recheckPaths(action, job)
+    if (revoked) {
+      expect(row.parts[2]).toMatchObject({ state: 'approval-requested' })
+      expect(noticesForSibling()).toHaveLength(1)
+    } else {
+      expect(row.parts[2]).toMatchObject({
+        state: 'approval-responded',
+        approval: { approved: true, source: 'path' },
+      })
+      expect(noticesForSibling()).toHaveLength(0)
+    }
+    expect(row.parts[2]).not.toHaveProperty('approvalRecheck')
+    expect(stream.generation).toBe(2)
+  },
+)
+
 function workspaceContext() {
   const grant = join(base, 'outside')
   return {
@@ -302,11 +377,11 @@ function workspaceContext() {
 test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readiness', async () => {
   const context = workspaceContext()
   const cwd = join(base, 'outside')
-  const shell = { id: 'shell', name: 'shell', input: { command: 'pwd', cwd } }
+  const shell = { id: 'shell', name: 'shell', input: { cmd: 'pwd', cwd } }
   const check = (command: string, plan = false) =>
     rememberedPathDecision(
       { ...context, isPlanMode: async () => plan },
-      { ...shell, input: { cwd, command } },
+      { ...shell, input: { cwd, cmd: command } },
       [cwd],
     )
   expect((await check('pwd')).approved).toBe(true)
@@ -326,7 +401,7 @@ test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readi
   expect(
     pendingPathCall({
       ...pending('shell', cwd),
-      input: { command: 'pwd', cwd, retry: { jobId: '1' } },
+      input: { cmd: 'pwd', cwd, retry: { jobId: '1' } },
     }),
   ).toBe(false)
   try {
@@ -352,7 +427,7 @@ test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readi
     const output = tool.execute!(shell.input, execution) as AsyncIterable<
       unknown
     >
-    await expect(Array.fromAsync(output)).rejects.toThrow('fresh approval')
+    await expect(Array.fromAsync(output)).rejects.toThrow('requires re-approval')
     pathServiceReady = false
     const f = fixture()
     await f.remember()
@@ -389,13 +464,13 @@ test('revalidates automatically settled file calls before execution and at the s
   const run = () => read.execute!({ path: link }, options)
   expect(JSON.parse(await run() as string).content).toBe('example')
   paths = []
-  await expect(run()).rejects.toThrow('fresh approval')
+  await expect(run()).rejects.toThrow('requires re-approval')
   paths = [grant]
   await unlink(link)
   const other = join(root, 'other')
   await writeFile(other, 'other')
   await symlink(other, link)
-  await expect(run()).rejects.toThrow('fresh approval')
+  await expect(run()).rejects.toThrow('requires re-approval')
   await expect(callMcpTool('read_file', {
     sessionId: context.sessionId,
     workspaceId: context.workspaceId,
@@ -411,9 +486,9 @@ test('returns a partially covered command with its remaining verified path', asy
   const other = join(base, 'other')
   const call = pending('shell', f.grant, 'partial')
   call.input = {
-    command: 'cat note ../other',
+    cmd: 'cat note ../other',
     cwd: f.grant,
-    description: 'Read fixtures',
+    desc: 'Read fixtures',
   }
   call.approvalPaths.push(other)
   f.contents[1]!.parts = [call, pending('read_file', other)]

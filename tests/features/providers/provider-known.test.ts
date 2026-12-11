@@ -1,12 +1,6 @@
 /// <reference types="bun-types" />
 import { inferenceAdapter } from '@cv/convex/model/provider/inferenceFactory'
-import {
-  getProviderDefinition,
-  providerReasoningField,
-  providerRequiresBaseURL,
-  resolveChatCompletionsBaseURL,
-  resolveModelReasoning,
-} from '@cv/convex/model/provider/known'
+import { getProviderDefinition, providerReasoningField, providerRequiresBaseURL, resolveModelReasoning } from '@cv/convex/model/provider/known'
 import { findModelSelection } from '@cv/convex/model/provider/providers'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import { describe, expect, test } from 'bun:test'
@@ -23,9 +17,7 @@ describe('provider definitions', () => {
 
   test('Qwen provides binary thinking defaults without assuming an endpoint', () => {
     const qwen = getProviderDefinition('qwen')
-    expect(qwen.chatCompletions).toEqual({
-      reasoningField: 'reasoning_content',
-    })
+    expect(qwen.reasoningField).toBe('reasoning_content')
     expect(qwen.defaultReasoning).toEqual({
       type: 'binary',
       parameter: 'enable_thinking',
@@ -44,36 +36,13 @@ describe('provider definitions', () => {
     expect(providerRequiresBaseURL('qwen')).toBe(true)
     expect(providerRequiresBaseURL(OPENAI_COMPATIBLE_PROVIDER_KEY)).toBe(true)
     expect(providerRequiresBaseURL('openai')).toBe(false)
-    expect(resolveChatCompletionsBaseURL('qwen')).toBeUndefined()
-    expect(
-      resolveChatCompletionsBaseURL('qwen', 'https://qwen.example/v1'),
-    ).toBe('https://qwen.example/v1')
   })
 
   test('OpenAI-compatible connections use the default effort ladder', () => {
-    expect(
-      getProviderDefinition(OPENAI_COMPATIBLE_PROVIDER_KEY).chatCompletions,
-    ).toEqual({})
     expect(resolveModelReasoning(OPENAI_COMPATIBLE_PROVIDER_KEY)).toEqual({
       type: 'effort',
       efforts: ['low', 'medium', 'high'],
     })
-  })
-
-  test('resolves chat completion transports without changing form defaults', () => {
-    expect(resolveChatCompletionsBaseURL('openrouter')).toBe(
-      'https://openrouter.ai/api/v1',
-    )
-    expect(
-      resolveChatCompletionsBaseURL(
-        OPENAI_COMPATIBLE_PROVIDER_KEY,
-        'https://example.com/v1/responses',
-      ),
-    ).toBe('https://example.com/v1')
-    expect(resolveChatCompletionsBaseURL('anthropic')).toBeUndefined()
-    expect(resolveChatCompletionsBaseURL('openai')).toBe(
-      'https://api.openai.com/v1',
-    )
   })
 
   test('Ollama exposes its native binary reasoning parameter', () => {

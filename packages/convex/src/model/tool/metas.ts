@@ -1,7 +1,5 @@
-import {
-  TOOL_CAPABILITIES,
-  isReservedToolName,
-} from '@cv/core/tool-capabilities'
+import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
+import { isToolInfrastructureName, TOOL_CAPABILITIES } from '@cv/core/tool-capabilities'
 import { mcpToolDescription, mcpToolName } from '@cv/core/types'
 import { mcpServerSelection } from '@cv/core/types/mcp-catalog'
 
@@ -34,11 +32,12 @@ export async function listTools(ctx: AuthQueryCtx): Promise<ToolMeta[]> {
       })
     }
     for (const meta of server.tools ?? []) {
-      if (meta.enabled === false || meta.diagnostic) continue
-      if (isReservedToolName(mcpToolName(server, meta))) continue
-      if (server.brokerEnabled) continue
+      if (meta.enabled === false || meta.diagnostic || meta.nameClash) continue
+      const name = mcpToolName(server, meta)
+      if (server.brokerEnabled || isToolInfrastructureName(name)) continue
       external.push({
-        name: mcpToolName(server, meta),
+        name,
+        selectionKey: mcpToolSelectionKey(server, meta),
         description: mcpToolDescription(meta),
         category: 'mcp',
       })

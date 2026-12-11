@@ -1,6 +1,7 @@
 'use node'
 
-import { hasFilesystemTools } from '@cv/core/tool-capabilities'
+import { isAttachmentClip } from '@cv/core/attachment-embedding'
+import { hasFilesystemTools, hasSessionFileTools } from '@cv/core/tool-capabilities'
 
 import type { ActionCtx } from '../../_generated/server'
 import { sharedSessionId } from '../../lib/subagent'
@@ -13,25 +14,18 @@ import { filesystemWorkspace } from '../tool/sessionFilesystem'
 import type { SessionTools, ToolReplay } from '../tool/sessionTools'
 import type { createCacheDiagnostics } from './cacheDiagnostics'
 import { prepareOperationMessages, prepareStepPrompts } from './enginePrompts'
-import {
-  type PreparedProviderRequest,
-  type StepModel,
-  prepareProviderRequest,
-  resolveStepModel,
-} from './engineRequest'
-import {
-  type PreparedStepTools,
-  type StepContext,
-  prepareStepTools,
-  publishStepToolContext,
-  readStepContext,
-} from './engineTools'
+import { type PreparedProviderRequest, prepareProviderRequest, resolveStepModel, type StepModel } from './engineRequest'
+import { type PreparedStepTools, prepareStepTools, publishStepToolContext, readStepContext, type StepContext } from './engineTools'
 import type { ProviderHistorySnapshot } from './historySnapshot'
 import type { StreamContext } from './types'
 
 // Keep the action's input type independent of Convex's generated API.
-export type PreparedStreamStep = CacheableRequest &
-  Pick<StreamContext, 'stream' | 'agent' | 'output'> & {
+export type PreparedStreamStep =
+  & CacheableRequest
+  & Pick<StreamContext, 'stream' | 'agent' | 'output'>
+  & {
+    clipWarnings: string[]
+    manualCompactionQueued: boolean
     modelId?: string
     contextWindow?: number
     trimContext: boolean
@@ -93,28 +87,33 @@ function buildPreparedStep(
   return {
     ...request,
     stream: data.stream,
+    manualCompactionQueued: data.manualCompactionQueued,
     modelId,
     contextWindow,
     trimContext,
     outputTokens: credentials?.model?.outputTokens,
     agent: data.agent,
     output: data.output,
-    workspace:
-      invokesTools && hasFilesystemTools(names)
-        ? filesystemWorkspace(data.session)
-        : data.session.workspace,
+    workspace: invokesTools && (hasFilesystemTools(names) || hasSessionFileTools(names))
+      ? filesystemWorkspace(data.session)
+      : data.session.workspace,
     workspaceSessionId: sharedSessionId(data.session),
     isSubagent: !!data.session.parent,
-    needsTitle:
-      data.stream.command.kind === 'invoke' && !hasSavedTitle(data.session),
+    needsTitle: data.stream.command.kind === 'invoke'
+      && !hasSavedTitle(data.session),
     tools: runtime?.tools ?? {},
     // Anthropic keys its message cache on tool choice even for read-only replay.
-    toolChoice:
-      invokesTools || credentials?.providerId === 'anthropic'
-        ? undefined
-        : 'none',
+    toolChoice: invokesTools || credentials?.providerId === 'anthropic'
+      ? undefined
+      : 'none',
     toolRuntime: runtime,
     toolReplay: replay,
-    hasActiveMedia: hasToolResultMedia(request.messages),
+    hasActiveMedia: hasToolResultMedia(request.messages)
+      || request.messages.some((message) =>
+        message.role === 'user' && Array.isArray(message.content)
+        && message.content.some((part) =>
+          part.type === 'file' && isAttachmentClip(part.mediaType)
+        )
+      ),
   }
 }

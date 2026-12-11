@@ -7,28 +7,27 @@ import { useMessageList } from '../message-list/message-list-context'
 type DeferredShellOutputProps = {
   children: ReactNode
   priority?: boolean
-  fixedHeight?: boolean
+  fallback?: ReactNode
 }
+
+const VIEWPORT_MARGIN_PX = 200
 
 /** Lets the command paint before mounting output close to the viewport. */
-export function DeferredShellOutput(props: DeferredShellOutputProps) {
-  const { isOpen } = useCollapsible()
-  return isOpen ? <VisibleShellOutput {...props} /> : null
-}
-
-function VisibleShellOutput({
+export function DeferredShellOutput({
   children,
   priority,
-  fixedHeight,
+  fallback,
 }: DeferredShellOutputProps) {
+  const { isOpen } = useCollapsible()
   const placeholder = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   const trackPendingLayout = useMessageList()?.trackPendingLayout
-  if (priority && !ready) setReady(true)
+  if (isOpen && priority && !ready) setReady(true)
 
   useEffect(() => {
     const element = placeholder.current
-    if (!element || ready) return
+    // Stop scheduling output while the panel retains its body during collapse.
+    if (!isOpen || !element || ready) return
     // Measure the shell itself so a reversing body animation can't clip the target.
     const shell = element.closest('[data-open]') ?? element
     let active = true
@@ -40,33 +39,46 @@ function VisibleShellOutput({
       frame = requestAnimationFrame(() => setReady(true))
     }
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return
+      (entries) => {
+        if (!entries.at(-1)?.isIntersecting) return
         observer.disconnect()
         schedule()
       },
-      { rootMargin: '200px 0px' },
+      { rootMargin: `${VIEWPORT_MARGIN_PX}px 0px` },
     )
     const { top, bottom } = shell.getBoundingClientRect()
-    // Let an on-screen shell mount output on the same frame the panel opens.
-    if (bottom > 0 && top < window.innerHeight) schedule()
-    else observer.observe(shell)
+    // Let a shell within the mount margin schedule output without waiting on an observer tick.
+    if (
+      bottom > -VIEWPORT_MARGIN_PX
+      && top < window.innerHeight + VIEWPORT_MARGIN_PX
+    ) {
+      schedule()
+    } else {
+      observer.observe(shell)
+    }
     return () => {
       active = false
       observer.disconnect()
       cancelAnimationFrame(frame)
       release?.()
     }
-  }, [ready, trackPendingLayout])
+  }, [isOpen, ready, trackPendingLayout])
 
   if (ready) return children
+  if (fallback) {
+    return (
+      <div ref={placeholder} aria-busy='true'>
+        {fallback}
+      </div>
+    )
+  }
   return (
     <div
       ref={placeholder}
-      aria-busy="true"
-      className={fixedHeight ? 'relative h-72' : 'relative min-h-4'}
+      aria-busy='true'
+      className='relative h-72'
     >
-      <TerminalOutputLoading className="absolute" />
+      <TerminalOutputLoading className='absolute' />
     </div>
   )
 }

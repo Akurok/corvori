@@ -8,7 +8,7 @@ import { abbreviateNumber, cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useMutation, useQuery } from 'convex/react'
-import { BanIcon, BotIcon, SquareIcon } from 'lucide-react'
+import { BanIcon, BotIcon, SquareIcon } from '@/components/ui/icons'
 import { useLocation } from 'wouter'
 
 type Subagent = NonNullable<

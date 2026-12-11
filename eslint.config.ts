@@ -3,9 +3,10 @@ import betterTailwind from 'eslint-plugin-better-tailwindcss'
 import reactHooks from 'eslint-plugin-react-hooks'
 import unusedImports from 'eslint-plugin-unused-imports'
 import { defineConfig } from 'eslint/config'
+import { fileURLToPath } from 'node:url'
 import tseslint from 'typescript-eslint'
 
-export default defineConfig(
+export const baseConfig = defineConfig(
   {
     ignores: [
       'scripts/misc',
@@ -25,22 +26,17 @@ export default defineConfig(
       'tmp',
     ],
   },
-
   js.configs.recommended,
   ...tseslint.configs.recommended,
-
-  reactHooks.configs.flat.recommended,
-
   {
     plugins: {
       'unused-imports': unusedImports,
-      'better-tailwindcss': betterTailwind,
     },
 
     rules: {
       'unused-imports/no-unused-imports': 'error',
       'unused-imports/no-unused-vars': [
-        'warn',
+        'error',
         {
           vars: 'all',
           varsIgnorePattern: '^_',
@@ -56,17 +52,48 @@ export default defineConfig(
           fixStyle: 'inline-type-imports',
         },
       ],
-
-      'better-tailwindcss/enforce-consistent-class-order': 'warn',
+    },
+  },
+  {
+    files: [
+      'packages/client/src/**/*.{js,jsx,ts,tsx}',
+      'tests/**/*.{js,jsx,ts,tsx}',
+    ],
+    plugins: {
+      'better-tailwindcss': betterTailwind,
+    },
+    rules: {
       'better-tailwindcss/no-duplicate-classes': 'error',
       'better-tailwindcss/no-conflicting-classes': 'error',
     },
-
     settings: {
-      tailwindcss: {
-        callees: ['cn', 'clsx', 'cva'],
-        config: 'tailwind.config.ts',
+      'better-tailwindcss': {
+        entryPoint: fileURLToPath(
+          new URL('./packages/client/src/globals.css', import.meta.url),
+        ),
       },
     },
+  },
+)
+
+export default defineConfig(
+  baseConfig,
+  {
+    plugins: {
+      // The plugin's nested presets do not match ESLint's Plugin type.
+      'react-hooks': { meta: reactHooks.meta, rules: reactHooks.rules },
+    },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+    },
+  },
+  {
+    // These files suppress compiler diagnostics that only run under bun lint.
+    files: [
+      'packages/client/src/components/ui/file-picker.tsx',
+      'packages/client/src/hooks/chat/composer-placeholder.ts',
+    ],
+    linterOptions: { reportUnusedDisableDirectives: 'off' },
   },
 )
