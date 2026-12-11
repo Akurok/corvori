@@ -101,12 +101,95 @@ test('quotes only the highlighted words across inline formatting', async ({ page
   await rightClickText(page, bold, 2)
   const menu = page.getByRole('menu')
   await expect(menu.getByRole('menuitem', { name: 'Reply', exact: true })).toHaveCount(0)
-  await menu.getByRole('menuitem', { name: 'Quote', exact: true }).click()
+  const quote = menu.getByRole('menuitem', { name: 'Quote', exact: true })
+  await expect(quote).toBeVisible()
+  const highlight = page.locator('[data-slot="message-text-highlight"]')
+  await expect(highlight).toHaveCount(1)
+  await expect(highlight).toBeVisible()
+  const selected = await bold.evaluate(element => {
+    const range = document.createRange()
+    range.setStart(element.firstChild!, 0)
+    range.setEnd(element.nextSibling!, 6)
+    const { x, y, width, height } = range.getBoundingClientRect()
+    return { x, y, width, height }
+  })
+  const bounds = (await highlight.boundingBox())!
+  expect(bounds.x).toBeCloseTo(selected.x - 3)
+  expect(bounds.y).toBeCloseTo(selected.y - 1)
+  expect(bounds.width).toBeCloseTo(selected.width + 6)
+  expect(bounds.height).toBeCloseTo(selected.height + 2)
+  await expect(page.locator('[data-slot="message-highlight"]')).toHaveCount(0)
+
+  await page.keyboard.press('Escape')
+  await expect(highlight).toHaveCount(0)
+  await rightClickText(page, bold, 2)
+  await quote.click()
+  await expect(highlight).toHaveCount(0)
   const preview = page.locator('[data-slot="composer-reply"]')
   await expect(preview.locator(excerptSlot)).toHaveText('selected words')
   await expect(page.locator('[data-slot="editor"]')).toBeFocused()
   await preview.getByRole('button', { name: 'Cancel reply' }).click()
   await expect(preview).toHaveCount(0)
+})
+
+test('highlights a backward selection across a wrapped Markdown quote', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 })
+  await page.goto(`${selectionFixture}&wrappedInlineQuote`)
+  const first = page.getByText(/^But Alice, dredging up/)
+  const last = page.getByText(/^The flamingos stopped/)
+  await expect(first.locator('.quoted')).toBeVisible()
+  await expect(last).toBeInViewport()
+
+  const selection = await first.evaluate(async (first) => {
+    await document.fonts.ready
+    const last = first.nextElementSibling!
+    const start = first.firstChild!
+    const end = last.firstChild!
+    const endOffset = 'The flamingos stopped mid-stride.'.length
+    const range = document.createRange()
+    range.setStart(start, 4)
+    range.setEnd(end, endOffset)
+    const lines = new Set(
+      Array.from(range.getClientRects())
+        .filter((rect) => rect.width && rect.height)
+        .map((rect) => rect.top),
+    )
+    const text = range.toString().trim()
+    const firstLetter = range.cloneRange()
+    firstLetter.setEnd(start, 5)
+    const lastLetter = range.cloneRange()
+    lastLetter.setStart(end, endOffset - 1)
+    const head = firstLetter.getBoundingClientRect()
+    const tail = lastLetter.getBoundingClientRect()
+    return {
+      count: lines.size,
+      text,
+      top: head.top,
+      from: { x: tail.right - 0.5, y: tail.top + tail.height / 2 },
+      to: { x: head.left + 0.5, y: head.top + head.height / 2 },
+    }
+  })
+  expect(selection.count).toBeGreaterThan(3)
+  const normalize = (text: string) => text.replace(/\s+/g, ' ')
+  await page.mouse.move(selection.from.x, selection.from.y)
+  await page.mouse.down()
+  await page.mouse.move(selection.to.x, selection.to.y, { steps: 12 })
+  await page.mouse.up()
+  await expect.poll(async () => normalize(await page.evaluate(() => getSelection()!.toString())))
+    .toBe(normalize(selection.text))
+
+  await rightClickText(page, first, 6)
+  const highlights = page.locator('[data-slot="message-text-highlight"]')
+  await expect(highlights).toHaveCount(selection.count)
+  const top = await highlights.evaluateAll((elements) =>
+    Math.min(...elements.map((element) => element.getBoundingClientRect().top))
+  )
+  expect(top).toBeCloseTo(selection.top - 1)
+
+  await page.getByRole('menuitem', { name: 'Quote', exact: true }).click()
+  const excerpt = page.locator('[data-slot="composer-reply"]').locator(excerptSlot)
+  await expect.poll(async () => normalize(await excerpt.innerText()))
+    .toBe(normalize(selection.text))
 })
 
 test('previews a selection in the composer and sent message and jumps to the first block', async ({ page }) => {
@@ -119,6 +202,7 @@ test('previews a selection in the composer and sent message and jumps to the fir
   })
 
   await rightClickText(page, second, 2)
+  await expect(page.locator('[data-slot="message-text-highlight"]')).toHaveCount(2)
   await page.getByRole('menuitem', { name: 'Quote', exact: true }).click()
   const expected = 'paragraph before the boundary.\n\nStart here'
   const composer = page.locator('[data-slot="composer-reply"]')
@@ -205,6 +289,8 @@ test('uses Reply for another message’s selection, a cross-message selection, o
   await rightClickText(page, paragraph, 2)
   await expect(reply).toBeVisible()
   await expect(quote).toHaveCount(0)
+  await expect(page.locator('[data-slot="message-highlight"]')).toBeVisible()
+  await expect(page.locator('[data-slot="message-text-highlight"]')).toHaveCount(0)
 })
 
 test('reply quotes jump to their exact text block across loaded windows', async ({

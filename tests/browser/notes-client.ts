@@ -82,6 +82,12 @@ function message(id: string, time: number, type?: NoteType) {
 
 function noteText(id: string) {
   if (id === 'keyboard-edit') {
+    if (params.has('scrollReword')) {
+      return 'An earlier paragraph in this message.\n\n'.repeat(16)
+        + `Keep this. **${rewordSelection()}** Keep this too.\n\n`
+        + 'A later paragraph in this message.\n\n'.repeat(16).trimEnd()
+    }
+    if (params.has('reword')) return 'Keep this. **Change this.** Keep this too.'
     if (params.get('keyboardEdit') === 'newlines') {
       return Array.from({ length: 16 }, (_, index) => `Test line ${index + 1}`)
         .join('\n')
@@ -130,6 +136,11 @@ function noteExtra(type?: NoteType) {
 }
 
 const params = new URLSearchParams(location.search)
+
+function rewordSelection() {
+  return params.has('shortReword') ? 'Change this. '.repeat(32).trimEnd() : 'Change this.'
+}
+
 const combinedShellWork = params.get('shellReports') === 'combined'
 const planModeClient = params.has('planMode')
   ? new ConvexReactClient('https://plan-mode.fixture.test')
@@ -569,7 +580,12 @@ function selectedQuoteMessages() {
     },
     {
       segmentIndex: 1,
-      parts: [{ type: 'text', text: 'Start here, then finish later.' }],
+      parts: [{
+        type: 'text',
+        text: params.has('wrappedInlineQuote')
+          ? 'But Alice, dredging up a fragment of her sister’s riddle-lore, looked up and fixed the Queen with a sudden, bright question: “Your Majesty, if a card paints the roses red while the roses ache to be blue, which is the greater rebel—the hand that holds the brush, or the color that will not obey?”\n\nThe flamingos stopped mid-stride. The entire court held its breath.'
+          : 'Start here, then finish later.',
+      }],
       sizeBytes: 70,
     },
   ]
@@ -1271,7 +1287,20 @@ const optimisticStore = {
   },
 } as OptimisticLocalStore
 
+const rewordModels = [
+  { id: 'fixture-first', label: 'First model', reasoning: { type: 'effort', efforts: ['low', 'high'] } },
+  { id: 'fixture-second', label: 'Second model', reasoning: { type: 'effort', efforts: ['low', 'high'] } },
+]
+let savedRewordPrompts: { _id: string; item: { name: string; content: string } }[] = []
+
 function query(name: string, args: Record<string, unknown>) {
+  if (params.has('reword')) {
+    if (name === 'models:list') return { models: rewordModels }
+    if (name === 'agents:get') return { ...fixtureAgent, ownerId: 'owner' }
+    if (name === 'agents:list') return [fixtureAgent]
+    if (name === 'sessionAgents:list') return [fixtureAgent]
+    if (name === 'prompts:list' && args.scope === 'reword') return savedRewordPrompts
+  }
   if ((attachmentActions || selectedQuotes) && name === 'chat:replyAttachment') {
     const original = messages.find((message) => message._id === args.messageId)
     const parts = original?.segments.flatMap<UIMessage['parts'][number]>(
@@ -1378,6 +1407,7 @@ function query(name: string, args: Record<string, unknown>) {
       ownerId: 'owner',
       settings: { disabled: readOnly },
       ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
+      ...(params.has('reword') && { model: rewordModels[0], reasoningEffort: 'high' }),
       ...(planModeClient && {
         workspace: { workspaceId: 'workspace', folderId: 'folder' },
       }),
@@ -1498,8 +1528,19 @@ export const notesClient = {
       journal: () => undefined,
     }
   },
-  async action(reference: FunctionReference<'action'>, args: { data: string }) {
+  async action(reference: FunctionReference<'action'>, args: {
+    data: string
+    selection?: string
+    context?: unknown
+  }) {
     const name = getFunctionName(reference)
+    if (params.has('reword') && name === 'actions/messages:reword') {
+      if (args.selection !== rewordSelection()) throw new Error('Unexpected rewrite selection')
+      document.body.dataset.rewordContext = JSON.stringify(args.context)
+      return params.has('longRewordPreview')
+        ? 'Rewritten paragraph with more detail.\n\n'.repeat(30).trimEnd()
+        : 'Rewritten.'
+    }
     if (name === 'actions/terminals:list')
       return {
         jobs: terminalJobs(),
@@ -1514,6 +1555,9 @@ export const notesClient = {
       messageId?: string
       groupMembers?: string[]
       content?: string
+      text?: string
+      item?: { name: string; content: string }
+      promptId?: string
       name?: string
       agentId?: string
       userId?: string
@@ -1525,6 +1569,32 @@ export const notesClient = {
     options?: Parameters<ConvexReactClient['mutation']>[2],
   ) {
     const name = getFunctionName(reference)
+    if (params.has('reword') && name === 'prompts:create' && args.item) {
+      const row = { _id: `saved-${savedRewordPrompts.length}`, item: args.item }
+      savedRewordPrompts = [...savedRewordPrompts, row]
+      refresh()
+      return row._id
+    }
+    if (params.has('reword') && name === 'prompts:remove') {
+      savedRewordPrompts = savedRewordPrompts.filter(({ _id }) => _id !== args.promptId)
+      refresh()
+      return
+    }
+    if (params.has('reword') && name === 'chat:editMessagePart') {
+      const { messageId, text } = args
+      if (typeof text !== 'string') throw new Error('Invalid rewrite edit')
+      messages = messages.map((message) => message._id === messageId
+        ? {
+          ...message,
+          segments: [{
+            ...message.segments[0],
+            parts: [{ type: 'text', text }],
+          }],
+        }
+        : message)
+      refresh()
+      return false
+    }
     if (planModeClient && name === 'sessions:setMode')
       return planModeClient.mutation(reference, args, options)
     if (name === 'chat:invokeAgent' && params.has('activeAgent')) {

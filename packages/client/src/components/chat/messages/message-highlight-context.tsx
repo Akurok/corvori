@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { MessageTextHighlight } from './message-text-highlight'
+
 export type HighlightTarget = {
   messageId: string
   /** The segment holding the block, or null for the whole message. */
@@ -15,11 +17,14 @@ export type HighlightTarget = {
 
 type MeasuredSelection = HighlightTarget | { attachment: HTMLElement }
 type MessageGroupSelection = { messageIds: ReadonlySet<string> }
+type TextSelection = { range: Range; dismissOnClick?: true }
 
-type HighlightSelection =
+type SurfaceSelection =
   | MeasuredSelection
   | MessageGroupSelection
   | { workId: string }
+
+export type HighlightSelection = SurfaceSelection | TextSelection
 
 export type MessageHighlightValue = {
   target: HighlightSelection | null
@@ -88,7 +93,7 @@ export function useMessageHighlightRef(targetInput: HighlightTargetInput) {
 }
 
 export function useMessageHighlightMenu(
-  targetInput: HighlightTargetInput | MessageGroupSelection,
+  targetInput: HighlightTargetInput | MessageGroupSelection | TextSelection,
 ) {
   const setTarget = useMessageHighlight()?.setTarget
   const target = useMemo(
@@ -161,7 +166,14 @@ export function MessageHighlightProvider({
   )
 
   useLayoutEffect(() => {
-    if (!target || 'messageIds' in target || 'workId' in target) return
+    if (!target || !('range' in target) || !target.dismissOnClick) return
+    const clear = () => setTarget((current) => current === target ? null : current)
+    window.addEventListener('click', clear, true)
+    return () => window.removeEventListener('click', clear, true)
+  }, [target])
+
+  useLayoutEffect(() => {
+    if (!target || 'range' in target || 'messageIds' in target || 'workId' in target) return
 
     const dismissOnOutsidePress = (event: PointerEvent) => {
       const hit = event.target
@@ -202,13 +214,27 @@ type MessageHighlightLayerProps = {
 
 /** Anchors the overlay to the same scrolling container as the virtual rows. */
 export function MessageHighlightLayer(props: MessageHighlightLayerProps) {
-  const selection = useMessageHighlight()?.target ?? null
+  const target = useMessageHighlight()?.target
+  const text = target && 'range' in target ? target : null
+  const selection = target && !('range' in target) ? target : null
   const rects = useHighlightRects(selection, props)
-  return <MessageHighlightOverlay rects={selection ? rects : []} />
+  return (
+    <>
+      <MessageHighlightOverlay rects={selection ? rects : []} />
+      {text && (
+        <MessageTextHighlight
+          range={text.range}
+          root={props.root}
+          layoutVersion={props.layoutVersion}
+          replacesNativeSelection={!text.dismissOnClick}
+        />
+      )}
+    </>
+  )
 }
 
 function useHighlightRects(
-  selection: HighlightSelection | null,
+  selection: SurfaceSelection | null,
   {
     root,
     rows,

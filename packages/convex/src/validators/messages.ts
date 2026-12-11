@@ -294,6 +294,7 @@ export const editMessagePartArgsValidator = v.object({
   segmentIndex: v.number(),
   partIndex: v.number(),
   text: v.string(),
+  rewriteSource: v.optional(v.object({ version: v.number(), text: v.string() })),
   removeReplyQuote: v.optional(v.literal(true)),
 })
 

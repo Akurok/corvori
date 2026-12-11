@@ -2,8 +2,9 @@
 
 import { v } from 'convex/values'
 
-import { internalAction } from '../_generated/server'
+import { action, internalAction } from '../_generated/server'
 import { linkPreviewJobArgs } from '../validators/linkPreviews'
+import { rewordArgs } from '../validators/reword'
 
 export const _loadLinkPreviews = internalAction({
   args: linkPreviewJobArgs.fields,
@@ -30,4 +31,10 @@ export const _cancelPromptEvaluation = internalAction({
       await import('../model/promptEvaluation/runner')
     await cancelSidecarEvaluation(args)
   },
+})
+
+export const reword = action({
+  args: rewordArgs.fields,
+  handler: async (ctx, args): Promise<string> =>
+    (await import('../model/reword/generate')).reword(ctx, args),
 })

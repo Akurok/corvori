@@ -10,11 +10,8 @@ const controls = 'button, [aria-hidden="true"], [contenteditable], [inert]'
 export function captureQuoteSelection(
   messageId: string,
   version: number,
+  range: Range,
 ): ReplySelection | undefined {
-  const selection = document.getSelection()
-  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return
-
-  const range = selection.getRangeAt(0)
   if (!rangeInMessage(range, messageId)) return
 
   const blocks = blocksInRange(range)

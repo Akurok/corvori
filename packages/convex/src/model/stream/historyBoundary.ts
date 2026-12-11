@@ -105,7 +105,16 @@ export async function resolveHistoryBoundary(
 ) {
   const { sessionId, command } = stream
   const historical = isHistoricalTurn(command)
-  const upper = historyUpperBound(stream)
+  return readHistoryBoundary(ctx, sessionId, historyUpperBound(stream), historical)
+}
+
+/** Resolves the history floor at a creation-time ceiling. */
+export async function readHistoryBoundary(
+  ctx: QueryCtx,
+  sessionId: Id<'sessions'>,
+  upper: number,
+  historical: boolean,
+) {
   const reset = await latestContextReset(ctx, sessionId, upper)
   const resetAt = reset?._creationTime ?? 0
   const summary = await ctx.db

@@ -8,6 +8,7 @@ import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessage
 import * as Attachments from '../attachments/files'
 import { deleteLinkPreviewImages } from '../linkPreviews/records'
 import { allVersionParts, deleteVersions, getSegmentRow, invalidateCompletedHistory, listSelectedSegments, replaceSelectedContent, setSegmentParts } from '../messageContents'
+import { hasMessageScript } from '../messages'
 import { releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { cancelByMessage } from '../scheduledEvents'
@@ -75,6 +76,8 @@ export async function editMessagePart(
 
   const part = row.parts[args.partIndex]
   if (!isEditablePart(part)) error('Part is not editable', 400)
+  const { rewriteSource } = args
+  if (rewriteSource) verifyRewriteSource(rewriteSource, message, part.text, args.text)
   if (!args.text.trim()) return removeEditedPart(ctx, message, args)
 
   const parts = [...row.parts]
@@ -96,6 +99,20 @@ export async function editMessagePart(
     segmentIndex: args.segmentIndex,
   })
   return false
+}
+
+function verifyRewriteSource(
+  source: NonNullable<EditMessagePartArgs['rewriteSource']>,
+  message: Doc<'messages'>,
+  original: string,
+  rewrite: string,
+) {
+  if (source.version !== message.selectedVersion || source.text !== original) {
+    error('This message changed. Select the text again.', 409)
+  }
+  if (hasMessageScript(rewrite)) {
+    error('A rewrite cannot run message scripts. Copy the preview to edit it manually.', 400)
+  }
 }
 
 async function removeEditedPart(
