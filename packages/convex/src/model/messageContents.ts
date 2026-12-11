@@ -10,6 +10,7 @@ import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { error } from '../errors'
 import type { TokenUsage } from '../validators/providers'
 import { assertPartsCap, assertSegmentFits } from './caps'
+import { insertQuoteLinks } from './chat/quoteLinks'
 import {
   canGenerateLinkPreviews,
   deleteLinkPreviewImages,
@@ -45,6 +46,7 @@ type InsertMessageFields = {
   hidden?: boolean
   extra?: Doc<'messages'>['extra']
   replyTo?: Doc<'messages'>['replyTo']
+  replyQuotes?: Doc<'messages'>['replyQuotes']
   summaryBoundaryCreationTime?: number
   /** Bulk copies keep saved text without looking up its links. */
   skipLinkPreviews?: boolean
@@ -225,6 +227,7 @@ export async function insertMessage(
   })
   const message = await ctx.db.get(messageId)
   if (!message) error('Message missing after insertion', 500)
+  if (message.replyQuotes) await insertQuoteLinks(ctx, message)
 
   await ctx.db.patch(messageId, {
     position: messagePosition(message, placement),

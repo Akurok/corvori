@@ -18,6 +18,7 @@ import { collectToolOutputStorageIds } from '../stream/toolOutput'
 import { removeExecResultForBlob } from '../workspaceExec/resultRecords'
 import { assertRangeDeletable, requireEditable, requireMessageMutation } from './messageMutationGuards'
 import { clearAnnouncedMode } from './notes'
+import { removeQuoteLinks, replaceReplyQuotes } from './quoteLinks'
 import { forgetQuotedMessage } from './replies'
 
 export { assertRangeDeletable } from './messageMutationGuards'
@@ -115,8 +116,8 @@ async function removeEditedPart(
 
 /** Clears the quote metadata. Content writes already invalidate history. */
 async function clearReplyQuote(ctx: AuthMutationCtx, message: Doc<'messages'>) {
-  if (!message.replyTo) return false
-  await ctx.db.patch(message._id, { replyTo: undefined })
+  if (!message.replyTo && !message.replyQuotes?.length) return false
+  await replaceReplyQuotes(ctx, message, [])
   return true
 }
 
@@ -393,6 +394,7 @@ async function deleteMessageDoc(
   await invalidateCompletedHistory(ctx, message)
   await deleteVersions(ctx, message._id)
   await forgetQuotedMessage(ctx, message._id)
+  if (message.replyQuotes) await removeQuoteLinks(ctx, message._id)
   await ctx.db.delete(message._id)
 }
 

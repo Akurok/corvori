@@ -3,9 +3,10 @@ import { createMessageStore } from '@/lib/chat/message-store'
 import { replyTargetFor } from '@/lib/chat/reply-target-store'
 import { buildRows, findPartRow } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
-import type { Id } from '@cv/convex/_generated/dataModel'
-import { forgetQuotedMessage, getReplyAttachment, quoteMessage, remapReplyQuote } from '@cv/convex/model/chat/replies'
-import { clipReplyQuote, quotableText, REPLY_QUOTE_MAX_CHARS } from '@cv/core/reply-quote'
+import type { Doc, Id } from '@cv/convex/_generated/dataModel'
+import { replaceReplyQuotes } from '@cv/convex/model/chat/quoteLinks'
+import { forgetQuotedMessage, getReplyAttachment, quoteMessage, remapReplyQuote, resolveReplyQuotes } from '@cv/convex/model/chat/replies'
+import { clipReplyQuote, MAX_REPLY_REFERENCES, quotableText, REPLY_QUOTE_MAX_CHARS, REPLY_SELECTION_MAX_CHARS, replyQuoteFields, replyQuotesFor } from '@cv/core/reply-quote'
 import { describe, expect, test } from 'bun:test'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 import { entry, syncPage } from '~/tests/helpers/older-pages'
@@ -21,16 +22,16 @@ const file = {
   url: '/image.png',
 }
 
-test('reconciles an optimistic quote removal while newer messages arrive', () => {
+test.each([1, 2])('reconciles optimistic removal of %d quotes while newer messages arrive', (count) => {
   const store = createMessageStore()
   const reply = entry(1, [text('Reply body')])
   const id = reply.message.id
-  const quote = {
-    text: 'Quoted text',
+  const quotes = Array.from({ length: count }, (_, i) => ({
+    text: `Quoted text ${i}`,
     sender: reply.record.sender,
     senderName: null,
-  }
-  reply.record.replyTo = quote
+  }))
+  Object.assign(reply.record, replyQuoteFields(quotes))
   const overlap = entry(2, [text('Still loaded')])
   const live = { isAtLiveTail: true }
   const replyRow = () => store.getRows().find((row) => row.kind === 'reply')
@@ -44,12 +45,12 @@ test('reconciles an optimistic quote removal while newer messages arrive', () =>
 
   rejectRemoval(false)
   expect(replyRow()?.messageId).toBe(id)
-  expect(store.getMessageMetadata(id)?.replyTo).toEqual(quote)
+  expect(replyQuotesFor(store.getMessageMetadata(id))).toEqual(quotes)
 
   const confirmRemoval = store.beginReplyQuoteRemoval(id)
   confirmRemoval(true)
   expect(replyRow()).toBeUndefined()
-  expect(store.getMessageMetadata(id)?.replyTo).toBeUndefined()
+  expect(replyQuotesFor(store.getMessageMetadata(id))).toHaveLength(0)
   expect(store.getMessage(id)).toEqual(reply.message)
 })
 
@@ -96,6 +97,7 @@ describe('reply block selection', () => {
     read('call_1'),
     read('call_2'),
     text('Second step'),
+    text('End of **this** segment'),
   ]
   const lastParts = [text('Final answer')]
   const messageId = 'message_1' as Id<'messages'>
@@ -154,6 +156,95 @@ describe('reply block selection', () => {
       ],
     })
   }
+
+  const highlighted = {
+    version: 2,
+    excerpts: [
+      { part: { segmentIndex: 3, partIndex: 5 }, text: 'this segment' },
+      { part: { segmentIndex: 7, partIndex: 0 }, text: 'Final' },
+    ],
+  }
+
+  test('verifies rendered selections across segments and links the first block', async () => {
+    const { ctx } = database()
+    const quote = await quoteMessage(ctx, SESSION, messageId, undefined, highlighted)
+
+    expect(quote).toMatchObject({
+      sender: record.sender,
+      target: { id: messageId, part: highlighted.excerpts[0].part },
+      text: 'this segment\n\nFinal',
+      plainText: true,
+    })
+  })
+
+  test('clips a verified selection and rejects oversized input', async () => {
+    const { ctx, rows } = database()
+    const value = `${'a'.repeat(REPLY_QUOTE_MAX_CHARS - 2)}😀 tail`
+    rows('messageContents').find((row) => row._id === 'last')!.parts = [text(value)]
+    const part = highlighted.excerpts[1].part
+    const quote = (excerpt: string) => quoteMessage(ctx, SESSION, messageId, undefined, {
+      version: 2,
+      excerpts: [{ part, text: excerpt }],
+    })
+
+    const clipped = await quote(value.slice(0, REPLY_SELECTION_MAX_CHARS))
+    expect(clipped.text).toBe(clipReplyQuote(value))
+    await expect(quote(value)).rejects.toThrow('Invalid quoted selection')
+  })
+
+  test('rejects stale, mismatched and out-of-order selections', async () => {
+    const { ctx } = database()
+    const selections = [
+      { ...highlighted, version: 1 },
+      { ...highlighted, excerpts: [{ ...highlighted.excerpts[0], text: 'Fabricated' }] },
+      { ...highlighted, excerpts: [...highlighted.excerpts].reverse() },
+    ]
+    for (const selection of selections) {
+      await expect(quoteMessage(ctx, SESSION, messageId, undefined, selection)).rejects
+        .toThrow()
+    }
+  })
+
+  test('validates every reference and keeps selection and reply order', async () => {
+    const { ctx, rows } = database()
+    const secondId = 'second' as Id<'messages'>
+    rows('messages').push({ ...rows('messages')[0], _id: secondId, role: 'user' })
+    rows('messageContents').push({
+      _id: 'second_part', messageId: secondId, version: 2, segmentIndex: 0,
+      parts: [text('Another message')],
+    })
+    const references = [
+      { messageId, selection: highlighted },
+      { messageId: secondId, part: { segmentIndex: 0, partIndex: 0 } },
+    ]
+    const args = { sessionId: SESSION, content: 'Body' }
+    const quotes = await resolveReplyQuotes(ctx, { ...args, replyReferences: references })
+    expect(quotes.map(({ text }) => text)).toEqual(['this segment\n\nFinal', 'Another message'])
+    rows('messages')[1].sessionId = 'different_session'
+    await expect(resolveReplyQuotes(ctx, {
+      ...args,
+      replyReferences: [references[0], { messageId: secondId }],
+    })).rejects.toThrow('Quoted message not found')
+    await expect(resolveReplyQuotes(ctx, {
+      ...args,
+      replyReferences: Array.from({ length: MAX_REPLY_REFERENCES + 1 }, () => references[1]),
+    })).rejects.toThrow(`up to ${MAX_REPLY_REFERENCES}`)
+  })
+
+  test('rejects highlighted text in an unsettled message or unevaluated part', async () => {
+    const { ctx, rows } = database()
+    const selection = {
+      version: 2,
+      excerpts: [{ ...highlighted.excerpts[1], text: 'Private expression' }],
+    }
+    rows('messageContents').find((row) => row._id === 'last')!.parts = [
+      text('Private expression ${{ 1 + 1 }}'),
+    ]
+    const quote = () => quoteMessage(ctx, SESSION, messageId, undefined, selection)
+    await expect(quote()).rejects.toThrow('Quoted text block not found')
+    rows('messages')[0].status = 'processing'
+    await expect(quote()).rejects.toThrow('Message is being processed')
+  })
 
   test('successive replies quote their selected text blocks, including across segments', async () => {
     const { ctx } = database()
@@ -431,6 +522,34 @@ describe('forgetQuotedMessage', () => {
       target: { id: 'kept' },
       text: 'quoted',
     })
+  })
+
+  test('clears only quotes from the deleted source in a multi-reference message', async () => {
+    const message = { _id: 'reply', sessionId: SESSION } as Doc<'messages'>
+    const removed = 'removed' as Id<'messages'>
+    const kept = 'kept' as Id<'messages'>
+    const quote = (id: Id<'messages'>, text: string) => ({
+      target: { id, creationTime: 1 },
+      sender: { type: 'user' as const, id: 'user_1' as Id<'users'> },
+      senderName: 'Quoted name',
+      text,
+    })
+    const keptQuote = quote(kept, 'Keep this')
+    const { ctx, rows } = lifecycleDatabase({ messages: [message] })
+    await replaceReplyQuotes(ctx, message, [
+      quote(removed, 'First excerpt'),
+      keptQuote,
+      quote(removed, 'Second excerpt'),
+    ])
+    expect(rows('messageQuoteLinks')).toHaveLength(2)
+
+    await forgetQuotedMessage(ctx, removed)
+
+    const detached = { sender: keptQuote.sender, senderName: 'Quoted name', text: '' }
+    expect(message.replyQuotes).toEqual([detached, keptQuote, detached])
+    expect(rows('messageQuoteLinks').map((link) => link.sourceId)).toEqual([undefined, kept])
+    await replaceReplyQuotes(ctx, message, [])
+    expect(rows('messageQuoteLinks')).toHaveLength(0)
   })
 })
 

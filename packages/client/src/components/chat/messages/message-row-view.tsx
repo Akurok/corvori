@@ -8,6 +8,7 @@ import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
 import { cn, formatDuration, isTouchDevice } from '@/lib/utils'
+import { replyQuotesFor } from '@cv/core/reply-quote'
 import { toDisplayName } from '@cv/core/utils/names'
 import { isReasoningUIPart, isTextUIPart, type UIMessage } from 'ai'
 import { memo, useContext, useMemo, useRef } from 'react'
@@ -27,7 +28,7 @@ import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
 import { ReasoningHeader } from './reasoning-header'
 import { RenderGroup } from './render-group'
-import { ReplyQuoteCard } from './reply-quote'
+import { MessageReplyReferences } from './reply-references'
 import { WorkBlock } from './work-block'
 
 export type MessageRowViewProps = {
@@ -79,11 +80,7 @@ export const MessageRowView = memo(function MessageRowView({
         : row.kind === 'header'
         ? <HeaderRow row={row} message={message} messageMeta={messageMeta} />
         : row.kind === 'reply'
-        ? (
-          messageMeta?.replyTo && (
-            <ReplyQuoteCard messageId={message.id} quote={messageMeta.replyTo} />
-          )
-        )
+        ? <MessageReplyReferences messageId={message.id} quotes={replyQuotesFor(messageMeta)} />
         : row.kind === 'group'
         ? (
           <GroupRow

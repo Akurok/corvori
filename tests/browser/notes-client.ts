@@ -1,6 +1,5 @@
 import type { MessageRow } from '@/lib/chat/rows'
 import { exportSchemeCss } from '@/lib/theme'
-import type { Id } from '@cv/convex/_generated/dataModel'
 import {
   deleteMessage,
   deleteMessageAttachment,
@@ -10,7 +9,7 @@ import {
   editMessage,
 } from '@cv/convex/model/chat/mutations'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
-import { quoteMessage } from '@cv/convex/model/chat/replies'
+import { resolveReplyQuotes } from '@cv/convex/model/chat/replies'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type {
@@ -20,10 +19,12 @@ import type {
   DeleteWorkGroupArgs,
   EditMessageArgs,
   MessageWindowArgs,
-  PartAddress,
   ReplyQuote,
+  ReplyReference,
+  SendMessageArgs,
 } from '@cv/convex/validators/messages'
 import { messagePosition } from '@cv/core/message-position'
+import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
 import { type UIMessage, isFileUIPart } from 'ai'
@@ -136,6 +137,8 @@ const planModeClient = params.has('planMode')
 const attachmentActions = params.has('attachmentActions')
 const attachmentGuest = params.has('attachmentGuest')
 const replyQuoteEditing = params.has('replyQuoteEditing')
+const selectedQuotes = params.has('selectedQuotes')
+let rejectQuoteSend = params.has('rejectFirstQuoteSend')
 let continuationActive = params.has('continuation')
 let planContent = 'Original plan'
 let submittedShell: ReturnType<typeof message> | undefined
@@ -288,6 +291,7 @@ function deletionMessages(): ReturnType<typeof message>[] {
 function initialMessages() {
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
+  if (selectedQuotes) return selectedQuoteMessages()
   if (params.has('planTranscript')) return planTranscriptMessages()
   if (params.has('selectionAvatarPath')) return selectionAvatarMessages()
   if (params.has('selectionNotes')) {
@@ -545,6 +549,31 @@ function attachmentMessages() {
       ],
     },
   ]
+}
+
+function selectedQuoteMessages() {
+  const source = message('quote-source', 1)
+  source.segments = [
+    {
+      segmentIndex: 0,
+      parts: [{
+        type: 'text',
+        text: 'Before **selected** words.\n\nLast paragraph before the boundary.',
+      }, {
+        type: 'file',
+        mediaType: 'application/pdf',
+        url: 'attachment:missing',
+        filename: 'reference.pdf',
+      }],
+      sizeBytes: 100,
+    },
+    {
+      segmentIndex: 1,
+      parts: [{ type: 'text', text: 'Start here, then finish later.' }],
+      sizeBytes: 70,
+    },
+  ]
+  return [source, message('next-message', 2)]
 }
 
 function messageDb() {
@@ -1243,7 +1272,7 @@ const optimisticStore = {
 } as OptimisticLocalStore
 
 function query(name: string, args: Record<string, unknown>) {
-  if (attachmentActions && name === 'chat:replyAttachment') {
+  if ((attachmentActions || selectedQuotes) && name === 'chat:replyAttachment') {
     const original = messages.find((message) => message._id === args.messageId)
     const parts = original?.segments.flatMap<UIMessage['parts'][number]>(
       ({ parts }) => parts,
@@ -1490,8 +1519,7 @@ export const notesClient = {
       userId?: string
       patch?: { messageBackgrounds?: boolean }
       clientSendId?: string
-      replyToId?: Id<'messages'>
-      replyToPart?: PartAddress
+      replyReferences?: ReplyReference[]
       mode?: 'normal' | 'plan'
     },
     options?: Parameters<ConvexReactClient['mutation']>[2],
@@ -1582,11 +1610,15 @@ export const notesClient = {
       const parts = rows('messageContents').find(
         (segment) => segment.messageId === args.messageId,
       )?.parts as UIMessage['parts']
+      const quotes = {
+        replyTo: saved?.replyTo as ReplyQuote | undefined,
+        replyQuotes: saved?.replyQuotes as ReplyQuote[] | undefined,
+      }
       messages = messages.map((row) =>
         row._id === args.messageId
           ? ({
               ...row,
-              replyTo: saved?.replyTo as ReplyQuote | undefined,
+              ...quotes,
               segments: [{ ...row.segments[0], parts }],
             } as typeof row)
           : row,
@@ -1646,23 +1678,21 @@ export const notesClient = {
     }
     const canSend = params.has('composer') || params.has('contextReset')
     if (name === 'chat:sendMessage' && canSend) {
-      const quote =
-        attachmentActions && args.replyToId
-          ? await quoteMessage(
-              messageDb().ctx,
-              'notes' as Id<'sessions'>,
-              args.replyToId,
-              args.replyToPart,
-            )
-          : undefined
-      const quoted =
-        quote && messages.find((entry) => entry._id === args.replyToId)
+      const quotes = args.replyReferences?.length
+        ? await resolveReplyQuotes(messageDb().ctx, args as SendMessageArgs)
+        : []
+      if (rejectQuoteSend && quotes.length) {
+        rejectQuoteSend = false
+        document.body.dataset.quoteSendRejected = 'true'
+        throw new Error('Quote send rejected')
+      }
       const sent = {
         ...message(`sent-${messages.length}`, Date.now()),
         sender: { type: 'user', id: attachmentGuest ? 'guest' : 'owner' },
-        ...(attachmentActions && { clientSendId: args.clientSendId }),
-        ...(quote &&
-          quoted && { replyTo: { ...quote, sender: quoted.sender } }),
+        ...((attachmentActions || selectedQuotes || quotes.length > 0) && {
+          clientSendId: args.clientSendId,
+        }),
+        ...replyQuoteFields(quotes),
       }
       sent.segments[0].parts = [{ type: 'text', text: args.content ?? '' }]
       messages = [...messages, sent]

@@ -103,6 +103,7 @@ import type * as model_chat_pathRecheck from "../model/chat/pathRecheck.js";
 import type * as model_chat_pathRecheckAction from "../model/chat/pathRecheckAction.js";
 import type * as model_chat_pendingPathApprovals from "../model/chat/pendingPathApprovals.js";
 import type * as model_chat_queries from "../model/chat/queries.js";
+import type * as model_chat_quoteLinks from "../model/chat/quoteLinks.js";
 import type * as model_chat_reminders from "../model/chat/reminders.js";
 import type * as model_chat_replies from "../model/chat/replies.js";
 import type * as model_chat_reserve from "../model/chat/reserve.js";
@@ -652,6 +653,7 @@ declare const fullApi: ApiFromModules<{
   "model/chat/pathRecheckAction": typeof model_chat_pathRecheckAction;
   "model/chat/pendingPathApprovals": typeof model_chat_pendingPathApprovals;
   "model/chat/queries": typeof model_chat_queries;
+  "model/chat/quoteLinks": typeof model_chat_quoteLinks;
   "model/chat/reminders": typeof model_chat_reminders;
   "model/chat/replies": typeof model_chat_replies;
   "model/chat/reserve": typeof model_chat_reserve;

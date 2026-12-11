@@ -227,6 +227,23 @@ describe('insertReplyQuote', () => {
     ])
   })
 
+  test('passes multiple quotes to the model in reference order', () => {
+    const first = reply({ type: 'agent', id: SELF }, 'First excerpt', 'Ada')
+    const second = reply({ type: 'user', id: USER }, 'Second excerpt', 'Ren')
+    const parts = insertReplyQuote(message(), {
+      ...first,
+      replyTo: undefined,
+      replyQuotes: [first.replyTo!, second.replyTo!],
+    })
+
+    expect(texts(parts)).toEqual([
+      '<file path="a.ts">\ncode\n</file>',
+      '<reply to="Ada">\nFirst excerpt\n</reply>',
+      '<reply to="Ren">\nSecond excerpt\n</reply>',
+      'Alice: why?',
+    ])
+  })
+
   test('inserts the quote before literal reply markup with names off', () => {
     const content = message()
     const literal = '<reply to="Alice">example</reply>'

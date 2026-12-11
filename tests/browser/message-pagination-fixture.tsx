@@ -9,7 +9,7 @@ import {
   MessageSeekProvider,
   type TranscriptHandle,
 } from '@/components/chat/messages/message-seek-context'
-import { ReplyQuoteCard } from '@/components/chat/messages/reply-quote'
+import { MessageReplyReferences } from '@/components/chat/messages/reply-references'
 import '@/globals.css'
 import { useFollowEdges } from '@/hooks/chat/message-list/follow-edges'
 import { useInitialPosition } from '@/hooks/chat/message-list/initial-position'
@@ -372,10 +372,10 @@ function Transcript({
             sessionId="pagination"
           >
             {[1, 4].map((segmentIndex) => (
-              <ReplyQuoteCard
+              <MessageReplyReferences
                 key={segmentIndex}
                 messageId={`reply-${segmentIndex}`}
-                quote={{
+                quotes={[{
                   target: {
                     id: short._id,
                     creationTime: short._creationTime,
@@ -384,7 +384,7 @@ function Transcript({
                   sender: short.sender,
                   senderName: short.senderName ?? null,
                   text: `Quoted text in segment ${segmentIndex}`,
-                }}
+                }]}
               />
             ))}
           </MessageSeekProvider>

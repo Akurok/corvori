@@ -1,17 +1,19 @@
 import type { ContextMenuOpenTarget } from '@/components/ui'
 import { ContextMenu } from '@/components/ui'
+import { ReplyIcon, RotateCcwIcon } from '@/components/ui/icons'
 import { useMessageStore, useRetryMessage } from '@/hooks/chat'
 import type { MessageRecord } from '@/lib/chat'
 import { avatarGroupSelection } from '@/lib/chat/message-backgrounds'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
+import type { ReplySelection } from '@cv/convex/validators/messages'
 import type { UIMessage } from 'ai'
-import { ReplyIcon, RotateCcwIcon } from '@/components/ui/icons'
 import { useCallback, useMemo, useRef, useState } from 'react'
 
 import { prefetchRichTextEditor } from '../editor/editable-text'
 import { useMessageEdit } from '../editor/message-edit-context'
 import { captureMessageEditSelection, messageEditSelectionOptions, type MessageEditSelectionSnapshot } from '../message-edit-selection'
 import { useMessageHighlight } from '../message-highlight-context'
+import { captureQuoteSelection } from '../message-quote-selection'
 import { useReplyAction } from '../reply-action'
 import { useConfirmDeletion } from './delete-confirmations'
 import { resolveDeletionTarget } from './deletion-target'
@@ -34,6 +36,7 @@ type MenuSelection = {
   target: MessageTarget | null
   context: ReturnType<typeof resolveDeletionTarget>
   selectedText?: string
+  quote?: ReplySelection
 }
 
 function getSelectedText(): string | undefined {
@@ -57,6 +60,9 @@ export function MessageContextMenu({
   const isEditingThisMessage = editingMessageId === message.id
 
   const editSelectionRef = useRef<MessageEditSelectionSnapshot | null>(null)
+  const pointerQuoteRef = useRef<(ContextMenuOpenTarget & {
+    quote?: ReplySelection
+  }) | null>(null)
   const ownsHighlightRef = useRef(false)
 
   const slices = segmentGroupsFor(message, record)
@@ -68,7 +74,7 @@ export function MessageContextMenu({
     [row],
   )
   const scope = selection ? selection.scope : groupScope
-  const reply = useReplyAction(message, record, scope)
+  const reply = useReplyAction(message, record, scope, selection?.quote)
 
   const menu = useMemo(
     () => getMessageContextMenuState(message, slices, record, scope, canMutate),
@@ -84,13 +90,31 @@ export function MessageContextMenu({
   const messageTarget = selection?.target
   const hasTargetActions = messageTarget?.download || messageTarget?.link
 
+  function quoteFromSelection() {
+    if (record) return captureQuoteSelection(message.id, record.selectedVersion)
+  }
+
   function preserveSelection(event: React.MouseEvent) {
+    pointerQuoteRef.current = null
     if (event.button !== 2 || event.shiftKey) return
-    // WebKit can clear the selection before dispatching contextmenu.
+    const point = {
+      x: event.clientX,
+      y: event.clientY,
+      target: event.target instanceof Element && event.target !== event.currentTarget
+        ? event.target
+        : null,
+    }
+    // WebKit can select the word under the pointer before dispatching contextmenu.
+    pointerQuoteRef.current = { ...point, quote: quoteFromSelection() }
     if (getSelectedText()) event.preventDefault()
   }
 
-  function handleOpen({ x, y, target }: ContextMenuOpenTarget) {
+  function handleOpen(point: ContextMenuOpenTarget) {
+    const { x, y, target } = point
+    const press = pointerQuoteRef.current
+    pointerQuoteRef.current = null
+    const fromPress = press && press.target === target && press.x === x && press.y === y
+    const quote = fromPress ? press.quote : quoteFromSelection()
     const nextTarget = resolveMessageTarget(target)
     // Preload the editor in case the user intends to edit the message
     if (canMutate) prefetchRichTextEditor()
@@ -119,6 +143,7 @@ export function MessageContextMenu({
       target: nextTarget,
       context,
       selectedText: getSelectedText(),
+      quote,
     })
     if (ownsHighlightRef.current) setHighlightTarget?.(context.highlight)
   }
@@ -193,7 +218,7 @@ export function MessageContextMenu({
             disabled={Boolean(editingMessageId)}
           >
             <ReplyIcon />
-            Reply
+            {selection?.quote ? 'Quote' : 'Reply'}
           </ContextMenu.Item>
         )}
         {menu.retry && (

@@ -216,12 +216,8 @@ export function ChatSessionView({
     keepVisible: revealComposerForFocus,
   } = useComposerReveal(session?._id, isAtBottom)
 
-  const reply = useComposerReply({
-    sessionId: session?._id,
-    composerRef,
-    onSubmit,
-  })
-  const hasReply = reply.target !== undefined
+  const reply = useComposerReply(session?._id, composerRef)
+  const hasReply = reply.targets !== undefined
 
   const unseenActivity = useUnseenTailActivity(isAtBottom)
   const hasActivity = isOngoingStream(status) || unseenActivity
@@ -299,15 +295,13 @@ export function ChatSessionView({
     return () => cancelAnimationFrame(frame)
   }, [completedEditRevision, showDock, showInteractionPicker])
 
-  const submitMessage = reply.submit
-
   const handleSubmit = useCallback(
     async (msg: PendingMessage) => {
-      const messageId = await submitMessage(msg)
+      const messageId = await onSubmit(msg)
       clearTyping()
       messageListRef.current?.revealSentMessage(messageId)
     },
-    [submitMessage, clearTyping],
+    [onSubmit, clearTyping],
   )
 
   const handleContentChange = useCallback(
@@ -540,9 +534,9 @@ export function ChatSessionView({
                               className="order-first w-full px-4 pt-1"
                             />
                           )}
-                          {reply.target && (
+                          {reply.targets && (
                             <ComposerReply
-                              target={reply.target}
+                              targets={reply.targets}
                               onCancel={reply.cancel}
                             />
                           )}

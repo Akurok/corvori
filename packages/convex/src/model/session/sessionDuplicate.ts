@@ -1,7 +1,10 @@
+import { replyQuotesFor } from '@cv/core/reply-quote'
+
 import type { Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import { type AuthMutationCtx } from '../../functions'
 import * as Attachments from '../attachments/files'
+import { replaceReplyQuotes } from '../chat/quoteLinks'
 import { remapReplyQuote } from '../chat/replies'
 import { insertMessage, withParts } from '../messageContents'
 import { finalizeMessageParts, notACommandChip } from '../messages'
@@ -162,7 +165,6 @@ export async function duplicate(
       attachmentMap,
     )
 
-    const quote = await remapReplyQuote(ctx, message.replyTo, messageIdMap)
     const extra = portableContextExtra(message)
     const { messageId } = await insertMessage(
       ctx,
@@ -179,12 +181,24 @@ export async function duplicate(
           extra && 'event' in extra && extra.participant
             ? { ...extra, participant: remapSender(extra.participant) }
             : extra,
-        replyTo: quote && { ...quote, sender: remapSender(quote.sender) },
         metadata: message.metadata,
       },
       finalizeMessageParts(parts),
     )
     messageIdMap.set(message._id, messageId)
+  }
+
+  for (const message of copied) {
+    const quotes = replyQuotesFor(message)
+    if (!quotes.length) continue
+    const mapped = await Promise.all(quotes.map(async (quote) => ({
+      ...await remapReplyQuote(ctx, quote, messageIdMap),
+      sender: remapSender(quote.sender),
+    })))
+    await replaceReplyQuotes(ctx, {
+      _id: messageIdMap.get(message._id)!,
+      sessionId: newSessionId,
+    }, mapped)
   }
 
   for (const [oldId, newId] of messageIdMap) {

@@ -3,6 +3,7 @@ import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { type AuthMutationCtx } from '../../functions'
 import * as Attachments from '../attachments/files'
+import { removeQuoteLinks } from '../chat/quoteLinks'
 import { removeChanges } from '../changes/sets'
 import { revoke as revokeMcp } from '../mcp/runtime'
 import { deleteVersions } from '../messageContents'
@@ -125,6 +126,7 @@ export async function remove(
 
   for (const message of messages) {
     await deleteVersions(ctx, message._id)
+    if (message.replyQuotes) await removeQuoteLinks(ctx, message._id)
     await ctx.db.delete(message._id)
   }
 

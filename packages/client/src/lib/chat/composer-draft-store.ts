@@ -5,23 +5,42 @@ import { useEffect, useMemo } from 'react'
 
 import { debounce } from '../utils'
 import { createDraftStore } from './text-draft-store'
+import type { ReplyTarget } from './types'
 
 /** Draft key for the composer outside of any session. */
 export const NO_SESSION_DRAFT_KEY = '@new-chat'
 
 const SAVE_DEBOUNCE_MS = 300
 
-const accountStore = createDraftStore<{ document: JSONContent }>(
+type DraftContents = {
+  document?: JSONContent
+  replyTo?: ReplyTarget
+  replyQuotes?: readonly ReplyTarget[]
+}
+
+export const composerDraftStore = createDraftStore<DraftContents>(
   `${APP_ID}-composer-drafts`,
   NO_SESSION_DRAFT_KEY,
 )
+
+/** Updates one part of the draft without overwriting the other. */
+export function updateComposerDraft(userId: string, key: string, patch: DraftContents) {
+  composerDraftStore(userId).update(key, (current) => {
+    const next = { ...current, ...patch }
+    const unchanged = next.document === current?.document
+      && next.replyTo === current?.replyTo
+      && next.replyQuotes === current?.replyQuotes
+    if (unchanged) return current
+    return next.document || next.replyTo || next.replyQuotes ? next : undefined
+  })
+}
 
 type ComposerDraft = {
   /** Current persisted editor document. */
   read: () => JSONContent | undefined
   /** Debounced autosave. */
   save: (document: JSONContent | undefined) => void
-  /** Drop the draft and cancel any pending autosave. */
+  /** Clear the editor document and cancel any pending autosave. */
   clear: () => void
   /** Persists the latest editor contents under the destination key. */
   moveTo: (destination: string, document: JSONContent | undefined) => void
@@ -30,20 +49,20 @@ type ComposerDraft = {
 /** Provides draft accessors for a session or the new-chat composer. */
 export function useComposerDraft(key: string | undefined): ComposerDraft {
   const userId = useAccountId()
-  const store = useMemo(() => accountStore(userId), [userId])
+  const store = useMemo(() => composerDraftStore(userId), [userId])
   const debouncedSave = useMemo(
     () =>
       debounce((document: JSONContent | undefined) => {
-        if (key) store.write(key, document && { document })
+        if (key) updateComposerDraft(userId, key, { document })
       }, SAVE_DEBOUNCE_MS),
-    [key, store],
+    [key, userId],
   )
 
   useEffect(() => {
     window.addEventListener('pagehide', debouncedSave.flush)
     return () => {
       window.removeEventListener('pagehide', debouncedSave.flush)
-      debouncedSave.cancel()
+      debouncedSave.flush()
     }
   }, [debouncedSave])
 
@@ -53,14 +72,17 @@ export function useComposerDraft(key: string | undefined): ComposerDraft {
       save: debouncedSave,
       clear: () => {
         debouncedSave.cancel()
-        if (key) store.clear(key)
+        if (key) updateComposerDraft(userId, key, { document: undefined })
       },
       moveTo: (destination, document) => {
         debouncedSave.cancel()
-        store.write(destination, document && { document })
+        const draft = key ? store.read(key) : undefined
+        const { replyTo, replyQuotes } = draft ?? {}
+        const next = document || replyTo || replyQuotes ? { document, replyTo, replyQuotes } : undefined
+        store.write(destination, next)
         if (key && key !== destination) store.clear(key)
       },
     }),
-    [key, debouncedSave, store],
+    [key, debouncedSave, store, userId],
   )
 }

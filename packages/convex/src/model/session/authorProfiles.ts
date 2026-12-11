@@ -141,7 +141,7 @@ async function isKnownSender(
     : findLink(ctx, { sessionId, agentId: sender.id }))
   if (current) return true
 
-  const [message, reply] = await Promise.all([
+  const [message, reply, quote] = await Promise.all([
     ctx.db
       .query('messages')
       .withIndex('by_sessionId_sender', (q) =>
@@ -160,8 +160,16 @@ async function isKnownSender(
           .eq('replyTo.sender.id', sender.id),
       )
       .first(),
+    ctx.db
+      .query('messageQuoteLinks')
+      .withIndex('by_sessionId_sender', (q) =>
+        q.eq('sessionId', sessionId)
+          .eq('sender.type', sender.type)
+          .eq('sender.id', sender.id),
+      )
+      .first(),
   ])
-  return Boolean(message || reply)
+  return Boolean(message || reply || quote)
 }
 
 export async function getEditableProfile(

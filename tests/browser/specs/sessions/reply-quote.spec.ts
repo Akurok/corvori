@@ -1,4 +1,211 @@
-import { type Page, expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
+
+const selectionFixture = '/?fixture=notes&id=notes&composer&selectedQuotes'
+const excerptSlot = '[data-slot="reply-quote-excerpt"]'
+const chipSlot = '[data-slot="reply-quote-chip"]'
+
+async function rightClickText(page: Page, locator: Locator, offset = 0) {
+  const { x, y } = await locator.evaluate((element, offset) => {
+    const text = element.firstChild!
+    const range = document.createRange()
+    range.setStart(text, offset)
+    range.setEnd(text, offset + 1)
+    const rect = range.getBoundingClientRect()
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+  }, offset)
+  await page.mouse.click(x, y, { button: 'right' })
+}
+
+async function addSelectedQuote(page: Page, start: number, end: number) {
+  const paragraph = page.getByText('Start here, then finish later.', { exact: true })
+  await expect(paragraph).toBeInViewport()
+  await paragraph.evaluate((element, [start, end]) => {
+    const text = element.firstChild!
+    getSelection()!.setBaseAndExtent(text, start, text, end)
+  }, [start, end])
+  await rightClickText(page, paragraph)
+  await page.getByRole('menuitem', { name: 'Quote', exact: true }).click()
+}
+
+async function addOtherMessageReply(page: Page) {
+  const paragraph = page.getByText('Content for next-message', { exact: true })
+  await expect(paragraph).toBeInViewport()
+  await rightClickText(page, paragraph)
+  await page.getByRole('menuitem', { name: 'Reply', exact: true }).click()
+}
+
+test('groups multiple excerpts and replies in one row above the sent message', async ({ page }) => {
+  await page.goto(selectionFixture)
+  const composer = page.locator('[data-slot="composer-reply"]')
+  const chips = composer.locator(chipSlot)
+  await addSelectedQuote(page, 0, 10)
+  await expect(composer.locator('[data-slot="reply-quote"]')).toBeVisible()
+  await addSelectedQuote(page, 17, 29)
+  await expect(chips.locator(excerptSlot)).toHaveText(['Start here', 'finish later'])
+  await chips.nth(1).getByRole('button', { name: /^(?!Remove).*finish later/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Reply preview' })).toContainText('finish later')
+  await page.keyboard.press('Escape')
+  await composer.getByRole('button', { name: /Remove reply.*finish later/ }).click()
+  await expect(chips).toHaveCount(0)
+  await expect(composer.locator('[data-slot="reply-quote"]')).toContainText('Start here')
+
+  await addSelectedQuote(page, 17, 29)
+  await addOtherMessageReply(page)
+  const excerpts = ['Start here', 'finish later', 'Content for next-message']
+  await expect(chips.locator(excerptSlot)).toHaveText(excerpts)
+  const editor = page.locator('[data-slot="editor"]')
+  await editor.fill('Reply to three references')
+  await page.reload()
+  await expect(editor).toHaveText('Reply to three references')
+  await expect(chips.locator(excerptSlot)).toHaveText(excerpts)
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+  const sent = page.locator('[data-row-kind="reply"][data-message-id^="sent-"]')
+  await expect(sent).toHaveCount(1)
+  await expect(sent.locator(chipSlot).locator(excerptSlot)).toHaveText(excerpts)
+  await expect(sent.getByRole('button', { name: /Remove reply/ })).toHaveCount(0)
+  await sent.getByRole('button', { name: /Content for next-message/ }).click()
+  await expect(page).toHaveURL(/message=next-message&messageSegment=0&messagePart=0/)
+  await sent.getByRole('button', { name: /finish later/ }).click()
+  await expect(page).toHaveURL(/message=quote-source&messageSegment=1&messagePart=0/)
+})
+
+test('restores every reference with the draft when the send fails', async ({ page }) => {
+  await page.goto(`${selectionFixture}&rejectFirstQuoteSend`)
+  await addSelectedQuote(page, 0, 10)
+  await addOtherMessageReply(page)
+  const chips = page.locator('[data-slot="composer-reply"]').locator(chipSlot)
+  const editor = page.locator('[data-slot="editor"]')
+  const send = page.getByRole('button', { name: 'Send', exact: true })
+  const excerpts = ['Start here', 'Content for next-message']
+  await editor.fill('Send these together')
+  await send.click()
+  await expect(page.locator('body')).toHaveAttribute('data-quote-send-rejected', 'true')
+  await expect(editor).toHaveText('Send these together')
+  await expect(chips.locator(excerptSlot)).toHaveText(excerpts)
+
+  await send.click()
+  const sent = page.locator('[data-row-kind="reply"][data-message-id^="sent-"]')
+  await expect(sent.locator(chipSlot).locator(excerptSlot)).toHaveText(excerpts)
+  await expect(chips).toHaveCount(0)
+})
+
+test('quotes only the highlighted words across inline formatting', async ({ page }) => {
+  await page.goto(selectionFixture)
+  const bold = page.getByText('selected', { exact: true })
+  await expect(bold).toBeInViewport()
+  await bold.evaluate(element => {
+    getSelection()!.setBaseAndExtent(element.firstChild!, 0, element.nextSibling!, 6)
+  })
+
+  await rightClickText(page, bold, 2)
+  const menu = page.getByRole('menu')
+  await expect(menu.getByRole('menuitem', { name: 'Reply', exact: true })).toHaveCount(0)
+  await menu.getByRole('menuitem', { name: 'Quote', exact: true }).click()
+  const preview = page.locator('[data-slot="composer-reply"]')
+  await expect(preview.locator(excerptSlot)).toHaveText('selected words')
+  await expect(page.locator('[data-slot="editor"]')).toBeFocused()
+  await preview.getByRole('button', { name: 'Cancel reply' }).click()
+  await expect(preview).toHaveCount(0)
+})
+
+test('previews a selection in the composer and sent message and jumps to the first block', async ({ page }) => {
+  await page.goto(selectionFixture)
+  const second = page.getByText('Start here, then finish later.', { exact: true })
+  await expect(second).toBeInViewport()
+  await second.evaluate(element => {
+    const before = document.querySelector('[data-quote-part="0:0"] p:last-child')!
+    getSelection()!.setBaseAndExtent(element.firstChild!, 10, before.firstChild!, 5)
+  })
+
+  await rightClickText(page, second, 2)
+  await page.getByRole('menuitem', { name: 'Quote', exact: true }).click()
+  const expected = 'paragraph before the boundary.\n\nStart here'
+  const composer = page.locator('[data-slot="composer-reply"]')
+  const preview = page.getByRole('dialog', { name: 'Reply preview' })
+  const editor = page.locator('[data-slot="editor"]')
+  await expect.poll(() => composer.locator(excerptSlot).textContent()).toBe(expected)
+  await expect(editor).toBeFocused()
+  await composer.getByRole('button', { name: /paragraph before the boundary/ }).press('Enter')
+  await expect(preview).toBeVisible()
+  await expect.poll(() => preview.locator(excerptSlot).textContent()).toBe(expected)
+  expect((await preview.boundingBox())!.width).toBeLessThanOrEqual(384)
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeHidden()
+  await editor.fill('Reply to the highlighted text')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+  const sent = page.locator('[data-row-kind="reply"][data-message-id^="sent-"]')
+  await expect.poll(() => sent.locator(excerptSlot).textContent()).toBe(expected)
+  await expect(sent.locator('[data-slot="reply-attachment-thumbnail"]')).toHaveCount(0)
+  await page.setViewportSize({ width: 360, height: 720 })
+  await sent.getByRole('button', { name: /paragraph before the boundary/ }).click()
+  await expect.poll(() => preview.locator(excerptSlot).textContent()).toBe(expected)
+  expect((await preview.boundingBox())!.width).toBeLessThan(360)
+  await preview.getByRole('button', { name: 'Jump to message' }).click()
+  await expect(page).toHaveURL(/message=quote-source&messageSegment=0&messagePart=0/)
+  await expect(page.locator('[data-slot="message-highlight"]')).toBeVisible()
+})
+
+test('quotes a selection from anywhere on the same message', async ({ page }) => {
+  await page.goto(selectionFixture)
+  const paragraph = page.getByText('Start here, then finish later.', { exact: true })
+  const otherBlock = page.getByText('Last paragraph before the boundary.', { exact: true })
+  await expect(paragraph).toBeInViewport()
+
+  const menu = page.getByRole('menu')
+  const quote = menu.getByRole('menuitem', { name: 'Quote', exact: true })
+  const reply = menu.getByRole('menuitem', { name: 'Reply', exact: true })
+  for (const [target, offset] of [[paragraph, 20], [otherBlock, 2]] as const) {
+    await paragraph.evaluate(element => {
+      getSelection()!.setBaseAndExtent(element.firstChild!, 0, element.firstChild!, 10)
+    })
+    await rightClickText(page, target, offset)
+    await expect(quote).toBeVisible()
+    await expect(reply).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  }
+
+  await paragraph.evaluate(element => {
+    getSelection()!.setBaseAndExtent(element.firstChild!, 0, element.firstChild!, 10)
+  })
+  await rightClickText(page, otherBlock, 2)
+  await quote.click()
+  const preview = page.locator('[data-slot="composer-reply"]')
+  await expect(preview.locator(excerptSlot)).toHaveText('Start here')
+})
+
+test('uses Reply for another message’s selection, a cross-message selection, or no selection', async ({ page }) => {
+  await page.goto(selectionFixture)
+  const paragraph = page.getByText('Start here, then finish later.', { exact: true })
+  await expect(paragraph).toBeInViewport()
+
+  const reply = page.getByRole('menuitem', { name: 'Reply', exact: true })
+  const quote = page.getByRole('menuitem', { name: 'Quote', exact: true })
+  await paragraph.evaluate(element => {
+    getSelection()!.setBaseAndExtent(element.firstChild!, 0, element.firstChild!, 10)
+  })
+  await rightClickText(page, page.getByText('Content for next-message', { exact: true }), 2)
+  await expect(reply).toBeVisible()
+  await expect(quote).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await paragraph.evaluate(element => {
+    const next = document.querySelector(
+      '[data-slot="message-row"][data-message-id="next-message"] p',
+    )!
+    getSelection()!.setBaseAndExtent(element.firstChild!, 0, next.firstChild!, 7)
+  })
+  await rightClickText(page, paragraph, 2)
+  await expect(reply).toBeVisible()
+  await expect(quote).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await page.evaluate(() => getSelection()?.removeAllRanges())
+  await rightClickText(page, paragraph, 2)
+  await expect(reply).toBeVisible()
+  await expect(quote).toHaveCount(0)
+})
 
 test('reply quotes jump to their exact text block across loaded windows', async ({
   page,
@@ -18,6 +225,8 @@ test('reply quotes jump to their exact text block across loaded windows', async 
         hasText: `Quoted text in segment ${segmentIndex}`,
       })
       .click()
+    await page.getByRole('dialog', { name: 'Reply preview' })
+      .getByRole('button', { name: 'Jump to message' }).click()
 
     const block = page.locator('article').filter({
       hasText: `Quoted text in segment ${segmentIndex}`,
@@ -69,6 +278,41 @@ test('reply quotes jump to their exact text block across loaded windows', async 
 })
 
 const editFixture = '/?fixture=notes&id=notes&replyQuoteEditing'
+
+test('keeps the reply quote with the composer draft across reloads', async ({ page }) => {
+  await page.goto(`${editFixture}&composer`)
+  const source = page.locator('[data-row-kind="group"][data-message-id="answer"]')
+  const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
+  const preview = page.locator('[data-slot="composer-reply"]')
+  const replyToSource = async () => {
+    await source.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Reply', exact: true }).click()
+    await expect(preview).toContainText('Content for answer')
+  }
+
+  await replyToSource()
+  await page.reload()
+  await expect(preview).toContainText('Content for answer')
+  await expect(editor).toHaveText('')
+
+  await editor.fill('A reply in progress')
+  await page.reload()
+  await expect(editor).toHaveText('A reply in progress')
+  await expect(preview).toContainText('Content for answer')
+
+  await preview.getByRole('button', { name: 'Cancel reply' }).click()
+  await page.reload()
+  await expect(editor).toHaveText('A reply in progress')
+  await expect(preview).toHaveCount(0)
+
+  await replyToSource()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.locator('[data-row-kind="reply"][data-message-id^="sent-"]'))
+    .toContainText('Content for answer')
+  await page.reload()
+  await expect(editor).toHaveText('')
+  await expect(preview).toHaveCount(0)
+})
 
 function replyQuoteRow(page: Page) {
   return page.locator('[data-row-kind="reply"][data-message-id="reply"]')
@@ -216,6 +460,10 @@ test('message links replay on Forward and direct open and Back restores the orig
   const origin = await page.evaluate(() => window.scrollY)
   const quote = page.getByRole('button', { name: /Quoted text in segment 1/ })
   await quote.click()
+  const preview = page.getByRole('dialog', { name: 'Reply preview' })
+  await expect(preview).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(origin)
+  await preview.getByRole('button', { name: 'Jump to message' }).click()
   await expect(page).toHaveURL(/message=m1&messageSegment=1&messagePart=2/)
   const destination = page.url()
   const target = page.locator('article').filter({

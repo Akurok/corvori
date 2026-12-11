@@ -1,4 +1,5 @@
 import { parseFileMentions } from '@cv/core/mentions/parse'
+import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand, unescapeShellPrefix } from '@cv/core/shell/command'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { toDisplayName } from '@cv/core/utils/names'
@@ -24,7 +25,7 @@ import { resolveSender } from './identities'
 import { loadMessageAttachments } from './messageAttachments'
 import { injectModeNote } from './notes'
 import { injectDueReminders } from './reminders'
-import { quoteMessage } from './replies'
+import { resolveReplyQuotes } from './replies'
 import { latestMessageId, reserveOrDebounceTurn, reserveResumableStream, reserveStream } from './reserve'
 import { runShellCommand } from './shell'
 import { maybeInsertStarters } from './starters'
@@ -117,9 +118,7 @@ export async function sendMessage(
 
   const sender = await resolveSender(ctx, session, role)
 
-  const replyTo = args.replyToId
-    ? await quoteMessage(ctx, args.sessionId, args.replyToId, args.replyToPart)
-    : undefined
+  const quotes = await resolveReplyQuotes(ctx, args)
 
   const { messageId, segments } = await insertMessage(
     ctx,
@@ -128,7 +127,7 @@ export async function sendMessage(
       clientSendId: args.clientSendId,
       sender,
       role,
-      ...(replyTo && { replyTo }),
+      ...replyQuoteFields(quotes),
       status: 'done',
     },
     parts,
