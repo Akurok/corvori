@@ -327,16 +327,35 @@ function Trigger({
 
 function Content({ id, children }: { id: string; children?: React.ReactNode }) {
   const { isOpen } = useCollapsible()
+  return (
+    <CollapsibleContent open={isOpen} id={id}>
+      {children}
+    </CollapsibleContent>
+  )
+}
+
+export type CollapsibleContentProps = {
+  open: boolean
+  id?: string
+  children?: React.ReactNode
+}
+
+/** Smoothly expands and collapses block content while keeping layout tracking in sync. */
+export function CollapsibleContent({
+  open,
+  id,
+  children,
+}: CollapsibleContentProps) {
   const contentRef = useRef<HTMLDivElement>(null)
-  const [present, setPresent] = useState(isOpen)
-  const [expanded, setExpanded] = useState(isOpen)
+  const [present, setPresent] = useState(open)
+  const [expanded, setExpanded] = useState(open)
   const beginShrink = useGrowOnly()?.beginShrink
 
-  usePendingMessageLayout(present && !isOpen)
-  useOpeningLayout(isOpen, expanded, contentRef)
+  usePendingMessageLayout(present && !open)
+  useOpeningLayout(open, expanded, contentRef)
 
   useLayoutEffect(() => {
-    if (isOpen || !present) return
+    if (open || !present) return
     const finishShrink = beginShrink?.()
     let cancelled = false
     void waitForBlockAnimations(contentRef.current).then(() => {
@@ -346,16 +365,16 @@ function Content({ id, children }: { id: string; children?: React.ReactNode }) {
       cancelled = true
       finishShrink?.()
     }
-  }, [isOpen, present, beginShrink])
+  }, [open, present, beginShrink])
 
-  if (isOpen && !present) setPresent(true)
-  if (!isOpen && expanded) setExpanded(false)
+  if (open && !present) setPresent(true)
+  if (!open && expanded) setExpanded(false)
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!open) return
     const frame = requestAnimationFrame(() => setExpanded(true))
     return () => cancelAnimationFrame(frame)
-  }, [isOpen])
+  }, [open])
 
   if (!present) return null
 
@@ -363,8 +382,8 @@ function Content({ id, children }: { id: string; children?: React.ReactNode }) {
     <div
       ref={contentRef}
       id={id}
-      inert={!isOpen}
-      aria-hidden={!isOpen || undefined}
+      inert={!open}
+      aria-hidden={!open || undefined}
       className={cn(
         'grid transition-[grid-template-rows,opacity] duration-200 ease-in-out motion-reduce:transition-none',
         expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
@@ -392,13 +411,21 @@ function useOpeningLayout(
   }, [isOpen, expanded, contentRef, trackPendingLayout])
 }
 
+const SURFACE_SIZE_TRANSITIONS = new Set([
+  '--work-surface-expansion',
+  'padding-top',
+  'padding-bottom',
+  'padding-left',
+  'padding-right',
+])
+
 /** Waits for the body and its surrounding padding to finish changing size. */
 function waitForBlockAnimations(content: HTMLElement | null) {
   if (!content) return Promise.resolve()
   const padding = content.parentElement?.getAnimations().filter((animation) => {
     return (
       animation instanceof CSSTransition
-      && animation.transitionProperty === '--work-surface-expansion'
+      && SURFACE_SIZE_TRANSITIONS.has(animation.transitionProperty)
     )
   }) ?? []
   const animations = [...content.getAnimations(), ...padding]

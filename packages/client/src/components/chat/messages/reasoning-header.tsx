@@ -1,11 +1,12 @@
-import { Accordion, Button } from '@/components/ui'
+import { Accordion, RippleButton } from '@/components/ui'
 import { useCollapsible } from '@/hooks/chat/collapsible'
 import { useReasoningLabel } from '@/hooks/chat/reasoning-label'
 import type { MessageRole } from '@/lib/chat'
 import { cn } from '@/lib/utils'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useId } from 'react'
 
+import { CollapsibleContent } from './collapsible-block'
 import { useGrowOnly } from './grow-only'
 import { MessageHeader, type MessageSender } from './message-header'
 import { useMessageHighlightRef } from './message-highlight-context'
@@ -17,6 +18,7 @@ export type ReasoningHeaderProps = {
   sender: MessageSender
   role: MessageRole
   avatarRef?: React.Ref<HTMLDivElement>
+  timestamp?: number
   part: ReasoningPart
   messageId: string
   segmentIndex: number
@@ -28,11 +30,13 @@ export function ReasoningHeader({
   openKey,
   role,
   avatarRef,
+  timestamp,
   part,
   messageId,
   segmentIndex,
   groupIndex,
 }: ReasoningHeaderProps) {
+  const contentId = useId()
   const { label, isStreaming } = useReasoningLabel(part)
   const [open, setOpen] = useCollapsible(openKey)
   const messageList = useMessageList()
@@ -47,13 +51,8 @@ export function ReasoningHeader({
   const hasText = part.text.trim().length > 0
   const showBody = open && hasText
 
-  // Let the enclosing grow-only row shrink back as the body collapses
+  // Re-measure retained height when the header switches to another thought.
   const release = useGrowOnly()?.release
-  const wasShowing = useRef(showBody)
-  useEffect(() => {
-    if (wasShowing.current && !showBody) release?.()
-    wasShowing.current = showBody
-  }, [showBody, release])
   useEffect(() => {
     release?.()
   }, [messageId, segmentIndex, groupIndex, release])
@@ -68,24 +67,29 @@ export function ReasoningHeader({
       ref={showBody ? highlightRef : undefined}
       data-slot='reasoning-surface'
       data-open={showBody}
-      className='data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border w-full border border-transparent transition-[padding,border-radius,border-color,background-color,--gutter-inset] data-[open=true]:rounded-2xl data-[open=true]:px-3 data-[open=true]:py-2 data-[open=true]:[--gutter-inset:--spacing(3)] motion-reduce:transition-none'
+      className='data-[open=true]:bg-m3-surface-container-low data-[open=true]:ring-border w-full rounded-2xl ring-1 ring-transparent transition-[padding,box-shadow,background-color,--gutter-inset] duration-200 ease-in-out ring-inset data-[open=true]:px-3 data-[open=true]:py-2 data-[open=true]:[--gutter-inset:--spacing(3)] motion-reduce:transition-none'
     >
       <MessageHeader
         sender={sender}
         role={role}
         avatarRef={avatarRef}
         labelRef={showBody ? undefined : highlightRef}
+        timestamp={timestamp}
         gutter
         extra={
-          <Button
-            variant='plain'
+          <RippleButton
+            variant={hasText ? 'stealth' : 'plain'}
             size={null}
             onClick={hasText ? toggle : undefined}
             aria-expanded={showBody}
+            aria-controls={hasText ? contentId : undefined}
             aria-label='Toggle latest thinking'
             data-slot='reasoning-highlight'
             data-reasoning-address=''
-            className='flex min-h-0 min-w-0 items-center justify-start gap-1 px-2 py-1.5 text-left'
+            className={cn(
+              '-mx-1.5 -my-1 flex min-h-0 min-w-0 shrink items-center justify-start gap-0 overflow-clip rounded-lg px-1.5 py-1 text-left',
+              !hasText && 'pointer-events-none',
+            )}
           >
             <span
               className={cn(
@@ -96,40 +100,32 @@ export function ReasoningHeader({
               {label}
             </span>
             {hasText && (
-              <Accordion.Icon
-                aria-hidden
-                isExpanded={open}
-                className='chat-collapsible-chevron text-muted-foreground shrink-0'
-              />
+              <span className='chat-reasoning-header-chevron shrink-0'>
+                <Accordion.Icon
+                  aria-hidden
+                  isExpanded={open}
+                  className='text-muted-foreground size-3.5 shrink-0'
+                />
+              </span>
             )}
-          </Button>
+          </RippleButton>
         }
       />
-      <div
-        className={cn(
-          'grid transition-[grid-template-rows,opacity] duration-200 ease-in-out',
-          showBody ? 'opacity-100' : 'pointer-events-none opacity-0',
-        )}
-        style={{ gridTemplateRows: showBody ? '1fr' : '0fr' }}
-      >
-        <div className='min-h-0 min-w-0 overflow-clip'>
-          {showBody && (
-            <div
-              data-reasoning-address=''
-              className='pt-2 wrap-break-word whitespace-pre-wrap opacity-70'
-              style={{
-                fontFamily: 'var(--chat-font-family)',
-                fontSize: 'var(--chat-font-size)',
-              }}
-            >
-              <SmoothText
-                key={`${messageId}:${segmentIndex}:${groupIndex}`}
-                part={part}
-              />
-            </div>
-          )}
+      <CollapsibleContent open={showBody} id={contentId}>
+        <div
+          data-reasoning-address=''
+          className='pt-2 wrap-break-word whitespace-pre-wrap opacity-70'
+          style={{
+            fontFamily: 'var(--chat-font-family)',
+            fontSize: 'var(--chat-font-size)',
+          }}
+        >
+          <SmoothText
+            key={`${messageId}:${segmentIndex}:${groupIndex}`}
+            part={part}
+          />
         </div>
-      </div>
+      </CollapsibleContent>
     </div>
   )
 }

@@ -263,6 +263,9 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
   const avatarHighlightRef = showBackgrounds ? undefined : highlightRef
   const role = messageDisplayRole(message, messageMeta)
 
+  const { messageMeta: headerMeta } = useChatMessage(row.messageId)
+  const timestamp = headerMeta?._creationTime ?? messageMeta?._creationTime
+
   const reasoning = useReasoningHeader(message, messageMeta, row.reasoning)
   const profile = useAuthorProfile(role === 'system' ? undefined : messageMeta?.sender) // prettier-ignore
 
@@ -278,7 +281,7 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
     <div
       ref={highlightRef}
       data-slot='message-highlight-target'
-      className='w-fit max-w-full min-w-0'
+      className={cn('max-w-full min-w-0', reasoning ? 'w-full' : 'w-fit')}
     >
       {reasoning
         ? (
@@ -286,6 +289,7 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
             sender={sender}
             role={role}
             avatarRef={avatarHighlightRef}
+            timestamp={timestamp}
             openKey={`${row.messageId}:v${
               messageMeta?.selectedVersion ?? 1
             }:header-reasoning`}
@@ -300,6 +304,7 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
             sender={sender}
             role={role}
             avatarRef={avatarHighlightRef}
+            timestamp={timestamp}
             gutter
           />
         )}

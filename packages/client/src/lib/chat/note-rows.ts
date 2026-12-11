@@ -75,7 +75,9 @@ function attachNoteRows(rows: MessageRow[]): MessageRow[] {
 }
 
 function noteSurface(row?: MessageRow) {
-  if (!row || row.summary || isTranscriptDividerRow(row)) return
+  if (!row || row.summary || row.kind === 'header' || isTranscriptDividerRow(row)) {
+    return
+  }
   return row.senderGroupId ?? row.messageId
 }
 

@@ -1,10 +1,11 @@
-import { Avatar } from '@/components/ui'
+import { Avatar, QuickTooltip } from '@/components/ui'
+import { BotIcon, CogIcon, UserIcon } from '@/components/ui/icons'
 import { useLightbox } from '@/components/ui/lightbox'
 import { useAvatarUrls } from '@/hooks/chat'
+import { useMinuteClock } from '@/hooks/minute-clock'
 import type { MessageRole, UIAvatar } from '@/lib/chat'
-import { cn } from '@/lib/utils'
+import { cn, formatFullTimestamp, formatMessageTimestamp } from '@/lib/utils'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { BotIcon, CogIcon, UserIcon } from '@/components/ui/icons'
 import { useCallback } from 'react'
 
 export type MessageSender = { name: string; avatarId?: Id<'avatars'> }
@@ -16,6 +17,8 @@ export type MessageHeaderProps = {
   labelRef?: React.Ref<HTMLDivElement>
   /** Content rendered inline after the name. */
   extra?: React.ReactNode
+  /** Message creation timestamp (ms) rendered after the name or extra slot. */
+  timestamp?: number
   /** Pulls the avatar into the row's left gutter if there's space. */
   gutter?: boolean
 }
@@ -37,6 +40,7 @@ export function MessageHeader({
   avatarRef,
   labelRef,
   extra,
+  timestamp,
   gutter,
 }: MessageHeaderProps) {
   const displayName = role === 'system' ? 'System' : sender.name
@@ -47,41 +51,79 @@ export function MessageHeader({
   const name = (
     <span
       title={displayName}
-      className="text-foreground/70 text-md min-w-0 truncate font-semibold tracking-wide"
+      className='text-foreground/70 text-md min-w-0 truncate font-semibold tracking-wide'
     >
       {displayName}
     </span>
   )
 
+  const label = extra
+    ? (
+      <div ref={labelRef} className='flex min-w-0 items-baseline gap-x-2'>
+        {name}
+        {extra}
+      </div>
+    )
+    : name
+
+  const content = timestamp !== undefined
+    ? (
+      <div
+        className={cn(
+          'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5',
+          gutter && 'chat-message-header-label',
+        )}
+      >
+        {label}
+        <MessageTimestamp timestamp={timestamp} />
+      </div>
+    )
+    : gutter
+    ? <div className='chat-message-header-label flex min-w-0'>{label}</div>
+    : label
+
   return (
     <div
-      data-slot="message-header"
-      className="flex min-w-0 items-center justify-start gap-4"
+      data-slot='message-header'
+      className={cn(
+        'flex min-w-0 justify-start gap-4',
+        gutter ? 'items-end' : 'items-center',
+      )}
     >
       <AvatarWithLightbox
         ref={avatarRef}
         thumbnail={avatarUrls.thumbnail ?? avatarUrls.original}
         original={avatarUrls.original}
         alt={displayName}
-        size="md"
+        size='md'
         fallbackIcon={<RoleIcon role={role} />}
         className={gutter ? GUTTER_AVATAR : undefined}
       />
-      {extra ? (
-        <div ref={labelRef} className="flex min-w-0 items-baseline gap-x-2">
-          {name}
-          {extra}
-        </div>
-      ) : (
-        name
-      )}
+      {content}
     </div>
   )
 }
 
+function MessageTimestamp({ timestamp }: { timestamp: number }) {
+  const now = useMinuteClock()
+  const label = formatMessageTimestamp(timestamp, now)
+  const full = formatFullTimestamp(timestamp)
+
+  return (
+    <QuickTooltip text={full} longPress={false}>
+      <time
+        data-slot='message-timestamp'
+        dateTime={new Date(timestamp).toISOString()}
+        className='text-muted-foreground/70 hover:text-muted-foreground shrink-0 text-xs tabular-nums transition-colors'
+      >
+        {label}
+      </time>
+    </QuickTooltip>
+  )
+}
+
 function RoleIcon({ role }: { role: MessageRole }) {
-  const Icon =
-    role === 'user' ? UserIcon : role === 'system' ? CogIcon : BotIcon
+  const Icon = role === 'user' ? UserIcon : role === 'system' ? CogIcon : BotIcon
   return <Icon />
 }
 

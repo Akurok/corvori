@@ -44,16 +44,17 @@ export function MessageBackgroundLayer({
     [rows, showBackgrounds],
   )
   const { ranges: selectedRanges, detachedHeader } = useMemo(
-    () => messageSelectionSurfaces(rows, ranges, selection),
-    [rows, ranges, selection],
+    () => messageSelectionSurfaces(rows, ranges, selection, showBackgrounds),
+    [rows, ranges, selection, showBackgrounds],
   )
   const messageId = target && 'messageId' in target && target.groupIndex === null
     ? target.messageId
     : undefined
   const rowRange = useMemo(
-    () => work
-      ? workSelectionRange(rows, work.workId, ranges)
-      : noteSelectionRange(rows, ranges, messageId),
+    () =>
+      work
+        ? workSelectionRange(rows, work.workId, ranges)
+        : noteSelectionRange(rows, ranges, messageId),
     [rows, ranges, work, messageId],
   )
   const firstVisible = visibleIndices[0]
@@ -225,13 +226,27 @@ function messageSelectionSurfaces(
   rows: readonly MessageRow[],
   backgrounds: readonly MessageBackgroundRange[],
   selection?: ReadonlySet<string>,
+  showBackgrounds = false,
 ) {
   const ranges = selection
-    ? messageBackgroundRanges(rows, selection).map((range) =>
-      alignToBackground(range, backgrounds) ?? range
-    )
+    ? messageBackgroundRanges(rows, selection, {
+      includeHeaders: !showBackgrounds,
+    }).map((range) => alignToBackground(range, backgrounds) ?? range)
     : []
   if (selection?.size !== 1) return { ranges }
+
+  if (showBackgrounds) {
+    const header = rows.find(
+      (row): row is Extract<MessageRow, { kind: 'header' }> =>
+        row.kind === 'header'
+        && Boolean(row.reasoning && selection.has(row.reasoning.messageId)),
+    )
+    if (!header?.reasoning) return { ranges }
+    return {
+      ranges,
+      detachedHeader: { ...header.reasoning, surface: 'header' as const },
+    }
+  }
 
   const isolated = ranges.find(
     ({ first, last }) => first === last && rows[first]?.kind === 'header',

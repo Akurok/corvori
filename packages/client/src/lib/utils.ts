@@ -119,8 +119,8 @@ export function formatDuration(ms: number): string {
   return seconds === 0
     ? '0s'
     : seconds < 1
-      ? `${seconds.toFixed(2)}s`
-      : `${seconds.toFixed(1)}s`
+    ? `${seconds.toFixed(2)}s`
+    : `${seconds.toFixed(1)}s`
 }
 
 export function formatLongDuration(ms: number): string {
@@ -156,6 +156,63 @@ export function formatRelativeTime(
   return new Date(timestamp).toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
+  })
+}
+
+function isSameCalendarDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear()
+    && a.getMonth() === b.getMonth()
+    && a.getDate() === b.getDate()
+  )
+}
+
+/** Formats a message timestamp as time/Yesterday/date plus relative age under 7d. */
+export function formatMessageTimestamp(
+  timestamp: number,
+  now = Date.now(),
+): string {
+  const date = new Date(timestamp)
+  const current = new Date(now)
+  const yesterday = new Date(
+    current.getFullYear(),
+    current.getMonth(),
+    current.getDate() - 1,
+  )
+
+  let primary: string
+  if (isSameCalendarDay(date, current)) {
+    primary = date.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+  } else if (isSameCalendarDay(date, yesterday)) {
+    primary = 'Yesterday'
+  } else {
+    primary = date.toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    })
+  }
+
+  if (now - timestamp < WEEK) {
+    return `${primary} (${formatRelativeTime(timestamp, now)})`
+  }
+  return primary
+}
+
+/** Formats the full local date and time shown in message timestamp tooltips. */
+export function formatFullTimestamp(timestamp: number): string {
+  return new Date(timestamp).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
   })
 }
 
@@ -258,8 +315,8 @@ export function keyFor(val: unknown): string {
   return typeof val === 'string'
     ? val
     : typeof val === 'object'
-      ? JSON.stringify(val)
-      : String(val)
+    ? JSON.stringify(val)
+    : String(val)
 }
 
 export function isVideo(src: unknown): boolean {
@@ -276,8 +333,8 @@ export function isVideo(src: unknown): boolean {
 
 export function isTouchDevice() {
   return (
-    typeof window !== 'undefined' &&
-    ('ontouchstart' in window || navigator.maxTouchPoints > 0)
+    typeof window !== 'undefined'
+    && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
   )
 }
 

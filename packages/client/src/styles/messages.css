@@ -52,8 +52,8 @@
       0px,
       var(--work-surface-radius) - var(--work-surface-padding) - 1px
     );
-    --message-background-padding-block-start: --spacing(6);
-    --message-background-padding-block-end: --spacing(6);
+    --message-background-padding-block-start: --spacing(4);
+    --message-background-padding-block-end: --spacing(4);
     --message-background-padding-inline: --spacing(5);
     --message-background-edge-inset: --spacing(2);
     --message-block-gap: --spacing(4);
@@ -78,13 +78,6 @@
         1000,
       var(--avatar-gutter-size, 0px)
     );
-    --message-avatar-outset: min(
-      var(--message-gutter),
-      var(--message-surface-outset)
-    );
-    --message-header-gutter: calc(
-      var(--message-gutter) + var(--message-avatar-outset)
-    );
     --message-sender-gap: --spacing(10);
     --message-note-gap: --spacing(6);
     --message-compaction-gap: calc(var(--message-sender-gap) / 2);
@@ -103,6 +96,7 @@
     );
     --message-sender-gap: --spacing(8);
     --message-note-gap: var(--message-compact-block-gap);
+    --message-header-gap: var(--message-compact-block-gap);
   }
 
   .chat-transcript-full-width {
@@ -111,15 +105,31 @@
   }
 
   .chat-message-header-row {
-    width: calc(100% + var(--message-header-gutter, 0px));
-    margin-left: calc(-1 * var(--message-header-gutter, 0px));
-    padding-left: var(--message-header-gutter, 0px);
+    width: calc(
+      100% + 2 * var(--message-surface-outset, 0px) + var(--message-gutter, 0px)
+    );
+    margin-left: calc(
+      -1 * (var(--message-surface-outset, 0px) + var(--message-gutter, 0px))
+    );
+    padding-left: var(--message-gutter, 0px);
   }
 
   .chat-message-gutter-avatar {
-    --gutter-pull: calc(
-      min(var(--gutter-inset, 0px), var(--message-gutter, 0px)) +
-        var(--message-avatar-outset, 0px)
+    --gutter-pull: min(var(--gutter-inset, 0px), var(--message-gutter, 0px));
+  }
+
+  /* Lift the inline label slightly off the avatar's bottom curve, fading to 0 in gutter mode. */
+  .chat-message-header-label {
+    margin-bottom: clamp(
+      0px,
+      calc(
+        (
+            var(--avatar-size, 40px) - 24px -
+              var(--message-gutter, 0px) * var(--avatar-lift, 0)
+          ) /
+          2
+      ),
+      --spacing(2)
     );
   }
 
@@ -188,6 +198,38 @@
       transition:
         opacity 150ms ease-out,
         rotate 150ms ease-out;
+    }
+  }
+
+  .chat-reasoning-header-chevron {
+    display: inline-flex;
+    align-items: center;
+    overflow: hidden;
+    width: --spacing(3.5);
+    margin-left: --spacing(0.5);
+  }
+
+  @media (hover: hover) {
+    .chat-reasoning-header-chevron {
+      width: 0;
+      margin-left: 0;
+      opacity: 0;
+    }
+
+    :is(:hover, :focus-visible, [aria-expanded='true'])
+      > .chat-reasoning-header-chevron {
+      width: --spacing(3.5);
+      margin-left: --spacing(0.5);
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chat-reasoning-header-chevron {
+      transition:
+        width 150ms ease-out,
+        margin-left 150ms ease-out,
+        opacity 150ms ease-out;
     }
   }
 

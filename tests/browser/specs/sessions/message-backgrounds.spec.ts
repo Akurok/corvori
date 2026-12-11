@@ -1,4 +1,4 @@
-import { type Locator, type Page, expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 
 const bounds = '[data-slot="message-background"]'
 const tint = '[data-slot="message-background-tint"]'
@@ -34,9 +34,7 @@ async function expectCentered(page: Page, message: Locator) {
   expect(x - layout.x).toBeCloseTo(layout.x + layout.width - x - width, 0)
 }
 
-test('covers the work details, streamed text, and footer as one surface', async ({
-  page,
-}) => {
+test('covers the work details, streamed text, and footer as one surface', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 820 })
   await openTranscript(page)
   await page.addStyleTag({
@@ -55,21 +53,26 @@ test('covers the work details, streamed text, and footer as one surface', async 
     .locator(row('work', 'header'))
     .locator('[data-slot="avatar"]')
     .boundingBox())!
-  const headerContent = (await page
+  const headerName = (await page
     .locator(row('work', 'header'))
+    .locator('[data-slot="message-header"] span[title]')
+    .boundingBox())!
+  const firstBody = (await page
+    .locator(row('work', 'work'))
     .locator('[data-slot="message-row"]')
     .boundingBox())!
   const footerBox = (await footer.boundingBox())!
   const footerContent = (await footer
     .locator('[data-slot="message-row"]')
     .boundingBox())!
-  expect(headerContent.y - before.y).toBeCloseTo(24, 0)
+  expect(firstBody.y - before.y).toBeCloseTo(16, 0)
   expect(
     footerBox.y + footerBox.height - footerContent.y - footerContent.height,
-  ).toBeCloseTo(24, 0)
+  ).toBeCloseTo(16, 0)
   expect(header.x - before.x).toBeCloseTo(20, 0)
+  expect(headerName.x).toBeCloseTo(before.x, 0)
   expect(avatar.x + avatar.width).toBeLessThan(before.x)
-  expect(before.y).toBeCloseTo(header.y, 0)
+  expect(before.y).toBeGreaterThanOrEqual(header.y + header.height)
   expect(before.y + before.height).toBeCloseTo(
     footerBox.y + footerBox.height,
     0,
@@ -82,9 +85,7 @@ test('covers the work details, streamed text, and footer as one surface', async 
     .poll(async () => (await background.boundingBox())?.height)
     .toBeGreaterThan(before.height + 60)
   const expanded = (await background.boundingBox())!
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('stream-fixture-text')),
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event('stream-fixture-text')))
   await expect
     .poll(async () => (await background.boundingBox())?.height)
     .toBeGreaterThan(expanded.height + 300)
@@ -95,9 +96,7 @@ test('covers the work details, streamed text, and footer as one surface', async 
   expect((await background.boundingBox())!.y).toBeLessThan(-500)
 })
 
-test('uses the sender palette in both modes and keeps highlights above the tint', async ({
-  page,
-}) => {
+test('uses the sender palette in both modes and keeps highlights above the tint', async ({ page }) => {
   await page.setViewportSize({ width: 460, height: 820 })
   await page.emulateMedia({ colorScheme: 'light' })
   await openTranscript(page)
@@ -132,7 +131,7 @@ test('uses the sender palette in both modes and keeps highlights above the tint'
     await highlight.evaluate((el) =>
       el.previousElementSibling?.contains(
         document.querySelector('[data-slot="message-background"]'),
-      ),
+      )
     ),
   ).toBe(true)
 
@@ -145,9 +144,7 @@ test('uses the sender palette in both modes and keeps highlights above the tint'
   await expect(highlight).toHaveCSS('border-radius', '0px')
 })
 
-test('right-clicking the only answer highlights the whole message with thinking', async ({
-  page,
-}) => {
+test('right-clicking the only answer highlights the whole message with thinking', async ({ page }) => {
   await openTranscript(page, '&thinkingWork=single')
   const background = page.locator(surface('work'))
   await page
@@ -163,9 +160,7 @@ test('right-clicking the only answer highlights the whole message with thinking'
     .toEqual(await background.boundingBox())
 })
 
-test('a selected agent step follows its own corners inside a rounded background', async ({
-  page,
-}) => {
+test('a selected agent step follows its own corners inside a rounded background', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await page.goto('/?fixture=notes&id=notes&shellReports&backgrounds')
   const firstMessage = page
@@ -189,21 +184,16 @@ test('a selected agent step follows its own corners inside a rounded background'
   expect(selection.height).toBeLessThan(message.height)
 })
 
-test('moves the avatar into the gutter only when the padded background fits', async ({
-  page,
-}) => {
+test('moves the avatar into the gutter only when the padded background fits', async ({ page }) => {
   await page.setViewportSize({ width: 840, height: 1000 })
   await openTranscript(page)
   const header = page.locator(row('work', 'header'))
   const avatar = header.locator('[data-slot="avatar"]')
-  const avatarOffset = async () =>
-    (await avatar.boundingBox())!.x - (await header.boundingBox())!.x
   const background = page.locator(surface('work'))
+  const avatarOffset = async () =>
+    (await avatar.boundingBox())!.x - (await background.boundingBox())!.x
 
-  await expect.poll(avatarOffset).toBeGreaterThanOrEqual(0)
-  expect((await avatar.boundingBox())!.x).toBeGreaterThan(
-    (await background.boundingBox())!.x,
-  )
+  await expect.poll(avatarOffset).toBeCloseTo(0, 0)
   await expectCentered(page, background)
   await page.setViewportSize({ width: 860, height: 1000 })
   await expect
@@ -212,6 +202,13 @@ test('moves the avatar into the gutter only when the padded background fits', as
       return (await background.boundingBox())!.x - icon.x - icon.width
     })
     .toBeGreaterThan(0)
+  const headerName = header.locator('[data-slot="message-header"] span[title]')
+  await expect
+    .poll(async () => {
+      const label = (await headerName.boundingBox())!
+      return (await background.boundingBox())!.y - label.y - label.height
+    })
+    .toBeCloseTo(8, 0)
   expect((await background.boundingBox())!.x).toBeGreaterThanOrEqual(8)
   await expectCentered(page, background)
 })
@@ -262,9 +259,7 @@ async function sampleGutterChange(layout: Locator, width: number) {
   )
 }
 
-test('keeps the surface centered and fixed in width as the avatar moves', async ({
-  page,
-}) => {
+test('keeps the surface centered and fixed in width as the avatar moves', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 1000 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await openTranscript(page)
@@ -287,8 +282,8 @@ test('keeps the surface centered and fixed in width as the avatar moves', async 
     expect(
       transition.some(
         (frame) =>
-          frame.avatarOffset > minOffset + 2 &&
-          frame.avatarOffset < maxOffset - 2,
+          frame.avatarOffset > minOffset + 2
+          && frame.avatarOffset < maxOffset - 2,
       ),
     ).toBe(true)
     expect(
@@ -308,9 +303,7 @@ test('keeps the surface centered and fixed in width as the avatar moves', async 
   expect(after!.avatarOffset).toBeCloseTo(reduced.at(-1)!.avatarOffset, 0)
 })
 
-test('persists the Appearance switch and removes the background layer', async ({
-  page,
-}) => {
+test('persists the Appearance switch and removes the background layer', async ({ page }) => {
   await openTranscript(page)
   const roundedRadius = await page
     .locator(surface('work'))
@@ -340,9 +333,7 @@ test('persists the Appearance switch and removes the background layer', async ({
   await expect(toggle).not.toBeChecked()
 })
 
-test('contains collapsed and expanded notes in the sender background', async ({
-  page,
-}) => {
+test('contains collapsed and expanded notes in the sender background', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await openTranscript(page, '&backgroundNotes')
   const surfaces = page.locator(surface('work'))
@@ -401,9 +392,7 @@ test('contains collapsed and expanded notes in the sender background', async ({
   await expect.poll(() => trailingGap(continuation)).toBeGreaterThan(after)
 })
 
-test('lays out and highlights summaries at their full width', async ({
-  page,
-}) => {
+test('lays out and highlights summaries at their full width', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 820 })
   await page.goto('/?fixture=notes&id=notes&backgrounds&compaction')
   const summary = page.locator('[data-slot="summary-block"]').first()
@@ -445,9 +434,7 @@ test('lays out and highlights summaries at their full width', async ({
   )
 })
 
-test('deleting the only thought explains that the message will also be removed', async ({
-  page,
-}) => {
+test('deleting the only thought explains that the message will also be removed', async ({ page }) => {
   await page.goto(
     '/?fixture=notes&id=notes&backgrounds&composer&deleteSteps&avatarReasoning&thoughtOnly',
   )
@@ -455,8 +442,11 @@ test('deleting the only thought explains that the message will also be removed',
   await thought.click({ button: 'right' })
   const highlight = page.locator('[data-slot="message-highlight"]')
   await expect(highlight).toBeVisible()
-  const headerBox = await highlight.boundingBox()
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
+  await expect(
+    thought.locator('.chat-reasoning-header-chevron'),
+  ).toHaveCSS('width', '0px')
+  const headerBox = await highlight.boundingBox()
   await page
     .getByRole('menuitem', { name: 'Delete Message', exact: true })
     .hover()
@@ -480,9 +470,7 @@ test('deleting the only thought explains that the message will also be removed',
 })
 
 for (const block of [true, false]) {
-  test(`thinking header deletes ${block ? 'just the thought' : 'its owning message'} in a shared group`, async ({
-    page,
-  }) => {
+  test(`thinking header deletes ${block ? 'just the thought' : 'its owning message'} in a shared group`, async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 1000 })
     await page.goto(
       '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
@@ -515,18 +503,21 @@ for (const block of [true, false]) {
       .poll(async () => {
         const box = await selection.boundingBox()
         return Boolean(
-          box &&
-          box.x <= labelBox.x &&
-          box.x + box.width >= labelBox.x + labelBox.width &&
-          box.x + box.width < backgroundBox.x + backgroundBox.width,
+          box
+            && box.x <= labelBox.x
+            && box.x + box.width >= labelBox.x + labelBox.width
+            && box.x + box.width < backgroundBox.x + backgroundBox.width,
         )
       })
       .toBe(true)
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
+    await expect(
+      thought.locator('.chat-reasoning-header-chevron'),
+    ).toHaveCSS('width', '0px')
     const compactWidth = await highlightWidthAt(thought)
     expect(compactWidth).toBeGreaterThan(0)
     expect(await highlightWidthAt(owner)).toBe(0)
     expect(await highlightWidthAt(prefix)).toBe(0)
-    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
     const item = page.getByRole('menuitem', {
       name: block ? 'Delete Block' : 'Delete Message',
       exact: true,
@@ -558,10 +549,95 @@ for (const block of [true, false]) {
   })
 }
 
+test('reasoning header collapses its chevron at rest and animates expand and collapse smoothly', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
+  )
+  const header = page.locator(row('work', 'header'))
+  const reasoningSurface = header.locator('[data-slot="reasoning-surface"]')
+  const thought = header.getByRole('button', { name: 'Toggle latest thinking' })
+  const chevron = thought.locator('.chat-reasoning-header-chevron')
+  const timestamp = header.locator('[data-slot="message-timestamp"]')
+  const card = page.locator(surface('work'))
+
+  await expect(thought).toBeVisible()
+  await expect(chevron).toHaveCSS('width', '0px')
+
+  const cardBox = (await card.boundingBox())!
+  const closedSurface = (await reasoningSurface.boundingBox())!
+  expect(closedSurface.width).toBeCloseTo(cardBox.width, 0)
+
+  const labelText = thought.locator('span').first()
+  const restingLabel = (await labelText.boundingBox())!
+  const restingTime = (await timestamp.boundingBox())!
+  expect(restingTime.x - (restingLabel.x + restingLabel.width)).toBeCloseTo(8, 0)
+
+  await thought.hover()
+  await expect(chevron).toHaveCSS('width', '14px')
+  const hoveredTime = (await timestamp.boundingBox())!
+  expect(hoveredTime.x - restingTime.x).toBeCloseTo(16, 0)
+
+  async function sampleSurfaceFrames() {
+    return reasoningSurface.evaluate(
+      (element) =>
+        new Promise<Array<{ height: number; width: number }>>((resolve) => {
+          const frames: Array<{ height: number; width: number }> = []
+          const start = performance.now()
+          const step = () => {
+            const rect = element.getBoundingClientRect()
+            frames.push({ height: rect.height, width: rect.width })
+            if (performance.now() - start >= 320) resolve(frames)
+            else requestAnimationFrame(step)
+          }
+          requestAnimationFrame(step)
+        }),
+    )
+  }
+
+  const expandFramesPromise = sampleSurfaceFrames()
+  await thought.click()
+  const expandFrames = await expandFramesPromise
+  const openHeight = expandFrames.at(-1)!.height
+  expect(openHeight).toBeGreaterThan(closedSurface.height + 20)
+  expect(
+    expandFrames.some(
+      (frame) => frame.height > closedSurface.height + 4 && frame.height < openHeight - 4,
+    ),
+  ).toBe(true)
+  expect(
+    Math.max(
+      ...expandFrames.map((frame) => Math.abs(frame.width - cardBox.width)),
+    ),
+  ).toBeLessThan(1)
+
+  // Moving the pointer away keeps the chevron visible while expanded.
+  await page.mouse.move(0, 0)
+  await expect(chevron).toHaveCSS('width', '14px')
+
+  const collapseFramesPromise = sampleSurfaceFrames()
+  await thought.click()
+  const collapseFrames = await collapseFramesPromise
+  const finalHeight = collapseFrames.at(-1)!.height
+  expect(finalHeight).toBeCloseTo(closedSurface.height, 0)
+  expect(
+    collapseFrames.some(
+      (frame) => frame.height > finalHeight + 4 && frame.height < openHeight - 4,
+    ),
+  ).toBe(true)
+  expect(
+    Math.max(
+      ...collapseFrames.map((frame) => Math.abs(frame.width - cardBox.width)),
+    ),
+  ).toBeLessThan(1)
+
+  await page.mouse.move(0, 0)
+  await expect(chevron).toHaveCSS('width', '0px')
+})
+
 for (const all of [false, true]) {
-  test(`shared avatar with a later thinking block deletes ${all ? 'the group and tail' : 'only the highlighted group'}`, async ({
-    page,
-  }) => {
+  test(`shared avatar with a later thinking block deletes ${all ? 'the group and tail' : 'only the highlighted group'}`, async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 1000 })
     await page.goto(
       '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
@@ -604,9 +680,7 @@ for (const all of [false, true]) {
 }
 
 for (const all of [false, true]) {
-  test(`grouped tool selection removes ${all ? 'through the session tail' : 'only the selected calls'}`, async ({
-    page,
-  }) => {
+  test(`grouped tool selection removes ${all ? 'through the session tail' : 'only the selected calls'}`, async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 1000 })
     await page.goto('/?fixture=notes&id=notes&backgrounds&deleteSteps')
     await page.getByRole('button', { name: /Expand work/ }).click()
@@ -641,16 +715,14 @@ for (const all of [false, true]) {
       0,
     )
     for (const text of ['Final step', 'Content for sibling']) {
-      if (all)
+      if (all) {
         await expect(page.getByText(text, { exact: true })).toHaveCount(0)
-      else await expect(page.getByText(text, { exact: true })).toBeVisible()
+      } else await expect(page.getByText(text, { exact: true })).toBeVisible()
     }
   })
 }
 
-test('the highlight animates between a work summary and a text block', async ({
-  page,
-}) => {
+test('the highlight animates between a work summary and a text block', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/?fixture=notes&id=notes&backgrounds&deleteSteps')
@@ -699,9 +771,7 @@ test('the highlight animates between a work summary and a text block', async ({
   }
 })
 
-test('a folded summary deletes work across messages and segments, including the linked report', async ({
-  page,
-}) => {
+test('a folded summary deletes work across messages and segments, including the linked report', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await page.goto(
     '/?fixture=notes&id=notes&backgrounds&deleteSteps&workSummaryDelete',
@@ -741,11 +811,11 @@ test('a folded summary deletes work across messages and segments, including the 
       const child = await detail.boundingBox()
       const next = await final.boundingBox()
       return Boolean(
-        box &&
-        child &&
-        next &&
-        box.y + box.height >= child.y + child.height - 1 &&
-        box.y + box.height < next.y,
+        box
+          && child
+          && next
+          && box.y + box.height >= child.y + child.height - 1
+          && box.y + box.height < next.y,
       )
     })
     .toBe(true)
@@ -778,9 +848,7 @@ test('a folded summary deletes work across messages and segments, including the 
   ).toHaveCount(0)
 })
 
-test('Delete all on a work summary starts at the earliest grouped step', async ({
-  page,
-}) => {
+test('Delete all on a work summary starts at the earliest grouped step', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await page.goto(
     '/?fixture=notes&id=notes&backgrounds&deleteSteps&workSummaryDelete',
@@ -805,9 +873,7 @@ test('Delete all on a work summary starts at the earliest grouped step', async (
   await expect(page.getByRole('button', { name: /Expand work/ })).toHaveCount(0)
 })
 
-test('a folded summary at the session tail offers only the group deletion', async ({
-  page,
-}) => {
+test('a folded summary at the session tail offers only the group deletion', async ({ page }) => {
   await page.goto(
     '/?fixture=notes&id=notes&backgrounds&deleteSteps&workSummaryDelete&workAtTail',
   )
@@ -838,9 +904,7 @@ test('a folded summary at the session tail offers only the group deletion', asyn
   expect(survivors).toEqual(['earlier', 'work'])
 })
 
-test('Delete all on the final block reaches a later message outside the window', async ({
-  page,
-}) => {
+test('Delete all on the final block reaches a later message outside the window', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await page.goto(
     '/?fixture=notes&id=notes&backgrounds&deleteSteps&unloadedDeleteTail',

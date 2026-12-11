@@ -1,7 +1,4 @@
-import {
-  avatarGroupSelection,
-  messageBackgroundRanges,
-} from '@/lib/chat/message-backgrounds'
+import { avatarGroupSelection, messageBackgroundRanges } from '@/lib/chat/message-backgrounds'
 import { groupNoteRows, projectNoteRows } from '@/lib/chat/note-rows'
 import { buildRows } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
@@ -36,12 +33,11 @@ function transcript(groupBySender: boolean) {
       ({
         sender: { type: 'agent', id: id === 'other' ? 'other-agent' : 'agent' },
         hidden: id.startsWith('note') || id === 'reset',
-        type:
-          id === 'summary'
-            ? 'summary'
-            : id === 'reset'
-              ? 'contextReset'
-              : undefined,
+        type: id === 'summary'
+          ? 'summary'
+          : id === 'reset'
+          ? 'contextReset'
+          : undefined,
         hasChanges: id === 'first' || id === 'summary',
       }) as MessageRecord,
     undefined,
@@ -68,8 +64,6 @@ test.each([false, true])(
       ),
     ).toEqual([
       [
-        'noteLeading',
-        'first',
         'first',
         'first',
         'note1',
@@ -78,8 +72,8 @@ test.each([false, true])(
         'third',
         'noteBetweenSenders',
       ],
-      ['other', 'other', 'noteBeforeSummary'],
-      ['noteAfterReset', 'last', 'last', 'noteTrailing'],
+      ['other', 'noteBeforeSummary'],
+      ['last', 'noteTrailing'],
     ])
     const selection = avatarGroupSelection(transcript(true), ids, 'first')
     expect(selection).toEqual({
@@ -89,10 +83,19 @@ test.each([false, true])(
     })
     expect(messageBackgroundRanges(rows, new Set(selection!.messageIds)))
       .toMatchObject([{
-        first: ranges[0].first + 1,
+        first: ranges[0].first,
         last: ranges[0].last - 1,
         paletteMessageId: 'first',
       }])
+    expect(
+      messageBackgroundRanges(rows, new Set(selection!.messageIds), {
+        includeHeaders: true,
+      }),
+    ).toMatchObject([{
+      first: ranges[0].first - 1,
+      last: ranges[0].last - 1,
+      paletteMessageId: 'first',
+    }])
     expect(rows.some((row) => row.key === 'f:summary')).toBe(false)
   },
 )

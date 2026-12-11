@@ -24,8 +24,8 @@ function rowsFor(ids: string[], visible: string[] = [], groupBySender = true) {
         type: visible.includes(id)
           ? undefined
           : id === 'compaction'
-            ? 'command'
-            : types[ids.indexOf(id)],
+          ? 'command'
+          : types[ids.indexOf(id)],
         ...(id === 'compaction' && {
           extra: {
             name: 'autoCompact',
@@ -99,7 +99,7 @@ describe('note rows', () => {
   })
 
   test.each([true, false])(
-    'attaches leading, intervening and trailing chips (groupBySender=%s)',
+    'keeps leading chips standalone and attaches intervening and trailing chips (groupBySender=%s)',
     (groupBySender) => {
       const rows = rowsFor(
         ['start', 'before', 'middle', 'after', 'end'],
@@ -108,12 +108,12 @@ describe('note rows', () => {
       )
       const chips = rows.filter((row) => row.kind === 'hidden')
       expect(chips.map((row) => row.placement)).toEqual([
-        'inline',
+        'standalone',
         'inline',
         'inline',
       ])
       expect(chips.map((row) => row.noteSurfaceId)).toEqual([
-        'before',
+        undefined,
         'before',
         groupBySender ? 'before' : 'after',
       ])
