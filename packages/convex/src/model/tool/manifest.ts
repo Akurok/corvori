@@ -52,6 +52,7 @@ export type McpManifestEntry = {
 }
 
 export type ToolAvailability = {
+  memories?: boolean
   skills?: boolean
   storedMcpOutput?: boolean
 }
@@ -136,6 +137,7 @@ function builtinEligible(
   canCall: boolean,
 ) {
   const subagent = !!data.session.parent
+  if (ToolNames.isMemoryTool(name)) return !!data.availability?.memories
   switch (name) {
     case ToolNames.ASK_TOOL_NAME:
     case ToolNames.YIELD_TOOL_NAME:

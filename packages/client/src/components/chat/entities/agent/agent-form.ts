@@ -22,6 +22,8 @@ import type {
   AgentSubagentOverride,
 } from '@cv/core/types'
 
+import type { MemoryDraft } from './memory-draft'
+
 /** The agent's prompt rows, grouped by scope. */
 export type AgentPromptSets = {
   prompts: PromptItem[]
@@ -79,6 +81,7 @@ export type AgentDocValues = {
 /** The full agent settings form shape. */
 export type AgentFormValues = AgentDocValues & AgentPromptSets & {
   categoryEdit: ItemCategoryEdit | null
+  memoryChanges: MemoryDraft
 }
 
 /** The form's shape for an agent that does not exist yet. */
@@ -86,6 +89,7 @@ export const EMPTY_AGENT_FORM: AgentFormValues = {
   name: '',
   description: '',
   categoryEdit: null,
+  memoryChanges: {},
   prompts: ensurePromptMarkers([], AGENT_PROMPT_MARKERS),
   promptOrder: null,
   reminderPrompts: [],
@@ -135,6 +139,7 @@ export function agentToFormValues(
     name: agent.name,
     description: agent.description ?? '',
     categoryEdit: null,
+    memoryChanges: {},
     prompts: ensurePromptMarkers(sets.prompts, AGENT_PROMPT_MARKERS),
     promptOrder: (agent.promptOrder as OrderedItem[] | undefined) ?? null,
     reminderPrompts: sets.reminderPrompts,
@@ -175,6 +180,7 @@ export function splitAgentForm(values: AgentFormValues): {
     compactionPrompts,
     impersonationPrompts,
     categoryEdit: _categoryEdit,
+    memoryChanges: _memoryChanges,
     ...doc
   } = values
 

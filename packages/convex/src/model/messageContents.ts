@@ -18,7 +18,7 @@ import { resolveAuthor } from './session/authorProfiles'
 import { advanceCompletedHistoryRevision } from './session/state'
 import { removeDeliveriesForMessage } from './shell/outputDeliveries'
 import { removeShellReferences } from './shell/references'
-import { collectToolOutputStorageIds } from './stream/toolOutput'
+import { collectToolOutputStorageIds, retainedMemorySnapshots } from './stream/toolOutput'
 import { removeExecResultsForMessage } from './workspaceExec/resultRecords'
 import { preserveStoredExecResults } from './workspaceExec/resultRefs'
 
@@ -379,6 +379,7 @@ export async function sealSegment(
   parts = preservePlanPresentationParts(row.parts, parts)
   await ctx.db.patch(row._id, {
     parts,
+    memorySnapshots: retainedMemorySnapshots(row.memorySnapshots, parts),
     searchText: searchTextFromParts(parts),
     metadata,
   })
@@ -469,6 +470,7 @@ export async function replaceSelectedContent(
   await releaseEvaluation(ctx, head.promptEvaluationId)
   await ctx.db.patch(head._id, {
     promptEvaluationId: undefined,
+    memorySnapshots: undefined,
     segmentIndex: 0,
     parts,
     searchText: searchTextFromParts(parts),
@@ -509,6 +511,7 @@ export async function setSegmentParts(
 
   await ctx.db.patch(row._id, {
     parts,
+    memorySnapshots: retainedMemorySnapshots(row.memorySnapshots, parts),
     searchText: message.hidden ? undefined : searchTextFromParts(parts),
     promptEvaluationId: evaluationId,
   })

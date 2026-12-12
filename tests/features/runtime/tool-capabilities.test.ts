@@ -38,6 +38,7 @@ function input(
     },
     spawnableAgents: [{ name: 'Research' }],
     availability: {
+      memories: true,
       skills: true,
       storedMcpOutput: true,
     },
@@ -71,6 +72,12 @@ test('selected memory tools are available with automatic recall off', () => {
     'search_memories',
     'update_memory',
   ])
+})
+
+test('an unavailable embedding index blocks both selected memory tools', () => {
+  const selected = ['update_memory', 'search_memories']
+  const manifest = resolveToolManifest(input(selected, { availability: { memories: false } }))
+  expect(manifest.names).toEqual([])
 })
 
 test('configured resources never grant unselected built-ins or delegation context', () => {

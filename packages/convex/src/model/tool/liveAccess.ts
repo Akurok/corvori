@@ -11,6 +11,7 @@ import { minRole } from '../../lib/roles'
 import type { AssertToolAccessArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
 import { resolve as resolveMcpServers } from '../mcp/servers'
+import { memoryReady } from '../memory/vectors'
 import { getProcessingSegmentRow } from '../messageContents'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { requireEnabled } from '../session/memberships'
@@ -129,6 +130,7 @@ async function currentManifest(
         : [],
     defaultShell: args.manifest.shell,
     availability: {
+      memories: ToolNames.isMemoryTool(args.name) && await memoryReady(ctx, agent),
       skills:
         args.manifest.names.includes(ToolNames.LIST_SKILLS_TOOL_NAME) ||
         args.manifest.names.includes(ToolNames.READ_SKILL_TOOL_NAME),

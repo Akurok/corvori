@@ -12,6 +12,7 @@ import type { StreamExecutionArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
 import { activeAttachmentMessages, hasLoadedAttachmentMedia, isAttachmentImage } from '../attachments/media'
 import { resolve as resolveMcpServers } from '../mcp/servers'
+import { memoryReady } from '../memory/vectors'
 import { getProcessingSegmentRow, withParts } from '../messageContents'
 import { getBySession as getPlan } from '../plans'
 import { resolveSets as resolvePromptSets } from '../prompts'
@@ -124,6 +125,7 @@ export async function _getContext(
 
   return {
     sessionCache,
+    memoryReady: await memoryReady(ctx, agent),
     manualCompactionQueued:
       state?.commandQueue?.some(({ name }) => name === 'compact') ?? false,
     environment: state?.environment ?? {},

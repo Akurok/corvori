@@ -25,6 +25,7 @@ function actions(): AgentSaveActions {
     create: mock(async () => ID),
     update: mock(async () => {}),
     savePromptSets: mock(async () => {}),
+    saveMemories: mock(async () => {}),
     uploadAvatar: mock(async () => {}),
     clearAvatar: mock(async () => {}),
   }
@@ -108,4 +109,36 @@ test('saving an existing agent preserves the update path', async () => {
   expect(backend.create).not.toHaveBeenCalled()
   expect(backend.update).toHaveBeenCalledTimes(1)
   expect(backend.savePromptSets).toHaveBeenCalledTimes(1)
+  expect(backend.saveMemories).not.toHaveBeenCalled()
+})
+
+test('a memory-only save leaves the agent and prompts alone', async () => {
+  const backend = actions()
+  const defaults = newAgentFormValues()
+  const existing = { ...options, newAgent: false, agentId: ID, defaults }
+  const add = { kind: 'add', text: 'Tea' } as const
+  const values = { ...defaults, memoryChanges: { local: add } }
+
+  await persistAgentSettings('owner', values, existing, backend)
+  expect(backend.update).not.toHaveBeenCalled()
+  expect(backend.savePromptSets).not.toHaveBeenCalled()
+  expect(backend.saveMemories).toHaveBeenCalledWith({ agentId: ID, changes: [add] })
+})
+
+test('a failed settings save leaves the memory batch ready to retry', async () => {
+  const backend = actions()
+  const defaults = newAgentFormValues()
+  const existing = { ...options, newAgent: false, agentId: ID, defaults }
+  const add = { kind: 'add', text: 'Tea' } as const
+  const values = { ...defaults, name: 'Updated', memoryChanges: { local: add } }
+  backend.savePromptSets = mock(async () => { throw new Error('Rejected') })
+
+  await expect(persistAgentSettings('owner', values, existing, backend))
+    .rejects.toThrow('Rejected')
+  expect(backend.update).toHaveBeenCalledWith(expect.objectContaining({ name: 'Updated' }))
+  expect(backend.saveMemories).not.toHaveBeenCalled()
+
+  backend.savePromptSets = mock(async () => {})
+  await persistAgentSettings('owner', values, existing, backend)
+  expect(backend.saveMemories).toHaveBeenCalledTimes(1)
 })

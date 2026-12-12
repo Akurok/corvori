@@ -1,5 +1,5 @@
 import type { IconComponent } from '@/components/ui/icons'
-import { BookOpenTextIcon, CircleHelpIcon, ClipboardListIcon, ClockIcon, CodeIcon, ForwardIcon, GlobeIcon, LibraryIcon, ListIcon, ListTodoIcon, NetworkIcon, PaperclipIcon, PencilIcon, PlugIcon, SquareTerminalIcon } from '@/components/ui/icons'
+import { BookOpenTextIcon, CircleHelpIcon, ClipboardListIcon, ClockIcon, CodeIcon, ForwardIcon, GlobeIcon, LibraryIcon, ListIcon, ListTodoIcon, NetworkIcon, PaperclipIcon, PencilIcon, PlugIcon, SearchIcon, SquareTerminalIcon } from '@/components/ui/icons'
 import type { BuiltinToolName } from '@cv/core/tool-capabilities'
 import * as ToolNames from '@cv/core/tool-names'
 
@@ -11,7 +11,7 @@ type ToolIconName =
   | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME
 
 const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
-  [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: LibraryIcon,
+  [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: SearchIcon,
   [ToolNames.UPDATE_MEMORY_TOOL_NAME]: PencilIcon,
   [ToolNames.WRITE_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.EDIT_FILE_TOOL_NAME]: PencilIcon,

@@ -80,7 +80,7 @@ export function ToolSelectionList({
                     </span>
                   )}
                   {meta.warning && (
-                    <span className='text-destructive block'>
+                    <span className='text-warning block'>
                       {meta.warning}
                     </span>
                   )}

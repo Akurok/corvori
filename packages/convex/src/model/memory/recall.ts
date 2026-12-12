@@ -41,7 +41,8 @@ export function planRecall(data: StreamContext, history: MessageWithParts[]) {
     anchors.set(turnStartId(history, history.length) ?? output._id, active)
   }
 
-  const canRecall = agent.memoriesEnabled && !output.metadata?.recalledMemories
+  const canRecall = data.memoryReady && agent.memoriesEnabled
+    && !output.metadata?.recalledMemories
     && !active?.length
   const query = canRecall ? recallQuery(history) : ''
   if (query) {
@@ -176,7 +177,7 @@ export async function recallForReply(
   seen: ReadonlySet<Id<'agentMemories'>>,
   remainingTokens?: number,
 ) {
-  const matches = await search(ctx, agentId, plan.query)
+  const matches = await search(ctx, agentId, plan.query, true)
   const excerpts = recallExcerpts(matches.filter(({ id }) => !seen.has(id)))
   const recalled = await fitRecall(excerpts, remainingTokens)
   const saved = await ctx.runMutation(internal.memories._saveRecall, {

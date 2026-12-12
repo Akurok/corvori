@@ -10,6 +10,7 @@ import {
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
 import { minRole } from '../../lib/roles'
+import { memoryReady } from '../memory/vectors'
 import { resolve } from '../mcp/servers'
 import { canCallDirectMcpTool } from '../mcp/toolPolicy'
 import { enabledMcpServers } from './settings'
@@ -23,8 +24,10 @@ export async function sessionToolNames(
 ) {
   const user = await ctx.db.get(invokerId)
   const admin = minRole(user?.role, 'admin')
+  const ready = await memoryReady(ctx, agent)
   const selected = agent.tools?.filter((name) => {
     const row = TOOL_CAPABILITIES.find((row) => row.name === name)
+    if (row?.category === 'memory' && !ready) return false
     return row && (!('requiresAdmin' in row) || admin)
   })
   return selectedBuiltinTools(selected)

@@ -44,7 +44,13 @@ The launcher automatically downloads all the necessary dependencies on first run
 - [Bun](https://bun.sh/) (if missing or too old)
 - [Convex](https://github.com/get-convex/convex-backend)
 - [Node.js (pinned to v24)](https://nodejs.org)
-- [Snowflake Arctic Embed M v2.0](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) for local agent memory search (about 328 MB, cached across updates)
+
+Local semantic search, automatic recall and agent memory tools are optional.
+An admin can enable them in **Agent settings → Memories** for all accounts.
+Choose Microsoft Harrier (408 MB) or IBM Granite 311M (347 MB). Model downloads
+require confirmation. Switching rebuilds the index in the background. Disabling
+keeps the downloads and saved memories available for reuse. Keyword search and
+manual editing work without a model.
 
 ## Download
 

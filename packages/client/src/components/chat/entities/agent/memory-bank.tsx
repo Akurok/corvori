@@ -2,16 +2,31 @@ import { RippleButton, SearchInput } from '@/components/ui'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { useDebouncedCallback } from '@/hooks/debounce'
 import { api } from '@cv/convex/_generated/api'
-import type { Doc, Id } from '@cv/convex/_generated/dataModel'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { MEMORY_PAGE_SIZE, MEMORY_TEXT_LIMIT } from '@cv/core/memory-model'
 import { errorMessage } from '@cv/core/utils/errors'
 import { usePaginatedQuery, useQuery } from 'convex-helpers/react/cache/hooks'
 import { useAction } from 'convex/react'
 import { memo, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type Control, useController } from 'react-hook-form'
 
+import type { AgentFormValues } from './agent-form'
+import { addMemory, type MemoryDraft, type MemoryItem, memoryItems, stageMemory } from './memory-draft'
 import { MemoryRow, NewMemory } from './memory-editor'
 
-type MemoryBankProps = { agentId: Id<'agents'> }
+type MemoryBankProps = {
+  agentId: Id<'agents'>
+  generation?: string
+  control: Control<AgentFormValues>
+}
+
+type MemoryListProps = {
+  agentId: Id<'agents'>
+  draft: {
+    value: MemoryDraft
+    onChange: (changes: MemoryDraft) => void
+  }
+}
 
 const searchModes = [
   { value: 'keyword', label: 'Keyword' },
@@ -29,7 +44,22 @@ type ActiveSemanticRun = Exclude<SemanticRun, { status: 'idle' }>
 
 const IDLE_RUN: SemanticRun = { status: 'idle' }
 
-export function MemoryBank({ agentId }: MemoryBankProps) {
+export function MemoryBank({ agentId, generation, control }: MemoryBankProps) {
+  const { field } = useController({ control, name: 'memoryChanges' })
+  return (
+    <div className='flex min-h-0 flex-1 flex-col gap-3 p-4'>
+      <NewMemory onAdd={text => field.onChange(addMemory(field.value, text))} />
+      <MemorySearch
+        key={generation ?? 'off'}
+        agentId={agentId}
+        ready={!!generation}
+        draft={field}
+      />
+    </div>
+  )
+}
+
+function MemorySearch({ ready, ...list }: MemoryListProps & { ready: boolean }) {
   const [mode, setMode] = useState<SearchMode>('keyword')
   const [search, setSearch] = useState('')
   const [semanticRun, setSemanticRun] = useState<SemanticRun>(IDLE_RUN)
@@ -45,10 +75,10 @@ export function MemoryBank({ agentId }: MemoryBankProps) {
     : undefined
 
   return (
-    <div className='flex min-h-0 flex-1 flex-col gap-3 p-4'>
-      <NewMemory agentId={agentId} />
+    <>
       <SegmentedSwitch
         value={mode}
+        disabled={!ready}
         options={searchModes}
         onChange={selectMode}
         aria-label='Memory search mode'
@@ -57,16 +87,16 @@ export function MemoryBank({ agentId }: MemoryBankProps) {
       {mode === 'semantic'
         ? (
           <SemanticMemorySearch
-            agentId={agentId}
+            agentId={list.agentId}
             busy={semanticRun.status === 'searching'}
             onRunChange={setSemanticRun}
           />
         )
         : <KeywordMemorySearch onSearch={setSearch} />}
       {activeSemanticRun
-        ? <SemanticMemoryResults agentId={agentId} run={activeSemanticRun} />
-        : <MemoryList key={search} agentId={agentId} search={search} />}
-    </div>
+        ? <SemanticMemoryResults {...list} run={activeSemanticRun} />
+        : <MemoryList key={search} {...list} search={search} />}
+    </>
   )
 }
 
@@ -89,11 +119,15 @@ function KeywordMemorySearch({ onSearch }: { onSearch: (query: string) => void }
       maxLength={MEMORY_TEXT_LIMIT}
       value={input}
       onValueChange={updateSearch}
+      onKeyDown={event => {
+        if (event.key === 'Enter') event.preventDefault()
+      }}
     />
   )
 }
 
-type SemanticMemorySearchProps = MemoryBankProps & {
+type SemanticMemorySearchProps = {
+  agentId: Id<'agents'>
   busy: boolean
   onRunChange: (run: SemanticRun) => void
 }
@@ -151,17 +185,19 @@ function SemanticMemorySearch({
 function SemanticMemoryResults({
   agentId,
   run,
-}: MemoryBankProps & { run: ActiveSemanticRun }) {
+  draft,
+}: MemoryListProps & { run: ActiveSemanticRun }) {
   const records = useQuery(
     api.memories.semanticResults,
     run.status === 'done' ? { agentId, hits: run.hits } : 'skip',
   )
 
+  const items = memoryItems(records ?? [], draft.value)
   return (
-    <MemoryResults agentId={agentId} records={records}>
+    <MemoryResults draft={draft} items={items}>
       {run.status === 'error'
         ? <p role='alert' className='text-destructive py-3 text-sm'>{run.message}</p>
-        : !records?.length && (
+        : !items.length && (
           <MemoryStatus>
             {records ? 'No semantically similar memories.' : 'Searching by meaning…'}
           </MemoryStatus>
@@ -173,16 +209,19 @@ function SemanticMemoryResults({
 const MemoryList = memo(function MemoryList({
   agentId,
   search,
-}: MemoryBankProps & { search: string }) {
+  draft,
+}: MemoryListProps & { search: string }) {
   const { results, status, loadMore } = usePaginatedQuery(
     api.memories.list,
     { agentId, search },
     { initialNumItems: MEMORY_PAGE_SIZE },
   )
 
+  const items = memoryItems(results, draft.value, search)
+  const more = status === 'CanLoadMore' || status === 'LoadingMore'
   return (
-    <MemoryResults agentId={agentId} records={results}>
-      {!results.length && (
+    <MemoryResults draft={draft} items={items}>
+      {!items.length && !more && (
         <MemoryStatus>
           {status === 'LoadingFirstPage'
             ? 'Loading memories…'
@@ -191,7 +230,7 @@ const MemoryList = memo(function MemoryList({
             : 'No memories yet.'}
         </MemoryStatus>
       )}
-      {(status === 'CanLoadMore' || status === 'LoadingMore') && (
+      {more && (
         <RippleButton
           className='mt-2'
           type='button'
@@ -207,19 +246,22 @@ const MemoryList = memo(function MemoryList({
   )
 })
 
-type MemoryResultsProps = MemoryBankProps & {
-  records?: Doc<'agentMemories'>[]
+type MemoryResultsProps = {
+  draft: MemoryListProps['draft']
+  items: MemoryItem[]
   children?: ReactNode
 }
 
-function MemoryResults({ agentId, records, children }: MemoryResultsProps) {
+function MemoryResults({ draft, items, children }: MemoryResultsProps) {
+  function change(item: MemoryItem, text: string | null) {
+    draft.onChange(stageMemory(draft.value, item, text))
+  }
+
   return (
     <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain'>
-      {!!records?.length && (
-        <ul aria-label='Saved memories'>
-          {records.map((record) => (
-            <MemoryRow key={record._id} agentId={agentId} record={record} />
-          ))}
+      {!!items.length && (
+        <ul aria-label='Memories'>
+          {items.map(item => <MemoryRow key={item.key} item={item} onChange={change} />)}
         </ul>
       )}
       {children}

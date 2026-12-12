@@ -229,6 +229,7 @@ function AgentSettingsDialog() {
     newAgent,
     pendingAvatar,
     avatarCleared,
+    defaults: form.formState.defaultValues,
   })
 
   async function persist(draftValues: AgentFormValues) {
@@ -239,7 +240,7 @@ function AgentSettingsDialog() {
     if (newAgent) draft.flush(values)
     const savedId = await persistSettings(values)
 
-    form.reset({ ...values, categoryEdit: null })
+    form.reset({ ...values, categoryEdit: null, memoryChanges: {} })
     draft.clear()
     setPendingAvatar(null)
     setAvatarCleared(false)

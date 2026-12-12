@@ -22,6 +22,7 @@ export async function prepareToolAvailability(
   const availability: PreparedAvailability = {
     source,
     skills: false,
+    memories: data.memoryReady,
     storedMcpOutput: data.hasStoredMcpOutput,
   }
 

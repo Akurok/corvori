@@ -1,9 +1,9 @@
-import { MEMORY_MODEL_REVISION } from '@cv/core/memory-model'
 import type { Infer } from 'convex/values'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
 import type { memorySemanticResultsArgs } from '../../validators/memories'
 import { excerpt } from './records'
+import { active, settings } from './vectors'
 
 export async function candidates(
   ctx: QueryCtx,
@@ -19,12 +19,15 @@ export async function semanticRecords(
   agentId: Id<'agents'>,
   hits: Id<'memoryVectors'>[],
 ) {
+  const index = active(await settings(ctx))
+  if (!index) return []
   const records: Doc<'agentMemories'>[] = []
   for (const id of hits) {
     const vec = await ctx.db.get(id)
     if (
       !vec || vec.agentId !== agentId
-      || vec.model !== MEMORY_MODEL_REVISION
+      || vec.generation !== index.generation || vec.pending
+      || vec.modelRevision !== index.modelRevision
     ) continue
     const record = await ctx.db.get(vec.memoryId)
     if (record?.agentId === agentId && record.revision === vec.revision) {

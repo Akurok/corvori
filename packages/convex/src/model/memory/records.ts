@@ -1,13 +1,13 @@
-import { MEMORY_MODEL_REVISION, MEMORY_PAGE_SIZE, MEMORY_TEXT_LIMIT, MEMORY_VECTOR_DIMENSIONS } from '@cv/core/memory-model'
-import type { Infer } from 'convex/values'
+import { MEMORY_PAGE_SIZE, MEMORY_TEXT_LIMIT } from '@cv/core/memory-model'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
-import type { MutationCtx, QueryCtx } from '../../_generated/server'
+import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import type { AuthQueryCtx } from '../../functions'
-import type { installVectorArgs, MemoryChange, MemoryListArgs } from '../../validators/memories'
+import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
+import type { MemoryChange, MemoryChangesArgs, MemoryListArgs } from '../../validators/memories'
 import { requireOwnedAgent } from '../session/sessionAccess'
+import { indexChange, invalidate } from './vectors'
 
 export async function listMemories(
   ctx: AuthQueryCtx,
@@ -49,15 +49,18 @@ function cleanText(text: string) {
   return clean
 }
 
-function vectorFor(ctx: QueryCtx, id: Id<'agentMemories'>) {
-  return ctx.db.query('memoryVectors').withIndex('by_memory',
-    q => q.eq('memoryId', id)).unique()
+export async function removeMemory(ctx: MutationCtx, id: Id<'agentMemories'>) {
+  await invalidate(ctx, id)
+  await ctx.db.delete(id)
 }
 
-export async function removeMemory(ctx: MutationCtx, id: Id<'agentMemories'>) {
-  const vector = await vectorFor(ctx, id)
-  if (vector) await ctx.db.delete(vector._id)
-  await ctx.db.delete(id)
+/** Commit a settings draft in one transaction, including all index updates. */
+export async function applyChanges(
+  ctx: AuthMutationCtx,
+  { agentId, changes }: MemoryChangesArgs,
+) {
+  await requireOwnedAgent(ctx, agentId)
+  for (const change of changes) await changeMemory(ctx, agentId, change)
 }
 
 export async function changeMemory(
@@ -65,65 +68,46 @@ export async function changeMemory(
   agentId: Id<'agents'>,
   change: MemoryChange,
 ) {
-  let id: Id<'agentMemories'>
-  let revision = 1
   if (change.kind === 'add') {
-    id = await ctx.db.insert('agentMemories', {
+    const id = await ctx.db.insert('agentMemories', {
       agentId,
       text: cleanText(change.text),
       updatedAt: Date.now(),
-      revision,
+      revision: 1,
     })
+    await indexChange(ctx, id)
+    return { id }
+  }
+
+  const { text: previousText, revision } = await requireCurrentMemory(
+    ctx, agentId, change,
+  )
+  const { id } = change
+  if (change.kind === 'delete') {
+    await removeMemory(ctx, id)
   } else {
-    id = change.id
-    const record = await ctx.db.get(id)
-    if (!record || record.agentId !== agentId) {
-      error('Memory not found', 404)
-    }
-    if (record.revision !== change.revision) {
-      error('Memory changed. Read the current record before editing.', 409)
-    }
-    if (change.kind === 'delete') {
-      await removeMemory(ctx, id)
-      return id
-    }
-    revision = record.revision + 1
-    const vector = await vectorFor(ctx, id)
-    if (vector) await ctx.db.delete(vector._id)
+    await invalidate(ctx, id)
     await ctx.db.patch(id, {
       text: cleanText(change.text),
-      revision,
+      revision: revision + 1,
       updatedAt: Date.now(),
     })
+    await indexChange(ctx, id)
   }
-  await ctx.scheduler.runAfter(0, internal.actions.memories._index, {
-    id,
-    revision,
-  })
-  return id
+  return { id, previousText }
 }
 
-export async function installVector(
+async function requireCurrentMemory(
   ctx: MutationCtx,
-  args: Infer<typeof installVectorArgs>,
+  agentId: Id<'agents'>,
+  { id, revision }: Exclude<MemoryChange, { kind: 'add' }>,
 ) {
-  const record = await ctx.db.get(args.id)
-  if (record?.revision !== args.revision) return
-  if (
-    args.embedding.length !== MEMORY_VECTOR_DIMENSIONS
-    || !args.embedding.every(Number.isFinite)
-  ) error('Invalid embedding', 400)
-
-  const existing = await vectorFor(ctx, args.id)
-  const data = {
-    agentId: record.agentId,
-    memoryId: record._id,
-    revision: record.revision,
-    model: MEMORY_MODEL_REVISION,
-    embedding: args.embedding,
+  const record = await ctx.db.get(id)
+  if (!record || record.agentId !== agentId) error('Memory not found', 404)
+  if (record.revision !== revision) {
+    error('Memory changed. Read the current record before editing.', 409)
   }
-  if (existing) await ctx.db.replace(existing._id, data)
-  else await ctx.db.insert('memoryVectors', data)
+  return record
 }
 
 /** Removes vectors and records in bounded transactions after agent deletion. */

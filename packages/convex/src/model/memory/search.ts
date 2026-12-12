@@ -1,31 +1,37 @@
 'use node'
 
-import { MEMORY_PAGE_SIZE } from '@cv/core/memory-model'
+import { MEMORY_PAGE_SIZE, MEMORY_QUERY_LIMIT, memoryModels } from '@cv/core/memory-model'
 
 import { api, internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import type { IndexMemoryArgs, MemoryExcerpt, MemorySemanticSearchArgs } from '../../validators/memories'
+import type { MemoryExcerpt, MemorySemanticSearchArgs } from '../../validators/memories'
 import { postSidecar } from '../sidecar'
 import { semanticMatches } from './ranking'
+import { scope } from './vectors'
 
 async function vectorHits(
   ctx: ActionCtx,
   agentId: Id<'agents'>,
   text: string,
   limit: number,
+  automatic = false,
 ) {
+  const index = await ctx.runQuery(internal.memories._searchIndex, { agentId })
+  if (!index) return []
   const vector = await postSidecar<number[]>('/embeddings', {
     kind: 'query',
-    text: text.slice(0, 8192),
-  }, AbortSignal.timeout(8000))
-  const hits = await ctx.vectorSearch('memoryVectors', 'semantic', {
+    model: index.model,
+    revision: index.modelRevision,
+    text: text.slice(0, MEMORY_QUERY_LIMIT),
+  }, AbortSignal.timeout(automatic ? 3500 : 8000))
+  const hits = await ctx.vectorSearch('memoryVectors', index.model, {
     vector,
     limit,
-    filter: q => q.eq('agentId', agentId),
+    filter: q => q.eq('scope', scope(agentId, index)),
   })
-  return semanticMatches(hits).map(hit => hit._id)
+  return semanticMatches(hits, memoryModels[index.model]).map(hit => hit._id)
 }
 
 /** Searches only the vectors in a bank the current user owns. */
@@ -51,36 +57,13 @@ export async function search(
   ctx: ActionCtx,
   agentId: Id<'agents'>,
   query: string,
+  automatic = false,
 ): Promise<MemoryExcerpt[]> {
   if (!query.trim()) return []
-  if (!await ctx.runQuery(internal.memories._hasRecords, { agentId })) return []
-  const hits = await vectorHits(ctx, agentId, query, 10).catch(() => [])
+  const hits = await vectorHits(ctx, agentId, query, 10, automatic).catch(() => {
+    if (!automatic) error('Semantic search is unavailable.', 503)
+    return []
+  })
   if (!hits.length) return []
   return ctx.runQuery(internal.memories._candidates, { agentId, hits })
-}
-
-export async function indexMemory(
-  ctx: ActionCtx,
-  args: IndexMemoryArgs,
-): Promise<void> {
-  const record = await ctx.runQuery(internal.memories._get, { id: args.id })
-  if (!record || record.revision !== args.revision) return
-  try {
-    const embedding = await postSidecar<number[]>('/embeddings', {
-      kind: 'passage',
-      text: record.text,
-    }, AbortSignal.timeout(30000))
-    await ctx.runMutation(internal.memories._installVector, {
-      id: args.id,
-      revision: args.revision,
-      embedding,
-    })
-  } catch {
-    // A restart or temporary outage must not leave the current revision unindexed.
-    const attempt = Math.min((args.attempt ?? 0) + 1, 10)
-    await ctx.scheduler.runAfter(1000 * 2 ** attempt, internal.actions.memories._index, {
-      ...args,
-      attempt,
-    })
-  }
 }

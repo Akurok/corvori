@@ -29,6 +29,7 @@ import { verifySkillUpload } from './agent-files/upload'
 import { verifyLibrary } from './agent-files/verify-library'
 import { sidecarAuthentication } from './auth'
 import { checkpointRoutes } from './checkpoints/routes'
+import { installInput, installStatus, stopEmbedding, stopInput } from './embeddingInstall'
 import { embed, embeddingInput } from './embeddings'
 import { drainEvaluations, evaluationRoutes } from './eval/operations'
 import { messageSchema, promptsSchema } from './eval/schemas'
@@ -108,7 +109,13 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.use('*', authenticate)
 
   app.post('/embeddings', async (c) =>
-    c.json(await embed(embeddingInput.parse(await c.req.json()))),
+    c.json(await embed(embeddingInput.parse(await c.req.json()), c.req.raw.signal)),
+  )
+  app.post('/embeddings/install', async (c) =>
+    c.json(installStatus(installInput.parse(await c.req.json()))),
+  )
+  app.post('/embeddings/stop', async (c) =>
+    c.json(await stopEmbedding(stopInput.parse(await c.req.json()))),
   )
 
   app.route('/session-files', sessionFileRoutes())

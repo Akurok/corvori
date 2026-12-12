@@ -18,6 +18,7 @@ export function useAgentSettingsPersistence(options: AgentSaveOptions) {
   const create = useMutation(api.agents.create)
   const update = useAgentUpdate()
   const savePromptSets = useAgentPromptSetsSave()
+  const saveMemories = useMutation(api.memories.applyChanges)
   const clearAvatar = useMutation(api.agents.clearAvatar)
   const uploadAvatar = useHttpAction<FormData, AvatarUploadResult>('/io/avatar/upload') // prettier-ignore
 
@@ -26,6 +27,7 @@ export function useAgentSettingsPersistence(options: AgentSaveOptions) {
       create,
       update,
       savePromptSets,
+      saveMemories,
       clearAvatar,
       uploadAvatar: async (id, file) =>
         uploadAvatar.call(await avatarUploadForm(id, file)),

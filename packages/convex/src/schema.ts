@@ -1,6 +1,7 @@
-import { MEMORY_VECTOR_DIMENSIONS } from '@cv/core/memory-model'
+import { memoryModels } from '@cv/core/memory-model'
 import { defineSchema, defineTable } from 'convex/server'
 import { memorySchema, memoryVectorSchema } from './validators/memories'
+import { memorySettings } from './validators/memoryModels'
 
 import * as V from './validators'
 import { execResultSchema } from './validators/execResults'
@@ -92,12 +93,20 @@ export default defineSchema({
     .index('by_agent_updated', ['agentId', 'updatedAt'])
     .searchIndex('text', { searchField: 'text', filterFields: ['agentId'] }),
 
+  memorySettings: defineTable(memorySettings),
+
   memoryVectors: defineTable(memoryVectorSchema)
-    .index('by_memory', ['memoryId'])
-    .vectorIndex('semantic', {
-      vectorField: 'embedding',
-      dimensions: MEMORY_VECTOR_DIMENSIONS,
-      filterFields: ['agentId']
+    .index('by_memory', ['memoryId', 'generation'])
+    .index('by_generation', ['generation', 'pending'])
+    .vectorIndex('harrier', {
+      vectorField: 'harrier',
+      dimensions: memoryModels.harrier.dimensions,
+      filterFields: ['scope']
+    })
+    .vectorIndex('granite', {
+      vectorField: 'granite',
+      dimensions: memoryModels.granite.dimensions,
+      filterFields: ['scope']
     }),
 
   agents: defineTable(V.agentSchema)
