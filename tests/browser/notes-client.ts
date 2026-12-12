@@ -1,6 +1,5 @@
 import type { MessageRow } from '@/lib/chat/rows'
 import { exportSchemeCss } from '@/lib/theme'
-import type { Id } from '@cv/convex/_generated/dataModel'
 import {
   deleteMessage,
   deleteMessageAttachment,
@@ -10,7 +9,7 @@ import {
   editMessage,
 } from '@cv/convex/model/chat/mutations'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
-import { quoteMessage } from '@cv/convex/model/chat/replies'
+import { resolveReplyQuotes } from '@cv/convex/model/chat/replies'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type {
@@ -20,10 +19,12 @@ import type {
   DeleteWorkGroupArgs,
   EditMessageArgs,
   MessageWindowArgs,
-  PartAddress,
   ReplyQuote,
+  ReplyReference,
+  SendMessageArgs,
 } from '@cv/convex/validators/messages'
 import { messagePosition } from '@cv/core/message-position'
+import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
 import { type UIMessage, isFileUIPart } from 'ai'
@@ -81,6 +82,12 @@ function message(id: string, time: number, type?: NoteType) {
 
 function noteText(id: string) {
   if (id === 'keyboard-edit') {
+    if (params.has('scrollReword')) {
+      return 'An earlier paragraph in this message.\n\n'.repeat(16)
+        + `Keep this. **${rewordSelection()}** Keep this too.\n\n`
+        + 'A later paragraph in this message.\n\n'.repeat(16).trimEnd()
+    }
+    if (params.has('reword')) return 'Keep this. **Change this.** Keep this too.'
     if (params.get('keyboardEdit') === 'newlines') {
       return Array.from({ length: 16 }, (_, index) => `Test line ${index + 1}`)
         .join('\n')
@@ -129,6 +136,11 @@ function noteExtra(type?: NoteType) {
 }
 
 const params = new URLSearchParams(location.search)
+
+function rewordSelection() {
+  return params.has('shortReword') ? 'Change this. '.repeat(32).trimEnd() : 'Change this.'
+}
+
 const combinedShellWork = params.get('shellReports') === 'combined'
 const planModeClient = params.has('planMode')
   ? new ConvexReactClient('https://plan-mode.fixture.test')
@@ -136,6 +148,8 @@ const planModeClient = params.has('planMode')
 const attachmentActions = params.has('attachmentActions')
 const attachmentGuest = params.has('attachmentGuest')
 const replyQuoteEditing = params.has('replyQuoteEditing')
+const selectedQuotes = params.has('selectedQuotes')
+let rejectQuoteSend = params.has('rejectFirstQuoteSend')
 let continuationActive = params.has('continuation')
 let planContent = 'Original plan'
 let submittedShell: ReturnType<typeof message> | undefined
@@ -288,6 +302,7 @@ function deletionMessages(): ReturnType<typeof message>[] {
 function initialMessages() {
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
+  if (selectedQuotes) return selectedQuoteMessages()
   if (params.has('planTranscript')) return planTranscriptMessages()
   if (params.has('selectionAvatarPath')) return selectionAvatarMessages()
   if (params.has('selectionNotes')) {
@@ -545,6 +560,36 @@ function attachmentMessages() {
       ],
     },
   ]
+}
+
+function selectedQuoteMessages() {
+  const source = message('quote-source', 1)
+  source.segments = [
+    {
+      segmentIndex: 0,
+      parts: [{
+        type: 'text',
+        text: 'Before **selected** words.\n\nLast paragraph before the boundary.',
+      }, {
+        type: 'file',
+        mediaType: 'application/pdf',
+        url: 'attachment:missing',
+        filename: 'reference.pdf',
+      }],
+      sizeBytes: 100,
+    },
+    {
+      segmentIndex: 1,
+      parts: [{
+        type: 'text',
+        text: params.has('wrappedInlineQuote')
+          ? 'But Alice, dredging up a fragment of her sister’s riddle-lore, looked up and fixed the Queen with a sudden, bright question: “Your Majesty, if a card paints the roses red while the roses ache to be blue, which is the greater rebel—the hand that holds the brush, or the color that will not obey?”\n\nThe flamingos stopped mid-stride. The entire court held its breath.'
+          : 'Start here, then finish later.',
+      }],
+      sizeBytes: 70,
+    },
+  ]
+  return [source, message('next-message', 2)]
 }
 
 function messageDb() {
@@ -1242,8 +1287,21 @@ const optimisticStore = {
   },
 } as OptimisticLocalStore
 
+const rewordModels = [
+  { id: 'fixture-first', label: 'First model', reasoning: { type: 'effort', efforts: ['low', 'high'] } },
+  { id: 'fixture-second', label: 'Second model', reasoning: { type: 'effort', efforts: ['low', 'high'] } },
+]
+let savedRewordPrompts: { _id: string; item: { name: string; content: string } }[] = []
+
 function query(name: string, args: Record<string, unknown>) {
-  if (attachmentActions && name === 'chat:replyAttachment') {
+  if (params.has('reword')) {
+    if (name === 'models:list') return { models: rewordModels }
+    if (name === 'agents:get') return { ...fixtureAgent, ownerId: 'owner' }
+    if (name === 'agents:list') return [fixtureAgent]
+    if (name === 'sessionAgents:list') return [fixtureAgent]
+    if (name === 'prompts:list' && args.scope === 'reword') return savedRewordPrompts
+  }
+  if ((attachmentActions || selectedQuotes) && name === 'chat:replyAttachment') {
     const original = messages.find((message) => message._id === args.messageId)
     const parts = original?.segments.flatMap<UIMessage['parts'][number]>(
       ({ parts }) => parts,
@@ -1349,6 +1407,7 @@ function query(name: string, args: Record<string, unknown>) {
       ownerId: 'owner',
       settings: { disabled: readOnly },
       ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
+      ...(params.has('reword') && { model: rewordModels[0], reasoningEffort: 'high' }),
       ...(planModeClient && {
         workspace: { workspaceId: 'workspace', folderId: 'folder' },
       }),
@@ -1469,8 +1528,19 @@ export const notesClient = {
       journal: () => undefined,
     }
   },
-  async action(reference: FunctionReference<'action'>, args: { data: string }) {
+  async action(reference: FunctionReference<'action'>, args: {
+    data: string
+    selection?: string
+    context?: unknown
+  }) {
     const name = getFunctionName(reference)
+    if (params.has('reword') && name === 'actions/messages:reword') {
+      if (args.selection !== rewordSelection()) throw new Error('Unexpected rewrite selection')
+      document.body.dataset.rewordContext = JSON.stringify(args.context)
+      return params.has('longRewordPreview')
+        ? 'Rewritten paragraph with more detail.\n\n'.repeat(30).trimEnd()
+        : 'Rewritten.'
+    }
     if (name === 'actions/terminals:list')
       return {
         jobs: terminalJobs(),
@@ -1485,18 +1555,46 @@ export const notesClient = {
       messageId?: string
       groupMembers?: string[]
       content?: string
+      text?: string
+      item?: { name: string; content: string }
+      promptId?: string
       name?: string
       agentId?: string
       userId?: string
       patch?: { messageBackgrounds?: boolean }
       clientSendId?: string
-      replyToId?: Id<'messages'>
-      replyToPart?: PartAddress
+      replyReferences?: ReplyReference[]
       mode?: 'normal' | 'plan'
     },
     options?: Parameters<ConvexReactClient['mutation']>[2],
   ) {
     const name = getFunctionName(reference)
+    if (params.has('reword') && name === 'prompts:create' && args.item) {
+      const row = { _id: `saved-${savedRewordPrompts.length}`, item: args.item }
+      savedRewordPrompts = [...savedRewordPrompts, row]
+      refresh()
+      return row._id
+    }
+    if (params.has('reword') && name === 'prompts:remove') {
+      savedRewordPrompts = savedRewordPrompts.filter(({ _id }) => _id !== args.promptId)
+      refresh()
+      return
+    }
+    if (params.has('reword') && name === 'chat:editMessagePart') {
+      const { messageId, text } = args
+      if (typeof text !== 'string') throw new Error('Invalid rewrite edit')
+      messages = messages.map((message) => message._id === messageId
+        ? {
+          ...message,
+          segments: [{
+            ...message.segments[0],
+            parts: [{ type: 'text', text }],
+          }],
+        }
+        : message)
+      refresh()
+      return false
+    }
     if (planModeClient && name === 'sessions:setMode')
       return planModeClient.mutation(reference, args, options)
     if (name === 'chat:invokeAgent' && params.has('activeAgent')) {
@@ -1582,11 +1680,15 @@ export const notesClient = {
       const parts = rows('messageContents').find(
         (segment) => segment.messageId === args.messageId,
       )?.parts as UIMessage['parts']
+      const quotes = {
+        replyTo: saved?.replyTo as ReplyQuote | undefined,
+        replyQuotes: saved?.replyQuotes as ReplyQuote[] | undefined,
+      }
       messages = messages.map((row) =>
         row._id === args.messageId
           ? ({
               ...row,
-              replyTo: saved?.replyTo as ReplyQuote | undefined,
+              ...quotes,
               segments: [{ ...row.segments[0], parts }],
             } as typeof row)
           : row,
@@ -1646,23 +1748,21 @@ export const notesClient = {
     }
     const canSend = params.has('composer') || params.has('contextReset')
     if (name === 'chat:sendMessage' && canSend) {
-      const quote =
-        attachmentActions && args.replyToId
-          ? await quoteMessage(
-              messageDb().ctx,
-              'notes' as Id<'sessions'>,
-              args.replyToId,
-              args.replyToPart,
-            )
-          : undefined
-      const quoted =
-        quote && messages.find((entry) => entry._id === args.replyToId)
+      const quotes = args.replyReferences?.length
+        ? await resolveReplyQuotes(messageDb().ctx, args as SendMessageArgs)
+        : []
+      if (rejectQuoteSend && quotes.length) {
+        rejectQuoteSend = false
+        document.body.dataset.quoteSendRejected = 'true'
+        throw new Error('Quote send rejected')
+      }
       const sent = {
         ...message(`sent-${messages.length}`, Date.now()),
         sender: { type: 'user', id: attachmentGuest ? 'guest' : 'owner' },
-        ...(attachmentActions && { clientSendId: args.clientSendId }),
-        ...(quote &&
-          quoted && { replyTo: { ...quote, sender: quoted.sender } }),
+        ...((attachmentActions || selectedQuotes || quotes.length > 0) && {
+          clientSendId: args.clientSendId,
+        }),
+        ...replyQuoteFields(quotes),
       }
       sent.segments[0].parts = [{ type: 'text', text: args.content ?? '' }]
       messages = [...messages, sent]

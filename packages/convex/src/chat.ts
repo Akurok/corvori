@@ -11,6 +11,7 @@ import * as ChangeLocations from './model/changes/locations'
 import * as Changes from './model/changes/sets'
 import * as Chat from './model/chat'
 import * as AttachmentSends from './model/chat/attachmentSends'
+import { readReword, readRewordHistory } from './model/reword/reads'
 import { getReplyAttachment } from './model/chat/replies'
 import {
   publishLinkPreview,
@@ -23,6 +24,7 @@ import {
   publishLinkPreviewArgs,
 } from './validators/linkPreviews'
 import * as V from './validators/messages'
+import { rewordHistoryArgs, rewordReadArgs } from './validators/reword'
 import {
   userShellFinishArgsValidator,
   userShellPatchArgsValidator,
@@ -394,4 +396,14 @@ export const _continueChangesFinalization = internalMutation({
 export const _reconcileFinishedChanges = internalMutation({
   args: { cursor: v.optional(v.string()) },
   handler: reconcileFinishedChanges,
+})
+
+export const _readReword = internalQuery({
+  args: rewordReadArgs.fields,
+  handler: readReword,
+})
+
+export const _readRewordHistory = internalQuery({
+  args: rewordHistoryArgs.fields,
+  handler: readRewordHistory,
 })

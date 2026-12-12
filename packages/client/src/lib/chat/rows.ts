@@ -323,7 +323,7 @@ export function buildRows(
       first = false
     }
 
-    if (meta?.replyTo) {
+    if (meta?.replyTo || meta?.replyQuotes?.length) {
       rows.push({
         kind: 'reply',
         key: firstKey(`r:${renderId}`),

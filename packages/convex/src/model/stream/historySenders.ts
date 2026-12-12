@@ -2,6 +2,7 @@
 
 import { toReplyQuoteBlock } from '@cv/convex/lib/replyQuote'
 import { INJECTED_BLOCK_PREFIXES } from '@cv/convex/lib/workspace'
+import { replyQuotesFor } from '@cv/core/reply-quote'
 import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
 
@@ -104,25 +105,24 @@ export function prefixSenderName(
   )
 }
 
-/** Places the excerpt a reply quotes right before the reply's own text. */
+/** Places quoted excerpts right before the reply's own text. */
 export function insertReplyQuote(
   message: UIMessage,
   stored: Doc<'messages'>,
 ): UIMessage['parts'] {
-  const quote = stored.replyTo
-  if (!quote?.text) return message.parts
-  if (!quote.rendered && hasMessageScript(quote.text)) return message.parts
-
-  const quotePart = {
-    type: 'text' as const,
-    text: toReplyQuoteBlock(quote.text, toDisplayName(quote.senderName)),
-  }
+  const quoteParts = replyQuotesFor(stored)
+    .filter((quote) => quote.text && (quote.rendered || !hasMessageScript(quote.text)))
+    .map((quote) => ({
+      type: 'text' as const,
+      text: toReplyQuoteBlock(quote.text, toDisplayName(quote.senderName)),
+    }))
+  if (!quoteParts.length) return message.parts
   const index = ownTextIndex(message.parts)
-  if (index < 0) return [...message.parts, quotePart]
+  if (index < 0) return [...message.parts, ...quoteParts]
 
   return [
     ...message.parts.slice(0, index),
-    quotePart,
+    ...quoteParts,
     ...message.parts.slice(index),
   ]
 }

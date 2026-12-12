@@ -4,15 +4,18 @@ import { useMessageStore, useRetryMessage } from '@/hooks/chat'
 import type { MessageRecord } from '@/lib/chat'
 import { avatarGroupSelection } from '@/lib/chat/message-backgrounds'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
+import type { ReplySelection } from '@cv/convex/validators/messages'
 import type { UIMessage } from 'ai'
-import { ReplyIcon, RotateCcwIcon } from '@/components/ui/icons'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { ReplyIcon, RotateCcwIcon, SparklesIcon } from '@/components/ui/icons'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { prefetchRichTextEditor } from '../editor/editable-text'
 import { useMessageEdit } from '../editor/message-edit-context'
-import { captureMessageEditSelection, messageEditSelectionOptions, type MessageEditSelectionSnapshot } from '../message-edit-selection'
-import { useMessageHighlight } from '../message-highlight-context'
+import { captureMessageEditSelection, captureMessageTextRange, messageEditSelectionOptions, type MessageEditSelectionSnapshot } from '../message-edit-selection'
+import { type HighlightSelection, useMessageHighlight } from '../message-highlight-context'
+import { captureQuoteSelection } from '../message-quote-selection'
 import { useReplyAction } from '../reply-action'
+import { captureRewordSelection, type RewordSelection } from '../reword/selection'
 import { useConfirmDeletion } from './delete-confirmations'
 import { resolveDeletionTarget } from './deletion-target'
 import { MESSAGE_MENU_TRIGGER_CLASS } from './forward-message-menu'
@@ -20,6 +23,10 @@ import { CopyMenu, DeleteMenu, EditMenu } from './message-menu-items'
 import { getMessageContextMenuState, type GroupScope, resolveHeaderScope } from './message-menu-state'
 import { type MessageTarget, resolveMessageTarget, TargetActions } from './target-actions'
 import { resolveWorkDeletion } from './work-deletion'
+
+const RewordPopover = lazy(() =>
+  import('../reword/reword-popover').then(({ RewordPopover }) => ({ default: RewordPopover })),
+)
 
 export type MessageContextMenuProps = {
   message: UIMessage
@@ -33,7 +40,10 @@ type MenuSelection = {
   scope: GroupScope | null
   target: MessageTarget | null
   context: ReturnType<typeof resolveDeletionTarget>
+  highlight: HighlightSelection
   selectedText?: string
+  quote?: ReplySelection
+  reword?: RewordSelection
 }
 
 function getSelectedText(): string | undefined {
@@ -53,11 +63,20 @@ export function MessageContextMenu({
   const setHighlightTarget = useMessageHighlight()?.setTarget
   const setConfirm = useConfirmDeletion()
   const [selection, setSelection] = useState<MenuSelection | null>(null)
+  const [reword, setReword] = useState<RewordSelection>()
+  const pointerSelection = useRef<(ContextMenuOpenTarget & { range?: Range }) | null>(null)
   const editingMessageId = editCtx?.editingMessageId
   const isEditingThisMessage = editingMessageId === message.id
 
   const editSelectionRef = useRef<MessageEditSelectionSnapshot | null>(null)
-  const ownsHighlightRef = useRef(false)
+  const menuHighlightRef = useRef<HighlightSelection | null>(null)
+
+  const clearMenuHighlight = useCallback(() => {
+    const previous = menuHighlightRef.current
+    menuHighlightRef.current = null
+    setHighlightTarget?.((current) => current === previous ? null : current)
+  }, [setHighlightTarget])
+  useEffect(() => clearMenuHighlight, [clearMenuHighlight])
 
   const slices = segmentGroupsFor(message, record)
   const groupScope = useMemo(
@@ -68,7 +87,7 @@ export function MessageContextMenu({
     [row],
   )
   const scope = selection ? selection.scope : groupScope
-  const reply = useReplyAction(message, record, scope)
+  const reply = useReplyAction(message, record, scope, selection?.quote)
 
   const menu = useMemo(
     () => getMessageContextMenuState(message, slices, record, scope, canMutate),
@@ -77,20 +96,40 @@ export function MessageContextMenu({
   const hasEdit = menu.edit.submenu || Boolean(menu.edit.messageText)
   const messageCopyText = selection?.selectedText ?? menu.copy.messageText
   const hasCopy = menu.copy.blockText !== undefined || Boolean(messageCopyText)
-  const hasEditOrCopy = hasEdit || hasCopy
+  const hasEditOrCopy = hasEdit || hasCopy || Boolean(selection?.reword)
   const deletion = canMutate && selection?.context.deletion
   const wholeMessage = selection?.context.wholeMessage?.deletion
   const hasMessageActions = reply || menu.retry || hasEditOrCopy || deletion
   const messageTarget = selection?.target
   const hasTargetActions = messageTarget?.download || messageTarget?.link
 
+  function captureReword(range: Range | undefined) {
+    if (canMutate && !editingMessageId && !record?.hidden) {
+      return captureRewordSelection({ messageId: message.id, record, slices, range })
+    }
+  }
+
   function preserveSelection(event: React.MouseEvent) {
+    pointerSelection.current = null
     if (event.button !== 2 || event.shiftKey) return
-    // WebKit can clear the selection before dispatching contextmenu.
+    const target = event.target instanceof Element && event.target !== event.currentTarget
+      ? event.target
+      : null
+    // WebKit can change the selection before dispatching contextmenu.
+    pointerSelection.current = {
+      x: event.clientX,
+      y: event.clientY,
+      target,
+      range: captureMessageTextRange(message.id),
+    }
     if (getSelectedText()) event.preventDefault()
   }
 
   function handleOpen({ x, y, target }: ContextMenuOpenTarget) {
+    const press = pointerSelection.current
+    pointerSelection.current = null
+    const samePress = press && press.x === x && press.y === y && press.target === target
+    const range = samePress ? press.range : captureMessageTextRange(message.id)
     const nextTarget = resolveMessageTarget(target)
     // Preload the editor in case the user intends to edit the message
     if (canMutate) prefetchRichTextEditor()
@@ -114,39 +153,43 @@ export function MessageContextMenu({
         tile: nextTarget?.attachment,
         senderGroup,
       })
+    const highlight = range ? { range } : context.highlight
     setSelection({
       scope: next,
       target: nextTarget,
       context,
-      selectedText: getSelectedText(),
+      highlight,
+      selectedText: range?.toString() || getSelectedText(),
+      quote: range && record
+        ? captureQuoteSelection(message.id, record.selectedVersion, range)
+        : undefined,
+      reword: captureReword(range),
     })
-    if (ownsHighlightRef.current) setHighlightTarget?.(context.highlight)
+    if (menuHighlightRef.current) {
+      menuHighlightRef.current = highlight
+      setHighlightTarget?.(highlight)
+    }
   }
 
   function handleOpenChange(open: boolean) {
-    if (!setHighlightTarget) return
-    if (open) {
-      ownsHighlightRef.current = true
-      setHighlightTarget(selection?.context.highlight ?? null)
-      return
-    }
-
-    if (ownsHighlightRef.current) {
-      ownsHighlightRef.current = false
-      setHighlightTarget(null)
-    }
+    if (!open) return clearMenuHighlight()
+    const highlight = selection?.highlight ?? null
+    menuHighlightRef.current = highlight
+    setHighlightTarget?.(highlight)
   }
 
   const previewWholeMessage = useCallback(
     (active: boolean) => {
-      const context = selection?.context
-      const target = context?.wholeMessage?.highlight
-      if (!ownsHighlightRef.current || !context || !target) return
-
-      setHighlightTarget?.((current) => {
-        if (active) return target
-        return current === target ? context.highlight : current
-      })
+      const target = selection?.context.wholeMessage?.highlight
+      if (!menuHighlightRef.current || !selection || !target) return
+      if (active) {
+        menuHighlightRef.current = target
+        setHighlightTarget?.(target)
+      } else if (menuHighlightRef.current === target) {
+        const { highlight } = selection
+        menuHighlightRef.current = highlight
+        setHighlightTarget?.((current) => current === target ? highlight : current)
+      }
     },
     [selection, setHighlightTarget],
   )
@@ -193,7 +236,7 @@ export function MessageContextMenu({
             disabled={Boolean(editingMessageId)}
           >
             <ReplyIcon />
-            Reply
+            {selection?.quote ? 'Quote' : 'Reply'}
           </ContextMenu.Item>
         )}
         {menu.retry && (
@@ -210,6 +253,12 @@ export function MessageContextMenu({
           onEditBlock={startEditBlock}
           onEditMessage={startEditMessage}
         />
+        {selection?.reword && (
+          <ContextMenu.Item onSelect={() => setReword(selection.reword)}>
+            <SparklesIcon />
+            Reword
+          </ContextMenu.Item>
+        )}
         <CopyMenu
           blockText={menu.copy.blockText}
           messageText={messageCopyText}
@@ -227,6 +276,11 @@ export function MessageContextMenu({
           </>
         )}
       </ContextMenu.Content>
+      {reword && (
+        <Suspense fallback={null}>
+          <RewordPopover target={reword} onClose={() => setReword(undefined)} />
+        </Suspense>
+      )}
     </ContextMenu>
   )
 }

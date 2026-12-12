@@ -290,6 +290,8 @@ test('a guest can reply to an attachment-only message from every menu surface', 
   }
 
   await quote.click()
+  await page.getByRole('dialog', { name: 'Reply preview' })
+    .getByRole('button', { name: 'Jump to message' }).click()
   await expect(page.locator('[data-slot="message-highlight"]')).toBeVisible()
   await expect(first).toBeInViewport()
 })

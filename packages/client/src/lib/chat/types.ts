@@ -2,7 +2,7 @@ import type { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { SessionSummary } from '@cv/convex/model/session/types'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
-import type { ReplyQuote } from '@cv/convex/validators/messages'
+import type { ReplyQuote, ReplySelection } from '@cv/convex/validators/messages'
 import type { TokenUsage } from '@cv/convex/validators/providers'
 import type { ApproveToolArgs as CoreApproveToolArgs, CreateAgentArgs as CoreCreateAgentArgs, MessageRole, SessionListItem as CoreSessionListItem, SessionMember as CoreSessionMember, SessionParticipant as CoreSessionParticipant, UpdateAgentArgs as CoreUpdateAgentArgs } from '@cv/core/types'
 import type { ChatStatus, FileUIPart, UIMessage } from 'ai'
@@ -70,6 +70,7 @@ export type MessageRecord =
     | 'hidden'
     | 'extra'
     | 'replyTo'
+    | 'replyQuotes'
     | 'selectedVersion'
     | 'versionCount'
     | 'hasChanges'
@@ -129,13 +130,14 @@ export type PendingMessage = {
   /** Converted text pastes keyed by attachment occurrence ID. */
   pastedText?: Record<string, { text: string; position: number }>
   silent?: boolean
-  /** The message this one replies to, quoted above its content. */
-  replyTo?: ReplyTarget
+  /** References attached to this send, in the order they were added. */
+  replyQuotes?: readonly ReplyTarget[]
 }
 
 /** A quote that still points at its message, as the composer holds it. */
 export type ReplyTarget = ReplyQuote & {
   target: NonNullable<ReplyQuote['target']>
+  selection?: ReplySelection
 }
 
 export type ToolMetadata = {

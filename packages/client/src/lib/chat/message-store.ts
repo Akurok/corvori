@@ -130,10 +130,10 @@ export function createMessageStore() {
     return (saved: boolean) => {
       pendingQuoteRemovals.delete(messageId)
       const record = messageMetaByMessage.get(messageId)
-      const reconciled = saved && record?.replyTo !== undefined
+      const reconciled = saved && record && (record.replyTo || record.replyQuotes?.length)
       if (reconciled) {
         messageMetaByMessage = new Map(messageMetaByMessage)
-        messageMetaByMessage.set(messageId, { ...record, replyTo: undefined })
+        messageMetaByMessage.set(messageId, { ...record, replyTo: undefined, replyQuotes: undefined })
       }
       if (rebuildRows() || reconciled) {
         listeners.forEach((listener) => listener())

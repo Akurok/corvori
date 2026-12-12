@@ -4,6 +4,7 @@ import { quoteMessage } from '@cv/convex/model/chat/replies'
 import { insertMessage } from '@cv/convex/model/messageContents'
 import { exportOne, importOne } from '@cv/convex/model/session/archive'
 import type { SessionArchive } from '@cv/convex/model/session/archive'
+import { replyQuoteFields } from '@cv/core/reply-quote'
 import { describe, expect, test } from 'bun:test'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
@@ -200,7 +201,7 @@ test('round-trips distinct authors with identical display names into another ins
   const send = (
     id: Id<'users'>,
     text: string,
-    replyTo?: Awaited<ReturnType<typeof quoteMessage>>,
+    quotes: Awaited<ReturnType<typeof quoteMessage>>[] = [],
   ) =>
     insertMessage(
       ctx,
@@ -209,17 +210,26 @@ test('round-trips distinct authors with identical display names into another ins
         sender: { type: 'user', id },
         role: 'user',
         status: 'done',
-        replyTo,
+        ...replyQuoteFields(quotes),
       },
       [{ type: 'text', text }],
     )
   const firstMessage = await send(first, 'One')
-  await send(second, 'Two')
+  const secondMessage = await send(second, 'Two')
+  const secondSegment = rows('messageContents').find((row) => row.messageId === secondMessage.messageId)!
+  secondSegment.segmentIndex = 3
   await ctx.db.patch('first-settings' as Id<'settings'>, {
     displayName: 'New name',
   })
-  const quote = await quoteMessage(ctx, sessionId, firstMessage.messageId)
-  await send(first, 'Three', quote)
+  const quote = await quoteMessage(ctx, sessionId, firstMessage.messageId, undefined, {
+    version: 1,
+    excerpts: [{ part: { segmentIndex: 0, partIndex: 0 }, text: 'ne' }],
+  })
+  await send(first, 'Three', [quote])
+  const reply = await quoteMessage(ctx, sessionId, secondMessage.messageId, {
+    segmentIndex: 3, partIndex: 0,
+  })
+  await send(first, 'Four', [quote, reply])
   await ctx.db.patch('first-settings' as Id<'settings'>, {
     displayName: 'Same name',
   })
@@ -247,13 +257,26 @@ test('round-trips distinct authors with identical display names into another ins
     'Same name',
     'Same name',
     'New name',
+    'New name',
   ])
   expect(messages[2].replyTo).toMatchObject({
     sender: messages[0].sender,
     senderName: 'Same name',
-    text: 'One',
-    target: { id: messages[0]._id },
+    text: 'ne',
+    plainText: true,
+    target: { id: messages[0]._id, part: { segmentIndex: 0, partIndex: 0 } },
   })
+  expect(messages[3].replyQuotes).toMatchObject([
+    { sender: messages[0].sender, text: 'ne', plainText: true, target: { id: messages[0]._id } },
+    {
+      sender: messages[1].sender,
+      text: 'Two',
+      target: { id: messages[1]._id, part: { segmentIndex: 0, partIndex: 0 } },
+    },
+  ])
+  expect(destination.rows('messageQuoteLinks').map((link) => link.sourceId)).toEqual([
+    messages[0]._id, messages[1]._id,
+  ])
   const authors = destination.rows('sessionAuthors')
   expect(authors.map((author) => author.name)).toEqual([
     'Same name',

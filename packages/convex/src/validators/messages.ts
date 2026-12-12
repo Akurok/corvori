@@ -118,6 +118,13 @@ export const partAddressValidator = v.object({
 
 export type PartAddress = Infer<typeof partAddressValidator>
 
+export const replySelectionValidator = v.object({
+  version: v.number(),
+  excerpts: v.array(v.object({ part: partAddressValidator, text: v.string() })),
+})
+
+export type ReplySelection = Infer<typeof replySelectionValidator>
+
 /** A snapshot of the message a reply quotes, taken at send time. */
 export const replyQuoteValidator = v.object({
   /** Absent once the quoted message is deleted or was not copied along. */
@@ -131,12 +138,29 @@ export const replyQuoteValidator = v.object({
   ),
   sender: messageSenderValidator,
   senderName: v.union(v.string(), v.null()),
-  /** Markdown excerpt or an attachment count for a file-only message. */
+  /** Excerpt text or an attachment count for a file-only message. */
   text: v.string(),
+  plainText: v.optional(v.literal(true)),
   rendered: v.optional(v.literal(true)),
 })
 
 export type ReplyQuote = Infer<typeof replyQuoteValidator>
+
+export const replyReferenceValidator = v.object({
+  messageId: v.id('messages'),
+  part: v.optional(partAddressValidator),
+  selection: v.optional(replySelectionValidator),
+})
+
+export type ReplyReference = Infer<typeof replyReferenceValidator>
+
+/** Indexed links for quotes in multi-reference messages. */
+export const messageQuoteLinkSchema = v.object({
+  messageId: v.id('messages'),
+  sessionId: v.id('sessions'),
+  sourceId: v.optional(v.id('messages')),
+  sender: messageSenderValidator,
+})
 
 export const messageExtraValidator = v.union(
   reminderExtraValidator,
@@ -194,6 +218,9 @@ export const sendMessageArgsValidator = v.object({
   replyToId: v.optional(v.id('messages')),
   /** A selected text block; absent for message-wide replies. */
   replyToPart: v.optional(partAddressValidator),
+  /** Highlighted text from one or more blocks in the quoted message. */
+  replyToSelection: v.optional(replySelectionValidator),
+  replyReferences: v.optional(v.array(replyReferenceValidator)),
   attachments: v.optional(
     v.array(
       v.union(
@@ -270,6 +297,7 @@ export const editMessagePartArgsValidator = v.object({
   segmentIndex: v.number(),
   partIndex: v.number(),
   text: v.string(),
+  rewriteSource: v.optional(v.object({ version: v.number(), text: v.string() })),
   removeReplyQuote: v.optional(v.literal(true)),
 })
 
@@ -373,6 +401,7 @@ export const messageSchema = v.object({
   /** Extra payload keyed by `type` (see MessageExtra). */
   extra: v.optional(messageExtraValidator),
   replyTo: v.optional(replyQuoteValidator),
+  replyQuotes: v.optional(v.array(replyQuoteValidator)),
   /** Last transcript row represented by a completed summary. */
   summaryBoundaryCreationTime: v.optional(v.number()),
   selectedVersion: v.number(),

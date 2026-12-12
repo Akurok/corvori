@@ -54,25 +54,16 @@ async function composeTitle(
   }
 
   try {
-    const [{ getProviderOptions }, { generateText, streamText }] =
-      await Promise.all([import('../provider/options'), import('ai')])
-
-    const { languageModel, providerOptions } = await getProviderOptions(
-      resolved.modelId,
-      'none', // no reasoning
-      resolved.credentials,
-      { placeholderResolvers: { cacheId: () => `title:${sessionId}` } },
-    )
-
-    const generate =
-      resolved.credentials.auth === 'chatgpt' ? streamText : generateText
-    const result = await generate({
-      model: languageModel,
+    const { completeText } = await import('../provider/completeText')
+    const result = await completeText({
+      modelId: resolved.modelId,
+      effort: 'none',
+      sendReasoning: false,
+      credentials: resolved.credentials,
+      cacheId: `title:${sessionId}`,
       system: resolved.systemPrompt,
       prompt: resolved.exchange,
-      maxRetries: 1,
       maxOutputTokens: 512,
-      providerOptions,
     })
 
     const cleaned = sanitizeTitle(await result.text)

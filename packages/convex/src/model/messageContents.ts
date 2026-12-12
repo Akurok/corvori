@@ -34,6 +34,7 @@ type InsertMessageFields = {
   hidden?: boolean
   extra?: Doc<'messages'>['extra']
   replyTo?: Doc<'messages'>['replyTo']
+  replyQuotes?: Doc<'messages'>['replyQuotes']
   summaryBoundaryCreationTime?: number
   /** Bulk copies keep saved text without looking up its links. */
   skipLinkPreviews?: boolean
@@ -207,6 +208,7 @@ export async function insertMessage(
   })
   const message = await ctx.db.get(messageId)
   if (!message) error('Message missing after insertion', 500)
+  if (message.replyQuotes) await insertQuoteLinks(ctx, message)
 
   await ctx.db.patch(messageId, {
     position: messagePosition(message, placement),

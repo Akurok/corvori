@@ -203,6 +203,11 @@ export default defineSchema({
     .index('by_sessionId_quotedSender', ['sessionId', 'replyTo.sender.type', 'replyTo.sender.id'])
     .index('by_sender_status', ['sender.type', 'sender.id', 'status']),
 
+  messageQuoteLinks: defineTable(V.messageQuoteLinkSchema)
+    .index('by_messageId', ['messageId'])
+    .index('by_sourceId', ['sourceId'])
+    .index('by_sessionId_sender', ['sessionId', 'sender.type', 'sender.id']),
+
   changeSets: defineTable(V.changeSetSchema)
     .index('by_streamId', ['streamId'])
     .index('by_groupId', ['groupId'])

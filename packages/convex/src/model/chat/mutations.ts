@@ -8,6 +8,7 @@ import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessage
 import * as Attachments from '../attachments/files'
 import { deleteLinkPreviewImages } from '../linkPreviews/records'
 import { allVersionParts, deleteVersions, getSegmentRow, invalidateCompletedHistory, listSelectedSegments, replaceSelectedContent, setSegmentParts } from '../messageContents'
+import { hasMessageScript } from '../messages'
 import { releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { cancelByMessage } from '../scheduledEvents'
@@ -18,6 +19,7 @@ import { collectToolOutputStorageIds } from '../stream/toolOutput'
 import { removeExecResultForBlob } from '../workspaceExec/resultRecords'
 import { assertRangeDeletable, requireEditable, requireMessageMutation } from './messageMutationGuards'
 import { clearAnnouncedMode } from './notes'
+import { removeQuoteLinks, replaceReplyQuotes } from './quoteLinks'
 import { forgetQuotedMessage } from './replies'
 
 export { assertRangeDeletable } from './messageMutationGuards'
@@ -74,6 +76,8 @@ export async function editMessagePart(
 
   const part = row.parts[args.partIndex]
   if (!isEditablePart(part)) error('Part is not editable', 400)
+  const { rewriteSource } = args
+  if (rewriteSource) verifyRewriteSource(rewriteSource, message, part.text, args.text)
   if (!args.text.trim()) return removeEditedPart(ctx, message, args)
 
   const parts = [...row.parts]
@@ -97,6 +101,20 @@ export async function editMessagePart(
   return false
 }
 
+function verifyRewriteSource(
+  source: NonNullable<EditMessagePartArgs['rewriteSource']>,
+  message: Doc<'messages'>,
+  original: string,
+  rewrite: string,
+) {
+  if (source.version !== message.selectedVersion || source.text !== original) {
+    error('This message changed. Select the text again.', 409)
+  }
+  if (hasMessageScript(rewrite)) {
+    error('A rewrite cannot run message scripts. Copy the preview to edit it manually.', 400)
+  }
+}
+
 async function removeEditedPart(
   ctx: AuthMutationCtx,
   message: Doc<'messages'>,
@@ -115,8 +133,8 @@ async function removeEditedPart(
 
 /** Clears the quote metadata. Content writes already invalidate history. */
 async function clearReplyQuote(ctx: AuthMutationCtx, message: Doc<'messages'>) {
-  if (!message.replyTo) return false
-  await ctx.db.patch(message._id, { replyTo: undefined })
+  if (!message.replyTo && !message.replyQuotes?.length) return false
+  await replaceReplyQuotes(ctx, message, [])
   return true
 }
 
@@ -393,6 +411,7 @@ async function deleteMessageDoc(
   await invalidateCompletedHistory(ctx, message)
   await deleteVersions(ctx, message._id)
   await forgetQuotedMessage(ctx, message._id)
+  if (message.replyQuotes) await removeQuoteLinks(ctx, message._id)
   await ctx.db.delete(message._id)
 }
 

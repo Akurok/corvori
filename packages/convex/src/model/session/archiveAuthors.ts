@@ -1,3 +1,4 @@
+import { MAX_REPLY_REFERENCES, replyQuotesFor } from '@cv/core/reply-quote'
 import { toOptionalName } from '@cv/core/utils/names'
 
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -16,8 +17,8 @@ export async function exportAuthors(
   messages: Doc<'messages'>[],
 ) {
   const bySender = new Map(
-    messages.flatMap(({ sender, replyTo }) =>
-      [sender, ...(replyTo ? [replyTo.sender] : [])].map(
+    messages.flatMap((message) =>
+      [message.sender, ...replyQuotesFor(message).map((quote) => quote.sender)].map(
         (ref) => [authorKey(ref), ref] as const,
       ),
     ),
@@ -75,12 +76,16 @@ export function normalizeArchive(payload: SessionArchive) {
     if (
       keys.size !== authors.length ||
       messages.some(
-        ({ authorKey, replyTo }) =>
-          !keys.has(authorKey) || (replyTo && !keys.has(replyTo.authorKey)),
+        (message) => !keys.has(message.authorKey)
+          || replyQuotesFor(message).some((quote) => !keys.has(quote.authorKey)),
       )
     ) {
       error('Invalid archive author references', 400)
     }
+    const invalidQuotes = messages.some(({ replyTo, replyQuotes }) =>
+      replyQuotes && (replyTo || replyQuotes.length > MAX_REPLY_REFERENCES)
+    )
+    if (invalidQuotes) error('Invalid archive reply references', 400)
     return { authors, messages }
   }
 

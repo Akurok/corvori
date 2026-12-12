@@ -1,3 +1,4 @@
+import { useAccountId } from '@/hooks/account-scope'
 import { useInvertSend } from '@/hooks/chat'
 import { type ComposerFileBatch, useComposerAttachments } from '@/hooks/chat/composer-attachments'
 import { useComposerCloseGuard } from '@/hooks/chat/composer-close-guard'
@@ -12,6 +13,7 @@ import type { PendingMessage } from '@/lib/chat'
 import type { CommandAvailabilityContext, CommandDefinition } from '@/lib/chat/commands'
 import { commandRegistry } from '@/lib/chat/commands'
 import { pasteComposerShellText, serializeComposerContent } from '@/lib/chat/composer-content'
+import { getReplyTargets, setReplyTargets } from '@/lib/chat/reply-target-store'
 import { handleSelectAllDelete } from '@/lib/editor-clear'
 import { isCovered } from '@/lib/focus-return'
 import { toast } from '@/lib/notifications'
@@ -132,6 +134,7 @@ export function ChatComposer({
   style,
   ...props
 }: ChatComposerProps) {
+  const userId = useAccountId()
   const shortcuts = useChatShortcuts()
   const invertSend = useInvertSend()
   const fullscreen = useFullscreenView(COMPOSER_FULLSCREEN_ID)
@@ -168,7 +171,10 @@ export function ChatComposer({
     draftKey,
     editorRef,
     inputRef,
-    onRestoreMessage: attachments.restoreAttachments,
+    onRestoreMessage: (pending) => {
+      attachments.restoreAttachments(pending)
+      if (draftKey && pending.replyQuotes) setReplyTargets(userId, draftKey, pending.replyQuotes)
+    },
     onTyping,
     canInsertStarter: attachments.isRestored && attachments.fileParts.length === 0,
     onAddFiles: () => dropZoneRef.current?.open(),
@@ -205,7 +211,8 @@ export function ChatComposer({
     ) return
     if (!isReady || !attachments.isRestored || sending) return
     recoveredMessage.current = failed.message
-    const canRestore = !hasContent && !failed.message.role && !failed.message.silent
+    const hasReply = Boolean(getReplyTargets(userId, draftKey))
+    const canRestore = !hasContent && !hasReply && !failed.message.role && !failed.message.silent
     if (canRestore && restorePendingMessage(failed.message)) {
       discardFailed(failed.message)
     }
@@ -215,6 +222,8 @@ export function ChatComposer({
     attachments.isRestored,
     sending,
     hasContent,
+    userId,
+    draftKey,
     restorePendingMessage,
     discardFailed,
   ])
@@ -314,9 +323,12 @@ export function ChatComposer({
     if (allowAttachmentEmbedding && hasOversizedClip) {
       toast.info('Audio and video files over 10 MiB stay local.')
     }
-    void send(pending, {
+    const replyQuotes = getReplyTargets(userId, draftKey)
+    const snapshot = replyQuotes ? { ...pending, replyQuotes } : pending
+    void send(snapshot, {
       restoreWhenEmpty: restoreFailedDraft,
       clearDraft: () => {
+        if (draftKey && replyQuotes) setReplyTargets(userId, draftKey)
         if (pending.files.length) setHideAttachmentExit(true)
         clearComposer()
         attachments.resetAttachments()
@@ -328,7 +340,8 @@ export function ChatComposer({
           if (!sameDocument || attachments.getRevision() !== clearedAttachments) {
             return false
           }
-          return restorePendingMessage(pending)
+          if (getReplyTargets(userId, draftKey)) return false
+          return restorePendingMessage(snapshot)
         }
       },
     })

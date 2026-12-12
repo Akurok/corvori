@@ -1,4 +1,9 @@
 /* --- Message layout: row gaps live in VirtualizedItem; block insets live in CollapsibleBlock. --- */
+.chat-transcript-column:has([data-replaces-native-selection]) ::selection {
+  background-color: transparent;
+  color: inherit;
+}
+
 @property --message-gutter {
   syntax: '<length>';
   inherits: true;
