@@ -2,20 +2,16 @@ import type { MessageRole } from '@/lib/chat'
 import { generateId } from '@/lib/utils'
 import type { Doc } from '@cv/convex/_generated/dataModel'
 import { minRole } from '@cv/convex/lib/roles'
-import * as ToolNames from '@cv/core/tool-names'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import type { MessageExtra } from '@cv/convex/model/chat/types'
+import * as ToolNames from '@cv/core/tool-names'
 import { settleUnansweredToolPart } from '@cv/core/utils/tool-parts'
 import type { FileUIPart, TextUIPart, UIMessage } from 'ai'
 import { isReasoningUIPart, isTextUIPart, isToolUIPart } from 'ai'
 
 import type { MessageStore } from './message-store'
 import { isOptimisticMessageId } from './message-uploads'
-import {
-  groupPartsCached,
-  isRenderablePartGroup,
-  isToolInFlight,
-} from './parts'
+import { groupPartsCached, isRenderablePartGroup, isToolInFlight } from './parts'
 import type { MessageRecord, PartMetadata } from './types'
 
 export type Message = UIMessage & { status: 'processing' | 'done' }
@@ -41,10 +37,9 @@ function convertDoc(doc: WindowMessage): ConvertedEntry {
   const cached = conversionCache.get(doc)
   if (cached) return cached
 
-  const parts =
-    doc.segments.length === 1
-      ? doc.segments[0].parts
-      : doc.segments.flatMap((segment) => segment.parts)
+  const parts = doc.segments.length === 1
+    ? doc.segments[0].parts
+    : doc.segments.flatMap((segment) => segment.parts)
 
   const message = {
     id: doc._id,
@@ -129,10 +124,10 @@ function pickMessageMetadata(
   }
 
   if (
-    result.recalledMemories === undefined &&
-    result.error === undefined &&
-    result.warnings === undefined &&
-    result.usage === undefined
+    result.recalledMemories === undefined
+    && result.error === undefined
+    && result.warnings === undefined
+    && result.usage === undefined
   ) {
     return undefined
   }
@@ -186,9 +181,9 @@ export function isMessageStreaming(
 
 export function isMessagePending(message: UIMessage): boolean {
   return (
-    message.role !== 'system' &&
-    (message as { status?: string }).status === 'processing' &&
-    !hasVisibleMessageContent(message)
+    message.role !== 'system'
+    && (message as { status?: string }).status === 'processing'
+    && !hasVisibleMessageContent(message)
   )
 }
 
@@ -209,9 +204,9 @@ export function isVisibleMessage(
 export function hasInFlightTool(message: UIMessage): boolean {
   return message.parts.some(
     (part) =>
-      isToolUIPart(part) &&
-      part.type !== 'dynamic-tool' &&
-      isToolInFlight(part),
+      isToolUIPart(part)
+      && part.type !== 'dynamic-tool'
+      && isToolInFlight(part),
   )
 }
 
@@ -226,9 +221,9 @@ export function runningShellSender(store: MessageStore): string | null {
 
   const running = message.parts.some(
     (part) =>
-      isToolUIPart(part) &&
-      part.type === ToolNames.SHELL_TOOL_PART_TYPE &&
-      isToolInFlight(part),
+      isToolUIPart(part)
+      && part.type === ToolNames.SHELL_TOOL_PART_TYPE
+      && isToolInFlight(part),
   )
   if (!running) return null
 
@@ -300,10 +295,7 @@ export function finalizeMessageParts<T extends UIMessage>(message: T): T {
   return { ...message, parts: parts as UIMessage['parts'] }
 }
 
-const messageText = new WeakMap<
-  UIMessage['parts'],
-  { text: string; count: number }
->()
+const messageText = new WeakMap<UIMessage['parts'], { text: string; count: number }>()
 
 function getMessageText(parts: UIMessage['parts']) {
   const cached = messageText.get(parts)
@@ -347,8 +339,9 @@ export function canMutateMessage(
 
   if (isSessionOwner || minRole(profile.role, 'moderator')) return true
   // Join/leave notices are a session record, not their participant's message
-  if (record?.type === 'presence' || record?.sender.type === 'archived')
+  if (record?.type === 'presence' || record?.sender.type === 'archived') {
     return false
+  }
 
   return record?.sender.type !== 'user' || record.sender.id === profile._id
 }
@@ -356,8 +349,8 @@ export function canMutateMessage(
 /** Pending messages cannot participate in an edit or deletion. */
 export function isPendingMessage(message: UIMessage): boolean {
   return (
-    isOptimisticMessageId(message.id) ||
-    (message as { status?: string }).status === 'processing'
+    isOptimisticMessageId(message.id)
+    || (message as { status?: string }).status === 'processing'
   )
 }
 

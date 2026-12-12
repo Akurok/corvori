@@ -2,6 +2,7 @@ import { AgentFiles } from '@/components/chat/skills/agent-files'
 import { AgentSkills } from '@/components/chat/skills/agent-skills'
 import { ToolkitSelection } from '@/components/chat/toolkits/toolkit-selection'
 import { AlertMessage, ConfirmDialog, Dialog, ErrorBoundary, type FallbackProps, LoadingOverlay, RippleButton, type RippleButtonProps, SettingsDialogTitle, SettingsFooter, SettingsSwitchButton, SettingsTabs } from '@/components/ui'
+import { ActivityIcon, BookOpenIcon, BotIcon, BrainIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
 import { useStableValue } from '@/hooks'
 import { useAccountId } from '@/hooks/account-scope'
 import { useAgentPromptSets, useEditingAgentId, useNewAgent, useOwnedAgent, useSettings, useTools } from '@/hooks/chat'
@@ -17,27 +18,28 @@ import { extractErrorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { ThemeScope } from '@/providers/theme-scope'
 import { clearBlockedMcpSelections } from '@cv/core/mcp-tool-selection'
-import { TASK_TOOL_NAME } from '@cv/core/tool-names'
-import { ActivityIcon, BookOpenIcon, BotIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
+import { SEARCH_MEMORIES_TOOL_NAME, TASK_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME } from '@cv/core/tool-names'
 import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 
 import { type AgentFormValues, agentToFormValues, EMPTY_AGENT_FORM, EMPTY_AGENT_PROMPT_SETS, newAgentFormValues } from './agent-form'
 import { AgentPicker } from './agent-picker'
 import { AppearanceSettings } from './appearance-settings'
-import { MemorySettings } from './memory-settings'
 import { BehaviorGeneralSettings } from './behavior-settings'
 import { ContextSettings } from './context-settings'
+import { MemorySettings } from './memory-settings'
 import { ProfileSettings } from './profile-settings'
 import { SubagentSettings } from './subagent-settings'
+import { enableBuiltinTool, toolSelectionState } from './tool-selection-state'
 import { ToolSettings } from './tool-settings'
 
 const AGENT_SETTINGS_TABS = [
   { value: 'profile', label: 'Profile', icon: UserIcon },
   { value: 'behavior', label: 'Behavior', icon: ActivityIcon },
+  { value: 'memories', label: 'Memories', icon: BrainIcon },
   { value: 'skills', label: 'Skills', icon: BookOpenIcon },
-  { value: 'toolkits', label: 'Toolkits', icon: ToolboxIcon },
   { value: 'tools', label: 'Tools', icon: WrenchIcon },
+  { value: 'toolkits', label: 'Toolkits', icon: ToolboxIcon },
   { value: 'subagents', label: 'Sub-agents', icon: NetworkIcon },
   { value: 'appearance', label: 'Appearance', icon: PaletteIcon },
 ]
@@ -135,9 +137,22 @@ function AgentSettingsDialog() {
   // Keep the previous while loading to avoid empty flashing. dprint-ignore
   const loading = !!agentId && (liveAgent === undefined || promptSets === undefined)
   const editingAgent = useStableValue(liveAgent, loading)
-  const skillAccessEnabled = editingAgent?.tools?.includes('skills') ?? false
-  const mcpAccessEnabled = editingAgent?.tools?.includes('mcp_access') ?? false
-  const taskEnabled = editingAgent?.tools?.includes(TASK_TOOL_NAME) ?? false
+  const { tools } = useTools()
+  const watchedTools = useWatch({ control: form.control, name: 'tools' })
+  const toolState = toolSelectionState(watchedTools, tools)
+
+  function toolEnabler(name: string) {
+    const next = enableBuiltinTool(name, toolState, tools)
+    return next
+      ? () => form.setValue('tools', next, { shouldDirty: true })
+      : undefined
+  }
+
+  const skillAccessEnabled = toolState.enabled.has('skills')
+  const mcpAccessEnabled = toolState.enabled.has('mcp_access')
+  const taskEnabled = toolState.enabled.has(TASK_TOOL_NAME)
+  const searchMemoriesEnabled = toolState.enabled.has(SEARCH_MEMORIES_TOOL_NAME)
+  const updateMemoryEnabled = toolState.enabled.has(UPDATE_MEMORY_TOOL_NAME)
 
   useEffect(() => {
     if (!open || loading) return
@@ -215,8 +230,6 @@ function AgentSettingsDialog() {
     pendingAvatar,
     avatarCleared,
   })
-
-  const { tools } = useTools()
 
   async function persist(draftValues: AgentFormValues) {
     const values = {
@@ -335,6 +348,7 @@ function AgentSettingsDialog() {
                   <SubagentSettings
                     control={form.control}
                     taskEnabled={taskEnabled}
+                    onEnableTask={toolEnabler(TASK_TOOL_NAME)}
                   />
                 </SettingsTabs.Content>
 
@@ -343,13 +357,23 @@ function AgentSettingsDialog() {
                     key={editorKey ?? 'none'}
                     control={form.control}
                   />
-                  <MemorySettings
-                    form={form}
-                    agentId={newAgent ? undefined : (agentId ?? undefined)}
-                  />
                   <ContextSettings control={form.control} />
                   <AgentFiles
                     agentId={newAgent ? undefined : (agentId ?? undefined)}
+                  />
+                </SettingsTabs.Content>
+
+                <SettingsTabs.Content
+                  value='memories'
+                  className='flex min-h-0 min-w-0 flex-col overflow-hidden'
+                >
+                  <MemorySettings
+                    control={form.control}
+                    agentId={newAgent ? undefined : (agentId ?? undefined)}
+                    searchMemoriesEnabled={searchMemoriesEnabled}
+                    updateMemoryEnabled={updateMemoryEnabled}
+                    onEnableSearchMemories={toolEnabler(SEARCH_MEMORIES_TOOL_NAME)}
+                    onEnableUpdateMemory={toolEnabler(UPDATE_MEMORY_TOOL_NAME)}
                   />
                 </SettingsTabs.Content>
 
@@ -360,8 +384,10 @@ function AgentSettingsDialog() {
                   <AgentSkills
                     agentId={newAgent ? undefined : (agentId ?? undefined)}
                     skillAccessEnabled={skillAccessEnabled}
+                    onEnableSkillAccess={toolEnabler('skills')}
                   />
                 </SettingsTabs.Content>
+
                 <SettingsTabs.Content
                   value='toolkits'
                   className='flex min-h-0 min-w-0 flex-col overflow-hidden'
@@ -370,8 +396,11 @@ function AgentSettingsDialog() {
                     agentId={newAgent ? undefined : (agentId ?? undefined)}
                     skillAccessEnabled={skillAccessEnabled}
                     mcpAccessEnabled={mcpAccessEnabled}
+                    onEnableSkillAccess={toolEnabler('skills')}
+                    onEnableMcpAccess={toolEnabler('mcp_access')}
                   />
                 </SettingsTabs.Content>
+
                 <SettingsTabs.Content value='appearance'>
                   <AppearanceSettings control={form.control} />
                 </SettingsTabs.Content>
@@ -397,9 +426,7 @@ function AgentSettingsDialog() {
         open={pendingAction?.open === true || closeGuard.pending}
         onOpenChange={(o) => {
           if (o) return
-          setPendingAction((pending) =>
-            pending ? { ...pending, open: false } : null
-          )
+          setPendingAction((pending) => pending ? { ...pending, open: false } : null)
           closeGuard.cancel()
         }}
         onOpenChangeComplete={(o) => {

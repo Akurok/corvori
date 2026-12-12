@@ -9,8 +9,7 @@ export const embeddingInput = z.object({
 
 async function loadEncoder() {
   const { pipeline } = await import('@huggingface/transformers')
-  const root = resolve(process.env.CHAT_DATA_DIR ?? '.data',
-    MEMORY_MODEL_DIRECTORY)
+  const root = resolve(process.env.CHAT_DATA_DIR ?? '.data', MEMORY_MODEL_DIRECTORY)
   return pipeline('feature-extraction', root, {
     local_files_only: true,
     device: 'cpu',
@@ -27,15 +26,15 @@ export async function embed({ kind, text }: z.infer<typeof embeddingInput>) {
     throw err
   })
   const run = await encoder
-  const result = await run(`${kind}: ${text}`, {
-    pooling: 'mean',
+  const input = kind === 'query' ? `query: ${text}` : text
+  const result = await run(input, {
+    pooling: 'cls',
     normalize: true,
   })
   const vector = Array.from(result.data, Number)
   if (
     vector.length !== MEMORY_VECTOR_DIMENSIONS || !vector.every(Number.isFinite)
-  ) {
-    throw new Error('Invalid embedding')
-  }
+  ) throw new Error('Invalid embedding')
+
   return vector
 }

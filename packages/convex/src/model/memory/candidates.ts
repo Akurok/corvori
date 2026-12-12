@@ -2,20 +2,15 @@ import { MEMORY_MODEL_REVISION } from '@cv/core/memory-model'
 import type { Infer } from 'convex/values'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
-import type { memoryCandidatesArgs } from '../../validators/memories'
-import { rankMemories } from './ranking'
+import type { memorySemanticResultsArgs } from '../../validators/memories'
 import { excerpt } from './records'
 
 export async function candidates(
   ctx: QueryCtx,
-  args: Infer<typeof memoryCandidatesArgs>,
+  args: Infer<typeof memorySemanticResultsArgs>,
 ) {
-  const words = args.keywords
-    ? await ctx.db.query('agentMemories').withSearchIndex('text',
-      q => q.search('text', args.keywords).eq('agentId', args.agentId)).take(10)
-    : []
   const semantic = await semanticRecords(ctx, args.agentId, args.hits)
-  return rankMemories([words.map(excerpt), semantic.map(excerpt)]).slice(0, 5)
+  return semantic.map(excerpt).slice(0, 5)
 }
 
 /** Resolves ranked hits whose vectors still represent the current record. */

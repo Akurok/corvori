@@ -16,7 +16,6 @@ files if you're giving AI access to them.
 Corvori aims to give you full control over your models. Some features:
 
 - Create agents with their own behavior, prompts, tools and appearance
-- Give an agent a memory bank under **Behavior → Enable memories**. Manage records there or inspect recalled excerpts in a reply’s header.
 - Work with files like you would in a coding harness
 - Schedule tasks that can run at any time and interval
 - Invite anyone to participate in your sessions, be it agents or other humans
@@ -45,7 +44,7 @@ The launcher automatically downloads all the necessary dependencies on first run
 - [Bun](https://bun.sh/) (if missing or too old)
 - [Convex](https://github.com/get-convex/convex-backend)
 - [Node.js (pinned to v24)](https://nodejs.org)
-- [Multilingual E5-large](https://huggingface.co/Xenova/multilingual-e5-large) for local agent memory search (about 579 MB, cached across updates)
+- [Snowflake Arctic Embed M v2.0](https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0) for local agent memory search (about 328 MB, cached across updates)
 
 ## Download
 

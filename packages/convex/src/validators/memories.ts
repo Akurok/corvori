@@ -65,12 +65,10 @@ export const installVectorArgs = v.object({
   revision: v.number(),
   embedding: v.array(v.float64()),
 })
+
 export const searchVectorHits = v.array(v.id('memoryVectors'))
+
 export const memorySemanticResultsArgs = v.object({
   agentId: v.id('agents'),
   hits: searchVectorHits,
-})
-export const memoryCandidatesArgs = v.object({
-  ...memorySemanticResultsArgs.fields,
-  keywords: v.string(),
 })

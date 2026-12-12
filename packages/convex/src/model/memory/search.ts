@@ -8,7 +8,7 @@ import type { ActionCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { IndexMemoryArgs, MemoryExcerpt, MemorySemanticSearchArgs } from '../../validators/memories'
 import { postSidecar } from '../sidecar'
-import { keywordQuery, semanticMatches } from './ranking'
+import { semanticMatches } from './ranking'
 
 async function vectorHits(
   ctx: ActionCtx,
@@ -54,13 +54,9 @@ export async function search(
 ): Promise<MemoryExcerpt[]> {
   if (!query.trim()) return []
   if (!await ctx.runQuery(internal.memories._hasRecords, { agentId })) return []
-  // Keep the full-text search available during a sidecar outage.
   const hits = await vectorHits(ctx, agentId, query, 10).catch(() => [])
-  return ctx.runQuery(internal.memories._candidates, {
-    agentId,
-    keywords: keywordQuery(query),
-    hits,
-  })
+  if (!hits.length) return []
+  return ctx.runQuery(internal.memories._candidates, { agentId, hits })
 }
 
 export async function indexMemory(
@@ -82,7 +78,9 @@ export async function indexMemory(
   } catch {
     // A restart or temporary outage must not leave the current revision unindexed.
     const attempt = Math.min((args.attempt ?? 0) + 1, 10)
-    await ctx.scheduler.runAfter(1000 * 2 ** attempt,
-      internal.actions.memories._index, { ...args, attempt })
+    await ctx.scheduler.runAfter(1000 * 2 ** attempt, internal.actions.memories._index, {
+      ...args,
+      attempt,
+    })
   }
 }

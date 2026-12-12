@@ -1,6 +1,6 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { saveRecall, searchAgent, toolChange } from '@cv/convex/model/memory/access'
-import { keywordQuery, recallExcerpts, semanticMatches } from '@cv/convex/model/memory/ranking'
+import { recallExcerpts, semanticMatches } from '@cv/convex/model/memory/ranking'
 import { changeMemory, installVector } from '@cv/convex/model/memory/records'
 import { mergeSegmentMetadata } from '@cv/convex/model/messageContents'
 import { MEMORY_VECTOR_DIMENSIONS } from '@cv/core/memory-model'
@@ -125,8 +125,12 @@ test('a reply freezes only current excerpts from its own bank, including an empt
 })
 
 test('automatic recall can be empty and bounds the context passed to the model', () => {
-  expect(semanticMatches([{ _score: 0.70 }])).toEqual([])
-  expect(keywordQuery('Can you tell me about the AURORA again?')).toBe('aurora')
+  expect(semanticMatches([{ _score: 0.15 }])).toEqual([])
+  expect(semanticMatches([{ _score: 0.23 }, { _score: 0.16 }])).toEqual([
+    { _score: 0.23 },
+  ])
+  expect(semanticMatches([{ _score: 0.62 }, { _score: 0.56 }, { _score: 0.48 }]))
+    .toEqual([{ _score: 0.62 }, { _score: 0.56 }])
   const records = Array.from({ length: 5 }, (_, i) => ({
     id: String(i) as Id<'agentMemories'>,
     text: 'x'.repeat(800),

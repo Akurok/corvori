@@ -1,6 +1,6 @@
-import { cn } from '@/lib/utils'
-import { type VariantProps, cva } from 'class-variance-authority'
 import { AlertCircleIcon, TriangleAlertIcon as AlertTriangleIcon, XIcon } from '@/components/ui/icons'
+import { cn } from '@/lib/utils'
+import { cva, type VariantProps } from 'class-variance-authority'
 
 export const alertVariants = cva('bg-background rounded-lg', {
   variants: {
@@ -29,12 +29,13 @@ export const alertContentVariants = cva(
   },
 )
 
-export type AlertMessageVariant = VariantProps<
-  typeof alertContentVariants
->['variant']
+export type AlertMessageVariant = VariantProps<typeof alertContentVariants>['variant']
 
-export type AlertMessageProps = React.ComponentProps<'div'> &
-  VariantProps<typeof alertVariants> & {
+export type AlertMessageProps =
+  & React.ComponentProps<'div'>
+  & VariantProps<typeof alertVariants>
+  & {
+    action?: React.ReactNode
     onDismiss?: () => void
     dismissible?: boolean
     contentClassName?: string
@@ -43,6 +44,7 @@ export type AlertMessageProps = React.ComponentProps<'div'> &
 
 export function AlertMessage({
   children,
+  action,
   onDismiss,
   className,
   contentClassName,
@@ -53,16 +55,14 @@ export function AlertMessage({
 }: AlertMessageProps) {
   return (
     <div
-      data-slot="alert-message"
+      data-slot='alert-message'
       className={cn(alertVariants({ variant }), className)}
       {...rest}
     >
       <div className={cn(alertContentVariants({ variant }), contentClassName)}>
-        {variant === 'warning' ? (
-          <AlertTriangleIcon className="size-4 shrink-0" />
-        ) : (
-          <AlertCircleIcon className="size-4 shrink-0" />
-        )}
+        {variant === 'warning'
+          ? <AlertTriangleIcon className='size-4 shrink-0' />
+          : <AlertCircleIcon className='size-4 shrink-0' />}
         <div
           className={cn(
             'h-fit max-h-30 flex-1 overflow-y-auto py-1',
@@ -71,18 +71,19 @@ export function AlertMessage({
         >
           {children}
         </div>
+        {action}
         {dismissible && (
           <button
-            type="button"
+            type='button'
             onClick={onDismiss}
             className={cn(
-              'rounded-full p-2 transition-colors',
+              'ml-auto rounded-full p-2 transition-colors',
               variant === 'warning' && 'hover:bg-warning/20',
               variant === 'error' && 'hover:bg-destructive/20',
             )}
-            aria-label="Dismiss error"
+            aria-label='Dismiss error'
           >
-            <XIcon className="size-3" />
+            <XIcon className='size-3' />
           </button>
         )}
       </div>

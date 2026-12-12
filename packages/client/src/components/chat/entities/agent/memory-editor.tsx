@@ -6,7 +6,7 @@ import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MemoryChange } from '@cv/convex/validators/memories'
 import { MEMORY_TEXT_LIMIT } from '@cv/core/memory-model'
 import { useMutation } from 'convex/react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 
 type MemoryBankProps = { agentId: Id<'agents'> }
 
@@ -26,9 +26,7 @@ export function NewMemory({ agentId }: MemoryBankProps) {
         onTextChange={setText}
         onSave={() => void add()}
       />
-      {error && (
-        <p role='alert' className='text-destructive text-sm'>{error}</p>
-      )}
+      {error && <p role='alert' className='text-destructive text-sm'>{error}</p>}
     </div>
   )
 }
@@ -87,7 +85,7 @@ function MemoryEditor({ text, busy, onTextChange, onSave, onCancel }: MemoryEdit
 type MemoryRowProps = MemoryBankProps & { record: Doc<'agentMemories'> }
 type MemoryDraft = Pick<Doc<'agentMemories'>, 'text' | 'revision'>
 
-export function MemoryRow({ agentId, record }: MemoryRowProps) {
+export const MemoryRow = memo(function MemoryRow({ agentId, record }: MemoryRowProps) {
   const [draft, setDraft] = useState<MemoryDraft>()
   const { change, busy, error, clearError } = useMemoryChange(agentId)
 
@@ -145,19 +143,21 @@ export function MemoryRow({ agentId, record }: MemoryRowProps) {
                 tooltip='Delete memory'
                 disabled={busy}
                 onClick={() =>
-                  void change({ kind: 'delete', id: record._id, revision: record.revision })}
+                  void change({
+                    kind: 'delete',
+                    id: record._id,
+                    revision: record.revision,
+                  })}
               >
                 <TrashIcon />
               </TooltipButton>
             </div>
           </div>
         )}
-      {error && (
-        <p role='alert' className='text-destructive text-sm'>{error}</p>
-      )}
+      {error && <p role='alert' className='text-destructive text-sm'>{error}</p>}
     </li>
   )
-}
+})
 
 function useMemoryChange(agentId: Id<'agents'>) {
   const mutate = useMutation(api.memories.change)

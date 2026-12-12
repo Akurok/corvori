@@ -5,13 +5,7 @@ import type { ModelMessage } from '@ai-sdk/provider-utils'
 import { error } from '../../errors'
 import { estimateTokens } from '../context'
 import { insertApprovalNoteMessages } from './historyApprovals'
-import {
-  type RequestToEstimate,
-  contextThreshold,
-  estimateMessageTokens,
-  estimateToolTokens,
-  requestToolDefinitions,
-} from './requestTokens'
+import { contextThreshold, estimateMessageTokens, estimateToolTokens, type RequestToEstimate, requestToolDefinitions } from './requestTokens'
 
 export type TrimHistoryOptions = RequestToEstimate & {
   contextWindow: number
@@ -31,7 +25,7 @@ export async function trimProviderHistory(
   recall?: RecallTrim,
 ) {
   const turns = groupTurns(history, recall).map((turn) =>
-    insertApprovalNoteMessages(turn, approvalNotes),
+    insertApprovalNoteMessages(turn, approvalNotes)
   )
   if (turns.length <= 1 && !fixed.enforceContextWindow && !recall?.pending) {
     return { messages: turns.flat() }
@@ -46,8 +40,7 @@ export async function trimProviderHistory(
       return costs.reduce((total, cost) => total + cost, 0)
     }),
   )
-  let total =
-    (await fixedTokens(fixed)) + costs.reduce((sum, cost) => sum + cost, 0)
+  let total = (await fixedTokens(fixed)) + costs.reduce((sum, cost) => sum + cost, 0)
   const threshold = contextThreshold(fixed.contextWindow)
   let start = 0
 
@@ -56,7 +49,8 @@ export async function trimProviderHistory(
   }
 
   if (fixed.enforceContextWindow && total > fixed.contextWindow) {
-    error('Operation instructions and required context exceed the model context window', 413) // prettier-ignore
+    error('Operation instructions and required context exceed the model context window',
+      413) // prettier-ignore
   }
 
   return {
@@ -73,8 +67,10 @@ function groupTurns(history: ModelMessage[], recall?: RecallTrim) {
   for (const [index, message] of history.entries()) {
     if (message.role === 'assistant') hasReply = true
     if (message.role === 'user' && hasReply && !recall?.notes.has(message)) {
-      turns.push(history.slice(start, index))
-      start = index
+      let split = index
+      while (split > start && history[split - 1].role === 'system') split--
+      turns.push(history.slice(start, split))
+      start = split
       hasReply = false
     }
   }
@@ -87,9 +83,7 @@ async function fixedTokens(request: RequestToEstimate) {
   const definitions = await requestToolDefinitions(request)
   const costs = await Promise.all([
     estimateTokens(request.systemPrompt ?? ''),
-    ...request.messages.map((message) =>
-      estimateMessageTokens(message),
-    ),
+    ...request.messages.map((message) => estimateMessageTokens(message)),
     ...definitions.map(estimateToolTokens),
   ])
   return costs.reduce((sum, cost) => sum + cost, 0)

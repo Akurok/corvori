@@ -1,45 +1,80 @@
-import { Dialog, RippleButton, SettingsList } from '@/components/ui'
+import { SettingsAlert, SettingsList } from '@/components/ui'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { Controller, type UseFormReturn } from 'react-hook-form'
+import { type Control, Controller } from 'react-hook-form'
 
 import type { AgentFormValues } from './agent-form'
 import { MemoryBank } from './memory-bank'
 
 type MemorySettingsProps = {
-  form: UseFormReturn<AgentFormValues>
+  control: Control<AgentFormValues>
   agentId?: Id<'agents'>
+  searchMemoriesEnabled: boolean
+  updateMemoryEnabled: boolean
+  onEnableSearchMemories?: () => void
+  onEnableUpdateMemory?: () => void
 }
 
-export function MemorySettings({ form, agentId }: MemorySettingsProps) {
+export function MemorySettings({
+  control,
+  agentId,
+  searchMemoriesEnabled,
+  updateMemoryEnabled,
+  onEnableSearchMemories,
+  onEnableUpdateMemory,
+}: MemorySettingsProps) {
   return (
-    <SettingsList>
-      <Controller
-        control={form.control}
-        name='memoriesEnabled'
-        render={({ field }) => (
-          <SettingsList.Switch
-            label='Enable automatic memory recalling'
-            checked={field.value === true}
-            description='Look up relevant memories before replying. People in shared chats can see recalled excerpts.'
-            onCheckedChange={field.onChange}
-          />
-        )}
-      />
-      {agentId && (
-        <SettingsList.Item label='Memory bank' unclickable unhoverable>
-          <Dialog>
-            <Dialog.Trigger
-              render={<RippleButton type='button' variant='outline' />}
+    <div className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'>
+      {!searchMemoriesEnabled && (
+        <SettingsAlert
+          variant='warning'
+          action={onEnableSearchMemories && (
+            <SettingsAlert.Action
+              aria-label='Enable Search memories'
+              onClick={onEnableSearchMemories}
             >
-              Manage memories
-            </Dialog.Trigger>
-            <Dialog.Content className='flex h-[min(37rem,calc(100dvh-2rem))] flex-col overflow-hidden'>
-              <Dialog.Title className='pr-8'>Agent memories</Dialog.Title>
-              <MemoryBank key={agentId} agentId={agentId} />
-            </Dialog.Content>
-          </Dialog>
-        </SettingsList.Item>
+              Enable
+            </SettingsAlert.Action>
+          )}
+        >
+          The tool needed to search memories is disabled.
+        </SettingsAlert>
       )}
-    </SettingsList>
+      {!updateMemoryEnabled && (
+        <SettingsAlert
+          variant='warning'
+          action={onEnableUpdateMemory && (
+            <SettingsAlert.Action
+              aria-label='Enable Update memory'
+              onClick={onEnableUpdateMemory}
+            >
+              Enable
+            </SettingsAlert.Action>
+          )}
+        >
+          The tool needed to manage memories is disabled.
+        </SettingsAlert>
+      )}
+      <SettingsList className='border-border/50 shrink-0 border-b'>
+        <Controller
+          control={control}
+          name='memoriesEnabled'
+          render={({ field }) => (
+            <SettingsList.Switch
+              label='Automatic memory recalling'
+              checked={field.value === true}
+              description='Look up relevant memories before the agent replies.'
+              onCheckedChange={field.onChange}
+            />
+          )}
+        />
+      </SettingsList>
+      {agentId
+        ? <MemoryBank key={agentId} agentId={agentId} />
+        : (
+          <p className='text-muted-foreground p-4 text-sm'>
+            Save this agent before managing memories.
+          </p>
+        )}
+    </div>
   )
 }

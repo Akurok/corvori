@@ -38,24 +38,24 @@ test.each([false, true])(
       const messages = initial.messages as WireMessage[]
       expect(messages.map((item) => item.role)).toEqual([
         'system',
+        'system',
+        'system',
         'user',
-        'system',
-        'system',
       ])
-      expect(JSON.stringify(messages[2].content)).toContain(
+      expect(JSON.stringify(messages[1].content)).toContain(
         'Linked source directories for \\"Repo\\"',
       )
-      expect(JSON.stringify(messages[2].content)).toContain('workspace://')
-      expect(JSON.stringify(messages[2].content)).toContain('session://')
-      expect(JSON.stringify(messages[3].content)).toContain(
+      expect(JSON.stringify(messages[1].content)).toContain('workspace://')
+      expect(JSON.stringify(messages[1].content)).toContain('session://')
+      expect(JSON.stringify(messages[2].content)).toContain(
         'Review this project',
       )
       if (personalFolder) {
-        expect(JSON.stringify(messages[2].content)).toContain(
+        expect(JSON.stringify(messages[1].content)).toContain(
           'Use `agent://` for long-term, cross-session storage.',
         )
       } else {
-        expect(JSON.stringify(messages[2].content)).not.toContain('agent://')
+        expect(JSON.stringify(messages[1].content)).not.toContain('agent://')
       }
       expect((await fixture.repeat())!.messages).toEqual(first.messages)
 

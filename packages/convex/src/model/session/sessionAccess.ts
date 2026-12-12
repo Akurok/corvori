@@ -33,9 +33,8 @@ export async function requireLinkedAgent(
 ) {
   const link = await ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', sessionId).eq('agentId', agentId),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', sessionId).eq('agentId', agentId))
     .unique()
 
   if (!link) error('Agent is not linked to this session', 409)

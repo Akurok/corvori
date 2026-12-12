@@ -1,6 +1,6 @@
 import { MEMORY_VECTOR_DIMENSIONS } from '@cv/core/memory-model'
-import { memorySchema, memoryVectorSchema } from './validators/memories'
 import { defineSchema, defineTable } from 'convex/server'
+import { memorySchema, memoryVectorSchema } from './validators/memories'
 
 import * as V from './validators'
 import { execResultSchema } from './validators/execResults'
@@ -8,7 +8,7 @@ import { runSchema, taskSchema } from './validators/scheduledTasks'
 
 const schemaValidation = true
 
-// prettier-ignore
+// dprint-ignore
 export default defineSchema({
   toolkits: defineTable(V.toolkitSchema)
     .index('by_ownerId', ['ownerId'])
@@ -87,12 +87,13 @@ export default defineSchema({
   agentMemories: defineTable(memorySchema)
     .index('by_agent_updated', ['agentId', 'updatedAt'])
     .searchIndex('text', { searchField: 'text', filterFields: ['agentId'] }),
+
   memoryVectors: defineTable(memoryVectorSchema)
     .index('by_memory', ['memoryId'])
     .vectorIndex('semantic', {
       vectorField: 'embedding',
       dimensions: MEMORY_VECTOR_DIMENSIONS,
-      filterFields: ['agentId'],
+      filterFields: ['agentId']
     }),
 
   agents: defineTable(V.agentSchema)

@@ -77,7 +77,9 @@ export async function changeMemory(
   } else {
     id = change.id
     const record = await ctx.db.get(id)
-    if (!record || record.agentId !== agentId) error('Memory not found', 404)
+    if (!record || record.agentId !== agentId) {
+      error('Memory not found', 404)
+    }
     if (record.revision !== change.revision) {
       error('Memory changed. Read the current record before editing.', 409)
     }
@@ -110,9 +112,8 @@ export async function installVector(
   if (
     args.embedding.length !== MEMORY_VECTOR_DIMENSIONS
     || !args.embedding.every(Number.isFinite)
-  ) {
-    error('Invalid embedding', 400)
-  }
+  ) error('Invalid embedding', 400)
+
   const existing = await vectorFor(ctx, args.id)
   const data = {
     agentId: record.agentId,

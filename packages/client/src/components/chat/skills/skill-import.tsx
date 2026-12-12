@@ -1,5 +1,5 @@
 import { WorkspacePickerDialog } from '@/components/chat/sessions/workspace-picker-dialog'
-import { AlertMessage, Input, RippleButton } from '@/components/ui'
+import { Input, RippleButton, SettingsAlert } from '@/components/ui'
 import { useFormDraft } from '@/hooks/chat/form-draft'
 import type { useAgentFileOperation } from '@/hooks/chat/skills'
 import { normalizeBrowserUrl } from '@/lib/auth/site-url'
@@ -101,7 +101,7 @@ export function SkillImport({
           {uploading ? 'Uploading…' : 'Upload ZIP'}
         </RippleButton>
       </div>
-      {error && <AlertMessage dismissible={false}>{error}</AlertMessage>}
+      {error && <SettingsAlert inline>{error}</SettingsAlert>}
       <input
         ref={fileInput}
         type='file'

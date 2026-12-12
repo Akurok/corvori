@@ -193,19 +193,20 @@ const exec = inline`
 
 const list = 'List all the available tools.'
 
-const info =
-  'Get the full current input schema and description of an enabled tool.'
+const info = 'Get the full current input schema and description of an enabled tool.'
 
 const sleep = inline`
   Wait for the specified number of seconds before continuing. Independent tool
   calls can continue during the wait.`
 
+const searchMemories = inline`Search your persistent memory bank for facts,
+  preferences or past decisions. Returns IDs and revisions for corrections.`
+
+const updateMemories = inline`Remember important information, decisions and useful
+  facts across conversations. To correct a memory, use search_memories first to
+  get its ID and current revision.`
+
 export const TOOL_DESCRIPTIONS = {
-  [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: inline`Search your persistent memory bank for
-    facts, preferences or past decisions. Returns IDs and revisions for corrections.`,
-  [ToolNames.UPDATE_MEMORY_TOOL_NAME]: inline`Remember durable preferences, decisions and
-    useful facts across conversations. Update existing records for corrections.
-    Forget a record when asked. Use its ID and current revision from recall or search.`,
   [ToolNames.EXEC_TOOL_NAME]: exec,
   [ToolNames.LIST_TOOL_NAME]: list,
   [ToolNames.INFO_TOOL_NAME]: info,
@@ -235,4 +236,6 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.CALL_MCP_TOOL_NAME]: callMcpTool,
   [ToolNames.MCP_PROTOCOL_TOOL_NAME]: mcpProtocol,
   [ToolNames.READ_MCP_OUTPUT_TOOL_NAME]: readMcpOutput,
+  [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: searchMemories,
+  [ToolNames.UPDATE_MEMORY_TOOL_NAME]: updateMemories,
 } as const

@@ -1,60 +1,71 @@
-import { InputGroup, RippleButton, SearchInput } from '@/components/ui'
-import { SearchIcon } from '@/components/ui/icons'
+import { RippleButton, SearchInput } from '@/components/ui'
 import { SegmentedSwitch } from '@/components/ui/segmented-switch'
 import { useDebouncedCallback } from '@/hooks/debounce'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import { MEMORY_PAGE_SIZE, MEMORY_TEXT_LIMIT } from '@cv/core/memory-model'
 import { errorMessage } from '@cv/core/utils/errors'
-import { useAction, usePaginatedQuery, useQuery } from 'convex/react'
-import { type ReactNode, useState } from 'react'
+import { usePaginatedQuery, useQuery } from 'convex-helpers/react/cache/hooks'
+import { useAction } from 'convex/react'
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { MemoryRow, NewMemory } from './memory-editor'
 
 type MemoryBankProps = { agentId: Id<'agents'> }
-const SEARCH_MIN_MEMORIES = 3
+
 const searchModes = [
   { value: 'keyword', label: 'Keyword' },
   { value: 'semantic', label: 'Semantic' },
 ] as const
+
 type SearchMode = (typeof searchModes)[number]['value']
+
+type SemanticRun =
+  | { status: 'idle' | 'searching' }
+  | { status: 'done'; hits: Id<'memoryVectors'>[] }
+  | { status: 'error'; message: string }
+
+type ActiveSemanticRun = Exclude<SemanticRun, { status: 'idle' }>
+
+const IDLE_RUN: SemanticRun = { status: 'idle' }
 
 export function MemoryBank({ agentId }: MemoryBankProps) {
   const [mode, setMode] = useState<SearchMode>('keyword')
   const [search, setSearch] = useState('')
-  const firstMemories = useQuery(api.memories.list, {
-    agentId,
-    paginationOpts: { cursor: null, numItems: SEARCH_MIN_MEMORIES },
-  })
-  const canSearch = (firstMemories?.page.length ?? 0) >= SEARCH_MIN_MEMORIES
-
-  if (!canSearch && (mode !== 'keyword' || search)) selectMode('keyword')
+  const [semanticRun, setSemanticRun] = useState<SemanticRun>(IDLE_RUN)
 
   function selectMode(next: SearchMode) {
     setMode(next)
     setSearch('')
+    setSemanticRun(IDLE_RUN)
   }
 
+  const activeSemanticRun = mode === 'semantic' && semanticRun.status !== 'idle'
+    ? semanticRun
+    : undefined
+
   return (
-    <div className='flex min-h-0 flex-1 flex-col gap-3'>
+    <div className='flex min-h-0 flex-1 flex-col gap-3 p-4'>
       <NewMemory agentId={agentId} />
-      {canSearch && (
-        <SegmentedSwitch
-          value={mode}
-          options={searchModes}
-          onChange={selectMode}
-          aria-label='Memory search mode'
-          className='self-start'
-        />
-      )}
-      {canSearch && mode === 'semantic'
-        ? <SemanticMemorySearch agentId={agentId} />
-        : (
-          <>
-            {canSearch && <KeywordMemorySearch onSearch={setSearch} />}
-            <MemoryList key={search} agentId={agentId} search={search} />
-          </>
-        )}
+      <SegmentedSwitch
+        value={mode}
+        options={searchModes}
+        onChange={selectMode}
+        aria-label='Memory search mode'
+        className='self-start'
+      />
+      {mode === 'semantic'
+        ? (
+          <SemanticMemorySearch
+            agentId={agentId}
+            busy={semanticRun.status === 'searching'}
+            onRunChange={setSemanticRun}
+          />
+        )
+        : <KeywordMemorySearch onSearch={setSearch} />}
+      {activeSemanticRun
+        ? <SemanticMemoryResults agentId={agentId} run={activeSemanticRun} />
+        : <MemoryList key={search} agentId={agentId} search={search} />}
     </div>
   )
 }
@@ -82,31 +93,36 @@ function KeywordMemorySearch({ onSearch }: { onSearch: (query: string) => void }
   )
 }
 
-type SemanticRun =
-  | { status: 'idle' | 'searching' }
-  | { status: 'done'; hits: Id<'memoryVectors'>[] }
-  | { status: 'error'; message: string }
+type SemanticMemorySearchProps = MemoryBankProps & {
+  busy: boolean
+  onRunChange: (run: SemanticRun) => void
+}
 
-function SemanticMemorySearch({ agentId }: MemoryBankProps) {
+function SemanticMemorySearch({
+  agentId,
+  busy,
+  onRunChange,
+}: SemanticMemorySearchProps) {
   const search = useAction(api.actions.memories.searchByMeaning)
   const [input, setInput] = useState('')
-  const [run, setRun] = useState<SemanticRun>({ status: 'idle' })
-  const query = input.trim()
-  const busy = run.status === 'searching'
+  const mountedRef = useRef(false)
 
-  const records = useQuery(
-    api.memories.semanticResults,
-    run.status === 'done' ? { agentId, hits: run.hits } : 'skip',
-  )
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
-  async function submit() {
+  async function submit(query: string) {
     if (!query || busy) return
-    setRun({ status: 'searching' })
+    onRunChange({ status: 'searching' })
     try {
       const hits = await search({ agentId, query })
-      setRun({ status: 'done', hits })
+      if (mountedRef.current) onRunChange({ status: 'done', hits })
     } catch (reason) {
-      setRun({
+      if (!mountedRef.current) return
+      onRunChange({
         status: 'error',
         message: errorMessage(reason) ?? 'Semantic search failed. Try again.',
       })
@@ -114,56 +130,50 @@ function SemanticMemorySearch({ agentId }: MemoryBankProps) {
   }
 
   return (
-    <>
-      <InputGroup className='shrink-0' disabled={busy}>
-        <InputGroup.Input
-          type='search'
-          aria-label='Semantic search'
-          placeholder='Search by meaning…'
-          maxLength={MEMORY_TEXT_LIMIT}
-          value={input}
-          className='pl-4'
-          onValueChange={(value) => {
-            setInput(value)
-            setRun({ status: 'idle' })
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-            event.preventDefault()
-            void submit()
-          }}
-        />
-        <InputGroup.Addon align='inline-end'>
-          <InputGroup.Button
-            aria-label='Search by meaning'
-            title='Search by meaning'
-            size='icon-sm'
-            variant='stealth'
-            disabled={!query}
-            onClick={() => void submit()}
-          >
-            <SearchIcon />
-          </InputGroup.Button>
-        </InputGroup.Addon>
-      </InputGroup>
-      {run.status === 'idle'
-        ? <MemoryList agentId={agentId} search='' />
-        : (
-          <MemoryResults agentId={agentId} records={records}>
-            {run.status === 'error'
-              ? <p role='alert' className='text-destructive py-3 text-sm'>{run.message}</p>
-              : !records?.length && (
-                <MemoryStatus>
-                  {records ? 'No semantically similar memories.' : 'Searching by meaning…'}
-                </MemoryStatus>
-              )}
-          </MemoryResults>
-        )}
-    </>
+    <SearchInput
+      className='shrink-0'
+      aria-label='Semantic search'
+      placeholder='Search by meaning…'
+      searchLabel='Search by meaning'
+      clearLabel='Clear semantic search'
+      maxLength={MEMORY_TEXT_LIMIT}
+      disabled={busy}
+      value={input}
+      onValueChange={(value) => {
+        setInput(value)
+        onRunChange(IDLE_RUN)
+      }}
+      onSearch={(query) => void submit(query)}
+    />
   )
 }
 
-function MemoryList({ agentId, search }: MemoryBankProps & { search: string }) {
+function SemanticMemoryResults({
+  agentId,
+  run,
+}: MemoryBankProps & { run: ActiveSemanticRun }) {
+  const records = useQuery(
+    api.memories.semanticResults,
+    run.status === 'done' ? { agentId, hits: run.hits } : 'skip',
+  )
+
+  return (
+    <MemoryResults agentId={agentId} records={records}>
+      {run.status === 'error'
+        ? <p role='alert' className='text-destructive py-3 text-sm'>{run.message}</p>
+        : !records?.length && (
+          <MemoryStatus>
+            {records ? 'No semantically similar memories.' : 'Searching by meaning…'}
+          </MemoryStatus>
+        )}
+    </MemoryResults>
+  )
+}
+
+const MemoryList = memo(function MemoryList({
+  agentId,
+  search,
+}: MemoryBankProps & { search: string }) {
   const { results, status, loadMore } = usePaginatedQuery(
     api.memories.list,
     { agentId, search },
@@ -195,7 +205,7 @@ function MemoryList({ agentId, search }: MemoryBankProps & { search: string }) {
       )}
     </MemoryResults>
   )
-}
+})
 
 type MemoryResultsProps = MemoryBankProps & {
   records?: Doc<'agentMemories'>[]
@@ -204,9 +214,9 @@ type MemoryResultsProps = MemoryBankProps & {
 
 function MemoryResults({ agentId, records, children }: MemoryResultsProps) {
   return (
-    <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain border-t'>
+    <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain'>
       {!!records?.length && (
-        <ul className='divide-y' aria-label='Saved memories'>
+        <ul aria-label='Saved memories'>
           {records.map((record) => (
             <MemoryRow key={record._id} agentId={agentId} record={record} />
           ))}

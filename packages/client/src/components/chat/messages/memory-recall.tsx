@@ -1,10 +1,18 @@
-import { Popover } from '@/components/ui'
+import { Popover, RippleButton } from '@/components/ui'
 import type { MemoryExcerpt } from '@cv/convex/validators/memories'
 
 export function MemoryRecall({ records }: { records: MemoryExcerpt[] }) {
   return (
     <Popover>
-      <Popover.Trigger className='text-muted-foreground hover:text-foreground rounded shrink-0 px-1 text-xs'>
+      <Popover.Trigger
+        render={
+          <RippleButton
+            variant='stealth'
+            size={null}
+            className='text-muted-foreground data-popup-open:bg-m3-surface-container-high -my-1 min-h-0 shrink-0 rounded-lg px-1.5 py-1 text-xs'
+          />
+        }
+      >
         Recalled {records.length} {records.length === 1 ? 'memory' : 'memories'}
       </Popover.Trigger>
       <Popover.Content

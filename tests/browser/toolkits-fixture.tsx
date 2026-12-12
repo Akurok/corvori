@@ -6,18 +6,7 @@ import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexProvider } from 'convex/react'
 import { useState } from 'react'
 
-import {
-  changeManifest,
-  completeConnectionCheck,
-  completeNextSkillSave,
-  failConnectionCheck,
-  failNextToolkitOperation,
-  failToolkitStartup,
-  holdSkillSaves,
-  observeManifestChanges,
-  toolkitEvents,
-  toolkitsClient,
-} from './toolkits-client'
+import { changeManifest, completeConnectionCheck, completeNextSkillSave, failConnectionCheck, failNextToolkitOperation, failToolkitStartup, holdSkillSaves, observeManifestChanges, toolkitEvents, toolkitsClient } from './toolkits-client'
 
 /** Exercises production components against a reactive configuration fixture. */
 export function ToolkitsFixture() {
@@ -27,12 +16,14 @@ export function ToolkitsFixture() {
   return (
     <ConvexProvider client={toolkitsClient}>
       <ConvexQueryCacheProvider>
-        <main className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
+        <main className='mx-auto flex max-w-3xl flex-col gap-4 p-6'>
           <ToolkitSettings />
           <ToolkitSelection
             agentId={'agent' as Id<'agents'>}
             skillAccessEnabled={skills}
             mcpAccessEnabled={mcp}
+            onEnableSkillAccess={() => setSkills(true)}
+            onEnableMcpAccess={() => setMcp(true)}
           />
           <button onClick={() => setSkills((enabled) => !enabled)}>
             Toggle Skills tool
@@ -59,7 +50,7 @@ export function ToolkitsFixture() {
           <button onClick={() => setEvents(toolkitEvents())}>
             Inspect toolkit events
           </button>
-          <output aria-label="Toolkit events">{events}</output>
+          <output aria-label='Toolkit events'>{events}</output>
         </main>
       </ConvexQueryCacheProvider>
     </ConvexProvider>

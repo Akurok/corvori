@@ -8,23 +8,23 @@ import { pipeline } from 'node:stream/promises'
 const files = [
   [
     'config.json',
-    792,
-    'b509e517b78bc01ce8fba4827592354df3fd1b3e077fe663fb58b6b7bddd0751',
+    971,
+    '2e0b386e7a826903b06c301f8d4dde2ac6279f7ccd3ea11f3911019a1ee0bc05',
   ],
   [
     'tokenizer_config.json',
-    418,
-    'efb5c0d09722e5fe59a462cd2a9976ee216d55b037597d997cd3fe833216da15',
+    1340,
+    '6f00514620aff01ba8b7291b2394e98daca5be264cb743805232d9ae27494b2a',
   ],
   [
     'tokenizer.json',
-    17082660,
-    '62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626',
+    17083009,
+    'f1cc44ad7faaeec47241864835473fd5403f2da94673f3f764a77ebcb0a803ec',
   ],
   [
     'onnx/model_quantized.onnx',
-    561768762,
-    '0a8d65db9a36f810ba5da15249f13145fcdc7890e6656f1fd38cd8b7c4db1fca',
+    310916060,
+    '03d923bb1850ebdccb068e2f3abd8aa43fe81c50d07d037ef103fe3d0fb78e3b',
   ],
 ] as const
 
@@ -39,10 +39,10 @@ export async function ensureEmbeddingModel(dataDir: string) {
     const staging = await mkdtemp(join(parent, '.download-'))
     try {
       console.log(
-        `Downloading E5-large ${file} (${Math.ceil(size / 1e6)} MB)...`,
+        `Downloading Snowflake Arctic Embed ${file} (${Math.ceil(size / 1e6)} MB)...`,
       )
       const url =
-        `https://huggingface.co/Xenova/multilingual-e5-large/resolve/${MEMORY_MODEL_REVISION}/${file}`
+        `https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0/resolve/${MEMORY_MODEL_REVISION}/${file}`
       const response = await fetch(url)
       if (!response.ok || !response.body) {
         throw new Error(`Model download failed (${response.status}): ${file}`)

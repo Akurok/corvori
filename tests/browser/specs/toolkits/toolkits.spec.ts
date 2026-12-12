@@ -1,21 +1,14 @@
 import { expect, test } from '@playwright/test'
 
-test('agent toolkit warnings identify each disabled capability', async ({
-  page,
-}) => {
+test('agent toolkit warnings identify each disabled capability', async ({ page }) => {
   await page.goto('/?fixture=toolkits')
   const skillsWarning = page.getByText(
-    'Toolkit skills are off for this agent.',
-    {
-      exact: false,
-    },
+    'Skills are disabled. Toolkit skills will be ignored.',
+    { exact: false },
   )
-  const mcpWarning = page.getByText(
-    'Toolkit MCP tools are off for this agent.',
-    {
-      exact: false,
-    },
-  )
+  const mcpWarning = page.getByText('MCP tools are disabled.', {
+    exact: false,
+  })
   const skills = page.getByRole('button', { name: 'Toggle Skills tool' })
   const mcp = page.getByRole('button', { name: 'Toggle MCP access' })
   await expect(skillsWarning).toHaveCount(0)
@@ -26,16 +19,14 @@ test('agent toolkit warnings identify each disabled capability', async ({
   await mcp.click()
   await expect(skillsWarning).toBeVisible()
   await expect(mcpWarning).toBeVisible()
-  await skills.click()
+  await page.getByRole('button', { name: 'Enable Skills' }).click()
   await expect(skillsWarning).toHaveCount(0)
   await expect(mcpWarning).toBeVisible()
-  await mcp.click()
+  await page.getByRole('button', { name: 'Enable MCP access' }).click()
   await expect(mcpWarning).toHaveCount(0)
 })
 
-test('agent toolkit actions handle failed saves and long names without horizontal overflow', async ({
-  page,
-}) => {
+test('agent toolkit actions handle failed saves and long names without horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 })
   await page.goto('/?fixture=toolkits')
   await page
@@ -73,9 +64,7 @@ test('agent toolkit actions handle failed saves and long names without horizonta
       row.locator('p').last(),
     ]) {
       await expect
-        .poll(() =>
-          element.evaluate((node) => node.scrollWidth <= node.clientWidth),
-        )
+        .poll(() => element.evaluate((node) => node.scrollWidth <= node.clientWidth))
         .toBe(true)
     }
     const bounds = await selection.boundingBox()
@@ -88,9 +77,7 @@ test('agent toolkit actions handle failed saves and long names without horizonta
   await expect(remove).toHaveCount(0)
 })
 
-test('skill switches update immediately without disabling cards and roll back failed saves', async ({
-  page,
-}) => {
+test('skill switches update immediately without disabling cards and roll back failed saves', async ({ page }) => {
   await page.goto('/?fixture=toolkits')
   await page
     .getByLabel('Toolkit directory', { exact: true })
@@ -148,9 +135,7 @@ test('skill switches update immediately without disabling cards and roll back fa
   await expect(card.getByRole('alert')).toHaveText('Fixture operation failed.')
 })
 
-test('linked toolkit activation and searchable agent selection', async ({
-  page,
-}) => {
+test('linked toolkit activation and searchable agent selection', async ({ page }) => {
   await page.goto('/?fixture=toolkits')
   await page
     .getByLabel('Toolkit directory', { exact: true })
@@ -262,9 +247,7 @@ test('linked toolkit activation and searchable agent selection', async ({
   await help.getByRole('button', { name: 'Close', exact: true }).click()
 })
 
-test('manifest refresh applies changes immediately and reports them beneath the button', async ({
-  page,
-}) => {
+test('manifest refresh applies changes immediately and reports them beneath the button', async ({ page }) => {
   await page.goto('/?fixture=toolkits')
   await page
     .getByLabel('Toolkit directory', { exact: true })
@@ -315,9 +298,7 @@ test('manifest refresh applies changes immediately and reports them beneath the 
   ).toHaveCount(0)
 })
 
-test('feedback stays beside its control and inside the affected toolkit', async ({
-  page,
-}) => {
+test('feedback stays beside its control and inside the affected toolkit', async ({ page }) => {
   await page.goto('/?fixture=toolkits')
   const root = page.getByLabel('Toolkit directory', { exact: true })
   const link = page.getByRole('button', { name: 'Link', exact: true })
@@ -390,9 +371,7 @@ test('feedback stays beside its control and inside the affected toolkit', async 
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
-test('toolkit settings show saved startup diagnostics and prepare a reconnect', async ({
-  page,
-}) => {
+test('toolkit settings show saved startup diagnostics and prepare a reconnect', async ({ page }) => {
   await page.goto('/?fixture=toolkits')
   await page
     .getByLabel('Toolkit directory', { exact: true })
@@ -445,9 +424,7 @@ test('toolkit connection checks surface startup output and can be retried', asyn
   await expect(check).toBeEnabled()
 })
 
-test('toolkit credential settings save hidden values without launching tools', async ({
-  page,
-}) => {
+test('toolkit credential settings save hidden values without launching tools', async ({ page }) => {
   await page.goto('/?fixture=toolkits')
   await page
     .getByLabel('Toolkit directory', { exact: true })

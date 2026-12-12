@@ -1,30 +1,11 @@
 import { SkillLibrary } from '@/components/chat/skills/skill-library'
 import { ToolkitSettings } from '@/components/chat/toolkits/toolkit-settings'
-import {
-  AlertMessage,
-  ConfirmDialog,
-  Dialog,
-  ErrorBoundary,
-  type FallbackProps,
-  LoadingOverlay,
-  RippleButton,
-  type RippleButtonProps,
-  SettingsDialogTitle,
-  SettingsFooter,
-  SettingsList,
-  SettingsSwitchButton,
-  SettingsTabs,
-} from '@/components/ui'
+import { AlertMessage, ConfirmDialog, Dialog, ErrorBoundary, type FallbackProps, LoadingOverlay, RippleButton, type RippleButtonProps, SettingsDialogTitle, SettingsFooter, SettingsList, SettingsSwitchButton, SettingsTabs } from '@/components/ui'
+import { ActivityIcon, BookOpenIcon, BotIcon, PaletteIcon, SettingsIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
 import { getFontFamily } from '@/fonts'
 import { useAccountId } from '@/hooks/account-scope'
 import { useAccountSecurity } from '@/hooks/account-security'
-import {
-  useMcpServers,
-  useModelProviders,
-  usePromptItems,
-  useReminderItems,
-  useSettings,
-} from '@/hooks/chat'
+import { useMcpServers, useModelProviders, usePromptItems, useReminderItems, useSettings } from '@/hooks/chat'
 import { useOpenAgentEditor } from '@/hooks/chat/agent-editor'
 import { useFormDraft } from '@/hooks/chat/form-draft'
 import { useSettingsSave } from '@/hooks/chat/settings-save'
@@ -38,36 +19,18 @@ import { cn } from '@/lib/utils'
 import { ThemeScope } from '@/providers/theme-scope'
 import { api } from '@cv/convex/_generated/api'
 import { useQuery } from 'convex/react'
-import {
-  ActivityIcon,
-  BookOpenIcon,
-  BotIcon,
-  PaletteIcon,
-  SettingsIcon,
-  ToolboxIcon,
-  UserIcon,
-  WrenchIcon,
-} from '@/components/ui/icons'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 
 import { ShellSettings } from '../shell-settings'
-import {
-  AccountLogoutConfirmation,
-  AccountSecurityForm,
-  AccountSecuritySettings,
-} from './account-security-settings'
+import { AccountLogoutConfirmation, AccountSecurityForm, AccountSecuritySettings } from './account-security-settings'
 import { AppearanceSettings } from './appearance-settings'
 import { BehaviorSettings } from './behavior-settings'
 import { McpSettings } from './mcp-settings'
 import { ModelSettings } from './model-settings'
 import { ProfileSettings } from './profile-settings'
 import type { SettingsFormValues } from './settings-schema'
-import {
-  defaultSettingsValues,
-  loadedSettingsValues,
-  withoutSecrets,
-} from './user-settings-values'
+import { defaultSettingsValues, loadedSettingsValues, withoutSecrets } from './user-settings-values'
 import { WebSearchSettings } from './web-search-settings'
 
 /** `?view=` segment owned by user settings; its value is the active tab. */
@@ -78,8 +41,8 @@ const USER_SETTINGS_TABS = [
   { value: 'behavior', label: 'Behavior', icon: ActivityIcon },
   { value: 'models', label: 'Models', icon: BotIcon },
   { value: 'skills', label: 'Skills', icon: BookOpenIcon },
-  { value: 'toolkits', label: 'Toolkits', icon: ToolboxIcon },
   { value: 'tools', label: 'Tools', icon: WrenchIcon },
+  { value: 'toolkits', label: 'Toolkits', icon: ToolboxIcon },
   { value: 'appearance', label: 'Appearance', icon: PaletteIcon },
 ]
 
@@ -97,17 +60,17 @@ export function ChatSettingsButton({
   return (
     <RippleButton
       {...props}
-      variant="stealth"
+      variant='stealth'
       size={!collapsed ? 'default' : 'icon'}
-      aria-label="Settings"
+      aria-label='Settings'
       onClick={(event) => {
         onClick?.(event)
         if (!event.defaultPrevented) view.open(USER_SETTINGS_DEFAULT_TAB)
       }}
       className={cn(
         'text-muted-foreground rounded-full',
-        !collapsed &&
-          'focus-visible:border-ring h-11 w-full justify-center font-bold focus-visible:border focus-visible:ring-0',
+        !collapsed
+          && 'focus-visible:border-ring h-11 w-full justify-center font-bold focus-visible:border focus-visible:ring-0',
       )}
     >
       <SettingsIcon />
@@ -131,7 +94,7 @@ function ChatSettingsFallback({ error }: FallbackProps) {
 
   return (
     <Dialog open={view.active} onOpenChange={(next) => !next && view.close()}>
-      <Dialog.Content className="max-w-md">
+      <Dialog.Content className='max-w-md'>
         <Dialog.Header>
           <Dialog.Title>Settings</Dialog.Title>
           <Dialog.Description>
@@ -249,8 +212,7 @@ function ChatSettingsDialog() {
     [previewing, previewUiFont],
   )
 
-  const isDirty =
-    form.formState.isDirty || pendingAvatar !== null || avatarCleared
+  const isDirty = form.formState.isDirty || pendingAvatar !== null || avatarCleared
 
   function discard() {
     form.reset()
@@ -342,16 +304,16 @@ function ChatSettingsDialog() {
         >
           <LoadingOverlay
             show={saving || security.pending}
-            className="bg-background/40 rounded-lg backdrop-blur-none"
+            className='bg-background/40 rounded-lg backdrop-blur-none'
           />
 
-          <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleApply}>
-            <Dialog.Header className="px-6 py-4">
+          <form className='flex min-h-0 flex-1 flex-col' onSubmit={handleApply}>
+            <Dialog.Header className='px-6 py-4'>
               <SettingsDialogTitle
                 section={activeTabLabel}
                 action={
                   <SettingsSwitchButton
-                    target="agent"
+                    target='agent'
                     disabled={saving || security.pending}
                     onClick={switchToAgents}
                   />
@@ -365,9 +327,9 @@ function ChatSettingsDialog() {
               onValueChange={(tab: string) => {
                 if (!security.pending) view.setValue(tab)
               }}
-              className="border-border min-h-0 flex-1 border-t"
+              className='border-border min-h-0 flex-1 border-t'
             >
-              <SettingsTabs.List className="border-border">
+              <SettingsTabs.List className='border-border'>
                 {USER_SETTINGS_TABS.map(({ value, label, icon: Icon }) => (
                   <SettingsTabs.Trigger
                     key={value}
@@ -380,7 +342,7 @@ function ChatSettingsDialog() {
                 ))}
               </SettingsTabs.List>
 
-              <SettingsTabs.Content value="user">
+              <SettingsTabs.Content value='user'>
                 <ProfileSettings
                   control={form.control}
                   avatarId={settings.avatarId}
@@ -392,39 +354,39 @@ function ChatSettingsDialog() {
                 <AccountSecuritySettings security={security} />
               </SettingsTabs.Content>
 
-              <SettingsTabs.Content value="behavior">
+              <SettingsTabs.Content value='behavior'>
                 <BehaviorSettings control={form.control} />
               </SettingsTabs.Content>
 
-              <SettingsTabs.Content value="toolkits">
+              <SettingsTabs.Content value='toolkits'>
                 <ToolkitSettings />
               </SettingsTabs.Content>
-              <SettingsTabs.Content value="appearance">
+              <SettingsTabs.Content value='appearance'>
                 <AppearanceSettings
                   control={form.control}
                   setValue={form.setValue}
                 />
               </SettingsTabs.Content>
 
-              <SettingsTabs.Content value="models">
+              <SettingsTabs.Content value='models'>
                 <ModelSettings providers={providerIds} form={form} />
               </SettingsTabs.Content>
 
               <SettingsTabs.Content
-                value="skills"
-                className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+                value='skills'
+                className='flex min-h-0 min-w-0 flex-col overflow-hidden'
               >
                 <SkillLibrary />
               </SettingsTabs.Content>
-              <SettingsTabs.Content value="tools">
+              <SettingsTabs.Content value='tools'>
                 <SettingsList>
                   <Controller
                     control={form.control}
-                    name="allowInteractiveShells"
+                    name='allowInteractiveShells'
                     render={({ field }) => (
                       <SettingsList.Switch
-                        label="Allow interactive shells for agents"
-                        description="Allow commands run by agents to wait for your input."
+                        label='Allow interactive shells for agents'
+                        description='Allow commands run by agents to wait for your input.'
                         checked={field.value}
                         onCheckedChange={field.onChange}
                       />
@@ -433,7 +395,7 @@ function ChatSettingsDialog() {
                 </SettingsList>
                 <Controller
                   control={form.control}
-                  name="shell"
+                  name='shell'
                   render={({ field }) => (
                     <ShellSettings
                       value={field.value}
@@ -465,27 +427,21 @@ function ChatSettingsDialog() {
           setSwitchPending(false)
           closeGuard.cancel()
         }}
-        variant="destructive"
-        title={
-          switchPending ? 'Save changes before switching?' : 'Discard changes?'
-        }
-        description={
-          switchPending
-            ? 'You have unsaved changes to your settings.'
-            : 'Your unsaved changes will be lost.'
-        }
-        confirmText="Discard"
-        cancelText="Keep editing"
+        variant='destructive'
+        title={switchPending ? 'Save changes before switching?' : 'Discard changes?'}
+        description={switchPending
+          ? 'You have unsaved changes to your settings.'
+          : 'Your unsaved changes will be lost.'}
+        confirmText='Discard'
+        cancelText='Keep editing'
         onConfirm={switchPending ? discardAndSwitch : closeGuard.confirm}
-        extraAction={
-          switchPending
-            ? {
-                text: 'Save',
-                variant: 'primary',
-                onConfirm: saveAndSwitch,
-              }
-            : undefined
-        }
+        extraAction={switchPending
+          ? {
+            text: 'Save',
+            variant: 'primary',
+            onConfirm: saveAndSwitch,
+          }
+          : undefined}
       />
       <AccountLogoutConfirmation security={security} />
     </Dialog>

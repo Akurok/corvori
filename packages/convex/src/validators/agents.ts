@@ -1,11 +1,7 @@
 import { paginationOptsValidator } from 'convex/server'
 import { type Infer, v } from 'convex/values'
 
-import {
-  promptItemValidator,
-  promptOrderRefValidator,
-  promptValidator,
-} from './prompts'
+import { promptItemValidator, promptOrderRefValidator, promptValidator } from './prompts'
 import { reasoningEffortValidator } from './providers'
 import { reminderPromptValidator } from './reminders'
 import { overridableFields } from './settings'

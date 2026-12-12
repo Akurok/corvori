@@ -62,7 +62,8 @@ function fixture() {
       expect(getFunctionName(ref)).toBe('memories:_saveRecall')
       return saveRecall(f.ctx, args.execution, args.recalled)
     },
-    vectorSearch: async () => [],
+    vectorSearch: async () =>
+      matches.length ? [{ _id: 'vec-1' as Id<'memoryVectors'>, _score: 0.9 }] : [],
   } as unknown as ActionCtx
 
   async function message(text: string, fields: Partial<Doc<'messages'>> = {}) {
@@ -88,7 +89,9 @@ function fixture() {
     return reply
   }
 
-  function setActiveReply(reply: { messageId: Id<'messages'>; contentId: Id<'messageContents'> }) {
+  function setActiveReply(
+    reply: { messageId: Id<'messages'>; contentId: Id<'messageContents'> },
+  ) {
     stream.state.processingMessageId = reply.messageId
     stream.state.processingContentId = reply.contentId
   }
@@ -148,7 +151,9 @@ function fixture() {
     request,
     memory,
     edit,
-    get searchCount() { return searchCount },
+    get searchCount() {
+      return searchCount
+    },
     rank: (...excerpts: MemoryExcerpt[]) => {
       matches = excerpts
     },
@@ -161,6 +166,16 @@ test('replays the original request prefix and fills its new recall from unseen m
   const original = await f.memory('Original snapshot')
   f.rank(original)
   const initial = await f.request()
+  expect(initial).toEqual([
+    {
+      role: 'system',
+      content: '<system-note>\nRelevant memories:\n- Original snapshot\n</system-note>',
+    },
+    {
+      role: 'user',
+      content: [{ type: 'text', text: 'Initial question' }],
+    },
+  ])
   await f.db.patch(first.contentId, {
     parts: [{
       type: 'tool-search_memories',

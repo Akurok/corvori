@@ -57,8 +57,7 @@ export async function _compactAtThreshold(
   if (args.environment) {
     await patchState(ctx, stream.sessionId, { environment: args.environment })
   }
-  const { queue, entry: manual } = await readQueuedCompaction(ctx,
-    stream.sessionId)
+  const { queue, entry: manual } = await readQueuedCompaction(ctx, stream.sessionId)
   if (manual) {
     await removeQueuedCompactions(ctx, stream.sessionId, queue, manual)
   }
@@ -120,9 +119,7 @@ export async function settledCompactionOutput(
   return { message, row, hasOutput }
 }
 
-type CompactionOutput = NonNullable<
-  Awaited<ReturnType<typeof settledCompactionOutput>>
->
+type CompactionOutput = NonNullable<Awaited<ReturnType<typeof settledCompactionOutput>>>
 
 export async function compactionSnapshot(
   ctx: MutationCtx,
@@ -172,9 +169,7 @@ async function findCompactionBoundary(
     .first()
 }
 
-type CompactionSnapshot = NonNullable<
-  Awaited<ReturnType<typeof compactionSnapshot>>
->
+type CompactionSnapshot = NonNullable<Awaited<ReturnType<typeof compactionSnapshot>>>
 
 export async function startStepCompaction(
   ctx: MutationCtx,

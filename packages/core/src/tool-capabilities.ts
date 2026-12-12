@@ -3,20 +3,6 @@ import * as ToolNames from './tool-names'
 /** One opt-in setting for each coherent built-in workflow. */
 export const TOOL_CAPABILITIES = [
   {
-    name: ToolNames.SEARCH_MEMORIES_TOOL_NAME,
-    label: 'Search memories',
-    description: 'Look up records in this agent’s memory bank.',
-    category: 'memory',
-    tools: [ToolNames.SEARCH_MEMORIES_TOOL_NAME],
-  },
-  {
-    name: ToolNames.UPDATE_MEMORY_TOOL_NAME,
-    label: 'Update memory',
-    description: 'Save, correct, or forget records in this agent’s memory bank.',
-    category: 'memory',
-    tools: [ToolNames.UPDATE_MEMORY_TOOL_NAME],
-  },
-  {
     name: ToolNames.ASK_TOOL_NAME,
     label: 'Ask questions',
     description: 'Ask you for decisions when needed.',
@@ -43,6 +29,20 @@ export const TOOL_CAPABILITIES = [
     description: 'Copy and present attachments.',
     category: 'general',
     tools: [ToolNames.COPY_ATTACHMENT_TOOL_NAME, ToolNames.ATTACH_FILE_TOOL_NAME],
+  },
+  {
+    name: ToolNames.SEARCH_MEMORIES_TOOL_NAME,
+    label: 'Search memories',
+    description: 'Look up memories from past interactions.',
+    category: 'memory',
+    tools: [ToolNames.SEARCH_MEMORIES_TOOL_NAME],
+  },
+  {
+    name: ToolNames.UPDATE_MEMORY_TOOL_NAME,
+    label: 'Update memory',
+    description: 'Save, correct, or forget a memory.',
+    category: 'memory',
+    tools: [ToolNames.UPDATE_MEMORY_TOOL_NAME],
   },
   {
     name: ToolNames.TASK_TOOL_NAME,
