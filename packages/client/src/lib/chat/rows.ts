@@ -13,6 +13,7 @@ import {
   groupPartIndices,
   groupPartsCached,
 } from './parts'
+import type { PendingPlan, PresentedPlan } from './presented-plan'
 import {
   isTranscriptDivider,
   messageSenderKey,
@@ -38,6 +39,15 @@ type MessageRowKind =
       key: string
       messageId: string
       reasoning?: ReasoningAddress
+      grouped?: boolean
+    }
+  | {
+      kind: 'plan'
+      key: string
+      messageId: string
+      segmentIndex: number
+      groupIndex: number
+      plan: PresentedPlan
       grouped?: boolean
     }
   | {
@@ -177,6 +187,7 @@ export type BuildRowsOptions = {
   /** Collapse consecutive messages by the same sender under one header. */
   groupBySender?: boolean
   resolveWorkId?: ResolveWorkId
+  pendingPlan?: PendingPlan
 }
 
 /** Whether a message footer has controls, an error, or timing to display. */
@@ -229,7 +240,7 @@ export function buildRows(
   getMessage: (id: string) => UIMessage | null,
   getMessageMetadata: (id: string) => MessageRecord | undefined,
   getPartMetadata: (id: string) => PartMetadata | undefined = () => undefined,
-  { groupBySender = false, resolveWorkId }: BuildRowsOptions = {},
+  { groupBySender = false, resolveWorkId, pendingPlan }: BuildRowsOptions = {},
 ): MessageRow[] {
   const rows: MessageRow[] = []
   let previousSenderKey: string | null = null
@@ -281,7 +292,10 @@ export function buildRows(
 
     const slices = segmentGroupsFor(message, meta)
     const reasoning = !meta?.type ? latestReasoning(id, slices) : undefined
-    const layout = buildWorkLayout(message, meta, slices, resolveWorkId)
+    const layout = buildWorkLayout(message, meta, slices, resolveWorkId, {
+      draft: pendingPlan?.messageId === id ? pendingPlan.content : undefined,
+      toolErrors: getPartMetadata(id)?.toolErrors,
+    })
     // The send's text can move to a new segment when other parts are inserted.
     const sentText =
       clientSendId === undefined || meta?.hasNewerSegments
@@ -369,6 +383,17 @@ export function buildRows(
         }),
         ...(first && grouped && { grouped }),
       })
+      if (entry.planAfter) {
+        rows.push({
+          kind: 'plan',
+          key: `plan:${renderId}:${blockKey}`,
+          messageId: id,
+          segmentIndex: entry.segmentIndex,
+          groupIndex: entry.groupIndex,
+          plan: entry.planAfter,
+          ...senderGroup,
+        })
+      }
       first = false
     }
 

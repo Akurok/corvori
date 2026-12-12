@@ -271,6 +271,11 @@ describe('plan approval timing', () => {
       approved: true,
     })
 
+    expect(docs.get('content_1')?.parts).toMatchObject([{
+      state: 'approval-responded',
+      presentedPlan: '# Plan',
+    }])
+
     const planApproved = events.findIndex(
       ({ id, patch }) => id === 'plan_1' && patch.status === 'approved',
     )

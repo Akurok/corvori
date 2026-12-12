@@ -221,7 +221,6 @@ function ShellCommandBlock({
       forceError={forceError}
       autoExpand={interactive || alwaysExpand}
       shimmer={false}
-      surface='inset-row'
       noErrorText={showTerminal || Boolean(fallbackText)}
       dense={dense}
       label={(failed) => (

@@ -20,6 +20,7 @@ import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type { UIMessage } from 'ai'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
+import { usePendingPlan } from './pending-plan'
 import { useSessionJobs } from './terminals'
 import { useIsWorkspaceAdmin } from './tools'
 
@@ -43,6 +44,7 @@ export function ChatMessagesProvider({ children }: { children: ReactNode }) {
     )
     return { ...conversion, messages: filtered }
   }, [messages])
+  const pendingPlan = usePendingPlan(session?._id, converted.messages)
 
   const groupBySender = settings?.groupBySender
     ?? DEFAULT_SETTINGS.groupBySender
@@ -55,8 +57,9 @@ export function ChatMessagesProvider({ children }: { children: ReactNode }) {
       messageMetaByMessage: converted.byId,
       partMetaByMessage: converted.partMetaById,
       groupBySender,
+      pendingPlan,
     })
-  }, [store, converted, controls, meta, groupBySender])
+  }, [store, converted, controls, meta, groupBySender, pendingPlan])
 
   return (
     <MessageStoreContext.Provider value={store}>

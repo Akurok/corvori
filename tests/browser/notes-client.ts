@@ -27,6 +27,7 @@ import { messagePosition } from '@cv/core/message-position'
 import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
+import { formatApprovedPlan } from '@cv/core/utils/presented-plan'
 import { type UIMessage, isFileUIPart } from 'ai'
 import type { OptimisticLocalStore } from 'convex/browser'
 import { ConvexReactClient } from 'convex/react'
@@ -437,13 +438,21 @@ function initialMessages() {
 function planTranscriptMessages() {
   const prompt = message('plan-request', 1)
   const work = message('work', 2)
-  work.segments[0].parts.push({
-    type: 'tool-exit_plan_mode',
-    toolCallId: 'present-plan',
-    state: 'output-available',
-    input: {},
-    output: 'Plan presented',
-  })
+  const withEdits = params.has('planWrites')
+  if (withEdits) {
+    work.segments[0].parts.unshift(...planWriteAttempts())
+  }
+  if (params.has('planApproval')) work.status = 'processing'
+  work.segments[0].parts.push(planPresentation(withEdits))
+  if (withEdits) {
+    work.segments[0].parts.push({
+      type: 'tool-read_file',
+      toolCallId: 'after-plan',
+      state: 'output-available',
+      input: { path: 'report.md' },
+      output: 'Final report',
+    })
+  }
   const followup = message('plan-followup', 3)
   const snapshots = [
     [prompt, 'draft'],
@@ -461,6 +470,68 @@ function planTranscriptMessages() {
     message('skills', 1.2, 'skills'),
     work,
     followup,
+  ]
+}
+
+function planPresentation(long: boolean): UIMessage['parts'][number] {
+  const call = {
+    type: 'tool-exit_plan_mode' as const,
+    toolCallId: 'present-plan',
+    input: {},
+  }
+  if (params.has('planApproval')) {
+    return { ...call, state: 'approval-requested', approval: { id: 'plan' } }
+  }
+  return {
+    ...call,
+    state: 'output-available',
+    output: formatApprovedPlan(long ? longTranscriptPlan() : 'Original plan'),
+  }
+}
+
+function longTranscriptPlan() {
+  return [
+    '# Original plan',
+    'Check review status and CI for every pull request.',
+    'Group the pull requests by their next action.',
+    'Record any blockers and link to each pull request.',
+    'Publish the report after verifying the links.',
+  ].join('\n\n')
+}
+
+function planWriteAttempts(): (UIMessage['parts'][number] | ReasoningPart)[] {
+  return [
+    {
+      type: 'tool-write_plan',
+      toolCallId: 'failed-plan-write',
+      state: 'output-error',
+      input: { content: '' },
+      errorText: 'The plan is empty.',
+    },
+    {
+      type: 'reasoning',
+      text: 'Fill in the missing plan.',
+      duration: 7_000,
+    },
+    {
+      type: 'tool-write_plan',
+      toolCallId: 'plan-write',
+      state: 'output-available',
+      input: { content: 'Original plan' },
+      output: 'Plan saved',
+    },
+    {
+      type: 'reasoning',
+      text: 'Check the file before presenting the plan.',
+      duration: 10_000,
+    },
+    {
+      type: 'tool-edit_plan',
+      toolCallId: 'edit-plan',
+      state: 'output-available',
+      input: { edits: [{ oldText: 'First draft', newText: 'Original plan' }] },
+      output: 'Plan updated.',
+    },
   ]
 }
 

@@ -371,7 +371,7 @@ function VirtualizedItem({
       data-row-key={row?.key}
       data-note-group-id={noteGroupId}
       data-work-id={row?.kind === 'group' ? row.workId : undefined}
-      data-segment-index={row?.kind === 'group' ? row.segmentIndex : undefined}
+      data-segment-index={row?.kind === 'group' || row?.kind === 'plan' ? row.segmentIndex : undefined}
       style={overhang}
     >
       {row?.kind === 'group' && row.workId

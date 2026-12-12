@@ -5,7 +5,7 @@ import { type MessageRow, segmentGroupsFor } from './rows'
 
 /** A content address that survives rebuilding rows after a reload. */
 export type ScrollRowAddress =
-  | { kind: 'group'; segmentIndex: number; groupIndex: number }
+  | { kind: 'group' | 'plan'; segmentIndex: number; groupIndex: number }
   | { kind: 'work'; segmentIndex: number; toolCallId: string }
 
 type MessageReader = Pick<MessageStore, 'getMessage' | 'getMessageMetadata'>
@@ -15,9 +15,9 @@ export function scrollRowAddress(
   row: MessageRow,
   reader: MessageReader,
 ): ScrollRowAddress | undefined {
-  if (row.kind === 'group') {
+  if (row.kind === 'group' || row.kind === 'plan') {
     return {
-      kind: 'group',
+      kind: row.kind,
       segmentIndex: row.segmentIndex,
       groupIndex: row.groupIndex,
     }
@@ -50,6 +50,11 @@ export function findScrollContentRow(
   messageId: string,
   address: ScrollRowAddress,
 ): MessageRow | undefined {
+  if (address.kind === 'plan') {
+    return rows.find((row) => row.kind === 'plan' && row.messageId === messageId
+      && row.segmentIndex === address.segmentIndex
+      && row.groupIndex === address.groupIndex)
+  }
   let enclosingWork: MessageRow | undefined
   let reasoningHeader: MessageRow | undefined
 

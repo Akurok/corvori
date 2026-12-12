@@ -5,7 +5,7 @@ import { expectAnchoredExpansion } from '../../transcript-expansion'
 test('shows plan snapshots and the presented plan with work collapsed', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 950 })
   await page.goto('/?fixture=notes&id=notes&planTranscript&composer')
-  const work = page.getByRole('button', { name: 'Expand work: Read 1 file' })
+  const work = page.getByRole('button', { name: /^Expand work: Read 1 file/ })
   await expect(work).toHaveAttribute('aria-expanded', 'false')
   const prompt = page.getByText('Content for plan-request', { exact: true })
   const draft = page.getByText('Plan (draft)', { exact: true })
@@ -20,9 +20,60 @@ test('shows plan snapshots and the presented plan with work collapsed', async ({
   )
   await expect(page.getByRole('button', { name: 'Skills updated' }))
     .toBeVisible()
-  await expect(presented).toHaveText('Original plan')
+  await expect(presented.getByText('Original plan', { exact: true })).toBeVisible()
   await expect(presented).toBeVisible()
   await expect(approved).toBeVisible()
+})
+
+test('shows the draft plan while its presentation is awaiting approval', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&planTranscript&composer&planApproval')
+  const work = page.getByRole('button', { name: /^Expand work: Read 1 file/ })
+  await expect(work).toHaveAttribute('aria-expanded', 'false')
+  const plan = page.locator('[data-slot="plan-block"]')
+  await expect(plan.getByText('Original plan', { exact: true })).toBeVisible()
+})
+
+test('keeps plan edits in work and presents the plan as a separate preview', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 950 })
+  await page.goto('/?fixture=notes&id=notes&planTranscript&composer&planWrites')
+  const work = page.locator('[data-slot="work-block"]')
+  const presented = page.locator('[data-slot="plan-block"]')
+  const header = presented.getByRole('button', { name: 'Plan', exact: true })
+  await expect(work).toHaveCount(2)
+  const bounds = await Promise.all([work.first(), presented, work.last()].map((item) => item.boundingBox()))
+  expect(bounds[0]!.y).toBeLessThan(bounds[1]!.y)
+  expect(bounds[1]!.y).toBeLessThan(bounds[2]!.y)
+  await expect(header).toHaveAttribute('aria-expanded', 'false')
+  const chevron = header.locator('svg').last()
+  await expect(chevron).toHaveCSS('opacity', '0')
+  await header.hover()
+  await expect(chevron).toHaveCSS('opacity', '1')
+
+  const expand = presented.getByRole('button', { name: 'Expand', exact: true })
+  const previewHeight = (await presented.boundingBox())!.height
+  await expand.click()
+  await expect(header).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(async () => (await presented.boundingBox())!.height)
+    .toBeGreaterThan(previewHeight)
+  await expect(presented.getByRole('button', { name: 'Collapse' })).toBeVisible()
+  await header.click()
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+
+  await work.first().click()
+  const thought = page.getByRole('button', { name: 'Thought for 7.0s' })
+  const failed = page.getByRole('button', { name: 'Planning failed' })
+  const saved = page.locator('[data-tool-call-id="plan-write"] [data-block-trigger]')
+  await expect(thought).toBeVisible()
+  await expect(page.locator('[data-tool-call-id="edit-plan"]')).toHaveText('Planning')
+  await expect(page.locator('[data-tool-call-id="present-plan"]')).toHaveText('Planning')
+  await expect(page.locator('[data-tool-call-id="after-plan"]')).toHaveCount(0)
+
+  const iconX = async (trigger: Locator) =>
+    (await trigger.locator('svg').first().boundingBox())!.x
+
+  const thoughtX = await iconX(thought)
+  expect(await iconX(failed)).toBeCloseTo(thoughtX, 0)
+  expect(await iconX(saved)).toBeCloseTo(thoughtX, 0)
 })
 
 test('keeps old names in the transcript and search while avatars update', async ({ page }) => {

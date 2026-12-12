@@ -70,6 +70,7 @@ export function hasVisiblePageContent(
       case 'context-reset':
       case 'presence':
       case 'reply':
+      case 'plan':
         return true
       case 'footer':
         return Boolean(record.metadata?.error)
@@ -103,11 +104,12 @@ function rowIsBeyondBoundary(
   edge: PageBoundary,
   direction: PageDirection,
 ): boolean {
-  if (row.messageId === edge.id && row.kind !== 'group') return false
+  const hasSegment = row.kind === 'group' || row.kind === 'plan'
+  if (row.messageId === edge.id && !hasSegment) return false
   const position = {
     id: row.messageId,
     position: record.position,
-    segmentIndex: row.kind === 'group' ? row.segmentIndex : 0,
+    segmentIndex: hasSegment ? row.segmentIndex : 0,
   }
   return isBeyondBoundary(position, edge, direction)
 }

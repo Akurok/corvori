@@ -34,8 +34,8 @@ export async function expectAnchoredExpansion(
           button.getAttribute('aria-controls')!,
         )
         const height = document.documentElement.scrollHeight
-        const expanded = panel?.style.gridTemplateRows === '1fr'
-        const settled = expanded && !panel.getAnimations().length
+        const expanded = button.getAttribute('aria-expanded') === 'true'
+        const settled = expanded && panel && !panel.getAnimations().length
         stableFrames = settled && height === lastHeight ? stableFrames + 1 : 0
         lastHeight = height
         positions.push(position() - initialPosition)

@@ -37,7 +37,7 @@ export const ShellReportBlock = memo(function ShellReportBlock({
       className='overflow-visible'
       open={open ?? false}
       onOpenChange={onOpenChange}
-      surface='inset-row'
+      surface='inset'
       dense
       leadingIcon={<ToolIcon name={ToolNames.SHELL_TOOL_NAME} />}
       label={

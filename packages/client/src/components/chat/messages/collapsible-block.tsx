@@ -32,8 +32,6 @@ export type CollapsibleBlockProps = React.ComponentPropsWithoutRef<'div'> & {
   labelClassName?: string
   /** Keep the expand chevron visible even when the header is not hovered. */
   alwaysShowChevron?: boolean
-  /** Make the chevron icon absolutely positioned on the right. */
-  floatingChevron?: boolean
   /** Replaces the expand toggle as the header click action (hides the chevron). */
   onLabelClick?: () => void
 }
@@ -58,7 +56,6 @@ export function CollapsibleBlock({
   bodyClassName,
   labelClassName,
   alwaysShowChevron,
-  floatingChevron,
   onLabelClick,
   children,
   ...rest
@@ -89,13 +86,13 @@ export function CollapsibleBlock({
 
   const shellClassName = cn(
     'group w-full min-w-0 rounded-none border border-transparent motion-safe:transition-[background-color,border-color,border-radius,box-shadow]',
-    surface
-      && 'data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border rounded-2xl',
+    surface === true
+      && 'data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border rounded-2xl data-[open=true]:rounded-(--work-surface-radius)',
     insetSurface
-      && 'chat-block-inset data-[open=true]:rounded-(--work-surface-radius) motion-safe:transition-[--work-surface-expansion,background-color,border-color,border-radius,box-shadow] motion-safe:duration-200 motion-safe:ease-in-out',
+      && 'chat-block-inset motion-safe:transition-[--work-surface-expansion,background-color,border-color,border-radius,box-shadow] motion-safe:duration-200 motion-safe:ease-in-out',
     insetSurface
       && surface !== true
-      && 'data-[open=true]:inset-ring-border rounded-none border-0 data-[open=true]:inset-ring',
+      && 'data-[open=true]:chat-block-inset-surface border-0',
     insetRow && 'chat-block-inset-row',
     className,
   )
@@ -111,8 +108,7 @@ export function CollapsibleBlock({
           >
             <div
               className={cn(
-                'flex items-center',
-                insetSurface && !insetRow ? 'p-0' : 'px-(--work-body-padding)',
+                'flex items-center px-(--work-body-padding)',
                 rowMinH,
                 headerClassName,
               )}
@@ -164,7 +160,6 @@ export function CollapsibleBlock({
               shimmer={shimmer}
               labelClassName={labelClassName}
               alwaysShowChevron={alwaysShowChevron}
-              floatingChevron={floatingChevron}
               onLabelClick={onLabelClick}
             />
             {actions}
@@ -241,7 +236,6 @@ export type CollapsibleTriggerProps =
     shimmer?: boolean
     labelClassName?: string
     alwaysShowChevron?: boolean
-    floatingChevron?: boolean
   }
 
 /** Shared collapsible row trigger button with leading icon, label, and chevron. */
@@ -254,7 +248,6 @@ export function CollapsibleTrigger({
   shimmer,
   labelClassName,
   alwaysShowChevron,
-  floatingChevron,
   ...props
 }: CollapsibleTriggerProps) {
   return (
@@ -264,7 +257,6 @@ export function CollapsibleTrigger({
       aria-expanded={showChevron ? isOpen : undefined}
       className={cn(
         'w-full min-w-0 shrink grow justify-start gap-2 rounded-lg text-left focus-visible:ring-inset has-[>svg]:px-(--work-body-padding)',
-        floatingChevron && 'relative',
         className,
       )}
       {...props}
@@ -283,7 +275,6 @@ export function CollapsibleTrigger({
             !alwaysShowChevron && 'chat-collapsible-chevron',
             'text-muted-foreground shrink-0',
             alwaysShowChevron && 'size-3.5',
-            floatingChevron && 'absolute right-1',
           )}
         />
       )}
@@ -300,7 +291,6 @@ type TriggerProps = {
   shimmer?: boolean
   labelClassName?: string
   alwaysShowChevron?: boolean
-  floatingChevron?: boolean
   onLabelClick?: () => void
 }
 

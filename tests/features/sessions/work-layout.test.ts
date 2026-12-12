@@ -6,6 +6,7 @@ import { projectWorkRows } from '@/lib/chat/work-rows'
 import { createWorkExpansionStore } from '@/lib/chat/work-state'
 import { summarizeWork } from '@/lib/chat/work-summary'
 import type { ShellJobSummary } from '@cv/core/types/tools'
+import { formatApprovedPlan } from '@cv/core/utils/presented-plan'
 import { describe, expect, test } from 'bun:test'
 import type { Part } from '~/tests/helpers/work-layout'
 import { layout, message, meta, project, rows, text, thinking, tool } from '~/tests/helpers/work-layout'
@@ -46,10 +47,6 @@ describe('work stretches', () => {
   test.each([
     tool('ask', 'q'),
     tool('task', 't'),
-    tool('write_plan', 'write'),
-    tool('edit_plan', 'edit'),
-    tool('enter_plan_mode', 'enter'),
-    tool('exit_plan_mode', 'exit'),
     { type: 'file', mediaType: 'image/png', url: 'attachment:image' } as Part,
     { type: 'plan-link', snapshot: { status: 'draft' } } as unknown as Part,
     { type: 'file-link', path: 'a.ts' } as unknown as Part,
@@ -63,6 +60,71 @@ describe('work stretches', () => {
       expect(result.groups[1].workId).toBeUndefined()
     },
   )
+
+  test('keeps plan changes in one run and splits after the presented plan', () => {
+    const present: Part = {
+      type: 'tool-exit_plan_mode',
+      toolCallId: 'present',
+      state: 'output-available',
+      input: {},
+      output: formatApprovedPlan('Reviewed plan'),
+    }
+    const msg = message([
+      tool('enter_plan_mode', 'enter'),
+      tool('write_plan', 'write'),
+      tool('shell', 'before-edit'),
+      tool('edit_plan', 'edit'),
+      thinking(),
+      present,
+      tool('shell', 'after'),
+    ])
+    expect(layout(msg).work.map((work) => work.toolCallIds)).toEqual([
+      ['enter', 'write', 'before-edit', 'edit', 'present'],
+      ['after'],
+    ])
+    expect(project(msg).map((row) => row.kind)).toEqual([
+      'header', 'work', 'plan', 'work',
+    ])
+  })
+
+  test('splits a pending presentation only when the draft is available', () => {
+    const msg = message([
+      tool('shell', 'before'),
+      {
+        type: 'tool-exit_plan_mode',
+        toolCallId: 'present',
+        state: 'approval-requested',
+        input: {},
+        approval: { id: 'approval' },
+      },
+      tool('shell', 'after'),
+    ])
+    expect(layout(msg).work).toHaveLength(1)
+    const pendingPlan = { messageId: msg.id, content: 'Draft ready for review' }
+    const pending = buildRows([msg.id], () => msg, () => undefined, undefined, { pendingPlan })
+    expect(pending.find((row) => row.kind === 'plan')?.plan).toEqual({
+      kind: 'markdown',
+      content: pendingPlan.content,
+    })
+    expect(pending.filter((row) => row.kind === 'work')).toHaveLength(2)
+  })
+
+  test('a failed plan call without a presentation stays in work', () => {
+    const messageWithFailure = message([
+      tool('shell', 'before'),
+      {
+        type: 'tool-exit_plan_mode',
+        toolCallId: 'failed-exit',
+        state: 'output-error',
+        input: {},
+        errorText: 'No plan exists yet.',
+      },
+      tool('shell', 'after'),
+    ])
+    expect(project(messageWithFailure).map((row) => row.kind)).toEqual([
+      'header', 'work',
+    ])
+  })
 
   test('keeps consecutive sub-agents visible between folded work across segments', () => {
     const msg = message([

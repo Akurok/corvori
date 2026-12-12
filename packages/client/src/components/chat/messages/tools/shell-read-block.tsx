@@ -54,7 +54,6 @@ export function ShellReadBlock(props: ShellReadProps) {
       {...props}
       data-slot='shell-block'
       className='overflow-visible'
-      surface='inset-row'
       onLabelClick={() => jump?.(ref)}
       label={label}
     />
@@ -81,7 +80,6 @@ function SavedShellRead({
       {...props}
       data-slot='shell-block'
       className='overflow-visible'
-      surface='inset-row'
       label={label}
     >
       {text && (

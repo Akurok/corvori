@@ -2,6 +2,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { systemReminder } from '@cv/core/utils/blocks'
+import { formatApprovedPlan } from '@cv/core/utils/presented-plan'
 import type { ToolSet } from 'ai'
 
 import { internal } from '../../_generated/api'
@@ -92,7 +93,7 @@ export async function createExitPlanModeTool(context: PlanToolContext) {
         )
       }
       await transitionMode(context, ToolNames.EXIT_PLAN_MODE_TOOL_NAME)
-      return `The plan was approved. Here is the approved plan:\n\n${plan.content}\n\nPlan mode is over, proceed with the implementation.`
+      return formatApprovedPlan(plan.content)
     },
   })
 }

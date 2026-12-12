@@ -5,7 +5,7 @@ import { ToolBlock } from '../tool-block'
 import { ExecBlock } from './exec-block'
 import { FileChangeBlock } from './file-change-block'
 import { ListSkillsBlock } from './list-skills-block'
-import { PlanBlock } from './plan-block'
+import { PlanToolBlock } from './plan-tool-block'
 import { QuestionBlock } from './question-block'
 import { ReadAttachmentBlock } from './read-attachment-block'
 import { ReadFileBlock } from './read-file-block'
@@ -72,7 +72,7 @@ export function ToolPartBlock(props: ToolRendererProps) {
     case ToolNames.EDIT_PLAN_TOOL_NAME:
     case ToolNames.ENTER_PLAN_MODE_TOOL_NAME:
     case ToolNames.EXIT_PLAN_MODE_TOOL_NAME:
-      return <PlanBlock {...props} />
+      return <PlanToolBlock {...props} />
     case ToolNames.WRITE_TODO_TOOL_NAME:
       return <WriteTodoBlock {...props} />
     case ToolNames.EDIT_TODO_TOOL_NAME:

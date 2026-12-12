@@ -42,7 +42,7 @@ export function ToolShell({
   footer,
   collapsible = true,
   autoExpand = false,
-  surface = 'inset-row',
+  surface = 'inset',
   noErrorText = false,
   dense = true,
   className,

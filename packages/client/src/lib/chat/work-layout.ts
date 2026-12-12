@@ -2,6 +2,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import { isReasoningUIPart, isToolUIPart, type ToolUIPart, type UIMessage } from 'ai'
 
 import { isRenderablePartGroup, type PartGroup, type ShellReportPart } from './parts'
+import { type PresentedPlan, presentedPlanFor } from './presented-plan'
 import type { SegmentGroups } from './rows'
 import type { MessageRecord } from './types'
 
@@ -19,7 +20,11 @@ export type WorkGroup = {
   reports?: WorkShellReport[]
 }
 
-export type LayoutGroup = GroupAddress & { group: PartGroup; workId?: string }
+export type LayoutGroup = GroupAddress & {
+  group: PartGroup
+  workId?: string
+  planAfter?: PresentedPlan
+}
 
 export type WorkLayout = { groups: LayoutGroup[]; work: WorkGroup[] }
 
@@ -67,10 +72,6 @@ const STANDALONE_TOOL_TYPES: ReadonlySet<string> = new Set([
   ToolNames.ASK_TOOL_PART_TYPE,
   ToolNames.TASK_TOOL_PART_TYPE,
   ToolNames.YIELD_TOOL_PART_TYPE,
-  ToolNames.WRITE_PLAN_PART_TYPE,
-  ToolNames.EDIT_PLAN_PART_TYPE,
-  ToolNames.ENTER_PLAN_PART_TYPE,
-  ToolNames.EXIT_PLAN_PART_TYPE,
 ])
 
 function isWorkContent(group: PartGroup): boolean {
@@ -82,14 +83,17 @@ function isWorkContent(group: PartGroup): boolean {
   )
 }
 
+type PlanLayoutOptions = { draft?: string; toolErrors?: readonly string[] }
+
 /** Groups activity without changing the original segment/group addresses. */
 export function buildWorkLayout(
   message: UIMessage,
   record: MessageRecord | undefined,
   slices: SegmentGroups[],
   resolveId: ResolveWorkId = (scope, calls) => JSON.stringify([scope, calls[0]]),
+  plans: PlanLayoutOptions = {},
 ): WorkLayout {
-  const all = renderableGroups(slices)
+  const all = renderableGroups(slices, plans)
 
   if (record?.type) return { groups: all, work: [] }
   if (message.role !== 'assistant') {
@@ -115,7 +119,7 @@ export function buildWorkLayout(
 
     const partial = Boolean(
       (start === 0 && record?.hasOlderSegments)
-        || (end === all.length && record?.hasNewerSegments),
+        || (end === all.length && !entries.at(-1)?.planAfter && record?.hasNewerSegments),
     )
 
     const work = describeWork(entries, scope, partial, claimed, resolveId)
@@ -146,13 +150,18 @@ export function latestReasoning(
   }
 }
 
-function renderableGroups(slices: SegmentGroups[]): LayoutGroup[] {
+function renderableGroups(
+  slices: SegmentGroups[],
+  { draft, toolErrors }: PlanLayoutOptions,
+): LayoutGroup[] {
   return slices.flatMap((slice) =>
-    slice.groups.flatMap((group, groupIndex) =>
-      isRenderablePartGroup(group)
-        ? [{ group, groupIndex, segmentIndex: slice.segmentIndex }]
-        : []
-    )
+    slice.groups.flatMap((group, groupIndex) => {
+      if (!isRenderablePartGroup(group)) return []
+      const planAfter = group.type === 'single'
+        ? presentedPlanFor(group.part, draft, toolErrors)
+        : undefined
+      return [{ group, groupIndex, segmentIndex: slice.segmentIndex, planAfter }]
+    })
   )
 }
 
@@ -162,7 +171,10 @@ function activityStretches(groups: LayoutGroup[]) {
   while (start < groups.length) {
     let end = start + 1
     if (isWorkContent(groups[start].group)) {
-      while (end < groups.length && isWorkContent(groups[end].group)) end++
+      while (end < groups.length) {
+        if (groups[end - 1].planAfter || !isWorkContent(groups[end].group)) break
+        end++
+      }
     }
     stretches.push({ entries: groups.slice(start, end), start, end })
     start = end

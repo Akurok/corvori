@@ -63,7 +63,7 @@ export function ReadAttachmentBlock({
       data-slot='read-attachment-block'
       data-tool-call-id={part.toolCallId}
       collapsible={hasPreview}
-      surface='inset-row'
+      surface='inset'
       dense
       shimmer={running}
       leadingIcon={<ToolIcon name={ToolNames.READ_ATTACHMENT_TOOL_NAME} />}

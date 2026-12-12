@@ -9,7 +9,7 @@ import { requireRole } from '../../functions'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
 import { settleRequest } from '../notifications/requests'
-import { applyModeTransition } from '../plans'
+import { applyModeTransition, snapshotPresentedPlan } from '../plans'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import * as Memberships from '../session/memberships'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
@@ -59,10 +59,13 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     })
   ) error('No workspace approval is pending', 409)
 
-  const { parts, matched, hasPendingApprovals } = patchToolApproval(
+  const { parts: answered, matched, hasPendingApprovals } = patchToolApproval(
     row.parts,
     args,
   )
+  const parts = matched.toolName === ToolNames.EXIT_PLAN_MODE_TOOL_NAME
+    ? await snapshotPresentedPlan(ctx, session._id, answered, args.toolCallId)
+    : answered
 
   await patchSegmentParts(ctx, message._id, row, parts)
   if (stream.execApprovalPending) {

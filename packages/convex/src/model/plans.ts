@@ -37,6 +37,23 @@ export async function getBySession(ctx: QueryCtx, sessionId: Id<'sessions'>) {
     .unique()
 }
 
+/** Keeps the reviewed plan available after the approval resolves. */
+export async function snapshotPresentedPlan(
+  ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
+  parts: unknown[],
+  toolCallId: string,
+) {
+  const plan = await getBySession(ctx, sessionId)
+  if (!plan?.content.trim()) return parts
+
+  return parts.map((part) => {
+    if (!part || typeof part !== 'object') return part
+    if (!('toolCallId' in part) || part.toolCallId !== toolCallId) return part
+    return { ...part, presentedPlan: plan.content }
+  })
+}
+
 /** Creates or fully replaces the session's plan, preserving its status. */
 export async function upsert(
   ctx: MutationCtx,

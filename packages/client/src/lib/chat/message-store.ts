@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai'
 import { dequal } from 'dequal'
 
 import { type MessageRow, buildRows, omitReplyRow, rowKeysEqual } from './rows'
+import type { PendingPlan } from './presented-plan'
 import type { MessageRecord, PartMetadata } from './types'
 import { createWorkIdentity } from './work-layout'
 
@@ -70,6 +71,7 @@ export type MessageStoreInput = {
   partMetaByMessage: Map<string, PartMetadata>
   /** Whether consecutive messages by the same sender are collapsed into a single one. */
   groupBySender: boolean
+  pendingPlan?: PendingPlan
 }
 
 export type MessageStore = ReturnType<typeof createMessageStore>
@@ -84,6 +86,7 @@ export function createMessageStore() {
   let windowMeta: MessageWindowMetadata = INITIAL_WINDOW_META
   let controls: WindowControls = NOOP_CONTROLS
   let groupBySender = false
+  let pendingPlan: PendingPlan | undefined
   const resolveWorkId = createWorkIdentity()
 
   const listeners = new Set<() => void>()
@@ -100,7 +103,7 @@ export function createMessageStore() {
       (id) => messagesById.get(id) ?? null,
       (id) => messageMetaByMessage.get(id),
       (id) => partMetaByMessage.get(id),
-      { groupBySender, resolveWorkId },
+      { groupBySender, resolveWorkId, pendingPlan },
     )
     for (const id of pendingQuoteRemovals) {
       nextRows = omitReplyRow(nextRows, id)
@@ -179,6 +182,7 @@ export function createMessageStore() {
     }
 
     groupBySender = input.groupBySender
+    pendingPlan = input.pendingPlan
     if (rebuildRows()) changed = true
 
     if (!dequal(windowMeta, input.meta)) {

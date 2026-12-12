@@ -9,6 +9,7 @@ import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
 import { cn, formatDuration, isTouchDevice } from '@/lib/utils'
 import { replyQuotesFor } from '@cv/core/reply-quote'
+import { EXIT_PLAN_PART_TYPE } from '@cv/core/tool-names'
 import { toDisplayName } from '@cv/core/utils/names'
 import { isReasoningUIPart, isTextUIPart, type UIMessage } from 'ai'
 import { memo, useContext, useMemo, useRef } from 'react'
@@ -26,6 +27,7 @@ import { VirtualizedRowsContext } from './message-list/message-list-context'
 import { MessageVersionSwitcher } from './message-version-switcher'
 import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
+import { PresentedPlanBlock } from './presented-plan-block'
 import { ReasoningHeader } from './reasoning-header'
 import { RenderGroup } from './render-group'
 import { MessageReplyReferences } from './reply-references'
@@ -62,7 +64,7 @@ export const MessageRowView = memo(function MessageRowView({
     return <PresenceNotice message={message} record={messageMeta} />
   }
 
-  const group = row.kind === 'group'
+  const group = row.kind === 'group' || row.kind === 'plan'
     ? segmentGroupsFor(message, messageMeta).find(
       (slice) => slice.segmentIndex === row.segmentIndex,
     )?.groups[row.groupIndex]
@@ -73,7 +75,7 @@ export const MessageRowView = memo(function MessageRowView({
       message={message}
       messageMeta={messageMeta}
       row={row}
-      naturalHeight={group?.type === 'files'}
+      naturalHeight={group?.type === 'files' || row.kind === 'plan'}
     >
       {row.kind === 'context-reset'
         ? <ContextResetRow messageId={message.id} />
@@ -81,6 +83,17 @@ export const MessageRowView = memo(function MessageRowView({
         ? <HeaderRow row={row} message={message} messageMeta={messageMeta} />
         : row.kind === 'reply'
         ? <MessageReplyReferences messageId={message.id} quotes={replyQuotesFor(messageMeta)} />
+        : row.kind === 'plan'
+        ? group?.type === 'single' && group.part.type === EXIT_PLAN_PART_TYPE
+          ? (
+            <PresentedPlanBlock
+              part={group.part}
+              messageId={message.id}
+              plan={row.plan}
+              openKey={row.key}
+            />
+          )
+          : null
         : row.kind === 'group'
         ? (
           <GroupRow
@@ -395,7 +408,6 @@ function GroupRow({
           segmentIndex={row.segmentIndex}
           linkPreviews={segment?.linkPreviews}
           groupIndex={row.groupIndex}
-          inWorkGroup={inWorkGroup}
           version={messageMeta?.selectedVersion ?? 1}
           attachmentIds={attachmentIds}
           partMeta={partMeta}
