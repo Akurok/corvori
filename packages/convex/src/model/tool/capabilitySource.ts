@@ -11,6 +11,7 @@ export async function capabilitySource(data: StreamContext): Promise<string> {
       selection: data.agent.tools,
       role: data.invoker.role,
       parent: data.session.parent,
+      mode: data.session.mode,
       disabled: data.session.settings?.disabled,
       lock: data.session.contextLock,
       shell: data.agent.shell || data.settings?.shell,

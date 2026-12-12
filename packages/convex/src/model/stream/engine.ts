@@ -6,7 +6,7 @@ import { sanitizeChatError } from '../../errors'
 import type { StreamCommand, StreamExecutionArgs } from '../../validators/streams'
 import { waitForPendingHistory } from '../promptEvaluation/historyWait'
 import { compactBeforeDispatch } from './engineCompaction'
-import { finishProviderStep, handoffStream, honorSoftStop } from './engineProgress'
+import { finishProviderStep, handoffStream, honorSoftStop, stepModeChanged } from './engineProgress'
 import { prepare, type PreparedStreamStep } from './engineSetup'
 import { consumeProviderStep, ProviderStreamFailure } from './engineStep'
 import { resumeToolBatch, resumeToolWaits } from './engineToolBatch'
@@ -57,7 +57,7 @@ async function runStreamSteps(
   const history: ProviderHistorySnapshot = {}
   const { windowDeadline, command } = run
   for (let step = 0; step < MAX_STEPS; step++) {
-    if (!(await readyForStep(ctx, execution, windowDeadline))) return
+    if (!(await readyForStep(ctx, execution, run))) return
 
     const setup = await prepare(ctx, execution, history, windowDeadline)
     if (!setup) return
@@ -67,9 +67,9 @@ async function runStreamSteps(
     if (batch === 'stop') return
     if (batch === 'reload') continue
     if (await compactBeforeDispatch(ctx, execution, setup)) return
+    if (await stepModeChanged(ctx, setup)) continue
 
-    const result = await consumeProviderStep(ctx, execution, setup,
-      windowDeadline)
+    const result = await consumeProviderStep(ctx, execution, setup, windowDeadline)
     if (result.shouldContinue === null) return
     run.hasGeneratedOutput ||= result.hasOutput.value
 
@@ -85,14 +85,14 @@ async function runStreamSteps(
 async function readyForStep(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
-  windowDeadline: number,
+  { command, windowDeadline }: StreamRun,
 ) {
   if (await honorSoftStop(ctx, execution)) return false
   if (Date.now() >= windowDeadline) {
     await handoffStream(ctx, execution)
     return false
   }
-  if (!(await resumeToolWaits(ctx, execution, windowDeadline))) return false
+  if (!(await resumeToolWaits(ctx, execution, windowDeadline, command))) return false
   return waitForPendingHistory(ctx, execution, windowDeadline)
 }
 

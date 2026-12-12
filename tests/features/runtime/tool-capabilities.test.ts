@@ -1,18 +1,10 @@
 import { createOperationPlan } from '@cv/convex/model/stream/operations'
 import { getEnabledTools } from '@cv/convex/model/tool/build'
-import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
 import type { ManifestInput } from '@cv/convex/model/tool/manifest'
+import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
 import { directMcpExecutionName, mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
-import {
-  BUILTIN_TOOL_NAMES,
-  TOOL_CAPABILITIES,
-  normalizeToolSelection,
-} from '@cv/core/tool-capabilities'
-import {
-  canReplayToolContext,
-  contextDependencies,
-  contextEnabled,
-} from '@cv/core/tool-context'
+import { BUILTIN_TOOL_NAMES, normalizeToolSelection, TOOL_CAPABILITIES } from '@cv/core/tool-capabilities'
+import { canReplayToolContext, contextDependencies, contextEnabled } from '@cv/core/tool-context'
 import { expect, test } from 'bun:test'
 
 const server = {
@@ -35,7 +27,7 @@ function input(
   return {
     agent: { tools },
     invoker: { role: 'admin' },
-    session: { workspace: { workspaceId: 'workspace' } },
+    session: { mode: 'plan', workspace: { workspaceId: 'workspace' } },
     resources: {
       mcpServers: [server],
       settings: {
@@ -179,11 +171,18 @@ test('explicit direct tools remain independent and cannot shadow capability keys
 test('subagent and filesystem requirements narrow selected groups', () => {
   const tools = TOOL_CAPABILITIES.map((row) => row.name)
   const child = resolveToolManifest(
-    input(tools, { session: { parent: {} } as never }),
+    input(tools, { session: { mode: 'plan', parent: {} } as never }),
   )
-  for (const name of ['task', 'ask', 'enter_plan_mode', 'exit_plan_mode'])
+  for (const name of [
+    'task',
+    'ask',
+    'enter_plan_mode',
+    'exit_plan_mode',
+    'write_plan',
+    'edit_plan',
+  ]) {
     expect(child.names).not.toContain(name)
-  expect(child.names).toContain('write_plan')
+  }
   expect(child.names).toContain('read_file')
   expect(child.names).toContain('shell')
   const user = resolveToolManifest(
@@ -197,8 +196,9 @@ test('subagent and filesystem requirements narrow selected groups', () => {
     'read_skill',
     'write_plan',
     'mcp_protocol',
-  ])
+  ]) {
     expect(user.names).not.toContain(name)
+  }
 })
 
 test('snapshot capture reuses the frozen manifest until reset', () => {

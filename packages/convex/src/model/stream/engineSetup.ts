@@ -32,6 +32,7 @@ export type PreparedStreamStep =
     outputTokens?: number
     workspace: StreamContext['session']['workspace']
     workspaceSessionId: StreamContext['session']['_id']
+    planMode: boolean
     isSubagent: boolean
     needsTitle: boolean
     resolved: ProviderOptions
@@ -98,6 +99,7 @@ function buildPreparedStep(
       ? filesystemWorkspace(data.session)
       : data.session.workspace,
     workspaceSessionId: sharedSessionId(data.session),
+    planMode: data.session.mode === 'plan',
     isSubagent: !!data.session.parent,
     needsTitle: data.stream.command.kind === 'invoke'
       && !hasSavedTitle(data.session),

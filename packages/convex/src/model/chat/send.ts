@@ -23,7 +23,6 @@ import { latestHistoryAnchor } from '../stream/historyBoundary'
 import { CLIENT_SEND_ID, findAttachmentSend, findDeliveredSend, ownsDeliveredSend, requireAttachmentSend } from './attachmentSendRecords'
 import { resolveSender } from './identities'
 import { loadMessageAttachments } from './messageAttachments'
-import { injectModeNote } from './notes'
 import { injectDueReminders } from './reminders'
 import { resolveReplyQuotes } from './replies'
 import { latestMessageId, reserveOrDebounceTurn, reserveResumableStream, reserveStream } from './reserve'
@@ -173,12 +172,9 @@ export async function sendMessage(
     await ctx.db.patch(membership._id, { lastSendAt: now })
   }
 
-  const modeNoteId = role === 'user' && !taskRunId
-    ? await injectModeNote(ctx, session, ctx.userId, { afterUserSend: true })
-    : undefined
   await reserveOrDebounceTurn(ctx, {
     session,
-    messageId: modeNoteId ?? messageId,
+    messageId,
     invokedBy: ctx.userId,
     silent,
     activeStream,

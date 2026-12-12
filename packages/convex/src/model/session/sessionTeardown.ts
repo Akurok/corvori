@@ -3,8 +3,8 @@ import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { type AuthMutationCtx } from '../../functions'
 import * as Attachments from '../attachments/files'
-import { removeQuoteLinks } from '../chat/quoteLinks'
 import { removeChanges } from '../changes/sets'
+import { removeQuoteLinks } from '../chat/quoteLinks'
 import { revoke as revokeMcp } from '../mcp/runtime'
 import { deleteVersions } from '../messageContents'
 import { removeForSession as removeNotifications } from '../notifications/records'
@@ -75,6 +75,7 @@ export async function remove(
     'sessionShares',
     'sessionAgents',
     'plans',
+    'planPresentations',
     'todos',
     'mcpBrokerNames',
     'sessionState',

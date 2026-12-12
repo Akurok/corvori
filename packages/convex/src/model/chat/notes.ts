@@ -1,4 +1,3 @@
-import * as ToolNames from '@cv/core/tool-names'
 import type { MessageRole } from '@cv/core/types'
 import { systemNote } from '@cv/core/utils/blocks'
 import { inline } from '@cv/core/utils/strings'
@@ -6,12 +5,9 @@ import { inline } from '@cv/core/utils/strings'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { SessionMode } from '../../validators/sessionModes'
-import { deleteVersions, insertMessage, invalidateCompletedHistory } from '../messageContents'
+import { insertMessage } from '../messageContents'
 import { reserveMessageEvaluation, reserveSegmentEvaluation } from '../promptEvaluation/reserve'
-import { removeForSession as removeSessionCache } from '../session/cache'
 import type { Session } from '../session/types'
-import { sessionToolNames } from '../tool/selection'
-import type { MessageExtra } from './types'
 
 export type NoteSender = {
   agent: Doc<'agents'>
@@ -88,6 +84,8 @@ export async function insertHiddenNote(
 }
 
 export type ModeNoteAudience = {
+  /** The agent can ask the user questions through the ask tool. */
+  canAsk?: boolean
   /** The agent has planning tools enabled. */
   planTools: boolean
   /** The session is a delegated sub-agent session. */
@@ -97,22 +95,12 @@ export type ModeNoteAudience = {
 // TODO make these user-configurable
 export function modeNoteBody(
   mode: SessionMode,
-  { planTools, subagent }: ModeNoteAudience,
+  { canAsk, planTools, subagent }: ModeNoteAudience,
 ): string[] {
   if (mode !== 'plan') {
     return [
       'Plan mode is no longer active.',
-      'Read-only restrictions are lifted and all of your tools are available again.',
-    ]
-  }
-
-  if (!planTools) {
-    return [
-      inline`Plan mode is now active. You CANNOT make any changes: no file writes,
-        no edits, no mutating commands.`,
-      '',
-      '- Research the request with the read-only tools available to you.',
-      '- Report what you found and what you would do in your reply.',
+      'The read-only restrictions from Plan mode are lifted.',
     ]
   }
 
@@ -122,24 +110,31 @@ export function modeNoteBody(
         changes: no file writes, no edits, no mutating commands.`,
       '',
       '- Explore using the available read-only tools and commands.',
-      inline`- The session plan is shared with the delegating agent. Contribute to it
-        with the write_plan and edit_plan tools when your task calls for it.`,
-      inline`- You cannot exit plan mode or present the plan for approval. When done,
-        write your findings as your final message. It is returned to the delegating
-        agent as your report.`,
+      inline`- Use the shared plan as context and report suggested changes to the
+        delegating agent in your final message.`,
     ]
   }
 
-  return [
+  const guidance = [
     inline`Plan mode is now active. You CANNOT make any changes: no file writes,
       no edits, no mutating commands.`,
     '',
-    '- Explore using the available read-only tools and commands.',
-    inline`- Author the plan with the write_plan tool, and refine specific sections
-      with edit_plan as your understanding deepens. Keep the plan concise, concrete,
-      and actionable: context, approach, steps, critical files, verification.`,
-    inline`- When the plan is ready, call exit_plan_mode to present it for approval.
-      If approval is denied, keep researching and refining the plan.`,
+    planTools
+      ? '- Explore using the available read-only tools and commands.'
+      : '- Research the request with the read-only tools available to you.',
+  ]
+  if (canAsk) {
+    guidance.push(
+      '- Use the `ask` tool to clarify requirements or get a decision from the user.',
+    )
+  }
+  if (!planTools) {
+    return [...guidance, '- Report what you found and what you would do in your reply.']
+  }
+  return [
+    ...guidance,
+    inline`- When ready for review, use write_plan through exec for the full plan or
+      edit_plan through exec for targeted revisions.`,
   ]
 }
 
@@ -148,123 +143,4 @@ export function buildModeNoteContent(
   audience: ModeNoteAudience,
 ) {
   return systemNote(...modeNoteBody(mode, audience))
-}
-
-type ModeTransition = MessageExtra['mode']
-
-export type ModeAnnouncement = {
-  remove: boolean
-  insert: ModeTransition | null
-}
-
-/**
- * Decides what the transcript tail should say about the session mode.
- * A trailing chip nobody consumed is rewritten instead of stacked.
- */
-export function decideModeNote({
-  next,
-  announced,
-  trailing,
-}: {
-  next: SessionMode
-  announced: SessionMode
-  trailing?: ModeTransition
-}): ModeAnnouncement {
-  if (trailing) {
-    if (trailing.to === next) return { remove: false, insert: null }
-    return trailing.from === next
-      ? { remove: true, insert: null }
-      : { remove: true, insert: { from: trailing.from, to: next } }
-  }
-
-  return announced === next
-    ? { remove: false, insert: null }
-    : { remove: false, insert: { from: announced, to: next } }
-}
-
-/** Announces a mode transition, deferring manual changes to a user send. */
-export async function injectModeNote(
-  ctx: MutationCtx,
-  session: Session,
-  invokerId: Id<'users'>,
-  { afterUserSend = false } = {},
-) {
-  if (session.modeNotePendingSend) {
-    if (!afterUserSend) return
-    await ctx.db.patch(session._id, { modeNotePendingSend: undefined })
-  }
-
-  const next = session.mode ?? 'normal'
-  const announced = session.announcedMode ?? 'normal'
-  if (announced === next) return
-
-  const trailing = await trailingModeNote(ctx, session._id)
-
-  const { remove, insert } = decideModeNote({
-    next,
-    announced,
-    trailing: trailing?.extra as ModeTransition | undefined,
-  })
-  if (!remove && !insert) return
-
-  // If the sender is missing, leave announcedMode stale and defer to a later turn
-  const sender = insert ? await resolveNoteSender(ctx, session) : null
-  if (insert && !sender) return
-
-  if (trailing && remove) {
-    await invalidateCompletedHistory(ctx, trailing)
-    await deleteVersions(ctx, trailing._id)
-    await ctx.db.delete(trailing._id)
-  }
-
-  let noteId: Id<'messages'> | undefined
-  if (insert && sender) {
-    const tools = await sessionToolNames(
-      ctx,
-      session._id,
-      sender.agent,
-      invokerId,
-    )
-    noteId = await insertHiddenNote(ctx, session, invokerId, sender, {
-      type: 'mode',
-      role: 'system',
-      content: buildModeNoteContent(next, {
-        planTools: Array.isArray(tools)
-          && tools.includes(ToolNames.WRITE_PLAN_TOOL_NAME),
-        subagent: !!session.parent,
-      }),
-      extra: afterUserSend ? { ...insert, afterUserSend } : insert,
-    })
-  }
-
-  await ctx.db.patch(session._id, { announcedMode: next })
-  return noteId
-}
-
-/** Marks the mode as unannounced so the next turn states it again. */
-export async function clearAnnouncedMode(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-) {
-  await ctx.db.patch(sessionId, { announcedMode: undefined })
-}
-
-/** Refreshes the request prefix and mode after the history floor changes. */
-export async function refreshHistoryContext(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-) {
-  await clearAnnouncedMode(ctx, sessionId)
-  await removeSessionCache(ctx, sessionId)
-}
-
-/** The newest message, when it is a mode chip nothing has answered yet. */
-async function trailingModeNote(ctx: MutationCtx, sessionId: Id<'sessions'>) {
-  const newest = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .order('desc')
-    .first()
-
-  return newest?.type === 'mode' ? newest : null
 }

@@ -38,7 +38,7 @@ function respond(
   }))
 }
 
-test('switches plan mode while the server is pending and rolls back failures', async ({ page }) => {
+test('switches plan mode without a workspace while the server is pending and rolls back failures', async ({ page }) => {
   const mutations: string[] = []
   let loadMode: (() => void) | undefined
   let rejectToggle: (() => void) | undefined

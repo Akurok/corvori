@@ -167,6 +167,8 @@ import type * as model_notifications_approvals from "../model/notifications/appr
 import type * as model_notifications_records from "../model/notifications/records.js";
 import type * as model_notifications_requests from "../model/notifications/requests.js";
 import type * as model_notifications_retention from "../model/notifications/retention.js";
+import type * as model_planPresentationParts from "../model/planPresentationParts.js";
+import type * as model_planPresentations from "../model/planPresentations.js";
 import type * as model_plans from "../model/plans.js";
 import type * as model_prompt_markers from "../model/prompt/markers.js";
 import type * as model_prompt_merge from "../model/prompt/merge.js";
@@ -733,6 +735,8 @@ declare const fullApi: ApiFromModules<{
   "model/notifications/records": typeof model_notifications_records;
   "model/notifications/requests": typeof model_notifications_requests;
   "model/notifications/retention": typeof model_notifications_retention;
+  "model/planPresentationParts": typeof model_planPresentationParts;
+  "model/planPresentations": typeof model_planPresentations;
   "model/plans": typeof model_plans;
   "model/prompt/markers": typeof model_prompt_markers;
   "model/prompt/merge": typeof model_prompt_merge;

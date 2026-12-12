@@ -103,13 +103,11 @@ export const TOOL_CAPABILITIES = [
   {
     name: 'plan',
     label: 'Planning',
-    description: 'Write plans and enter or leave plan mode.',
+    description: 'Write and edit plans while plan mode is active.',
     category: 'planning',
     tools: [
       ToolNames.WRITE_PLAN_TOOL_NAME,
       ToolNames.EDIT_PLAN_TOOL_NAME,
-      ToolNames.ENTER_PLAN_MODE_TOOL_NAME,
-      ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
     ],
     requiresAdmin: true,
   },

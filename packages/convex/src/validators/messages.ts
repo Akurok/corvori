@@ -1,9 +1,9 @@
 import { type Infer, v } from 'convex/values'
 
 import { rememberScopeValidator } from './approvals'
-import { memoryExcerpt } from './memories'
 import { commandExtraValidator } from './commands'
 import { linkPreviewRecord } from './linkPreviews'
+import { memoryExcerpt } from './memories'
 import { tokenUsageValidator } from './providers'
 import { sessionModeValidator } from './sessionModes'
 
@@ -84,6 +84,7 @@ export const skillsExtraValidator = v.object({
   fingerprint: v.string(),
   anchorMessageId: v.optional(v.id('messages')),
   anchorPartCount: v.optional(v.number()),
+  anchorVersion: v.optional(v.number()),
   contextId: v.optional(v.string()),
 })
 
@@ -92,6 +93,12 @@ export const modeExtraValidator = v.object({
   to: sessionModeValidator,
   /** Keeps the note visible after the user message that released it. */
   afterUserSend: v.optional(v.boolean()),
+  anchorMessageId: v.optional(v.id('messages')),
+  anchorPartCount: v.optional(v.number()),
+  anchorVersion: v.optional(v.number()),
+  contextId: v.optional(v.string()),
+  planTools: v.optional(v.boolean()),
+  canAsk: v.optional(v.boolean()),
 })
 
 export const shellReportExtraValidator = v.object({

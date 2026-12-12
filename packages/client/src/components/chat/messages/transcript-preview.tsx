@@ -16,6 +16,8 @@ type TranscriptPreviewProps = ComponentPropsWithRef<'div'> & {
   label: string
   leadingIcon: ReactNode
   shimmer?: boolean
+  footerAction?: ReactNode
+  forceOpen?: boolean
 }
 
 /** Shows the opening lines of a transcript document with shared expand controls. */
@@ -24,17 +26,20 @@ export function TranscriptPreview({
   label,
   leadingIcon,
   shimmer,
+  footerAction,
+  forceOpen = false,
   children,
   className,
   ...props
 }: TranscriptPreviewProps) {
-  const [open, setOpen] = useCollapsible(openKey)
+  const [expanded, setOpen] = useCollapsible(openKey)
+  const open = expanded || forceOpen
   const [bodyRef, bodyHeight] = useElementHeight<HTMLDivElement>()
   const contentId = useId()
   const list = useMessageList()
   const contentRef = usePreviewLayout(open)
-  const canExpand = bodyHeight > PREVIEW_HEIGHT
-  const clipped = canExpand && !open
+  const canExpand = bodyHeight > PREVIEW_HEIGHT && !forceOpen
+  const clipped = bodyHeight > PREVIEW_HEIGHT && !open
   const action = open ? 'Collapse' : 'Expand'
 
   function setExpanded(next: boolean) {
@@ -79,22 +84,25 @@ export function TranscriptPreview({
           {children}
         </div>
       </div>
-      {canExpand && (
-        <div className='flex justify-end pb-2'>
-          <RippleButton
-            aria-controls={contentId}
-            aria-expanded={open}
-            variant='stealth'
-            size='sm'
-            className='text-muted-foreground'
-            onClick={() => setExpanded(!open)}
-          >
-            {action}
-            <ChevronDownIcon
-              aria-hidden
-              className={cn('size-3.5', open && 'rotate-180')}
-            />
-          </RippleButton>
+      {(footerAction || canExpand) && (
+        <div className='flex items-center gap-2 pb-2'>
+          {footerAction}
+          {canExpand && (
+            <RippleButton
+              aria-controls={contentId}
+              aria-expanded={open}
+              variant='stealth'
+              size='sm'
+              className='text-muted-foreground ml-auto'
+              onClick={() => setExpanded(!open)}
+            >
+              {action}
+              <ChevronDownIcon
+                aria-hidden
+                className={cn('size-3.5', open && 'rotate-180')}
+              />
+            </RippleButton>
+          )}
         </div>
       )}
     </div>

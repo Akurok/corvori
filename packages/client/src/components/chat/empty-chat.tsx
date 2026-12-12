@@ -115,7 +115,6 @@ export function EmptyChat({
           orphanDraftKey: folderId && folder === null ? draftKey : null,
         },
       })
-      if (!id) setMode('normal')
     },
     [navigate, folderId, folder, draftKey, userId],
   )
@@ -290,7 +289,6 @@ export function EmptyChat({
                 fallbackAgent={activeAgentDisplay}
                 mode={{
                   value: mode,
-                  workspaceAvailable: Boolean(workspaceRoot),
                   set: setMode,
                 }}
                 approval={{
@@ -305,7 +303,6 @@ export function EmptyChat({
             }
             mode={{
               value: mode,
-              workspaceAvailable: Boolean(workspaceRoot),
               set: setMode,
             }}
             fileIndex={fileIndex}

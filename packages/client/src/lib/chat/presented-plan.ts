@@ -1,5 +1,6 @@
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { EXIT_PLAN_PART_TYPE } from '@cv/core/tool-names'
-import { readApprovedPlan } from '@cv/core/utils/presented-plan'
+import { isPlanPresentationPart, readApprovedPlan } from '@cv/core/utils/presented-plan'
 import type { ToolUIPart } from 'ai'
 
 import { hasToolFailed } from './parts'
@@ -9,6 +10,7 @@ type PlanCall = ToolUIPart & { presentedPlan?: string; outputRef?: string }
 export type PresentedPlan =
   | { kind: 'markdown'; content: string }
   | { kind: 'stored' }
+  | { kind: 'review'; id: Id<'planPresentations'> }
 
 export type PendingPlan = { messageId: string; content: string }
 
@@ -28,6 +30,9 @@ export function presentedPlanFor(
   pendingContent: string | undefined,
   toolErrors: readonly string[] | undefined,
 ): PresentedPlan | undefined {
+  if (isPlanPresentationPart(part)) {
+    return { kind: 'review', id: part.presentationId as Id<'planPresentations'> }
+  }
   if (part.type !== EXIT_PLAN_PART_TYPE) return
   const call = part as PlanCall
   const failed = hasToolFailed(call, toolErrors?.includes(call.toolCallId))

@@ -254,8 +254,7 @@ async function runTurnTool(
       && (!item.scriptId || item.scriptYieldQueued)
     )
     if (hasPendingYield(queued)) {
-      return failChild(journal, part, sequence,
-        'Only one yield may be queued per turn')
+      return failChild(journal, part, sequence, 'Only one yield may be queued per turn')
     }
     await journal.put({
       ...part,
@@ -323,8 +322,10 @@ export async function runChild(
     ? runtime.tools[name]
     : undefined
   const execute = tool?.execute
+  const legacy = ToolNames.isLegacyPlanModeTool(name)
+    && part.state === 'approval-responded' && part.approval?.approved
   if (
-    !runtime || findToolName(runtime.current, call.name) !== name || !tool
+    !runtime || (!legacy && findToolName(runtime.current, call.name) !== name) || !tool
     || (!execute && !isTurnTool(name))
   ) return failChild(journal, part, sequence, 'Tool is no longer available')
 
@@ -335,7 +336,7 @@ export async function runChild(
     abortSignal: run.signal,
   }
   try {
-    await runtime.assertAccess(name)
+    await runtime.assertAccess(name, id)
     const input = await validateTypes({
       value: call.input,
       schema: tool.inputSchema,
@@ -356,8 +357,7 @@ export async function runChild(
       return 'approval'
     }
     if (!execute) return await runTurnTool(run, journal, part, boundCall)
-    return await executeChild(run, journal, part, sequence,
-      () => execute(input, options))
+    return await executeChild(run, journal, part, sequence, () => execute(input, options))
   } catch (cause) {
     run.signal.throwIfAborted()
     if (cause instanceof McpWatcherDetached) return 'handoff'

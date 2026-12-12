@@ -1,9 +1,11 @@
 'use node'
 
-import * as ToolNames from '@cv/core/tool-names'
 import { stableStringify } from '@cv/core/stable-json'
 import { hasFilesystemTools, selectedBuiltinTools } from '@cv/core/tool-capabilities'
 import { contextEnabled } from '@cv/core/tool-context'
+import * as ToolNames from '@cv/core/tool-names'
+import { hasPendingYield } from '@cv/core/utils/yield'
+import { isScriptChild, pendingExecScript } from '@cv/core/workspace/exec'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
@@ -15,6 +17,8 @@ import { type PreparedAvailability, prepareToolAvailability } from '../tool/avai
 import { capabilitySource } from '../tool/capabilitySource'
 import { resolveToolManifest } from '../tool/manifest'
 import { prepareSessionTools, prepareToolReplay, type SessionTools } from '../tool/sessionTools'
+import { isApprovedToolAwaitingExecution } from './lifecycleProgress'
+import { isPendingSleep } from './sleep'
 import { prepareToolContext } from './toolContext'
 import type { StreamContext } from './types'
 
@@ -141,9 +145,7 @@ function liveToolRefresh(step: StepContext, initial: SessionTools) {
   }
 }
 
-export type PreparedStepTools = NonNullable<
-  Awaited<ReturnType<typeof prepareStepTools>>
->
+export type PreparedStepTools = NonNullable<Awaited<ReturnType<typeof prepareStepTools>>>
 
 async function prepareWorkspaceAndShell({
   data,
@@ -181,6 +183,12 @@ export async function publishStepToolContext(
   { availability, names, runtime }: PreparedStepTools,
 ) {
   const { ctx, execution, data } = step
+  const parts = data.output.parts
+  const settling = parts.some(pendingExecScript)
+    || parts.some(part => !isScriptChild(part) && isApprovedToolAwaitingExecution(part))
+    || parts.some(isPendingSleep) || hasPendingYield(parts)
+  if (runtime && settling) return true
+
   if (runtime && !(await publishCapabilities(step, runtime, availability))) {
     return false
   }
@@ -201,7 +209,9 @@ async function publishCapabilities(
   availability: PreparedAvailability,
 ) {
   const source = await capabilitySource(data)
-  const capabilitiesChanged = source !== data.sessionCache?.capabilitySource
+  // A new turn can replay a different history even with the same tool cache.
+  const capabilitiesChanged = !data.stream.skillAvailability
+    || source !== data.sessionCache?.capabilitySource
     || stableStringify(runtime.current)
       !== stableStringify(data.sessionCache?.effectiveTools)
     || availability.source !== data.stream.skillCatalogSource

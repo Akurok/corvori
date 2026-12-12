@@ -1,5 +1,6 @@
 import { messageFileKey } from '@cv/core/attachments'
 import { isMessageContent, matchesPartSelection, partRemovalFilter } from '@cv/core/transcript-parts'
+import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
@@ -9,6 +10,8 @@ import * as Attachments from '../attachments/files'
 import { deleteLinkPreviewImages } from '../linkPreviews/records'
 import { allVersionParts, deleteVersions, getSegmentRow, invalidateCompletedHistory, listSelectedSegments, replaceSelectedContent, setSegmentParts } from '../messageContents'
 import { hasMessageScript } from '../messages'
+import { removePresentationParts } from '../planPresentationParts'
+import { getBySession as getPlan } from '../plans'
 import { releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { cancelByMessage } from '../scheduledEvents'
@@ -18,7 +21,6 @@ import { removeDeliveriesForParts } from '../shell/outputDeliveries'
 import { collectToolOutputStorageIds } from '../stream/toolOutput'
 import { removeExecResultForBlob } from '../workspaceExec/resultRecords'
 import { assertRangeDeletable, requireEditable, requireMessageMutation } from './messageMutationGuards'
-import { clearAnnouncedMode } from './notes'
 import { removeQuoteLinks, replaceReplyQuotes } from './quoteLinks'
 import { forgetQuotedMessage } from './replies'
 
@@ -44,6 +46,7 @@ export async function editMessage(ctx: AuthMutationCtx, args: EditMessageArgs) {
 
   const segments = await listSelectedSegments(ctx, message)
   const removed = segments.flatMap((segment) => segment.parts)
+  await removePresentationParts(ctx, message, removed)
   await deleteToolOutput(ctx, removed)
   await replaceSelectedContent(ctx, message, parts)
   if (args.removeReplyQuote) await clearReplyQuote(ctx, message)
@@ -111,7 +114,8 @@ function verifyRewriteSource(
     error('This message changed. Select the text again.', 409)
   }
   if (hasMessageScript(rewrite)) {
-    error('A rewrite cannot run message scripts. Copy the preview to edit it manually.', 400)
+    error('A rewrite cannot run message scripts. Copy the preview to edit it manually.',
+      400)
   }
 }
 
@@ -148,12 +152,32 @@ export async function deleteMessageParts(
   if (args.expected) {
     assertPartSelection(message, segments, args.addresses, args.expected)
   }
+  if (!args.from) await assertHistoricalPlanBlocks(ctx, message, segments, args.addresses)
   return deleteSelectedParts(
     ctx,
     message,
     segments,
     partRemovalFilter(args.addresses, args.from),
   )
+}
+
+async function assertHistoricalPlanBlocks(
+  ctx: AuthMutationCtx,
+  message: Doc<'messages'>,
+  segments: Doc<'messageContents'>[],
+  addresses: DeleteMessagePartsArgs['addresses'],
+) {
+  const remove = partRemovalFilter(addresses)
+  const selected = segments.flatMap(row =>
+    row.parts.filter((_, index) => remove(row.segmentIndex, index)).filter(
+      isPlanPresentationPart,
+    )
+  )
+  if (!selected.length) return
+  const plan = await getPlan(ctx, message.sessionId)
+  if (selected.some(part => part.presentationId === plan?.currentPresentationId)) {
+    error('This plan is still awaiting review', 409)
+  }
 }
 
 /** Removes a work summary's selected steps in a single transaction. */
@@ -197,7 +221,6 @@ export async function deleteWorkGroup(
     }
   }
   if (deleted.length) {
-    await forgetDeletedModeNotes(ctx, anchor.session._id, deleted)
     await refreshMessagePreviews(ctx, anchor.session._id)
   }
 
@@ -275,6 +298,7 @@ async function deleteSelectedParts(
     return true
   }
 
+  await removePresentationParts(ctx, message, removed)
   await deleteToolOutput(ctx, removed)
 
   await removeDeliveriesForParts(ctx, {
@@ -335,7 +359,6 @@ async function deleteMessagesAndRefresh(
   messages: Doc<'messages'>[],
 ) {
   for (const message of messages) await deleteMessageDoc(ctx, message)
-  await forgetDeletedModeNotes(ctx, sessionId, messages)
   await refreshMessagePreviews(ctx, sessionId)
 }
 
@@ -352,26 +375,22 @@ export async function deleteMessagesFrom(
   const range = await ctx.db
     .query('messages')
     .withIndex('by_sessionId_position',
-      (q) =>
-        q.eq('sessionId', message.sessionId).gte('position', message.position))
+      (q) => q.eq('sessionId', message.sessionId).gte('position', message.position))
     .collect()
 
   assertRangeDeletable(ctx, range, session)
 
-  const deleted = []
   for (const doc of range) {
     if (doc._id === message._id && args.from) {
-      if (await truncateAnchor(ctx, message, args.from)) deleted.push(doc)
+      await truncateAnchor(ctx, message, args.from)
     } else {
       await deleteMessageDoc(ctx, doc)
-      deleted.push(doc)
     }
   }
-  await forgetDeletedModeNotes(ctx, message.sessionId, deleted)
   await refreshMessagePreviews(ctx, message.sessionId)
 }
 
-/** Trims the selected version and reports whether the anchor itself was removed. */
+/** Trims the selected version from the requested address. */
 async function truncateAnchor(
   ctx: AuthMutationCtx,
   message: Doc<'messages'>,
@@ -381,16 +400,6 @@ async function truncateAnchor(
   assertPartSelection(message, segments, from.addresses, from.expected)
   const remove = partRemovalFilter([], from.addresses[0])
   return deleteSelectedParts(ctx, message, segments, remove, false)
-}
-
-async function forgetDeletedModeNotes(
-  ctx: AuthMutationCtx,
-  sessionId: Id<'sessions'>,
-  deleted: Doc<'messages'>[],
-) {
-  if (deleted.some((doc) => doc.type === 'mode')) {
-    await clearAnnouncedMode(ctx, sessionId)
-  }
 }
 
 async function deleteMessageDoc(

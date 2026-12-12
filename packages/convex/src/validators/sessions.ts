@@ -96,9 +96,8 @@ export const sessionSchema = v.object({
   titleGenerationJobId: v.optional(v.id('_scheduled_functions')),
   activeAgentId: v.optional(v.id('agents')),
   mode: v.optional(sessionModeValidator),
-  /** Mode the transcript states. */
+  /** Legacy mode-note state, retained for stored sessions. */
   announcedMode: v.optional(sessionModeValidator),
-  /** A manual mode change is waiting for the next user message. */
   modeNotePendingSend: v.optional(v.boolean()),
   settings: v.optional(sessionSettingsValidator),
   /** Selected model, resolved against the active agent owner's providers. */

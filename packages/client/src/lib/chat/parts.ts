@@ -3,6 +3,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import type { DeleteMessageAttachmentArgs } from '@cv/convex/validators/messages'
 import * as ToolNames from '@cv/core/tool-names'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
+import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { collapseToolError } from '@cv/core/utils/tool-errors'
 import type { FileUIPart, ToolUIPart, UIMessage } from 'ai'
 import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from 'ai'
@@ -155,6 +156,8 @@ export function groupKey(group: PartGroup): string {
   }
 
   const { part, index } = group
+  const presentation: unknown = part
+  if (isPlanPresentationPart(presentation)) return `plan:${presentation.presentationId}`
   if (isToolUIPart(part)) return `tool:${part.toolCallId}`
   // Other parts have no id
   return `${part.type}:${index}`
@@ -178,6 +181,7 @@ export function isRenderablePartGroup(group: PartGroup): boolean {
   }
 
   const { part } = group
+  if (isPlanPresentationPart(part)) return true
   if (isFileLinkPart(part) || isPlanLinkPart(part)) return true
   if (isSubagentReportPart(part) || isShellReportPart(part)) return true
   if (isTextUIPart(part) || isReasoningUIPart(part)) {

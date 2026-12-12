@@ -152,9 +152,7 @@ async function spawnChild(
   const title = input.title ?? input.prompt.trim().slice(0, 80)
 
   // A child session inherits the parent's mode
-  const command = stream.command
-  const supportsPlanMode = command.kind === 'invoke' || command.kind === 'retry'
-  const mode = supportsPlanMode ? command.mode : undefined
+  const mode = session.mode === 'plan' ? 'plan' : undefined
 
   const childSessionId = await ctx.db.insert('sessions', {
     ownerId: session.ownerId,

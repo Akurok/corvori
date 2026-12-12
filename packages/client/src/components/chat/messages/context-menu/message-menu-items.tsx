@@ -98,7 +98,7 @@ type DeleteMenuProps = {
   deletion: DeletionTarget
   wholeMessage?: DeletionTarget | null
   onDelete: (target: DeletionTarget) => void
-  onPreviewMessage: (active: boolean) => void
+  onPreviewMessage?: (active: boolean) => void
 }
 
 export function DeleteMenu({
@@ -108,7 +108,7 @@ export function DeleteMenu({
   onPreviewMessage,
 }: DeleteMenuProps) {
   const clearPreview = useCallback(
-    () => onPreviewMessage(false),
+    () => onPreviewMessage?.(false),
     [onPreviewMessage],
   )
   const deleteSelection = (

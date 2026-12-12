@@ -5,12 +5,14 @@ import { decodeMcpOutput } from '@cv/core/types/mcp-result'
 import type { MessageRole } from '@cv/core/types/roles'
 import type { WorkspaceDirectoryLink, WorkspaceSkippedLink, WorkspaceTextLink } from '@cv/core/types/workspace'
 import { block } from '@cv/core/utils/blocks'
+import { isPlanSnapshotPart } from '@cv/core/utils/presented-plan'
 import { blockPath } from '@cv/core/workspace/blocks'
 import { isSavedExecResult, isScriptChild } from '@cv/core/workspace/exec'
 import { WORKSPACE_BINARY_LINK_REASON, WORKSPACE_TEXT_LIMIT_REASON } from '@cv/core/workspace/files'
 import { isCompleteTextSnapshot } from '@cv/core/workspace/snapshot'
 import type { UIMessage } from 'ai'
 
+import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { isShellReportPart, toShellReportBlock } from '../../lib/shellReport'
@@ -38,6 +40,7 @@ export async function resolveParts(
       return resolveAttachmentHistoryParts(ctx, part, attachmentOptions)
     }
     const resolved = await resolvePart(ctx, part, role, attachmentOptions)
+    if (resolved === undefined) return []
     return [expire?.(resolved) ?? resolved]
   }
   if (attachmentOptions.clips && attachmentOptions.mediaActive) {
@@ -69,6 +72,12 @@ export async function resolvePart(
   }
   if (isPlanLinkPart(part)) {
     return { type: 'text' as const, text: toPlanBlock(part.snapshot) }
+  }
+  if (isPlanSnapshotPart(part)) {
+    const snapshot = await ctx.runQuery(internal.plans._readPresentation, {
+      id: part.presentationId,
+    })
+    return snapshot ? { type: 'text' as const, text: toPlanBlock(snapshot) } : undefined
   }
   if (isSubagentReportPart(part)) {
     return { type: 'text' as const, text: toSubagentReportBlock(part) }

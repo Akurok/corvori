@@ -20,6 +20,7 @@ import { MessageContextMenu } from './context-menu/message-context-menu'
 import { ErrorBlock } from './error-block'
 import { GrowOnly } from './grow-only'
 import { HiddenChip } from './hidden-chip'
+import { LivePlanBlock } from './live-plan-block'
 import { MessageContext } from './message-context'
 import { MessageHeader } from './message-header'
 import { highlightTargetForRow, useMessageHighlightRef } from './message-highlight-context'
@@ -27,7 +28,7 @@ import { VirtualizedRowsContext } from './message-list/message-list-context'
 import { MessageVersionSwitcher } from './message-version-switcher'
 import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
-import { PresentedPlanBlock } from './presented-plan-block'
+import { LegacyPlanBlock } from './presented-plan-block'
 import { ReasoningHeader } from './reasoning-header'
 import { RenderGroup } from './render-group'
 import { MessageReplyReferences } from './reply-references'
@@ -82,15 +83,30 @@ export const MessageRowView = memo(function MessageRowView({
         : row.kind === 'header'
         ? <HeaderRow row={row} message={message} messageMeta={messageMeta} />
         : row.kind === 'reply'
-        ? <MessageReplyReferences messageId={message.id} quotes={replyQuotesFor(messageMeta)} />
+        ? (
+          <MessageReplyReferences
+            messageId={message.id}
+            quotes={replyQuotesFor(messageMeta)}
+          />
+        )
         : row.kind === 'plan'
-        ? group?.type === 'single' && group.part.type === EXIT_PLAN_PART_TYPE
+        ? row.plan.kind === 'review'
           ? (
-            <PresentedPlanBlock
+            <LivePlanBlock
+              id={row.plan.id}
+              row={row}
+              message={message}
+              record={messageMeta}
+            />
+          )
+          : group?.type === 'single' && group.part.type === EXIT_PLAN_PART_TYPE
+          ? (
+            <LegacyPlanBlock
               part={group.part}
-              messageId={message.id}
+              message={message}
+              record={messageMeta}
+              row={row}
               plan={row.plan}
-              openKey={row.key}
             />
           )
           : null
@@ -209,36 +225,41 @@ function RowShell({
 
   const roleClass = role === 'user' ? 'user' : role === 'system' ? 'sys' : 'ai'
 
-  const inner = (
-    <MessageContextMenu
-      message={message}
-      record={messageMeta}
-      row={row}
-      canMutate={canMutate}
+  const contentRow = (
+    <div
+      ref={headerWidthRef}
+      data-slot='message-row'
+      data-role={role}
+      data-message-id={message.id}
+      className={cn(
+        'relative z-10 flex min-w-0 flex-col items-start',
+        row.kind === 'header' ? 'chat-message-header-row' : 'w-full',
+        // Keep long presses from selecting transcript text on mobile
+        isTouchDevice() && 'select-none',
+        roleClass,
+      )}
     >
-      <div
-        ref={headerWidthRef}
-        data-slot='message-row'
-        data-role={role}
-        data-message-id={message.id}
-        className={cn(
-          'relative z-10 flex min-w-0 flex-col items-start',
-          row.kind === 'header' ? 'chat-message-header-row' : 'w-full',
-          // Keep long presses from selecting transcript text on mobile
-          isTouchDevice() && 'select-none',
-          roleClass,
+      {row.kind === 'footer' || naturalHeight
+        ? children
+        : (
+          <GrowOnly growKey={growKey} widthRef={headerWidthRef}>
+            {children}
+          </GrowOnly>
         )}
-      >
-        {row.kind === 'footer' || naturalHeight
-          ? children
-          : (
-            <GrowOnly growKey={growKey} widthRef={headerWidthRef}>
-              {children}
-            </GrowOnly>
-          )}
-      </div>
-    </MessageContextMenu>
+    </div>
   )
+  const inner = row.kind === 'plan'
+    ? contentRow
+    : (
+      <MessageContextMenu
+        message={message}
+        record={messageMeta}
+        row={row}
+        canMutate={canMutate}
+      >
+        {contentRow}
+      </MessageContextMenu>
+    )
 
   const scoped = appearanceClass
     ? (

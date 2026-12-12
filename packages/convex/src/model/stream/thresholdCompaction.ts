@@ -307,6 +307,7 @@ async function detachContextNotes(ctx: MutationCtx, message: Doc<'messages'>) {
           ...note.extra,
           anchorMessageId: undefined,
           anchorPartCount: undefined,
+          ...('anchorVersion' in note.extra && { anchorVersion: undefined }),
         },
       })
     }

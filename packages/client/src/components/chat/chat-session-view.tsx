@@ -149,8 +149,7 @@ export function ChatSessionView({
   const completedEditRevision = editCtx?.completedEditRevision ?? 0
   const isEditing = !!editingMessageId
 
-  // Workspace
-  const workspaceAvailable = Boolean(session?.workspace)
+  // Session controls
   const awaitingApproval = useStreamAwaitingApproval()
   const awaitingAnswer = useStreamAwaitingAnswer()
   const canApproveTools = useIsAdmin()
@@ -510,7 +509,6 @@ export function ChatSessionView({
                           fallbackAgent={activeAgentDisplay}
                           mode={{
                             value: mode,
-                            workspaceAvailable,
                             set: setMode,
                           }}
                           approval={{
@@ -522,7 +520,6 @@ export function ChatSessionView({
                       }
                       mode={{
                         value: mode,
-                        workspaceAvailable,
                         set: setMode,
                       }}
                       onContentChange={handleContentChange}

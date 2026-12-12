@@ -9,23 +9,19 @@ import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
-import { isUnrestrictedAccess } from '../../lib/tool/approval'
 import { modeNoteBody } from '../chat/notes'
 import type { PlanToolContext } from './context'
-import {
-  editPlanFields,
-  planModeFields,
-  writePlanFields,
-} from './planningFields'
+import { editPlanFields, planModeFields, writePlanFields } from './planningFields'
 
 export async function createWritePlanTool(context: PlanToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
   return tool({
     description: TOOL_DESCRIPTIONS[ToolNames.WRITE_PLAN_TOOL_NAME],
     inputSchema: z.object(writePlanFields),
-    execute: async ({ content }) => {
-      await context.ctx.runMutation(internal.plans._write, {
-        sessionId: context.sessionId,
+    execute: async ({ content }, { toolCallId }) => {
+      await context.ctx.runMutation(internal.plans._writePresentation, {
+        ...requireExecution(context),
+        toolCallId,
         content,
       })
       return 'Plan saved.'
@@ -38,15 +34,20 @@ export async function createEditPlanTool(context: PlanToolContext) {
   return tool({
     description: TOOL_DESCRIPTIONS[ToolNames.EDIT_PLAN_TOOL_NAME],
     inputSchema: z.object(editPlanFields),
-    execute: async ({ edits }) => {
-      const result = await context.ctx.runMutation(internal.plans._edit, {
-        sessionId: context.sessionId,
+    execute: async ({ edits }, { toolCallId }) => {
+      await context.ctx.runMutation(internal.plans._editPresentation, {
+        ...requireExecution(context),
+        toolCallId,
         edits,
       })
-      if (!result.ok) throw new ToolError(result.error)
       return 'Plan updated.'
     },
   })
+}
+
+function requireExecution(context: PlanToolContext) {
+  if (!context.execution) throw new ToolError('Plan updates must run through exec')
+  return context.execution
 }
 
 export async function createEnterPlanModeTool(context: PlanToolContext) {
@@ -57,8 +58,7 @@ export async function createEnterPlanModeTool(context: PlanToolContext) {
     description: TOOL_DESCRIPTIONS[ToolNames.ENTER_PLAN_MODE_TOOL_NAME],
     inputSchema: z.object(planModeFields),
     // Entering an already active plan mode is a no-op
-    needsApproval: async () =>
-      !isUnrestrictedAccess(await context.approvals?.()) && !(await planMode()),
+    needsApproval: async () => !(await planMode()),
     execute: async () => {
       if (!(await planMode())) {
         await transitionMode(context, ToolNames.ENTER_PLAN_MODE_TOOL_NAME)
@@ -81,7 +81,6 @@ export async function createExitPlanModeTool(context: PlanToolContext) {
     description: TOOL_DESCRIPTIONS[ToolNames.EXIT_PLAN_MODE_TOOL_NAME],
     inputSchema: z.object(planModeFields),
     needsApproval: async () => {
-      if (isUnrestrictedAccess(await context.approvals?.())) return false
       const plan = await getPlan()
       return !!plan?.content.trim() && plan.status !== 'approved'
     },
@@ -100,7 +99,9 @@ export async function createExitPlanModeTool(context: PlanToolContext) {
 
 async function transitionMode(
   context: PlanToolContext,
-  toolName: typeof ToolNames.ENTER_PLAN_MODE_TOOL_NAME | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
+  toolName:
+    | typeof ToolNames.ENTER_PLAN_MODE_TOOL_NAME
+    | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
 ) {
   await context.ctx.runMutation(internal.plans._applyModeTransition, {
     sessionId: context.sessionId,
@@ -117,8 +118,8 @@ export async function isPlanMode(
 }
 
 const PLAN_MODE_REMINDER = systemReminder(
-  'Plan mode is active, you CANNOT make any changes. ' +
-    'Keep researching and refine the plan.',
+  'Plan mode is active, you CANNOT make any changes. '
+    + 'Keep researching and refine the plan.',
 )
 
 /** Tools whose outputs skip the plan mode reminder. */
@@ -142,8 +143,9 @@ export function withPlanModeReminders(
   return Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => {
       const execute = definition.execute
-      if (REMINDER_EXEMPT_TOOL_NAMES.has(name) || !execute)
+      if (REMINDER_EXEMPT_TOOL_NAMES.has(name) || !execute) {
         return [name, definition]
+      }
 
       // Streaming tools (shell) must return their async iterable
       // synchronously for the AI SDK to properly handle them
@@ -190,9 +192,9 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
 
 function isFinalShellOutput(output: unknown): output is ShellToolOutput {
   return (
-    typeof output === 'object' &&
-    output !== null &&
-    typeof (output as ShellToolOutput).text === 'string' &&
-    (output as ShellToolOutput).status !== 'running'
+    typeof output === 'object'
+    && output !== null
+    && typeof (output as ShellToolOutput).text === 'string'
+    && (output as ShellToolOutput).status !== 'running'
   )
 }

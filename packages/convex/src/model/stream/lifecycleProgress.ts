@@ -10,7 +10,6 @@ import type { MutationCtx } from '../../_generated/server'
 import type { PatchStreamMessageArgs, RecordStreamStepArgs, StreamExecutionArgs } from '../../validators/streams'
 import { mergePublishedAttachments } from '../attachments/transfers'
 import { latestAttachmentSend } from '../chat/attachmentSendRecords'
-import { injectModeNote } from '../chat/notes'
 import { injectDueReminders } from '../chat/reminders'
 import { mergeOperationParts } from '../mcp/operations/parts'
 import { appendSegment, finalizeTurn, getProcessingSegmentRow, insertMessage, patchSegmentParts, sealSegment } from '../messageContents'
@@ -202,9 +201,7 @@ export async function _recordStep(
   const session = await ctx.db.get(stream.sessionId)
   if (!session) return false
 
-  // Mode transitions and interval reminders become transcript interjections.
-  // _continue consumes them immediately after this mutation, never mid tool call.
-  await injectModeNote(ctx, session, stream.invokedBy)
+  // _continue consumes interval reminders after this mutation, never mid tool call.
   await injectDueReminders(ctx, session, stream.invokedBy, stepCount)
   return true
 }

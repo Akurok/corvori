@@ -10,7 +10,6 @@ import { cleanUpGeneratedAttachments } from '../attachments/files'
 import { expireStreamTransfers } from '../attachments/transfers'
 import { finishChanges } from '../changes/sets'
 import { clearQueuedCompactions } from '../chat/compactionQueue'
-import { refreshHistoryContext } from '../chat/notes'
 import { handleStreamEnd } from '../chat/scheduling'
 import { cancelForStream } from '../mcp/operations/records'
 import { finalizeTurn, getProcessingSegmentRow, listSelectedSegments, reconcileFinishedLinkPreviews, sealSegment } from '../messageContents'
@@ -20,6 +19,7 @@ import { settleStream } from '../notifications/requests'
 import { createPlanLinkPart, getBySession as getPlan } from '../plans'
 import { cancelStreamEvaluations, releaseEvaluation } from '../promptEvaluation/records'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
+import { removeForSession as removeSessionCache } from '../session/cache'
 import { settleRun, settleStoppedRun } from '../tasks/outcomes'
 import { releaseCells } from '../workspaceExec/lifecycle'
 import { ownsExecution } from './execution'
@@ -89,14 +89,17 @@ export async function completeStream(
   }
 
   if (stream.command.kind === 'compact') {
-    await refreshHistoryContext(ctx, stream.sessionId)
+    await removeSessionCache(ctx, stream.sessionId)
   }
 
   let compactionReserved = false
   if (!resumesInvocation) {
     await discardStream(ctx, streamId)
     compactionReserved = await handleStreamEnd(
-      ctx, stream, 'complete', Boolean(options?.handOff),
+      ctx,
+      stream,
+      'complete',
+      Boolean(options?.handOff),
     )
   }
 

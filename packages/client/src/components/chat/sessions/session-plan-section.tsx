@@ -6,6 +6,7 @@ import {
   SettingsList,
   Sidebar,
 } from '@/components/ui'
+import { EyeIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { useActiveSession, useMathMode } from '@/hooks/chat'
 import { useFullscreenView } from '@/hooks/fullscreen'
@@ -18,9 +19,9 @@ import {
 import { toast, toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
+import type { PlanRevision } from '@cv/convex/validators/plans'
 import { useMutation, useQuery } from 'convex/react'
-import { EyeIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
-import { Suspense, lazy, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 
 import type { PlanEditorHandle, PlanSnapshot } from './plan-editor'
 
@@ -45,6 +46,9 @@ export function SessionPlanSection() {
   const view = useView(PLAN_VIEW)
 
   if (!session || !plan) return null
+  const review = plan.currentPresentationId && plan.reviewRevision !== undefined
+    ? { presentationId: plan.currentPresentationId, revision: plan.reviewRevision }
+    : undefined
 
   async function handleDelete() {
     if (!session) return
@@ -92,6 +96,7 @@ export function SessionPlanSection() {
         onClose={view.close}
         sessionId={session._id}
         content={plan.content}
+        review={review}
       />
     </Sidebar.Section>
   )
@@ -102,11 +107,13 @@ function PlanDialog({
   onClose,
   sessionId,
   content,
+  review,
 }: {
   open: boolean
   onClose: () => void
   sessionId: Id<'sessions'>
   content: string
+  review?: PlanRevision
 }) {
   const mathMode = useMathMode()
   const fullscreen = useFullscreenView(PLAN_FULLSCREEN_ID)
@@ -119,24 +126,27 @@ function PlanDialog({
         <Dialog.Header>
           <Dialog.Title>Session plan</Dialog.Title>
         </Dialog.Header>
-        {editing ? (
-          <Suspense fallback={null}>
-            <PlanDraftEditor
-              sessionId={sessionId}
-              content={content}
-              onDone={fullscreen.exit}
-            />
-          </Suspense>
-        ) : (
-          <div className="bg-m3-surface-container-low min-h-0 overflow-y-auto rounded-lg p-4 select-text">
-            <MarkdownRenderer mathMode={mathMode}>{content}</MarkdownRenderer>
-          </div>
-        )}
+        {editing
+          ? (
+            <Suspense fallback={null}>
+              <PlanDraftEditor
+                sessionId={sessionId}
+                content={content}
+                review={review}
+                onDone={fullscreen.exit}
+              />
+            </Suspense>
+          )
+          : (
+            <div className='bg-m3-surface-container-low min-h-0 overflow-y-auto rounded-lg p-4 select-text'>
+              <MarkdownRenderer mathMode={mathMode}>{content}</MarkdownRenderer>
+            </div>
+          )}
         <Dialog.Footer>
           <RippleButton
-            variant="input"
+            variant='input'
             onClick={fullscreen.enter}
-            className="w-25 max-w-full"
+            className='w-25 max-w-full'
           >
             Edit
           </RippleButton>
@@ -159,10 +169,12 @@ function asSnapshot(
 function PlanDraftEditor({
   sessionId,
   content,
+  review,
   onDone,
 }: {
   sessionId: Id<'sessions'>
   content: string
+  review?: PlanRevision
   onDone: () => void
 }) {
   const update = useMutation(api.plans.update)
@@ -173,6 +185,7 @@ function PlanDraftEditor({
 
   const editor = useRef<PlanEditorHandle>(null)
   const markdown = useRef(content)
+  const initialReview = useRef(review)
   // What the editor holds while it still differs from the saved plan
   const unsaved = useRef<StoredPlanDraft | null>(null)
   // The saved plan as the editor writes it back
@@ -214,7 +227,11 @@ function PlanDraftEditor({
 
   async function save() {
     try {
-      await update({ sessionId, content: markdown.current })
+      await update({
+        sessionId,
+        content: markdown.current,
+        review: initialReview.current,
+      })
       stopEditing()
     } catch (err) {
       toastError(err)

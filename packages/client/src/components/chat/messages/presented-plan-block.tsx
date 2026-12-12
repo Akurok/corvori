@@ -8,24 +8,25 @@ import { readApprovedPlan } from '@cv/core/utils/presented-plan'
 import type { ToolUIPart } from 'ai'
 import { useLayoutEffect, useRef } from 'react'
 
+import { PlanMenu, type PlanMenuTarget } from './context-menu/plan-menu'
 import { useMessageList } from './message-list/message-list-context'
 import { LoadFullOutput } from './tools/load-full-output'
 import { useToolPart } from './tools/tool-shell'
 import { TranscriptPreview } from './transcript-preview'
 
 type PlanCallProps = { part: ToolUIPart; messageId: string }
-type PresentedPlanBlockProps = PlanCallProps & {
-  plan: PresentedPlan
-  openKey: string
+type PresentedPlanBlockProps = PlanMenuTarget & {
+  part: ToolUIPart
+  plan: Exclude<PresentedPlan, { kind: 'review' }>
 }
 
 /** Displays the reviewed plan separately from the work that produced it. */
-export function PresentedPlanBlock({
+export function LegacyPlanBlock({
   part,
-  messageId,
   plan,
-  openKey,
+  ...target
 }: PresentedPlanBlockProps) {
+  const messageId = target.message.id
   const { isAwaitingApproval } = useToolPart(part, messageId)
   const blockRef = useRef<HTMLDivElement>(null)
   const releaseFollow = useMessageList()?.releaseFollow
@@ -36,19 +37,25 @@ export function PresentedPlanBlock({
   useScrollIntoView({ active: isAwaitingApproval, blockRef })
 
   return (
-    <TranscriptPreview
-      ref={blockRef}
-      data-slot='plan-block'
-      openKey={openKey}
-      label='Plan'
-      leadingIcon={
-        <FileTextIcon aria-hidden className='text-muted-foreground size-3.5' />
-      }
+    <PlanMenu
+      {...target}
+      allowDelete={!isAwaitingApproval}
+      content={plan.kind === 'markdown' ? plan.content : undefined}
     >
-      {plan.kind === 'markdown'
-        ? <PlanMarkdown content={plan.content} />
-        : <StoredPlan part={part} messageId={messageId} />}
-    </TranscriptPreview>
+      <TranscriptPreview
+        ref={blockRef}
+        data-slot='plan-block'
+        openKey={target.row.key}
+        label='Plan'
+        leadingIcon={
+          <FileTextIcon aria-hidden className='text-muted-foreground size-3.5' />
+        }
+      >
+        {plan.kind === 'markdown'
+          ? <PlanMarkdown content={plan.content} />
+          : <StoredPlan part={part} messageId={messageId} />}
+      </TranscriptPreview>
+    </PlanMenu>
   )
 }
 

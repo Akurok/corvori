@@ -11,6 +11,7 @@ export const CONTEXT_NOTE_TYPES = [
   'workspace',
   'mcp',
   'capabilities',
+  'mode',
 ] as const
 
 /** Places each note before the turn or assistant output that first consumed it. */

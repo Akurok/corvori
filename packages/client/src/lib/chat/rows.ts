@@ -367,22 +367,23 @@ export function buildRows(
         emitted.add(work.id)
         first = false
       }
-      const blockKey =
-        entry === sentText ? 'text' : groupAddress(entry, fileCounts)
-      rows.push({
-        kind: 'group',
-        key: firstKey(`g:${renderId}:${blockKey}`),
-        messageId: id,
-        segmentIndex: entry.segmentIndex,
-        groupIndex: entry.groupIndex,
-        ...senderGroup,
-        ...summary,
-        ...(work && {
-          workId: work.id,
-          estimatedWorkDetailHeight: estimateWorkDetailHeight(entry.group),
-        }),
-        ...(first && grouped && { grouped }),
-      })
+      const blockKey = entry === sentText ? 'text' : groupAddress(entry, fileCounts)
+      if (entry.planAfter?.kind !== 'review') {
+        rows.push({
+          kind: 'group',
+          key: firstKey(`g:${renderId}:${blockKey}`),
+          messageId: id,
+          segmentIndex: entry.segmentIndex,
+          groupIndex: entry.groupIndex,
+          ...senderGroup,
+          ...summary,
+          ...(work && {
+            workId: work.id,
+            estimatedWorkDetailHeight: estimateWorkDetailHeight(entry.group),
+          }),
+          ...(first && grouped && { grouped }),
+        })
+      }
       if (entry.planAfter) {
         rows.push({
           kind: 'plan',
@@ -392,6 +393,7 @@ export function buildRows(
           groupIndex: entry.groupIndex,
           plan: entry.planAfter,
           ...senderGroup,
+          ...(entry.planAfter.kind === 'review' && first && grouped && { grouped }),
         })
       }
       first = false

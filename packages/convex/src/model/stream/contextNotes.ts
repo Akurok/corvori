@@ -2,8 +2,9 @@ import { isContextNote } from '@cv/core/context-notes'
 import { systemNote, systemReminder } from '@cv/core/utils/blocks'
 
 import type { Doc, Id } from '../../_generated/dataModel'
-import type { MutationCtx } from '../../_generated/server'
+import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import type { PrepareContextNoteArgs } from '../../validators/streams'
+import type { MessageExtra } from '../chat/types'
 import { insertMessage, withParts } from '../messageContents'
 import { ownsExecution } from '../stream/execution'
 import { historyUpperBound, latestContextReset, resolveHistoryBoundary } from './historyBoundary'
@@ -20,6 +21,7 @@ export async function prepareContextNote(
   args: PrepareContextNoteArgs,
   type: ContextType,
   additionalNote?: string,
+  force = false,
 ) {
   const stream = await ctx.db.get(args.streamId)
   if (!ownsExecution(stream, args)) return false
@@ -30,7 +32,7 @@ export async function prepareContextNote(
   const agent = await ctx.db.get(stream.agentId)
   if (!agent || !user) return false
 
-  const previous = await latestContext(ctx, stream, type, args.contextId)
+  const previous = force ? null : await latestContext(ctx, stream, type, args.contextId)
   const unchanged = matchesContext(previous, stream.agentId, args.fingerprint)
   if (args.contextId && unchanged) return true
 
@@ -126,6 +128,24 @@ async function insertContextNote(
   args: PrepareContextNoteArgs,
   type: ContextType,
 ) {
+  return insertAnchoredNote(ctx, stream, type, args.content, {
+    fingerprint: args.fingerprint,
+    contextId: args.contextId,
+    ...(args.capabilities && { capabilities: args.capabilities }),
+    ...(type === 'workspace' && {
+      label: args.label,
+      sessionFiles: args.sessionFiles,
+    }),
+  })
+}
+
+export async function insertAnchoredNote(
+  ctx: MutationCtx,
+  stream: RunningStream,
+  type: ContextType | 'mode',
+  content: string,
+  extra: NonNullable<Doc<'messages'>['extra']>,
+) {
   const anchor = await ctx.db.get(stream.state.processingMessageId)
   const anchorPartCount = anchor
     ? (await withParts(ctx, anchor)).parts.length
@@ -144,22 +164,60 @@ async function insertContextNote(
       hidden: true,
       type,
       extra: {
-        fingerprint: args.fingerprint,
-        contextId: args.contextId,
+        ...extra,
         anchorPartCount,
-        ...(args.capabilities && { capabilities: args.capabilities }),
         anchorMessageId: stream.state.processingMessageId,
-        ...(type === 'workspace' && {
-          label: args.label,
-          sessionFiles: args.sessionFiles,
+        ...((type === 'mode' || type === 'capabilities') && {
+          anchorVersion: anchor?.selectedVersion,
         }),
       },
     },
-    [{ type: 'text', text: args.content }],
+    [{ type: 'text', text: content }],
     placement,
   )
 
   return messageId
+}
+
+/** Keeps a context announcement with the version that received it. */
+export async function contextNoteMatchesVersion(
+  ctx: QueryCtx,
+  { extra }: Doc<'messages'>,
+) {
+  if (!extra || !('anchorVersion' in extra) || extra.anchorVersion === undefined) {
+    return true
+  }
+  if (!extra.anchorMessageId) return true
+  const anchor = await ctx.db.get(extra.anchorMessageId)
+  return anchor?.selectedVersion === extra.anchorVersion
+}
+
+/** Reads the last mode instruction available to this turn, including live notes. */
+export async function latestModeContext(ctx: QueryCtx, stream: RunningStream) {
+  const { floor, upper } = await resolveHistoryBoundary(ctx, stream)
+  const notes = ctx.db.query('messages')
+    .withIndex('by_sessionId_type_status', q =>
+      q
+        .eq('sessionId', stream.sessionId)
+        .eq('type', 'mode')
+        .eq('status', 'done')
+        .gt('_creationTime', floor))
+    .filter(q =>
+      q.and(
+        q.eq(q.field('contextEligible'), true),
+        q.or(
+          q.lte(q.field('_creationTime'), upper),
+          q.eq(q.field('extra.anchorMessageId'), stream.state.processingMessageId),
+        ),
+      )
+    )
+
+  let latest: Doc<'messages'> | undefined
+  for await (const note of notes) {
+    if (latest && latest.position >= note.position) continue
+    if (await contextNoteMatchesVersion(ctx, note)) latest = note
+  }
+  return latest?.extra as MessageExtra['mode'] | undefined
 }
 
 async function latestContext(
@@ -196,9 +254,7 @@ async function latestContext(
   return ctx.db
     .query('messages')
     .withIndex('by_sessionId_type_status',
-      (q) =>
-        q.eq('sessionId', stream.sessionId).eq('type', type).eq('status',
-          'done'))
+      (q) => q.eq('sessionId', stream.sessionId).eq('type', type).eq('status', 'done'))
     .filter((q) =>
       q.and(
         q.eq(q.field('contextEligible'), true),
@@ -222,7 +278,9 @@ export function portableContextExtra(
     return message.extra
   }
   const { anchorMessageId: _anchor, ...extra } = message.extra
-  return extra
+  if (!('anchorVersion' in extra)) return extra
+  const { anchorVersion: _version, ...portable } = extra
+  return portable
 }
 
 /** Records the resolved filesystem context without rewriting the request prefix. */

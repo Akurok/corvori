@@ -50,6 +50,10 @@ export default defineSchema({
   plans: defineTable(V.planSchema)
     .index('by_sessionId', ['sessionId']),
 
+  planPresentations: defineTable(V.planPresentationSchema)
+    .index('by_sessionId', ['sessionId'])
+    .index('by_streamId_messageId_version', ['streamId', 'messageId', 'version']),
+
   todos: defineTable(V.todoSchema)
     .index('by_sessionId', ['sessionId']),
 

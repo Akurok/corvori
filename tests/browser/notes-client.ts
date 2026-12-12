@@ -153,6 +153,12 @@ const selectedQuotes = params.has('selectedQuotes')
 let rejectQuoteSend = params.has('rejectFirstQuoteSend')
 let continuationActive = params.has('continuation')
 let planContent = 'Original plan'
+const livePlan = params.has('livePlan')
+let livePlanBusy = livePlan
+let livePlanApproved = false
+let rejectPlanSave = params.has('rejectPlanSave')
+let livePlanRevision = 1
+let livePlanContent = '# Live draft\n\n- Review the result.'
 let submittedShell: ReturnType<typeof message> | undefined
 let liveAuthor = {
   kind: 'agent',
@@ -166,6 +172,23 @@ const backgrounds = params.has('backgrounds')
 const backgroundsKey = 'fixture-message-backgrounds'
 const agentColor = '#176b46'
 let messages = initialMessages()
+
+if (livePlan) {
+  window.addEventListener('update-fixture-plan', () => {
+    livePlanRevision++
+    livePlanContent = '# Updated draft\n\n- Verify the result.'
+    refresh()
+  })
+  window.addEventListener('finish-fixture-plan', () => {
+    livePlanBusy = false
+    messages = messages.map(entry =>
+      entry._id === 'current-review'
+        ? { ...entry, status: 'done' }
+        : entry
+    )
+    refresh()
+  })
+}
 
 if (backgrounds) {
   window.addEventListener('stream-fixture-text', () => {
@@ -301,6 +324,9 @@ function deletionMessages(): ReturnType<typeof message>[] {
 }
 
 function initialMessages() {
+  if (livePlan) {
+    return [reviewMessage('old-review', 2), reviewMessage('current-review', 3)]
+  }
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
   if (selectedQuotes) return selectedQuoteMessages()
@@ -433,6 +459,18 @@ function initialMessages() {
       message(`after${i}`, 50 + i),
     ),
   ]
+}
+
+function reviewMessage(id: string, time: number) {
+  const entry = message(id, time)
+  entry.role = 'assistant'
+  entry.status = id === 'current-review' ? 'processing' : 'done'
+  entry.segments[0].parts.push({
+    type: 'plan-presentation',
+    presentationId: id,
+    afterToolCallId: 'exec',
+  } as unknown as UIMessage['parts'][number])
+  return entry
 }
 
 function planTranscriptMessages() {
@@ -1365,6 +1403,18 @@ const rewordModels = [
 let savedRewordPrompts: { _id: string; item: { name: string; content: string } }[] = []
 
 function query(name: string, args: Record<string, unknown>) {
+  if (livePlan && name === 'plans:review') {
+    const current = args.presentationId === 'current-review' && !livePlanApproved
+    return {
+      current,
+      canEdit: current && !livePlanBusy,
+      canApprove: current && !livePlanBusy,
+      content: args.presentationId === 'old-review'
+        ? 'Earlier snapshot'
+        : livePlanContent,
+      revision: livePlanRevision,
+    }
+  }
   if (params.has('reword')) {
     if (name === 'models:list') return { models: rewordModels }
     if (name === 'agents:get') return { ...fixtureAgent, ownerId: 'owner' }
@@ -1468,7 +1518,7 @@ function query(name: string, args: Record<string, unknown>) {
   if (name === 'users:getProfile')
     return {
       _id: attachmentGuest ? 'guest' : readOnly ? 'viewer' : 'owner',
-      role: params.has('shellComposer') && !params.has('nonAdmin')
+      role: (livePlan || params.has('shellComposer')) && !params.has('nonAdmin')
         ? 'admin'
         : 'user',
     }
@@ -1477,11 +1527,9 @@ function query(name: string, args: Record<string, unknown>) {
       _id: 'notes',
       ownerId: 'owner',
       settings: { disabled: readOnly },
+      ...(livePlan && { mode: livePlanApproved ? undefined : 'plan' }),
       ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
       ...(params.has('reword') && { model: rewordModels[0], reasoningEffort: 'high' }),
-      ...(planModeClient && {
-        workspace: { workspaceId: 'workspace', folderId: 'folder' },
-      }),
     }
   const hasPlan = params.has('plan') || params.has('planTranscript')
   if (name === 'plans:get' && hasPlan) {
@@ -1636,10 +1684,53 @@ export const notesClient = {
       clientSendId?: string
       replyReferences?: ReplyReference[]
       mode?: 'normal' | 'plan'
+      presentationId?: string
+      revision?: number
+      addresses?: DeleteMessagePartsArgs['addresses']
     },
     options?: Parameters<ConvexReactClient['mutation']>[2],
   ) {
     const name = getFunctionName(reference)
+    if (livePlan && (name === 'plans:editReview' || name === 'plans:approveReview')) {
+      if (livePlanBusy || args.revision !== livePlanRevision) {
+        throw new Error('Review changed')
+      }
+      if (name === 'plans:editReview') {
+        if (rejectPlanSave) {
+          rejectPlanSave = false
+          throw new Error('Could not save the plan')
+        }
+        if (!args.content?.trim()) throw new Error('The plan is empty')
+        livePlanContent = args.content
+        livePlanRevision++
+      } else {
+        livePlanApproved = true
+        document.body.dataset.approvedPlan = livePlanContent
+        const reply = { ...message('implementation', 5), role: 'assistant' }
+        messages = [...messages, reply]
+      }
+      refresh()
+      return
+    }
+    if (livePlan && name === 'chat:deleteMessageParts') {
+      const selected = messages.find(entry => entry._id === args.messageId)
+      if (!selected || args.messageId !== 'old-review') {
+        throw new Error('Invalid deletion')
+      }
+      const segment = selected.segments[0]
+      const parts = segment.parts.filter((_, index) =>
+        !args.addresses?.some(address =>
+          address.segmentIndex === 0 && address.partIndex === index
+        )
+      )
+      messages = messages.map(entry =>
+        entry === selected
+          ? { ...selected, segments: [{ ...segment, parts }] } as typeof entry
+          : entry
+      )
+      refresh()
+      return false
+    }
     if (params.has('reword') && name === 'prompts:create' && args.item) {
       const row = { _id: `saved-${savedRewordPrompts.length}`, item: args.item }
       savedRewordPrompts = [...savedRewordPrompts, row]

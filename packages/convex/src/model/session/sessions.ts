@@ -10,21 +10,21 @@ import { setApprovalMode as setStateApprovalMode } from './state'
 
 export { duplicate } from './sessionDuplicate'
 export { list } from './sessionQueries'
-export { removeAll } from './sessionTeardown'
 export { get } from './sessionQueries'
 export { getLogUrls } from './sessionQueries'
 export { getStateView } from './sessionQueries'
+export { getMode } from './sessionQueries'
+export { getMemberMode } from './sessionQueries'
 export { update } from './sessionSettings'
 export { setModel } from './sessionSettings'
 export { setReasoningEffort } from './sessionSettings'
-export { getMode } from './sessionQueries'
-export { getMemberMode } from './sessionQueries'
 export { setMode } from './sessionSettings'
 export { setApprovalMode } from './sessionSettings'
 export { setDisabled } from './sessionSettings'
 export { setHidden } from './sessionSettings'
-export { remove } from './sessionTeardown'
 export { _patchEnvironment } from './sessionSettings'
+export { removeAll } from './sessionTeardown'
+export { remove } from './sessionTeardown'
 export { _getWorkspaceContext } from './sessionWorkspace'
 export { _getMemberWorkspaceContext } from './sessionWorkspace'
 export { _patchSessionLog } from './sessionWorkspace'
@@ -49,10 +49,8 @@ export async function create(
     : null
   const settings = args.taskRunId ? null : await getSettings(ctx, ctx.userId)
 
-  const folder = args.folderId
-    ? await requireFolder(ctx, args.folderId, ctx.userId)
-    : null
-  const mode = folder?.workspace && args.mode === 'plan' ? args.mode : undefined
+  if (args.folderId) await requireFolder(ctx, args.folderId, ctx.userId)
+  const mode = args.mode === 'plan' ? args.mode : undefined
   const now = Date.now()
   const sessionId = await ctx.db.insert('sessions', {
     ownerId: ctx.userId,
@@ -69,7 +67,6 @@ export async function create(
     reasoningEffort: args.reasoningEffort ?? settings?.recentReasoning,
     lastMessageAt: now,
     mode,
-    modeNotePendingSend: mode && !args.taskRunId ? true : undefined,
   })
 
   await ctx.db.insert('userSessions', {

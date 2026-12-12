@@ -111,8 +111,7 @@ export async function getEnabledTools(
       pathApprovedCalls: options?.pathApprovedCalls,
       pathPolicy: executionApprovals,
       manuallyApproved: executionApprovals
-        ? async (call) =>
-          (await executionApprovals(call)).manuallyApproved === true
+        ? async (call) => (await executionApprovals(call)).manuallyApproved === true
         : undefined,
       // Plan mode can be entered or approved mid-turn
       isPlanMode: ctx ? () => isPlanMode(ctx, sessionId) : undefined,
@@ -160,7 +159,7 @@ export async function getEnabledTools(
     : undefined
 
   const planContext: PlanToolContext | undefined = ctx && sessionId
-    ? { ctx, sessionId, approvals }
+    ? { ctx, sessionId, approvals, execution }
     : undefined
 
   const mcpByName = new Map((manifest.mcp ?? []).map((e) => [e.name, e]))

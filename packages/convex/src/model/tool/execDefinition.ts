@@ -49,8 +49,8 @@ const execWireDefinitions: ToolDefinition[] = [
   })),
 ]
 
-export function execDefinitions(frozen: ToolDefinition[]) {
-  return frozen.length ? [...frozen, ...execWireDefinitions] : frozen
+export function execDefinitions(frozen: ToolDefinition[], enabled = frozen.length > 0) {
+  return enabled ? [...frozen, ...execWireDefinitions] : frozen
 }
 
 /** Builds discovery handlers and the exec contract owned by the stream engine. */
@@ -102,9 +102,7 @@ export async function discoverExecTool(
   }
 
   const { name } = infoTool.inputSchema.parse(input)
-  const definition = definitions.find(entry =>
-    providerToolName(entry.name) === name
-  )
+  const definition = definitions.find(entry => providerToolName(entry.name) === name)
   if (!definition) throw new ToolError('Unknown or disabled tool')
   await runtime.assertAccess(definition.name)
   return {

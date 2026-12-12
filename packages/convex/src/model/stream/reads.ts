@@ -95,7 +95,7 @@ export async function _getContext(
     getSettings(ctx, agent.ownerId),
     getSettings(ctx, invoker._id),
     countParticipants(ctx, stream.sessionId),
-    // Sub-agents can see and edit the parent's plan
+    // Sub-agents can read the parent's draft
     getPlan(ctx, sharedSessionId(session)),
     resolvePromptSets(ctx, agent),
     resolveMcpServers(ctx, agent.ownerId, {

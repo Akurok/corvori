@@ -66,7 +66,7 @@ export function canReplayToolContext(
   ) {
     return false
   }
-  if (contextId && isContextNote(note.type)) {
+  if (contextId && note.type !== 'mode' && isContextNote(note.type)) {
     return (
       note.sender.id === agentId
       && !!note.extra

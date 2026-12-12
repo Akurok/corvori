@@ -7,12 +7,12 @@ import type {
   QueuedCommand,
 } from '../../validators/commands'
 import { deleteVersions, insertMessage } from '../messageContents'
+import { removeForSession as removeSessionCache } from '../session/cache'
 import * as Memberships from '../session/memberships'
 import { getState, patchState } from '../session/state'
 import { insertCommandChip, markCommandChip } from './commandChips'
 import { findQueuedCompaction, startQueuedCompaction } from './compactionQueue'
 import { executeEval } from './controls'
-import { refreshHistoryContext } from './notes'
 import { executeCompact, executeImpersonate, executeResume } from './send'
 
 /** How many commands a session may keep waiting for an idle moment. */
@@ -217,7 +217,7 @@ async function executeContextReset(
   invokedBy: Id<'users'>,
   queuedChipId?: Id<'messages'>,
 ) {
-  await refreshHistoryContext(ctx, sessionId)
+  await removeSessionCache(ctx, sessionId)
   if (queuedChipId) {
     await deleteVersions(ctx, queuedChipId)
     await ctx.db.delete(queuedChipId)

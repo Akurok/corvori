@@ -132,11 +132,11 @@ describe('_suspendStep', () => {
     ).toMatchObject([{ state: 'output-error' }])
   })
 
-  test('a plan-mode parent spawns plan-mode children', async () => {
+  test('children inherit live plan mode even when the parent started in normal mode', async () => {
+    const docs = parentDocs([taskPart()])
+    Object.assign(docs[1]!, { mode: 'plan' })
     const { ctx, inserts } = fakeCtx({
-      docs: parentDocs([taskPart()], {
-        command: { kind: 'invoke', mode: 'plan' },
-      }),
+      docs,
       agents: [parentAgent, explorer],
     })
 

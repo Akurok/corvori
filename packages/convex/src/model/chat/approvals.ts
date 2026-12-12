@@ -79,13 +79,15 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   })
 
   const agent = await ctx.db.get(stream.agentId)
+  const legacyPlan = ToolNames.isLegacyPlanModeTool(matched.toolName)
   const approvedEnabledTool = args.approved && agent
+    && (!legacyPlan || !session.parent)
     && await sessionToolEnabled(
       ctx,
       session._id,
       agent,
       stream.invokedBy,
-      matched.toolName,
+      legacyPlan ? ToolNames.WRITE_PLAN_TOOL_NAME : matched.toolName,
     )
   if (approvedEnabledTool) {
     await applyPlanModeTransition(ctx, stream, matched.toolName)
@@ -93,8 +95,7 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   if (approvedEnabledTool && args.remember) {
     const paths = await rememberApproval(ctx, session, matched, args.remember)
     if (paths?.length) {
-      await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id,
-        paths)
+      await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id, paths)
     }
   }
 

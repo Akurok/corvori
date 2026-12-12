@@ -31,21 +31,31 @@ export async function finishProviderStep(
   })
 
   if (await handoffPendingWaits(ctx, execution)) return false
-  // Honor a soft stop here before starting another step.
-  if (shouldContinue && (await honorSoftStop(ctx, execution))) return false
+  // Entering Plan mode can redirect this turn. Exiting never starts more work.
+  const needsAnotherStep = shouldContinue
+    || (!setup.planMode && await stepModeChanged(ctx, setup))
+  if (needsAnotherStep && (await honorSoftStop(ctx, execution))) return false
   if (!(await settleProviderStep(ctx, execution, result))) return false
 
-  if (shouldContinue) return continueAfterStep(ctx, execution)
+  if (needsAnotherStep) return continueAfterStep(ctx, execution)
   await completeStream(ctx, execution, command)
   return false
+}
+
+/** Checks whether an invoke or retry request still reflects the current mode. */
+export async function stepModeChanged(ctx: ActionCtx, setup: PreparedStreamStep) {
+  if (!setup.toolRuntime) return false
+  const mode = await ctx.runQuery(internal.sessions._getMode, {
+    sessionId: setup.stream.sessionId,
+  })
+  return setup.planMode !== (mode === 'plan')
 }
 
 async function handoffPendingWaits(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
 ) {
-  const pendingMcp = await ctx.runQuery(internal.mcpOperations._pending,
-    execution)
+  const pendingMcp = await ctx.runQuery(internal.mcpOperations._pending, execution)
   const hasPendingWaits = pendingMcp.length > 0
     || await ctx.runQuery(internal.shellJobs._pendingWaits, execution)
   if (!hasPendingWaits) return false
@@ -67,7 +77,7 @@ async function settleProviderStep(
   return status === 'continue'
 }
 
-async function completeStream(
+export async function completeStream(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   command: StreamCommand,
@@ -99,7 +109,7 @@ export async function handoffStream(
   await ctx.runMutation(internal.streams._handoff, execution)
 }
 
-/** Gives mode notes and reminders a chance to interrupt after settled tool work. */
+/** Advances the turn after a settled step and consumes any pending interjections. */
 export async function continueAfterStep(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,

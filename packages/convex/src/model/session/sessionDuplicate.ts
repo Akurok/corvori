@@ -8,6 +8,7 @@ import { replaceReplyQuotes } from '../chat/quoteLinks'
 import { remapReplyQuote } from '../chat/replies'
 import { insertMessage, withParts } from '../messageContents'
 import { finalizeMessageParts, notACommandChip } from '../messages'
+import { copyPresentationParts } from '../planPresentationParts'
 import { getBySession as getPlan, upsert as upsertPlan } from '../plans'
 import { portableContextExtra } from '../stream/contextNotes'
 import { duplicateAuthorProfiles } from './authorProfileLifecycle'
@@ -49,8 +50,8 @@ export async function duplicate(
   }
 
   const now = Date.now()
-  const baseTitle =
-    title?.trim() || session.title || session.firstMessagePreview || 'New chat'
+  const baseTitle = title?.trim() || session.title || session.firstMessagePreview
+    || 'New chat'
   const newTitle = `${baseTitle} (copy)`
 
   const newSessionId = await ctx.db.insert('sessions', {
@@ -62,8 +63,6 @@ export async function duplicate(
     ...(session.model ? { model: session.model } : {}),
     reasoningEffort: session.reasoningEffort,
     mode: session.mode,
-    announcedMode: session.announcedMode,
-    modeNotePendingSend: session.modeNotePendingSend,
     // A copy starts enabled even when its source was disabled
     settings: session.settings
       ? { ...session.settings, disabled: undefined }
@@ -166,6 +165,7 @@ export async function duplicate(
     )
 
     const extra = portableContextExtra(message)
+    const plans = await copyPresentationParts(ctx, message, newSessionId, parts)
     const { messageId } = await insertMessage(
       ctx,
       {
@@ -177,14 +177,14 @@ export async function duplicate(
         status: 'done',
         skipLinkPreviews: true,
         hidden: message.hidden,
-        extra:
-          extra && 'event' in extra && extra.participant
-            ? { ...extra, participant: remapSender(extra.participant) }
-            : extra,
+        extra: extra && 'event' in extra && extra.participant
+          ? { ...extra, participant: remapSender(extra.participant) }
+          : extra,
         metadata: message.metadata,
       },
-      finalizeMessageParts(parts),
+      finalizeMessageParts(plans.parts),
     )
+    for (const id of plans.copied) await ctx.db.patch(id, { messageId })
     messageIdMap.set(message._id, messageId)
   }
 

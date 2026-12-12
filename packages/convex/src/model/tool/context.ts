@@ -60,6 +60,7 @@ export type WatchedJobRef = {
 export type PlanToolContext = {
   ctx: ActionCtx
   sessionId: Id<'sessions'>
+  execution?: { streamId: Id<'streams'>; generation: number }
   approvals?: () => Promise<ToolApprovals | undefined>
 }
 

@@ -1,10 +1,8 @@
 import { toPlanBlock } from '@cv/convex/lib/workspace'
 import { applyPlanModeTransition } from '@cv/convex/model/chat'
-import { _edit, createPlanLinkPart } from '@cv/convex/model/plans'
+import { createPlanLinkPart } from '@cv/convex/model/plans'
 import { prefixSenderName } from '@cv/convex/model/stream/history'
-import { getEnabledTools } from '@cv/convex/model/tool/build'
-import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
-import { PLAN_TOOL_TOGGLE } from '@cv/core/const'
+import { createEnterPlanModeTool, createExitPlanModeTool } from '@cv/convex/model/tool/plan'
 import { describe, expect, test } from 'bun:test'
 
 describe('plan-link parts', () => {
@@ -48,71 +46,6 @@ describe('plan-link parts', () => {
   })
 })
 
-describe('plan edits', () => {
-  function editCtx(plan: Record<string, unknown> | null) {
-    const patches: Array<{ id: string; patch: Record<string, unknown> }> = []
-    const ctx = {
-      db: {
-        query: () => ({
-          withIndex: () => ({ unique: async () => plan }),
-        }),
-        patch: async (id: string, patch: Record<string, unknown>) => {
-          patches.push({ id, patch })
-        },
-      },
-    } as never
-    return { ctx, patches }
-  }
-
-  const sessionId = 'session_1' as never
-
-  test('applies scoped edits against the current row', async () => {
-    const { ctx, patches } = editCtx({
-      _id: 'plan_1',
-      content: '# Plan\n- old step\n',
-    })
-
-    const result = await _edit(ctx, {
-      sessionId,
-      edits: [{ oldText: 'old step', newText: 'new step' }],
-    })
-
-    expect(result).toMatchObject({ ok: true, content: '# Plan\n- new step\n' })
-    expect(patches[0]).toMatchObject({
-      id: 'plan_1',
-      patch: { content: '# Plan\n- new step\n' },
-    })
-  })
-
-  test('failed matches return the current content for re-sync', async () => {
-    const { ctx, patches } = editCtx({
-      _id: 'plan_1',
-      content: '# Plan (edited by the user)\n',
-    })
-
-    const result = await _edit(ctx, {
-      sessionId,
-      edits: [{ oldText: 'not in the plan', newText: 'x' }],
-    })
-
-    expect(result.ok).toBe(false)
-    expect(result.content).toBe('# Plan (edited by the user)\n')
-    expect(patches).toEqual([])
-  })
-
-  test('editing a missing plan points the model at write_plan', async () => {
-    const { ctx } = editCtx(null)
-
-    const result = await _edit(ctx, {
-      sessionId,
-      edits: [{ oldText: 'a', newText: 'b' }],
-    })
-
-    expect(result).toMatchObject({ ok: false, content: null })
-    if (!result.ok) expect(result.error).toContain('write_plan')
-  })
-})
-
 describe('plan mode transitions', () => {
   function transitionCtx(
     plan: Record<string, unknown> | null,
@@ -144,7 +77,7 @@ describe('plan mode transitions', () => {
       { id: 'plan_1', patch: { status: 'approved' } },
       {
         id: 'session_1',
-        patch: { mode: undefined, modeNotePendingSend: undefined },
+        patch: { mode: undefined },
       },
       {
         id: 'stream_1',
@@ -165,7 +98,7 @@ describe('plan mode transitions', () => {
       { id: 'plan_1', patch: { status: 'draft' } },
       {
         id: 'session_1',
-        patch: { mode: 'plan', modeNotePendingSend: undefined },
+        patch: { mode: 'plan' },
       },
       { id: 'stream_1', patch: { command: { kind: 'invoke', mode: 'plan' } } },
     ])
@@ -202,30 +135,19 @@ describe('plan mode transitions', () => {
 })
 
 describe('plan mode transition tools', () => {
-  const session = {
-    _id: 'session_1',
-    workspace: { workspaceId: 'ws_1' },
-    toolApprovals: undefined,
-  } as never
-
-  const buildTools = (queryResult: unknown) =>
-    getEnabledTools(
-      resolveToolManifest({
-        agent: { tools: ['read_file', PLAN_TOOL_TOGGLE] } as never,
-        invoker: { role: 'admin' } as never,
-        session,
-        resources: { settings: null, mcpServers: [] },
-        spawnableAgents: [],
-      } as never),
-      session,
-      null,
-      {
-        ctx: {
-          runQuery: async () => queryResult,
-          runMutation: async () => undefined,
-        } as never,
-      },
-    )
+  const buildTools = async (queryResult: unknown) => {
+    const context = {
+      sessionId: 'session_1' as never,
+      ctx: {
+        runQuery: async () => queryResult,
+        runMutation: async () => undefined,
+      } as never,
+    }
+    return {
+      enter_plan_mode: await createEnterPlanModeTool(context),
+      exit_plan_mode: await createExitPlanModeTool(context),
+    }
+  }
 
   async function resolveNeedsApproval(tool: unknown): Promise<boolean> {
     const needsApproval = (tool as { needsApproval?: unknown }).needsApproval
@@ -240,13 +162,6 @@ describe('plan mode transition tools', () => {
     const tools = await buildTools(null)
 
     expect(await resolveNeedsApproval(tools.enter_plan_mode)).toBe(true)
-  })
-
-  test('unrestricted access suppresses plan transition approvals', async () => {
-    const tools = await buildTools({ mode: 'unrestricted' })
-
-    expect(await resolveNeedsApproval(tools.enter_plan_mode)).toBe(false)
-    expect(await resolveNeedsApproval(tools.exit_plan_mode)).toBe(false)
   })
 
   test('enter_plan_mode is a quiet no-op when plan mode is already active', async () => {

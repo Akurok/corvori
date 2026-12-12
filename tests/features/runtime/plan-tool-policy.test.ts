@@ -39,6 +39,7 @@ describe('read-only shell commands', () => {
 describe('frozen tool manifest', () => {
   const session = {
     _id: 'session_1',
+    mode: 'plan',
     workspace: { workspaceId: 'ws_1' },
     toolApprovals: undefined,
   } as never
@@ -65,17 +66,11 @@ describe('frozen tool manifest', () => {
       ...over,
     } as never)
 
-  test('the manifest is mode-independent', () => {
-    // Nothing about session mode or plan status is an input, so a plan
-    // approval mid-turn cannot shift the cached prefix
-    const names = manifestFor().names
-
-    expect(names).toContain('write_file')
-    expect(names).toContain('edit_file')
-    expect(names).toContain('write_plan')
-    expect(names).toContain('edit_plan')
-    expect(names).toContain('enter_plan_mode')
-    expect(names).toContain('exit_plan_mode')
+  test('only advertises draft tools in plan mode, without mode transitions', () => {
+    expect(manifestFor().names.filter(name => name.includes('plan')))
+      .toEqual(['write_plan', 'edit_plan'])
+    expect(manifestFor(agentTools, { session: { mode: undefined } }).names)
+      .not.toContain('write_plan')
   })
 
   test('shell companions ride along with shell', () => {
@@ -96,15 +91,12 @@ describe('frozen tool manifest', () => {
     expect(asUser).not.toContain('exit_plan_mode')
   })
 
-  test('sub-agents plan but never transition modes', () => {
+  test('subagents cannot edit the shared plan', () => {
     const names = manifestFor(agentTools, {
       session: { ...(session as object), parent: { sessionId: 'session_p' } },
     }).names
 
-    expect(names).toContain('write_plan')
-    expect(names).toContain('edit_plan')
-    expect(names).not.toContain('exit_plan_mode')
-    expect(names).not.toContain('enter_plan_mode')
+    expect(names.filter(name => name.includes('plan'))).toEqual([])
   })
 
   test('the task roster is frozen into the description', async () => {
@@ -177,31 +169,24 @@ describe('frozen tool manifest', () => {
     await (result as AsyncGenerator).return(undefined)
   })
 
-  test('children write to the parent session plan', async () => {
-    const writes: unknown[] = []
-    const ctx = {
-      runQuery: async () => null,
-      runMutation: async (_ref: unknown, args: unknown) => {
-        writes.push(args)
-      },
-    } as never
+  test('children have no draft tools even in plan mode', async () => {
     const childSession = {
       _id: 'session_child',
       workspace: { workspaceId: 'ws_1' },
       toolApprovals: undefined,
       parent: { sessionId: 'session_parent' },
+      mode: 'plan',
     } as never
 
     const tools = await getEnabledTools(
       manifestFor(agentTools, { session: childSession }),
       childSession,
       null,
-      { ctx },
+      { ctx: {} as never },
     )
 
-    await tools.write_plan.execute?.({ content: '# Plan' }, {} as never)
-
-    expect(writes).toEqual([{ sessionId: 'session_parent', content: '# Plan' }])
+    expect(tools.write_plan).toBeUndefined()
+    expect(tools.edit_plan).toBeUndefined()
   })
 })
 
@@ -276,6 +261,7 @@ describe('plan mode reminders', () => {
     } as never
     const session = {
       _id: 'session_1',
+      mode: 'plan',
       workspace: { workspaceId: 'ws_1' },
       toolApprovals: undefined,
     } as never
@@ -290,15 +276,20 @@ describe('plan mode reminders', () => {
       } as never),
       session,
       null,
-      { ctx },
+      { ctx, execution: { streamId: 'stream' as never, generation: 1 } },
     )
 
     const output = await tools.write_plan.execute?.(
       { content: '# Plan' },
-      {} as never,
+      { toolCallId: 'write' } as never,
     )
 
     expect(output).toBe('Plan saved.')
-    expect(writes).toEqual([{ sessionId: 'session_1', content: '# Plan' }])
+    expect(writes).toEqual([{
+      streamId: 'stream',
+      generation: 1,
+      toolCallId: 'write',
+      content: '# Plan',
+    }])
   })
 })

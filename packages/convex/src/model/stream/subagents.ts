@@ -1,7 +1,7 @@
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions, isPendingAskPart } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
-import { hasPendingYield } from '@cv/core/utils/yield'
+import { failYieldParts, hasPendingYield } from '@cv/core/utils/yield'
 import { hasRunnableScriptDecision, pendingExecScript } from '@cv/core/workspace/exec'
 import { scheduleProbe } from '../workspaceExec/lifecycle'
 
@@ -14,6 +14,7 @@ import { resolveSpawnableAgents } from '../agent/subagents'
 import { queuePathRecheck } from '../chat/pendingPathApprovals'
 import { getProcessingSegmentRow, insertMessage, patchSegmentParts } from '../messageContents'
 import { notifyQuestions, notifyToolApprovals } from '../notifications/records'
+import { getStreamPresentation } from '../planPresentationParts'
 import { withModelParts } from '../promptEvaluation/messageParts'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { getActiveStream } from '../session/memberships'
@@ -31,7 +32,7 @@ import { requestYield } from './yieldRequest'
 /** Reports stay under the segment split budget. The full transcript lives in the child session. */
 const REPORT_MAX_CHARS = 32 * 1024
 
-export type SuspendStepResult = 'suspended' | 'continue' | 'abort'
+export type SuspendStepResult = 'suspended' | 'continue' | 'abort' | 'plan-ready'
 
 /**
  * Handles a step with pending tasks, questions, approvals, timers, or a handoff.
@@ -45,7 +46,7 @@ export type SuspendStepResult = 'suspended' | 'continue' | 'abort'
  */
 export async function _suspendStep(
   ctx: MutationCtx,
-  { streamId, generation, execBlocked }: SuspendStreamStepArgs,
+  { streamId, generation, execBlocked, finishPlanReview }: SuspendStreamStepArgs,
 ): Promise<SuspendStepResult> {
   const stream = await ctx.db.get(streamId)
   if (!ownsExecution(stream, { streamId, generation })) return 'abort'
@@ -100,11 +101,21 @@ export async function _suspendStep(
   const wakeAt = nextSleepDeadline(parts)
   const execPending = parts.some(pendingExecScript)
   const approvedCallPending = parts.some(isApprovedToolAwaitingExecution)
-  if (
-    wakeAt === undefined && !session.parent && hasPendingYield(parts)
+  const canSettle = wakeAt === undefined && !session.parent
     && !execPending && !approvedCallPending
     && !hasPendingQuestions(parts) && !hasPendingToolApprovals(parts)
-  ) {
+  const yieldPending = hasPendingYield(parts)
+  const savedPlan = canSettle && finishPlanReview
+    ? await getStreamPresentation(ctx, streamId, row)
+    : null
+  if (savedPlan) {
+    if (yieldPending) {
+      const settled = failYieldParts(parts, 'The plan is ready for user review.')
+      await patchSegmentParts(ctx, stream.state.processingMessageId, row, settled)
+    }
+    return 'plan-ready'
+  }
+  if (canSettle && yieldPending) {
     const outcome = await requestYield(ctx, { stream, session, row, parts })
     if (outcome.parked) return 'suspended'
     parts = outcome.parts

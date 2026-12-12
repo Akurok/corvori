@@ -1,5 +1,6 @@
 import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
 import { type MessagePlacement, messagePosition } from '@cv/core/message-position'
+import { preservePlanPresentationParts } from '@cv/core/utils/presented-plan'
 import { splitParts } from '@cv/core/utils/size'
 
 import type { Doc, Id } from '../_generated/dataModel'
@@ -11,6 +12,7 @@ import { insertQuoteLinks } from './chat/quoteLinks'
 import { canGenerateLinkPreviews, deleteLinkPreviewImages, reconcileLinkPreviews } from './linkPreviews/records'
 import { removeForMessage as removeMcpOperations } from './mcp/operations/records'
 import { isContextEligible, replaceEvaluationPlaceholders, searchTextFromParts } from './messages'
+import { removePresentationParts } from './planPresentationParts'
 import { releaseEvaluation } from './promptEvaluation/records'
 import { resolveAuthor } from './session/authorProfiles'
 import { advanceCompletedHistoryRevision } from './session/state'
@@ -335,6 +337,7 @@ export async function patchSegmentParts(
   parts: unknown[],
 ) {
   parts = preserveStoredExecResults(row.parts, parts)
+  parts = preservePlanPresentationParts(row.parts, parts)
   await ctx.db.patch(row._id, { parts })
   const contextEligible = row.segmentIndex > 0 || isContextEligible(parts)
   const message = await ctx.db.get(messageId)
@@ -373,6 +376,7 @@ export async function sealSegment(
   metadata?: Doc<'messages'>['metadata'],
 ) {
   parts = preserveStoredExecResults(row.parts, parts)
+  parts = preservePlanPresentationParts(row.parts, parts)
   await ctx.db.patch(row._id, {
     parts,
     searchText: searchTextFromParts(parts),
@@ -552,7 +556,9 @@ export async function deleteVersions(
   await removeMcpOperations(ctx, messageId)
   await removeExecResultsForMessage(ctx, messageId)
   const rows = await listAllRows(ctx, messageId)
+  const message = await ctx.db.get(messageId)
   for (const row of rows) {
+    if (message) await removePresentationParts(ctx, message, row.parts)
     await releaseEvaluation(ctx, row.promptEvaluationId)
     await deleteLinkPreviewImages(ctx, row)
     for (const storageId of collectToolOutputStorageIds(row.parts)) {

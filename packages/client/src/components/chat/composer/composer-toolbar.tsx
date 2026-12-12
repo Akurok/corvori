@@ -11,7 +11,6 @@ import { ApprovalModeWidget, ModeWidget } from '../widgets/mode-widget'
 
 export type ComposerToolbarMode = {
   value: SessionMode
-  workspaceAvailable: boolean
   set: (mode: SessionMode) => void | Promise<void>
 }
 
@@ -32,12 +31,10 @@ export function ComposerToolbar({
   mode,
   approval,
 }: ComposerToolbarProps) {
-  const modeVisible = mode.workspaceAvailable && mode.value === 'plan'
-
   return (
     <AnimatedToolbar className="min-w-0">
       <ChatAgentPicker fallbackAgent={fallbackAgent} />
-      <AnimatedToolbar.Item visible={modeVisible}>
+      <AnimatedToolbar.Item visible={mode.value === 'plan'}>
         <div className="pl-1">
           <ModeWidget onDisable={() => mode.set('normal')} />
         </div>
@@ -79,7 +76,7 @@ export function ComposerActions({
           <PaperclipIcon />
           Add files
         </DropdownMenu.Item>
-        {mode?.workspaceAvailable && (
+        {mode && (
           <>
             <DropdownMenu.Separator />
             <DropdownMenu.Switch

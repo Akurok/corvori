@@ -2,6 +2,56 @@ import { expect, type Locator, test } from '@playwright/test'
 
 import { expectAnchoredExpansion } from '../../transcript-expansion'
 
+test('reviews a live plan, edits it inline, and deletes an older plan block', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 950 })
+  await page.goto('/?fixture=notes&id=notes&livePlan&composer&rejectPlanSave')
+  const cards = page.locator('[data-slot="plan-block"]')
+  const current = cards.last()
+  const approve = current.getByRole('button', { name: 'Approve', exact: true })
+  await expect(cards).toHaveCount(2)
+  await expect(current.getByText('Live draft', { exact: true })).toBeVisible()
+  await expect(approve).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('update-fixture-plan')))
+  await expect(cards).toHaveCount(2)
+  await expect(current.getByText('Updated draft', { exact: true })).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-fixture-plan')))
+  await expect(approve).toBeEnabled()
+
+  const composer = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
+  await composer.fill('Please verify the details.')
+  await composer.press('Enter')
+  await expect(page.getByText('Please verify the details.', { exact: true }))
+    .toBeVisible()
+  await expect(approve).toBeEnabled()
+
+  await cards.first().getByRole('button', { name: 'Plan', exact: true }).locator('..')
+    .click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: 'Edit Plan' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'Delete Block' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true })
+    .click()
+  await expect(cards).toHaveCount(1)
+  await expect(page.getByText('Content for old-review')).toBeVisible()
+
+  await current.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Edit Plan' }).click()
+  await expect(approve).toBeDisabled()
+  const editor = current.locator('[contenteditable="true"]')
+  await editor.fill('Ready for implementation.')
+  const save = current.getByRole('button', { name: 'Save', exact: true })
+  await save.click()
+  await expect(page.getByText('Could not save the plan', { exact: true })).toBeVisible()
+  await expect(editor).toHaveText('Ready for implementation.')
+  await expect(approve).toBeDisabled()
+  await save.click()
+  await expect(current.getByText('Ready for implementation.')).toBeVisible()
+  await approve.click()
+  await expect(page.locator('body')).toHaveAttribute('data-approved-plan',
+    'Ready for implementation.')
+  await expect(approve).toHaveCount(0)
+  await expect(page.getByText('Content for implementation')).toBeVisible()
+})
+
 test('shows plan snapshots and the presented plan with work collapsed', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 950 })
   await page.goto('/?fixture=notes&id=notes&planTranscript&composer')
@@ -40,7 +90,9 @@ test('keeps plan edits in work and presents the plan as a separate preview', asy
   const presented = page.locator('[data-slot="plan-block"]')
   const header = presented.getByRole('button', { name: 'Plan', exact: true })
   await expect(work).toHaveCount(2)
-  const bounds = await Promise.all([work.first(), presented, work.last()].map((item) => item.boundingBox()))
+  const bounds = await Promise.all(
+    [work.first(), presented, work.last()].map((item) => item.boundingBox()),
+  )
   expect(bounds[0]!.y).toBeLessThan(bounds[1]!.y)
   expect(bounds[1]!.y).toBeLessThan(bounds[2]!.y)
   await expect(header).toHaveAttribute('aria-expanded', 'false')
@@ -670,10 +722,12 @@ test('file changes have individual rows and persistent diff toggles', async ({ p
   const firstTrigger = first.getByRole('button', { name: 'Edited first.ts' })
   const secondTrigger = second.getByRole('button', { name: /^Wrote .*second\.ts$/ })
   const path = secondTrigger.getByTitle(/second\.ts$/)
-  await expect.poll(() => path.evaluate((element) =>
-    element.scrollWidth > element.clientWidth
-    && getComputedStyle(element).textOverflow === 'ellipsis'
-  )).toBe(true)
+  await expect.poll(() =>
+    path.evaluate((element) =>
+      element.scrollWidth > element.clientWidth
+      && getComputedStyle(element).textOverflow === 'ellipsis'
+    )
+  ).toBe(true)
   await expect(first.locator('[data-slot="code-container"]')).toBeHidden()
   await expect(second.locator('[data-slot="code-container"]')).toBeHidden()
   const failed = rows.nth(2)

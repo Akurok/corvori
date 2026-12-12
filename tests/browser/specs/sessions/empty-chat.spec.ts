@@ -458,6 +458,22 @@ test('creates an empty session with the selected settings and carries its unsent
   await expect(editor).toHaveText('Keep this as a draft')
 })
 
+test('carries plan mode into the first turn of a standalone chat', async ({ page }) => {
+  await page.goto('/?fixture=empty-chat&createSession')
+  const planIndicator = page.getByRole('button', { name: 'Disable plan mode' })
+  await page.getByRole('button', { name: 'Make a plan' }).click()
+  await expect(planIndicator).toBeVisible()
+  const editor = page.locator('[data-slot="editor"]')
+  await editor.fill('Help me plan a garden.')
+  await editor.press('Enter')
+
+  await expect(page.getByLabel('Opening message')).toHaveText('Help me plan a garden.')
+  const calls = JSON.parse(await page.getByLabel('Session create calls').innerText())
+  expect(calls).toHaveLength(1)
+  expect(calls[0].args).toMatchObject({ mode: 'plan' })
+  expect(calls[0].args).not.toHaveProperty('folderId')
+})
+
 test('confirms attachment embedding before creating a session and hands off the choice', async ({ page }) => {
   await page.goto('/?fixture=empty-chat&createSession&folder=workspace')
   const editor = page.locator('[data-slot="editor"]')

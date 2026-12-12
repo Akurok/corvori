@@ -5,15 +5,11 @@ import { type AuthMutationCtx, requireRole } from '../../functions'
 import type { ApprovalMode } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
 import type { UpdateSessionArgs } from '../../validators/sessions'
-import { demoteToDraft } from '../plans'
+import { demoteToDraft, dismissPlanReview } from '../plans'
 import { ensureForUser as ensureSettingsForUser } from '../settings'
 import { stopForSession } from '../stream/lifecycle'
 import { syncTitle } from '../userSessions'
-import {
-  requireMember,
-  requireNonBlockingStream,
-  requireOwner,
-} from './memberships'
+import { requireMember, requireNonBlockingStream, requireOwner } from './memberships'
 import { resolveSessionModel } from './models'
 import { requireActiveAgentOwner } from './sessionAccess'
 import { requireLinkedAgent } from './sessionAccess'
@@ -99,15 +95,12 @@ export async function setMode(
 ) {
   const { session } = await requireMember(ctx, sessionId, ctx.userId)
   const next = mode === 'plan' ? mode : undefined
-  const pending = (next ?? 'normal') !== (session.announcedMode ?? 'normal')
-
-  await ctx.db.patch(sessionId, {
-    mode: next,
-    modeNotePendingSend: pending ? true : undefined,
-  })
+  if (session.mode === next) return
+  await ctx.db.patch(sessionId, { mode: next })
 
   // Re-entering plan mode reopens an approved plan for revision
   if (mode === 'plan') await demoteToDraft(ctx, sessionId)
+  else await dismissPlanReview(ctx, sessionId)
 }
 
 export async function setApprovalMode(

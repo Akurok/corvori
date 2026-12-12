@@ -55,3 +55,11 @@ export const WRITE_PLAN_PART_TYPE = `tool-${WRITE_PLAN_TOOL_NAME}` as const
 export const EDIT_PLAN_PART_TYPE = `tool-${EDIT_PLAN_TOOL_NAME}` as const
 export const ENTER_PLAN_PART_TYPE = `tool-${ENTER_PLAN_MODE_TOOL_NAME}` as const
 export const EXIT_PLAN_PART_TYPE = `tool-${EXIT_PLAN_MODE_TOOL_NAME}` as const
+
+export function isPlanDraftTool(name: string) {
+  return name === WRITE_PLAN_TOOL_NAME || name === EDIT_PLAN_TOOL_NAME
+}
+
+export function isLegacyPlanModeTool(name: string) {
+  return name === ENTER_PLAN_MODE_TOOL_NAME || name === EXIT_PLAN_MODE_TOOL_NAME
+}

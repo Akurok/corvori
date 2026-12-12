@@ -129,20 +129,19 @@ export function resolveDeletionTarget({
       message,
       record,
     })
-    const deletion: DeletionTarget | null =
-      selected && scope && group?.type === 'files'
-        ? {
-          kind: 'attachment',
-          messageId,
-          label: 'Delete Attachment',
-          noun: 'attachment',
-          args: selected.args,
-          lastContent: selected.isLastContent,
-          hasLaterParts: selected.args.address.partIndex
-              < group.startIndex + group.parts.length - 1
-            || hasLaterParts(scope.segmentIndex, scope.groupIndex),
-        }
-        : null
+    const deletion: DeletionTarget | null = selected && scope && group?.type === 'files'
+      ? {
+        kind: 'attachment',
+        messageId,
+        label: 'Delete Attachment',
+        noun: 'attachment',
+        args: selected.args,
+        lastContent: selected.isLastContent,
+        hasLaterParts: selected.args.address.partIndex
+            < group.startIndex + group.parts.length - 1
+          || hasLaterParts(scope.segmentIndex, scope.groupIndex),
+      }
+      : null
     return { highlight: { attachment: tile }, deletion }
   }
 
@@ -150,7 +149,10 @@ export function resolveDeletionTarget({
     && group?.type === 'single'
     && isReasoningUIPart(group.part)
 
-  if ((hasDistinctBlock || isHeaderThought) && scope && group && slice) {
+  if (
+    (hasDistinctBlock || isHeaderThought || row.kind === 'plan') && scope && group
+    && slice
+  ) {
     const addresses = groupPartAddresses(slice.segmentIndex, slice.parts, group)
     const deletion: DeletionTarget | null = record && addresses.length
       ? {
@@ -169,7 +171,7 @@ export function resolveDeletionTarget({
             ),
           },
         },
-        lastContent: isHeaderThought
+        lastContent: group.type === 'single' && (isHeaderThought || row.kind === 'plan')
           && !record.hasOlderSegments
           && !record.hasNewerSegments
           && !message.parts.some(

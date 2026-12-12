@@ -159,6 +159,7 @@ export type StreamExecutionArgs = Infer<typeof streamExecutionArgsValidator>
 export const suspendStreamStepArgsValidator = streamExecutionArgsValidator
   .extend({
     execBlocked: v.optional(v.boolean()),
+    finishPlanReview: v.optional(v.boolean()),
   })
 
 export type SuspendStreamStepArgs = Infer<typeof suspendStreamStepArgsValidator>
@@ -319,6 +320,7 @@ export const assertToolAccessArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   name: v.string(),
   manifest: toolManifestValidator,
+  legacyCallId: v.optional(v.string()),
 })
 
 export type AssertToolAccessArgs = Infer<typeof assertToolAccessArgsValidator>

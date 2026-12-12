@@ -282,6 +282,7 @@ export function skillRequests(root: string) {
       status: 'processing',
       contextEligible: false,
       selectedVersion: 1,
+      versionCount: 1,
       sender: { type: 'agent', id: agent._id },
       role: 'assistant',
     })
