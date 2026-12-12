@@ -17,6 +17,7 @@ import {
 import { cn } from '@/lib/utils'
 import {
   CalendarClockIcon,
+  FileTextIcon,
   PanelLeftIcon,
   PanelRightIcon,
   SearchIcon,
@@ -45,11 +46,15 @@ export function ChatSidebars({
   className,
   ...props
 }: ChatSidebarProps) {
+  const [path] = useLocation()
+  const editing = path.startsWith('/documents/')
+    && import.meta.env.VITE_DOCUMENTS === 'true'
+
   return (
     <Sidebar.Shell className={className} {...props}>
       <LeftSidebar />
       <main className="flex min-w-0 flex-1 flex-col">{children}</main>
-      <RightSidebar />
+      {!editing && <RightSidebar />}
     </Sidebar.Shell>
   )
 }
@@ -78,6 +83,27 @@ function ChatSidebar({
       <MobileToggle side={side} />
       {children}
     </Sidebar>
+  )
+}
+
+function DocumentsButton({ collapsed = false }: { collapsed?: boolean }) {
+  const [path, navigate] = useLocation()
+  const { isMobile, close } = useSidebar()
+  if (import.meta.env.VITE_DOCUMENTS !== 'true') return null
+  return (
+    <RippleButton
+      aria-label='Documents'
+      variant={path.startsWith('/documents') ? 'primary' : 'stealth'}
+      size={collapsed ? 'icon' : 'default'}
+      className={collapsed ? '' : 'w-full font-bold'}
+      onClick={() => {
+        navigate('/documents')
+        if (isMobile) close()
+      }}
+    >
+      <FileTextIcon />
+      {!collapsed && 'Documents'}
+    </RippleButton>
   )
 }
 
@@ -124,6 +150,7 @@ const LeftSidebar = memo(function LeftSidebar() {
           </Sidebar.Header>
           <Sidebar.Footer className="items-center">
             <UpdateButton collapsed />
+            <DocumentsButton collapsed />
             <QuickTooltip text="Tasks" side="right">
               <TasksButton collapsed />
             </QuickTooltip>
@@ -148,6 +175,7 @@ const LeftSidebar = memo(function LeftSidebar() {
           </Sidebar.Content>
           <Sidebar.Footer>
             <UpdateButton />
+            <DocumentsButton />
             <TasksButton />
             <ManageAgentsButton />
             <ChatSettingsButton />

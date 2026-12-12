@@ -31,6 +31,18 @@ const [NotificationContext, useNotifications] =
   createUsableContext<NotificationContextValue>('Notifications')
 export { useNotifications }
 
+/** Give an embedded conversation the same read and delivery behavior as chat. */
+export function useVisibleNotificationSession(sessionId?: string) {
+  const { setEmbeddedSessionId } = useNotifications()
+  useEffect(() => {
+    if (!sessionId) return
+    setEmbeddedSessionId(sessionId)
+    return () => {
+      setEmbeddedSessionId(current => current === sessionId ? null : current)
+    }
+  }, [sessionId, setEmbeddedSessionId])
+}
+
 /** Returns the session IDs represented by unread activity or pending requests. */
 export function useUnreadNotificationSessionIds() {
   const { unread } = useNotifications()
@@ -81,7 +93,8 @@ function useNotificationState() {
   )
 
   const preferences = useNotificationPreferences()
-  const activeSessionId = useActiveSessionId()
+  const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
+  const activeSessionId = useActiveSessionId() ?? embeddedSessionId
   const [, navigate] = useLocation()
   const [inboxOpen, updateInboxOpen] = useState(false)
   const [inboxTab, setInboxTab] = useState('unread')
@@ -100,13 +113,14 @@ function useNotificationState() {
   const clearReadMutation = useMutation(api.notifications.clearRead)
 
   const openDestination = useCallback(
-    (sessionId: string, taskRunId?: string) => {
+    (sessionId: string, taskRunId?: string, documentId?: string) => {
       setInboxOpen(false)
       const currentId = new URLSearchParams(location.search).get('id')
       navigate(
         notificationPath(
           sessionId,
           currentId === sessionId ? undefined : taskRunId,
+          import.meta.env.VITE_DOCUMENTS === 'true' ? documentId : undefined,
         ),
       )
     },
@@ -128,7 +142,11 @@ function useNotificationState() {
 
   const openSession = useCallback(
     (notification: NotificationItem) => {
-      openDestination(notification.sessionId, notification.taskRunId)
+      openDestination(
+        notification.sessionId,
+        notification.taskRunId,
+        notification.documentId,
+      )
       if (!notification.attention) markRead(notification)
     },
     [markRead, openDestination],
@@ -208,6 +226,7 @@ function useNotificationState() {
 
   return {
     unread,
+    setEmbeddedSessionId,
     read,
     unreadCount,
     pendingCount: summary?.pendingCount ?? 0,

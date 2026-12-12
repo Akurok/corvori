@@ -26,6 +26,9 @@ export function toolSelectionState(
   )
   const builtinTools: ToolSelectionRow[] = available
     .filter(tool => tool.category !== 'mcp')
+    .filter(tool =>
+      tool.name !== 'search_documents' || import.meta.env?.VITE_DOCUMENTS === 'true'
+    )
     .map(tool => ({
       ...tool,
       warning: TOOL_CAPABILITIES.find(capability => capability.name === tool.name)

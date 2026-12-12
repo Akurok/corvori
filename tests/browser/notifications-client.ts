@@ -1,4 +1,5 @@
 import type { NotificationItem } from '@/lib/chat/notification-ui'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
@@ -288,23 +289,29 @@ export function expireRequests() {
   update()
 }
 
-export function addActivity(taskRunId?: NotificationItem['taskRunId']) {
-  addApproval()
-  items = items.map((item, index) =>
-    index === items.length - 1
-      ? {
-          ...item,
-          kind: 'turn_completed',
-          taskRunId,
-          preview: 'Finished the regression tests',
-          approval: undefined,
-          approvalPending: false,
-          approvalActions: [],
-          request: undefined,
-          requestState: undefined,
-          attention: undefined,
-        }
-      : item,
-  )
+type FixturePage = { _id: string; sessionId?: string; title: string }
+
+export function addActivity(
+  taskRunId?: NotificationItem['taskRunId'],
+  page?: FixturePage,
+) {
+  items = [
+    ...items,
+    {
+      _id: `notification_${items.length}` as Id<'notifications'>,
+      _creationTime: Date.now(),
+      recipientId: 'user' as Id<'users'>,
+      sessionId: (page?.sessionId ?? 'approval-chat') as Id<'sessions'>,
+      sessionTitle: page?.title ?? 'Lifecycle regression tests',
+      documentId: page?._id as Id<'documents'> | undefined,
+      actorName: 'Ada',
+      kind: 'turn_completed',
+      status: 'unread',
+      taskRunId,
+      preview: 'Finished the regression tests',
+      approvalPending: false,
+      approvalActions: [],
+    },
+  ]
   update()
 }

@@ -1,6 +1,6 @@
 import { isScopedPath } from '@cv/core/workspace/scoped-path'
 
-export type MentionEntry = { path: string; isDir: boolean }
+export type MentionEntry = { path: string; isDir: boolean; documentId?: string }
 
 const workspacePrefix = 'workspace://'
 
@@ -88,8 +88,7 @@ function fuzzyMentions(
 function collectDirectories(files: string[]): string[] {
   const dirs = new Set<string>()
   for (const file of files) {
-    let slash = file.indexOf('/',
-      isScopedPath(file) ? file.indexOf('://') + 2 : 0)
+    let slash = file.indexOf('/', isScopedPath(file) ? file.indexOf('://') + 2 : 0)
     while (slash >= 0) {
       dirs.add(`${file.slice(0, slash)}/`)
       slash = file.indexOf('/', slash + 1)

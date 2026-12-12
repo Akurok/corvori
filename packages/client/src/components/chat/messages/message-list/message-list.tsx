@@ -75,24 +75,7 @@ export function MessageList({
   ...rest
 }: MessageListProps) {
   const messageIds = useMessageIds()
-  const messageRows = useMessageRows()
-  const edit = useMessageEdit()
-  const editingId = edit?.editingMessageId ?? null
-  const editingAddress = edit?.editingAddress ?? undefined
-  const replyQuoteRemoved = edit?.replyQuoteRemoved
-  const rows = useMemo(() => {
-    if (!editingId || !replyQuoteRemoved) return messageRows
-    return omitReplyRow(messageRows, editingId)
-  }, [editingId, messageRows, replyQuoteRemoved])
-  const messageStore = useMessageStore()
-  const editingRowIndex = useMemo(() => {
-    if (!editingId) return -1
-    const message = messageStore.getMessage(editingId)
-    if (!message) return -1
-    const record = messageStore.getMessageMetadata(editingId)
-    const row = findPartRow(rows, message, record, editingAddress)
-    return row ? rows.indexOf(row) : -1
-  }, [editingAddress, editingId, rows, messageStore])
+  const { rows, editingId, messageStore, editingRowIndex } = useTranscriptRows()
   const profile = useUserProfile()
   const status = useChatStatus()
   const invokedBy = useStreamInvokedBy()
@@ -490,4 +473,26 @@ export function MessageList({
       </MessageListContext.Provider>
     </ChatScrollArea>
   )
+}
+
+export function useTranscriptRows() {
+  const messageRows = useMessageRows()
+  const edit = useMessageEdit()
+  const editingId = edit?.editingMessageId ?? null
+  const editingAddress = edit?.editingAddress ?? undefined
+  const replyQuoteRemoved = edit?.replyQuoteRemoved
+  const rows = useMemo(() => {
+    if (!editingId || !replyQuoteRemoved) return messageRows
+    return omitReplyRow(messageRows, editingId)
+  }, [editingId, messageRows, replyQuoteRemoved])
+  const messageStore = useMessageStore()
+  const editingRowIndex = useMemo(() => {
+    if (!editingId) return -1
+    const message = messageStore.getMessage(editingId)
+    if (!message) return -1
+    const record = messageStore.getMessageMetadata(editingId)
+    const row = findPartRow(rows, message, record, editingAddress)
+    return row ? rows.indexOf(row) : -1
+  }, [editingAddress, editingId, rows, messageStore])
+  return { rows, editingId, messageStore, editingRowIndex }
 }

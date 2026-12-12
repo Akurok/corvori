@@ -8,25 +8,36 @@ const CONTEXT_STOPS = REWORD_CONTEXT_STOPS.map((value) => {
 })
 
 type RewordContextControlsProps = {
+  document?: boolean
   context: RewordContext
   update: (patch: Partial<RewordContext>, commit?: boolean) => void
 }
 
-export function RewordContextControls({ context, update }: RewordContextControlsProps) {
+export function RewordContextControls(
+  { context, update, document }: RewordContextControlsProps,
+) {
   return (
     <fieldset className='min-w-0 space-y-1'>
       <legend className='text-sm font-medium'>Context</legend>
-      <LabeledCheckbox
-        size='sm'
-        checked={context.includeFullMessage}
-        onCheckedChange={(includeFullMessage) => update({ includeFullMessage })}
-      >
-        Include the full message
-      </LabeledCheckbox>
+      {!document && (
+        <LabeledCheckbox
+          size='sm'
+          checked={context.includeFullMessage}
+          onCheckedChange={(includeFullMessage) => update({ includeFullMessage })}
+        >
+          Include the full message
+        </LabeledCheckbox>
+      )}
       <DiscreteRangeSlider
         stops={CONTEXT_STOPS}
-        before={{ label: 'Earlier messages', value: context.before }}
-        after={{ label: 'Later messages', value: context.after }}
+        before={{
+          label: document ? 'Before selection' : 'Earlier messages',
+          value: context.before,
+        }}
+        after={{
+          label: document ? 'After selection' : 'Later messages',
+          value: context.after,
+        }}
         onValueChange={(side, value) => update({ [side]: value }, false)}
         onValueCommitted={(side, value) => update({ [side]: value })}
       />

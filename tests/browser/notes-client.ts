@@ -191,7 +191,8 @@ if (livePlan) {
 }
 
 if (backgrounds) {
-  window.addEventListener('stream-fixture-text', () => {
+  window.addEventListener('stream-fixture-text', (event) => {
+    const update = event instanceof CustomEvent ? event.detail : undefined
     messages = messages.map((entry) => {
       if (entry._id !== 'work' || entry.type === 'summary') return entry
       const [segment] = entry.segments
@@ -199,12 +200,13 @@ if (backgrounds) {
         part.type === 'text'
           ? {
               ...part,
-              state: 'streaming',
-              text: part.text + '\n\nStreaming more text.\n\n'.repeat(20),
+              state: update?.done ? 'done' : 'streaming',
+              text: part.text + (update?.text ?? '\n\nStreaming more text.\n\n'.repeat(20)),
             }
           : part,
       )
-      return { ...entry, segments: [{ ...segment, parts }] }
+      const status = update && !update.done ? 'processing' : 'done'
+      return { ...entry, status, segments: [{ ...segment, parts }] }
     })
     refresh()
   })

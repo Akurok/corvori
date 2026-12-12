@@ -157,7 +157,8 @@ function ContextMenuRoot({
 
   useEffect(() => clearLongPress, [])
 
-  useEffect(() => {
+  // Suspend editor shortcuts before the first keypress can reach the open menu.
+  useLayoutEffect(() => {
     onOpenChange?.(shown)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown])
@@ -223,11 +224,17 @@ function ContextMenuRoot({
   useEffect(() => {
     if (!shown) return
 
+    const { scrollX, scrollY } = window
     function onScroll(event: Event) {
       const target = event.target
+      // An earlier scroll may dispatch after the menu has already opened.
+      if (target === window || target === document) {
+        if (window.scrollX !== scrollX || window.scrollY !== scrollY) close()
+        return
+      }
       const scrollsTrigger =
         target instanceof Element && target.contains(triggerRef.current)
-      if (target === window || target === document || scrollsTrigger) close()
+      if (scrollsTrigger) close()
     }
 
     function onPointerDown(event: PointerEvent) {
@@ -291,12 +298,14 @@ function ContextMenuRoot({
 }
 
 function ContextMenuTrigger({
+  id,
   children,
   className,
   onMouseDown,
 }: {
   children: React.ReactNode
   className?: string
+  id?: string
   onMouseDown?: React.MouseEventHandler<HTMLDivElement>
 }) {
   const { triggerRef, triggerProps } = useContextMenu()
@@ -304,6 +313,7 @@ function ContextMenuTrigger({
   return (
     <div
       ref={triggerRef}
+      id={id}
       data-context-menu-trigger
       className={cn('contents', className)}
       {...triggerProps}

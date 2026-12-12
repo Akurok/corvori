@@ -35,13 +35,17 @@ export async function showDesktopNotification(
       notificationId: notification._id,
       sessionId: notification.sessionId,
       taskRunId: notification.taskRunId,
+      documentId: notification.documentId,
     },
     actions: notification.approvalActions?.length
       ? desktopApprovalActions(notification.approvalActions, maxActions)
       : [{ action: 'dismiss', title: 'Dismiss' }],
   }
 
-  const title = `${APP_NAME} · ${notification.actorName}`
+  const sender = `${APP_NAME} · ${notification.actorName}`
+  const title = notification.documentId
+    ? `${sender} · ${notification.sessionTitle}`
+    : sender
   await registration.showNotification(title, options)
   return true
 }

@@ -6,8 +6,14 @@ export type FolderNode = {
   pinned?: boolean
 }
 
+type OrderedNode = Pick<FolderNode, '_id' | 'parentId' | 'position'>
+
+export function comparePosition(a: OrderedNode, b: OrderedNode) {
+  return a.position - b.position || a._id.localeCompare(b._id)
+}
+
 /** Returns ancestors followed by the selected folder, rejecting broken trees. */
-export function folderTrail<T extends FolderNode>(
+export function folderTrail<T extends OrderedNode>(
   folders: T[],
   id: string,
 ): T[] {
@@ -28,13 +34,13 @@ export function folderTrail<T extends FolderNode>(
   return trail
 }
 
-export function folderSiblings<T extends FolderNode>(
+export function folderSiblings<T extends OrderedNode>(
   folders: T[],
   parentId?: string,
 ) {
   return folders
     .filter((folder) => folder.parentId === parentId)
-    .sort((a, b) => a.position - b.position || a._id.localeCompare(b._id))
+    .sort(comparePosition)
 }
 
 /** Flattens the complete folder tree in sibling order, with paths and ancestry. */
@@ -73,7 +79,7 @@ export function folderBranch<T extends FolderNode>(
 }
 
 /** Applies a validated parent change and normalizes only affected sibling lists. */
-export function projectFolderMove<T extends FolderNode>(
+export function projectFolderMove<T extends OrderedNode>(
   folders: T[],
   input: {
     folderId: string

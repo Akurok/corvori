@@ -20,10 +20,13 @@ import { AgentsPickerView, ModelsPickerView } from './picker/views'
 type ChatAgentPickerProps = {
   className?: string
   fallbackAgent?: AgentItem
+  draft?: { selectedId?: string; select: (id: string) => void }
 }
 
-export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerProps) {
-  const { inSession, options, linkedIds, selectedId, select } = useAgentPicker()
+export function ChatAgentPicker({ className, fallbackAgent, draft }: ChatAgentPickerProps) {
+  const picker = useAgentPicker()
+  const { inSession, options, linkedIds, select } = picker
+  const selectedId = draft ? draft.selectedId : picker.selectedId
   const session = useActiveSession()
   const modelSettings = useActiveModelSettings()
   const compact = useBreakpoint('md')
@@ -42,8 +45,8 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
     api.settings.getUserCategories,
     visibility === 'closed' ? 'skip' : {},
   )
-  const canChangeModel = modelSettings.editable && !modelSettings.modelOverridden
-  const activeModelPane = compact && showModels
+  const canChangeModel = !draft && modelSettings.editable && !modelSettings.modelOverridden
+  const activeModelPane = !draft && compact && showModels
 
   useLayoutEffect(() => {
     if (activeModelPane) backRef.current?.focus({ preventScroll: true })
@@ -83,6 +86,7 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
     if (pendingAgent.current === null) return
     const next = pendingAgent.current
     pendingAgent.current = null
+    if (draft) return draft.select(next)
     void select(next).catch((error) => toastError(error, 'Could not select the agent'))
   }
 
@@ -114,7 +118,7 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
       organization={organization?.agent}
       onSelect={chooseAgent}
       onClose={compact ? close : undefined}
-      browse={compact
+      browse={!draft && compact
         ? {
           model: modelSettings.model,
           ref: browseRef,
@@ -151,10 +155,10 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
   )
   const content = (
     <PickerPanes
-      compact={compact}
+      compact={!!draft || compact}
       showModels={activeModelPane}
       agents={agents}
-      models={modelPane}
+      models={draft ? null : modelPane}
     />
   )
 
@@ -192,7 +196,10 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
         side='top'
         aria-label='Composer picker'
         finalFocus={triggerRef}
-        className='h-[min(31rem,var(--available-height,31rem))] w-[680px] gap-0 overflow-hidden rounded-2xl p-0'
+        className={cn(
+          'h-[min(31rem,var(--available-height,31rem))] gap-0 overflow-hidden rounded-2xl p-0',
+          draft ? 'w-[340px]' : 'w-[680px]',
+        )}
       >
         {content}
       </Popover.Content>

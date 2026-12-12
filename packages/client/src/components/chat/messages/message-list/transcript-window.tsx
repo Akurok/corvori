@@ -22,6 +22,7 @@ type TranscriptWindowProps = {
   transitions: ReadonlyMap<string, RowTransition>
   projection: ReadonlyMap<string, RowTransition>
   shift: boolean
+  viewport?: RefObject<HTMLDivElement | null>
   scrollAnchors?: WindowScrollAnchor
   item: ItemComponent
   renderRow: (row: MessageRow) => ReactElement
@@ -37,6 +38,7 @@ export function TranscriptWindow({
   transitions,
   projection,
   shift,
+  viewport,
   scrollAnchors,
   item,
   renderRow,
@@ -47,7 +49,7 @@ export function TranscriptWindow({
     () => describeTranscriptRows(rows, projection),
     [rows, projection],
   )
-  const [transcript] = useState(() => createTranscriptVirtualizer(entries))
+  const [transcript] = useState(() => createTranscriptVirtualizer(entries, !!viewport))
   const { store, driver, layout } = transcript
   transcript.update(entries, shift, editingRowIndex)
   const [version, rerender] = useReducer(
@@ -69,12 +71,12 @@ export function TranscriptWindow({
       else rerender()
     })
     store.$subscribe(UPDATE_SIZE_EVENT, () => reportResize())
-    driver.$observe(root.current!)
+    driver.$observe(root.current!, viewport?.current ?? undefined)
     return () => {
       store.$dispose()
       driver.$dispose()
     }
-  }, [driver, store])
+  }, [driver, store, viewport])
 
   useLayoutEffect(() => {
     driver.$effect()

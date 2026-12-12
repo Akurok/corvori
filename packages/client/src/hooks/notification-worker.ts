@@ -11,7 +11,7 @@ import { useCallback, useEffect } from 'react'
 
 /** Replays durable desktop clicks for the authenticated account. */
 export function useNotificationWorker(
-  openDestination: (sessionId: string, taskRunId?: string) => void,
+  openDestination: (sessionId: string, taskRunId?: string, documentId?: string) => void,
 ) {
   const userId = useAccountId()
   const markManyRead = useMutation(api.notifications.markManyRead)
@@ -36,7 +36,7 @@ export function useNotificationWorker(
           && (action.action === 'show' || action.openSession === true)
           && action.sessionId
         ) {
-          openDestination(action.sessionId, action.taskRunId)
+          openDestination(action.sessionId, action.taskRunId, action.documentId)
           window.focus()
         }
       } catch (error) {

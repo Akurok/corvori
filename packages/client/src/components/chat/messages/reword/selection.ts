@@ -1,5 +1,6 @@
 import type { MessageRecord } from '@/lib/chat'
 import type { SegmentGroups } from '@/lib/chat/rows'
+import type { writingTarget } from '@/lib/tiptap/writing-target'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { PartAddress } from '@cv/convex/validators/messages'
 import { MAX_REWORD_SELECTION_CHARS } from '@cv/core/reword'
@@ -8,6 +9,7 @@ import { isTextUIPart } from 'ai'
 import { normalizeSelectionText } from '../message-edit-selection'
 
 export type RewordSelection = {
+  draft?: ReturnType<typeof writingTarget>
   body: Element
   rect: DOMRect
   range: Range

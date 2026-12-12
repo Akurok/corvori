@@ -1,0 +1,243 @@
+.documents {
+  display: flex;
+  position: relative;
+  height: 100dvh;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--base-background);
+  color: var(--base-foreground);
+}
+@layer base {
+  .documents :where(svg:not(.doc-agent *)) {
+    width: 1.13rem;
+    height: 1.13rem;
+    flex-shrink: 0;
+  }
+}
+.doc-pages,
+.doc-agent {
+  height: 100%;
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+.doc-pages {
+  border-right: 1px solid var(--base-border);
+  width: var(--doc-left);
+}
+.doc-agent {
+  border-left: 1px solid var(--base-border);
+  width: var(--doc-right);
+}
+.doc-pages[inert],
+.doc-agent[inert] {
+  visibility: hidden;
+}
+.documents[data-compact='false'] {
+  .doc-pages[inert] {
+    margin-left: calc(-1 * var(--doc-left));
+  }
+  .doc-agent[inert] {
+    margin-right: calc(-1 * var(--doc-right));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .doc-pages,
+  .doc-agent {
+    transition: margin 200ms ease-in-out, transform 200ms ease-in-out, visibility 200ms;
+  }
+}
+.doc-handle {
+  position: absolute;
+  width: 12px;
+  top: 0;
+  bottom: 0;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 5;
+}
+.doc-handle.left {
+  right: -6px;
+}
+.doc-handle.right {
+  left: -6px;
+}
+.doc-handle:is(:hover, :focus-visible, :active)::after {
+  content: '';
+  position: absolute;
+  inset: 0 5px;
+  background: var(--primary);
+}
+.doc-list-row:hover {
+  background-color: var(--surface-container-low);
+}
+.doc-card {
+  min-width: 0;
+  border: 1px solid var(--base-border);
+  border-radius: 1rem;
+  overflow: hidden;
+  position: relative;
+  background: var(--surface-container-low);
+}
+.doc-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30% 2rem;
+  align-items: center;
+  border-bottom: 1px solid var(--base-border);
+  padding: 0.45rem 0.8rem;
+  min-height: 3.15rem;
+}
+.doc-list-row button {
+  text-align: left;
+}
+.doc-body {
+  max-width: 51rem;
+  margin: 0 auto;
+  padding: 2.4rem 2.15rem 8rem;
+}
+.doc-body .ProseMirror {
+  font: inherit;
+  font-size: clamp(1.05rem, 1.72vw, 1.56rem);
+  letter-spacing: 0.01em;
+  line-height: 1.78;
+  min-height: 45vh;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.doc-body .ProseMirror > * {
+  margin-block: 0 1.32em;
+  line-height: inherit;
+}
+.doc-body .ProseMirror h1 {
+  font-size: 1.85em;
+  font-weight: 600;
+}
+.doc-body .ProseMirror h2 {
+  font-size: 1.42em;
+  font-weight: 600;
+}
+.doc-body .ProseMirror h3 {
+  font-size: 1.2em;
+  font-weight: 600;
+}
+.doc-body .ProseMirror :is(ul, ol) {
+  padding-left: 1.4em;
+  list-style: revert;
+}
+.doc-body .ProseMirror table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.doc-body .ProseMirror :is(td, th) {
+  border: 1px solid var(--outline-variant);
+  padding: 0.4rem;
+}
+.doc-body .ProseMirror blockquote {
+  padding-left: 1em;
+  border-left: 3px solid var(--primary);
+}
+.doc-body .ProseMirror a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.doc-body .ProseMirror input[type='checkbox'] {
+  accent-color: var(--primary);
+  margin-right: 0.5em;
+  width: 1em;
+  height: 1em;
+}
+.doc-body .ProseMirror .document-task-source {
+  display: none;
+}
+.doc-body .ProseMirror ::selection {
+  background: color-mix(in srgb, var(--primary) 33%, transparent);
+}
+.doc-body .ProseMirror [data-proposed] {
+  background-color: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.doc-shade {
+  display: none;
+}
+.doc-body .ProseMirror > p {
+  line-height: 1.68;
+}
+.doc-body input[aria-label='Document title'] {
+  font-size: clamp(2rem, 3.2vw, 2.875rem);
+  line-height: 1.25;
+}
+.documents > section > div > h2 {
+  font-size: 1.45rem;
+}
+.doc-pages h2 {
+  font-size: 1.2rem;
+}
+.doc-body .ProseMirror [data-proposed] {
+  border-radius: 0.2em;
+}
+@media (min-width: 960px) {
+  .doc-body .ProseMirror {
+    padding-inline: 0.5rem;
+  }
+  .doc-list-row:not(:first-child) {
+    font-size: 1.08rem;
+  }
+  .doc-card h3 {
+    font-size: 1.125rem;
+  }
+}
+
+.documents[data-compact='true'] {
+  padding-top: 2rem;
+  .doc-shade {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #0006;
+    z-index: 29;
+  }
+  .doc-pages,
+  .doc-agent {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(90vw, 24rem);
+    z-index: 30;
+  }
+  .doc-agent {
+    inset: 0 0 0 auto;
+  }
+  .doc-pages[inert] {
+    transform: translateX(-100%);
+  }
+  .doc-agent[inert] {
+    transform: translateX(100%);
+  }
+  .doc-body {
+    padding: 1rem 1.25rem 7rem 1.75rem;
+  }
+}
+
+.doc-body .ProseMirror > .document-writing-bar {
+  margin-block: -0.75rem 1.5rem;
+  font-size: 0.875rem;
+  letter-spacing: normal;
+  line-height: 1.4;
+  white-space: normal;
+  scroll-margin-block: 1.5rem;
+}
+.doc-body .ProseMirror > p.is-empty:has(.document-writing-preview)::before {
+  content: none;
+}
+.document-writing-source {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.document-writing-hidden {
+  display: none;
+}
+.document-writing-preview {
+  white-space: pre-wrap;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+  border-radius: 0.15em;
+}

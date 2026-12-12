@@ -46,7 +46,9 @@ function NotificationToast({
               </RippleButton>
             )}
             <RippleButton variant="primary" size="sm" onClick={onShow}>
-              {isPendingNotification(notification) ? 'Open chat' : 'Show'}
+              {notification.documentId
+                ? 'Open document'
+                : isPendingNotification(notification) ? 'Open chat' : 'Show'}
             </RippleButton>
           </div>
         )}

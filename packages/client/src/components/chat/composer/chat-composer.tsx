@@ -1,3 +1,4 @@
+import { MessageSquareWarningIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { useInvertSend } from '@/hooks/chat'
 import { type ComposerFileBatch, useComposerAttachments } from '@/hooks/chat/composer-attachments'
@@ -25,7 +26,6 @@ import { truncate } from '@cv/core/utils/strings'
 import type { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import type { ChatStatus } from 'ai'
-import { MessageSquareWarningIcon } from '@/components/ui/icons'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 
 import type { DropZoneHandle, InputGroupProps } from '../../ui'
@@ -83,6 +83,7 @@ export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
   /** Imperative handle for focusing the composer. */
   inputRef?: React.Ref<ComposerHandle>
   focusOnMount?: boolean
+  documentSessionId?: string
   /** Workspace file index enabling `@path/to/file` mention autocomplete. */
   fileIndex?: WorkspaceFileIndex
   /** Whether agent invocation should be non-automatic. */
@@ -121,6 +122,7 @@ export function ChatComposer({
   onContentChange,
   onTyping,
   inputRef,
+  documentSessionId,
   focusOnMount = true,
   fileIndex,
   passiveSend = false,
@@ -173,7 +175,9 @@ export function ChatComposer({
     inputRef,
     onRestoreMessage: (pending) => {
       attachments.restoreAttachments(pending)
-      if (draftKey && pending.replyQuotes) setReplyTargets(userId, draftKey, pending.replyQuotes)
+      if (draftKey && pending.replyQuotes) {
+        setReplyTargets(userId, draftKey, pending.replyQuotes)
+      }
     },
     onTyping,
     canInsertStarter: attachments.isRestored && attachments.fileParts.length === 0,
@@ -212,7 +216,8 @@ export function ChatComposer({
     if (!isReady || !attachments.isRestored || sending) return
     recoveredMessage.current = failed.message
     const hasReply = Boolean(getReplyTargets(userId, draftKey))
-    const canRestore = !hasContent && !hasReply && !failed.message.role && !failed.message.silent
+    const canRestore = !hasContent && !hasReply && !failed.message.role
+      && !failed.message.silent
     if (canRestore && restorePendingMessage(failed.message)) {
       discardFailed(failed.message)
     }
@@ -237,7 +242,7 @@ export function ChatComposer({
   const canContinue = canContinueAgent && !isStop
 
   const availableCommands = commandRegistry.list(commandAvailability)
-  const isCommandMode = message.startsWith('/')
+  const isCommandMode = !!onRunCommand && message.startsWith('/')
   const commandName = isCommandMode
     ? (message.slice(1).split(/\s+/)[0] ?? '')
     : ''
@@ -258,7 +263,10 @@ export function ChatComposer({
   const mentions = useComposerMentions({
     caret,
     editorRef,
-    enabled: Boolean(fileIndex?.enabled) && !isCommandMode,
+    enabled: (Boolean(fileIndex?.enabled)
+      || Boolean(documentSessionId && import.meta.env.VITE_DOCUMENTS === 'true'))
+      && !isCommandMode,
+    documentSessionId,
     fileIndex,
     message,
   })
@@ -473,7 +481,7 @@ export function ChatComposer({
 
   const placeholder = (activeAgentName
     ? `Send a message to ${truncate(activeAgentName, PLACEHOLDER_NAME_MAX)}`
-    : 'Send a message') + (compact ? '' : ' (or type / for commands)')
+    : 'Send a message') + (compact || !onRunCommand ? '' : ' (or type / for commands)')
 
   const shellHint = shellBlocked
     ? attachments.fileParts.length > 0

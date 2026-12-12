@@ -17,12 +17,15 @@ import { UserSettings } from './entities/user/user-settings'
 import { ScriptManager } from './messages/editor/menu/script-manager'
 import { ChatSearchProvider } from './search'
 
+const Documents = lazy(() => import('../documents/workspace'))
 const TasksPage = lazy(() => import('./tasks/tasks-page'))
 
 export type { ChatProps } from './chat-types'
 
 export function Chat(props: ChatProps) {
   const [path] = useLocation()
+  const documentsOpen = import.meta.env.VITE_DOCUMENTS === 'true'
+    && (path === '/documents' || path.startsWith('/documents/'))
   const tasksOpen = path === '/tasks' || path.startsWith('/tasks/') // dprint-ignore
   const [firstMessages, setFirstMessages] = useState<Record<string, PendingMessage>>({})
 
@@ -55,7 +58,13 @@ export function Chat(props: ChatProps) {
           className={cn('relative flex min-h-dvh flex-row', props.className)}
           style={style}
         >
-          {tasksOpen
+          {documentsOpen
+            ? (
+              <Suspense fallback={<p>Loading documents…</p>}>
+                <Documents />
+              </Suspense>
+            )
+            : tasksOpen
             ? (
               <Suspense fallback={<p>Loading tasks…</p>}>
                 <TasksPage />

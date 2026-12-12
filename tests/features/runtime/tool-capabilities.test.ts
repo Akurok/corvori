@@ -65,6 +65,19 @@ test('every built-in is uniquely registered and its factory builds the selected 
   }
 })
 
+test('document delegation requires both toggles and scopes child tools', () => {
+  const ordinary = input(['search_documents', 'task'], { spawnableAgents: [] })
+  const manifest = resolveToolManifest(ordinary)
+  expect(manifest.names).toEqual(['search_documents', 'task'])
+  expect(manifest.taskRoster).toContain('document_ids')
+  const delegated = resolveToolManifest(input(['shell', 'task', 'search_documents'], {
+    session: { documentTargets: ['document' as never] },
+  }))
+  expect(delegated.names).toEqual([
+    'get_document_outline', 'read_document', 'create_document', 'edit_document', 'add_document_asset',
+  ])
+})
+
 test('selected memory tools are available with automatic recall off', () => {
   const agent = { tools: ['update_memory', 'search_memories'], memoriesEnabled: false }
   expect(resolveToolManifest(input([], { agent })).names).toEqual([

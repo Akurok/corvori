@@ -11,6 +11,7 @@ import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
 import { activeAttachmentMessages, hasLoadedAttachmentMedia, isAttachmentImage } from '../attachments/media'
+import { activeDocument } from '../documents/agentContext'
 import { resolve as resolveMcpServers } from '../mcp/servers'
 import { getProcessingSegmentRow, withParts } from '../messageContents'
 import { getBySession as getPlan } from '../plans'
@@ -91,6 +92,7 @@ export async function _getContext(
     prompts,
     mcpServers,
     modelProviders,
+    document,
   ] = await Promise.all([
     getSettings(ctx, agent.ownerId),
     getSettings(ctx, invoker._id),
@@ -104,6 +106,7 @@ export async function _getContext(
       sessionId: stream.sessionId,
     }),
     resolveProviders(ctx, agent.ownerId),
+    activeDocument(ctx, session, stream),
   ])
 
   // Sub-agent sessions never spawn further sub-agents (flat only)
@@ -124,6 +127,7 @@ export async function _getContext(
 
   return {
     sessionCache,
+    activeDocument: document,
     manualCompactionQueued:
       state?.commandQueue?.some(({ name }) => name === 'compact') ?? false,
     environment: state?.environment ?? {},

@@ -89,6 +89,9 @@ export type ImportSessionArgs = Infer<typeof importSessionArgsValidator>
 
 /** A conversation and its settings. */
 export const sessionSchema = v.object({
+  documentId: v.optional(v.id('documents')),
+  documentCapture: v.optional(v.boolean()),
+  documentTargets: v.optional(v.array(v.id('documents'))),
   scheduledTaskId: v.optional(v.id('scheduledTasks')),
   taskRunId: v.optional(v.id('scheduledTaskRuns')),
   ownerId: v.id('users'),

@@ -1,6 +1,7 @@
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
+import { requirePage } from '../documents/access'
 import { expireStream } from '../stream/expiry'
 import { getSessionWithWorkspace } from './folderContext'
 
@@ -45,6 +46,13 @@ export async function getMember(
     getMembership(ctx, sessionId, userId),
   ])
   if (!session || !membership) return null
+  if (session.documentId) {
+    const page = await requirePage(ctx, session.documentId, userId).catch(() => null)
+    if (page?.sessionId !== sessionId) return null
+  }
+  for (const id of session.documentTargets ?? []) {
+    if (!await requirePage(ctx, id, userId).catch(() => null)) return null
+  }
   return { session, membership }
 }
 

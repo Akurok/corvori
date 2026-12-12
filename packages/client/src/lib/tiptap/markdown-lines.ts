@@ -13,7 +13,7 @@ const LINE_MARKS = new Set(['em', 'strong', 'del'])
 export function keepMarksOnOneLine(target: MarkdownManager): void {
   const parser = target as unknown as InlineParser
   const parseInlineTokens = parser.parseInlineTokens
-  parser.parseInlineTokens = function (tokens) {
+  parser.parseInlineTokens = function(tokens) {
     const lines = tokens.flatMap((token) => {
       if (!LINE_MARKS.has(token.type ?? '') || !token.raw?.includes('\n')) {
         return [token]
@@ -29,25 +29,20 @@ export function keepMarksOnOneLine(target: MarkdownManager): void {
   }
 }
 
-/** Represents paragraph separators as real blank lines the caret can occupy. */
+/** Keep document paragraphs separate and make newlines editable within prose. */
 export function editableMarkdownLines(
   doc: JSONContent,
-  collapseBlocks: boolean,
+  { collapseBlocks, paragraphBlocks }: {
+    collapseBlocks: boolean
+    paragraphBlocks: boolean
+  },
 ): JSONContent {
-  return { ...doc, content: joinParagraphs(doc.content ?? [], collapseBlocks) }
-}
-
-/** Joins adjacent prose paragraphs with their double newline markdown separator. */
-function joinParagraphs(
-  nodes: JSONContent[],
-  collapseBlocks: boolean,
-): JSONContent[] {
   const result: JSONContent[] = []
-  for (const node of nodes) {
+  for (const node of doc.content ?? []) {
     const previous = result.at(-1)
     if (!isProse(node)) {
       result.push(node)
-    } else if (previous && isProse(previous)) {
+    } else if (!paragraphBlocks && previous && isProse(previous)) {
       previous.content = [
         ...(previous.content ?? []),
         { type: 'hardBreak' },
@@ -58,7 +53,7 @@ function joinParagraphs(
       result.push({ ...node, content: explicitBreaks(node.content ?? []) })
     }
   }
-  return result
+  return { ...doc, content: result }
 }
 
 /** Leaves standalone HTML previews in their own block. */

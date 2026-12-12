@@ -1,19 +1,25 @@
 'use node'
 
+import type { ModelMessage } from '@ai-sdk/provider-utils'
 import type { ReasoningEffort } from '@cv/core/types'
 
+import { generationOptions } from './inferenceOptions'
 import type { ProviderCredentials } from './providers'
 
-type Completion = {
-  modelId: string
-  effort?: ReasoningEffort
-  sendReasoning?: boolean
-  credentials: ProviderCredentials
-  cacheId: string
-  system: string
-  prompt: string
-  maxOutputTokens: number
-}
+type Completion =
+  & {
+    modelId: string
+    effort?: ReasoningEffort
+    stream?: boolean
+    sendReasoning?: boolean
+    credentials: ProviderCredentials
+    cacheId: string
+    maxOutputTokens?: number
+  }
+  & (
+    | { system: string; prompt: string; messages?: never }
+    | { system?: string; messages: ModelMessage[]; prompt?: never }
+  )
 
 /** Runs a single text completion with the connection's supported transport. */
 export async function completeText(request: Completion) {
@@ -28,16 +34,15 @@ export async function completeText(request: Completion) {
     { placeholderResolvers: { cacheId: () => request.cacheId } },
   )
 
-  const generate = request.credentials.auth === 'chatgpt'
+  const generate = request.stream || request.credentials.auth === 'chatgpt'
     ? streamText
     : generateText
   return generate({
     model: resolved.languageModel,
     system: request.system,
-    prompt: request.prompt,
+    ...(request.messages ? { messages: request.messages } : { prompt: request.prompt }),
     maxRetries: 1,
-    maxOutputTokens: request.maxOutputTokens,
-    providerOptions: resolved.providerOptions,
-    ...(request.sendReasoning !== false && { reasoning: resolved.reasoning }),
+    ...generationOptions(resolved, request.maxOutputTokens),
+    ...(request.sendReasoning === false && { reasoning: undefined }),
   })
 }

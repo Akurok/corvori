@@ -3,6 +3,7 @@ import { hasPendingQuestions, isPendingAskPart } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 import { failYieldParts, hasPendingYield } from '@cv/core/utils/yield'
 import { hasRunnableScriptDecision, pendingExecScript } from '@cv/core/workspace/exec'
+import { canDelegate } from '../documents/tools'
 import { scheduleProbe } from '../workspaceExec/lifecycle'
 
 import type { Doc } from '../../_generated/dataModel'
@@ -213,10 +214,19 @@ export async function deliverChildReport(
 
   const agent = await ctx.db.get(childStream.agentId)
 
+  if (childSession.documentTargets) {
+    const authorized = await canDelegate(ctx, childStream, parentSession,
+      childSession.documentTargets).catch(() => false)
+    if (!authorized) {
+      outcome = { kind: 'failed', message: 'Document access changed. Report withheld.' }
+    }
+  }
   const part: SubagentReportPart = {
     type: 'subagent-report',
     sessionId: childSession._id,
-    agentName: agent?.name ?? 'Sub-agent',
+    agentName: childSession.documentTargets
+      ? 'Document assistant'
+      : agent?.name ?? 'Sub-agent',
     ...(childSession.title ? { title: childSession.title } : {}),
     ...(await resolveReport(ctx, childStream, outcome)),
   }

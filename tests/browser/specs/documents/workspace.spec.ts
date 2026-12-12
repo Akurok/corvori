@@ -1,0 +1,293 @@
+import { expect, test } from '@playwright/test'
+
+test('shows agent activity and opens the page panel from its inbox notification', async ({ page }) => {
+  await page.goto('/?fixture=documents-workspace&activity')
+  const chapter = page.locator('.doc-pages').getByRole('link', { name: 'Chapter 3' })
+  await expect(chapter.getByLabel('Streaming')).toBeVisible()
+  await expect(page.locator('article').getByLabel('Streaming')).toBeVisible()
+  await page.getByPlaceholder('Search documents').fill('Chapter 3')
+  await expect(page.locator('.doc-list-row').getByLabel('Streaming')).toHaveCount(1)
+  await page.getByLabel('Grid view').click()
+  await expect(page.locator('article').getByLabel('Streaming')).toBeVisible()
+  await chapter.click()
+  const toggle = page.getByLabel('Toggle agent')
+  await expect(toggle.getByLabel('Streaming')).toBeVisible()
+  await toggle.click()
+  await expect(page.locator('.doc-agent')).toBeHidden()
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-agent')))
+  await expect(chapter.getByLabel('Unread', { exact: true })).toBeVisible()
+  await expect(toggle.getByLabel('Unread')).toBeVisible()
+  await page.getByLabel('Notifications, 1 unread').click()
+  await page.getByLabel('Open notification from Ada in The crossing').click()
+  await expect(page.locator('.doc-agent')).toBeVisible()
+  await expect(page).toHaveURL(/\/documents\/3$/)
+  await expect(chapter.getByLabel('Unread')).toHaveCount(0)
+})
+
+test('keeps agent activity unread until the mobile drawer is opened', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?fixture=documents-workspace&activity')
+  await page.locator('article a[href="/documents/3"]').click()
+  const toggle = page.getByLabel('Toggle agent')
+  await expect(toggle.getByLabel('Streaming')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-agent')))
+  await expect(toggle.getByLabel('Unread')).toBeVisible()
+  await toggle.click()
+  await expect(page.locator('.doc-agent')).toBeVisible()
+  await expect(toggle.getByLabel('Unread')).toHaveCount(0)
+  await expect(page.getByLabel('Notifications', { exact: true })).toHaveCount(1)
+})
+
+test('previews long suggested edits without losing the passage or review actions',
+  async ({ page }, info) => {
+    await page.goto('/?fixture=documents-workspace&long-edit')
+    await page.getByRole('link', { name: 'Chapter 3', exact: true }).click()
+    const preview = page.locator('[data-slot="suggested-edit"]')
+    const title = preview.getByRole('button', { name: 'Suggested edit' })
+    const expand = preview.getByRole('button', { name: 'Expand' })
+    await expect(expand).toHaveAttribute('aria-expanded', 'false')
+    for (const name of ['Accept', 'Dismiss', 'Regenerate']) {
+      await expect(preview.getByRole('button', { name })).toBeInViewport()
+    }
+    await preview.screenshot({ path: info.outputPath('suggestion.png') })
+    const height = () => preview.evaluate(el => el.clientHeight)
+    const collapsed = await height()
+    const passage = preview.getByTitle('Show passage in document')
+    const full = await passage.evaluate(el => el.clientHeight)
+    expect(collapsed).toBeLessThan(full)
+    await expand.click()
+    await expect(title).toHaveAttribute('aria-expanded', 'true')
+    await expect.poll(height).toBeGreaterThan(full)
+    await expect(title).toBeInViewport()
+    await title.click()
+    await expect(expand).toHaveAttribute('aria-expanded', 'false')
+    await expect.poll(height).toBe(collapsed)
+    await preview.locator('del').click()
+    await expect(page).toHaveURL(/#draft-block-2$/)
+    await expect(page.locator('.doc-body [data-proposed]')).toHaveText(
+      'He’d been dead for eleven years.',
+    )
+  })
+
+test('opens a chapter, selects a passage, and toggles independent drawers',
+  async ({ page }, info) => {
+    await page.setViewportSize({ width: 1453, height: 1082 })
+    await page.route('**/test-cover.svg', route =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300"><rect width="800" height="300" fill="#454d69"/></svg>',
+      }))
+    page.on('pageerror', error => console.error(error.message))
+    await page.goto('/?fixture=documents-workspace')
+    await expect(page.getByPlaceholder('Search documents')).toBeVisible()
+    await page.screenshot({ path: info.outputPath('library.png') })
+    await page.getByPlaceholder('Search documents').fill('Chapter 3')
+    await page.locator('.doc-list-row a').click()
+    const body = page.locator('.doc-body .ProseMirror')
+    await expect(body).toContainText('The ferry')
+    await expect(page.getByText('Suggested edit')).toBeVisible()
+    await expect(
+      page.locator('[data-slot="suggested-edit"]').getByRole('button', {
+        name: 'Expand',
+      }),
+    ).toHaveCount(0)
+    const chat = page.locator('.doc-agent')
+    await expect(chat.getByText('Skills updated')).toBeVisible()
+    await expect(chat).not.toContainText('Internal skills instructions')
+    await expect(chat).toContainText('Check this scene')
+    await expect(chat.getByLabel('Composer actions')).toBeVisible()
+    await expect(chat.getByLabel('Select agent')).toBeVisible()
+    await body.locator('p').nth(1).selectText()
+    await expect(page.getByRole('button', { name: 'Reword' })).toBeVisible()
+    await page.screenshot({ path: info.outputPath('editor.png') })
+    await page.getByRole('button', { name: 'Bold', exact: true }).click()
+    await expect(body.locator('p').nth(1)).toHaveText(
+      '**She was very surprised to see him there.**',
+    )
+    await page.getByLabel('Toggle pages').click()
+    await expect(page.locator('.doc-pages')).toBeHidden()
+    await expect(page.locator('.doc-agent')).toBeVisible()
+    await page.getByLabel('Close agent').click()
+    await expect(page.locator('.doc-agent')).toBeHidden()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByLabel('Toggle agent').click()
+    await expect(page.locator('.doc-agent')).toBeVisible()
+    await page.getByLabel('Close agent').click()
+    await page.getByLabel('Toggle pages').click()
+    await expect(page.locator('.doc-pages')).toBeVisible()
+  })
+
+test('saves edits in the real window and virtualizes a 100k-word chapter', async ({ page }) => {
+  await page.goto('/?fixture=documents-workspace&novel')
+  const body = page.locator('.doc-body .ProseMirror')
+  await expect(body).toContainText('The ferry')
+  await expect(body.locator('p')).not.toHaveCount(5005)
+  await body.locator('p').first().click()
+  await page.keyboard.type('added')
+  await expect(page.locator('body')).toHaveAttribute('data-committed', '1')
+  await expect(body).toContainText('added')
+  const viewport = page.locator('.doc-body').locator('..')
+  await viewport.evaluate(el => el.scrollTop = el.scrollHeight)
+  await expect(body).toContainText('Paragraph 4999')
+  await expect(body).not.toContainText('The ferry')
+  await viewport.evaluate(el => el.scrollTop = 0)
+  await expect(body).toContainText('added')
+})
+
+test('merges two editors and keeps a mounted widget isolated and running', async ({ page }) => {
+  await page.goto('/?fixture=documents-workspace&collaborative')
+  const editors = page.locator('.doc-body .ProseMirror')
+  await expect(editors).toHaveCount(2)
+  const widget = editors.first().locator('iframe')
+  await expect(widget).toHaveAttribute('sandbox', 'allow-scripts')
+  const button = widget.contentFrame().getByRole('button')
+  await button.click()
+  await expect(button).toHaveText('1')
+  await editors.first().locator('p').first().click()
+  await page.keyboard.type('alpha')
+  await editors.last().locator('p').nth(1).click()
+  await page.keyboard.type('beta')
+  await expect(page.locator('body')).toHaveAttribute('data-committed', '2')
+  for (const editor of [editors.first(), editors.last()]) {
+    await expect(editor).toContainText('alpha')
+    await expect(editor).toContainText('beta')
+  }
+  await expect(button).toHaveText('1')
+})
+
+test('copies, deletes and undoes across a saved chunk boundary', async ({ page }) => {
+  await page.goto('/?fixture=documents-workspace&novel')
+  const body = page.locator('.doc-body .ProseMirror')
+  await expect(body).toContainText('The ferry')
+  const boundary = Number(
+    await page.locator('[data-boundary]').getAttribute('data-boundary'),
+  )
+  const before = body.locator('p').nth(boundary - 1)
+  const after = body.locator('p').nth(boundary)
+  const original = [await before.innerText(), await after.innerText()]
+  await before.click()
+  await body.evaluate((el, index) => {
+    const paragraphs = el.querySelectorAll('p')
+    const left = paragraphs[index - 1].firstChild!
+    const right = paragraphs[index].firstChild!
+    window.getSelection()!.setBaseAndExtent(left, 0, right, right.textContent!.length)
+  }, boundary)
+  await expect(page.getByRole('button', { name: 'Reword' })).toBeVisible()
+  const copied = await body.evaluate(el => {
+    const clipboardData = new DataTransfer()
+    el.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true }))
+    return clipboardData.getData('text/plain')
+  })
+  for (const paragraph of original) expect(copied).toContain(paragraph)
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('body')).toHaveAttribute('data-committed', '1')
+  for (const paragraph of original) await expect(body).not.toContainText(paragraph)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('body')).toHaveAttribute('data-committed', '2')
+  await expect(before).toHaveText(original[0])
+  await expect(after).toHaveText(original[1])
+})
+
+test('moves a block below its neighbor and undoes the saved move', async ({ page }) => {
+  await page.goto('/?fixture=documents-workspace&novel')
+  const paragraphs = page.locator('.doc-body .ProseMirror p')
+  const first = paragraphs.first()
+  const second = paragraphs.nth(1)
+  await expect(first).toContainText('The ferry')
+  await first.hover()
+  const handle = page.getByLabel('Drag block')
+  await expect(handle).toBeVisible()
+  await page.getByLabel('Document title').hover()
+  await expect(handle).toBeHidden()
+  await first.hover()
+  await handle.hover()
+  await expect(handle).toBeVisible()
+  const box = (await second.boundingBox())!
+  await handle.dragTo(second, { targetPosition: { x: 10, y: box.height - 4 } })
+  await expect(second).toContainText('The ferry')
+  await expect(page.locator('body')).toHaveAttribute('data-committed', '1')
+  await first.click()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(first).toContainText('The ferry')
+})
+
+test('recovers a local draft after interrupting an unacknowledged save', async ({ page }) => {
+  await page.goto('/?fixture=documents-workspace&recovery&offline')
+  const body = page.locator('.doc-body .ProseMirror')
+  await expect(body).toContainText('The ferry')
+  await body.locator('p').first().click()
+  await page.keyboard.type('offline')
+  await expect(page.locator('body')).toHaveAttribute('data-offline', 'pending')
+  await page.goto('/?fixture=documents-workspace&recovery')
+  await expect(body).toContainText('offline')
+  await expect(page.locator('body')).toHaveAttribute('data-committed', '1')
+  await expect(body).toContainText('offline')
+})
+
+test('starts a document conversation after the editor finishes saving', async ({ page }) => {
+  page.on('pageerror', error => console.error(error.message))
+  await page.goto('/?fixture=documents-workspace&fresh&hold-save')
+  const composer = page.locator('.doc-agent .ProseMirror')
+  const picker = page.locator('.doc-agent').getByLabel('Select agent')
+  await picker.click()
+  await page.getByText('Fiction editor', { exact: true }).click()
+  await expect(picker).toContainText('Fiction editor')
+  await expect(page.locator('body')).not.toHaveAttribute('data-chosen')
+  await page.locator('.doc-body .ProseMirror p').first().click()
+  await page.keyboard.type('New opening')
+  await expect(page.locator('body')).toHaveAttribute('data-saving', 'pending')
+  await composer.click()
+  await page.keyboard.type('Review the opening')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('body')).toHaveAttribute('data-chosen', 'writer')
+  await expect(page.getByText('Skills updated')).toBeVisible()
+  await expect(page.locator('body')).not.toHaveAttribute('data-sent')
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-save')))
+  await expect(page.locator('body')).toHaveAttribute('data-sent', 'Review the opening')
+  await expect(page.locator('body')).toHaveAttribute('data-sent-revision', '1')
+  await expect(page).toHaveURL(/documents\/3$/)
+})
+
+test('resizes chat from its visible edge and remembers the width', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 860 })
+  await page.goto('/?fixture=documents-workspace&fresh')
+  await page.getByLabel('Toggle pages').click()
+  await expect(page.locator('.doc-pages')).toBeHidden()
+  const chat = page.locator('.doc-agent')
+  const width = () => chat.evaluate(el => el.clientWidth)
+  const initial = await width()
+  const grip = page.getByRole('separator', { name: 'Resize right' })
+  const box = (await grip.boundingBox())!
+  const x = box.x + box.width / 2
+  await page.mouse.move(x, 300)
+  await page.mouse.down()
+  await page.mouse.move(x - 100, 300, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(width).toBe(initial + 100)
+  await grip.press('ArrowRight')
+  await expect.poll(width).toBe(initial + 88)
+  await page.getByLabel('Close agent').click()
+  await expect(chat).toBeHidden()
+  await page.getByLabel('Toggle agent').click()
+  await expect(chat).toBeVisible()
+  await expect.poll(width).toBe(initial + 88)
+  await page.goto('/?fixture=documents-workspace&fresh')
+  await expect.poll(width).toBe(initial + 88)
+})
+
+test('page options support keyboard navigation and return focus', async ({ page }) => {
+  await page.goto('/?fixture=documents-workspace&fresh')
+  const trigger = page.getByLabel('Options for The crossing')
+  await trigger.press('ArrowDown')
+  const menu = page.getByRole('menu')
+  await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeFocused()
+  await menu.screenshot({
+    path: test.info().outputPath('menu.png'),
+    animations: 'disabled',
+  })
+  await page.keyboard.press('End')
+  await expect(menu.getByRole('menuitem', { name: 'Archive' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+})

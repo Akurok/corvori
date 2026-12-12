@@ -4,6 +4,7 @@ import { Extension } from '@tiptap/core'
 
 type EditableLinesOptions = {
   collapseBlocks: boolean
+  paragraphBlocks: boolean
   trimTrailingBlankLinesOnLoad: boolean
 }
 
@@ -13,13 +14,17 @@ export const EditableLines = Extension.create<EditableLinesOptions>({
   // The Markdown extension must parse the initial content first
   priority: 50,
   addOptions() {
-    return { collapseBlocks: false, trimTrailingBlankLinesOnLoad: false }
+    return {
+      collapseBlocks: false,
+      paragraphBlocks: false,
+      trimTrailingBlankLinesOnLoad: false,
+    }
   },
   onBeforeCreate() {
     const manager = this.editor.markdown
     if (!manager) return
     const normalize = (doc: ReturnType<typeof manager.parse>) =>
-      editableMarkdownLines(doc, this.options.collapseBlocks)
+      editableMarkdownLines(doc, this.options)
     const parse = manager.parse.bind(manager)
     manager.parse = (markdown) => normalize(parse(markdown))
 

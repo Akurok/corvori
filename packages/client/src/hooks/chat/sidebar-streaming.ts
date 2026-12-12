@@ -14,10 +14,21 @@ export function useSidebarStreaming(
   recentsOpen: boolean,
   enabled: boolean,
 ) {
+  const ids = useMemo(
+    () => enabled ? displayedSessionIds(nodes, collapsed, recentsOpen) : [],
+    [nodes, collapsed, recentsOpen, enabled],
+  )
+  const active = useStreamingSessionIds(ids)
+  const setStreamingIds = useSetSidebarStreamingIds()
+  useLayoutEffect(() => {
+    setStreamingIds(active)
+  }, [active, setStreamingIds])
+}
+
+/** Subscribe in bounded batches without loading any of the transcripts. */
+export function useStreamingSessionIds(ids: Id<'sessions'>[]) {
   const queries = useMemo(() => {
     const queries: RequestForQueries = {}
-    if (!enabled) return queries
-    const ids = displayedSessionIds(nodes, collapsed, recentsOpen)
     const size = SIDEBAR_STREAM_BATCH_SIZE
     for (let start = 0; start < ids.length; start += size) {
       const sessionIds = ids.slice(start, start + size)
@@ -27,21 +38,20 @@ export function useSidebarStreaming(
       }
     }
     return queries
-  }, [nodes, collapsed, recentsOpen, enabled])
+  }, [ids])
 
   const results = useQueries(queries)
-  const setStreamingIds = useSetSidebarStreamingIds()
 
-  useLayoutEffect(() => {
-    const ids = new Set<string>()
+  return useMemo(() => {
+    const active = new Set<string>()
     for (const result of Object.values(results)) {
       if (result instanceof Error) throw result
       if (result) {
-        for (const id of result as Id<'sessions'>[]) ids.add(id)
+        for (const id of result as Id<'sessions'>[]) active.add(id)
       }
     }
-    setStreamingIds(ids)
-  }, [results, setStreamingIds])
+    return active
+  }, [results])
 }
 
 function displayedSessionIds(

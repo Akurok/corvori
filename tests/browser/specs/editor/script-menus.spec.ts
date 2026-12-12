@@ -105,7 +105,8 @@ test('the editor menu runs scripts on the selection and opens the script manager
   await expect(editor).toBeFocused()
   await editor.click({ button: 'right', modifiers: ['Shift'] })
   await expect(menu).toHaveCount(0)
-  await editor.press('ArrowLeft')
+  // Shift-click can select the entire line. Place a caret inside it explicitly.
+  await editor.click({ position: { x: 28, y: 12 } })
   await editor.click({ button: 'right' })
   await expect(menu.getByRole('menuitem')).toHaveText([
     'Scripts',

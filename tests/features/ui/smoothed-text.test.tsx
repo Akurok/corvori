@@ -1,3 +1,4 @@
+import { FadingText } from '@/components/ui/fading-text'
 import { useSmoothedText } from '@/hooks/chat/smoothed-text'
 import { expect, spyOn, test } from 'bun:test'
 import { act } from 'react'
@@ -6,8 +7,9 @@ import { setupReactDom } from '~/tests/setup/dom'
 
 setupReactDom()
 
-function Harness({ text }: { text: string }) {
-  return <span>{useSmoothedText(text, true)}</span>
+function Harness({ text, live }: { text: string; live: boolean }) {
+  const display = useSmoothedText(text, live)
+  return <FadingText {...display} />
 }
 
 test('animates each batch and fully reveals a short update during silence', () => {
@@ -26,8 +28,8 @@ test('animates each batch and fully reveals a short update during silence', () =
   )
   const host = document.createElement('div')
   const root = createRoot(host)
-  const render = (text: string) =>
-    act(() => root.render(<Harness text={text} />))
+  const render = (text: string, live = true) =>
+    act(() => root.render(<Harness text={text} live={live} />))
   const advance = (ms: number) => {
     const pending = [...frames.values()]
     frames.clear()
@@ -39,8 +41,11 @@ test('animates each batch and fully reveals a short update during silence', () =
     render('Hi')
     advance(16)
     expect(host.textContent).toBe('H')
+    const first = host.firstElementChild
+    expect(first?.textContent).toBe('H')
     advance(60)
     expect(host.textContent).toBe('Hi')
+    expect(host.firstElementChild).toBe(first)
     expect(frames.size).toBe(0)
 
     const text = 'Hi there, here is a longer batch.'
@@ -48,9 +53,14 @@ test('animates each batch and fully reveals a short update during silence', () =
     advance(90)
     expect(host.textContent?.length).toBeGreaterThan(2)
     expect(host.textContent?.length).toBeLessThan(text.length)
-    advance(200)
+    render(text, false)
+    expect(host.textContent?.length).toBeLessThan(text.length)
+    advance(500)
     expect(host.textContent).toBe(text)
     expect(frames.size).toBe(0)
+    render(text + ' Edited.', false)
+    expect(host.textContent).toBe(text + ' Edited.')
+    expect(host.childElementCount).toBe(0)
   } finally {
     act(() => root.unmount())
     request.mockRestore()

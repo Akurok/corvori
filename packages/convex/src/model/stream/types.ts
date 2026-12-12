@@ -7,6 +7,7 @@ import type { Doc } from '../../_generated/dataModel'
 import type { StreamState } from '../../validators/streams'
 import type { toolkitContextValidator } from '../../validators/tools'
 import type { SpawnableAgent } from '../agent/subagents'
+import type { ActiveDocument } from '../documents/agentContext'
 import type { PromptSets } from '../prompts'
 import type { Session } from '../session/types'
 import type { AgentWithHome } from '../skills/homes'
@@ -16,6 +17,7 @@ export type RunningStream = Omit<Doc<'streams'>, 'state'> & {
 }
 
 export type StreamContext = {
+  activeDocument?: ActiveDocument
   stream: RunningStream
   session: Session
   environment: Record<string, unknown>

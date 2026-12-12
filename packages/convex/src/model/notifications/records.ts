@@ -18,10 +18,12 @@ import type {
   NotificationRequest,
   NotificationStatus,
 } from '../../validators/notifications'
+import { availableConversationPage } from '../documents/access'
 import { getProcessingSegmentRow } from '../messageContents'
 import * as ApprovalNotifications from './approvals'
 import { hasRequest, settleRequest } from './requests'
 import {
+  deleteNotifications,
   insertUnreadNotification,
   isOrdinaryUnread,
   ordinaryNotifications,
@@ -30,6 +32,8 @@ import {
   removeNotificationDocs,
   statusLimit,
 } from './retention'
+
+export { removeForSession } from './retention'
 
 /** Denormalized activity snapshot persisted once per recipient. */
 type NotificationEvent = {
@@ -223,9 +227,16 @@ async function fanOut(
       .query('userSessions')
       .withIndex('by_sessionId', (q) => q.eq('sessionId', event.sessionId))
       .collect())
+  if (!members.length) return
+
+  // Recheck the whole audience before sending any document previews.
+  const page = session.documentId
+    ? await availableConversationPage(ctx, session, members.map(m => m.userId))
+    : undefined
+  if (session.documentId && !page) return
 
   const sessionTitle =
-    session.title || session.firstMessagePreview || 'New chat'
+    page?.title || session.title || session.firstMessagePreview || 'New chat'
 
   for (const member of members) {
     if (member.userId === options?.excludedUserId) continue
@@ -235,6 +246,7 @@ async function fanOut(
     await insertUnreadNotification(ctx, {
       recipientId: member.userId,
       sessionId: event.sessionId,
+      documentId: session.documentId,
       kind: event.kind,
       sessionTitle,
       actorName: event.actorName,
@@ -380,21 +392,6 @@ export async function clearRead(ctx: AuthMutationCtx) {
   await removeNotificationDocs(ctx, rows)
 }
 
-/** Removes session activity while keeping task outcomes accessible from run history. */
-export async function removeForSession(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-) {
-  const rows = await ctx.db
-    .query('notifications')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .collect()
-  await deleteNotifications(
-    ctx,
-    rows.filter((row) => !row.taskRunId),
-  )
-}
-
 /** Removes a former member's notifications for one session. */
 export async function removeForMembership(
   ctx: MutationCtx,
@@ -403,14 +400,6 @@ export async function removeForMembership(
 ) {
   const rows = await forRecipientSession(ctx, recipientId, sessionId)
   await deleteNotifications(ctx, rows)
-}
-
-async function deleteNotifications(
-  ctx: MutationCtx,
-  rows: Doc<'notifications'>[],
-) {
-  await removeNotificationDocs(ctx, rows)
-  await recordUnreadRemovals(ctx, rows)
 }
 
 /** Resolves a notification without revealing another user's rows. */

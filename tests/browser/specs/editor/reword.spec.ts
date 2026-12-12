@@ -5,6 +5,9 @@ const fixture = '/?fixture=notes&id=notes&keyboardEdit&activeAgent&reword'
 
 async function openReword(page: Page, selectionText = 'Change this.') {
   const selected = page.getByText(selectionText, { exact: true })
+  await expect(page.locator('.chat-transcript-column').locator('..')).toHaveCSS('opacity',
+    '1')
+  await page.evaluate(() => document.fonts.ready)
   await selected.scrollIntoViewIfNeeded()
   await selected.evaluate((element) => {
     const range = document.createRange()
@@ -17,6 +20,37 @@ async function openReword(page: Page, selectionText = 'Change this.') {
   await page.getByRole('menuitem', { name: 'Reword', exact: true }).click()
   return page.getByRole('dialog', { name: 'Reword', exact: true })
 }
+
+test('opens Reword from the selection bubble in a rendered message', async ({ page }) => {
+  await page.goto(fixture)
+  const target = page.getByText('Change this.', { exact: true })
+  await target.evaluate(element => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const selection = document.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+  })
+  await page.getByRole('button', { name: 'Reword', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Reword' })).toBeVisible()
+})
+
+test('rewrites the selected draft and leaves the message editable and undoable', async ({ page }) => {
+  await page.goto(fixture)
+  await page.locator('[data-slot="chat-box"] .ProseMirror').click()
+  await page.keyboard.press('ArrowUp')
+  const editor = page.locator('[data-message-id="keyboard-edit"] .ProseMirror')
+  await expect(editor).toBeFocused()
+  await editor.getByText('Change this.', { exact: true }).selectText()
+  await page.getByRole('button', { name: 'Reword', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Reword' })
+  await dialog.getByRole('button', { name: 'Reword', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Replace selection' }).click()
+  await expect(editor).toContainText('Rewritten.')
+  await expect(page.getByRole('button', { name: 'Save edit' })).toBeVisible()
+  await editor.press('ControlOrMeta+z')
+  await expect(editor).toContainText('Change this.')
+})
 
 async function dragContextHandle(page: Page, side: 'before' | 'after') {
   const track = await page.locator(

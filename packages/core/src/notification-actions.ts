@@ -19,6 +19,7 @@ export type NotificationWorkerAction = {
   notificationId: string
   sessionId?: string
   taskRunId?: string
+  documentId?: string
   requestId?: string
   openSession?: boolean
 }
@@ -27,11 +28,18 @@ export function taskRunPath(runId: string) {
   return '/tasks/runs/' + encodeURIComponent(runId)
 }
 
-/** Opens a task result even if its original session has since been deleted. */
-export function notificationPath(sessionId: string, taskRunId?: string) {
-  return taskRunId
-    ? taskRunPath(taskRunId)
-    : '/?id=' + encodeURIComponent(sessionId)
+/** Open the surface that owns the conversation. */
+export function notificationPath(
+  sessionId: string,
+  taskRunId?: string,
+  documentId?: string,
+) {
+  if (taskRunId) return taskRunPath(taskRunId)
+  const session = encodeURIComponent(sessionId)
+  if (documentId) {
+    return '/documents/' + encodeURIComponent(documentId) + '?agent=' + session
+  }
+  return '/?id=' + session
 }
 
 /** Prioritizes approval actions when the desktop platform limits button count. */

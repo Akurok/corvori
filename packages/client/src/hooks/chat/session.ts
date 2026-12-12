@@ -10,7 +10,7 @@ import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { ApprovalMode } from '@cv/convex/validators/approvals'
 import type { OptimisticLocalStore } from 'convex/browser'
 import { useMutation, useQuery } from 'convex/react'
-import { useCallback, useEffect } from 'react'
+import { createContext, useCallback, useContext, useEffect } from 'react'
 import { useLocation } from 'wouter'
 import { useLocationProperty } from 'wouter/use-browser-location'
 
@@ -40,9 +40,19 @@ const currentSessionId = () =>
     : null
 const noSession = () => null
 
+type EmbeddedSession = {
+  sessionId: Id<'sessions'>
+  beforeSend?: () => Promise<void>
+}
+
+// A nested conversation must not change the outer chat route.
+export const SessionScope = createContext<EmbeddedSession | undefined>(undefined)
+
 /** Subscribes to `?id` alone to prevent unecessary re-renders. */
 export function useActiveSessionId(): string | null {
-  return useLocationProperty(currentSessionId, noSession)
+  const scoped = useContext(SessionScope)
+  const route = useLocationProperty(currentSessionId, noSession)
+  return scoped?.sessionId ?? route
 }
 
 export function useActiveSessionQuery() {

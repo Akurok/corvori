@@ -8,6 +8,29 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import type { NotificationStatus } from '../../validators/notifications'
 import { removeIfUnreferenced } from '../avatars'
 
+/** Removes session activity while keeping task outcomes accessible from run history. */
+export async function removeForSession(
+  ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
+) {
+  const rows = await ctx.db
+    .query('notifications')
+    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
+    .collect()
+  await deleteNotifications(
+    ctx,
+    rows.filter((row) => !row.taskRunId),
+  )
+}
+
+export async function deleteNotifications(
+  ctx: MutationCtx,
+  rows: Doc<'notifications'>[],
+) {
+  await removeNotificationDocs(ctx, rows)
+  await recordUnreadRemovals(ctx, rows)
+}
+
 export async function removeNotificationDocs(
   ctx: MutationCtx,
   rows: Doc<'notifications'>[],

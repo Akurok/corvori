@@ -13,7 +13,15 @@ export async function createTaskTool(roster: string) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
   return tool({
-    description: `${TOOL_DESCRIPTIONS[ToolNames.TASK_TOOL_NAME]}\n\nAvailable agents:\n${roster}`,
-    inputSchema: z.object(taskFields),
+    description: `${
+      TOOL_DESCRIPTIONS[ToolNames.TASK_TOOL_NAME]
+    }\n\nAvailable agents:\n${roster}`,
+    inputSchema: z.object(roster.includes('- document:')
+      ? {
+        ...taskFields,
+        document_ids: z.array(z.string()).min(1).max(10).optional(),
+        capture: z.boolean().optional(),
+      }
+      : taskFields),
   })
 }

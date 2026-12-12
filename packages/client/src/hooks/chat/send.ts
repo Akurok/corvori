@@ -2,7 +2,7 @@ import { useAccountId } from '@/hooks/account-scope'
 import type { ActiveAgent } from '@/hooks/chat/agent'
 import { useActiveAgent } from '@/hooks/chat/agent'
 import { useUserProfile } from '@/hooks/chat/profile'
-import { useActiveSession } from '@/hooks/chat/session'
+import { SessionScope, useActiveSession } from '@/hooks/chat/session'
 import { generateId } from '@/lib'
 import { normalizeBrowserUrl } from '@/lib/auth/site-url'
 import type { MessageRole, PendingMessage } from '@/lib/chat'
@@ -23,7 +23,7 @@ import type { FileUIPart } from 'ai'
 import type { OptimisticLocalStore } from 'convex/browser'
 import { type ReactMutation, useAction, useMutation } from 'convex/react'
 import type { FunctionArgs, FunctionReturnType } from 'convex/server'
-import { useCallback } from 'react'
+import { useCallback, useContext } from 'react'
 
 import { SHELL_TOOL_PART_TYPE } from '@cv/core/tool-names'
 import { useParticipantNames } from './author-profile'
@@ -50,6 +50,7 @@ type ResolveFileLinks = (args: {
 export function useSendMessage() {
   const account = useAccountId()
   const session = useActiveSession()
+  const beforeSend = useContext(SessionScope)?.beforeSend
   const profile = useUserProfile()
   const agent = useActiveAgent()
   const { user, assistant } = useParticipantNames(profile?._id, agent)
@@ -65,6 +66,7 @@ export function useSendMessage() {
   return useCallback(
     async (pending: PendingMessage, role?: MessageRole) => {
       if (!session) throw new Error('Chat session is unavailable')
+      if (beforeSend) await beforeSend()
 
       const prepared = await prepareSend({
         pending,
@@ -123,6 +125,7 @@ export function useSendMessage() {
     [
       account,
       session,
+      beforeSend,
       sendMutation,
       generateUploadUrl,
       confirmAttachment,

@@ -5,7 +5,13 @@ import { authHandler, oidcDiscoveryHandler } from './model/auth/http'
 import { avatarUploadHandler } from './model/avatars/http'
 import { termStreamHandler } from './model/shell/streamHttp'
 
+import { mediaHandler } from './model/documents/http'
+
 const http = httpRouter()
+const media = httpAction(mediaHandler)
+for (const method of ['GET', 'POST', 'OPTIONS'] as const) {
+  http.route({ path: '/io/document', method, handler: media })
+}
 const auth = httpAction(authHandler)
 const oidcDiscovery = httpAction(oidcDiscoveryHandler)
 const avatarUpload = httpAction(avatarUploadHandler)

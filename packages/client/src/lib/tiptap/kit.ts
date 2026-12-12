@@ -10,7 +10,7 @@ import { CodeEdit } from '@/lib/tiptap/extensions/code-edit'
 import { EditableLines } from '@/lib/tiptap/extensions/editable-lines'
 import { HardBreakKeys } from '@/lib/tiptap/extensions/hard-break'
 import { InlineSource } from '@/lib/tiptap/extensions/inline-source'
-import { LineBreaks } from '@/lib/tiptap/extensions/line-breaks'
+import { LineBreaks, ParagraphBreaks } from '@/lib/tiptap/extensions/line-breaks'
 import { LineStarterKit } from '@/lib/tiptap/extensions/line-starter-kit'
 import { MarkExit } from '@/lib/tiptap/extensions/mark-exit'
 import { MarkdownClipboard } from '@/lib/tiptap/extensions/markdown-clipboard'
@@ -54,6 +54,8 @@ export type EditorKitOptions = {
    * copied text follows (see `serializeBlocksToMarkdown`).
    */
   collapseBlocks?: boolean
+  /** Keep prose paragraphs as independent blocks when typing and parsing. */
+  paragraphBlocks?: boolean
 }
 
 /** Shared extensions for every markdown editor. */
@@ -65,6 +67,7 @@ export function editorKit({
   debounce,
   trailingLines = true,
   collapseBlocks = false,
+  paragraphBlocks = false,
 }: EditorKitOptions = {}): Extensions {
   return [
     LineStarterKit.configure({
@@ -93,6 +96,7 @@ export function editorKit({
     InlineSource.configure({ sourceLinks }),
     EditableLines.configure({
       collapseBlocks,
+      paragraphBlocks,
       trimTrailingBlankLinesOnLoad: !trailingLines,
     }),
     ProseCaret,
@@ -101,17 +105,17 @@ export function editorKit({
       : []),
     ...(tables
       ? [
-          Table.configure({ resizable: false }),
-          TableRow,
-          TableCell,
-          TableHeader,
-        ]
+        Table.configure({ resizable: false }),
+        TableRow,
+        TableCell,
+        TableHeader,
+      ]
       : []),
     HtmlDecoration,
     MarkdownClipboard.configure({ collapseBlocks }),
     CodeEdit,
     XmlTags,
-    LineBreaks,
+    paragraphBlocks ? ParagraphBreaks : LineBreaks,
     MarkExit,
     HardBreakKeys,
     BlockOpeners,

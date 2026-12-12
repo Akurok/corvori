@@ -6,6 +6,19 @@ import { Extension } from '@tiptap/core'
 import type { ResolvedPos } from '@tiptap/pm/model'
 import { Selection, TextSelection } from '@tiptap/pm/state'
 
+// Let the base keymap split blocks, including list items, and join on Backspace.
+export const ParagraphBreaks = Extension.create({
+  name: 'paragraphBreaks',
+  priority: 170,
+  addKeyboardShortcuts() {
+    return {
+      Enter: () => openLineBlock(this.editor),
+      'Shift-Enter': () =>
+        newlineKeepIndent(this.editor) || this.editor.commands.setHardBreak(),
+    }
+  },
+})
+
 /**
  * Makes a single Enter insert a line break rather than split the paragraph.
  * Pressing Enter twice still creates a paragraph break, and a line that opens

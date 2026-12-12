@@ -109,11 +109,13 @@
   --markdown-selection-gutter-end: var(--markdown-selection-gutter);
 }
 
-.ProseMirror p.is-editor-empty:first-child {
+.ProseMirror p.is-editor-empty:first-child,
+.doc-body .ProseMirror:focus > p.is-empty {
   position: relative;
 }
 
-.ProseMirror p.is-editor-empty:first-child::before {
+.ProseMirror p.is-editor-empty:first-child::before,
+.doc-body .ProseMirror:focus > p.is-empty::before {
   /* `absolute` is needed to elide the placeholder. */
   @apply text-muted-foreground pointer-events-none absolute inset-x-0 top-0 overflow-hidden text-ellipsis whitespace-nowrap;
   content: attr(data-placeholder);

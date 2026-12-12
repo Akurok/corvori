@@ -5,6 +5,7 @@ import type { MutationCtx } from '../../_generated/server'
 import { pendingTaskParts, taskInput, type TaskToolInput, type TaskToolPart } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
+import { canDelegate } from '../documents/tools'
 import { getProcessingSegmentRow, insertMessage, patchSegmentParts } from '../messageContents'
 import { syncActivity } from '../messages'
 import { createPlanLinkPart, getBySession as getPlan } from '../plans'
@@ -52,9 +53,7 @@ export async function startScriptTask(
   })
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
 
-  return parts.find(item =>
-    (item as { toolCallId?: string })?.toolCallId === toolCallId
-  )
+  return parts.find(item => (item as { toolCallId?: string })?.toolCallId === toolCallId)
 }
 
 type SpawnTaskArgs = {
@@ -77,7 +76,14 @@ export async function spawnChildForTask(
   const target = input
     ? spawnable.find((candidate) => candidate.name === input.agent_name)
     : undefined
-  const agent = target ? await ctx.db.get(target._id) : null
+  const delegated = input?.agent_name === 'document' && input.documentIds
+  const allowed = delegated && await canDelegate(ctx, stream, session, delegated)
+  const agent = delegated
+    ? (allowed ? await ctx.db.get(stream.agentId) : null)
+    : target
+    ? await ctx.db.get(target._id)
+    : null
+  if (input && !delegated) delete input.documentIds
 
   if (!input || !agent) {
     const roster = spawnable.map((candidate) => candidate.name).join(', ')
@@ -85,9 +91,7 @@ export async function spawnChildForTask(
       ...part,
       state: 'output-error',
       errorText: input
-        ? `Unknown agent "${input.agent_name}". Available agents: ${
-          roster || 'none'
-        }.`
+        ? `Unknown agent "${input.agent_name}". Available agents: ${roster || 'none'}.`
         : 'Invalid task input: agent_name and prompt are required.',
     })
   }
@@ -156,6 +160,8 @@ async function spawnChild(
 
   const childSessionId = await ctx.db.insert('sessions', {
     ownerId: session.ownerId,
+    ...(input.documentIds
+      && { documentTargets: input.documentIds, documentCapture: input.capture }),
     title,
     activeAgentId: agent._id,
     ...settings,
@@ -188,10 +194,18 @@ async function spawnChild(
   })
 
   // Carry over the parent's plan (resolved to a <plan> block)
-  const plan = await getPlan(ctx, session._id)
+  const plan = input.documentIds ? null : await getPlan(ctx, session._id)
   const parts = [
     ...(plan?.content.trim() ? [createPlanLinkPart(plan)] : []),
-    { type: 'text', text: input.prompt },
+    {
+      type: 'text',
+      text: input.documentIds
+        ? 'Use get_document_outline and read_document before editing. Target document IDs: '
+          + input.documentIds.join(', ')
+          + '. Report the status and include any document and undo links returned by tools. If ambiguous, report the choices.\n'
+          + input.prompt
+        : input.prompt,
+    },
   ]
 
   const { messageId } = await insertMessage(

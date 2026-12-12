@@ -101,7 +101,7 @@ describe('notification service worker', () => {
       action: 'allow-session',
       notification: {
         close: mock(() => undefined),
-        data: { userId: 'owner', notificationId: 'n', sessionId: 's' },
+        data: { userId: 'owner', notificationId: 'n', sessionId: 's', documentId: 'd' },
       },
       waitUntil: (promise) => {
         pending = promise
@@ -112,6 +112,7 @@ describe('notification service worker', () => {
     expect(await [...stored.values()][0].json()).toMatchObject({
       action: 'allow-session',
       notificationId: 'n',
+      documentId: 'd',
     })
   })
 

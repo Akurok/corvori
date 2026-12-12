@@ -34,6 +34,8 @@ import type * as auth from "../auth.js";
 import type * as avatars from "../avatars.js";
 import type * as chat from "../chat.js";
 import type * as crons from "../crons.js";
+import type * as documents from "../documents.js";
+import type * as actions_documents from "../actions/documents.js";
 import type * as editorScripts from "../editorScripts.js";
 import type * as errors from "../errors.js";
 import type * as functions from "../functions.js";
@@ -602,6 +604,8 @@ declare const fullApi: ApiFromModules<{
   avatars: typeof avatars;
   chat: typeof chat;
   crons: typeof crons;
+  documents: typeof documents;
+  "actions/documents": typeof actions_documents;
   editorScripts: typeof editorScripts;
   errors: typeof errors;
   functions: typeof functions;

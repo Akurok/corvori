@@ -12,8 +12,10 @@ import { NotificationMessage } from './notification-message'
 import { useNotifications } from './notification-provider'
 import { NotificationSettings } from './notification-settings'
 
+type InboxButtonProps = { className?: string; side?: 'left' | 'bottom' }
+
 /** The sidebar trigger and durable Unread/Read inbox popover. */
-export function NotificationInboxButton({ className }: { className?: string }) {
+export function NotificationInboxButton({ className, side = 'left' }: InboxButtonProps) {
   const notifications = useNotifications()
   const unreadCount = notifications.unreadCount
 
@@ -22,7 +24,7 @@ export function NotificationInboxButton({ className }: { className?: string }) {
       open={notifications.inboxOpen}
       onOpenChange={notifications.setInboxOpen}
     >
-      <QuickTooltip text="Notifications" side="left">
+      <QuickTooltip text="Notifications" side={side}>
         <Popover.Trigger
           render={
             <RippleButton
@@ -42,7 +44,7 @@ export function NotificationInboxButton({ className }: { className?: string }) {
         </Popover.Trigger>
       </QuickTooltip>
       <Popover.Content
-        side="left"
+        side={side}
         align="end"
         className="h-[min(28rem,calc(100dvh-2rem))] w-96 gap-0 overflow-hidden p-0"
       >

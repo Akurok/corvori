@@ -34,6 +34,7 @@ export async function create(
   args: {
     folderId?: Id<'sessionFolders'>
     title?: string
+    documentId?: Id<'documents'>
     scheduledTaskId?: Id<'scheduledTasks'>
     taskRunId?: Id<'scheduledTaskRuns'>
     activeAgentId?: Id<'agents'>
@@ -54,6 +55,7 @@ export async function create(
   const now = Date.now()
   const sessionId = await ctx.db.insert('sessions', {
     ownerId: ctx.userId,
+    documentId: args.documentId,
     scheduledTaskId: args.scheduledTaskId,
     taskRunId: args.taskRunId,
     folderId: args.folderId,
@@ -73,7 +75,7 @@ export async function create(
     sessionId,
     userId: ctx.userId,
     role: 'owner',
-    hidden: args.taskRunId ? true : undefined,
+    hidden: args.taskRunId || args.documentId ? true : undefined,
     groupKey: sessionGroup(args.folderId),
     lastMessageAt: now,
     title: args.title,

@@ -83,6 +83,7 @@ const DEFAULT_ACTIONS: DefaultAction[] = [
 ]
 
 export function ScriptToolbarContent({
+  leading,
   onScript,
   preventMouseDefault = false,
   onScriptsPopoverOpenChange,
@@ -91,6 +92,7 @@ export function ScriptToolbarContent({
   actions: actions,
   popoverSide = 'top',
 }: {
+  leading?: React.ReactNode
   onScript: (code: string) => void
   preventMouseDefault?: boolean
   onScriptsPopoverOpenChange?: (open: boolean) => void
@@ -149,10 +151,16 @@ export function ScriptToolbarContent({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 8, scale: 0.9 }}
       transition={{ ease: 'easeOut', duration: 0.15 }}
-      className="flex flex-col items-start gap-1.5"
+      className="flex max-w-full flex-col items-start gap-1.5"
     >
-      <div ref={topRef} className="flex">
-        <Surface className="supports-backdrop-filter:bg-surface-container-low/80 flex items-center gap-0.5 rounded-full p-1.5 shadow-lg supports-backdrop-filter:backdrop-blur-lg">
+      <div ref={topRef} className="flex max-w-full">
+        <Surface className="supports-backdrop-filter:bg-surface-container-low/80 flex flex-wrap items-center gap-0.5 rounded-3xl p-1.5 shadow-lg supports-backdrop-filter:backdrop-blur-lg">
+          {leading && (
+            <>
+              {leading}
+              <Separator />
+            </>
+          )}
           {DEFAULT_ACTIONS.map((action) => (
             <React.Fragment key={action.id}>
               <MenuButton

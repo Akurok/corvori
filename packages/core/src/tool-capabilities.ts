@@ -45,6 +45,14 @@ export const TOOL_CAPABILITIES = [
     tools: [ToolNames.UPDATE_MEMORY_TOOL_NAME],
   },
   {
+    name: ToolNames.SEARCH_DOCUMENTS_TOOL_NAME,
+    label: 'Search documents',
+    description:
+      'Find accessible pages by title. Enable Delegate tasks to edit them through a document assistant.',
+    category: 'collaboration',
+    tools: [ToolNames.SEARCH_DOCUMENTS_TOOL_NAME],
+  },
+  {
     name: ToolNames.TASK_TOOL_NAME,
     label: 'Delegate tasks',
     description: 'Delegate work to subagents.',

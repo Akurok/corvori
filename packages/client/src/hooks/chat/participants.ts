@@ -72,7 +72,7 @@ export function useActivateAgent() {
       if (!session) return
       // Carry the choice over to the next new chat
       const isActivating = session.activeAgentId !== agentId
-      if (isActivating && ownedAgents?.some((agent) => agent._id === agentId)) {
+      if (!session.documentId && isActivating && ownedAgents?.some((agent) => agent._id === agentId)) {
         select(agentId)
       }
       return activate({ sessionId: session._id, agentId })

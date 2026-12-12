@@ -40,6 +40,7 @@ export async function duplicate(
   const { session } = await requireOwner(ctx, sessionId, ctx.userId)
   if (session.contextLock) error('Folder sources are being updated', 409)
   if (session.sessionFilesPending) error('Session files are being copied', 409)
+  if (session.documentId) error('Duplicate the document from Documents', 409)
   if (session.parent) error('Sub-agent sessions cannot be duplicated', 409)
   if (await getActiveStream(ctx, sessionId)) error('Session is busy', 409)
 

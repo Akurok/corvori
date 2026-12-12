@@ -65,6 +65,7 @@ export type NotificationRequestState = Infer<
 /** A notification with denormalized display snapshots. */
 export const notificationSchema = v.object({
   taskRunId: v.optional(v.id('scheduledTaskRuns')),
+  documentId: v.optional(v.id('documents')),
   recipientId: v.id('users'),
   sessionId: v.id('sessions'),
   kind: notificationKindValidator,

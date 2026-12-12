@@ -1,6 +1,14 @@
 export const ASK_TOOL_NAME = 'ask'
 export const SLEEP_TOOL_NAME = 'sleep'
 export const YIELD_TOOL_NAME = 'yield'
+export const SEARCH_DOCUMENTS_TOOL_NAME = 'search_documents'
+export const DOCUMENT_TOOLS = [
+  'get_document_outline',
+  'read_document',
+  'create_document',
+  'edit_document',
+  'add_document_asset',
+] as const
 export const TASK_TOOL_NAME = 'task'
 
 export const READ_ATTACHMENT_TOOL_NAME = 'read_attachment'

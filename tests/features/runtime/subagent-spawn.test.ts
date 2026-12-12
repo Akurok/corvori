@@ -6,6 +6,33 @@ import { explorer, owner, parentAgent, parentApprovals, parentDocs, taskPart } f
 import { fakeCtx } from '~/tests/setup/subagents'
 
 describe('_suspendStep', () => {
+  test('delegates an authorized page to the parent model without a configured child', async () => {
+    const input = {
+      agent_name: 'document',
+      prompt: 'Add a passport renewal task',
+      document_ids: ['documents_1'],
+      capture: true,
+    }
+    const agent = { ...parentAgent, tools: ['task', 'search_documents'], subAgents: undefined }
+    const { ctx, inserts } = fakeCtx({
+      docs: [
+        ...parentDocs([taskPart({ input })]),
+        agent,
+        { _id: 'documents_1', ownerId: owner },
+      ],
+      agents: [agent],
+      membershipsBySession: { session_1: [{ _id: 'membership', userId: owner }] },
+    })
+    await _suspendStep(ctx, { generation: 0, streamId: 'stream_1' as never })
+    expect(inserts.find(row => row.table === 'sessions')?.fields).toMatchObject({
+      activeAgentId: agent._id,
+      documentTargets: ['documents_1'],
+      documentCapture: true,
+      model: { id: 'parent-model' },
+    })
+    expect(inserts.find(row => row.table === 'streams')?.fields.invokedBy).toBe(owner)
+  })
+
   test('spawns a background child, acks the part, and continues', async () => {
     const { ctx, patches, inserts, scheduled } = fakeCtx({
       docs: parentDocs([taskPart()]),
