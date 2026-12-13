@@ -5,6 +5,7 @@ import { ToolBlock } from '../tool-block'
 import { ExecBlock } from './exec-block'
 import { FileChangeBlock } from './file-change-block'
 import { ListSkillsBlock } from './list-skills-block'
+import { SearchMemoriesBlock, UpdateMemoryBlock } from './memory-block'
 import { PlanToolBlock } from './plan-tool-block'
 import { QuestionBlock } from './question-block'
 import { ReadAttachmentBlock } from './read-attachment-block'
@@ -52,6 +53,10 @@ export function ToolPartBlock(props: ToolRendererProps) {
       return <WebFetchBlock {...props} />
     case ToolNames.WEB_SEARCH_TOOL_NAME:
       return <WebSearchBlock {...props} />
+    case ToolNames.SEARCH_MEMORIES_TOOL_NAME:
+      return <SearchMemoriesBlock {...props} />
+    case ToolNames.UPDATE_MEMORY_TOOL_NAME:
+      return <UpdateMemoryBlock {...props} />
     case ToolNames.LIST_SKILLS_TOOL_NAME:
       return <ListSkillsBlock {...props} />
     case ToolNames.READ_SKILL_TOOL_NAME:

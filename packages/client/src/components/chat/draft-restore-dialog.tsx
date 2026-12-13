@@ -4,20 +4,22 @@ import {
   draftRestoreFor,
   usePendingDraftRestore,
 } from '@/lib/chat/draft-restore'
-import { useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 
 /** Asks before an editor recovers an unsaved draft. */
 export function DraftRestoreDialog() {
   const userId = useAccountId()
   const draftRestore = draftRestoreFor(userId)
   const pending = usePendingDraftRestore(userId)
+  // Let the editor mark background content aria-hidden before this portal mounts.
+  const ready = useDeferredValue(!!pending, false)
 
   const [label, setLabel] = useState('')
   if (pending && pending.label !== label) setLabel(pending.label)
 
   return (
     <ConfirmDialog
-      open={pending !== undefined}
+      open={ready && !!pending}
       onOpenChange={(open) => {
         if (!open && pending) draftRestore.dismiss(pending)
       }}

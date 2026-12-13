@@ -4,9 +4,11 @@ import { prepareChanges } from '@cv/convex/model/changes/sets'
 import { reserveStream } from '@cv/convex/model/chat/reserve'
 import { servers as namedMcpServers } from '@cv/convex/model/mcp/brokerAccess'
 import { activeRuntimes } from '@cv/convex/model/mcp/catalogs/records'
+import { toolChange } from '@cv/convex/model/memory/access'
 import { reserveStreamEvaluation } from '@cv/convex/model/promptEvaluation/reserve'
 import * as PromptEval from '@cv/convex/model/promptEvaluation/state'
 import { _save, removeForSession } from '@cv/convex/model/session/cache'
+import { getMode } from '@cv/convex/model/session/sessionQueries'
 import {
   assignedSkillAccess,
   prepareSkillContext,
@@ -27,6 +29,7 @@ import { availableToolkits } from '@cv/convex/model/toolkits/access'
 import { executionToolkits } from '@cv/convex/model/toolkits/execution'
 import { observe } from '@cv/convex/model/toolkits/observation'
 import { skillAccess, skillContext } from '@cv/convex/model/toolkits/skills'
+import type { memoryToolChangeArgs } from '@cv/convex/validators/memoryTools'
 import type {
   PrepareContextNoteArgs,
   StreamExecutionArgs,
@@ -48,7 +51,7 @@ import {
 import { inspectToolkit } from '@cv/sidecar/toolkits/manifest'
 import { readToolkitSkill, toolkitReadSchema } from '@cv/sidecar/toolkits/read'
 import { getFunctionName } from 'convex/server'
-import { type Value, convexToJson, jsonToConvex } from 'convex/values'
+import { type Infer, type Value, convexToJson, jsonToConvex } from 'convex/values'
 
 import { skillsDatabase } from './skills-db'
 
@@ -160,6 +163,8 @@ export function skillRequests(root: string) {
         }
         case 'streams:_assertToolAccess':
           return assertToolAccess(fixture.ctx, args as never)
+        case 'sessions:_getMode':
+          return getMode(fixture.ctx, (args as { sessionId: Id<'sessions'> }).sessionId)
         case 'promptEvaluations:_input':
           return PromptEval.readInput(fixture.ctx, args as never)
         case 'promptEvaluations:_get':
@@ -205,6 +210,10 @@ export function skillRequests(root: string) {
       args: unknown,
     ) => {
       args = convexRoundTrip(args)
+      if (getFunctionName(reference) === 'memories:_toolChange') {
+        const { execution, callId, change } = args as Infer<typeof memoryToolChangeArgs>
+        return toolChange(fixture.ctx, execution, callId, change)
+      }
       if (getFunctionName(reference) === 'promptEvaluations:_reserve')
         return reserveStreamEvaluation(fixture.ctx, args as never)
       if (getFunctionName(reference) === 'promptEvaluations:_pin')

@@ -5,7 +5,7 @@ import {
   isFileImageOutput,
 } from '@cv/core/workspace/read-image'
 
-import type { Id } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import type { StoredExecResult } from '../workspaceExec/resultRefs'
 
 /** Size threshold for tool outputs to be offloaded as blobs to the storage. */
@@ -43,6 +43,29 @@ function asRecord(part: unknown): ToolPartRecord | null {
     return null
   }
   return part as ToolPartRecord
+}
+
+export function isCompletedMemoryUpdate(
+  part: unknown,
+): part is ToolPartRecord & { toolCallId: string } {
+  const record = asRecord(part)
+  return record?.type === ToolNames.UPDATE_MEMORY_TOOL_PART_TYPE
+    && record.state === 'output-available'
+    && !record.preliminary
+    && typeof record.toolCallId === 'string'
+}
+
+/** Discard old memory text when its tool call is removed from the chat. */
+export function retainedMemorySnapshots(
+  snapshots: Doc<'messageContents'>['memorySnapshots'],
+  parts: unknown[],
+) {
+  if (!snapshots?.length) return
+  const calls = new Set(
+    parts.filter(isCompletedMemoryUpdate).map(part => part.toolCallId),
+  )
+  const kept = snapshots.filter(snapshot => calls.has(snapshot.callId))
+  return kept.length ? kept : undefined
 }
 
 /** Matches both a live filesystem image and its compact stored part. */
@@ -102,7 +125,10 @@ export function serializeToolOutput(output: unknown): string {
 }
 
 /** Compact replacement output for fallback render. */
-export function makeOutputPreview(output: unknown): unknown {
+export function makeOutputPreview(output: unknown, partType?: string): unknown {
+  if (partType === ToolNames.SEARCH_MEMORIES_TOOL_PART_TYPE && Array.isArray(output)) {
+    return { count: output.length, truncated: true }
+  }
   if (isMcpResult(output)) return mcpResultPreview(output)
   if (isFileImageOutput(output)) return fileImagePreview(output)
   if (typeof output === 'string') return truncateString(output)

@@ -1,5 +1,6 @@
 import { paginationOptsValidator } from 'convex/server'
 import { type Infer, v } from 'convex/values'
+import { memoryIndex } from './memoryModels'
 
 export const memoryListArgs = v.object({
   agentId: v.id('agents'),
@@ -25,8 +26,11 @@ export const memoryVectorSchema = v.object({
   memoryId: v.id('agentMemories'),
   agentId: v.id('agents'),
   revision: v.number(),
-  model: v.string(),
-  embedding: v.array(v.float64()),
+  ...memoryIndex.fields,
+  scope: v.string(),
+  pending: v.boolean(),
+  harrier: v.optional(v.array(v.float64())),
+  granite: v.optional(v.array(v.float64())),
 })
 
 export const memoryChange = v.union(
@@ -46,6 +50,12 @@ export const memoryChange = v.union(
 
 export type MemoryChange = Infer<typeof memoryChange>
 
+export const memoryChangesArgs = v.object({
+  agentId: v.id('agents'),
+  changes: v.array(memoryChange),
+})
+export type MemoryChangesArgs = Infer<typeof memoryChangesArgs>
+
 export const memoryExcerpt = v.object({
   id: v.id('agentMemories'),
   revision: v.number(),
@@ -54,15 +64,14 @@ export const memoryExcerpt = v.object({
 export type MemoryExcerpt = Infer<typeof memoryExcerpt>
 
 export const indexMemoryArgs = v.object({
-  id: v.id('agentMemories'),
-  revision: v.number(),
+  id: v.id('memoryVectors'),
   attempt: v.optional(v.number()),
 })
 export type IndexMemoryArgs = Infer<typeof indexMemoryArgs>
 
 export const installVectorArgs = v.object({
-  id: v.id('agentMemories'),
-  revision: v.number(),
+  id: v.id('memoryVectors'),
+  operation: v.optional(v.string()),
   embedding: v.array(v.float64()),
 })
 

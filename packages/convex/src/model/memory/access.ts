@@ -9,6 +9,7 @@ import { getProcessingSegmentRow, getSegmentRow } from '../messageContents'
 import { ownsExecution } from '../stream/execution'
 import type { RunningStream } from '../stream/types'
 import { changeMemory } from './records'
+import { active, settings } from './vectors'
 
 function ownsMemoryTurn(
   stream: Doc<'streams'> | null,
@@ -29,7 +30,7 @@ async function memoryActor(
   }
 
   const agent = await ctx.db.get(stream.agentId)
-  if (!agent?.tools?.includes(tool)) {
+  if (!agent?.tools?.includes(tool) || !active(await settings(ctx))) {
     error('Agent memory access is disabled', 403)
   }
 
@@ -62,7 +63,13 @@ export async function toolChange(
   const previous = receipts.find(entry => entry.callId === callId)
   if (previous) return previous.id
 
-  const id = await changeMemory(ctx, stream.agentId, change)
+  const { id, previousText } = await changeMemory(ctx, stream.agentId, change)
+  if (previousText !== undefined) {
+    const snapshots = row.memorySnapshots ?? []
+    await ctx.db.patch(row._id, {
+      memorySnapshots: [...snapshots, { callId, text: previousText }],
+    })
+  }
   await ctx.db.patch(first._id, { memoryWrites: [...receipts, { callId, id }] })
 
   return id
@@ -85,6 +92,7 @@ export async function saveRecall(
     return message.metadata.recalledMemories
   }
 
+  if (!active(await settings(ctx))) return []
   const records = await Promise.all(recalled.map(hit => ctx.db.get(hit.id)))
   const current = recalled.filter((hit, index) => {
     const record = records[index]

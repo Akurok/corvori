@@ -13,6 +13,7 @@ import { getFunctionName } from 'convex/server'
 
 import { agent, jsonResponse, OTHER, providerData, SELF, USER, withFetch } from '~/tests/helpers/provider-history'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
+import { readyIndex } from './fixture'
 
 const execution = { streamId: 'stream' as Id<'streams'>, generation: 1 }
 const sessionId = 'session' as Id<'sessions'>
@@ -20,6 +21,8 @@ const sessionId = 'session' as Id<'sessions'>
 function fixture() {
   const f = skillsDatabase({ by_messageId_version_segment: ['segmentIndex'] })
   const data = providerData() as StreamContext
+  data.memoryReady = true
+  const index = readyIndex(f)
   data.agent = { ...agent({ memoriesEnabled: true }), home: null }
   f.rows('agents').push(data.agent)
   f.rows('sessions').push({ _id: sessionId, ownerId: USER })
@@ -46,8 +49,8 @@ function fixture() {
       switch (getFunctionName(ref)) {
         case 'streams:_getProviderHistorySnapshot':
           return _getProviderHistorySnapshot(f.ctx, args)
-        case 'memories:_hasRecords':
-          return true
+        case 'memories:_searchIndex':
+          return index
         case 'memories:_candidates':
           searchCount++
           return matches
@@ -131,7 +134,7 @@ function fixture() {
   }
 
   async function memory(text: string, agentId = SELF) {
-    const id = await changeMemory(f.ctx, agentId, { kind: 'add', text })
+    const { id } = await changeMemory(f.ctx, agentId, { kind: 'add', text })
     return { id, revision: 1, text }
   }
 

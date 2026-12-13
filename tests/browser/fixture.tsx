@@ -14,6 +14,7 @@ import { McpProtocolFixture } from './mcp-protocol-fixture'
 import { McpSettingsFixture } from './mcp-settings-fixture'
 import { ProviderConnectionsFixture } from './provider-connections-fixture'
 import { ScrollFixture } from './scroll-fixture'
+import { MemoriesFixture } from './memories-fixture'
 import { ToolSettingsFixture } from './tool-settings-fixture'
 import { ToolkitsFixture } from './toolkits-fixture'
 
@@ -181,6 +182,8 @@ const fixture =
     </Suspense>
   ) : fixtureName === 'changes' ? (
     <ChangesFixture />
+  ) : fixtureName === 'memories' ? (
+    <MemoriesFixture />
   ) : fixtureName === 'tool-settings' ? (
     <ToolSettingsFixture />
   ) : fixtureName === 'toolkits' ? (

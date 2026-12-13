@@ -155,11 +155,11 @@ export async function _continue(
 
   // Split a large turn: seal the active segment and stream into a fresh
   // one. The doc stays processing, the context boundary doesn't move.
-  const overCap = !!row
-    && stream.command.kind !== 'compact'
-    && serializedSize(row.parts) > MESSAGE_SPLIT_BUDGET_BYTES
+  const size = row && stream.command.kind !== 'compact'
+    ? serializedSize(row.parts) + serializedSize(row.memorySnapshots)
+    : 0
 
-  if (row && overCap) {
+  if (row && size > MESSAGE_SPLIT_BUDGET_BYTES) {
     await sealSegment(ctx, row, row.parts, row.metadata)
     await reserveSegmentEvaluation(ctx, {
       messageId: current._id,

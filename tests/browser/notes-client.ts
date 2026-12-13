@@ -35,6 +35,8 @@ import { type FunctionReference, getFunctionName } from 'convex/server'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 import { readMessageWindow } from '~/tests/helpers/message-window-client'
 
+import { memoryToolParts } from './memory-tool-parts'
+
 type NoteType =
   | 'skills'
   | 'mcp'
@@ -993,6 +995,10 @@ function groupedWorkMessages() {
 function builtinWorkMessages() {
   const work = message('work', 1)
   work.status = 'processing'
+  if (params.has('memoryTools')) {
+    work.segments[0].parts = memoryToolParts()
+    return [work]
+  }
   work.segments[0].parts = [
     {
       type: 'tool-sleep',

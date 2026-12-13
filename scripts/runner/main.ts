@@ -18,7 +18,6 @@ import {
   startConvexDev,
 } from './convex'
 import { ensureDependencies } from './deps'
-import { ensureEmbeddingModel } from './embedding'
 import { loadEnvFile } from './env-file'
 import { freePorts } from './ports'
 import {
@@ -111,7 +110,6 @@ async function launch(
   await ensureDependencies(manager, config, { enabled: options.install })
   await ensureSandboxHelpers(config, { enabled: options.install })
   await ensureConvexBinaries(config)
-  await ensureEmbeddingModel(config.dataDir)
   await prepareEnvironment(config)
   if (options.mode === 'start') {
     await start(config, manager, options)

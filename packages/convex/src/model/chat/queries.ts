@@ -25,7 +25,7 @@ import {
 import { notATranscriptMarker, textFromParts } from '../messages'
 import { authorResolver } from '../session/authorProfiles'
 import * as Memberships from '../session/memberships'
-import { hasOutputRef } from '../stream/toolOutput'
+import { hasOutputRef, isCompletedMemoryUpdate } from '../stream/toolOutput'
 import { activeStreamView } from '../stream/view'
 
 /** One loaded segment of a window message. */
@@ -97,7 +97,7 @@ export async function processingMessageSegments(
               message.activeSegmentIndex,
             )
       if (!row) return null
-      const parts = transcriptParts(row.parts)
+      const parts = transcriptParts(row)
       return {
         messageId: message._id,
         selectedVersion: message.selectedVersion,
@@ -428,7 +428,7 @@ export async function joinSegmentsWithinBudget(
         partial = true
         break
       }
-      const parts = transcriptParts(segment.parts)
+      const parts = transcriptParts(segment)
       const linkPreviews =
         'linkPreviews' in segment && segment.linkPreviews
           ? await transcriptLinkPreviews(ctx, segment.linkPreviews)
@@ -484,9 +484,18 @@ export async function joinSegmentsWithinBudget(
   return { messages, trimmed: false }
 }
 
+type TranscriptSegment = Pick<Doc<'messageContents'>, 'parts' | 'memorySnapshots'>
+
 /** Prepares client-facing parts while preserving their stored indices. */
-function transcriptParts(parts: unknown[]): unknown[] {
+function transcriptParts({ parts, memorySnapshots }: TranscriptSegment): unknown[] {
+  const previous = memorySnapshots && new Map(
+    memorySnapshots.map(({ callId, text }) => [callId, text]),
+  )
   return parts.map((part) => {
+    if (previous && isCompletedMemoryUpdate(part)) {
+      const previousMemoryText = previous.get(part.toolCallId)
+      if (previousMemoryText !== undefined) return { ...part, previousMemoryText }
+    }
     if (isSnapshottedFileLink(part)) {
       const { snapshot: _snapshot, ...rest } = part
       return rest

@@ -3,7 +3,7 @@ import { useToolOutput } from '@/hooks/chat/tool-output'
 import { toolBlockKey } from '@/lib/chat/tool-expansion'
 import { parseOutputValue } from '@/lib/chat/tool-output'
 
-import { LoadFullOutput } from './load-full-output'
+import { StoredSearchStatus } from './load-full-output'
 import type { ToolRendererProps } from './tool-part-block'
 import { ToolShell } from './tool-shell'
 
@@ -28,27 +28,13 @@ export function WebSearchBlock({ part, messageId, forceError }: ToolRendererProp
   )
 }
 
-function SearchResults({
-  output,
-  truncated,
-  loadError,
-  loadFull,
-  loadingFull,
-}: ReturnType<typeof useToolOutput>) {
+function SearchResults(props: ReturnType<typeof useToolOutput>) {
+  const { output, truncated } = props
   const results = searchLinks(output)
   return (
     <>
       {results?.length ? <SearchResultList results={results} /> : null}
-      {truncated && (
-        loadError
-          ? (
-            <div className='text-xs'>
-              <p role='alert' className='text-destructive'>{loadError}</p>
-              <LoadFullOutput onLoad={loadFull} loading={loadingFull} />
-            </div>
-          )
-          : <p role='status' className='text-muted-foreground text-xs'>Loading search results…</p>
-      )}
+      {truncated && <StoredSearchStatus {...props} />}
       {!truncated && !results?.length && (
         <p className='text-muted-foreground text-xs'>
           {results ? 'No results found.' : 'Search results unavailable.'}

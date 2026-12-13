@@ -19,17 +19,24 @@ export function MemoryRecall({ records }: { records: MemoryExcerpt[] }) {
         align='start'
         className='max-h-80 w-80 max-w-[90vw] overflow-y-auto'
       >
-        <ul className='divide-y'>
-          {records.map(record => (
-            <li
-              key={record.id}
-              className='py-2 text-sm wrap-anywhere whitespace-pre-wrap'
-            >
-              {record.text}
-            </li>
-          ))}
-        </ul>
+        <MemoryExcerptList records={records} />
       </Popover.Content>
     </Popover>
+  )
+}
+
+export function MemoryExcerptList({ records }: { records: MemoryExcerpt[] }) {
+  return (
+    <ul className='divide-y' aria-label='Memory results'>
+      {records.map(record => (
+        <li
+          key={record.id}
+          dir='auto'
+          className='py-2 text-sm wrap-anywhere whitespace-pre-wrap select-text'
+        >
+          {record.text}
+        </li>
+      ))}
+    </ul>
   )
 }

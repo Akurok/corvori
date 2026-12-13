@@ -1,50 +1,35 @@
 import { InputGroup, TooltipButton } from '@/components/ui'
 import { ExpandableDescription } from '@/components/ui/expandable-description'
 import { CheckIcon, PencilIcon, PlusIcon, TrashIcon, XIcon } from '@/components/ui/icons'
-import { api } from '@cv/convex/_generated/api'
-import type { Doc, Id } from '@cv/convex/_generated/dataModel'
-import type { MemoryChange } from '@cv/convex/validators/memories'
 import { MEMORY_TEXT_LIMIT } from '@cv/core/memory-model'
-import { useMutation } from 'convex/react'
 import { memo, useState } from 'react'
 
-type MemoryBankProps = { agentId: Id<'agents'> }
+import type { MemoryItem } from './memory-draft'
 
-export function NewMemory({ agentId }: MemoryBankProps) {
+export function NewMemory({ onAdd }: { onAdd: (text: string) => void }) {
   const [text, setText] = useState('')
-  const { change, busy, error } = useMemoryChange(agentId)
 
-  async function add() {
-    if (await change({ kind: 'add', text })) setText('')
+  function add() {
+    onAdd(text)
+    setText('')
   }
 
-  return (
-    <div className='grid shrink-0 gap-2'>
-      <MemoryEditor
-        text={text}
-        busy={busy}
-        onTextChange={setText}
-        onSave={() => void add()}
-      />
-      {error && <p role='alert' className='text-destructive text-sm'>{error}</p>}
-    </div>
-  )
+  return <MemoryEditor text={text} onTextChange={setText} onSave={add} />
 }
 
 type MemoryEditorProps = {
   text: string
-  busy: boolean
   onTextChange: (text: string) => void
   onSave: () => void
   onCancel?: () => void
 }
 
-function MemoryEditor({ text, busy, onTextChange, onSave, onCancel }: MemoryEditorProps) {
+function MemoryEditor({ text, onTextChange, onSave, onCancel }: MemoryEditorProps) {
   const editing = !!onCancel
   const action = editing ? 'Save memory' : 'Add memory'
 
   return (
-    <InputGroup disabled={busy}>
+    <InputGroup className='shrink-0'>
       <InputGroup.Textarea
         autoFocus={editing}
         aria-label={editing ? 'Edit memory text' : 'New memory'}
@@ -82,46 +67,36 @@ function MemoryEditor({ text, busy, onTextChange, onSave, onCancel }: MemoryEdit
   )
 }
 
-type MemoryRowProps = MemoryBankProps & { record: Doc<'agentMemories'> }
-type MemoryDraft = Pick<Doc<'agentMemories'>, 'text' | 'revision'>
+type MemoryRowProps = {
+  item: MemoryItem
+  onChange: (item: MemoryItem, text: string | null) => void
+}
 
-export const MemoryRow = memo(function MemoryRow({ agentId, record }: MemoryRowProps) {
-  const [draft, setDraft] = useState<MemoryDraft>()
-  const { change, busy, error, clearError } = useMemoryChange(agentId)
+export const MemoryRow = memo(function MemoryRow({ item, onChange }: MemoryRowProps) {
+  const [editing, setEditing] = useState<{ item: MemoryItem; text: string }>()
 
-  function edit() {
-    clearError()
-    setDraft({ text: record.text, revision: record.revision })
-  }
-
-  async function save(next: MemoryDraft) {
-    if (await change({ kind: 'edit', id: record._id, ...next })) {
-      setDraft(undefined)
-    }
-  }
-
-  function cancel() {
-    clearError()
-    setDraft(undefined)
+  function save() {
+    if (!editing) return
+    onChange(editing.item, editing.text)
+    setEditing(undefined)
   }
 
   return (
     <li className='space-y-1 py-2'>
-      {draft
+      {editing
         ? (
           <MemoryEditor
-            text={draft.text}
-            busy={busy}
-            onTextChange={(text) => setDraft({ ...draft, text })}
-            onSave={() => void save(draft)}
-            onCancel={cancel}
+            text={editing.text}
+            onTextChange={text => setEditing({ ...editing, text })}
+            onSave={save}
+            onCancel={() => setEditing(undefined)}
           />
         )
         : (
           <div className='grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2'>
             <div className='py-1'>
               <ExpandableDescription
-                description={record.text}
+                description={item.value.text}
                 className='text-foreground whitespace-pre-wrap'
               />
             </div>
@@ -131,8 +106,7 @@ export const MemoryRow = memo(function MemoryRow({ agentId, record }: MemoryRowP
                 size='icon-sm'
                 variant='stealth'
                 tooltip='Edit memory'
-                disabled={busy}
-                onClick={edit}
+                onClick={() => setEditing({ item, text: item.value.text })}
               >
                 <PencilIcon />
               </TooltipButton>
@@ -141,42 +115,13 @@ export const MemoryRow = memo(function MemoryRow({ agentId, record }: MemoryRowP
                 size='icon-sm'
                 variant='stealth'
                 tooltip='Delete memory'
-                disabled={busy}
-                onClick={() =>
-                  void change({
-                    kind: 'delete',
-                    id: record._id,
-                    revision: record.revision,
-                  })}
+                onClick={() => onChange(item, null)}
               >
                 <TrashIcon />
               </TooltipButton>
             </div>
           </div>
         )}
-      {error && <p role='alert' className='text-destructive text-sm'>{error}</p>}
     </li>
   )
 })
-
-function useMemoryChange(agentId: Id<'agents'>) {
-  const mutate = useMutation(api.memories.change)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  async function change(input: MemoryChange) {
-    setBusy(true)
-    setError('')
-    try {
-      await mutate({ agentId, change: input })
-      return true
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not save memory')
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return { change, busy, error, clearError: () => setError('') }
-}

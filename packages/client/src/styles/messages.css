@@ -568,15 +568,17 @@
   content: attr(data-gutter);
 }
 
-.shiki-diff .line.diff-add {
+.shiki-diff .line.diff-add,
+.memory-diff .diff-add {
   --diff-accent: #22c55e;
 }
 
-.shiki-diff .line.diff-remove {
+.shiki-diff .line.diff-remove,
+.memory-diff .diff-remove {
   --diff-accent: #ef4444;
 }
 
-.shiki-diff :is(.diff-add, .diff-remove) {
+:is(.shiki-diff, .memory-diff) :is(.diff-add, .diff-remove) {
   background-color: color-mix(in oklab, var(--diff-accent) 16%, transparent);
 }
 
@@ -588,7 +590,7 @@
   );
 }
 
-.shiki-diff .diff-change {
+:is(.shiki-diff, .memory-diff) .diff-change {
   background-color: color-mix(in oklab, var(--diff-accent) 35%, transparent);
 }
 

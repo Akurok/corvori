@@ -423,6 +423,11 @@ export const messageSchema = v.object({
 
 /** One segment of a message version's content (split by the byte cap). */
 export const messageContentSchema = v.object({
+  /** Previous text for the transcript only, kept with the tool's segment. */
+  memorySnapshots: v.optional(v.array(v.object({
+    callId: v.string(),
+    text: v.string(),
+  }))),
   memoryWrites: v.optional(v.array(v.object({ callId: v.string(), id: v.string() }))),
   promptEvaluationId: v.optional(v.id('promptEvaluations')),
   messageId: v.id('messages'),

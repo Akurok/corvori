@@ -1,11 +1,11 @@
 import type { MemoryExcerpt } from '../../validators/memories'
 
-const SEMANTIC_FLOOR = 0.2
-const SEMANTIC_SPREAD = 0.08
-
 /** Keep semantically close candidates only. */
-export function semanticMatches<T extends { _score: number }>(hits: T[]) {
-  const floor = Math.max(SEMANTIC_FLOOR, (hits[0]?._score ?? 0) - SEMANTIC_SPREAD)
+export function semanticMatches<T extends { _score: number }>(
+  hits: T[],
+  settings: { floor: number; spread: number },
+) {
+  const floor = Math.max(settings.floor, (hits[0]?._score ?? 0) - settings.spread)
   return hits.filter(hit => hit._score >= floor)
 }
 

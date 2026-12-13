@@ -75,6 +75,14 @@ describe('isOffloadableToolPart', () => {
 })
 
 describe('makeOutputPreview', () => {
+  test('keeps only the result count inline for stored memory searches', () => {
+    const results = [{ text: bigText }, { text: 'Short memory' }]
+    expect(makeOutputPreview(results, 'tool-search_memories')).toEqual({
+      count: 2,
+      truncated: true,
+    })
+  })
+
   test('truncates term tail and keeps termOffset consistent with the kept tail', () => {
     const term = 'a'.repeat(200_000)
     const output = shellOutput(bigText, term)

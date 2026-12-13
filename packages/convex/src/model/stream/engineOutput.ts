@@ -147,7 +147,8 @@ export async function offloadToolOutputs(
         new Blob([serialized], { type: 'application/json' }),
       )
       if (!outputRef && !reservedMcpKeys) return withoutFileImageBytes(part)
-      const compact = { ...part, output: makeOutputPreview(output), outputRef }
+      const preview = makeOutputPreview(output, part.type)
+      const compact = { ...part, output: preview, outputRef }
       if (!outputRef) return compact
       cache.set(toolCallId, compact)
       return compact

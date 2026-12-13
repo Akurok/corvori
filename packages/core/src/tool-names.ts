@@ -39,6 +39,8 @@ export const INFO_TOOL_NAME = 'info' // dprint-ignore
 export const EXEC_TOOLS = [ EXEC_TOOL_NAME, LIST_TOOL_NAME, INFO_TOOL_NAME ] as const
 export const DISPATCH_ERROR_TOOL = '__cv_tool_error'
 
+export const SEARCH_MEMORIES_TOOL_PART_TYPE = `tool-${SEARCH_MEMORIES_TOOL_NAME}` as const
+export const UPDATE_MEMORY_TOOL_PART_TYPE = `tool-${UPDATE_MEMORY_TOOL_NAME}` as const
 export const ASK_TOOL_PART_TYPE = `tool-${ASK_TOOL_NAME}` as const
 export const SLEEP_TOOL_PART_TYPE = `tool-${SLEEP_TOOL_NAME}` as const
 export const YIELD_TOOL_PART_TYPE = `tool-${YIELD_TOOL_NAME}` as const
@@ -55,6 +57,10 @@ export const WRITE_PLAN_PART_TYPE = `tool-${WRITE_PLAN_TOOL_NAME}` as const
 export const EDIT_PLAN_PART_TYPE = `tool-${EDIT_PLAN_TOOL_NAME}` as const
 export const ENTER_PLAN_PART_TYPE = `tool-${ENTER_PLAN_MODE_TOOL_NAME}` as const
 export const EXIT_PLAN_PART_TYPE = `tool-${EXIT_PLAN_MODE_TOOL_NAME}` as const
+
+export function isMemoryTool(name: string) {
+  return name === SEARCH_MEMORIES_TOOL_NAME || name === UPDATE_MEMORY_TOOL_NAME
+}
 
 export function isPlanDraftTool(name: string) {
   return name === WRITE_PLAN_TOOL_NAME || name === EDIT_PLAN_TOOL_NAME

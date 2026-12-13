@@ -1,5 +1,6 @@
-import { RippleButton } from '@/components/ui/ripple-button'
 import { ArrowDownFromLineIcon } from '@/components/ui/icons'
+import { RippleButton } from '@/components/ui/ripple-button'
+import type { useToolOutput } from '@/hooks/chat/tool-output'
 
 export function LoadFullOutput({
   onLoad,
@@ -22,5 +23,25 @@ export function LoadFullOutput({
     >
       <ArrowDownFromLineIcon /> {loading ? 'Loading…' : idleLabel}
     </RippleButton>
+  )
+}
+
+export function StoredSearchStatus({
+  loadError,
+  loadFull,
+  loadingFull,
+}: ReturnType<typeof useToolOutput>) {
+  if (loadError) {
+    return (
+      <div className='text-xs'>
+        <p role='alert' className='text-destructive'>{loadError}</p>
+        <LoadFullOutput onLoad={loadFull} loading={loadingFull} />
+      </div>
+    )
+  }
+  return (
+    <p role='status' className='text-muted-foreground text-xs'>
+      Loading search results…
+    </p>
   )
 }

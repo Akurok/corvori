@@ -22,6 +22,7 @@ export type StreamContext = {
   manualCompactionQueued: boolean
   toolApprovals?: ToolApprovals
   agent: AgentWithHome
+  memoryReady?: boolean
   hasStoredMcpOutput?: boolean
   toolkitContext?: Infer<typeof toolkitContextValidator>[]
   toolkitSkillRevision?: string
