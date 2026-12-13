@@ -770,7 +770,7 @@ nativeSuite('native shell retry approval', () => {
   })
 
   test.skipIf(!windows)(
-    'PowerShell starts in the workspace across pipe and PTY modes without relaxing isolation',
+    'PowerShell defaults to pipes without false MXC errors and uses PTY when interactive',
     async () => {
       const info = await getSidecar<{
         shell: string
@@ -783,6 +783,8 @@ nativeSuite('native shell retry approval', () => {
 
       await writeFile(join(sandbox, 'pwsh-sample.txt'), 'corvori-mxc-ok')
       const probe = [
+        "Write-Output 'corvori-mxc-ok'",
+        'Write-Output "REDIRECTED=$([Console]::IsOutputRedirected)"',
         'Write-Output "PWD=$($PWD.Path)"',
         'Write-Output "LOC=$((Get-Location).Path)"',
         'Write-Output "CONTENT=$(Get-Content pwsh-sample.txt)"',
@@ -791,39 +793,34 @@ nativeSuite('native shell retry approval', () => {
       ].join('; ')
 
       const originalShell = context.shell
+      const originalInteractive = context.allowInteractiveShells
       const originalTool = shell
-      const terminal = await nativeShellSidecar(
-        join(root, 'pwsh-terminal-sidecar'),
-        'pty',
+      const defaultSidecar = await nativeShellSidecar(
+        join(root, 'pwsh-default-sidecar'),
       )
       try {
+        process.env.SIDECAR_URL = defaultSidecar.url
         context.shell = info.shell.toLowerCase() === pwsh.path.toLowerCase()
           ? undefined
           : pwsh.path
-        shell = await createShellTool(context)
 
         for (
-          const [mode, url] of [
-            ['pipe', sidecar.url],
-            ['pty', terminal.url],
+          const [label, interactive, redirected] of [
+            ['default-pipe', false, 'True'],
+            ['interactive-pty', true, 'False'],
           ] as const
         ) {
-          process.env.SIDECAR_URL = url
-          const marker = await execute(
-            { cmd: "Write-Output 'corvori-mxc-ok'" },
-            `pwsh-marker-${mode}`,
-          )
-          expect(marker.sandboxed).toBe(true)
-          expect(marker.exitCode, marker.text).toBe(0)
-          expect(marker.text).toContain('corvori-mxc-ok')
-          expect(marker.text).not.toContain('versions before 7.7')
+          context.allowInteractiveShells = interactive
+          shell = await createShellTool(context)
 
           const workspaceCheck = await execute(
             { cmd: probe },
-            `pwsh-workspace-${mode}`,
+            `pwsh-workspace-${label}`,
           )
           expect(workspaceCheck.sandboxed).toBe(true)
           expect(workspaceCheck.exitCode, workspaceCheck.text).toBe(0)
+          expect(workspaceCheck.text).toContain('corvori-mxc-ok')
+          expect(workspaceCheck.text).toContain(`REDIRECTED=${redirected}`)
           expect(workspaceCheck.text).toContain(`PWD=${sandbox}`)
           expect(workspaceCheck.text).toContain(`LOC=${sandbox}`)
           expect(workspaceCheck.text).toContain('CONTENT=corvori-mxc-ok')
@@ -831,14 +828,30 @@ nativeSuite('native shell retry approval', () => {
           expect(workspaceCheck.text).toContain('SECRET=DENIED')
           expect(workspaceCheck.text).not.toContain('SECRET=LEAKED')
           expect(workspaceCheck.text).not.toContain('versions before 7.7')
+
+          if (!interactive) {
+            // Default non-interactive runs must report non-zero PowerShell errors
+            // cleanly without wxc-exec's false pre-7.7 diagnostic banner.
+            const failing = await execute(
+              { cmd: 'Get-ChildItem -NonExistentFlag' },
+              'pwsh-default-nonzero',
+            )
+            expect(failing.sandboxed).toBe(true)
+            expect(failing.exitCode).toBe(1)
+            expect(failing.text).toContain('NonExistentFlag')
+            expect(failing.text).not.toContain('versions before 7.7')
+            expect(failing.text).not.toContain('backend_error')
+          }
         }
       } finally {
         context.shell = originalShell
+        context.allowInteractiveShells = originalInteractive
         shell = originalTool
         process.env.SIDECAR_URL = sidecar.url
-        await terminal.close()
+        await defaultSidecar.close()
       }
     },
+    30000,
   )
 
   test.skipIf(!windows)(

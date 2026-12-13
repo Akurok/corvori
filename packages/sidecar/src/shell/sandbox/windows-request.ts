@@ -28,6 +28,7 @@ type WindowsLaunch = {
   command: string
   shell?: string
   argv?: string[]
+  interactive?: boolean
   env: NodeJS.ProcessEnv
   runtime: string
   temporary: string
@@ -200,6 +201,10 @@ export async function windowsRequest(
     file: input.runtime,
     args: [worker, policy],
     terminal: (columns, rows) => windowsTerminal(request, columns, rows),
+    // MXC 1.0.1 runs ProcessContainer PTYs through wxc-exec.exe under ConPTY,
+    // which prints a false pwsh <7.7 error on any non-zero exit. Default
+    // non-interactive jobs to MXC's native pipe transport.
+    ...(!input.interactive && { preferPipe: true as const }),
     cwd: dirname(worker),
     env: {
       SystemRoot: process.env.SystemRoot,

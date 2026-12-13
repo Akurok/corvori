@@ -138,7 +138,11 @@ async function spawnForMode(
   mode: PtyMode | undefined,
   input: SpawnShellJobInput,
 ): Promise<ShellJobProcess> {
-  if (mode === 'pipe' || input.prepared?.pipeOnly) {
+  if (
+    mode === 'pipe'
+    || input.prepared?.pipeOnly
+    || (!mode && input.prepared?.preferPipe)
+  ) {
     return spawnPipe(input)
   }
   if (mode === 'script') {

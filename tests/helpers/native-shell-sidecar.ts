@@ -6,7 +6,7 @@ let packaged: ReturnType<typeof buildSidecar> | undefined
 /** Start the packaged Node sidecar with a fresh authority and wait until its HTTP server answers. */
 export async function nativeShellSidecar(
   directory: string,
-  mode: 'pipe' | 'pty',
+  mode?: 'pipe' | 'pty',
   options?: { cwd: string; node?: string },
 ) {
   const entry = await (packaged ??= buildSidecar())
@@ -35,7 +35,7 @@ export async function nativeShellSidecar(
       SIDECAR_SECRET: 'corvori-test-sidecar-credential',
       MCP_PORT: String(port),
       CHAT_SIDECAR_DATA_DIR: directory,
-      CHAT_JOB_MODE: mode,
+      ...(mode && { CHAT_JOB_MODE: mode }),
     },
     stdout: 'ignore',
     stderr: 'inherit',
@@ -50,8 +50,9 @@ export async function nativeShellSidecar(
       await fetch(url + '/health')
         .then((r) => r.ok)
         .catch(() => false)
-    )
+    ) {
       return { url, close }
+    }
     await Bun.sleep(50)
   }
   await close()

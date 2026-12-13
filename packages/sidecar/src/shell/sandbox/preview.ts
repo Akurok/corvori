@@ -369,6 +369,7 @@ export async function preparePreview(
         shell: input.shell,
         command: original,
         argv: status?.argv ?? git?.argv ?? directArgv,
+        interactive: !!input.allowInteractiveShells,
         hidden: permissions.readConfig.literalDenyOnly,
         exceptions: permissions.readConfig.literalAllowWithinDeny,
         readonly: [
