@@ -20,6 +20,7 @@ export type RunnerOptions = {
   killPorts: boolean
   mode: RunnerMode
   rollback: boolean
+  schemaValidation: boolean
   update: boolean
 }
 
@@ -91,6 +92,10 @@ export const versions = readVersions()
 
 export function parseRunnerOptions(args: string[]): RunnerOptions {
   const mode = args.find((arg) => arg === 'dev' || arg === 'start') ?? 'dev'
+  const schemaValidation = !args.includes('--no-schema-validation')
+  if (!schemaValidation && mode !== 'start') {
+    throw new Error('--no-schema-validation is only supported in start mode')
+  }
 
   return {
     ...parseExpose(args),
@@ -100,8 +105,8 @@ export function parseRunnerOptions(args: string[]): RunnerOptions {
     killPorts: !args.includes('--no-kill-ports'),
     mode,
     rollback: args.includes('--rollback'),
-    update:
-      !args.includes('--no-update') && process.env.AUTO_UPDATE !== 'false',
+    schemaValidation,
+    update: !args.includes('--no-update') && process.env.AUTO_UPDATE !== 'false',
   }
 }
 
@@ -136,12 +141,11 @@ export function getConfig(mode: RunnerMode): RunnerConfig {
   // public URLs below are what a browser talks to, which differ once a reverse
   // proxy terminates TLS in front of the backend.
   const convexInternalUrl = `http://127.0.0.1:${convexPort}`
-  const convexSelfHostedUrl =
-    process.env.CONVEX_SELF_HOSTED_URL ?? `http://localhost:${convexPort}`
-  const convexSiteUrl =
-    process.env.CONVEX_SITE_URL ?? `http://localhost:${convexSitePort}`
-  const frontendUrl =
-    process.env.FRONTEND_URL ?? `http://localhost:${frontendPort}`
+  const convexSelfHostedUrl = process.env.CONVEX_SELF_HOSTED_URL
+    ?? `http://localhost:${convexPort}`
+  const convexSiteUrl = process.env.CONVEX_SITE_URL
+    ?? `http://localhost:${convexSitePort}`
+  const frontendUrl = process.env.FRONTEND_URL ?? `http://localhost:${frontendPort}`
   const binDir = resolve(projectRoot, 'bin')
   const clientRoot = resolve(projectRoot, 'packages/client')
   const convexRoot = projectRoot
@@ -151,23 +155,20 @@ export function getConfig(mode: RunnerMode): RunnerConfig {
     betterAuthSecret: process.env.BETTER_AUTH_SECRET,
     binDir,
     clientRoot,
-    convexBinary:
-      process.env.CONVEX_BINARY ?? join(binDir, executableName('convex')),
-    convexDashboardContainer:
-      process.env.CONVEX_DASHBOARD_CONTAINER ??
-      `convex-dashboard-${convexInstanceName}`,
-    convexDashboardImage:
-      process.env.CONVEX_DASHBOARD_IMAGE ??
-      'ghcr.io/get-convex/convex-dashboard:latest',
+    convexBinary: process.env.CONVEX_BINARY ?? join(binDir, executableName('convex')),
+    convexDashboardContainer: process.env.CONVEX_DASHBOARD_CONTAINER
+      ?? `convex-dashboard-${convexInstanceName}`,
+    convexDashboardImage: process.env.CONVEX_DASHBOARD_IMAGE
+      ?? 'ghcr.io/get-convex/convex-dashboard:latest',
     convexDashboardPort,
     convexInstanceName,
-    convexDocumentRetentionDelay:
-      process.env.DOCUMENT_RETENTION_DELAY ?? String(60 * 60 * 24 * 2),
+    convexDocumentRetentionDelay: process.env.DOCUMENT_RETENTION_DELAY
+      ?? String(60 * 60 * 24 * 2),
     convexInterface: process.env.CONVEX_INTERFACE ?? '0.0.0.0',
     convexInternalUrl,
     // This must stay above the stream engine's time window (see STREAM_WINDOW_MS)
-    convexNodeActionTimeoutSecs:
-      process.env.NODE_ACTION_USER_TIMEOUT_SECS ?? String(30 * 60),
+    convexNodeActionTimeoutSecs: process.env.NODE_ACTION_USER_TIMEOUT_SECS
+      ?? String(30 * 60),
     convexPort,
     convexRoot,
     convexSelfHostedAdminKey: process.env.CONVEX_SELF_HOSTED_ADMIN_KEY,
@@ -190,9 +191,8 @@ export function getConfig(mode: RunnerMode): RunnerConfig {
     nodeVersion: process.env.RUNNER_NODE_VERSION ?? versions.node,
     projectRoot,
     releaseTag: process.env.RELEASE_TAG ?? versions.convexBackend,
-    rustLog:
-      process.env.RUST_LOG ??
-      (mode === 'start'
+    rustLog: process.env.RUST_LOG
+      ?? (mode === 'start'
         ? 'warn,local_backend=error,model::components::config=error'
         : 'info,keybroker::broker=warn'),
     sidecarRoot,
@@ -209,9 +209,8 @@ export function browserOrigins(config: RunnerConfig): BrowserOrigins {
     convexUrl: local
       ? `http://localhost:${config.convexPort}`
       : config.convexSelfHostedUrl,
-    frontendUrl:
-      config.exposeUrl ??
-      (local ? `http://localhost:${config.frontendPort}` : config.frontendUrl),
+    frontendUrl: config.exposeUrl
+      ?? (local ? `http://localhost:${config.frontendPort}` : config.frontendUrl),
     siteUrl: local
       ? `http://localhost:${config.convexSitePort}`
       : config.convexSiteUrl,

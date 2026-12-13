@@ -112,6 +112,10 @@ instance if you want to give your models access to the internet, see
 
 Run `bun run prune` if your `.data` folder ever grows too large.
 
+If you ever run into validation errors, you can temporarily disable schema
+validation by passing the flag `--no-schema-validation` to the `start.sh`
+script (doesn't work with `dev.sh`).
+
 ## Updating
 
 A downloaded release will automatically update itself (after confirmation).

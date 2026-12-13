@@ -1,30 +1,13 @@
 import { APP_ID } from '@cv/core/const'
-import {
-  SCHEMA_MIGRATION_VERSION,
-  type SchemaMigrationState,
-} from '@cv/core/migration-version'
+import { SCHEMA_MIGRATION_VERSION, type SchemaMigrationState } from '@cv/core/migration-version'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import {
-  cp,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { type RunnerConfig, browserOrigins } from './config'
+import { browserOrigins, type RunnerConfig } from './config'
 import { loadEnvFile, readEnvFile, updateEnvFile } from './env-file'
-import {
-  type ProcessManager,
-  bunx,
-  commandResult,
-  green,
-  output,
-} from './processes'
+import { bunx, commandResult, green, output, type ProcessManager } from './processes'
 
 // The backend gets the Convex URLs from flags
 const runnerOwnedEnvVars = new Set(['CONVEX_CLOUD_URL', 'CONVEX_SITE_URL'])
@@ -32,21 +15,19 @@ const runnerOwnedEnvVars = new Set(['CONVEX_CLOUD_URL', 'CONVEX_SITE_URL'])
 export async function prepareEnvironment(config: RunnerConfig) {
   await loadEnvFile(config.envFile)
 
-  const instanceSecret =
-    process.env.INSTANCE_SECRET ?? randomBytes(32).toString('hex')
+  const instanceSecret = process.env.INSTANCE_SECRET ?? randomBytes(32).toString('hex')
   if (!process.env.INSTANCE_SECRET) {
     console.log('Generated new instance secret.')
   }
 
   const adminKey = await deriveAdminKey(config, instanceSecret)
-  const betterAuthSecret =
-    process.env.BETTER_AUTH_SECRET ?? randomBytes(32).toString('hex')
+  const betterAuthSecret = process.env.BETTER_AUTH_SECRET
+    ?? randomBytes(32).toString('hex')
 
   config.instanceSecret = instanceSecret
   config.convexSelfHostedAdminKey = adminKey
   config.betterAuthSecret = betterAuthSecret
-  config.sidecarSecret =
-    process.env.SIDECAR_SECRET ?? randomBytes(32).toString('hex')
+  config.sidecarSecret = process.env.SIDECAR_SECRET ?? randomBytes(32).toString('hex')
 
   const origins = browserOrigins(config)
   await updateEnvFile(
@@ -155,8 +136,9 @@ export async function setConvexEnvironment(config: RunnerConfig) {
 
   const changes = [...values].map(([name, value]) => ({ name, value }))
   await convexEnv(config, changes)
-  for (const [name, _] of values)
+  for (const [name, _] of values) {
     console.log(`${green('✔')} Successfully set ${name}`)
+  }
 }
 
 export async function deployConvex(
@@ -224,9 +206,9 @@ export function migrationBootMode(
     )
   }
   if (
-    state.phase === 'complete' &&
-    state.version === targetVersion &&
-    state.targetVersion === targetVersion
+    state.phase === 'complete'
+    && state.version === targetVersion
+    && state.targetVersion === targetVersion
   ) {
     return 'strict'
   }
@@ -259,7 +241,7 @@ export async function deployWithMigrations(
     complete: () => completeRelease(config),
     deploy: (phase) =>
       phase === 'migration'
-        ? deployMigrationSchema(manager, config)
+        ? deployUnvalidatedSchema(manager, config, 'convex-deploy-migrations')
         : deployConvex(manager, config),
     migrate: () => runMigrations(manager, config),
   })
@@ -308,11 +290,11 @@ function isSchemaMigrationState(value: unknown): value is SchemaMigrationState {
   if (!value || typeof value !== 'object') return false
   const state = value as Record<string, unknown>
   return (
-    state.key === 'schema' &&
-    (state.phase === 'migrating' || state.phase === 'complete') &&
-    typeof state.targetVersion === 'number' &&
-    typeof state.updatedAt === 'number' &&
-    typeof state.version === 'number'
+    state.key === 'schema'
+    && (state.phase === 'migrating' || state.phase === 'complete')
+    && typeof state.targetVersion === 'number'
+    && typeof state.updatedAt === 'number'
+    && typeof state.version === 'number'
   )
 }
 
@@ -332,13 +314,14 @@ async function completeRelease(config: RunnerConfig) {
 }
 
 /** Deploys a temporary copy so the tracked schema always remains strict. */
-async function deployMigrationSchema(
+export async function deployUnvalidatedSchema(
   manager: ProcessManager,
   config: RunnerConfig,
+  processName = 'convex-deploy-unvalidated',
 ) {
   const tempParent = join(config.dataDir, 'tmp')
   await mkdir(tempParent, { recursive: true })
-  const root = await mkdtemp(join(tempParent, 'convex-migration-'))
+  const root = await mkdtemp(join(tempParent, 'convex-unvalidated-'))
 
   try {
     const sourceRoot = join(config.convexRoot, 'packages/convex/src')
@@ -357,41 +340,45 @@ async function deployMigrationSchema(
     )
     await writeFile(
       join(root, 'package.json'),
-      `${JSON.stringify(
-        {
-          name: `${APP_ID}-migration-deploy`,
-          private: true,
-          type: 'module',
-          dependencies: { convex: '*' },
-        },
-        null,
-        2,
-      )}\n`,
+      `${
+        JSON.stringify(
+          {
+            name: `${APP_ID}-unvalidated-deploy`,
+            private: true,
+            type: 'module',
+            dependencies: { convex: '*' },
+          },
+          null,
+          2,
+        )
+      }\n`,
     )
     await writeFile(
       join(root, 'tsconfig.json'),
-      `${JSON.stringify(
-        {
-          compilerOptions: {
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            paths: {
-              '@cv/convex/*': ['./packages/convex/src/*'],
-              '@cv/core/*': ['./packages/core/src/*'],
+      `${
+        JSON.stringify(
+          {
+            compilerOptions: {
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              paths: {
+                '@cv/convex/*': ['./packages/convex/src/*'],
+                '@cv/core/*': ['./packages/core/src/*'],
+              },
+              target: 'ES2022',
             },
-            target: 'ES2022',
           },
-        },
-        null,
-        2,
-      )}\n`,
+          null,
+          2,
+        )
+      }\n`,
     )
 
     const schemaPath = join(functionsRoot, 'schema.ts')
     const schema = await readFile(schemaPath, 'utf8')
     await writeFile(schemaPath, disableSchemaValidation(schema))
 
-    await deployConvex(manager, config, 'convex-deploy-migrations', root)
+    await deployConvex(manager, config, processName, root)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

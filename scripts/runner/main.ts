@@ -2,29 +2,12 @@ import { join } from 'node:path'
 
 import { ensureConvexBinaries } from './binaries'
 import { buildFrontendIfNeeded } from './build-cache'
-import {
-  type RunnerConfig,
-  type RunnerOptions,
-  browserOrigins,
-  defaultEnvFile,
-  getConfig,
-  parseRunnerOptions,
-} from './config'
-import {
-  deployWithMigrations,
-  prepareEnvironment,
-  setConvexEnvironment,
-  startBackend,
-  startConvexDev,
-} from './convex'
+import { browserOrigins, defaultEnvFile, getConfig, parseRunnerOptions, type RunnerConfig, type RunnerOptions } from './config'
+import { deployUnvalidatedSchema, deployWithMigrations, prepareEnvironment, setConvexEnvironment, startBackend, startConvexDev } from './convex'
 import { ensureDependencies } from './deps'
 import { loadEnvFile } from './env-file'
 import { freePorts } from './ports'
-import {
-  type ManagedProcess,
-  ProcessManager,
-  finishesWithin,
-} from './processes'
+import { finishesWithin, type ManagedProcess, ProcessManager } from './processes'
 import { ensureSandboxHelpers } from './sandbox-helpers'
 import { startSidecar } from './sidecar'
 import { applyUpdateIfRequested, rollbackUpdate } from './update'
@@ -43,6 +26,12 @@ export async function run(args: string[]) {
   config.exposeUrl = options.exposeUrl
   process.env.RUST_LOG = config.rustLog
 
+  if (!options.schemaValidation) {
+    console.warn(
+      'Starting with schema validation disabled (skipping migrations).',
+    )
+  }
+
   if (config.trustAny || config.exposeUrl) {
     console.log(
       config.trustAny
@@ -50,9 +39,9 @@ export async function run(args: string[]) {
         : `Exposing auth to external origin: ${config.exposeUrl}`,
     )
     console.log(
-      `Ensure these ports are reachable from the visitor (firewall/NAT): ` +
-        `${config.frontendPort} (frontend), ${config.convexPort} (convex), ` +
-        `${config.convexSitePort} (http actions).`,
+      `Ensure these ports are reachable from the visitor (firewall/NAT): `
+        + `${config.frontendPort} (frontend), ${config.convexPort} (convex), `
+        + `${config.convexSitePort} (http actions).`,
     )
     console.log(
       'Traffic is unencrypted unless using a TLS proxy. See docs/https.md.',
@@ -68,8 +57,7 @@ export async function run(args: string[]) {
     mode: options.mode,
   })
 
-  const { promise: interrupted, resolve: stop } =
-    Promise.withResolvers<number>()
+  const { promise: interrupted, resolve: stop } = Promise.withResolvers<number>()
   const onInterrupt = () => stop(130)
   const onTerminate = () => stop(143)
   process.on('SIGINT', onInterrupt)
@@ -135,7 +123,11 @@ async function shutdown(
 async function start(
   config: RunnerConfig,
   manager: ProcessManager,
-  options: { forceBuild: boolean; killPorts: boolean },
+  options: {
+    forceBuild: boolean
+    killPorts: boolean
+    schemaValidation: boolean
+  },
 ) {
   await freePorts(
     [
@@ -152,7 +144,7 @@ async function start(
 
   const [sidecar, backend] = await parallel(
     readySidecar(manager, config, 30_000),
-    deployToBackend(manager, config, 30_000),
+    deployToBackend(manager, config, 30_000, options.schemaValidation),
   )
 
   await buildFrontendIfNeeded(manager, config, { force: options.forceBuild })
@@ -257,9 +249,14 @@ async function deployToBackend(
   manager: ProcessManager,
   config: RunnerConfig,
   timeoutMs: number,
+  schemaValidation: boolean,
 ) {
   const backend = await readyBackend(manager, config, timeoutMs)
-  await deployWithMigrations(manager, config)
+  if (schemaValidation) {
+    await deployWithMigrations(manager, config)
+  } else {
+    await deployUnvalidatedSchema(manager, config)
+  }
   return backend
 }
 
@@ -382,17 +379,18 @@ Modes:
   start    Deploy once, build, and run the production preview server.
 
 Options:
-  --rebuild           Force a frontend production build in start mode.
-  --no-install        Skip the automatic dependency install.
-  --no-update         Skip the update check (same as AUTO_UPDATE=false).
-  --rollback          Restore the tree and database saved by the last update.
-  --expose[=<origin>] Trust an external frontend origin for auth so a remote
-                      browser can sign in. With a value, e.g.
-                      --expose=http://203.0.113.5:5173, only that origin is
-                      trusted. No value trusts any origin (insecure).
-  --log-filters=off   Show all child-process log lines in start mode.
-  --no-kill-ports     Do not stop existing processes on required ports.
-  -h, --help          Show this help.
+  --rebuild               Force a frontend production build in start mode.
+  --no-install            Skip the automatic dependency install.
+  --no-update             Skip the update check (same as AUTO_UPDATE=false).
+  --rollback              Restore the tree and database saved by the last update.
+  --expose[=<origin>]     Trust an external frontend origin for auth so a remote
+                          browser can sign in. With a value, e.g.
+                          --expose=http://203.0.113.5:5173, only that origin is
+                          trusted. No value trusts any origin (insecure).
+  --log-filters=off       Show all child-process log lines in start mode.
+  --no-kill-ports         Do not stop existing processes on required ports.
+  --no-schema-validation  Skip migrations and run without schema validation.
+  -h, --help              Show this help.
 
 Updates (releases only):
   AUTO_UPDATE=true        Install a newer release without prompting.
