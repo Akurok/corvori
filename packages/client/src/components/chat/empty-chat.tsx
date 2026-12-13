@@ -1,4 +1,5 @@
 import { ErrorFallback, RippleButton } from '@/components/ui'
+import { PlusIcon } from '@/components/ui/icons'
 import { useKeyboardInset } from '@/hooks'
 import { useAccountId } from '@/hooks/account-scope'
 import { useIsAdmin, useSettings, useWorkspaceFileIndexByFolder } from '@/hooks/chat'
@@ -16,11 +17,9 @@ import type { ApprovalMode } from '@cv/convex/validators/approvals'
 import { selectedBuiltinTools } from '@cv/core/tool-capabilities'
 import { useQuery } from 'convex-helpers/react/cache/hooks'
 import { useAction } from 'convex/react'
-import { PlusIcon } from '@/components/ui/icons'
 import { useCallback, useRef, useState } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { useLocation, useSearch } from 'wouter'
-import { useHistoryState } from 'wouter/use-browser-location'
 
 import { READ_FILE_TOOL_NAME } from '@cv/core/tool-names'
 import { ChatDock } from './chat-dock'
@@ -54,9 +53,6 @@ export function EmptyChat({
   const folderId = new URLSearchParams(search).get('folder') as | Id<'sessionFolders'> | null // dprint-ignore
   const folder = useQuery(api.sessionFolders.get, folderId ? { folderId } : 'skip')
   const workspaceRoot = folder?.workspace?.path ?? null
-  const entry = useHistoryState<{ orphanDraftKey?: string | null } | null>()
-  const folderDraftKey = folderId ? `folder:${folderId}` : NO_SESSION_DRAFT_KEY
-  const draftKey = entry?.orphanDraftKey ?? folderDraftKey
   const createSession = useAction(api.actions.sessions.createWithWorkspace)
   const settings = useSettings()
   const providers = useModelProviders()
@@ -69,16 +65,15 @@ export function EmptyChat({
   const creationInFlight = useRef(false)
 
   const [composerState, setComposerState] = useState({
-    key: draftKey,
     hasContent: false,
     ready: false,
   })
 
   const handleContentChange = useCallback(
     (hasContent: boolean, ready: boolean) => {
-      setComposerState({ key: draftKey, hasContent, ready })
+      setComposerState({ hasContent, ready })
     },
-    [draftKey],
+    [],
   )
 
   const userId = useAccountId()
@@ -110,13 +105,9 @@ export function EmptyChat({
   const handleWorkspaceChange = useCallback(
     (id: string | null) => {
       setSelectedSessionFolder(userId, id)
-      navigate(startPath(id), {
-        state: {
-          orphanDraftKey: folderId && folder === null ? draftKey : null,
-        },
-      })
+      navigate(startPath(id))
     },
-    [navigate, folderId, folder, draftKey, userId],
+    [navigate, userId],
   )
 
   const createAndOpen = useCallback(
@@ -227,7 +218,6 @@ export function EmptyChat({
                   workDir={workspaceRoot ?? undefined}
                   canReadProject={canReadProject}
                   startersDisabled={movingDraft
-                    || composerState.key !== draftKey
                     || !composerState.ready
                     || composerState.hasContent}
                   composerRef={composerRef}
@@ -258,7 +248,6 @@ export function EmptyChat({
                 || settings === undefined
                 || switching
                 || Boolean(folderId && !folder)
-                || composerState.key !== draftKey
                 || !composerState.ready}
               onClick={() => void handleCreate()}
             >
@@ -272,8 +261,7 @@ export function EmptyChat({
             status='ready'
             inert={movingDraft}
             fileDropDisabled={movingDraft}
-            key={draftKey}
-            draftKey={draftKey}
+            draftKey={NO_SESSION_DRAFT_KEY}
             restoreFailedDraft
             inputRef={composerRef}
             onContentChange={handleContentChange}

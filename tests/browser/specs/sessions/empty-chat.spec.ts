@@ -454,8 +454,11 @@ test('creates an empty session with the selected settings and carries its unsent
   await page.goBack()
   await expect(page).toHaveURL(/folder=workspace&failCreate$/)
   await expect(editor).toHaveText('')
+  await editor.fill('Separate new-session draft')
   await page.goForward()
   await expect(editor).toHaveText('Keep this as a draft')
+  await page.goBack()
+  await expect(editor).toHaveText('Separate new-session draft')
 })
 
 test('carries plan mode into the first turn of a standalone chat', async ({ page }) => {

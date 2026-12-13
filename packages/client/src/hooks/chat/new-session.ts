@@ -9,7 +9,7 @@ import { useLocation, useSearch } from 'wouter'
 
 import { useActiveSession } from './session'
 
-/** Remembers the current folder and opens its draft for the next session. */
+/** Remembers the current folder and opens the new session composer. */
 export function useNewSession() {
   const [, navigate] = useLocation()
   const search = useSearch()
