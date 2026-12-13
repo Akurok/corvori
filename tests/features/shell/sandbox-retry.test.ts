@@ -209,8 +209,8 @@ nativeSuite('native shell retry approval', () => {
     })
   }
 
-  const requiredEngines =
-    process.env.CORVORI_REQUIRED_PIPELINE_ENGINES?.split(',') ?? [undefined]
+  const requiredEngines = process.env.CORVORI_REQUIRED_PIPELINE_ENGINES?.split(',')
+    ?? [undefined]
   for (const required of requiredEngines) {
     test(
       (required ?? 'qualified shells')
@@ -497,12 +497,18 @@ nativeSuite('native shell retry approval', () => {
     const target = join(root, 'outside')
     const sibling = join(root, 'sibling')
     await writeFile(sibling, 'public fixture')
-    const readFileCommand = (name: string) => windows
-      ? `node -p "require('fs').readFileSync(process.argv[1], 'utf8')" "${join(root, name)}"`
-      : 'cat ../' + name
-    const writeFileCommand = (name: string, value: string) => windows
-      ? `node -e "require('fs').writeFileSync(process.argv[1], process.argv[2])" "${join(root, name)}" ${value}`
-      : 'echo ' + value + ' > ../' + name
+    const readFileCommand = (name: string) =>
+      windows
+        ? `node -p "require('fs').readFileSync(process.argv[1], 'utf8')" "${
+          join(root, name)
+        }"`
+        : 'cat ../' + name
+    const writeFileCommand = (name: string, value: string) =>
+      windows
+        ? `node -e "require('fs').writeFileSync(process.argv[1], process.argv[2])" "${
+          join(root, name)
+        }" ${value}`
+        : 'echo ' + value + ' > ../' + name
     const denied = await execute(
       { cmd: readFileCommand('sibling') },
       'unapproved-read',
@@ -614,8 +620,7 @@ nativeSuite('native shell retry approval', () => {
     async () => {
       const failed = await execute(
         {
-          cmd:
-            'test "$(/bin/cat protected.private 2>/dev/null)" = fixture || exit 42',
+          cmd: 'test "$(/bin/cat protected.private 2>/dev/null)" = fixture || exit 42',
         },
         'native-denial',
       )
@@ -665,8 +670,7 @@ nativeSuite('native shell retry approval', () => {
         : { approvals: {}, taskApprovalRevision: 2 }
     try {
       await expect(
-        execute({ cmd: `curl ${server.url.origin} | echo filter` },
-          'queued'),
+        execute({ cmd: `curl ${server.url.origin} | echo filter` }, 'queued'),
       ).rejects.toThrow('still needs approval')
       expect(requests).toBe(before)
     } finally {
@@ -764,6 +768,78 @@ nativeSuite('native shell retry approval', () => {
       await terminal.close()
     }
   })
+
+  test.skipIf(!windows)(
+    'PowerShell starts in the workspace across pipe and PTY modes without relaxing isolation',
+    async () => {
+      const info = await getSidecar<{
+        shell: string
+        sandbox: { pipelineEngines?: { name: string; path: string }[] }
+      }>('/shell/info')
+      const pwsh = info.sandbox.pipelineEngines?.find(
+        (engine) => engine.name === 'pwsh',
+      )
+      if (!pwsh) return
+
+      await writeFile(join(sandbox, 'pwsh-sample.txt'), 'corvori-mxc-ok')
+      const probe = [
+        'Write-Output "PWD=$($PWD.Path)"',
+        'Write-Output "LOC=$((Get-Location).Path)"',
+        'Write-Output "CONTENT=$(Get-Content pwsh-sample.txt)"',
+        'Write-Output "LS=$(Get-ChildItem -Name pwsh-sample.txt)"',
+        "try { $null = Get-Content protected.private -ErrorAction Stop; Write-Output 'SECRET=LEAKED' } catch { Write-Output 'SECRET=DENIED' }",
+      ].join('; ')
+
+      const originalShell = context.shell
+      const originalTool = shell
+      const terminal = await nativeShellSidecar(
+        join(root, 'pwsh-terminal-sidecar'),
+        'pty',
+      )
+      try {
+        context.shell = info.shell.toLowerCase() === pwsh.path.toLowerCase()
+          ? undefined
+          : pwsh.path
+        shell = await createShellTool(context)
+
+        for (
+          const [mode, url] of [
+            ['pipe', sidecar.url],
+            ['pty', terminal.url],
+          ] as const
+        ) {
+          process.env.SIDECAR_URL = url
+          const marker = await execute(
+            { cmd: "Write-Output 'corvori-mxc-ok'" },
+            `pwsh-marker-${mode}`,
+          )
+          expect(marker.sandboxed).toBe(true)
+          expect(marker.exitCode, marker.text).toBe(0)
+          expect(marker.text).toContain('corvori-mxc-ok')
+          expect(marker.text).not.toContain('versions before 7.7')
+
+          const workspaceCheck = await execute(
+            { cmd: probe },
+            `pwsh-workspace-${mode}`,
+          )
+          expect(workspaceCheck.sandboxed).toBe(true)
+          expect(workspaceCheck.exitCode, workspaceCheck.text).toBe(0)
+          expect(workspaceCheck.text).toContain(`PWD=${sandbox}`)
+          expect(workspaceCheck.text).toContain(`LOC=${sandbox}`)
+          expect(workspaceCheck.text).toContain('CONTENT=corvori-mxc-ok')
+          expect(workspaceCheck.text).toContain('LS=pwsh-sample.txt')
+          expect(workspaceCheck.text).toContain('SECRET=DENIED')
+          expect(workspaceCheck.text).not.toContain('SECRET=LEAKED')
+          expect(workspaceCheck.text).not.toContain('versions before 7.7')
+        }
+      } finally {
+        context.shell = originalShell
+        shell = originalTool
+        process.env.SIDECAR_URL = sidecar.url
+        await terminal.close()
+      }
+    },
+  )
 
   test.skipIf(!windows)(
     'cancelling a Windows background job terminates its child',

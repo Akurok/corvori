@@ -38,8 +38,7 @@ function readable(path: string, hidden: string[], exceptions: string[]) {
   return hidden.every((deny) => {
     if (isOutside(deny, path)) return true
     return exceptions.some(
-      (root) =>
-        root !== deny && !isOutside(deny, root) && !isOutside(root, path),
+      (root) => root !== deny && !isOutside(deny, root) && !isOutside(root, path),
     )
   })
 }
@@ -54,6 +53,23 @@ async function stageWindowsRuntime(runtime: string, temporary: string) {
   const opensslConfig = join(bin, 'openssl.cnf')
   await writeFile(opensslConfig, '', { flag: 'wx' })
   return { bin, opensslConfig }
+}
+
+// PowerShell 7.6.2+ starts without drive-root read access, but its FileSystem
+// provider still fails to normalize denied ancestor segments during startup and
+// falls back to C:\ with $PWD unset. Seed the provider drive directly from the
+// process working directory without interpolating host paths into script text.
+const POWERSHELL_LOCATION_PRELUDE =
+  'if (($null -eq $PWD -or $PWD.Path -ne [Environment]::CurrentDirectory) '
+  + "-and [Environment]::CurrentDirectory -like '[A-Za-z]:\\*') { "
+  + '$ExecutionContext.SessionState.Drive.Get('
+  + '[Environment]::CurrentDirectory.Substring(0, 1)).CurrentLocation = '
+  + "[Environment]::CurrentDirectory.Substring(3).TrimEnd('\\'); "
+  + '$PWD = $ExecutionContext.SessionState.Path.CurrentLocation }'
+
+/** Prepend provider-location initialization for sandboxed PowerShell jobs. */
+function withPowerShellLocation(command: string) {
+  return `${POWERSHELL_LOCATION_PRELUDE}\n${command}`
 }
 
 /** Compile a per-command BaseContainer request with explicit filesystem grants. */
@@ -114,6 +130,11 @@ export async function windowsRequest(
     reads.push(shellHome)
   }
 
+  const isPowerShell = shell && (name === 'pwsh.exe' || name === 'powershell.exe')
+  const shellArgs = isPowerShell
+    ? shellInvocation(withPowerShellLocation(input.command), executable).args
+    : shell?.args
+
   const command = shell && name === 'cmd.exe'
     ? buildShellCommandLine(
       { exe: executable, args: shell.args.slice(0, -1) },
@@ -121,7 +142,7 @@ export async function windowsRequest(
     )
     : joinWindowsCommandLine([
       executable,
-      ...(shell?.args ?? input.argv!.slice(1)),
+      ...(shellArgs ?? input.argv!.slice(1)),
     ])
   const { bin, opensslConfig } = await stageWindowsRuntime(
     input.runtime,
