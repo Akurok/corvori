@@ -28,15 +28,15 @@ export async function prepareCapabilities(
   const planChange = await prepareModeContext(ctx, current, args)
   const content = capabilityNote(cache.effectiveTools, args.manifest, planChange)
   if (content) {
+    const guidance = execGuidance(cache.tools, args.manifest)
     const prepared = await prepareContextNote(
       ctx,
       {
         ...args,
         fingerprint: await sha256(stableStringify(args.manifest)),
-        content,
+        content: guidance ? `${content}\n\n${guidance}` : content,
       },
       'capabilities',
-      execGuidance(cache.tools, args.manifest),
       !!planChange,
     )
     if (!prepared) return false

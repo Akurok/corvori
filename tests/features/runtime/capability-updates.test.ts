@@ -135,9 +135,12 @@ test('live capability notes update while OpenAI and Anthropic keep their tool pr
     expect(JSON.stringify(second.messages)).toContain(
       'Enabled tools: write_todo, edit_todo.',
     )
-    expect(JSON.stringify(second.messages[0])).toContain(
-      'tools.info(<tool_name>)',
-    )
+    const note = JSON.stringify(second.messages[0])
+    expect(note).toContain('tools.info(<tool_name>)')
+    expect(note.match(/<\/?system-note>/g)).toEqual([
+      '<system-note>',
+      '</system-note>',
+    ])
     expect(
       second.toolRuntime!.discovery?.find(entry => entry.name === 'write_todo'),
     ).toBeDefined()
@@ -273,6 +276,9 @@ test('crossing the zero tool boundary rebuilds definitions for OpenAI and Anthro
     expect(enabled.tools.exec).toBeDefined()
     expect(enabled.tools.list).toBeDefined()
     expect(enabled.tools.info).toBeDefined()
+    const notes = JSON.stringify(enabled.messages)
+    expect(notes).toContain('Enabled tools: read_file.')
+    expect(notes).not.toContain('tools.info(<tool_name>)')
 
     f.agent.tools = []
     const disabled = (await f.repeat())!

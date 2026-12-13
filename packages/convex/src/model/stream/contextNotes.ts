@@ -20,7 +20,6 @@ export async function prepareContextNote(
   ctx: MutationCtx,
   args: PrepareContextNoteArgs,
   type: ContextType,
-  additionalNote?: string,
   force = false,
 ) {
   const stream = await ctx.db.get(args.streamId)
@@ -36,12 +35,7 @@ export async function prepareContextNote(
   const unchanged = matchesContext(previous, stream.agentId, args.fingerprint)
   if (args.contextId && unchanged) return true
 
-  const content = contextNoteContent(
-    args.content,
-    type,
-    previous,
-    additionalNote,
-  )
+  const content = contextNoteContent(args.content, type, previous)
   const noteId = unchanged
     ? undefined
     : await insertContextNote(ctx, stream, { ...args, content }, type)
@@ -93,11 +87,8 @@ function contextNoteContent(
   content: string,
   type: ContextType,
   previous: Doc<'messages'> | null,
-  additionalNote?: string,
 ) {
   const note = systemNote(content)
-
-  if (additionalNote) return `${note}\n\n${systemNote(additionalNote)}`
 
   if (!previous) return note
 
