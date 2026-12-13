@@ -4,6 +4,7 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { checkBundle, modelInput, modelPath, release } from './embeddings'
 
@@ -75,12 +76,25 @@ async function downloadFile(root: string, model: ModelId, file: FileEntry, job: 
   await pipeline(chunks, createWriteStream(target), { signal })
 }
 
+/** Retries transient Windows EPERM/EBUSY locks. */
+async function commitStaging(staging: string, root: string, signal: AbortSignal) {
+  for (let attempt = 0;; attempt++) {
+    try {
+      await rename(staging, root)
+      return
+    } catch (reason) {
+      const code = reason instanceof Error && 'code' in reason ? reason.code : undefined
+      const retryable = code === 'EPERM' || code === 'EBUSY'
+      if (!retryable || attempt >= 4) throw reason
+      await delay(100 * 2 ** attempt, undefined, { signal })
+    }
+  }
+}
+
 async function prepare({ model, download }: Request, job: Job) {
   const root = modelPath(model)
   const { signal } = job.controller
-  if (await verified(model, signal)) {
-    await checkBundle(model, root, signal)
-  } else {
+  if (!(await verified(model, signal))) {
     if (!download) {
       job.status.missing = true
       throw new Error('Model files are missing or damaged.')
@@ -91,14 +105,16 @@ async function prepare({ model, download }: Request, job: Job) {
       for (const file of memoryModels[model].files) {
         await downloadFile(staging, model, file, job)
       }
-      await checkBundle(model, staging, signal)
       signal.throwIfAborted()
-      await rm(root, { force: true, recursive: true })
-      await rename(staging, root)
+      // Move verified files into place before loading them; transformers.js
+      // leaves background FileResponse streams open that block rename on Windows.
+      await rm(root, { force: true, recursive: true, maxRetries: 3 })
+      await commitStaging(staging, root, signal)
     } finally {
-      await rm(staging, { force: true, recursive: true })
+      await rm(staging, { force: true, recursive: true, maxRetries: 3 })
     }
   }
+  await checkBundle(model, root, signal)
   job.status = { bytes: downloadBytes(model), ready: true }
 }
 
@@ -137,7 +153,12 @@ export function installStatus(request: Request) {
   if (!job) {
     const fresh: Job = { controller: new AbortController(), status: { bytes: 0 } }
     jobs.set(id, fresh)
-    void prepare(request, fresh).catch(err => fresh.status.error = failure(err))
+    void prepare(request, fresh).catch(err => {
+      if (!stopped.has(id)) {
+        console.error(`Embedding install failed for ${request.model}:`, err)
+      }
+      fresh.status.error = failure(err)
+    })
     job = fresh
   }
   clearTimeout(job.timer)
