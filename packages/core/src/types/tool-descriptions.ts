@@ -46,8 +46,8 @@ export function shellToolDescription(shell?: string): string {
     use the WORKSPACE_DIR, SESSION_DIR, and AGENT_DIR environment variables when
     available. Returns recent output after at most wait seconds. A job still
     running at the deadline continues in the background and reports when it exits.
-    Pass desc whenever the command isn't self-explanatory, so the user can review
-    it at a glance.`
+    Pass desc before cmd when the command isn't self-explanatory, so the user can
+    review it at a glance.`
 }
 
 const shellOutput = inline`

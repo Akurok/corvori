@@ -12,8 +12,9 @@ import { findToolName, providerToolName, type ToolDefinition } from './manifest'
 import type { SessionTools } from './sessionTools'
 
 const execInputSchema = z.strictObject({
-  desc: z.string().optional()
-    .describe('Short one-line summary of what the script does.'),
+  desc: z.string().optional().describe(
+    'Short one-line summary of what the script does. Pass this first.',
+  ),
   code: z.string().min(1).max(EXEC_LIMITS.source),
   structured: z.boolean().optional(),
 })

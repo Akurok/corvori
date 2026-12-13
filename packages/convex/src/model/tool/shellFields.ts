@@ -10,7 +10,9 @@ export const shellFields = {
     .describe('Working directory for the command'),
   cmd: z.string().describe('Shell command to execute'),
   desc: z.string().optional()
-    .describe('Short one-line summary of what the command does.'),
+    .describe(
+      'Short one-line summary of what the command does. Pass this before other arguments.',
+    ),
   wait: z.number().optional()
     .describe(
       'Maximum seconds to wait for exit (default 60, maximum 600). Set to 0 to start in the background and return the job ID immediately.',
