@@ -7,6 +7,7 @@ import type { LanguageModel, LanguageModelMiddleware, UIMessage } from 'ai'
 
 import { extractErrorMessage } from '../../errors'
 import { placeFileImagesInPrompt } from './fileImageTransport'
+import { missingToolMessage } from './lookupErrors'
 import { findToolName, providerToolName, sameDefinition } from './manifest'
 import type { SessionTools, ToolReplay } from './sessionTools'
 
@@ -163,12 +164,13 @@ async function routeToolCall(
       if (needsRouting(name, runtime)) throw new Error('No tools are enabled')
       return call
     }
+    const target = findToolName(runtime.current, name)
+    if (!target) throw new Error(missingToolMessage(name, runtime.frozen))
     if (needsRouting(name, runtime)) {
       throw new Error(
         'Native tool is unavailable or changed. Call info for its current schema. If enabled, call it by name inside exec (e.g. tools.tool_name(args)).',
       )
     }
-    const target = routedName(name, runtime)
     await runtime.assertAccess(target)
     return target === name ? call : { ...call, toolName: target }
   } catch (cause) {

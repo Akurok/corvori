@@ -290,21 +290,6 @@ describe('approval notification responses', () => {
     ).rejects.toThrow('Forbidden')
     expect(content.parts[0].state).toBe('approval-requested')
   })
-
-  test('keeps specialized plan controls and their stop behavior', async () => {
-    const { ctx, notification, content, stream } = setup()
-    content.parts[0] = call('first', 'tool-exit_plan_mode')
-    expect(
-      (await withApprovalActions(ctx, notification)).approvalActions.map(
-        (option) => option.label,
-      ),
-    ).toEqual(['Approve plan', 'Keep planning'])
-    await respondApproval(ctx, {
-      notificationId: notification._id,
-      action: 'deny',
-    })
-    expect(stream.state.phase).toBe('stopping')
-  })
 })
 
 describe('request identity', () => {

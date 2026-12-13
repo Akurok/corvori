@@ -183,8 +183,6 @@ test('subagent and filesystem requirements narrow selected groups', () => {
   for (const name of [
     'task',
     'ask',
-    'enter_plan_mode',
-    'exit_plan_mode',
     'write_plan',
     'edit_plan',
   ]) {

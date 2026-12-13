@@ -1,4 +1,4 @@
-import { approvalRememberOption, PLAN_APPROVALS } from '@cv/core/approval-presentation'
+import { approvalRememberOption } from '@cv/core/approval-presentation'
 import type { NotificationApprovalOption } from '@cv/core/notification-actions'
 import { shellRetry } from '@cv/core/shell/retry'
 import * as ToolNames from '@cv/core/tool-names'
@@ -17,8 +17,6 @@ import { getProcessingSegmentRow } from '../messageContents'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { getMembership } from '../session/memberships'
 import { getApprovals } from '../session/state'
-import { requestImmediateStop } from '../stream/stop'
-import { settleRequest } from './requests'
 
 type ApprovalPart = {
   type: `tool-${string}`
@@ -68,7 +66,7 @@ async function pendingRequest(
   if (rootId !== notification.sessionId) return null
   if (!(await getMembership(ctx, rootId, ctx.userId))) return null
 
-  return { stream, session, part }
+  return { session, part }
 }
 
 type PendingRequest = NonNullable<Awaited<ReturnType<typeof pendingRequest>>>
@@ -79,41 +77,35 @@ async function requestOptions(
   { session, part }: PendingRequest,
 ) {
   const toolName = part.type.slice(5)
-  const plan = PLAN_APPROVALS[toolName]
   const retry = toolName === ToolNames.SHELL_TOOL_NAME
     ? shellRetry(part.input)
     : undefined
   const options: NotificationApprovalOption[] = [{
     action: 'allow',
-    label: retry?.label ?? plan?.approveLabel ?? 'Allow',
+    label: retry?.label ?? 'Allow',
   }]
-  let remember: 'paths' | 'patterns' | undefined
-
-  if (!plan) {
-    const hold = part.approvalRecheckHold ?? approvalHold(
-      toolName,
-      part.input,
-      session.mode,
-      part.approvalPathStatus,
-    )
-    const label = alwaysLabel(
-      toolName,
-      part.input,
-      await getApprovals(ctx, session._id),
-    )
-    const remembered = approvalRememberOption(hold, label)
-    remember = remembered?.remember
-    if (remembered) {
-      options.push({
-        action: 'allow-session',
-        label: 'Allow for this session',
-        description: remembered.label,
-      })
-    }
+  const hold = part.approvalRecheckHold ?? approvalHold(
+    toolName,
+    part.input,
+    session.mode,
+    part.approvalPathStatus,
+  )
+  const label = alwaysLabel(
+    toolName,
+    part.input,
+    await getApprovals(ctx, session._id),
+  )
+  const remembered = approvalRememberOption(hold, label)
+  if (remembered) {
+    options.push({
+      action: 'allow-session',
+      label: 'Allow for this session',
+      description: remembered.label,
+    })
   }
-  options.push({ action: 'deny', label: plan?.denyLabel ?? 'Deny' })
+  options.push({ action: 'deny', label: 'Deny' })
 
-  return { options, remember, plan }
+  return { options, remember: remembered?.remember }
 }
 
 /** Enriches inbox entries reactively so settled requests lose their buttons. */
@@ -146,31 +138,19 @@ export async function respondApproval(
     error('Approval is being rechecked', 409)
   }
 
-  const { options, remember, plan } = await requestOptions(ctx, request)
+  const { options, remember } = await requestOptions(ctx, request)
   if (!options.some((option) => option.action === action)) {
     error('This approval option is no longer available', 409)
   }
 
-  if (action === 'deny' && plan?.denyAborts) {
-    await settleRequest(ctx, {
-      streamId: request.stream._id,
-      messageId: request.stream.state.processingMessageId!,
-      contentId: notification.approval!.contentId,
-      toolCallId: request.part.toolCallId,
-    })
-    await requestImmediateStop(ctx, request.stream)
-  } else {
-    await approveTool(ctx, {
-      sessionId: notification.sessionId,
-      ...(request.session.parent
-        ? { childSessionId: request.session._id }
-        : {}),
-      toolCallId: request.part.toolCallId,
-      approved: action !== 'deny',
-      ...(action === 'allow-session' ? { remember } : {}),
-      ...(action === 'deny' ? { reason: 'Denied by user.' } : {}),
-    })
-  }
+  await approveTool(ctx, {
+    sessionId: notification.sessionId,
+    ...(request.session.parent ? { childSessionId: request.session._id } : {}),
+    toolCallId: request.part.toolCallId,
+    approved: action !== 'deny',
+    ...(action === 'allow-session' ? { remember } : {}),
+    ...(action === 'deny' ? { reason: 'Denied by user.' } : {}),
+  })
 
   return 'applied' as const
 }

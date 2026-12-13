@@ -99,6 +99,7 @@ function streamSetup(
     agent: { autoApprove: { paths: ['agent-grant'] } },
     resolved: { languageModel: approvalModel(command, description) },
     messages: [{ role: 'user', content: 'Search the workspace.' }],
+    clipWarnings: [],
     requestLog: {},
     tools: {
       shell: tool({

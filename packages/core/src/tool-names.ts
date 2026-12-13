@@ -16,8 +16,6 @@ export const KILL_SHELL_TOOL_NAME = 'kill_shell'
 
 export const WRITE_PLAN_TOOL_NAME = 'write_plan'
 export const EDIT_PLAN_TOOL_NAME = 'edit_plan'
-export const ENTER_PLAN_MODE_TOOL_NAME = 'enter_plan_mode'
-export const EXIT_PLAN_MODE_TOOL_NAME = 'exit_plan_mode'
 export const WRITE_TODO_TOOL_NAME = 'write_todo'
 export const EDIT_TODO_TOOL_NAME = 'edit_todo'
 
@@ -55,8 +53,6 @@ export const LIST_SKILLS_TOOL_PART_TYPE = `tool-${LIST_SKILLS_TOOL_NAME}` as con
 export const EXEC_TOOL_PART_TYPE = `tool-${EXEC_TOOL_NAME}` as const
 export const WRITE_PLAN_PART_TYPE = `tool-${WRITE_PLAN_TOOL_NAME}` as const
 export const EDIT_PLAN_PART_TYPE = `tool-${EDIT_PLAN_TOOL_NAME}` as const
-export const ENTER_PLAN_PART_TYPE = `tool-${ENTER_PLAN_MODE_TOOL_NAME}` as const
-export const EXIT_PLAN_PART_TYPE = `tool-${EXIT_PLAN_MODE_TOOL_NAME}` as const
 
 export function isMemoryTool(name: string) {
   return name === SEARCH_MEMORIES_TOOL_NAME || name === UPDATE_MEMORY_TOOL_NAME
@@ -64,8 +60,4 @@ export function isMemoryTool(name: string) {
 
 export function isPlanDraftTool(name: string) {
   return name === WRITE_PLAN_TOOL_NAME || name === EDIT_PLAN_TOOL_NAME
-}
-
-export function isLegacyPlanModeTool(name: string) {
-  return name === ENTER_PLAN_MODE_TOOL_NAME || name === EXIT_PLAN_MODE_TOOL_NAME
 }

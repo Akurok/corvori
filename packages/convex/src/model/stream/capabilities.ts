@@ -116,9 +116,15 @@ function capabilityNote(
   ]
   if (!changes.length) return undefined
 
+  const definitions = next.definitions ?? []
+
   return [
     'Your capabilities have changed; this note supersedes earlier capability notes.',
     ...changes,
+    `Available: ${
+      definitions.map((entry) => providerToolName(entry.name)).join(', ')
+      || 'none'
+    }.`,
   ].join('\n')
 }
 

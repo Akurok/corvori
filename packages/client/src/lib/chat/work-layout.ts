@@ -2,7 +2,6 @@ import * as ToolNames from '@cv/core/tool-names'
 import { isReasoningUIPart, isToolUIPart, type ToolUIPart, type UIMessage } from 'ai'
 
 import { isRenderablePartGroup, type PartGroup, type ShellReportPart } from './parts'
-import { type PresentedPlan, presentedPlanFor } from './presented-plan'
 import type { SegmentGroups } from './rows'
 import type { MessageRecord } from './types'
 
@@ -23,7 +22,6 @@ export type WorkGroup = {
 export type LayoutGroup = GroupAddress & {
   group: PartGroup
   workId?: string
-  planAfter?: PresentedPlan
 }
 
 export type WorkLayout = { groups: LayoutGroup[]; work: WorkGroup[] }
@@ -83,17 +81,14 @@ function isWorkContent(group: PartGroup): boolean {
   )
 }
 
-type PlanLayoutOptions = { draft?: string; toolErrors?: readonly string[] }
-
 /** Groups activity without changing the original segment/group addresses. */
 export function buildWorkLayout(
   message: UIMessage,
   record: MessageRecord | undefined,
   slices: SegmentGroups[],
   resolveId: ResolveWorkId = (scope, calls) => JSON.stringify([scope, calls[0]]),
-  plans: PlanLayoutOptions = {},
 ): WorkLayout {
-  const all = renderableGroups(slices, plans)
+  const all = renderableGroups(slices)
 
   if (record?.type) return { groups: all, work: [] }
   if (message.role !== 'assistant') {
@@ -119,7 +114,7 @@ export function buildWorkLayout(
 
     const partial = Boolean(
       (start === 0 && record?.hasOlderSegments)
-        || (end === all.length && !entries.at(-1)?.planAfter && record?.hasNewerSegments),
+        || (end === all.length && record?.hasNewerSegments),
     )
 
     const work = describeWork(entries, scope, partial, claimed, resolveId)
@@ -150,17 +145,11 @@ export function latestReasoning(
   }
 }
 
-function renderableGroups(
-  slices: SegmentGroups[],
-  { draft, toolErrors }: PlanLayoutOptions,
-): LayoutGroup[] {
+function renderableGroups(slices: SegmentGroups[]): LayoutGroup[] {
   return slices.flatMap((slice) =>
     slice.groups.flatMap((group, groupIndex) => {
       if (!isRenderablePartGroup(group)) return []
-      const planAfter = group.type === 'single'
-        ? presentedPlanFor(group.part, draft, toolErrors)
-        : undefined
-      return [{ group, groupIndex, segmentIndex: slice.segmentIndex, planAfter }]
+      return [{ group, groupIndex, segmentIndex: slice.segmentIndex }]
     })
   )
 }
@@ -172,7 +161,7 @@ function activityStretches(groups: LayoutGroup[]) {
     let end = start + 1
     if (isWorkContent(groups[start].group)) {
       while (end < groups.length) {
-        if (groups[end - 1].planAfter || !isWorkContent(groups[end].group)) break
+        if (!isWorkContent(groups[end].group)) break
         end++
       }
     }

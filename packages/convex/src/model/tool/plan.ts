@@ -2,16 +2,14 @@ import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { systemReminder } from '@cv/core/utils/blocks'
-import { formatApprovedPlan } from '@cv/core/utils/presented-plan'
 import type { ToolSet } from 'ai'
 
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
-import { modeNoteBody } from '../chat/notes'
 import type { PlanToolContext } from './context'
-import { editPlanFields, planModeFields, writePlanFields } from './planningFields'
+import { editPlanFields, writePlanFields } from './planningFields'
 
 export async function createWritePlanTool(context: PlanToolContext) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
@@ -50,65 +48,6 @@ function requireExecution(context: PlanToolContext) {
   return context.execution
 }
 
-export async function createEnterPlanModeTool(context: PlanToolContext) {
-  const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
-  const planMode = () => isPlanMode(context.ctx, context.sessionId)
-
-  return tool({
-    description: TOOL_DESCRIPTIONS[ToolNames.ENTER_PLAN_MODE_TOOL_NAME],
-    inputSchema: z.object(planModeFields),
-    // Entering an already active plan mode is a no-op
-    needsApproval: async () => !(await planMode()),
-    execute: async () => {
-      if (!(await planMode())) {
-        await transitionMode(context, ToolNames.ENTER_PLAN_MODE_TOOL_NAME)
-      }
-      // The tools only exist for a non sub-agent session that has them
-      return modeNoteBody('plan', {
-        planTools: true,
-        subagent: false,
-      }).join('\n')
-    },
-  })
-}
-
-export async function createExitPlanModeTool(context: PlanToolContext) {
-  const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
-  const getPlan = () =>
-    context.ctx.runQuery(internal.plans._get, { sessionId: context.sessionId })
-
-  return tool({
-    description: TOOL_DESCRIPTIONS[ToolNames.EXIT_PLAN_MODE_TOOL_NAME],
-    inputSchema: z.object(planModeFields),
-    needsApproval: async () => {
-      const plan = await getPlan()
-      return !!plan?.content.trim() && plan.status !== 'approved'
-    },
-    execute: async () => {
-      const plan = await getPlan()
-      if (!plan?.content.trim()) {
-        throw new ToolError(
-          'No plan exists yet. Create one with write_plan first.',
-        )
-      }
-      await transitionMode(context, ToolNames.EXIT_PLAN_MODE_TOOL_NAME)
-      return formatApprovedPlan(plan.content)
-    },
-  })
-}
-
-async function transitionMode(
-  context: PlanToolContext,
-  toolName:
-    | typeof ToolNames.ENTER_PLAN_MODE_TOOL_NAME
-    | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
-) {
-  await context.ctx.runMutation(internal.plans._applyModeTransition, {
-    sessionId: context.sessionId,
-    toolName,
-  })
-}
-
 export async function isPlanMode(
   ctx: ActionCtx,
   sessionId: Id<'sessions'>,
@@ -126,8 +65,6 @@ const PLAN_MODE_REMINDER = systemReminder(
 const REMINDER_EXEMPT_TOOL_NAMES = new Set([
   ToolNames.WRITE_PLAN_TOOL_NAME,
   ToolNames.EDIT_PLAN_TOOL_NAME,
-  ToolNames.ENTER_PLAN_MODE_TOOL_NAME,
-  ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
   ToolNames.WRITE_TODO_TOOL_NAME,
   ToolNames.EDIT_TODO_TOOL_NAME,
 ])

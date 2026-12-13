@@ -75,8 +75,6 @@ export function ToolPartBlock(props: ToolRendererProps) {
       return <SubagentBlock {...props} />
     case ToolNames.WRITE_PLAN_TOOL_NAME:
     case ToolNames.EDIT_PLAN_TOOL_NAME:
-    case ToolNames.ENTER_PLAN_MODE_TOOL_NAME:
-    case ToolNames.EXIT_PLAN_MODE_TOOL_NAME:
       return <PlanToolBlock {...props} />
     case ToolNames.WRITE_TODO_TOOL_NAME:
       return <WriteTodoBlock {...props} />

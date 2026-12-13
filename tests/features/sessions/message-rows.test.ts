@@ -640,7 +640,7 @@ describe('tool rows', () => {
       output: '',
     }) as unknown as UIMessage['parts'][number]
 
-  test('consecutive shell calls render in separate rows while grouped reads share one', () => {
+  test('consecutive shell calls and reads each resolve to their own row', () => {
     const shells = [shell('call-1'), shell('call-2')]
     expect(locate(shells, undefined, 'call-1')?.key).toBe(
       'g:message-1:s0:tool:call-1',
@@ -649,14 +649,12 @@ describe('tool rows', () => {
       'g:message-1:s0:tool:call-2',
     )
 
-    // Grouped tools collapse into one row, so the row alone can't tell the
-    // blocks apart: the seek falls back to the block's own element
     const reads = [read('read-1'), read('read-2')]
     expect(locate(reads, undefined, 'read-1')?.key).toBe(
-      'g:message-1:s0:tools:read-1',
+      'g:message-1:s0:tool:read-1',
     )
     expect(locate(reads, undefined, 'read-2')?.key).toBe(
-      'g:message-1:s0:tools:read-1',
+      'g:message-1:s0:tool:read-2',
     )
   })
 

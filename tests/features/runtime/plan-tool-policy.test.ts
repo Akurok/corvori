@@ -66,7 +66,7 @@ describe('frozen tool manifest', () => {
       ...over,
     } as never)
 
-  test('only advertises draft tools in plan mode, without mode transitions', () => {
+  test('advertises only the two draft tools in plan mode', () => {
     expect(manifestFor().names.filter(name => name.includes('plan')))
       .toEqual(['write_plan', 'edit_plan'])
     expect(manifestFor(agentTools, { session: { mode: undefined } }).names)
@@ -82,13 +82,13 @@ describe('frozen tool manifest', () => {
   test('planning tools need the toggle and an admin invoker', () => {
     const withoutToggle = manifestFor(['read_file']).names
     expect(withoutToggle).not.toContain('write_plan')
-    expect(withoutToggle).not.toContain('exit_plan_mode')
+    expect(withoutToggle).not.toContain('edit_plan')
 
     const asUser = manifestFor(agentTools, {
       invoker: { role: 'user' },
     }).names
     expect(asUser).not.toContain('write_plan')
-    expect(asUser).not.toContain('exit_plan_mode')
+    expect(asUser).not.toContain('edit_plan')
   })
 
   test('subagents cannot edit the shared plan', () => {

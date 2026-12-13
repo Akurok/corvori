@@ -38,28 +38,6 @@ export function approvalRememberOption(
   if (hold === null && label) return { remember: 'patterns', label }
 }
 
-/** Describes plan transitions consistently across approval surfaces. */
-export const PLAN_APPROVALS: Record<string, PlanApprovalMeta> = {
-  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: {
-    heading: 'The agent wants to start implementing the plan.',
-    approveLabel: 'Approve plan',
-    denyLabel: 'Keep planning',
-    denyAborts: true,
-  },
-  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: {
-    heading: 'The agent wants to plan before making changes.',
-    approveLabel: 'Enter plan mode',
-    denyLabel: 'Decline',
-  },
-}
-
-export type PlanApprovalMeta = {
-  heading: string
-  approveLabel: string
-  denyLabel: string
-  denyAborts?: boolean
-}
-
 /** Normalizes the legacy tool description before strict input validation. */
 export function normalizeToolDescription(input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return input
@@ -101,8 +79,6 @@ export function summarizeInput(toolName: string, input: unknown): string {
 
 /** Describes one approval without exposing file contents in notifications. */
 export function approvalSummary(toolName: string, input: unknown): string {
-  const plan = PLAN_APPROVALS[toolName]
-  if (plan) return plan.heading
   const retry = toolName === ToolNames.SHELL_TOOL_NAME ? shellRetry(input) : undefined
   if (retry) {
     return `${retry.label} · Job ${retry.jobId}. ${HOLD_HINTS.retry} Agent’s reason: ${

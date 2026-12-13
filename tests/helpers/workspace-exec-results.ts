@@ -79,6 +79,7 @@ export function execResultFixture() {
       toolRuntime: {
         tools,
         current: { names: Object.keys(tools) },
+        frozen: { names: Object.keys(tools) },
         assertAccess: async () => {},
       },
     } as unknown as Setup

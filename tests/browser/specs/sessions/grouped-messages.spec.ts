@@ -64,6 +64,7 @@ test('shows plan snapshots and the presented plan with work collapsed', async ({
   const mode = page.getByRole('button', { name: 'Plan mode', exact: true })
   await expect(draft).toBeVisible()
   await expect(prompt).toBeVisible()
+  await page.getByRole('button', { name: 'Expand 2 notes' }).click()
   await expect(mode).toBeVisible()
   expect((await mode.boundingBox())!.y).toBeGreaterThan(
     (await prompt.boundingBox())!.y,
@@ -81,6 +82,7 @@ test('shows the draft plan while its presentation is awaiting approval', async (
   await expect(work).toHaveAttribute('aria-expanded', 'false')
   const plan = page.locator('[data-slot="plan-block"]')
   await expect(plan.getByText('Original plan', { exact: true })).toBeVisible()
+  await expect(plan.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled()
 })
 
 test('keeps plan edits in work and presents the plan as a separate preview', async ({ page }) => {
@@ -117,7 +119,6 @@ test('keeps plan edits in work and presents the plan as a separate preview', asy
   const saved = page.locator('[data-tool-call-id="plan-write"] [data-block-trigger]')
   await expect(thought).toBeVisible()
   await expect(page.locator('[data-tool-call-id="edit-plan"]')).toHaveText('Planning')
-  await expect(page.locator('[data-tool-call-id="present-plan"]')).toHaveText('Planning')
   await expect(page.locator('[data-tool-call-id="after-plan"]')).toHaveCount(0)
 
   const iconX = async (trigger: Locator) =>

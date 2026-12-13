@@ -630,6 +630,33 @@ test('discovers and invokes an enabled non-workspace tool and enforces the host 
     ])
 })
 
+test('exec distinguishes inaccessible tools, unknown names, and a missing runtime', async () => {
+  const code = `
+    const calls = await Promise.allSettled([
+      tools.read_file({ path: "session://" }), tools.unknown_tool({}),
+    ])
+    return calls.map(call => call.reason.message)
+  `
+  const otherTool = tool({ inputSchema: z.object({}), execute: async () => true })
+  const f = await fixture(code, { other_tool: otherTool })
+  expect(await f.run()).toBe('settled')
+  const errors = [
+    'You cannot use this tool.',
+    "This tool doesn't exist.",
+  ]
+  expect(JSON.parse(String(f.script().output))).toEqual(errors)
+  expect(f.parts().filter(part => part.scriptId).map(part => part.errorText))
+    .toEqual(errors)
+
+  const unavailable = await fixture(code, { other_tool: otherTool })
+  unavailable.runtime.refreshLiveTools = async () => undefined
+  expect(await unavailable.run()).toBe('settled')
+  expect(JSON.parse(String(unavailable.script().output))).toEqual([
+    'Tool unavailable, try again later.',
+    'Tool unavailable, try again later.',
+  ])
+})
+
 test('queues yield while a timer, question, and approval settle independently', async () => {
   let writes = 0
   const f = await fixture(`
@@ -981,7 +1008,7 @@ test('exec binds a colliding alias to the pending MCP approval', async () => {
     }
     expect(await f.run()).toBe('settled')
     if (replace) {
-      expect(f.script().errorText).toContain('Tool is no longer available')
+      expect(f.script().errorText).toContain('This tool changed before it could run.')
     } else {
       expect(f.script().output).toBe('"external shell"')
     }

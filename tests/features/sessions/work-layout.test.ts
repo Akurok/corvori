@@ -6,7 +6,7 @@ import { projectWorkRows } from '@/lib/chat/work-rows'
 import { createWorkExpansionStore } from '@/lib/chat/work-state'
 import { summarizeWork } from '@/lib/chat/work-summary'
 import type { ShellJobSummary } from '@cv/core/types/tools'
-import { formatApprovedPlan } from '@cv/core/utils/presented-plan'
+import type { PlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { describe, expect, test } from 'bun:test'
 import type { Part } from '~/tests/helpers/work-layout'
 import { layout, message, meta, project, rows, text, thinking, tool } from '~/tests/helpers/work-layout'
@@ -61,63 +61,42 @@ describe('work stretches', () => {
     },
   )
 
-  test('keeps plan changes in one run and splits after the presented plan', () => {
-    const present: Part = {
-      type: 'tool-exit_plan_mode',
-      toolCallId: 'present',
-      state: 'output-available',
-      input: {},
-      output: formatApprovedPlan('Reviewed plan'),
+  test('keeps plan changes in work and places the review between work runs', () => {
+    const presentation: PlanPresentationPart = {
+      type: 'plan-presentation',
+      presentationId: 'review',
+      afterToolCallId: 'exec',
     }
     const msg = message([
-      tool('enter_plan_mode', 'enter'),
       tool('write_plan', 'write'),
       tool('shell', 'before-edit'),
       tool('edit_plan', 'edit'),
       thinking(),
-      present,
+      presentation as unknown as Part,
       tool('shell', 'after'),
     ])
     expect(layout(msg).work.map((work) => work.toolCallIds)).toEqual([
-      ['enter', 'write', 'before-edit', 'edit', 'present'],
+      ['write', 'before-edit', 'edit'],
       ['after'],
     ])
-    expect(project(msg).map((row) => row.kind)).toEqual([
+    const projected = project(msg)
+    expect(projected.map((row) => row.kind)).toEqual([
       'header', 'work', 'plan', 'work',
     ])
-  })
-
-  test('splits a pending presentation only when the draft is available', () => {
-    const msg = message([
-      tool('shell', 'before'),
-      {
-        type: 'tool-exit_plan_mode',
-        toolCallId: 'present',
-        state: 'approval-requested',
-        input: {},
-        approval: { id: 'approval' },
-      },
-      tool('shell', 'after'),
-    ])
-    expect(layout(msg).work).toHaveLength(1)
-    const pendingPlan = { messageId: msg.id, content: 'Draft ready for review' }
-    const pending = buildRows([msg.id], () => msg, () => undefined, undefined, { pendingPlan })
-    expect(pending.find((row) => row.kind === 'plan')?.plan).toEqual({
-      kind: 'markdown',
-      content: pendingPlan.content,
+    expect(projected.find((row) => row.kind === 'plan')).toMatchObject({
+      presentationId: presentation.presentationId,
     })
-    expect(pending.filter((row) => row.kind === 'work')).toHaveLength(2)
   })
 
-  test('a failed plan call without a presentation stays in work', () => {
+  test('a failed plan write stays in work', () => {
     const messageWithFailure = message([
       tool('shell', 'before'),
       {
-        type: 'tool-exit_plan_mode',
-        toolCallId: 'failed-exit',
+        type: 'tool-write_plan',
+        toolCallId: 'failed-write',
         state: 'output-error',
-        input: {},
-        errorText: 'No plan exists yet.',
+        input: { content: '' },
+        errorText: 'The plan is empty.',
       },
       tool('shell', 'after'),
     ])

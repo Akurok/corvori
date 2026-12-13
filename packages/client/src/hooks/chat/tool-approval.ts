@@ -8,7 +8,7 @@ import { toastError } from '@/lib/notifications'
 import { serializeBlocksToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
 import { api } from '@cv/convex/_generated/api'
 import { alwaysLabel, approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
-import { getDescription, PLAN_APPROVALS } from '@cv/core/approval-presentation'
+import { getDescription } from '@cv/core/approval-presentation'
 import { APP_ID } from '@cv/core/const'
 import * as ToolNames from '@cv/core/tool-names'
 import { type ShellDenial, shellRetry } from '@cv/core/shell/retry'
@@ -81,7 +81,6 @@ export function useToolApprovalPicker({
   const responding = useRef(false)
 
   const toolName = part.type.replace('tool-', '')
-  const planApproval = PLAN_APPROVALS[toolName]
   const retry = toolName === ToolNames.SHELL_TOOL_NAME
     ? shellRetry(part.input)
     : undefined
@@ -89,7 +88,7 @@ export function useToolApprovalPicker({
     part.input,
     toolName === ToolNames.SHELL_TOOL_NAME ? 'desc' : 'description',
   )
-  const hold = session && !planApproval
+  const hold = session
     ? part.approvalRecheckHold ?? approvalHold(
       toolName,
       part.input,
@@ -97,7 +96,7 @@ export function useToolApprovalPicker({
       part.approvalPathStatus,
     )
     : null
-  const rememberLabel = session && !planApproval && hold !== 'forbidden'
+  const rememberLabel = session && hold !== 'forbidden'
     ? alwaysLabel(toolName, part.input, approvals)
     : null
 
@@ -146,7 +145,6 @@ export function useToolApprovalPicker({
   )
 
   return {
-    planApproval,
     retry,
     toolName,
     description,
@@ -155,7 +153,6 @@ export function useToolApprovalPicker({
       Boolean(session),
       rememberLabel,
       hold,
-      planApproval,
       retry?.label,
     ),
     selectAction,

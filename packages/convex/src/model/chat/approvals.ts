@@ -1,7 +1,6 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
-
 import { acceptsExecApproval, hasRunnableScriptDecision } from '@cv/core/workspace/exec'
+
 import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
@@ -9,7 +8,6 @@ import { requireRole } from '../../functions'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
 import { settleRequest } from '../notifications/requests'
-import { applyModeTransition, snapshotPresentedPlan } from '../plans'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import * as Memberships from '../session/memberships'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
@@ -59,14 +57,10 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     })
   ) error('No workspace approval is pending', 409)
 
-  const { parts: answered, matched, hasPendingApprovals } = patchToolApproval(
+  const { parts, matched, hasPendingApprovals } = patchToolApproval(
     row.parts,
     args,
   )
-  const parts = matched.toolName === ToolNames.EXIT_PLAN_MODE_TOOL_NAME
-    ? await snapshotPresentedPlan(ctx, session._id, answered, args.toolCallId)
-    : answered
-
   await patchSegmentParts(ctx, message._id, row, parts)
   if (stream.execApprovalPending) {
     await publishReview(ctx, stream, row, parts)
@@ -78,26 +72,7 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     toolCallId: args.toolCallId,
   })
 
-  const agent = await ctx.db.get(stream.agentId)
-  const legacyPlan = ToolNames.isLegacyPlanModeTool(matched.toolName)
-  const approvedEnabledTool = args.approved && agent
-    && (!legacyPlan || !session.parent)
-    && await sessionToolEnabled(
-      ctx,
-      session._id,
-      agent,
-      stream.invokedBy,
-      legacyPlan ? ToolNames.WRITE_PLAN_TOOL_NAME : matched.toolName,
-    )
-  if (approvedEnabledTool) {
-    await applyPlanModeTransition(ctx, stream, matched.toolName)
-  }
-  if (approvedEnabledTool && args.remember) {
-    const paths = await rememberApproval(ctx, session, matched, args.remember)
-    if (paths?.length) {
-      await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id, paths)
-    }
-  }
+  await rememberToolDecision(ctx, session, stream, matched, args)
 
   if (!parked) {
     if (
@@ -118,22 +93,29 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   await resumeIfSettled(ctx, stream, parts)
 }
 
-/**
- * Locks the plan and returns the session to normal mode if approving
- * exit_plan_mode. Does the inverse if approving enter_plan_mode.
- */
-export async function applyPlanModeTransition(
+async function rememberToolDecision(
   ctx: AuthMutationCtx,
+  session: Awaited<ReturnType<typeof resolveApprovalSession>>,
   stream: Doc<'streams'>,
-  toolName: string,
+  matched: ApprovedTool,
+  { approved, remember }: ApproveToolArgs,
 ) {
-  if (
-    toolName !== ToolNames.ENTER_PLAN_MODE_TOOL_NAME
-    && toolName !== ToolNames.EXIT_PLAN_MODE_TOOL_NAME
-  ) {
-    return
+  if (!approved || !remember) return
+  const agent = await ctx.db.get(stream.agentId)
+  if (!agent) return
+  const enabled = await sessionToolEnabled(
+    ctx,
+    session._id,
+    agent,
+    stream.invokedBy,
+    matched.toolName,
+  )
+  if (!enabled) return
+
+  const paths = await rememberApproval(ctx, session, matched, remember)
+  if (paths?.length) {
+    await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id, paths)
   }
-  await applyModeTransition(ctx, stream.sessionId, toolName, stream._id)
 }
 
 export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {

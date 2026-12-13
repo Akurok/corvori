@@ -66,14 +66,6 @@ const editPlan = inline`
   \`edits: [{ oldText, newText }]\` (array of objects). Use one call with
   multiple edits for parallel changes in different places.`
 
-const enterPlanMode = inline`
-  Enter plan mode. Use this when the task is large or ambiguous enough that
-  researching and agreeing on a plan first would help.`
-
-const exitPlanMode = inline`
-  Present the current plan for user approval. Call this once the plan is
-  complete.`
-
 const writeTodo = inline`
   Create or replace the session todo list. Use it for substantial tasks of 3+
   steps. Tasks matching existing ones keep their status; an empty list clears
@@ -222,8 +214,6 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.KILL_SHELL_TOOL_NAME]: killShell,
   [ToolNames.WRITE_PLAN_TOOL_NAME]: writePlan,
   [ToolNames.EDIT_PLAN_TOOL_NAME]: editPlan,
-  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: enterPlanMode,
-  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: exitPlanMode,
   [ToolNames.WRITE_TODO_TOOL_NAME]: writeTodo,
   [ToolNames.EDIT_TODO_TOOL_NAME]: editTodo,
   [ToolNames.ASK_TOOL_NAME]: ask,

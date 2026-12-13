@@ -77,7 +77,6 @@ test('/new runs without an agent and refreshes session context without schedulin
   await ctx.db.patch(sessionId, {
     activeAgentId: undefined,
     mode: 'plan',
-    announcedMode: 'plan',
   })
   rows('sessionCache').push({ _id: 'cache', sessionId, agentId })
   const old = await message('Earlier message')
@@ -93,7 +92,6 @@ test('/new runs without an agent and refreshes session context without schedulin
   expect(rows('sessionCache')).toHaveLength(0)
   expect(await ctx.db.get(sessionId)).toMatchObject({
     mode: 'plan',
-    announcedMode: undefined,
   })
   expect(rows('streams')).toHaveLength(0)
   expect(scheduled).toHaveLength(0)

@@ -7,8 +7,6 @@ type ToolIconName =
   | BuiltinToolName
   | typeof ToolNames.EXEC_TOOL_NAME
   | typeof ToolNames.LIST_TOOL_NAME
-  | typeof ToolNames.ENTER_PLAN_MODE_TOOL_NAME
-  | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME
 
 const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
   [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: SearchIcon,
@@ -27,8 +25,6 @@ const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
   [ToolNames.TASK_TOOL_NAME]: NetworkIcon,
   [ToolNames.WRITE_PLAN_TOOL_NAME]: ClipboardListIcon,
   [ToolNames.EDIT_PLAN_TOOL_NAME]: ClipboardListIcon,
-  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: ClipboardListIcon,
-  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: ClipboardListIcon,
   [ToolNames.WRITE_TODO_TOOL_NAME]: ListTodoIcon,
   [ToolNames.EDIT_TODO_TOOL_NAME]: ListTodoIcon,
   [ToolNames.ASK_TOOL_NAME]: CircleHelpIcon,

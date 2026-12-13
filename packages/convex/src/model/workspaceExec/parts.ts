@@ -57,6 +57,8 @@ export function childId(call: ScriptCall, parent: ScriptPart) {
   return `${parent.toolCallId}/workspace/${call.sequence}`
 }
 
+type ChildTarget = { name: string } | { errorText: string }
+
 /** Serializes snapshots; child tools may stream or settle concurrently. */
 export function scriptJournal(run: Invocation, parent: ScriptPart) {
   const parts: ScriptPart[] = [...run.setup.output.parts] as ScriptPart[]
@@ -88,7 +90,7 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
   }
   function reserve(
     calls: ScriptCall[],
-    nameFor: (alias: string) => string | undefined,
+    resolveTarget: (alias: string) => ChildTarget,
   ) {
     if (!calls.length) return
     const next = parts.reduce(
@@ -100,7 +102,7 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
       0,
     )
     parts.splice(next, 0,
-      ...calls.map(call => reservedChild(call, parent, nameFor(call.name))))
+      ...calls.map(call => reservedChild(call, parent, resolveTarget(call.name))))
     return save()
   }
   async function refreshReviews() {
@@ -130,19 +132,20 @@ export type Journal = ReturnType<typeof scriptJournal>
 function reservedChild(
   call: ScriptCall,
   parent: ScriptPart,
-  name?: string,
+  target: ChildTarget,
 ): ScriptPart {
+  const name = 'name' in target ? target.name : call.name
   const part = {
-    type: 'tool-' + (name ?? call.name),
+    type: 'tool-' + name,
     toolCallId: childId(call, parent),
     scriptId: parent.toolCallId,
     input: call.input,
   }
-  if (!name) {
+  if ('errorText' in target) {
     return {
       ...part,
       state: 'output-error',
-      errorText: 'Tool is no longer available',
+      errorText: target.errorText,
     }
   }
   const waitsForUser = [

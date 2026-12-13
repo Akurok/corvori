@@ -1,8 +1,4 @@
-import type {
-  ApprovalHold,
-  PlanApprovalMeta,
-} from '@cv/core/approval-presentation'
-import { approvalRememberOption } from '@cv/core/approval-presentation'
+import { type ApprovalHold, approvalRememberOption } from '@cv/core/approval-presentation'
 import type { RememberScope } from '@cv/core/types/tools'
 
 export type ApprovalAction = {
@@ -18,7 +14,6 @@ export function buildApprovalActions(
   enabled: boolean,
   rememberLabel: string | null,
   hold: ApprovalHold,
-  planApproval?: PlanApprovalMeta,
   onceLabel?: string,
 ): ApprovalAction[] {
   if (!enabled) return []
@@ -29,22 +24,11 @@ export function buildApprovalActions(
   const items: ApprovalAction[] = [
     {
       id: 'approve',
-      label: onceLabel ?? planApproval?.approveLabel ?? 'Allow',
+      label: onceLabel ?? 'Allow',
       shortcut: getKey(),
       approved: true,
     },
   ]
-
-  if (planApproval) {
-    items.push({
-      id: 'deny',
-      label: planApproval.denyLabel,
-      shortcut: getKey(),
-      approved: false,
-      abort: planApproval.denyAborts,
-    })
-    return items
-  }
 
   const remembered = approvalRememberOption(hold, rememberLabel)
   if (remembered) {

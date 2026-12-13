@@ -26,10 +26,8 @@ describe('mode note', () => {
     expect(content).toStartWith('<system-note>')
     expect(content).toEndWith('</system-note>')
     expect(content).toContain('CANNOT make any changes')
-    expect(content).toContain('write_plan')
+    expect(content).toContain('write_plan through exec')
     expect(content).toContain('edit_plan through exec')
-    expect(content).toContain('ends your turn when the exec batch settles')
-    expect(content).not.toContain('exit_plan_mode')
   })
 
   test('without the planning tools it never names them', () => {
@@ -40,10 +38,9 @@ describe('mode note', () => {
 
     expect(content).toContain('CANNOT make any changes')
     expect(content).not.toContain('write_plan')
-    expect(content).not.toContain('exit_plan_mode')
   })
 
-  test('a sub-agent reports back instead of exiting plan mode', () => {
+  test('a sub-agent reports its findings to the delegating agent', () => {
     const content = buildModeNoteContent('plan', {
       planTools: true,
       subagent: true,
@@ -51,7 +48,6 @@ describe('mode note', () => {
 
     expect(content).toContain('delegating agent')
     expect(content).not.toContain('write_plan')
-    expect(content).not.toContain('exit_plan_mode')
   })
 
   test('normal mode lifts the restriction', () => {
@@ -151,7 +147,7 @@ test('enters and leaves plan mode with matching instructions and provider tools'
 
 test('refreshes the Plan mode reminder as the ask tool becomes available or unavailable', async () => {
   const f = await planningChat()
-  const reminder = 'You can use the `ask` tool'
+  const reminder = 'Use the `ask` tool to clarify requirements'
   const planNote = (request: Request) =>
     request.messages.filter(message =>
       message.role === 'system' && message.content.includes('Plan mode is now active')

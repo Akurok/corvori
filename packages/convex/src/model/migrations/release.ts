@@ -1,8 +1,4 @@
-import {
-  type MigrationFunctionReference,
-  Migrations,
-  runToCompletion,
-} from '@convex-dev/migrations'
+import { type MigrationFunctionReference, Migrations, runToCompletion } from '@convex-dev/migrations'
 import { SCHEMA_MIGRATION_VERSION } from '@cv/core/migration-version'
 import { getFunctionName } from 'convex/server'
 

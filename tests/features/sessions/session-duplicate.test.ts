@@ -18,7 +18,6 @@ describe('sessions.duplicate', () => {
       model: { id: 'model-a', label: 'Model A' },
       reasoningEffort: 'high',
       mode: 'plan',
-      announcedMode: 'plan',
       lastMessagePreview: 'bye',
       firstMessagePreview: 'hi',
       folderId: 'folder_1',

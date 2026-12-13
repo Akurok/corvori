@@ -93,7 +93,7 @@ export type ModeNoteAudience = {
 }
 
 // TODO make these user-configurable
-export function modeNoteBody(
+function modeNoteBody(
   mode: SessionMode,
   { canAsk, planTools, subagent }: ModeNoteAudience,
 ): string[] {

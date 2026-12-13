@@ -12,7 +12,6 @@ import { claimFreshTurn } from '@cv/convex/model/stream/lifecycleClaims'
 import { _continue, _patchMessage, _recordStep } from '@cv/convex/model/stream/lifecycleProgress'
 import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
 import { _suspendStep } from '@cv/convex/model/stream/subagents'
-import { assertToolAccess } from '@cv/convex/model/tool/liveAccess'
 import { createEditPlanTool, createWritePlanTool } from '@cv/convex/model/tool/plan'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
@@ -288,21 +287,6 @@ test('rechecks plan mode, subagent identity, and exec provenance in the write mu
   await expect(applyToolChange(f.ctx, { ...execution, toolCallId: 'edit', edits: [] }))
     .rejects.toThrow('write_plan')
   expect(f.rows('plans')).toHaveLength(0)
-})
-
-test('only the persisted approval can resume a legacy mode tool', async () => {
-  const f = fixture()
-  await f.db.patch(f.row._id, {
-    parts: [...f.row.parts, {
-      type: 'tool-exit_plan_mode',
-      toolCallId: 'legacy',
-      state: 'approval-responded',
-      approval: { id: 'review', approved: true },
-    }],
-  })
-  const args = { ...execution, name: 'exit_plan_mode', manifest: { names: [] } }
-  await expect(assertToolAccess(f.ctx, args)).rejects.toThrow('Tool is no longer enabled')
-  expect(await assertToolAccess(f.ctx, { ...args, legacyCallId: 'legacy' })).toBe(true)
 })
 
 test('a later invocation creates a new review even when resuming the same message version', async () => {

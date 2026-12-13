@@ -91,8 +91,6 @@ export const skillsExtraValidator = v.object({
 export const modeExtraValidator = v.object({
   from: sessionModeValidator,
   to: sessionModeValidator,
-  /** Keeps the note visible after the user message that released it. */
-  afterUserSend: v.optional(v.boolean()),
   anchorMessageId: v.optional(v.id('messages')),
   anchorPartCount: v.optional(v.number()),
   anchorVersion: v.optional(v.number()),

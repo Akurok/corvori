@@ -7,7 +7,8 @@ import { EXEC_LIMITS } from '@cv/core/workspace/exec'
 import { z } from 'zod'
 
 import { ToolError } from '../../errors'
-import { providerToolName, type ToolDefinition } from './manifest'
+import { missingToolMessage, TOOL_RUNTIME_UNAVAILABLE, TOOL_UNAVAILABLE } from './lookupErrors'
+import { findToolName, providerToolName, type ToolDefinition } from './manifest'
 import type { SessionTools } from './sessionTools'
 
 const execInputSchema = z.strictObject({
@@ -89,11 +90,11 @@ export async function discoverExecTool(
   toolName: string,
   input: unknown,
 ) {
-  if (!runtime) throw new ToolError('Tool manifest is unavailable')
+  if (!runtime) throw new ToolError(TOOL_RUNTIME_UNAVAILABLE)
   const definitions = runtime.discovery ?? runtime.current.definitions ?? []
-  if (!definitions.length) throw new ToolError('No tools are enabled')
 
   if (toolName === ToolNames.LIST_TOOL_NAME) {
+    if (!definitions.length) throw new ToolError('No tools are enabled')
     listTool.inputSchema.parse(input)
     return definitions.map(({ name, description }) => ({
       name: providerToolName(name),
@@ -103,7 +104,15 @@ export async function discoverExecTool(
 
   const { name } = infoTool.inputSchema.parse(input)
   const definition = definitions.find(entry => providerToolName(entry.name) === name)
-  if (!definition) throw new ToolError('Unknown or disabled tool')
+  if (!definition) {
+    if (ToolNames.EXEC_TOOLS.some(tool => tool === name)) {
+      throw new ToolError('This tool has no discoverable definition.')
+    }
+    const message = findToolName(runtime.current, name)
+      ? TOOL_UNAVAILABLE
+      : missingToolMessage(name, runtime.frozen)
+    throw new ToolError(message)
+  }
   await runtime.assertAccess(definition.name)
   return {
     name,

@@ -368,12 +368,18 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
     })],
   })
 
-  const disabled = await run(runtime, 'info', { name: 'read_file' })
-  expect(disabled.message.parts).toContainEqual(expect.objectContaining({
-    type: 'tool-info',
-    state: 'output-error',
-    errorText: expect.stringContaining('Unknown or disabled tool'),
-  }))
+  const cases = [
+    ['read_file', 'You cannot use this tool.'],
+    ['unknown_tool', "This tool doesn't exist."],
+  ] as const
+  for (const [name, errorText] of cases) {
+    const rejected = await run(runtime, 'info', { name })
+    expect(rejected.message.parts).toContainEqual(expect.objectContaining({
+      type: 'tool-info',
+      state: 'output-error',
+      errorText: expect.stringContaining(errorText),
+    }))
+  }
 
   runtime.refreshLiveTools = async () => runtimeFor({})
   const empty = await run(runtime, 'list', {})
@@ -382,6 +388,31 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
     state: 'output-error',
     errorText: expect.stringContaining('No tools are enabled'),
   }))
+})
+
+test('native calls distinguish inaccessible tools and unknown names', async () => {
+  const external = directMcpExecutionName(
+    { id: 'docs', label: '' },
+    { name: 'find_document' },
+  )
+  const runtime = await runtimeFor({
+    ask: await createAskTool(),
+    [external]: tool({ inputSchema: z.object({}) }),
+  })
+  runtime.current.names = ['ask']
+  const cases = [
+    ['read_file', 'You cannot use this tool.'],
+    [external, 'You cannot use this tool.'],
+    ['unknown_tool', "This tool doesn't exist."],
+  ] as const
+  for (const [name, errorText] of cases) {
+    const rejected = await run(runtime, providerToolName(name), {})
+    expect(rejected.message.parts).toContainEqual(expect.objectContaining({
+      type: 'tool-' + name,
+      state: 'output-error',
+      errorText: expect.stringContaining(errorText),
+    }))
+  }
 })
 
 test('rejected native calls replay with the requested name and input', async () => {

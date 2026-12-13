@@ -1,6 +1,5 @@
 'use node'
 
-import { PLAN_TOOL_TOGGLE } from '@cv/core/const'
 import * as ToolNames from '@cv/core/tool-names'
 import { isExecTool, pendingExecScript } from '@cv/core/workspace/exec'
 import type { ToolExecutionOptions, ToolSet } from 'ai'
@@ -25,7 +24,7 @@ export type SessionTools = ToolReplay & {
   frozen: ToolManifest
   current: ToolManifest
   tools: ToolSet
-  assertAccess: (name: string, toolCallId?: string) => Promise<void>
+  assertAccess: (name: string) => Promise<void>
   /** Uncompacted, model-visible schemas from the live tool implementations. */
   discovery?: ToolDefinition[]
   refreshLiveTools?: () => Promise<SessionTools | undefined>
@@ -45,14 +44,13 @@ export async function prepareToolReplay(
 }
 
 function wireDefinitions(definitions: ToolDefinition[]) {
-  const native = definitions.filter(({ name }) =>
-    !ToolNames.isPlanDraftTool(name) && !ToolNames.isLegacyPlanModeTool(name)
-  )
-  return execDefinitions(native.map(definition => ({
-    ...definition,
-    name: providerToolName(definition.name),
-  })),
-    native.length > 0 || definitions.some(({ name }) => ToolNames.isPlanDraftTool(name)))
+  const native = definitions
+    .filter(({ name }) => !ToolNames.isPlanDraftTool(name))
+    .map(definition => ({
+      ...definition,
+      name: providerToolName(definition.name),
+    }))
+  return execDefinitions(native, definitions.length > 0)
 }
 
 type ToolPreparation = {
@@ -82,7 +80,6 @@ export async function prepareSessionTools(
     definitions: compactDefinitions(manifest, definitions),
   }
 
-  const legacy = legacyApprovals(data)
   const assertAccess = accessAssertion(ctx, data, current)
 
   const saved = data.sessionCache?.tools
@@ -105,41 +102,8 @@ export async function prepareSessionTools(
   if (definitions.length) {
     Object.assign(tools, await createExecTools(() => liveToolRuntime(runtime)))
   }
-  if (legacy.size) {
-    const context = { ctx, sessionId: data.session._id }
-    const { createEnterPlanModeTool, createExitPlanModeTool } = await import('./plan')
-    if (legacy.has(ToolNames.ENTER_PLAN_MODE_TOOL_NAME)) {
-      tools[ToolNames.ENTER_PLAN_MODE_TOOL_NAME] = await createEnterPlanModeTool(context)
-    }
-    if (legacy.has(ToolNames.EXIT_PLAN_MODE_TOOL_NAME)) {
-      tools[ToolNames.EXIT_PLAN_MODE_TOOL_NAME] = await createExitPlanModeTool(context)
-    }
-  }
   runtime.tools = await executionTools(tools, frozenContracts, assertAccess)
   return runtime
-}
-
-function legacyApprovals(data: StreamContext) {
-  const names = new Set<string>()
-  if (
-    data.session.parent || !data.agent.tools?.includes(PLAN_TOOL_TOGGLE)
-    || data.invoker.role !== 'admin'
-  ) {
-    return names
-  }
-  for (const part of data.output.parts) {
-    const value = part as {
-      type?: string
-      state?: string
-      approval?: { approved?: boolean }
-    }
-    const name = value.type?.replace(/^tool-/, '') ?? ''
-    if (
-      value.state === 'approval-responded' && value.approval?.approved
-      && ToolNames.isLegacyPlanModeTool(name)
-    ) names.add(name)
-  }
-  return names
 }
 
 /** Refreshes the tool manifest before discovery or a nested call. */
@@ -200,13 +164,12 @@ function accessAssertion(
   data: StreamContext,
   manifest: ToolManifest,
 ): SessionTools['assertAccess'] {
-  return async (name, toolCallId) => {
+  return async (name) => {
     await ctx.runQuery(internal.streams._assertToolAccess, {
       streamId: data.stream._id,
       generation: data.stream.generation,
       name,
       manifest,
-      legacyCallId: ToolNames.isLegacyPlanModeTool(name) ? toolCallId : undefined,
     })
   }
 }
@@ -295,7 +258,7 @@ function guardToolAccess(
     input: unknown,
     options: ToolExecutionOptions<unknown>,
   ) => {
-    await assertAccess(name, options.toolCallId)
+    await assertAccess(name)
     return typeof needsApproval === 'function'
       ? needsApproval(input, options)
       : !!needsApproval
@@ -303,11 +266,11 @@ function guardToolAccess(
   const guarded: typeof execute =
     name === ToolNames.SHELL_TOOL_NAME || name === ToolNames.SHELL_OUTPUT_TOOL_NAME
       ? async function*(input, options) {
-        await assertAccess(name, options.toolCallId)
+        await assertAccess(name)
         yield* execute(input, options) as AsyncIterable<unknown>
       }
       : async (input, options) => {
-        await assertAccess(name, options.toolCallId)
+        await assertAccess(name)
         return execute(input, options)
       }
   return guardMcpApproval({

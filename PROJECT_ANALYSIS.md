@@ -11,7 +11,7 @@ See the [performance analysis](tests/PERFORMANCE_ANALYSIS.md) for benchmark resu
 
 ## Turn changes and release cleanup (2026-10-30)
 
-The pre-release schema baseline is 33, with an empty public migration manifest.
+The pre-release schema baseline was 33, with an empty public migration manifest.
 Turn checkpoints are the sole restore mechanism: the changes summary publishes
 net file changes, previews diffs, and offers conflict-checked Revert/Reapply.
 The sidecar stores exact bytes and journals restores in `turn-checkpoints`;
@@ -704,8 +704,8 @@ subscribes to.
 **Sessions**
 
 - `sessions`: the stable half of conversation state — owner, title, active
-  agent, the session-owned selected `model` entry and `reasoningEffort`, mode
-  and `announcedMode`, session settings, workspace binding
+  agent, the session-owned selected `model` entry and `reasoningEffort`, mode,
+  session settings, workspace binding
   (`workspaceId`, `label`, `path`), optional `parent` link marking a sub-agent
   child, and activity previews (`lastMessagePreview` plus
   `firstMessagePreview` as the title fallback). Indexed by owner and by
@@ -886,7 +886,6 @@ Each session can have:
   sets it yet: it is absent from the composer's `SESSION_MODES` cycle, and the
   write paths normalize anything that isn't `plan` to `undefined`;
   the mode can be toggled even in an empty chat
-- an `announcedMode`, the mode the transcript has actually stated
 - per-session settings (disabled, slow mode, agent debounce, passive send)
 - expiring typing indicator rows so participants see who is writing
 - a parent link, when the session is a background sub-agent child
@@ -1438,11 +1437,10 @@ Key backend domains:
   `model/editorScripts`, `model/typing`, `model/context`, and `model/sidecar`:
   supporting domains
 
-`migrations.ts` holds the `@convex-dev/migrations` runner, the append-only
-public release migration list, and stable internal endpoints for boot
-coordination. `packages/core/src/migration-version.ts` establishes pre-release
-schema version 37 as the pre-release baseline; later manifest entries advance the
-version from that baseline. The public migration manifest is currently empty.
+`migrations.ts` holds the `@convex-dev/migrations` runner and stable internal
+endpoints for boot coordination. The pre-release schema baseline is 51. The
+release migration list in `model/migrations/release.ts` and the public manifest
+in `packages/core/src/migration-version.ts` are empty.
 A singleton
 `releaseState` document records the last strictly completed version and any
 in-progress target. This lets ordinary boots avoid disabling validation, lets
@@ -1638,8 +1636,8 @@ precedence. The upstream `session-id` header uses the same value.
 Context that used to be re-injected on every request is instead persisted once,
 at the moment it becomes true, as a hidden typed message (`model/chat/notes.ts`):
 
-- `mode`: announces a normal↔plan transition; `sessions.announcedMode` tracks
-  what the transcript has already stated so it is never announced twice
+- `mode`: announces a normal↔plan transition using the latest eligible mode
+  note in history to avoid repeating the same instructions
 - `workspace`: announces a workspace bind, re-bind, or unbind
 - `command`: the zero-part chip for a queued/ran/failed slash command
 - `reminder`: an interval reminder from the agent's own reminders or the user's
@@ -1675,30 +1673,22 @@ for the user.
 
 ## Plan Mode
 
-Sessions can enter plan mode, which frames the agent as a planner:
-
-- The session `mode` flips to `plan` (toggleable from the UI even in an empty
-  chat, via the `/plan` command, or by the agent through `enter_plan_mode`),
-  and the change is announced through a hidden `mode` note rather than a
-  prompt-frame override.
-- Approving `exit_plan_mode` locks the plan and flips the session and active
-  stream to normal mode inside the approval mutation. Once the approved tool
-  finishes, the safe post-step hook inserts the Normal-mode note before the
-  model can begin implementation.
+- Users can toggle plan mode from the composer, including in an empty
+  chat, or via the `/plan` command. The model learns about the change
+  through a hidden `mode` note.
 - The `plans` table holds one plan per session with `draft`/`approved` status
   and a `dirty` flag marking manual user edits.
-- Plan tools sit behind the single `plan` agent toggle and require admin:
-  `write_plan` and `edit_plan` author the plan document (returning slim
-  confirmations, not the full plan), `exit_plan_mode` presents the plan for
-  approval and fails fast when no plan exists, and repeated `enter_plan_mode`
-  calls are no-ops. Sub-agent sessions get the authoring tools but not the
-  mode-switching ones.
+- With the agent's `plan` toggle enabled and an admin invoker, the main agent
+  can call `write_plan` and `edit_plan` through `exec`. A successful save
+  creates or revises a transcript review and ends the turn when the batch settles.
+- The transcript review loads its content from `planPresentations`. An admin
+  can approve the current revision, which records an approved snapshot, restores
+  normal mode, and starts the implementation turn.
 - While in plan mode, non-read-only `shell` commands always require explicit
   approval, enforced inside the tool closures so the frozen tool shape is
   unaffected.
-- The client renders the plan through a plan link block and a session plan
-  section, with its own draft persistence, and reveals it by holding position
-  before measuring so an in-flight glide cannot corrupt the target.
+- The client shows reviews in the transcript, renders carried-forward snapshots
+  as plan links, and keeps an editable copy in the session plan section.
 
 ## Sub-Agents
 

@@ -1,20 +1,8 @@
 import { v } from 'convex/values'
 
-import {
-  internalAction,
-  internalMutation,
-  internalQuery,
-} from './_generated/server'
-import {
-  applyRelease,
-  completeRelease,
-  migrations,
-} from './model/migrations/release'
-import {
-  beginRelease,
-  getReleaseState,
-  markReleaseComplete,
-} from './model/migrations/state'
+import { internalAction, internalMutation, internalQuery } from './_generated/server'
+import { applyRelease, completeRelease, migrations } from './model/migrations/release'
+import { beginRelease, getReleaseState, markReleaseComplete } from './model/migrations/state'
 
 export { migrations }
 

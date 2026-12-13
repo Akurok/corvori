@@ -27,7 +27,7 @@ import { messagePosition } from '@cv/core/message-position'
 import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
-import { formatApprovedPlan } from '@cv/core/utils/presented-plan'
+import type { PlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { type UIMessage, isFileUIPart } from 'ai'
 import type { OptimisticLocalStore } from 'convex/browser'
 import { ConvexReactClient } from 'convex/react'
@@ -124,7 +124,13 @@ function noteText(id: string) {
 
 function noteExtra(type?: NoteType) {
   if (type === 'mode') {
-    return { from: 'normal', to: 'plan', afterUserSend: true } as const
+    return {
+      from: 'normal',
+      to: 'plan',
+      anchorMessageId: 'work',
+      anchorVersion: 1,
+      anchorPartCount: 1,
+    } as const
   }
   return type === 'workspace'
     ? { label: 'Reverse Engineering' }
@@ -156,6 +162,8 @@ let rejectQuoteSend = params.has('rejectFirstQuoteSend')
 let continuationActive = params.has('continuation')
 let planContent = 'Original plan'
 const livePlan = params.has('livePlan')
+const planTranscript = params.has('planTranscript')
+const pendingPlanReview = planTranscript && params.has('planApproval')
 let livePlanBusy = livePlan
 let livePlanApproved = false
 let rejectPlanSave = params.has('rejectPlanSave')
@@ -332,7 +340,7 @@ function initialMessages() {
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
   if (selectedQuotes) return selectedQuoteMessages()
-  if (params.has('planTranscript')) return planTranscriptMessages()
+  if (planTranscript) return planTranscriptMessages()
   if (params.has('selectionAvatarPath')) return selectionAvatarMessages()
   if (params.has('selectionNotes')) {
     return [
@@ -467,11 +475,7 @@ function reviewMessage(id: string, time: number) {
   const entry = message(id, time)
   entry.role = 'assistant'
   entry.status = id === 'current-review' ? 'processing' : 'done'
-  entry.segments[0].parts.push({
-    type: 'plan-presentation',
-    presentationId: id,
-    afterToolCallId: 'exec',
-  } as unknown as UIMessage['parts'][number])
+  entry.segments[0].parts.push(planPresentation(id))
   return entry
 }
 
@@ -482,8 +486,7 @@ function planTranscriptMessages() {
   if (withEdits) {
     work.segments[0].parts.unshift(...planWriteAttempts())
   }
-  if (params.has('planApproval')) work.status = 'processing'
-  work.segments[0].parts.push(planPresentation(withEdits))
+  work.segments[0].parts.push(planPresentation('transcript-review'))
   if (withEdits) {
     work.segments[0].parts.push({
       type: 'tool-read_file',
@@ -509,24 +512,17 @@ function planTranscriptMessages() {
     message('plan-mode', 1.1, 'mode'),
     message('skills', 1.2, 'skills'),
     work,
-    followup,
+    ...(pendingPlanReview ? [] : [followup]),
   ]
 }
 
-function planPresentation(long: boolean): UIMessage['parts'][number] {
-  const call = {
-    type: 'tool-exit_plan_mode' as const,
-    toolCallId: 'present-plan',
-    input: {},
+function planPresentation(presentationId: string): UIMessage['parts'][number] {
+  const part: PlanPresentationPart = {
+    type: 'plan-presentation',
+    presentationId,
+    afterToolCallId: 'exec',
   }
-  if (params.has('planApproval')) {
-    return { ...call, state: 'approval-requested', approval: { id: 'plan' } }
-  }
-  return {
-    ...call,
-    state: 'output-available',
-    output: formatApprovedPlan(long ? longTranscriptPlan() : 'Original plan'),
-  }
+  return part as unknown as UIMessage['parts'][number]
 }
 
 function longTranscriptPlan() {
@@ -1409,6 +1405,15 @@ const rewordModels = [
 let savedRewordPrompts: { _id: string; item: { name: string; content: string } }[] = []
 
 function query(name: string, args: Record<string, unknown>) {
+  if (planTranscript && name === 'plans:review') {
+    return {
+      current: pendingPlanReview,
+      canEdit: pendingPlanReview,
+      canApprove: pendingPlanReview,
+      content: params.has('planWrites') ? longTranscriptPlan() : 'Original plan',
+      revision: 1,
+    }
+  }
   if (livePlan && name === 'plans:review') {
     const current = args.presentationId === 'current-review' && !livePlanApproved
     return {
@@ -1524,7 +1529,7 @@ function query(name: string, args: Record<string, unknown>) {
   if (name === 'users:getProfile')
     return {
       _id: attachmentGuest ? 'guest' : readOnly ? 'viewer' : 'owner',
-      role: (livePlan || params.has('shellComposer')) && !params.has('nonAdmin')
+      role: (livePlan || pendingPlanReview || params.has('shellComposer')) && !params.has('nonAdmin')
         ? 'admin'
         : 'user',
     }
@@ -1533,11 +1538,13 @@ function query(name: string, args: Record<string, unknown>) {
       _id: 'notes',
       ownerId: 'owner',
       settings: { disabled: readOnly },
-      ...(livePlan && { mode: livePlanApproved ? undefined : 'plan' }),
+      ...((livePlan || pendingPlanReview) && {
+        mode: livePlanApproved ? undefined : 'plan',
+      }),
       ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
       ...(params.has('reword') && { model: rewordModels[0], reasoningEffort: 'high' }),
     }
-  const hasPlan = params.has('plan') || params.has('planTranscript')
+  const hasPlan = params.has('plan') || planTranscript
   if (name === 'plans:get' && hasPlan) {
     return { status: 'draft', content: planContent }
   }

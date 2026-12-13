@@ -9,7 +9,6 @@ import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
 import { cn, formatDuration, isTouchDevice } from '@/lib/utils'
 import { replyQuotesFor } from '@cv/core/reply-quote'
-import { EXIT_PLAN_PART_TYPE } from '@cv/core/tool-names'
 import { toDisplayName } from '@cv/core/utils/names'
 import { isReasoningUIPart, isTextUIPart, type UIMessage } from 'ai'
 import { memo, useContext, useMemo, useRef } from 'react'
@@ -28,7 +27,6 @@ import { VirtualizedRowsContext } from './message-list/message-list-context'
 import { MessageVersionSwitcher } from './message-version-switcher'
 import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
-import { LegacyPlanBlock } from './presented-plan-block'
 import { ReasoningHeader } from './reasoning-header'
 import { RenderGroup } from './render-group'
 import { MessageReplyReferences } from './reply-references'
@@ -65,7 +63,7 @@ export const MessageRowView = memo(function MessageRowView({
     return <PresenceNotice message={message} record={messageMeta} />
   }
 
-  const group = row.kind === 'group' || row.kind === 'plan'
+  const group = row.kind === 'group'
     ? segmentGroupsFor(message, messageMeta).find(
       (slice) => slice.segmentIndex === row.segmentIndex,
     )?.groups[row.groupIndex]
@@ -90,26 +88,14 @@ export const MessageRowView = memo(function MessageRowView({
           />
         )
         : row.kind === 'plan'
-        ? row.plan.kind === 'review'
-          ? (
-            <LivePlanBlock
-              id={row.plan.id}
-              row={row}
-              message={message}
-              record={messageMeta}
-            />
-          )
-          : group?.type === 'single' && group.part.type === EXIT_PLAN_PART_TYPE
-          ? (
-            <LegacyPlanBlock
-              part={group.part}
-              message={message}
-              record={messageMeta}
-              row={row}
-              plan={row.plan}
-            />
-          )
-          : null
+        ? (
+          <LivePlanBlock
+            id={row.presentationId}
+            row={row}
+            message={message}
+            record={messageMeta}
+          />
+        )
         : row.kind === 'group'
         ? (
           <GroupRow

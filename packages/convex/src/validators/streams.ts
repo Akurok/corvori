@@ -320,7 +320,6 @@ export const assertToolAccessArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   name: v.string(),
   manifest: toolManifestValidator,
-  legacyCallId: v.optional(v.string()),
 })
 
 export type AssertToolAccessArgs = Infer<typeof assertToolAccessArgsValidator>

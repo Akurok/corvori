@@ -417,6 +417,7 @@ import type * as model_tool_filesystemApprovals from "../model/tool/filesystemAp
 import type * as model_tool_filesystemContext from "../model/tool/filesystemContext.js";
 import type * as model_tool_filesystemGuard from "../model/tool/filesystemGuard.js";
 import type * as model_tool_liveAccess from "../model/tool/liveAccess.js";
+import type * as model_tool_lookupErrors from "../model/tool/lookupErrors.js";
 import type * as model_tool_manifest from "../model/tool/manifest.js";
 import type * as model_tool_mcp from "../model/tool/mcp.js";
 import type * as model_tool_mcpApproval from "../model/tool/mcpApproval.js";
@@ -989,6 +990,7 @@ declare const fullApi: ApiFromModules<{
   "model/tool/filesystemContext": typeof model_tool_filesystemContext;
   "model/tool/filesystemGuard": typeof model_tool_filesystemGuard;
   "model/tool/liveAccess": typeof model_tool_liveAccess;
+  "model/tool/lookupErrors": typeof model_tool_lookupErrors;
   "model/tool/manifest": typeof model_tool_manifest;
   "model/tool/mcp": typeof model_tool_mcp;
   "model/tool/mcpApproval": typeof model_tool_mcpApproval;

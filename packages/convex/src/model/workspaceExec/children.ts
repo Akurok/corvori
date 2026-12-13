@@ -15,6 +15,7 @@ import { resolveOffloadedOutput } from '../stream/historyContent'
 import { isPendingSleep, startSleep } from '../stream/sleep'
 import { hasOutputRef, withoutFileImageBytes } from '../stream/toolOutput'
 import { discoverExecTool } from '../tool/execDefinition'
+import { TOOL_ACCESS_DENIED, TOOL_RUNTIME_UNAVAILABLE, TOOL_UNAVAILABLE } from '../tool/lookupErrors'
 import { findToolName, providerToolName } from '../tool/manifest'
 import { McpWatcherDetached } from '../tool/mcpOperation'
 import { mcpToScriptOutput } from '../tool/mcpOutput'
@@ -318,16 +319,21 @@ export async function runChild(
   if (resumed !== undefined) return resumed
 
   const runtime = await liveToolRuntime(run.setup.toolRuntime)
-  const tool = runtime && Object.hasOwn(runtime.tools, name)
+  if (!runtime) return failChild(journal, part, sequence, TOOL_RUNTIME_UNAVAILABLE)
+  const current = findToolName(runtime.current, call.name)
+  if (current !== name) {
+    const message = current
+      ? 'This tool changed before it could run.'
+      : TOOL_ACCESS_DENIED
+    return failChild(journal, part, sequence, message)
+  }
+  const tool = Object.hasOwn(runtime.tools, name)
     ? runtime.tools[name]
     : undefined
   const execute = tool?.execute
-  const legacy = ToolNames.isLegacyPlanModeTool(name)
-    && part.state === 'approval-responded' && part.approval?.approved
-  if (
-    !runtime || (!legacy && findToolName(runtime.current, call.name) !== name) || !tool
-    || (!execute && !isTurnTool(name))
-  ) return failChild(journal, part, sequence, 'Tool is no longer available')
+  if (!tool || (!execute && !isTurnTool(name))) {
+    return failChild(journal, part, sequence, TOOL_UNAVAILABLE)
+  }
 
   const options: ToolExecutionOptions<unknown> = {
     toolCallId: id,
@@ -336,7 +342,7 @@ export async function runChild(
     abortSignal: run.signal,
   }
   try {
-    await runtime.assertAccess(name, id)
+    await runtime.assertAccess(name)
     const input = await validateTypes({
       value: call.input,
       schema: tool.inputSchema,

@@ -1,8 +1,5 @@
 import { isPlanDraftTool } from '../tool-names'
 
-const APPROVED_PLAN_PREFIX = 'The plan was approved. Here is the approved plan:\n\n'
-const APPROVED_PLAN_SUFFIX = '\n\nPlan mode is over, proceed with the implementation.'
-
 export type PlanPresentationPart = {
   type: 'plan-presentation'
   presentationId: string
@@ -74,17 +71,4 @@ function committedPlanCall(part: unknown) {
     value.scriptId && value.toolCallId && value.state === 'output-available'
     && value.type?.startsWith('tool-') && isPlanDraftTool(value.type.slice(5))
   ) return value
-}
-
-export function formatApprovedPlan(content: string): string {
-  return APPROVED_PLAN_PREFIX + content + APPROVED_PLAN_SUFFIX
-}
-
-/** Reads the markdown from a stored exit-plan tool result. */
-export function readApprovedPlan(output: unknown): string | undefined {
-  if (typeof output !== 'string') return
-  if (!output.startsWith(APPROVED_PLAN_PREFIX)) return
-  if (!output.endsWith(APPROVED_PLAN_SUFFIX)) return
-  const content = output.slice(APPROVED_PLAN_PREFIX.length, -APPROVED_PLAN_SUFFIX.length)
-  return content.trim() ? content : undefined
 }

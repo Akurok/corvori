@@ -86,7 +86,7 @@ function AgentResults({
         <p className="text-muted-foreground text-sm">
           {search
             ? 'No agents match your search.'
-            : 'Create your first agent to get started.'}
+            : 'No agents yet.'}
         </p>
         {!search && (
           <RippleButton

@@ -1,4 +1,4 @@
-import { prepareContextNote } from '@cv/convex/model/stream/contextNotes'
+import { insertAnchoredNote, prepareContextNote } from '@cv/convex/model/stream/contextNotes'
 import { _claim, _continue, _handoff } from '@cv/convex/model/stream/lifecycle'
 import {
   prepareProviderRequest,
@@ -138,7 +138,27 @@ test.each(['skills', 'workspace', 'mcp'] as const)(
   },
 )
 
-test.each([undefined, 'mode', 'reminder'] as const)(
+test('mode changes add context without rolling over the turn or clearing routing state', async () => {
+  const f = await fixture()
+  const stream = (await f.ctx.db.get(execution.streamId))!
+  const note = await insertAnchoredNote(
+    f.ctx,
+    stream as Parameters<typeof insertAnchoredNote>[1],
+    'mode',
+    'Plan mode is active',
+    { from: 'normal', to: 'plan' },
+  )
+
+  expect(await _continue(f.ctx, execution)).toBe(true)
+  expect((await f.ctx.db.get(execution.streamId))?.state.processingMessageId)
+    .toBe(scope.messageId)
+  expect((await _getProviderHistory(f.ctx, execution)).map(message => message._id))
+    .toContain(note)
+  expect(await prepareProviderRequest(f.ctx, { ...execution, scope }))
+    .toMatchObject({ value: continuity, resetReason: 'none' })
+})
+
+test.each([undefined, 'reminder'] as const)(
   'real interjections (%s) still roll over when followed by a newer MCP context note',
   async (type) => {
     const f = await fixture()

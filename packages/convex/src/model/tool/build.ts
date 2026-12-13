@@ -29,7 +29,7 @@ import type { McpConnected, McpFailed } from './mcpConnection'
 import type { McpOperationContext } from './mcpOperation'
 import { createMcpProtocolTools } from './mcpProtocol'
 import { createMemoryTool } from './memory'
-import { createEditPlanTool, createEnterPlanModeTool, createExitPlanModeTool, createWritePlanTool, isPlanMode, withPlanModeReminders } from './plan'
+import { createEditPlanTool, createWritePlanTool, isPlanMode, withPlanModeReminders } from './plan'
 import { filesystemWorkspace } from './sessionFilesystem'
 import { EMPTY_TOOL_RESOURCES, type ToolResources } from './settings'
 import { createKillShellTool, createShellOutputTool, createShellTool } from './shellTools'
@@ -381,10 +381,6 @@ async function createManifestTool(
       return planContext && createWritePlanTool(planContext)
     case ToolNames.EDIT_PLAN_TOOL_NAME:
       return planContext && createEditPlanTool(planContext)
-    case ToolNames.ENTER_PLAN_MODE_TOOL_NAME:
-      return planContext && createEnterPlanModeTool(planContext)
-    case ToolNames.EXIT_PLAN_MODE_TOOL_NAME:
-      return planContext && createExitPlanModeTool(planContext)
     case ToolNames.WRITE_TODO_TOOL_NAME:
       return planContext && createWriteTodoTool(planContext)
     case ToolNames.EDIT_TODO_TOOL_NAME:

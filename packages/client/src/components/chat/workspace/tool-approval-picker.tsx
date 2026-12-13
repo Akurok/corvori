@@ -35,7 +35,6 @@ export function ToolApprovalPicker({
   const noteRef = useRef<HTMLDivElement>(null)
 
   const {
-    planApproval,
     retry,
     toolName,
     description,
@@ -84,62 +83,50 @@ export function ToolApprovalPicker({
           </div>
         )}
         <div className='flex min-h-8 items-center justify-between gap-2'>
-          {planApproval
-            ? (
-              <div className='text-foreground text-sm font-medium'>
-                {planApproval.heading}
-              </div>
-            )
-            : (
-              <div className='text-sm'>
-                <span className='text-muted-foreground ml-1'>Approve:</span>
-                {' '}
-                <span className='text-foreground font-medium'>
-                  {toolDisplayName(toolName, part.input, part.title)}
-                </span>
-              </div>
-            )}
+          <div className='text-sm'>
+            <span className='text-muted-foreground ml-1'>Approve:</span>
+            {' '}
+            <span className='text-foreground font-medium'>
+              {toolDisplayName(toolName, part.input, part.title)}
+            </span>
+          </div>
           {onHide && (
             <Button size='sm' variant='stealth' onClick={onHide}>
               Hide
             </Button>
           )}
         </div>
-        {!planApproval && (
-          <>
-            <Code
-              text={summarizeInput(toolName, part.input)}
-              language={toolName === SHELL_TOOL_NAME ? 'shell' : undefined}
-              className='mx-auto w-full'
-              innerClassName='max-h-40 py-0 border-0'
-              noLoadingIndicator
-              wordWrap
-            />
-            {retry
-              && part.sandboxDenials?.map((denial) => {
-                const target = denial.access === 'filesystem' && denial.target
-                  ? aliasSessionPath(denial.target, sessionRoot)
-                  : denial.target
-                return (
-                  <div
-                    key={describeShellDenial(denial)}
-                    className='text-muted-foreground ml-6 text-xs break-all'
-                  >
-                    Sandbox blocked {describeShellDenial({ ...denial, target })}
-                  </div>
-                )
-              })}
-            {typeof cwd === 'string' && cwd.trim() && (
-              <div className='text-muted-foreground -mt-2 ml-6 text-xs break-all'>
-                cwd: {aliasSessionPath(cwd, sessionRoot)}
+        <Code
+          text={summarizeInput(toolName, part.input)}
+          language={toolName === SHELL_TOOL_NAME ? 'shell' : undefined}
+          className='mx-auto w-full'
+          innerClassName='max-h-40 py-0 border-0'
+          noLoadingIndicator
+          wordWrap
+        />
+        {retry
+          && part.sandboxDenials?.map((denial) => {
+            const target = denial.access === 'filesystem' && denial.target
+              ? aliasSessionPath(denial.target, sessionRoot)
+              : denial.target
+            return (
+              <div
+                key={describeShellDenial(denial)}
+                className='text-muted-foreground ml-6 text-xs break-all'
+              >
+                Sandbox blocked {describeShellDenial({ ...denial, target })}
               </div>
-            )}
-            {description && (
-              <div className='text-muted-foreground -mt-1 mr-2.5 ml-6 text-xs font-semibold'>
-                {description}
-              </div>
-            )}
-          </>
+            )
+          })}
+        {typeof cwd === 'string' && cwd.trim() && (
+          <div className='text-muted-foreground -mt-2 ml-6 text-xs break-all'>
+            cwd: {aliasSessionPath(cwd, sessionRoot)}
+          </div>
+        )}
+        {description && (
+          <div className='text-muted-foreground -mt-1 mr-2.5 ml-6 text-xs font-semibold'>
+            {description}
+          </div>
         )}
         <T.hr className='mx-auto w-[calc(100%-(var(--spacing)*2.5))]' />
         {hold && (

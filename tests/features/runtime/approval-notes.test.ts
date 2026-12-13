@@ -14,9 +14,8 @@ import { describe, expect, test } from 'bun:test'
  * Two constraints hold it in place. It must not surface while the call is
  * `approval-responded` (approved, pending execution): injecting anything then
  * defeats the SDK's approval resume, so the tool never executes, its call is
- * dropped as an orphan, and the model answers the note and stops (e.g.
- * exit_plan_mode never returns the plan). And it must follow the converted tool
- * message rather than the entire UI turn, because the processing turn grows
+ * dropped as an orphan, and the model answers the note and stops. The note
+ * must follow the converted tool message because the processing turn grows
  * across steps — anything appended after it shifts position on every later step
  * and breaks the prompt cache from that point on.
  */
@@ -26,13 +25,13 @@ describe('collectApprovalNotes', () => {
     role: 'assistant',
     parts: [
       {
-        type: 'tool-exit_plan_mode',
+        type: 'tool-write_file',
         toolCallId: 'c1',
         state,
         input: {},
         approval: { id: 'a1', approved: true, note },
         ...(state.startsWith('output-') && {
-          output: 'The plan was approved.',
+          output: 'File written.',
         }),
       },
     ] as unknown as UIMessage['parts'],
@@ -107,14 +106,14 @@ describe('insertApprovalNoteMessages', () => {
         {
           type: 'tool-result',
           toolCallId,
-          toolName: 'exit_plan_mode',
+          toolName: 'write_file',
           output: { type, value },
         },
       ],
     }) as ModelMessage
 
   test('inserts the note as a user message after the tool result', () => {
-    const tool = toolMessage('c1', 'The plan was approved.')
+    const tool = toolMessage('c1', 'File written.')
     const out = insertApprovalNoteMessages([tool], new Map([['c1', 'ship it']]))
     expect(out).toEqual([
       tool,
@@ -123,7 +122,7 @@ describe('insertApprovalNoteMessages', () => {
         content: [
           {
             type: 'text',
-            text: '<user-note tool="exit_plan_mode" id="c1">\nship it\n</user-note>',
+            text: '<user-note tool="write_file" id="c1">\nship it\n</user-note>',
           },
         ],
       },

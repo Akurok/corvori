@@ -96,9 +96,6 @@ export const sessionSchema = v.object({
   titleGenerationJobId: v.optional(v.id('_scheduled_functions')),
   activeAgentId: v.optional(v.id('agents')),
   mode: v.optional(sessionModeValidator),
-  /** Legacy mode-note state, retained for stored sessions. */
-  announcedMode: v.optional(sessionModeValidator),
-  modeNotePendingSend: v.optional(v.boolean()),
   settings: v.optional(sessionSettingsValidator),
   /** Selected model, resolved against the active agent owner's providers. */
   model: v.optional(modelSelectionValidator),

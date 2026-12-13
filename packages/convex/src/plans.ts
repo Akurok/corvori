@@ -1,4 +1,3 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { v } from 'convex/values'
 
 import { internalMutation, internalQuery } from './_generated/server'
@@ -62,21 +61,4 @@ export const _writePresentation = internalMutation({
 export const _editPresentation = internalMutation({
   args: V.editPlanExecutionValidator.fields,
   handler: Presentations.applyToolChange,
-})
-
-export const _get = internalQuery({
-  args: { sessionId: v.id('sessions') },
-  handler: (ctx, { sessionId }) => Plans.getBySession(ctx, sessionId),
-})
-
-export const _applyModeTransition = internalMutation({
-  args: {
-    sessionId: v.id('sessions'),
-    toolName: v.union(
-      v.literal(ToolNames.ENTER_PLAN_MODE_TOOL_NAME),
-      v.literal(ToolNames.EXIT_PLAN_MODE_TOOL_NAME),
-    ),
-  },
-  handler: (ctx, { sessionId, toolName }) =>
-    Plans.applyModeTransition(ctx, sessionId, toolName),
 })

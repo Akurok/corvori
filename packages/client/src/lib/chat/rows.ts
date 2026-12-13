@@ -1,3 +1,5 @@
+import type { Id } from '@cv/convex/_generated/dataModel'
+import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 import type { UIMessage } from 'ai'
 import { dequal } from 'dequal'
 
@@ -13,7 +15,6 @@ import {
   groupPartIndices,
   groupPartsCached,
 } from './parts'
-import type { PendingPlan, PresentedPlan } from './presented-plan'
 import {
   isTranscriptDivider,
   messageSenderKey,
@@ -47,7 +48,7 @@ type MessageRowKind =
       messageId: string
       segmentIndex: number
       groupIndex: number
-      plan: PresentedPlan
+      presentationId: Id<'planPresentations'>
       grouped?: boolean
     }
   | {
@@ -187,7 +188,6 @@ export type BuildRowsOptions = {
   /** Collapse consecutive messages by the same sender under one header. */
   groupBySender?: boolean
   resolveWorkId?: ResolveWorkId
-  pendingPlan?: PendingPlan
 }
 
 /** Whether a message footer has controls, an error, or timing to display. */
@@ -240,7 +240,7 @@ export function buildRows(
   getMessage: (id: string) => UIMessage | null,
   getMessageMetadata: (id: string) => MessageRecord | undefined,
   getPartMetadata: (id: string) => PartMetadata | undefined = () => undefined,
-  { groupBySender = false, resolveWorkId, pendingPlan }: BuildRowsOptions = {},
+  { groupBySender = false, resolveWorkId }: BuildRowsOptions = {},
 ): MessageRow[] {
   const rows: MessageRow[] = []
   let previousSenderKey: string | null = null
@@ -292,10 +292,7 @@ export function buildRows(
 
     const slices = segmentGroupsFor(message, meta)
     const reasoning = !meta?.type ? latestReasoning(id, slices) : undefined
-    const layout = buildWorkLayout(message, meta, slices, resolveWorkId, {
-      draft: pendingPlan?.messageId === id ? pendingPlan.content : undefined,
-      toolErrors: getPartMetadata(id)?.toolErrors,
-    })
+    const layout = buildWorkLayout(message, meta, slices, resolveWorkId)
     // The send's text can move to a new segment when other parts are inserted.
     const sentText =
       clientSendId === undefined || meta?.hasNewerSegments
@@ -368,7 +365,21 @@ export function buildRows(
         first = false
       }
       const blockKey = entry === sentText ? 'text' : groupAddress(entry, fileCounts)
-      if (entry.planAfter?.kind !== 'review') {
+      const part: unknown = entry.group.type === 'single'
+        ? entry.group.part
+        : undefined
+      if (isPlanPresentationPart(part)) {
+        rows.push({
+          kind: 'plan',
+          key: `plan:${renderId}:${blockKey}`,
+          messageId: id,
+          segmentIndex: entry.segmentIndex,
+          groupIndex: entry.groupIndex,
+          presentationId: part.presentationId as Id<'planPresentations'>,
+          ...senderGroup,
+          ...(first && grouped && { grouped }),
+        })
+      } else {
         rows.push({
           kind: 'group',
           key: firstKey(`g:${renderId}:${blockKey}`),
@@ -382,18 +393,6 @@ export function buildRows(
             estimatedWorkDetailHeight: estimateWorkDetailHeight(entry.group),
           }),
           ...(first && grouped && { grouped }),
-        })
-      }
-      if (entry.planAfter) {
-        rows.push({
-          kind: 'plan',
-          key: `plan:${renderId}:${blockKey}`,
-          messageId: id,
-          segmentIndex: entry.segmentIndex,
-          groupIndex: entry.groupIndex,
-          plan: entry.planAfter,
-          ...senderGroup,
-          ...(entry.planAfter.kind === 'review' && first && grouped && { grouped }),
         })
       }
       first = false
@@ -431,11 +430,9 @@ export function buildRows(
     getPartMetadata,
     resolveWorkId,
   })
-  return groupNoteRows(folded, (id) => {
-    const record = getMessageMetadata(id)
-    return messageExtra(record, 'mode')?.afterUserSend === true
-      || messageExtra(record, 'command')?.source === 'contextWindow'
-  })
+  return groupNoteRows(folded, (id) =>
+    messageExtra(getMessageMetadata(id), 'command')?.source === 'contextWindow'
+  )
 }
 
 /**

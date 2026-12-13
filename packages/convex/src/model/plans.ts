@@ -1,5 +1,3 @@
-import * as ToolNames from '@cv/core/tool-names'
-
 import type { Id } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { error } from '../errors'
@@ -34,23 +32,6 @@ export async function getBySession(ctx: QueryCtx, sessionId: Id<'sessions'>) {
     .query('plans')
     .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
     .unique()
-}
-
-/** Keeps the reviewed plan available after the approval resolves. */
-export async function snapshotPresentedPlan(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-  parts: unknown[],
-  toolCallId: string,
-) {
-  const plan = await getBySession(ctx, sessionId)
-  if (!plan?.content.trim()) return parts
-
-  return parts.map((part) => {
-    if (!part || typeof part !== 'object') return part
-    if (!('toolCallId' in part) || part.toolCallId !== toolCallId) return part
-    return { ...part, presentedPlan: plan.content }
-  })
 }
 
 /** Creates or fully replaces the session's plan, preserving its status. */
@@ -90,52 +71,15 @@ export async function dismissPlanReview(ctx: MutationCtx, sessionId: Id<'session
   }
 }
 
-export async function setStatus(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-  status: PlanStatus,
-) {
-  const existing = await getBySession(ctx, sessionId)
-  if (existing && existing.status !== status) {
-    await ctx.db.patch(existing._id, { status })
-  }
-}
-
-export async function applyModeTransition(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-  toolName:
-    | typeof ToolNames.ENTER_PLAN_MODE_TOOL_NAME
-    | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
-  streamId?: Id<'streams'>,
-) {
-  const mode = toolName === ToolNames.ENTER_PLAN_MODE_TOOL_NAME ? 'plan' : undefined
-  if (mode) await demoteToDraft(ctx, sessionId)
-  else await setStatus(ctx, sessionId, 'approved')
-
-  await ctx.db.patch(sessionId, { mode })
-
-  const stream = streamId
-    ? await ctx.db.get(streamId)
-    : await ctx.db
-      .query('streams')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-      .first()
-  if (!stream) return
-
-  const command = stream.command
-  const supportsPlanMode = command.kind === 'invoke' || command.kind === 'retry'
-  if (supportsPlanMode) {
-    await ctx.db.patch(stream._id, { command: { ...command, mode } })
-  }
-}
-
 /** Demotes the plan to a revisable draft that needs approval again. */
 export async function demoteToDraft(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
 ) {
-  await setStatus(ctx, sessionId, 'draft')
+  const plan = await getBySession(ctx, sessionId)
+  if (plan?.status === 'approved') {
+    await ctx.db.patch(plan._id, { status: 'draft' })
+  }
 }
 
 export async function remove(ctx: MutationCtx, sessionId: Id<'sessions'>) {

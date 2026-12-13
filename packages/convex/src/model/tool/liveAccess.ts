@@ -1,4 +1,3 @@
-import { PLAN_TOOL_TOGGLE } from '@cv/core/const'
 import { stableStringify } from '@cv/core/stable-json'
 import { TOOL_CAPABILITIES } from '@cv/core/tool-capabilities'
 import * as ToolNames from '@cv/core/tool-names'
@@ -12,7 +11,6 @@ import type { AssertToolAccessArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
 import { resolve as resolveMcpServers } from '../mcp/servers'
 import { memoryReady } from '../memory/vectors'
-import { getProcessingSegmentRow } from '../messageContents'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { requireEnabled } from '../session/memberships'
 import { getByOwnerId } from '../settings'
@@ -26,10 +24,6 @@ export async function assertToolAccess(
   args: AssertToolAccessArgs,
 ) {
   const actor = await invocationActor(ctx, args)
-  if (ToolNames.isLegacyPlanModeTool(args.name)) {
-    await assertLegacyPlanApproval(ctx, actor, args)
-    return true
-  }
   requireToolRole(args.name, actor.invoker.role)
 
   const current = await currentManifest(ctx, args, actor)
@@ -63,33 +57,10 @@ async function invocationActor(ctx: QueryCtx, args: AssertToolAccessArgs) {
   requireEnabled(session)
   if (session.contextLock) error('Folder sources are being updated', 409)
 
-  return { agent, invoker, session, stream }
+  return { agent, invoker, session }
 }
 
 type ToolActor = Awaited<ReturnType<typeof invocationActor>>
-
-async function assertLegacyPlanApproval(
-  ctx: QueryCtx,
-  actor: ToolActor,
-  args: AssertToolAccessArgs,
-) {
-  const { agent, invoker, session, stream } = actor
-  const canResume = !session.parent && minRole(invoker.role, 'admin')
-    && agent.tools?.includes(PLAN_TOOL_TOGGLE) && args.legacyCallId
-  if (!canResume) error('Tool is no longer enabled', 403)
-  const row = await getProcessingSegmentRow(ctx, stream)
-  const approved = row?.parts.some(value => {
-    const part = value as {
-      type?: string
-      toolCallId?: string
-      state?: string
-      approval?: { approved?: boolean }
-    }
-    return part.type === `tool-${args.name}` && part.toolCallId === args.legacyCallId
-      && part.state === 'approval-responded' && part.approval?.approved === true
-  })
-  if (!approved) error('Tool is no longer enabled', 403)
-}
 
 function requireToolRole(name: string, role: ToolActor['invoker']['role']) {
   const capability = TOOL_CAPABILITIES.find((entry) =>

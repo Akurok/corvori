@@ -187,6 +187,7 @@ function stubPreparation(
       evalResult: { dirty: false },
       requestLog: {},
       messages: [{ role: 'user', content: 'Plan a weekend in Rome.' }],
+      clipWarnings: [],
       resolved: { languageModel: model },
       tools: {
         lookup: tool({
