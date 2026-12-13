@@ -45,13 +45,6 @@ The launcher automatically downloads all the necessary dependencies on first run
 - [Convex](https://github.com/get-convex/convex-backend)
 - [Node.js (pinned to v24)](https://nodejs.org)
 
-Local semantic search, automatic recall and agent memory tools are optional.
-An admin can enable them in **Agent settings → Memories** for all accounts.
-Choose Microsoft Harrier (408 MB) or IBM Granite 311M (347 MB). Model downloads
-require confirmation. Switching rebuilds the index in the background. Disabling
-keeps the downloads and saved memories available for reuse. Keyword search and
-manual editing work without a model.
-
 ## Download
 
 Grab the latest release, unzip it, and start it:

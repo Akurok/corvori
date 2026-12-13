@@ -54,12 +54,14 @@ export async function startModel(
   const state = await settings(ctx)
   if (state?.operation) error('A model operation is already in progress.', 409)
   if (active(state)?.model === model) error('Model already enabled.', 409)
+
   const id = crypto.randomUUID()
   const target = targetIndex(state, model, id)
   const installed = state?.installed ?? []
   if (!download && !installed.includes(target.modelRevision)) {
     error('Confirm the download first.', 409)
   }
+
   const operation: Operation = {
     id,
     target,
@@ -71,6 +73,7 @@ export async function startModel(
     processed: 0,
     scanned: false,
   }
+
   if (state) await ctx.db.patch(state._id, { operation, failure: undefined })
   else await ctx.db.insert('memorySettings', { operation, enabled: false, installed })
   await schedule(ctx, operation)
@@ -205,11 +208,13 @@ async function fail(ctx: MutationCtx, state: State, op: Operation, args: Progres
 export async function progress(ctx: MutationCtx, args: ProgressArgs) {
   const state = await settings(ctx)
   if (!state || !matches(state.operation, args)) return
+
   const op = { ...state.operation, step: args.step + 1 }
   op.attempts = args.transient ? op.attempts + 1 : 0
   if (args.error && (!args.transient || op.attempts > 5)) {
     return fail(ctx, state, op, args)
   }
+
   let installed = state.installed
   if (args.ready) {
     installed = [...new Set([...installed, op.target.modelRevision])]

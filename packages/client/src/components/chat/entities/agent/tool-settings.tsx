@@ -29,7 +29,7 @@ export function ToolSettings({
     availableTools,
   )
 
-  const warning = 'Agent memories are disabled. Set up an embedding model in Memories.'
+  const warning = 'Memories are disabled.'
   const selectable = state?.active ? builtinTools : builtinTools.map(tool =>
     tool.category === 'memory' ? { ...tool, warning } : tool,
   )

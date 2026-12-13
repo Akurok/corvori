@@ -83,7 +83,7 @@ async function prepare({ model, download }: Request, job: Job) {
   } else {
     if (!download) {
       job.status.missing = true
-      throw new Error('Model files are missing or damaged. Confirm a new download.')
+      throw new Error('Model files are missing or damaged.')
     }
     await mkdir(dirname(root), { recursive: true })
     const staging = await mkdtemp(root + '-download-')

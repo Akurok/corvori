@@ -52,10 +52,10 @@ export function MemoryModel({ state }: { state: Status }) {
   const [view, setView] = useState<View>()
   const { active, selected, operation, failure } = state
   const disabled = !active && !operation
+  const setupStatus = operation ? 'Setting up…' : undefined
+
   const choose = () => setView(operation ? 'progress' : 'choose')
-  const setupStatus = operation
-    ? 'Setting up ' + memoryModels[operation.model].label + '…'
-    : undefined
+
   return (
     <>
       {!selected && (
@@ -67,7 +67,7 @@ export function MemoryModel({ state }: { state: Status }) {
             </SettingsAlert.Action>
           )}
         >
-          {setupStatus ?? 'Memories need an embedding model.'}
+          {setupStatus ?? 'Memories require a text embedding model.'}
         </SettingsAlert>
       )}
       {selected && (
@@ -87,7 +87,7 @@ export function MemoryModel({ state }: { state: Status }) {
                 disabled={disabled}
                 onClick={choose}
               >
-                {operation ? 'View progress' : 'Change embedding model'}
+                {operation ? 'View progress' : 'Change model'}
               </RippleButton>
             )}
           </SettingsList.Item>
@@ -169,9 +169,7 @@ function ModelProgress({ state, count }: { state: Status; count?: number | null 
     const failure = state.failure
     return (
       <p role='status'>
-        {failure
-          ? memoryModels[failure.model].label + ' · ' + failure.message
-          : 'Setup stopped.'}
+        {failure ? failure.message : 'Setup stopped.'}
         {failure?.download && (
           <span className='block'>
             Retrying will download {downloadSize(failure.model)}.
@@ -180,11 +178,13 @@ function ModelProgress({ state, count }: { state: Status; count?: number | null 
       </p>
     )
   }
+
   const size = downloadBytes(op.model)
   const indexing = op.phase === 'index'
-  const total = count == null || count < (op.processed ?? 0) ? undefined : count
+  const total = !count || count < (op.processed ?? 0) ? undefined : count
   const downloaded = op.bytes ? op.bytes / size : undefined
   const indexed = total && op.processed != null ? op.processed / total : undefined
+
   return (
     <div role='status' className='grid gap-2 text-sm'>
       <strong>{memoryModels[op.model].label}</strong>
@@ -195,9 +195,7 @@ function ModelProgress({ state, count }: { state: Status; count?: number | null 
           ? 'Downloading · ' + Math.floor(100 * downloaded) + '%'
           : 'Preparing model…'}
       </p>
-      {indexing && (
-        <p>Indexing memories · {op.processed}{total != null ? ' of ' + total : ''}</p>
-      )}
+      {indexing && total && <p>Indexing memories ({op.processed}{' of ' + total})</p>}
       <WavyProgressBar
         key={op.phase}
         aria-label={indexing ? 'Indexing' : 'Downloading'}
@@ -214,15 +212,13 @@ function confirmLabel(state: Status, model: ModelId) {
   if (!state.installed.includes(model)) {
     return 'Download · ' + downloadSize(model)
   }
-  return state.selected === model ? 'Enable' : 'Re-index memories'
+  return state.selected === model ? 'Enable' : 'Switch'
 }
 
 function indexNotice(state: Status, model: ModelId, count?: number | null) {
-  if (count === 0) return
-  if (state.selected === model) return 'Only missing or changed memories need indexing.'
-  if (count == null) return 'All saved memories will be indexed in the background.'
-  if (count === 1) return 'One saved memory will be indexed in the background.'
-  return 'All ' + count + ' saved memories will be indexed in the background.'
+  if (!count) return
+  if (state.selected === model) return 'Updated memories will be re-indexed.' // dprint-ignore
+  return `${count} memor${count === 1 ? 'y' : 'ies'} will be re-indexed in the background.`
 }
 
 function useSetup({ state, view, close }: DialogProps) {
@@ -247,8 +243,8 @@ function useSetup({ state, view, close }: DialogProps) {
     : progress
     ? 'Embedding setup'
     : !state.installed.length
-    ? 'Download an embedding model'
-    : 'Choose an embedding model'
+    ? 'Download a model'
+    : 'Choose a model'
 
   async function submit() {
     setBusy(true)
@@ -262,14 +258,14 @@ function useSetup({ state, view, close }: DialogProps) {
       if (off || operation) close()
       else setStarted(true)
     } catch (err) {
-      setProblem(errorMessage(err) ?? 'Could not update the embedding model.')
+      setProblem(errorMessage(err) ?? 'Could not update the model.')
     } finally {
       setBusy(false)
     }
   }
 
   function actionLabel() {
-    if (off) return 'Disable embeddings'
+    if (off) return 'Disable'
     if (operation) return 'Cancel setup'
     if (!progress) return confirmLabel(state, model)
     if (!failure) return
@@ -295,6 +291,7 @@ function ModelDialog(props: DialogProps) {
   const { model, setModel, count, busy, problem, submit, off, progress, title, label } =
     useSetup(props)
   const notice = indexNotice(state, model, count)
+
   return (
     <Dialog
       open
@@ -308,11 +305,9 @@ function ModelDialog(props: DialogProps) {
       >
         <Dialog.Header className='pb-0'>
           <Dialog.Title>{title}</Dialog.Title>
-          {!progress && (
+          {!progress && off && (
             <Dialog.Description className='text-muted-foreground'>
-              {off
-                ? 'This turns off semantic search, automatic recall and memory tools for every agent and account. Setup will stop. Saved memories and downloads stay on disk.'
-                : 'Choose a text embedding model.'}
+              This feature will be turned off for all accounts.
             </Dialog.Description>
           )}
         </Dialog.Header>
@@ -321,12 +316,6 @@ function ModelDialog(props: DialogProps) {
             <ModelOptions state={state} value={model} onChange={setModel} />
             {notice && <p className='text-muted-foreground text-sm'>{notice}</p>}
           </>
-        )}
-        {!off && state.active && (!progress || state.operation) && (
-          <p className='text-sm'>
-            {memoryModels[state.active.model].label}{' '}
-            stays active until the new index is ready.
-          </p>
         )}
         {problem && <p role='alert' className='text-destructive text-sm'>{problem}</p>}
         <Dialog.Footer>

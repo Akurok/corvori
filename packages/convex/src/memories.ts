@@ -34,26 +34,56 @@ export const applyChanges = authMutation({
   handler: applyMemoryChanges,
 })
 
-export const model = authQuery({ args: {}, handler: modelStatus })
-export const count = authQuery({ args: {}, handler: countMemories })
-export const start = authMutation({ args: startModelArgs.fields, handler: startModel })
-export const disable = authMutation({ args: {}, handler: disableModel })
-export const cancel = authMutation({ args: { id: v.string() }, handler: cancelModel })
-export const retry = authMutation({ args: retryArgs.fields, handler: retryModel })
+export const model = authQuery({
+  args: {},
+  handler: modelStatus
+})
 
-export const _step = internalMutation({ args: operationKey.fields, handler: step })
+export const count = authQuery({
+  args: {},
+  handler: countMemories
+})
+
+export const start = authMutation({
+  args: startModelArgs.fields,
+  handler: startModel
+})
+
+export const disable = authMutation({
+  args: {},
+  handler: disableModel
+})
+
+export const cancel = authMutation({
+  args: { id: v.string() },
+  handler: cancelModel
+})
+
+export const retry = authMutation({
+  args: retryArgs.fields,
+  handler: retryModel
+})
+
+export const _step = internalMutation({
+  args: operationKey.fields,
+  handler: step
+})
+
 export const _operation = internalQuery({
   args: operationKey.fields,
   handler: currentOperation,
 })
+
 export const _progress = internalMutation({
   args: progressArgs.fields,
   handler: progress,
 })
+
 export const _cleanGeneration = internalMutation({
   args: { generation: v.string() },
   handler: cleanGeneration,
 })
+
 export const _searchIndex = internalQuery({
   args: { agentId },
   handler: async (ctx, { agentId }) => {
@@ -64,6 +94,7 @@ export const _searchIndex = internalQuery({
     return record ? index : null
   },
 })
+
 export const _retryIndex = internalMutation({
   args: indexMemoryArgs.fields,
   handler: retryIndex,

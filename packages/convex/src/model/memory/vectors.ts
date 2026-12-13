@@ -115,13 +115,13 @@ export async function installVector(
 ) {
   const item = await workItem(ctx, args.id, args.operation)
   if (!item) return false
+
   const { embedding } = args
   if (
     embedding.length !== memoryModels[item.model].dimensions
     || !embedding.every(Number.isFinite)
-  ) {
-    error('Invalid embedding', 400)
-  }
+  ) error('Invalid embedding', 400)
+
   await ctx.db.patch(args.id, { pending: false, [item.model]: embedding })
   return true
 }
@@ -135,6 +135,7 @@ export async function cleanGeneration(
     state?.selected?.generation === generation
     || state?.operation?.target.generation === generation
   ) return
+
   const rows = await ctx.db.query('memoryVectors').withIndex('by_generation',
     q => q.eq('generation', generation)).take(64)
   for (const row of rows) await ctx.db.delete(row._id)

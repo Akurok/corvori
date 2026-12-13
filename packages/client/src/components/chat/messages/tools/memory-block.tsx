@@ -13,15 +13,12 @@ import { StoredSearchStatus } from './load-full-output'
 import type { ToolRendererProps } from './tool-part-block'
 import { ToolShell } from './tool-shell'
 
+// dprint-ignore
 const labels = {
   add: { idle: 'Add memory', running: 'Adding memory…', done: 'Added memory' },
   edit: { idle: 'Update memory', running: 'Updating memory…', done: 'Updated memory' },
   delete: { idle: 'Delete memory', running: 'Deleting memory…', done: 'Deleted memory' },
-  search: {
-    idle: 'Search memories',
-    running: 'Searching memories…',
-    done: 'Searched memories',
-  },
+  search: { idle: 'Search memories', running: 'Searching memories…', done: 'Searched memories' },
 }
 
 function activity({ part, forceError }: ToolRendererProps, kind: keyof typeof labels) {
