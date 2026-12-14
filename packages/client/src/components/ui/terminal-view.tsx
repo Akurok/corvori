@@ -7,7 +7,7 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 
-import { TERMINAL_BOX, TerminalOutputLoading } from './terminal'
+import { registerTerminalSelection, TERMINAL_BOX, TerminalOutputLoading } from './terminal'
 
 export type TerminalHandle = {
   write: (data: string) => void
@@ -112,6 +112,8 @@ export function TerminalView({
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(container)
+    const unregisterSelection = registerTerminalSelection(container,
+      () => term.getSelection())
 
     let lastWidth = -1
     let lastHeight = -1
@@ -168,6 +170,7 @@ export function TerminalView({
       resizeObserver.disconnect()
       unobserveTheme()
       detachTouch()
+      unregisterSelection()
       term.dispose()
       termRef.current = null
       fitRef.current = null

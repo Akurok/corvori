@@ -1,14 +1,6 @@
-import { cn } from '@/lib/utils'
 import { ChevronRightIcon } from '@/components/ui/icons'
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { cn } from '@/lib/utils'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
 type ContextMenuPoint = { x: number; y: number }
@@ -165,59 +157,58 @@ function ContextMenuRoot({
   const triggerProps: React.HTMLAttributes<HTMLElement> = disabled
     ? {}
     : {
-        onContextMenu(event) {
-          if (event.shiftKey) return
-          const { clientX, clientY } = event
-          const target = event.target === event.currentTarget ? null : event.target // prettier-ignore
-          const fromTouch = hasRecentTouch()
-          // The click position can change which items render. Commit the
-          // popup before the browser decides whether to show its own menu.
-          flushSync(() => {
-            if (!fromTouch) {
-              open(clientX, clientY, target)
-            } else if (!touchCanceledRef.current) {
-              openFromTouch(clientX, clientY, target)
-            }
-          })
-          if (!hasMenuItems(menuRef.current)) return
-          event.preventDefault()
-          if (fromTouch) event.stopPropagation()
-        },
-        onTouchStart(event) {
-          if (event.touches.length !== 1) return clearLongPress()
-          const touch = event.touches[0]
-          const target = event.target === event.currentTarget ? null : event.target // prettier-ignore
-          touchStartRef.current = { x: touch.clientX, y: touch.clientY }
-          touchMenuAttemptedRef.current = false
-          touchCanceledRef.current = false
-          recentTouchUntilRef.current =
-            Date.now() + TOUCH_CONTEXT_MENU_WINDOW_MS
-          clearLongPress()
-          longPressRef.current = setTimeout(() => {
-            openFromTouch(touch.clientX, touch.clientY, target)
-          }, LONG_PRESS_MS)
-        },
-        onTouchMove(event) {
-          const start = touchStartRef.current
-          if (!start || event.touches.length !== 1) return
-          const touch = event.touches[0]
-          if (
-            Math.abs(touch.clientX - start.x) > TOUCH_MOVE_CANCEL ||
-            Math.abs(touch.clientY - start.y) > TOUCH_MOVE_CANCEL
-          ) {
-            touchCanceledRef.current = true
-            clearLongPress()
+      onContextMenu(event) {
+        if (event.shiftKey) return
+        const { clientX, clientY } = event
+        const target = event.target === event.currentTarget ? null : event.target // prettier-ignore
+        const fromTouch = hasRecentTouch()
+        // The click position can change which items render. Commit the
+        // popup before the browser decides whether to show its own menu.
+        flushSync(() => {
+          if (!fromTouch) {
+            open(clientX, clientY, target)
+          } else if (!touchCanceledRef.current) {
+            openFromTouch(clientX, clientY, target)
           }
-        },
-        onTouchEnd() {
-          if (!touchMenuAttemptedRef.current) touchCanceledRef.current = true
-          clearLongPress()
-        },
-        onTouchCancel() {
+        })
+        if (!hasMenuItems(menuRef.current)) return
+        event.preventDefault()
+        if (fromTouch) event.stopPropagation()
+      },
+      onTouchStart(event) {
+        if (event.touches.length !== 1) return clearLongPress()
+        const touch = event.touches[0]
+        const target = event.target === event.currentTarget ? null : event.target // prettier-ignore
+        touchStartRef.current = { x: touch.clientX, y: touch.clientY }
+        touchMenuAttemptedRef.current = false
+        touchCanceledRef.current = false
+        recentTouchUntilRef.current = Date.now() + TOUCH_CONTEXT_MENU_WINDOW_MS
+        clearLongPress()
+        longPressRef.current = setTimeout(() => {
+          openFromTouch(touch.clientX, touch.clientY, target)
+        }, LONG_PRESS_MS)
+      },
+      onTouchMove(event) {
+        const start = touchStartRef.current
+        if (!start || event.touches.length !== 1) return
+        const touch = event.touches[0]
+        if (
+          Math.abs(touch.clientX - start.x) > TOUCH_MOVE_CANCEL
+          || Math.abs(touch.clientY - start.y) > TOUCH_MOVE_CANCEL
+        ) {
           touchCanceledRef.current = true
           clearLongPress()
-        },
-      }
+        }
+      },
+      onTouchEnd() {
+        if (!touchMenuAttemptedRef.current) touchCanceledRef.current = true
+        clearLongPress()
+      },
+      onTouchCancel() {
+        touchCanceledRef.current = true
+        clearLongPress()
+      },
+    }
 
   // Dismissal while open
   useEffect(() => {
@@ -225,8 +216,8 @@ function ContextMenuRoot({
 
     function onScroll(event: Event) {
       const target = event.target
-      const scrollsTrigger =
-        target instanceof Element && target.contains(triggerRef.current)
+      const scrollsTrigger = target instanceof Element
+        && target.contains(triggerRef.current)
       if (target === window || target === document || scrollsTrigger) close()
     }
 
@@ -361,9 +352,7 @@ function ContextMenuPopup({
 }) {
   const { menuRef, show, close } = useContextMenu()
   const [placement, setPlacement] = useState<Placement | null>(null)
-  const [animatedPlacementKey, setAnimatedPlacementKey] = useState<
-    number | null
-  >(null)
+  const [animatedPlacementKey, setAnimatedPlacementKey] = useState<number | null>(null)
 
   useLayoutEffect(() => {
     const el = menuRef.current
@@ -394,8 +383,7 @@ function ContextMenuPopup({
     return watchMenuItems(el, close)
   }, [point, menuRef, show, close])
 
-  const currentPlacement =
-    placement?.anchorKey === point.key ? placement : undefined
+  const currentPlacement = placement?.anchorKey === point.key ? placement : undefined
   const canAnimate = animatedPlacementKey === currentPlacement?.anchorKey
 
   useEffect(() => {
@@ -407,14 +395,16 @@ function ContextMenuPopup({
   }, [currentPlacement])
 
   const origin = currentPlacement
-    ? `${currentPlacement.flipX ? 'right' : 'left'} ${currentPlacement.flipY ? 'bottom' : 'top'}`
+    ? `${currentPlacement.flipX ? 'right' : 'left'} ${
+      currentPlacement.flipY ? 'bottom' : 'top'
+    }`
     : undefined
 
   return (
     <div
       ref={menuRef}
       data-context-menu
-      role="menu"
+      role='menu'
       style={{
         position: 'fixed',
         left: currentPlacement?.x ?? 0,
@@ -435,6 +425,54 @@ function ContextMenuPopup({
   )
 }
 
+type MenuItemPreviewHandler = (active: boolean, source?: unknown) => void
+
+function useMenuItemPreview(
+  onPreviewChange: MenuItemPreviewHandler | undefined,
+  disabled: boolean | undefined,
+) {
+  const stateRef = useRef({
+    hovered: false,
+    focused: false,
+    notify: null as MenuItemPreviewHandler | null,
+  })
+
+  const sync = useCallback(
+    (patch?: { hovered?: boolean; focused?: boolean }) => {
+      const state = stateRef.current
+      if (patch?.hovered !== undefined) state.hovered = patch.hovered
+      if (patch?.focused !== undefined) state.focused = patch.focused
+      const active = !disabled && (state.hovered || state.focused)
+      const next = active ? (onPreviewChange ?? null) : null
+      if (state.notify === next) return
+      const prev = state.notify
+      state.notify = next
+      prev?.(false, stateRef)
+      next?.(true, stateRef)
+    },
+    [disabled, onPreviewChange],
+  )
+
+  useEffect(() => sync(), [sync])
+
+  useEffect(
+    () => () => {
+      const prev = stateRef.current.notify
+      stateRef.current.notify = null
+      prev?.(false, stateRef)
+    },
+    [],
+  )
+
+  const reset = useCallback(() => {
+    stateRef.current.hovered = false
+    stateRef.current.focused = false
+    stateRef.current.notify = null
+  }, [])
+
+  return { sync, reset }
+}
+
 function ContextMenuItem({
   children,
   onSelect,
@@ -445,30 +483,32 @@ function ContextMenuItem({
 }: {
   children: React.ReactNode
   onSelect?: () => void
-  onPreviewChange?: (active: boolean) => void
+  onPreviewChange?: MenuItemPreviewHandler
   variant?: 'default' | 'destructive'
   disabled?: boolean
   className?: string
 }) {
   const { close } = useContextMenu()
+  const { sync, reset } = useMenuItemPreview(onPreviewChange, disabled)
   return (
     <button
-      type="button"
-      role="menuitem"
+      type='button'
+      role='menuitem'
       disabled={disabled}
-      onPointerEnter={() => onPreviewChange?.(true)}
-      onPointerLeave={() => onPreviewChange?.(false)}
-      onFocus={() => onPreviewChange?.(true)}
-      onBlur={() => onPreviewChange?.(false)}
+      onPointerEnter={() => sync({ hovered: true })}
+      onPointerLeave={() => sync({ hovered: false })}
+      onFocus={() => sync({ focused: true })}
+      onBlur={() => sync({ focused: false })}
       onClick={() => {
         if (disabled) return
+        reset()
         onSelect?.()
         close()
       }}
       className={cn(
         'hover:bg-m3-surface-container-high relative flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-hidden select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
-        variant === 'destructive' &&
-          'text-destructive hover:bg-destructive/10 [&_svg]:text-destructive',
+        variant === 'destructive'
+          && 'text-destructive hover:bg-destructive/10 [&_svg]:text-destructive',
         className,
       )}
     >
@@ -477,13 +517,7 @@ function ContextMenuItem({
   )
 }
 
-function ContextMenuSub({
-  children,
-  onClose,
-}: {
-  children: React.ReactNode
-  onClose?: () => void
-}) {
+function ContextMenuSub({ children }: { children: React.ReactNode }) {
   const coordinator = useContext(SubCoordinatorContext)
   const [id] = useState(() => ++subIdSeq)
 
@@ -503,8 +537,7 @@ function ContextMenuSub({
     clearCloseTimer()
     coordinator?.deactivate(id)
     setOpen(false)
-    onClose?.()
-  }, [clearCloseTimer, coordinator, id, onClose])
+  }, [clearCloseTimer, coordinator, id])
 
   function openNow() {
     clearCloseTimer()
@@ -534,7 +567,7 @@ function ContextMenuSub({
     <ContextMenuSubContext.Provider
       value={{ open, openKey, triggerRef, closeNow, closeSoon, openNow }}
     >
-      <div role="none" className="relative" onPointerLeave={closeSoonForMouse}>
+      <div role='none' className='relative' onPointerLeave={closeSoonForMouse}>
         {children}
       </div>
     </ContextMenuSubContext.Provider>
@@ -556,9 +589,9 @@ function ContextMenuSubTrigger({
   return (
     <button
       ref={triggerRef}
-      type="button"
-      role="menuitem"
-      aria-haspopup="menu"
+      type='button'
+      role='menuitem'
+      aria-haspopup='menu'
       aria-expanded={open}
       disabled={disabled}
       onPointerDown={(event) => {
@@ -583,7 +616,7 @@ function ContextMenuSubTrigger({
       )}
     >
       {children}
-      <ChevronRightIcon className="ml-auto" />
+      <ChevronRightIcon className='ml-auto' />
     </button>
   )
 }
@@ -602,8 +635,7 @@ function ContextMenuSubContent({
   children: React.ReactNode
   className?: string
 }) {
-  const { open, openKey, triggerRef, closeNow, closeSoon, openNow } =
-    useContextMenuSub()
+  const { open, openKey, triggerRef, closeNow, closeSoon, openNow } = useContextMenuSub()
   const ref = useRef<HTMLDivElement>(null)
   const [placement, setPlacement] = useState<SubPlacement | null>(null)
   const [animatedOpenKey, setAnimatedOpenKey] = useState<number | null>(null)
@@ -623,18 +655,17 @@ function ContextMenuSubContent({
 
     const rect = el.getBoundingClientRect()
 
-    const spaceRight =
-      window.innerWidth - VIEWPORT_PAD - triggerRect.right - SUBMENU_OFFSET
+    const spaceRight = window.innerWidth - VIEWPORT_PAD - triggerRect.right
+      - SUBMENU_OFFSET
     const spaceLeft = triggerRect.left - VIEWPORT_PAD - SUBMENU_OFFSET
     const opensRight = rect.width <= spaceRight || spaceRight >= spaceLeft
     const maxWidth = Math.max(0, opensRight ? spaceRight : spaceLeft)
     const width = Math.min(rect.width, maxWidth)
 
-    const top =
-      Math.min(
-        Math.max(VIEWPORT_PAD, triggerRect.top - 4),
-        window.innerHeight - rect.height - VIEWPORT_PAD,
-      ) - triggerRect.top
+    const top = Math.min(
+      Math.max(VIEWPORT_PAD, triggerRect.top - 4),
+      window.innerHeight - rect.height - VIEWPORT_PAD,
+    ) - triggerRect.top
 
     const left = opensRight
       ? triggerRect.width + SUBMENU_OFFSET
@@ -644,8 +675,7 @@ function ContextMenuSubContent({
     return watchMenuItems(el, closeNow)
   }, [open, openKey, triggerRef, closeNow])
 
-  const currentPlacement =
-    placement?.openKey === openKey ? placement : undefined
+  const currentPlacement = placement?.openKey === openKey ? placement : undefined
   const currentOpenKey = currentPlacement?.openKey
   const canAnimate = animatedOpenKey === currentOpenKey
 
@@ -663,7 +693,7 @@ function ContextMenuSubContent({
     <div
       ref={ref}
       data-context-menu
-      role="menu"
+      role='menu'
       style={{
         position: 'absolute',
         left: currentPlacement?.left ?? `calc(100% + ${SUBMENU_OFFSET}px)`,
@@ -695,7 +725,7 @@ function ContextMenuSubContent({
 function ContextMenuSeparator({ className }: { className?: string }) {
   return (
     <div
-      role="separator"
+      role='separator'
       className={cn('bg-border -mx-1 my-1 h-px', className)}
     />
   )

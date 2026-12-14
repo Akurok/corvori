@@ -2,10 +2,7 @@ import { isNoteBoundaryRow } from '@/lib/chat/note-rows'
 import type { MessageRow } from '@/lib/chat/rows'
 import { isTranscriptDividerRow } from '@/lib/chat/sender-groups'
 
-import {
-  MESSAGE_MENU_TRIGGER,
-  forwardMessageMenuMouse,
-} from '../context-menu/forward-message-menu'
+import { forwardMessageMenuMouse, MESSAGE_MENU_TRIGGER } from '../context-menu/forward-message-menu'
 import { MessageMenuSpace } from './nearby-message-menu'
 
 type MessageMenuGapProps = {
@@ -28,13 +25,11 @@ export function MessageMenuGap({
   }
 
   const own = <GapTrigger rowKey={row.key} />
-  const other = (
-    <GapTrigger rowKey={adjacent.key} side={trailing ? 'next' : 'previous'} />
-  )
+  const other = <GapTrigger rowKey={adjacent.key} side={trailing ? 'next' : 'previous'} />
   const split = row.messageId !== adjacent.messageId
 
   return (
-    <div aria-hidden className="grid auto-rows-fr" style={style}>
+    <div aria-hidden className='grid auto-rows-fr' style={style}>
       {split && !trailing && other}
       {own}
       {split && trailing && other}
@@ -43,6 +38,7 @@ export function MessageMenuGap({
 }
 
 function shareMessageSpace(row: MessageRow, adjacent: MessageRow) {
+  if (row.kind === 'header' || adjacent.kind === 'header') return false
   if (isNoteBoundaryRow(row) || isNoteBoundaryRow(adjacent)) return false
   if (isTranscriptDividerRow(row) || isTranscriptDividerRow(adjacent)) {
     return false
@@ -61,12 +57,11 @@ type GapTriggerProps = {
 function GapTrigger({ rowKey, side }: GapTriggerProps) {
   function findTrigger(target: HTMLElement) {
     const own = target.closest('[data-slot="virtualized-item"]')
-    const row =
-      side === 'previous'
-        ? own?.previousElementSibling
-        : side === 'next'
-          ? own?.nextElementSibling
-          : own
+    const row = side === 'previous'
+      ? own?.previousElementSibling
+      : side === 'next'
+      ? own?.nextElementSibling
+      : own
     // Virtualization can leave a nonadjacent row as the immediate DOM sibling.
     if (row?.getAttribute('data-row-key') !== rowKey) return null
     return row.querySelector(MESSAGE_MENU_TRIGGER)

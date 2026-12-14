@@ -182,6 +182,54 @@ async function mockClosingShellStream(page: Page, output: string) {
   }, output)
 }
 
+test('copies the selected xterm output from the message menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 1200 })
+  await page.addInitScript(() => {
+    let clipboard = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value: string) => {
+          clipboard = value
+        },
+        readText: async () => clipboard,
+      },
+    })
+  })
+  await mockClosingShellStream(page, 'Test input: first line\r\nsecond line\r\n')
+  await page.goto('/?fixture=notes&id=notes&shellReports&interactiveShell')
+  const terminal = page.locator('[data-tool-call-id="user"] .xterm')
+  const rows = terminal.locator('.xterm-rows > div')
+  const first = rows.nth(0)
+  const second = rows.nth(1)
+  await expect(first).toHaveText('Test input: first line')
+  await expect(second).toHaveText('second line')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  await terminal.evaluate((element) => {
+    // Some browsers do not expose xterm's helper textarea selection to the page.
+    element.parentElement!.addEventListener('contextmenu', () => {
+      element.querySelector('textarea')?.setSelectionRange(0, 0)
+    })
+  })
+
+  const start = (await first.boundingBox())!
+  const end = (await second.boundingBox())!
+  const y = start.y + start.height / 2
+  await page.mouse.move(start.x + 2, y)
+  await page.mouse.down()
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await page.mouse.click(start.x + 12, y, { button: 'right' })
+
+  await expect(page.getByRole('menuitem', { name: 'Delete Message' })).toBeVisible()
+  const copy = page.getByRole('menuitem', { name: 'Copy Selection' })
+  await expect(copy).toBeVisible()
+  await copy.click()
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied).toMatch(/^Test input: first line\r?\nsecond line$/)
+})
+
 test('keeps the last live terminal snapshot when a job exits while collapsed', async ({ page }) => {
   const output = 'Test input: streamed log\r\n'
   await mockClosingShellStream(page, output)

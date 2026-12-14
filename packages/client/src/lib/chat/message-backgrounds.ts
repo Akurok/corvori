@@ -78,33 +78,3 @@ export function messageBackgroundGroup(row?: MessageRow) {
   if (isNoteBoundaryRow(row)) return row.noteSurfaceId
   return row.senderGroupId ?? row.messageId
 }
-
-/** Snapshots every loaded member, including folded rows, in transcript order. */
-export function avatarGroupSelection(
-  rows: readonly MessageRow[],
-  ids: readonly string[],
-  headerId: string,
-) {
-  const members = new Set<string>()
-  let noteCount = 0
-  for (const row of rows) {
-    // Group actions use sender membership for notes and detached headers.
-    const group = row.kind === 'header'
-      ? (row.summary ? undefined : row.messageId)
-      : isNoteBoundaryRow(row)
-      ? row.senderGroupId
-      : messageBackgroundGroup(row)
-    if (group !== headerId) continue
-    members.add(row.messageId)
-    if (row.kind === 'hidden') noteCount++
-  }
-  const messageIds = ids.filter((id) => members.has(id))
-  if (messageIds.length < 2) return
-  const first = ids.indexOf(messageIds[0]!)
-  const last = ids.indexOf(messageIds.at(-1)!)
-  return {
-    messageIds,
-    noteCount,
-    includesGap: last - first + 1 > messageIds.length,
-  }
-}

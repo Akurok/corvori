@@ -1,5 +1,4 @@
 import type { MessageRecord } from '@/lib/chat'
-import type { avatarGroupSelection } from '@/lib/chat/message-backgrounds'
 import { groupPartAddresses, isRenderablePartGroup } from '@/lib/chat/parts'
 import type { MessageRow, SegmentGroups } from '@/lib/chat/rows'
 import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs } from '@cv/convex/validators/messages'
@@ -46,14 +45,43 @@ type TargetOptions = {
   record?: MessageRecord
   slices: SegmentGroups[]
   scope: GroupScope | null
-  senderGroup?: ReturnType<typeof avatarGroupSelection>
   tile?: HTMLElement
-  headerThinking?: boolean
 }
 
 export type DeletionSelection = {
   highlight: NonNullable<MessageHighlightValue['target']>
   deletion: DeletionTarget | null
+}
+
+export type DeletionResult = DeletionSelection & {
+  wholeMessage?: DeletionSelection
+}
+
+/** Creates a whole-message deletion target with a full-message highlight. */
+export function createWholeMessageSelection(
+  messageId: string,
+  record?: MessageRecord,
+): DeletionSelection {
+  return {
+    highlight: { messageIds: new Set([messageId]) },
+    deletion: {
+      kind: 'message',
+      messageId,
+      label: record?.type === 'contextReset' ? 'Delete' : 'Delete Message',
+      noun: record?.type ? 'block' : 'message',
+    },
+  }
+}
+
+/** Pairs a scoped deletion with Delete Message, or falls back when unavailable. */
+export function withWholeMessage(
+  selection: DeletionSelection,
+  wholeMessage: DeletionSelection,
+): DeletionResult {
+  if (!selection.deletion) {
+    return { ...wholeMessage, highlight: selection.highlight }
+  }
+  return { ...selection, wholeMessage }
 }
 
 /** Captures both the overlay and its destructive action from the same menu hit. */
@@ -64,40 +92,12 @@ export function resolveDeletionTarget({
   slices,
   scope,
   tile,
-  senderGroup,
-  headerThinking,
-}: TargetOptions): DeletionSelection & { wholeMessage?: DeletionSelection } {
-  if (senderGroup) {
-    const { messageIds, includesGap, noteCount } = senderGroup
-    const deletion: DeletionTarget = {
-      kind: 'group',
-      messageId: messageIds[0]!,
-      messageIds,
-      noteCount,
-      hasLaterParts: includesGap,
-      label: 'Delete Group',
-      noun: 'group',
-    }
-    return { highlight: { messageIds: new Set(messageIds) }, deletion }
-  }
-
+}: TargetOptions): DeletionResult {
   const messageId = message.id
+  const wholeMessage = createWholeMessageSelection(messageId, record)
   const messageSelection: DeletionSelection = {
     highlight: highlightTargetForRow(messageId, null),
-    deletion: {
-      kind: 'message',
-      messageId,
-      label: record?.type === 'contextReset' ? 'Delete' : 'Delete Message',
-      noun: record?.type ? 'block' : 'message',
-    },
-  }
-
-  const thought = headerThinking && row.kind === 'header'
-    ? row.reasoning
-    : undefined
-  if (thought?.messageId === messageId) {
-    scope = thought
-    messageSelection.highlight = { messageIds: new Set([messageId]) }
+    deletion: wholeMessage.deletion,
   }
 
   const { slice, group, hasDistinctBlock } = resolveMessageMenuScope(
@@ -142,10 +142,13 @@ export function resolveDeletionTarget({
           || hasLaterParts(scope.segmentIndex, scope.groupIndex),
       }
       : null
-    return { highlight: { attachment: tile }, deletion }
+    return withWholeMessage(
+      { highlight: { attachment: tile }, deletion },
+      wholeMessage,
+    )
   }
 
-  const isHeaderThought = thought?.messageId === messageId
+  const isHeaderThought = row.kind === 'header'
     && group?.type === 'single'
     && isReasoningUIPart(group.part)
 
@@ -184,13 +187,11 @@ export function resolveDeletionTarget({
       highlight: {
         messageId,
         ...scope,
-        ...(row.kind === 'header' && { surface: 'header' as const }),
+        ...(isHeaderThought && { surface: 'header' as const }),
       },
       deletion,
     }
-    if (!isHeaderThought) return block
-    if (!deletion) return { ...messageSelection, highlight: block.highlight }
-    return { ...block, wholeMessage: messageSelection }
+    return isHeaderThought ? block : withWholeMessage(block, wholeMessage)
   }
 
   return messageSelection

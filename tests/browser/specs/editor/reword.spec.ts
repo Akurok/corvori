@@ -14,7 +14,7 @@ async function openReword(page: Page, selectionText = 'Change this.') {
     selection.addRange(range)
   })
   await selected.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Reword', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Reword Selection', exact: true }).click()
   return page.getByRole('dialog', { name: 'Reword', exact: true })
 }
 

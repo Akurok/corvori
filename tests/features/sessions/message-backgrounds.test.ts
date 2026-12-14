@@ -1,4 +1,4 @@
-import { avatarGroupSelection, messageBackgroundRanges } from '@/lib/chat/message-backgrounds'
+import { messageBackgroundRanges } from '@/lib/chat/message-backgrounds'
 import { groupNoteRows, projectNoteRows } from '@/lib/chat/note-rows'
 import { buildRows } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
@@ -75,20 +75,15 @@ test.each([false, true])(
       ['other', 'noteBeforeSummary'],
       ['last', 'noteTrailing'],
     ])
-    const selection = avatarGroupSelection(transcript(true), ids, 'first')
-    expect(selection).toEqual({
-      messageIds: ['first', 'note1', 'note2', 'second', 'third'],
-      includesGap: false,
-      noteCount: 2,
-    })
-    expect(messageBackgroundRanges(rows, new Set(selection!.messageIds)))
+    const selection = new Set(['first', 'note1', 'note2', 'second', 'third'])
+    expect(messageBackgroundRanges(rows, selection))
       .toMatchObject([{
         first: ranges[0].first,
         last: ranges[0].last - 1,
         paletteMessageId: 'first',
       }])
     expect(
-      messageBackgroundRanges(rows, new Set(selection!.messageIds), {
+      messageBackgroundRanges(rows, selection, {
         includeHeaders: true,
       }),
     ).toMatchObject([{
@@ -102,7 +97,6 @@ test.each([false, true])(
 
 test('uses separate surfaces for repeated headers when grouping is off', () => {
   const rows = projectNoteRows(transcript(false), new Set(['notes:note1']))
-  expect(avatarGroupSelection(transcript(false), ids, 'first')).toBeUndefined()
   const ranges = messageBackgroundRanges(rows)
   expect(ranges.map(({ paletteMessageId }) => paletteMessageId)).toEqual([
     'first',

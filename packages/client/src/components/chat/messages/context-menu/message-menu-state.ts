@@ -1,14 +1,10 @@
-import { extractTextFromMessage, isEditableMessage } from '@/lib/chat'
 import type { MessageRecord } from '@/lib/chat'
-import { type PartAddress, isRenderablePartGroup } from '@/lib/chat/parts'
-import type { MessageRow, SegmentGroups } from '@/lib/chat/rows'
-import {
-  type UIMessage,
-  isFileUIPart,
-  isReasoningUIPart,
-  isTextUIPart,
-  isToolUIPart,
-} from 'ai'
+import { extractTextFromMessage, isEditableMessage } from '@/lib/chat'
+import { isRenderablePartGroup, type PartAddress } from '@/lib/chat/parts'
+import type { SegmentGroups } from '@/lib/chat/rows'
+import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart, type UIMessage } from 'ai'
+
+import type { HighlightTarget } from '../message-highlight-context'
 
 /** Which group the menu acts on, or null for message-wide. */
 export type GroupScope = { segmentIndex: number; groupIndex: number }
@@ -21,10 +17,10 @@ type TextBlock = {
 const multipleRenderableGroups = new WeakMap<SegmentGroups[], boolean>()
 
 export type MenuState = {
+  multiGroup: boolean
   edit: {
     block?: TextBlock
     messageText?: string
-    submenu: boolean
   }
   copy: {
     blockText?: string
@@ -33,15 +29,25 @@ export type MenuState = {
   retry: boolean
 }
 
-export function resolveHeaderScope(
-  row: MessageRow,
-  target: Element | null,
-): GroupScope | null {
-  if (row.kind !== 'header' || !row.reasoning) return null
-  if (!target?.closest('[data-reasoning-address]')) return null
-
-  const { segmentIndex, groupIndex } = row.reasoning
-  return { segmentIndex, groupIndex }
+/** Resolves the rendered text block target(s) copied or edited by message actions. */
+export function textBlockHighlight(
+  messageId: string,
+  slices: SegmentGroups[],
+): HighlightTarget | { targets: HighlightTarget[] } | null {
+  const targets: HighlightTarget[] = []
+  for (const slice of slices) {
+    for (const [groupIndex, group] of slice.groups.entries()) {
+      if (group.type !== 'single' || !isTextUIPart(group.part)) continue
+      if (!group.part.text.trim()) continue
+      targets.push({
+        messageId,
+        segmentIndex: slice.segmentIndex,
+        groupIndex,
+      })
+    }
+  }
+  if (!targets.length) return null
+  return targets.length === 1 ? targets[0]! : { targets }
 }
 
 /** Resolves the selected group and whether the menu can target a block. */
@@ -58,10 +64,9 @@ export function resolveMessageMenuScope(
   const isReasoningBlock = Boolean(blockPart && isReasoningUIPart(blockPart))
   const hasBlockLevelStructure = hasBlockLevelParts(parts)
   const multiGroup = hasMultipleRenderableGroups(slices)
-  const hasDistinctBlock =
-    multiGroup &&
-    group !== undefined &&
-    (hasBlockLevelStructure || isReasoningBlock)
+  const hasDistinctBlock = multiGroup
+    && group !== undefined
+    && (hasBlockLevelStructure || isReasoningBlock)
 
   return {
     slice,
@@ -96,43 +101,40 @@ export function getMessageContextMenuState(
   scope: GroupScope | null,
   canMutate: boolean,
 ): MenuState {
-  const messageText =
-    record?.type === 'contextReset'
-      ? '/new'
-      : extractTextFromMessage(message) || undefined
+  const messageText = record?.type === 'contextReset'
+    ? '/new'
+    : extractTextFromMessage(message) || undefined
 
   const { group, blockPart, multiGroup, hasBlockLevelStructure } =
     resolveMessageMenuScope(message.parts, slices, scope)
 
   const blockText = getCopyableBlockText(blockPart)
   // Skip "Copy Block" when it would copy exactly the same text as "Copy Message"
-  const canCopyBlock =
-    multiGroup && blockText !== undefined && blockText !== messageText
+  const canCopyBlock = multiGroup && blockText !== undefined && blockText !== messageText
 
-  const editBlock =
-    hasBlockLevelStructure &&
-    scope &&
-    group?.type === 'single' &&
-    blockPart &&
-    isTextUIPart(blockPart)
-      ? {
-          text: blockPart.text,
-          address: { segmentIndex: scope.segmentIndex, partIndex: group.index },
-        }
-      : undefined
+  const editBlock = multiGroup
+      && hasBlockLevelStructure
+      && scope
+      && group?.type === 'single'
+      && blockPart
+      && isTextUIPart(blockPart)
+    ? {
+      text: blockPart.text,
+      address: { segmentIndex: scope.segmentIndex, partIndex: group.index },
+    }
+    : undefined
 
   const availableEditBlock = canMutate ? editBlock : undefined
-  const editMessageText = messageText && isEditableMessage(message) ? messageText : undefined // prettier-ignore
+  const editMessageText = messageText && isEditableMessage(message)
+    ? messageText
+    : undefined // prettier-ignore
   const availableEditMessageText = canMutate ? editMessageText : undefined
 
   return {
+    multiGroup,
     edit: {
       block: availableEditBlock,
       messageText: availableEditMessageText,
-      submenu:
-        multiGroup &&
-        hasBlockLevelStructure &&
-        Boolean(availableEditBlock || availableEditMessageText),
     },
     copy: {
       blockText: canCopyBlock ? blockText : undefined,

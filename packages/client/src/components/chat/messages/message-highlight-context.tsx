@@ -13,14 +13,18 @@ export type HighlightTarget = {
   /** The block to highlight, or null to highlight the whole message. */
   groupIndex: number | null
   surface?: 'header' | 'background'
+  /** Measure the element's own surface bounds instead of adding outer padding. */
+  fit?: 'surface'
 }
 
 type MeasuredSelection = HighlightTarget | { attachment: HTMLElement }
+type MultiTargetSelection = { targets: readonly HighlightTarget[] }
 type MessageGroupSelection = { messageIds: ReadonlySet<string> }
 type TextSelection = { range: Range; dismissOnClick?: true }
 
 type SurfaceSelection =
   | MeasuredSelection
+  | MultiTargetSelection
   | MessageGroupSelection
   | { workId: string }
 
@@ -32,8 +36,9 @@ export type MessageHighlightValue = {
   registerElement: (target: HighlightTarget, element: HTMLElement) => () => void
 }
 
-export const [MessageHighlightContext, useMessageHighlight] =
-  createOptionalContext<MessageHighlightValue>()
+export const [MessageHighlightContext, useMessageHighlight] = createOptionalContext<
+  MessageHighlightValue
+>()
 
 export type HighlightElements = Map<HTMLElement, HighlightTarget>
 
@@ -71,24 +76,77 @@ function resolveHighlightTarget(target: HighlightTargetInput): HighlightTarget {
   return { messageId: target, segmentIndex: null, groupIndex: null }
 }
 
-function useResolvedHighlightTarget(targetInput: HighlightTargetInput) {
-  const { messageId, segmentIndex, groupIndex, surface } =
-    resolveHighlightTarget(targetInput)
+function useResolvedHighlightTarget(targetInput: HighlightTargetInput | null) {
+  const resolved = targetInput ? resolveHighlightTarget(targetInput) : null
+  const messageId = resolved?.messageId
+  const segmentIndex = resolved?.segmentIndex ?? null
+  const groupIndex = resolved?.groupIndex ?? null
+  const surface = resolved?.surface
+  const fit = resolved?.fit
   return useMemo(
-    () => ({ messageId, segmentIndex, groupIndex, surface }),
-    [messageId, segmentIndex, groupIndex, surface],
+    () =>
+      messageId === undefined
+        ? null
+        : { messageId, segmentIndex, groupIndex, surface, fit },
+    [messageId, segmentIndex, groupIndex, surface, fit],
   )
 }
 
-/** Registers an element for a highlight target. */
-export function useMessageHighlightRef(targetInput: HighlightTargetInput) {
+type RegisteredRef = {
+  element: HTMLElement
+  target: HighlightTarget
+  unregister: () => void
+}
+
+/** Registers a single element for a highlight target while active. */
+export function useMessageHighlightRef(
+  targetInput: HighlightTargetInput | null,
+) {
   const registerElement = useMessageHighlight()?.registerElement
   const target = useResolvedHighlightTarget(targetInput)
+  const targetRef = useRef(target)
+  const elementRef = useRef<HTMLElement | null>(null)
+  const registeredRef = useRef<RegisteredRef | null>(null)
+
+  const sync = useCallback(() => {
+    const element = elementRef.current
+    const current = targetRef.current
+    const prev = registeredRef.current
+    if (prev && prev.element === element && prev.target === current) return
+    prev?.unregister()
+    registeredRef.current = null
+    if (!element || !current || !registerElement) return
+    registeredRef.current = {
+      element,
+      target: current,
+      unregister: registerElement(current, element),
+    }
+  }, [registerElement])
+
+  useLayoutEffect(() => {
+    targetRef.current = target
+    sync()
+  }, [target, sync])
+
+  useLayoutEffect(
+    () => () => {
+      registeredRef.current?.unregister()
+      registeredRef.current = null
+    },
+    [],
+  )
+
   return useCallback(
     (element: HTMLElement | null) => {
-      if (element) return registerElement?.(target, element)
+      elementRef.current = element
+      sync()
+      if (!element) return
+      return () => {
+        if (elementRef.current === element) elementRef.current = null
+        sync()
+      }
     },
-    [registerElement, target],
+    [sync],
   )
 }
 
@@ -97,9 +155,10 @@ export function useMessageHighlightMenu(
 ) {
   const setTarget = useMessageHighlight()?.setTarget
   const target = useMemo(
-    () => typeof targetInput === 'string'
-      ? resolveHighlightTarget(targetInput)
-      : targetInput,
+    () =>
+      typeof targetInput === 'string'
+        ? resolveHighlightTarget(targetInput)
+        : targetInput,
     [targetInput],
   )
   const ownedTarget = useRef<HighlightSelection | null>(null)
@@ -137,9 +196,8 @@ export const MESSAGE_HIGHLIGHT_PADDING = 12
 
 function keyForTarget(target: HighlightTarget): string {
   if (target.groupIndex === null) return `${target.messageId}:message`
-  return `${target.messageId}:s${
-    target.segmentIndex ?? 0
-  }:${target.groupIndex}${target.surface ? ':header' : ''}`
+  const surface = target.surface ? `:${target.surface}` : ''
+  return `${target.messageId}:s${target.segmentIndex ?? 0}:${target.groupIndex}${surface}`
 }
 
 export function MessageHighlightProvider({
@@ -173,7 +231,15 @@ export function MessageHighlightProvider({
   }, [target])
 
   useLayoutEffect(() => {
-    if (!target || 'range' in target || 'messageIds' in target || 'workId' in target) return
+    if (
+      !target
+      || 'range' in target
+      || 'messageIds' in target
+      || 'workId' in target
+      || 'targets' in target
+    ) {
+      return
+    }
 
     const dismissOnOutsidePress = (event: PointerEvent) => {
       const hit = event.target
@@ -185,8 +251,7 @@ export function MessageHighlightProvider({
     }
 
     window.addEventListener('pointerdown', dismissOnOutsidePress, true)
-    return () =>
-      window.removeEventListener('pointerdown', dismissOnOutsidePress, true)
+    return () => window.removeEventListener('pointerdown', dismissOnOutsidePress, true)
   }, [target])
 
   const value = useMemo(
@@ -255,8 +320,8 @@ function useHighlightRects(
     const ranges = selectionRanges?.current?.children
     const useMeasuredTarget = detachedHeader || !ranges?.length
     const measured = useMeasuredTarget && target && elementsRef
-      ? measureTarget(target, elementsRef.current)
-      : null
+      ? measureSelection(target, elementsRef.current)
+      : []
     const next = container ? highlightRects(container, ranges, measured) : []
     setRects((current) => (sameRects(current, next) ? current : next))
   })
@@ -286,7 +351,7 @@ function useHighlightRects(
     const frame = requestAnimationFrame(() => {
       if (root.current) observer.observe(root.current)
       if (target && elementsRef) {
-        for (const element of getTargetElements(target, elementsRef.current)) {
+        for (const element of getSelectionElements(target, elementsRef.current)) {
           observer.observe(element)
         }
       }
@@ -320,14 +385,14 @@ function useHighlightRects(
 function highlightRects(
   container: HTMLElement,
   ranges: HTMLCollection | undefined,
-  measured: HighlightRect | null,
+  measured: readonly HighlightRect[],
 ) {
   const rects = []
   for (const range of Array.from(ranges ?? [])) {
     const bounds = measureSurface(range)
     if (bounds) rects.push(bounds)
   }
-  if (measured) rects.push(measured)
+  rects.push(...measured)
   if (!rects.length) return rects
   const origin = container.getBoundingClientRect()
   return rects.map((bounds) => ({
@@ -379,6 +444,30 @@ function getTargetElements(
     .map(([element]) => element)
 }
 
+function getSelectionElements(
+  selection: MeasuredSelection | MultiTargetSelection,
+  elements: Map<HTMLElement, HighlightTarget>,
+): HTMLElement[] {
+  if (!('targets' in selection)) return getTargetElements(selection, elements)
+  return selection.targets.flatMap((target) => getTargetElements(target, elements))
+}
+
+function measureSelection(
+  selection: MeasuredSelection | MultiTargetSelection,
+  elements: Map<HTMLElement, HighlightTarget>,
+): HighlightRect[] {
+  if (!('targets' in selection)) {
+    const rect = measureTarget(selection, elements)
+    return rect ? [rect] : []
+  }
+  const rects: HighlightRect[] = []
+  for (const target of selection.targets) {
+    const rect = measureTarget(target, elements)
+    if (rect) rects.push(rect)
+  }
+  return rects
+}
+
 function measureTarget(
   target: MeasuredSelection,
   elements: Map<HTMLElement, HighlightTarget>,
@@ -387,7 +476,11 @@ function measureTarget(
 
   const matching = getTargetElements(target, elements)
   const surface = matching[0]
-  if (surface?.isConnected && elements.get(surface)?.surface === 'background') {
+  const registered = surface ? elements.get(surface) : undefined
+  if (
+    surface?.isConnected
+    && (registered?.surface === 'background' || registered?.fit === 'surface')
+  ) {
     return measureSurface(surface)
   }
 
@@ -395,7 +488,9 @@ function measureTarget(
   if (!bounds) return null
 
   const rect = padHighlightBounds(bounds)
-  if (target.groupIndex === null || target.surface === 'header') return rect
+  if (target.groupIndex === null || target.surface === 'header') {
+    return rect
+  }
   if (!surface?.isConnected) return rect
 
   const centerY = (bounds.top + bounds.bottom) / 2

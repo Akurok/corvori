@@ -17,7 +17,6 @@ export type MessageHeaderProps = {
   sender: MessageSender
   role: MessageRole
   avatarRef?: React.Ref<HTMLDivElement>
-  labelRef?: React.Ref<HTMLDivElement>
   recalledMemories?: MemoryExcerpt[]
   /** Content rendered inline after the name. */
   extra?: React.ReactNode
@@ -42,7 +41,6 @@ export function MessageHeader({
   sender,
   role,
   avatarRef,
-  labelRef,
   extra,
   recalledMemories,
   timestamp,
@@ -64,7 +62,7 @@ export function MessageHeader({
 
   const label = extra
     ? (
-      <div ref={labelRef} className='flex min-w-0 items-baseline gap-x-2'>
+      <div className='flex min-w-0 items-baseline gap-x-2'>
         {name}
         {extra}
       </div>

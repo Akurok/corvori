@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
 async function mockClipboard(page: Page) {
   await page.addInitScript(() => {
@@ -20,17 +20,13 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const readOnly of [false, true]) {
-  test(`the message context menu omits Scripts (read only: ${readOnly})`, async ({
-    page,
-  }) => {
+  test(`the message context menu omits Scripts (read only: ${readOnly})`, async ({ page }) => {
     if (readOnly) await page.getByLabel('Read only').check()
     await page.getByTestId('message').click({ button: 'right' })
     await expect(
       page.getByRole('menuitem', { name: 'Copy Message', exact: true }),
     ).toBeVisible()
-    await expect(page.getByRole('menu').getByRole('separator')).toHaveCount(
-      readOnly ? 0 : 1,
-    )
+    await expect(page.getByRole('menu').getByRole('separator')).toHaveCount(0)
     await expect(
       page.getByRole('menuitem', { name: 'Scripts', exact: true }),
     ).toHaveCount(0)
@@ -46,24 +42,20 @@ for (const readOnly of [false, true]) {
 }
 
 for (const role of ['user', 'assistant'] as const) {
-  test(`separates the visible action groups for an attachment-only ${role} message`, async ({
-    page,
-  }) => {
+  test(`separates the visible action groups for an attachment-only ${role} message`, async ({ page }) => {
     await page.goto(`/?fixture=script-menus&attachmentOnly=${role}`)
     await page.getByTestId('message').click({ button: 'right' })
 
     const menu = page.getByRole('menu')
     const hasRetry = role === 'assistant'
     await expect(menu.getByRole('menuitem')).toHaveText(
-      hasRetry ? ['Retry', 'Delete Message'] : ['Delete Message'],
+      hasRetry ? ['Retry Message', 'Delete Message'] : ['Delete Message'],
     )
     await expect(menu.getByRole('separator')).toHaveCount(hasRetry ? 1 : 0)
   })
 }
 
-test('the built-in bubble toolbar has formatting actions and no Delete action', async ({
-  page,
-}) => {
+test('the built-in bubble toolbar has formatting actions and no Delete action', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Clear formatting', exact: true }),
   ).toBeVisible()
@@ -75,9 +67,7 @@ test('the built-in bubble toolbar has formatting actions and no Delete action', 
   ).toHaveCount(0)
 })
 
-test('finds a Hugeicons icon by alias and keeps it selected in the script picker', async ({
-  page,
-}) => {
+test('finds a Hugeicons icon by alias and keeps it selected in the script picker', async ({ page }) => {
   await page.goto('/?fixture=script-menus&view=scripts')
   await page.getByRole('button', { name: 'New', exact: true }).click()
   const trigger = page.getByRole('button', { name: 'Choose icon' })
@@ -95,9 +85,7 @@ test('finds a Hugeicons icon by alias and keeps it selected in the script picker
   await expect(icon).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('the editor menu runs scripts on the selection and opens the script manager', async ({
-  page,
-}) => {
+test('the editor menu runs scripts on the selection and opens the script manager', async ({ page }) => {
   await page.goto('/?fixture=script-menus&withScripts')
   await page.getByRole('button', { name: 'Start editing', exact: true }).click()
   const editor = page.getByTestId('message').locator('.ProseMirror')
@@ -138,12 +126,11 @@ test('the editor menu runs scripts on the selection and opens the script manager
   )
 })
 
-test('copies the link under the latest right-click, including through the open menu', async ({
-  page,
-}) => {
+test('copies the link under the latest right-click, including through the open menu', async ({ page }) => {
   const firstUrl = 'https://example.test/first'
   const secondUrl = 'https://example.test/second'
-  const message = `[**First link**](${firstUrl})\n\n[**Second link**](${secondUrl})\n\nPlain text`
+  const message =
+    `[**First link**](${firstUrl})\n\n[**Second link**](${secondUrl})\n\nPlain text`
   await mockClipboard(page)
   await page.goto(
     `/?fixture=script-menus&message=${encodeURIComponent(message)}`,
@@ -167,10 +154,9 @@ test('copies the link under the latest right-click, including through the open m
   await expect
     .poll(() =>
       menu.evaluate(
-        (popup, point) =>
-          popup.contains(document.elementFromPoint(point.x, point.y)),
+        (popup, point) => popup.contains(document.elementFromPoint(point.x, point.y)),
         { x, y },
-      ),
+      )
     )
     .toBe(true)
   await page.mouse.click(x, y, { button: 'right' })
@@ -194,9 +180,7 @@ test('copies the link under the latest right-click, including through the open m
   ).toBeVisible()
 })
 
-test('copies the browser selection inside and outside the message', async ({
-  page,
-}) => {
+test('copies the browser selection inside and outside the message', async ({ page }) => {
   await mockClipboard(page)
   await page.goto('/?fixture=script-menus&message=Fixture%20**text**%20here')
   await page.getByLabel('Read only').check()
@@ -205,10 +189,8 @@ test('copies the browser selection inside and outside the message', async ({
   const bold = message.locator('strong')
   const copySelection = page.getByRole('menuitem', { name: 'Copy Selection' })
   const copyMessage = page.getByRole('menuitem', { name: 'Copy Message' })
-  const openMenu = () =>
-    message.click({ button: 'right', position: { x: 8, y: 8 } })
-  const readClipboard = () =>
-    page.evaluate(() => navigator.clipboard.readText())
+  const openMenu = () => message.click({ button: 'right', position: { x: 8, y: 8 } })
+  const readClipboard = () => page.evaluate(() => navigator.clipboard.readText())
 
   await bold.evaluate((element) => {
     const start = element.previousSibling!
@@ -250,10 +232,12 @@ test('app text selection and element dragging are opt-in', async ({ page }) => {
   const button = page.getByRole('button', { name: 'Start editing' })
   const outsideText = page.getByText('Outside message', { exact: true })
 
-  for (const [element, expected] of [
-    [button, ''],
-    [outsideText, 'Outside message'],
-  ] as const) {
+  for (
+    const [element, expected] of [
+      [button, ''],
+      [outsideText, 'Outside message'],
+    ] as const
+  ) {
     const { x, y, width, height } = (await element.boundingBox())!
     await page.mouse.move(x + 1, y + height / 2)
     await page.mouse.down()
@@ -275,15 +259,12 @@ test('app text selection and element dragging are opt-in', async ({ page }) => {
   expect(dragAllowed).toEqual({ implicit: false, explicit: true })
 })
 
-test('pasting external text into a message keeps its editable blank lines on save', async ({
-  page,
-}) => {
+test('pasting external text into a message keeps its editable blank lines on save', async ({ page }) => {
   await page.getByRole('button', { name: 'Start editing', exact: true }).click()
   const editor = page.getByTestId('message').locator('.ProseMirror')
   await expect(editor).toBeFocused()
   await editor.press('ControlOrMeta+a')
-  const source =
-    'First line\ncontinued\n\nSecond paragraph\n\n\n\nThird paragraph'
+  const source = 'First line\ncontinued\n\nSecond paragraph\n\n\n\nThird paragraph'
   await editor.evaluate((element, text) => {
     const clipboardData = new DataTransfer()
     clipboardData.setData('text/plain', text.replaceAll('\n', '\r\n'))
@@ -302,9 +283,7 @@ test('pasting external text into a message keeps its editable blank lines on sav
   await expect.poll(() => saved.textContent()).toBe(source)
 })
 
-test('Paste reads the clipboard through the existing multiline paste handler', async ({
-  page,
-}) => {
+test('Paste reads the clipboard through the existing multiline paste handler', async ({ page }) => {
   const source = 'First line\ncontinued\n\nSecond paragraph'
   await page.addInitScript((text) => {
     Object.defineProperty(navigator, 'clipboard', {
@@ -325,9 +304,7 @@ test('Paste reads the clipboard through the existing multiline paste handler', a
     .toBe(source)
 })
 
-test('plain HTTP uses clipboard commands and keeps the text when Cut fails', async ({
-  page,
-}) => {
+test('plain HTTP uses clipboard commands and keeps the text when Cut fails', async ({ page }) => {
   await page.route('http://clipboard.test/**', async (route) => {
     const url = new URL(route.request().url())
     const response = await route.fetch({

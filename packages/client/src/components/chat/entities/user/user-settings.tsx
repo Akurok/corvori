@@ -22,6 +22,7 @@ import { useQuery } from 'convex/react'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 
+import { md } from '@/components/markdown/renderer'
 import { ShellSettings } from '../shell-settings'
 import { AccountLogoutConfirmation, AccountSecurityForm, AccountSecuritySettings } from './account-security-settings'
 import { AppearanceSettings } from './appearance-settings'
@@ -386,7 +387,10 @@ function ChatSettingsDialog() {
                     render={({ field }) => (
                       <SettingsList.Switch
                         label='Allow interactive shells for agents'
-                        description='Allow commands run by agents to wait for your input.'
+                        description={md`
+                          Allow commands run by agents to wait for your input. \\
+                          (Experimental, may introduce side effects such as delays)
+                        `}
                         checked={field.value}
                         onCheckedChange={field.onChange}
                       />

@@ -442,16 +442,6 @@ test('deleting the only thought explains that the message will also be removed',
   await thought.click({ button: 'right' })
   const highlight = page.locator('[data-slot="message-highlight"]')
   await expect(highlight).toBeVisible()
-  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
-  await expect(
-    thought.locator('.chat-reasoning-header-chevron'),
-  ).toHaveCSS('width', '0px')
-  const headerBox = await highlight.boundingBox()
-  await page
-    .getByRole('menuitem', { name: 'Delete Message', exact: true })
-    .hover()
-  await expect(highlight).toHaveCount(1)
-  await expect.poll(() => highlight.boundingBox()).toEqual(headerBox)
   await page
     .getByRole('menuitem', { name: 'Delete Block', exact: true })
     .click()
@@ -469,85 +459,99 @@ test('deleting the only thought explains that the message will also be removed',
   ).toBeVisible()
 })
 
-for (const block of [true, false]) {
-  test(`thinking header deletes ${block ? 'just the thought' : 'its owning message'} in a shared group`, async ({ page }) => {
-    await page.setViewportSize({ width: 1200, height: 1000 })
-    await page.goto(
-      '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
-    )
-    const header = page.locator(row('work', 'header'))
-    const thought = header.getByRole('button', {
-      name: 'Toggle latest thinking',
-    })
-    await (
-      block
-        ? header.locator('[data-slot="message-header"] span[title]')
-        : thought
-    ).click({ button: 'right' })
-    const selection = page.locator('[data-slot="message-highlight"]')
-    const owner = page.getByText('Content for sibling', { exact: true })
-    const prefix = page.getByText('Keep prefix', { exact: true })
-    async function highlightWidthAt(text: Locator) {
-      const box = (await text.boundingBox())!
-      return selection.evaluateAll(
-        (nodes, y) =>
-          nodes
-            .map((node) => node.getBoundingClientRect())
-            .find((rect) => rect.top <= y && y <= rect.bottom)?.width ?? 0,
-        box.y + box.height / 2,
-      )
-    }
-    const labelBox = (await thought.locator('..').boundingBox())!
-    const backgroundBox = (await page.locator(surface('work')).boundingBox())!
-    await expect
-      .poll(async () => {
-        const box = await selection.boundingBox()
-        return Boolean(
-          box
-            && box.x <= labelBox.x
-            && box.x + box.width >= labelBox.x + labelBox.width
-            && box.x + box.width < backgroundBox.x + backgroundBox.width,
-        )
-      })
-      .toBe(true)
-    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
-    await expect(
-      thought.locator('.chat-reasoning-header-chevron'),
-    ).toHaveCSS('width', '0px')
-    const compactWidth = await highlightWidthAt(thought)
-    expect(compactWidth).toBeGreaterThan(0)
-    expect(await highlightWidthAt(owner)).toBe(0)
-    expect(await highlightWidthAt(prefix)).toBe(0)
-    const item = page.getByRole('menuitem', {
-      name: block ? 'Delete Block' : 'Delete Message',
-      exact: true,
-    })
-    await item.hover()
-    await expect(selection).toHaveCount(block ? 1 : 2)
-    await expect.poll(() => highlightWidthAt(thought)).toBeCloseTo(compactWidth)
-    if (block) expect(await highlightWidthAt(owner)).toBe(0)
-    else {
-      await expect
-        .poll(() => highlightWidthAt(owner))
-        .toBeCloseTo(backgroundBox.width)
-    }
-    expect(await highlightWidthAt(prefix)).toBe(0)
-    await item.click()
-    const dialog = page.getByRole('alertdialog', {
-      name: block ? 'Delete this block?' : 'Delete this message?',
-    })
-    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
-    await page.reload()
-    await expect(prefix).toBeVisible()
-    await expect(thought).toHaveCount(0)
-    if (block) await expect(owner).toBeVisible()
-    else await expect(owner).toHaveCount(0)
-    await expect(
-      page.getByText('Content for next-sender', { exact: true }),
-    ).toBeVisible()
+test('header thinking block deletes only the thought while message deletion highlights both body and header thought', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
+  )
+  const header = page.locator(row('work', 'header'))
+  const name = header.locator('[data-slot="message-header"] span[title]')
+  const thought = header.getByRole('button', {
+    name: 'Toggle latest thinking',
   })
-}
+  const owner = page.getByText('Content for sibling', { exact: true })
+  const prefix = page.getByText('Keep prefix', { exact: true })
+  const selection = page.locator('[data-slot="message-highlight"]')
+  async function highlightWidthAt(text: Locator) {
+    const box = (await text.boundingBox())!
+    return selection.evaluateAll(
+      (nodes, y) =>
+        nodes
+          .map((node) => node.getBoundingClientRect())
+          .find((rect) => rect.top <= y && y <= rect.bottom)?.width ?? 0,
+      box.y + box.height / 2,
+    )
+  }
+
+  await name.click({ button: 'right' })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+
+  await thought.click({ button: 'right' })
+  await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([
+    'Copy Block',
+    'Delete Block',
+  ])
+  await expect(selection).toHaveCount(1)
+  const nameBox = (await name.boundingBox())!
+  const collapsedHighlight = (await selection.boundingBox())!
+  expect(collapsedHighlight.x).toBeGreaterThanOrEqual(
+    nameBox.x + nameBox.width - 1,
+  )
+  await page.keyboard.press('Escape')
+
+  // Hovering Retry Message or Delete Message on the owning message highlights both its slice and its detached header thought.
+  await owner.click({ button: 'right' })
+  await page
+    .getByRole('menuitem', { name: 'Retry Message', exact: true })
+    .hover()
+  await expect(selection).toHaveCount(2)
+  await expect.poll(() => highlightWidthAt(thought)).toBeGreaterThan(0)
+  await expect.poll(() => highlightWidthAt(owner)).toBeGreaterThan(0)
+  expect(await highlightWidthAt(prefix)).toBe(0)
+
+  await page
+    .getByRole('menuitem', { name: 'Delete Message', exact: true })
+    .hover()
+  await expect(selection).toHaveCount(2)
+  await expect.poll(() => highlightWidthAt(thought)).toBeGreaterThan(0)
+  await expect.poll(() => highlightWidthAt(owner)).toBeGreaterThan(0)
+  expect(await highlightWidthAt(prefix)).toBe(0)
+  await page.keyboard.press('Escape')
+
+  await thought.click()
+  const content = header.locator('[data-slot="reasoning-content"]')
+  const reasoningSurface = header.locator('[data-slot="reasoning-surface"]')
+  await expect(content).toBeVisible()
+  await content.click({ button: 'right' })
+  await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([
+    'Copy Block',
+    'Delete Block',
+  ])
+  await expect(selection).toHaveCount(1)
+  const surfaceBox = (await reasoningSurface.boundingBox())!
+  const expandedHighlight = (await selection.boundingBox())!
+  expect(expandedHighlight.x).toBeLessThan(surfaceBox.x)
+  expect(expandedHighlight.y).toBeLessThan(surfaceBox.y)
+  expect(expandedHighlight.x + expandedHighlight.width).toBeGreaterThan(
+    surfaceBox.x + surfaceBox.width,
+  )
+  expect(expandedHighlight.y + expandedHighlight.height).toBeGreaterThan(
+    surfaceBox.y + surfaceBox.height,
+  )
+  await page
+    .getByRole('menuitem', { name: 'Delete Block', exact: true })
+    .click()
+  const dialog = page.getByRole('alertdialog', { name: 'Delete this block?' })
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expect(prefix).toBeVisible()
+  await expect(thought).toHaveCount(0)
+  await expect(owner).toBeVisible()
+  await expect(
+    page.getByText('Content for next-sender', { exact: true }),
+  ).toBeVisible()
+})
 
 test('reasoning header collapses its chevron at rest and animates expand and collapse smoothly', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
@@ -636,48 +640,41 @@ test('reasoning header collapses its chevron at rest and animates expand and col
   await expect(chevron).toHaveCSS('width', '0px')
 })
 
-for (const all of [false, true]) {
-  test(`shared avatar with a later thinking block deletes ${all ? 'the group and tail' : 'only the highlighted group'}`, async ({ page }) => {
-    await page.setViewportSize({ width: 1200, height: 1000 })
-    await page.goto(
-      '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
-    )
-    const noteStack = page.getByRole('button', { name: 'Expand 2 notes' })
-    await expect(noteStack).toBeVisible()
-    const avatar = page
-      .locator(row('work', 'header'))
-      .locator('[data-slot="avatar"]')
-    await avatar.click({ button: 'right' })
-    const selection = page.locator('[data-slot="message-highlight"]')
-    await expect
-      .poll(() => selection.boundingBox())
-      .toEqual(await page.locator(surface('work')).boundingBox())
-    await page
-      .getByRole('menuitem', { name: 'Delete Group', exact: true })
-      .click()
-    const dialog = page.getByRole('alertdialog')
-    await expect(dialog).toContainText('4 messages, including 2 notes')
-    await dialog
-      .getByRole('button', { name: all ? 'Delete all' : 'Delete', exact: true })
-      .click()
-    await expect(dialog).toHaveCount(0)
-    await page.reload()
-    await expect(
-      page.getByText('Content for earlier', { exact: true }),
-    ).toBeVisible()
-    await expect(page.getByText('Keep prefix', { exact: true })).toHaveCount(0)
-    await expect(
-      page.getByText('Content for sibling', { exact: true }),
-    ).toHaveCount(0)
-    await expect(noteStack).toHaveCount(0)
-    await expect(
-      page.locator('[data-row-kind="hidden"], [data-row-kind="note-group"]'),
-    ).toHaveCount(0)
-    const next = page.getByText('Content for next-sender', { exact: true })
-    if (all) await expect(next).toHaveCount(0)
-    else await expect(next).toBeVisible()
+test('shared avatar does not open a context menu and Copy Message previews only text blocks', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.goto(
+    '/?fixture=notes&id=notes&backgrounds&deleteSteps&avatarReasoning',
+  )
+  const avatar = page
+    .locator(row('work', 'header'))
+    .locator('[data-slot="avatar"]')
+  await avatar.click({ button: 'right' })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+
+  const summary = page.getByRole('button', { name: /Expand work/ })
+  await summary.click({ button: 'right' })
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  await expect(highlight).toHaveCount(1)
+
+  const copyMessage = page.getByRole('menuitem', {
+    name: 'Copy Message',
+    exact: true,
   })
-}
+  await copyMessage.hover()
+  await expect(highlight).toHaveCount(2)
+  for (const label of ['Keep prefix', 'Final step']) {
+    const textBox = (await page.getByText(label, { exact: true }).boundingBox())!
+    const covered = await highlight.evaluateAll(
+      (nodes, y) =>
+        nodes.some((node) => {
+          const rect = node.getBoundingClientRect()
+          return rect.top <= y && y <= rect.bottom
+        }),
+      textBox.y + textBox.height / 2,
+    )
+    expect(covered).toBe(true)
+  }
+})
 
 for (const all of [false, true]) {
   test(`grouped tool selection removes ${all ? 'through the session tail' : 'only the selected calls'}`, async ({ page }) => {
@@ -700,9 +697,10 @@ for (const all of [false, true]) {
       expect(file.y).toBeGreaterThanOrEqual(box.y)
       expect(file.y + file.height).toBeLessThanOrEqual(box.y + box.height)
     }
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
     await expect(
-      page.getByRole('menuitem', { name: 'Delete Message' }),
-    ).toHaveCount(0)
+      page.getByRole('menuitem', { name: 'Delete Message', exact: true }),
+    ).toBeVisible()
     await page.getByRole('menuitem', { name: 'Delete Block' }).click()
     await page
       .getByRole('alertdialog')
@@ -796,6 +794,8 @@ test('a folded summary deletes work across messages and segments, including the 
   await page
     .getByRole('button', { name: /Collapse work: Read 3 files/ })
     .click({ button: 'right' })
+  const deleteMenu = page.getByRole('menuitem', { name: 'Delete', exact: true })
+  await deleteMenu.hover()
   const groupAction = page.getByRole('menuitem', {
     name: 'Delete Group',
     exact: true,
@@ -803,7 +803,7 @@ test('a folded summary deletes work across messages and segments, including the 
   await expect(groupAction).toBeVisible()
   await expect(
     page.getByRole('menuitem', { name: 'Delete Message', exact: true }),
-  ).toHaveCount(0)
+  ).toBeVisible()
   await expect(highlight).toHaveCount(1)
   await expect
     .poll(async () => {
@@ -827,6 +827,7 @@ test('a folded summary deletes work across messages and segments, including the 
   await expect(detail).toHaveCount(0)
   await summary.click({ button: 'right' })
   await expect(highlight).toHaveCount(1)
+  await deleteMenu.hover()
   await groupAction.click()
   const dialog = page.getByRole('alertdialog', {
     name: 'Delete this work group?',
@@ -856,6 +857,7 @@ test('Delete all on a work summary starts at the earliest grouped step', async (
   await page
     .getByRole('button', { name: /Expand work: Read 3 files/ })
     .click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
   await page
     .getByRole('menuitem', { name: 'Delete Group', exact: true })
     .click()
@@ -881,6 +883,7 @@ test('a folded summary at the session tail offers only the group deletion', asyn
     name: /Expand work: Read 3 files/,
   })
   await summary.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
   await page
     .getByRole('menuitem', { name: 'Delete Group', exact: true })
     .click()
@@ -913,6 +916,7 @@ test('Delete all on the final block reaches a later message outside the window',
     page.getByText('Content for sibling', { exact: true }),
   ).toHaveCount(0)
   await page.getByText('Final step', { exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
   await page.getByRole('menuitem', { name: 'Delete Block' }).click()
   await page
     .getByRole('alertdialog')
@@ -958,6 +962,7 @@ test('a rejected range restores the transcript and shows a chat alert', async ({
   const dialog = page.getByRole('alertdialog')
   try {
     await final.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
     await page.getByRole('menuitem', { name: 'Delete Block' }).click()
     await dialog.getByRole('button', { name: 'Delete all', exact: true }).click()
     await expect(dialog).toHaveCount(0)
@@ -982,6 +987,7 @@ test('a rejected work group deletion restores the folded steps', async ({ page }
   const dialog = page.getByRole('alertdialog', { name: 'Delete this work group?' })
   try {
     await summary.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
     await page.getByRole('menuitem', { name: 'Delete Group' }).click()
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(dialog).toHaveCount(0)

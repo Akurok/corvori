@@ -234,7 +234,7 @@ function RowShell({
         )}
     </div>
   )
-  const inner = row.kind === 'plan'
+  const inner = row.kind === 'plan' || row.kind === 'header'
     ? contentRow
     : (
       <MessageContextMenu
@@ -275,23 +275,30 @@ type HeaderRowProps = {
 }
 
 function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
-  const highlightRef = useMessageHighlightRef(message.id)
+  const session = useActiveSession()
+  const profile = useUserProfile()
+  const canMutate = canMutateMessage(message, messageMeta, session, profile)
   const { showBackgrounds } = useContext(VirtualizedRowsContext)
-  const avatarHighlightRef = showBackgrounds ? undefined : highlightRef
+  const highlightRef = useMessageHighlightRef(message.id)
+  const avatarHighlightRef = useMessageHighlightRef(
+    showBackgrounds ? null : message.id,
+  )
   const role = messageDisplayRole(message, messageMeta)
 
   const { messageMeta: headerMeta } = useChatMessage(row.messageId)
   const timestamp = headerMeta?._creationTime ?? messageMeta?._creationTime
 
   const reasoning = useReasoningHeader(message, messageMeta, row.reasoning)
-  const profile = useAuthorProfile(role === 'system' ? undefined : messageMeta?.sender) // prettier-ignore
+  const authorProfile = useAuthorProfile(
+    role === 'system' ? undefined : messageMeta?.sender,
+  ) // prettier-ignore
 
   const sender = {
     name: toDisplayName(
       role === 'system' ? undefined : messageMeta?.senderName,
       role === 'system' ? 'System' : undefined,
     ),
-    avatarId: profile?.avatarId,
+    avatarId: authorProfile?.avatarId,
   }
 
   return (
@@ -312,7 +319,10 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
               messageMeta?.selectedVersion ?? 1
             }:header-reasoning`}
             part={reasoning.part}
-            messageId={message.id}
+            message={message}
+            record={messageMeta}
+            row={row}
+            canMutate={canMutate}
             segmentIndex={reasoning.segmentIndex}
             groupIndex={reasoning.groupIndex}
           />

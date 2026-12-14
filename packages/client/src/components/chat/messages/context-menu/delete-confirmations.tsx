@@ -1,4 +1,4 @@
-import { AlertDialog } from '@/components/ui'
+import { AlertDialog } from '@/components/ui/alert-dialog'
 import { useDeleteMessage, useDeleteMessageAttachment, useDeleteMessageParts, useDeleteMessagesFrom, useDeleteWorkGroup, useHasNewerMessages } from '@/hooks/chat'
 import { createUsableContext } from '@/hooks/context'
 import { attachmentPartSelection } from '@/lib/chat/parts'
