@@ -1,4 +1,4 @@
-import { ContextMenu } from '@/components/ui'
+import { ContextMenu } from '@/components/ui/context-menu'
 import { downloadAttachment } from '@/lib/chat/attachment-download'
 import { writeClipboardText } from '@/lib/clipboard'
 import { toast, toastError } from '@/lib/notifications'
@@ -6,6 +6,7 @@ import { DownloadIcon, LinkIcon } from '@/components/ui/icons'
 
 export type MessageTarget = {
   attachment?: HTMLElement
+  anchor?: HTMLAnchorElement
   link?: string
   download?: { url: string; filename: string }
 }
@@ -30,16 +31,22 @@ export function resolveMessageTarget(
   }
 
   const anchor = target?.closest<HTMLAnchorElement>('a[href]:not([href=""])')
-  return anchor?.href ? { link: anchor.href } : null
+  return anchor?.href ? { anchor, link: anchor.href } : null
 }
 
-export function TargetActions({ target }: { target: MessageTarget }) {
+type TargetActionsProps = {
+  target: MessageTarget
+  onPreviewTarget?: (active: boolean, source?: unknown) => void
+}
+
+export function TargetActions({ target, onPreviewTarget }: TargetActionsProps) {
   const { link, download } = target
 
   return (
     <>
       {download && (
         <ContextMenu.Item
+          onPreviewChange={onPreviewTarget}
           onSelect={() =>
             void downloadAttachment(download.url, download.filename)
           }
@@ -49,7 +56,10 @@ export function TargetActions({ target }: { target: MessageTarget }) {
         </ContextMenu.Item>
       )}
       {link && (
-        <ContextMenu.Item onSelect={() => void copyLink(link)}>
+        <ContextMenu.Item
+          onPreviewChange={onPreviewTarget}
+          onSelect={() => void copyLink(link)}
+        >
           <LinkIcon />
           Copy Link
         </ContextMenu.Item>

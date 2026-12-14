@@ -181,6 +181,7 @@ function selectionRowRanges(
     || 'range' in target
     || 'messageIds' in target
     || 'attachment' in target
+    || 'link' in target
   ) {
     return []
   }

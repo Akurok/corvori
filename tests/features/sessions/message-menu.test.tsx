@@ -4,6 +4,7 @@ import { createWholeMessageSelection, type DeletionResult, resolveDeletionTarget
 import { HeaderThoughtMenu } from '@/components/chat/messages/context-menu/header-thought-menu'
 import { CopyMenu, DeleteMenu, EditMenu } from '@/components/chat/messages/context-menu/message-menu-items'
 import { getMessageContextMenuState, type GroupScope, textBlockHighlight } from '@/components/chat/messages/context-menu/message-menu-state'
+import { resolveMessageTarget, TargetActions } from '@/components/chat/messages/context-menu/target-actions'
 import { useMenuHighlight } from '@/components/chat/messages/context-menu/use-menu-highlight'
 import { type HighlightSelection, MessageHighlightProvider, useMessageHighlight } from '@/components/chat/messages/message-highlight-context'
 import { ContextMenu } from '@/components/ui/context-menu'
@@ -517,4 +518,33 @@ test('closing Copy submenu does not clear Edit Message preview for a non-text bl
   // Leaving Edit Message cleanly reverts to the base block highlight
   act(() => editButton.dispatchEvent(pointerEvent('pointerout')))
   expect(highlight.current).toEqual(blockTarget)
+})
+
+test('resolveMessageTarget captures the anchor element and TargetActions previews it on Copy Link', () => {
+  const anchor = document.createElement('a')
+  anchor.href = 'https://example.test/docs'
+  const label = document.createElement('strong')
+  label.textContent = 'Docs'
+  anchor.appendChild(label)
+
+  const target = resolveMessageTarget(label)
+  expect(target).toEqual({
+    anchor,
+    link: 'https://example.test/docs',
+  })
+
+  const previewEvents: boolean[] = []
+  const { menu } = openContextMenu(
+    <TargetActions
+      target={target!}
+      onPreviewTarget={(active) => previewEvents.push(active)}
+    />,
+  )
+
+  const copyLinkBtn = Array.from(menu.querySelectorAll('button')).find(
+    (btn) => btn.textContent?.trim() === 'Copy Link',
+  )!
+  act(() => copyLinkBtn.focus())
+  act(() => copyLinkBtn.blur())
+  expect(previewEvents).toEqual([true, false])
 })

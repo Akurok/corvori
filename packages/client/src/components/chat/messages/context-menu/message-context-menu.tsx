@@ -109,6 +109,21 @@ export function MessageContextMenu({
     [message.id, selection],
   )
 
+  const messageTarget = selection?.target
+  const hasTargetActions = messageTarget?.download || messageTarget?.link
+  const targetPreview = useMemo<HighlightSelection | null>(() => {
+    if (messageTarget?.anchor) return { link: messageTarget.anchor }
+    if (messageTarget?.attachment) {
+      return { attachment: messageTarget.attachment }
+    }
+    return null
+  }, [messageTarget])
+
+  const previewTarget = useCallback(
+    (active: boolean, source?: unknown) =>
+      previewHighlight(targetPreview, active, source),
+    [previewHighlight, targetPreview],
+  )
   const previewBlock = useCallback(
     (active: boolean, source?: unknown) =>
       previewHighlight(selectionHighlight, active, source),
@@ -133,8 +148,6 @@ export function MessageContextMenu({
   const hasAiActions = Boolean(menu.retry || selection?.reword)
   const hasManualActions = Boolean(hasEdit || hasCopy || deletion)
   const hasMessageActions = Boolean(reply || hasAiActions || hasManualActions)
-  const messageTarget = selection?.target
-  const hasTargetActions = messageTarget?.download || messageTarget?.link
 
   function captureReword(range: Range | undefined) {
     if (canMutate && !editingMessageId && !record?.hidden) {
@@ -235,7 +248,10 @@ export function MessageContextMenu({
       <ContextMenu.Content>
         {hasTargetActions && messageTarget && (
           <>
-            <TargetActions target={messageTarget} />
+            <TargetActions
+              target={messageTarget}
+              onPreviewTarget={targetPreview ? previewTarget : undefined}
+            />
             {hasMessageActions && <ContextMenu.Separator />}
           </>
         )}

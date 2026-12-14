@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import { MessageTextHighlight } from './message-text-highlight'
+import { joinInlineFragments, MessageTextHighlight } from './message-text-highlight'
 
 export type HighlightTarget = {
   messageId: string
@@ -17,7 +17,10 @@ export type HighlightTarget = {
   fit?: 'surface'
 }
 
-type MeasuredSelection = HighlightTarget | { attachment: HTMLElement }
+type MeasuredSelection =
+  | HighlightTarget
+  | { attachment: HTMLElement }
+  | { link: HTMLAnchorElement }
 type MultiTargetSelection = { targets: readonly HighlightTarget[] }
 type MessageGroupSelection = { messageIds: ReadonlySet<string> }
 type TextSelection = { range: Range; dismissOnClick?: true }
@@ -193,6 +196,9 @@ type HighlightRect = {
 type HighlightEdges = Pick<DOMRectReadOnly, 'top' | 'bottom' | 'left' | 'right'>
 
 export const MESSAGE_HIGHLIGHT_PADDING = 12
+const LINK_INLINE_PADDING_X = 4
+const LINK_INLINE_PADDING_Y = 2
+const LINK_BLOCK_PADDING = 6
 
 function keyForTarget(target: HighlightTarget): string {
   if (target.groupIndex === null) return `${target.messageId}:message`
@@ -244,8 +250,8 @@ export function MessageHighlightProvider({
     const dismissOnOutsidePress = (event: PointerEvent) => {
       const hit = event.target
       if (hit instanceof Element && hit.closest('[data-context-menu]')) return
-      const bounds = measureTarget(target, elementsRef.current)
-      if (bounds && containsPoint(bounds, event)) return
+      const bounds = measureSelection(target, elementsRef.current)
+      if (bounds.some((rect) => containsPoint(rect, event))) return
 
       setTarget((current) => (current === target ? null : current))
     }
@@ -335,13 +341,15 @@ function useHighlightRects(
   useLayoutEffect(() => {
     if (!selection) return
 
-    const attachment = target && 'attachment' in target
+    const tracked = target && 'attachment' in target
       ? target.attachment
+      : target && 'link' in target
+      ? target.link
       : null
     function onScroll(event: Event) {
       if (
         event.target instanceof Element
-        && event.target.contains(attachment)
+        && event.target.contains(tracked)
       ) {
         measure()
       }
@@ -356,11 +364,11 @@ function useHighlightRects(
         }
       }
     })
-    if (attachment) window.addEventListener('scroll', onScroll, true)
+    if (tracked) window.addEventListener('scroll', onScroll, true)
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
-      if (attachment) window.removeEventListener('scroll', onScroll, true)
+      if (tracked) window.removeEventListener('scroll', onScroll, true)
     }
   }, [elementsRef, registryVersion, root, selection, target])
 
@@ -425,6 +433,7 @@ function getTargetElements(
   elements: Map<HTMLElement, HighlightTarget>,
 ): HTMLElement[] {
   if ('attachment' in target) return [target.attachment]
+  if ('link' in target) return [target.link]
   if (target.groupIndex === null) {
     const surfaces: HTMLElement[] = []
     const content: HTMLElement[] = []
@@ -456,6 +465,7 @@ function measureSelection(
   selection: MeasuredSelection | MultiTargetSelection,
   elements: Map<HTMLElement, HighlightTarget>,
 ): HighlightRect[] {
+  if ('link' in selection) return measureLink(selection.link)
   if (!('targets' in selection)) {
     const rect = measureTarget(selection, elements)
     return rect ? [rect] : []
@@ -469,7 +479,7 @@ function measureSelection(
 }
 
 function measureTarget(
-  target: MeasuredSelection,
+  target: Exclude<MeasuredSelection, { link: HTMLAnchorElement }>,
   elements: Map<HTMLElement, HighlightTarget>,
 ): HighlightRect | null {
   if ('attachment' in target) return measureAttachment(target.attachment)
@@ -584,6 +594,41 @@ function measureAttachment(attachment: HTMLElement): HighlightRect | null {
     left,
     right,
   })
+}
+
+/** Measures an inline link per visual line or a card/image link as one box. */
+function measureLink(link: HTMLAnchorElement): HighlightRect[] {
+  if (!link.isConnected) return []
+  const style = getComputedStyle(link)
+  if (style.display !== 'inline' || link.querySelector('img')) {
+    const bounds = link.getBoundingClientRect()
+    if (!bounds.width || !bounds.height) return []
+    const radius = parseFloat(style.borderRadius) || 0
+    return [{
+      top: bounds.top - LINK_BLOCK_PADDING,
+      left: bounds.left - LINK_BLOCK_PADDING,
+      width: bounds.width + LINK_BLOCK_PADDING * 2,
+      height: bounds.height + LINK_BLOCK_PADDING * 2,
+      borderRadius: radius > 0
+        ? `${radius + LINK_BLOCK_PADDING}px`
+        : 'var(--radius-md)',
+    }]
+  }
+
+  const fragments = Array.from(link.getClientRects())
+    .filter((rect) => rect.width > 0 && rect.height > 0)
+    .map(({ top, right, bottom, left }) => ({ top, right, bottom, left }))
+  if (!fragments.length) return []
+
+  return joinInlineFragments(fragments, LINK_INLINE_PADDING_X * 2).map(
+    ({ top, right, bottom, left }) => ({
+      top: top - LINK_INLINE_PADDING_Y,
+      left: left - LINK_INLINE_PADDING_X,
+      width: right - left + LINK_INLINE_PADDING_X * 2,
+      height: bottom - top + LINK_INLINE_PADDING_Y * 2,
+      borderRadius: 'var(--radius-md)',
+    }),
+  )
 }
 
 function padHighlightBounds({

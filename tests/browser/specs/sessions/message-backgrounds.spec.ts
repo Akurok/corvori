@@ -1129,3 +1129,43 @@ test('pads highlights without backgrounds and matches rounded card edges for blo
     workBox.x + workBox.width,
   )
 })
+
+test('highlights only the link while hovering Copy Link', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.goto('/?fixture=notes&id=notes&backgrounds&composer')
+  const editor = page.locator('[data-slot="editor"]')
+  await editor.click()
+  await page.keyboard.type('Read https://example.test/harness-optimization now')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+
+  const link = page.getByRole('link', {
+    name: 'https://example.test/harness-optimization',
+  })
+  await expect(link).toBeVisible()
+  const linkBox = (await link.boundingBox())!
+
+  await link.click({ button: 'right' })
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  await expect(highlight).toHaveCount(1)
+  const initialBox = (await highlight.boundingBox())!
+  expect(initialBox.width).toBeGreaterThan(linkBox.width + 40)
+
+  await page.getByRole('menuitem', { name: 'Copy Link', exact: true }).hover()
+  await expect
+    .poll(async () => {
+      const box = await highlight.boundingBox()
+      if (!box) return null
+      return [
+        Math.round(linkBox.x - box.x),
+        Math.round(linkBox.y - box.y),
+        Math.round(box.x + box.width - (linkBox.x + linkBox.width)),
+        Math.round(box.y + box.height - (linkBox.y + linkBox.height)),
+      ]
+    })
+    .toEqual([4, 2, 4, 2])
+
+  await page.getByRole('menuitem', { name: 'Reply', exact: true }).hover()
+  await expect
+    .poll(async () => Math.round((await highlight.boundingBox())?.width ?? 0))
+    .toBe(Math.round(initialBox.width))
+})

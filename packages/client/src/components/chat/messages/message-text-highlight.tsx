@@ -85,12 +85,15 @@ function measureLines(range: Range, container: HTMLElement): Edges[] {
   return joinInlineFragments(fragments)
 }
 
-/** Joins adjacent text on each visual line before padding the highlight. */
-function joinInlineFragments(fragments: Edges[]) {
+/** Joins adjacent inline fragments on each visual line before padding. */
+export function joinInlineFragments(
+  fragments: Edges[],
+  maxGap = inlinePadding * 2,
+) {
   const lines: Edges[] = []
   // A wrapped inline span can report rectangles on several lines at once.
   for (const fragment of fragments.sort((a, b) => a.left - b.left)) {
-    const line = lines.find((line) => touchesOnSameLine(line, fragment))
+    const line = lines.find((line) => touchesOnSameLine(line, fragment, maxGap))
     if (!line) {
       lines.push(fragment)
       continue
@@ -103,9 +106,9 @@ function joinInlineFragments(fragments: Edges[]) {
   return lines
 }
 
-function touchesOnSameLine(line: Edges, fragment: Edges) {
+function touchesOnSameLine(line: Edges, fragment: Edges, maxGap: number) {
   const overlap = Math.min(line.bottom, fragment.bottom)
     - Math.max(line.top, fragment.top)
   const height = Math.min(line.bottom - line.top, fragment.bottom - fragment.top)
-  return overlap >= height / 2 && fragment.left - line.right <= inlinePadding * 2
+  return overlap >= height / 2 && fragment.left - line.right <= maxGap
 }
