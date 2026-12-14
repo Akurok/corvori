@@ -71,6 +71,7 @@ export function hasVisiblePageContent(
       case 'presence':
       case 'reply':
       case 'plan':
+      case 'changes':
         return true
       case 'footer':
         return Boolean(record.metadata?.error)

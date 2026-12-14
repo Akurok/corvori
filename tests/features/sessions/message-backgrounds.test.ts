@@ -100,8 +100,37 @@ test.each([false, true])(
       messageId: 'last',
     })
     expect(rows.some((row) => row.key === 'f:summary')).toBe(false)
+    expect(rows.some((row) => row.key === 'c:summary')).toBe(false)
   },
 )
+
+test('keeps file change summaries inside the message surface above the detached footer', () => {
+  const rows = buildRows(
+    ['agent-turn'],
+    (id) => ({
+      id,
+      role: 'assistant',
+      parts: [{ type: 'text', text: 'Done' }],
+    }),
+    () =>
+      ({
+        sender: { type: 'agent', id: 'agent' },
+        hasChanges: true,
+        versionCount: 2,
+      }) as MessageRecord,
+    undefined,
+    { groupBySender: true },
+  )
+  const ranges = messageBackgroundRanges(rows)
+  expect(ranges).toHaveLength(1)
+  expect(
+    rows.slice(ranges[0].first, ranges[0].last + 1).map((row) => row.kind),
+  ).toEqual(['group', 'changes'])
+  expect(rows[ranges[0].last + 1]).toMatchObject({
+    kind: 'footer',
+    messageId: 'agent-turn',
+  })
+})
 
 test('uses separate surfaces for repeated headers when grouping is off', () => {
   const rows = projectNoteRows(transcript(false), new Set(['notes:note1']))

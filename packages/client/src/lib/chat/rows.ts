@@ -60,6 +60,12 @@ type MessageRowKind =
     grouped?: boolean
   }
   | {
+    kind: 'changes'
+    key: string
+    messageId: string
+    grouped?: boolean
+  }
+  | {
     kind: 'footer'
     key: string
     messageId: string
@@ -180,8 +186,7 @@ export function hasFooterContent(
   actions?: boolean,
 ): boolean {
   return Boolean(
-    meta?.hasChanges
-      || meta?.metadata?.error
+    meta?.metadata?.error
       || (meta?.versionCount ?? 1) > 1
       || duration !== undefined
       || actions,
@@ -385,12 +390,23 @@ export function buildRows(
     }
 
     // Keep an anchor for empty messages, including compactions before they stream.
+    const processing = (message as { status?: string }).status === 'processing'
+    if (!summary && !processing && meta?.hasChanges) {
+      rows.push({
+        kind: 'changes',
+        key: firstKey(`c:${renderId}`),
+        messageId: id,
+        ...senderGroup,
+        ...(first && grouped && { grouped }),
+      })
+      first = false
+    }
+
     const footer = summary ? undefined : footers.get(id)
     const ownerId = footer?.messageId ?? id
     const ownFooter = ownerId === id
     const duration = ownFooter ? footer?.duration : undefined
     const actions = ownFooter ? footer?.actions : undefined
-    const processing = (message as { status?: string }).status === 'processing'
     if (
       first
       || (!summary && (processing || hasFooterContent(meta, duration, actions)))

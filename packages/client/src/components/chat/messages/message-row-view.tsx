@@ -75,7 +75,9 @@ export const MessageRowView = memo(function MessageRowView({
       message={message}
       messageMeta={messageMeta}
       row={row}
-      naturalHeight={group?.type === 'files' || row.kind === 'plan'}
+      naturalHeight={group?.type === 'files'
+        || row.kind === 'plan'
+        || row.kind === 'changes'}
     >
       {row.kind === 'context-reset'
         ? <ContextResetRow messageId={message.id} />
@@ -116,6 +118,8 @@ export const MessageRowView = memo(function MessageRowView({
             toolErrors={partMeta?.toolErrors}
           />
         )
+        : row.kind === 'changes'
+        ? <ChangesRow message={message} messageMeta={messageMeta} />
         : row.kind === 'footer' && !row.summary
         ? (
           <FooterRow
@@ -437,6 +441,29 @@ function GroupRow({
   )
 }
 
+function ChangesRow({
+  message,
+  messageMeta,
+}: {
+  message: UIMessage
+  messageMeta?: MessageRecord
+}) {
+  const highlightRef = useMessageHighlightRef(message.id)
+  const isStreaming = useIsMessageStreaming(message.id)
+  if (isStreaming || !messageMeta?.hasChanges) return null
+  const selectedVersion = messageMeta.selectedVersion ?? 1
+
+  return (
+    <div ref={highlightRef} className='w-full min-w-0'>
+      <ChangesSummary
+        key={`${message.id}:${selectedVersion}`}
+        messageId={message.id}
+        version={selectedVersion}
+      />
+    </div>
+  )
+}
+
 type FooterRowProps = {
   actions?: boolean
   duration?: number
@@ -468,9 +495,7 @@ function FooterRow({
   const selectedVersion = messageMeta?.selectedVersion ?? 1
   const showSwitcher = versionCount > 1 && !isGenerating
 
-  const showChanges = messageMeta?.hasChanges && !isGenerating
-
-  if (!error && !showActions && !showDuration && !showSwitcher && !showChanges) {
+  if (!error && !showActions && !showDuration && !showSwitcher) {
     return null
   }
 
@@ -484,13 +509,6 @@ function FooterRow({
         <div className='px-4'>
           <ErrorBlock messageId={message.id} error={error} />
         </div>
-      )}
-      {showChanges && (
-        <ChangesSummary
-          key={`${message.id}:${selectedVersion}`}
-          messageId={message.id}
-          version={selectedVersion}
-        />
       )}
       {(showSwitcher || showActions || showDuration) && (
         <div className='flex w-full items-center gap-3'>
