@@ -49,7 +49,7 @@ function SmoothTextComponent({ part }: SmoothTextProps) {
   const streamingCursor = useStreamingCursor(text, isStreaming)
   const mathMode = useMathMode()
 
-  const displayedText = useSmoothedText(text, isStreaming)
+  const { text: displayedText } = useSmoothedText(text, isStreaming, { fade: false })
 
   const [committed, tail] = useMemo(
     () => (isStreaming ? splitAtLastBlock(displayedText) : [displayedText, '']),

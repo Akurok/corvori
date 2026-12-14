@@ -34,7 +34,7 @@ async function expectCentered(page: Page, message: Locator) {
   expect(x - layout.x).toBeCloseTo(layout.x + layout.width - x - width, 0)
 }
 
-test('covers the work details, streamed text, and footer as one surface', async ({ page }) => {
+test('covers the work details and streamed text, with the footer below', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 820 })
   await openTranscript(page)
   await page.addStyleTag({
@@ -44,6 +44,24 @@ test('covers the work details, streamed text, and footer as one surface', async 
   const work = page.locator('[data-slot="work-block"]')
   const footer = page.locator(row('work', 'footer'))
   await expect(footer).toContainText('Worked for')
+  const workActions = footer.locator('[data-slot="message-footer-actions"]')
+  await expect(workActions.getByRole('button', { name: 'Copy message' })).toBeVisible()
+  await expect(workActions.getByRole('button', { name: 'Retry message' })).toBeVisible()
+  await expect(workActions.getByRole('button', { name: 'Branch session' })).toBeVisible()
+  const actionsBox = (await workActions.boundingBox())!
+  const workedForBox = (await footer.getByText(/Worked for/).boundingBox())!
+  expect(actionsBox.x).toBeGreaterThanOrEqual(workedForBox.x + workedForBox.width)
+  const userActions = page
+    .locator(row('next', 'footer'))
+    .locator('[data-slot="message-footer-actions"]')
+  await expect(userActions.getByRole('button', { name: 'Copy message' })).toBeVisible()
+  await expect(userActions.getByRole('button', { name: 'Retry message' })).toHaveCount(0)
+  await expect(userActions.getByRole('button', { name: 'Branch session' })).toBeVisible()
+  const userActionsBox = (await userActions.boundingBox())!
+  expect(actionsBox.x + actionsBox.width).toBeCloseTo(
+    userActionsBox.x + userActionsBox.width,
+    0,
+  )
   await expect(background).toHaveCount(1)
   await expectCentered(page, background)
   await expectCentered(page, page.locator(surface('next')))
@@ -61,30 +79,38 @@ test('covers the work details, streamed text, and footer as one surface', async 
     .locator(row('work', 'work'))
     .locator('[data-slot="message-row"]')
     .boundingBox())!
-  const footerBox = (await footer.boundingBox())!
   const footerContent = (await footer
     .locator('[data-slot="message-row"]')
     .boundingBox())!
   expect(firstBody.y - before.y).toBeCloseTo(16, 0)
-  expect(
-    footerBox.y + footerBox.height - footerContent.y - footerContent.height,
-  ).toBeCloseTo(16, 0)
   expect(header.x - before.x).toBeCloseTo(20, 0)
   expect(headerName.x).toBeCloseTo(before.x, 0)
   expect(avatar.x + avatar.width).toBeLessThan(before.x)
   expect(before.y).toBeGreaterThanOrEqual(header.y + header.height)
-  expect(before.y + before.height).toBeCloseTo(
-    footerBox.y + footerBox.height,
-    0,
-  )
+  // The footer sits outside the surface, like the header above it.
+  expect(footerContent.y).toBeGreaterThanOrEqual(before.y + before.height)
   const next = (await page.locator(surface('next')).boundingBox())!
   expect(next.y - before.y - before.height).toBeGreaterThan(20)
 
-  await work.click()
+  const opening = await sampleWorkPadding(work, surface('work'))
+  expect(opening.sawTransition).toBe(true)
+  expect(Math.min(...opening.samples)).toBeGreaterThanOrEqual(
+    opening.samples[0]! - 1,
+  )
   await expect
     .poll(async () => (await background.boundingBox())?.height)
     .toBeGreaterThan(before.height + 60)
   const expanded = (await background.boundingBox())!
+
+  const closing = await sampleWorkPadding(work, surface('work'))
+  expect(closing.sawTransition).toBe(true)
+  expect(Math.min(...closing.samples)).toBeGreaterThanOrEqual(
+    opening.samples[0]! - 1,
+  )
+  await work.click()
+  await expect
+    .poll(async () => (await background.boundingBox())?.height)
+    .toBeGreaterThan(before.height + 60)
   await page.evaluate(() => window.dispatchEvent(new Event('stream-fixture-text')))
   await expect
     .poll(async () => (await background.boundingBox())?.height)
@@ -95,6 +121,37 @@ test('covers the work details, streamed text, and footer as one surface', async 
   await expect(background).toBeInViewport()
   expect((await background.boundingBox())!.y).toBeLessThan(-500)
 })
+
+async function sampleWorkPadding(trigger: Locator, surfaceSelector: string) {
+  return trigger.evaluate(async (element, selector) => {
+    const surface = document.querySelector(selector)!
+    const transcript = element.closest('[data-slot="transcript-window"]')!
+    const detail = () =>
+      transcript.querySelector(
+        '[data-work-id] [data-slot="virtualized-row-transition"]',
+      )
+    const active = () =>
+      transcript.querySelector(
+        '[data-work-id] [data-slot="virtualized-row-transition"][data-state]',
+      )
+    const gap = () => {
+      const bottom = (detail() ?? element).getBoundingClientRect().bottom
+      return surface.getBoundingClientRect().bottom - bottom
+    }
+    const samples = [gap()]
+    let sawTransition = false
+    ;(element as HTMLButtonElement).click()
+    for (let frames = 0; frames < 120; frames++) {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 0))
+      })
+      samples.push(gap())
+      if (active()) sawTransition = true
+      else if (sawTransition) break
+    }
+    return { samples, sawTransition }
+  }, surfaceSelector)
+}
 
 test('uses the sender palette in both modes and keeps highlights above the tint', async ({ page }) => {
   await page.setViewportSize({ width: 460, height: 820 })
@@ -1000,4 +1057,75 @@ test('a rejected work group deletion restores the folded steps', async ({ page }
   await expect(summary).toBeVisible()
   await expect(page.locator('[data-slot="chat-dock-alert"]').getByRole('alert'))
     .toHaveText('Message deletion rejected')
+})
+
+test('pads highlights without backgrounds and matches rounded card edges for blocks', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.goto('/?fixture=notes&id=notes&groupedReply=notes')
+  const nextText = page.getByText('Content for next', { exact: true })
+  const nextHeader = page
+    .locator(row('next', 'header'))
+    .locator('[data-slot="message-header"]')
+  await nextText.click({ button: 'right' })
+  const highlight = page.locator('[data-slot="message-highlight"]')
+  await expect(highlight).toHaveCount(1)
+  const messageBox = (await highlight.boundingBox())!
+  const headerBox = (await nextHeader.boundingBox())!
+  const textBox = (await nextText.boundingBox())!
+  expect(messageBox.y).toBeLessThanOrEqual(headerBox.y - 10)
+  expect(messageBox.y + messageBox.height).toBeGreaterThanOrEqual(
+    textBox.y + textBox.height + 10,
+  )
+  expect(messageBox.x).toBeLessThanOrEqual(textBox.x - 10)
+  expect(messageBox.x + messageBox.width).toBeGreaterThanOrEqual(
+    textBox.x + textBox.width + 10,
+  )
+
+  await page.goto('/?fixture=notes&id=notes&backgrounds&deleteSteps')
+  const background = page.locator(surface('work'))
+  const card = (await background.boundingBox())!
+  const radius = await background.evaluate(
+    (element) => getComputedStyle(element).borderRadius,
+  )
+
+  await page.getByText('Keep prefix', { exact: true }).click({ button: 'right' })
+  await expect(highlight).toHaveCSS('border-radius', `${radius} ${radius} 0px 0px`)
+  expect((await highlight.boundingBox())!.y).toBeCloseTo(card.y, 0)
+
+  await page.keyboard.press('Escape')
+  await expect(highlight).toHaveCount(0)
+  await page.getByText('Final step', { exact: true }).click({ button: 'right' })
+  await expect(highlight).toHaveCSS('border-radius', '0px')
+
+  await page.keyboard.press('Escape')
+  await expect(highlight).toHaveCount(0)
+  await page
+    .getByText('Content for sibling', { exact: true })
+    .click({ button: 'right' })
+  await expect(highlight).toHaveCSS('border-radius', `0px 0px ${radius} ${radius}`)
+  const bottomHighlight = (await highlight.boundingBox())!
+  expect(bottomHighlight.y + bottomHighlight.height).toBeCloseTo(
+    card.y + card.height,
+    0,
+  )
+
+  await page.keyboard.press('Escape')
+  await page.getByText('Appearance', { exact: true }).click()
+  await page.getByRole('switch', { name: 'Message backgrounds' }).click()
+  await page.getByRole('button', { name: 'Save appearance' }).click()
+  await expect(page.locator(bounds)).toHaveCount(0)
+
+  const workSummary = page.getByRole('button', { name: /Expand work/ })
+  await workSummary.click({ button: 'right' })
+  await expect(highlight).toHaveCount(1)
+  const workHighlight = (await highlight.boundingBox())!
+  const workBox = (await workSummary.boundingBox())!
+  expect(workHighlight.y).toBeLessThanOrEqual(workBox.y - 10)
+  expect(workHighlight.y + workHighlight.height).toBeGreaterThanOrEqual(
+    workBox.y + workBox.height + 10,
+  )
+  expect(workHighlight.x).toBeLessThan(workBox.x)
+  expect(workHighlight.x + workHighlight.width).toBeGreaterThan(
+    workBox.x + workBox.width,
+  )
 })

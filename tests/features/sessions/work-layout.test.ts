@@ -1,3 +1,4 @@
+import { activeWorkSource } from '@/lib/chat/adjacent-work'
 import { buildRows, findToolRow, rowKeysEqual, segmentGroupsFor } from '@/lib/chat/rows'
 import { findScrollContentRow } from '@/lib/chat/scroll-address'
 import type { MessageRecord } from '@/lib/chat/types'
@@ -255,8 +256,41 @@ describe('work summaries', () => {
       undefined,
       { groupBySender: true },
     )
-    expect(grouped.find((row) => row.kind === 'work')?.combined?.summary)
-      .toEqual({ label: 'check the results', running: true })
+    const work = grouped.find((row) => row.kind === 'work')!
+    expect(work.combined?.summary).toMatchObject({
+      label: 'check the results',
+      running: true,
+      descriptions: [
+        { messageId: 'a', kind: 'exec', text: 'Read the files' },
+        { messageId: 'b', kind: 'exec', text: 'check the results' },
+        { messageId: 'b', kind: 'shell', text: 'List files' },
+      ],
+    })
+    expect(activeWorkSource(work, 'b')?.messageId).toBe('b')
+    expect(activeWorkSource(work, 'a')).toBeUndefined()
+  })
+
+  test('uses the latest shell description and excludes poll, raw command and partial input', () => {
+    const partial = {
+      ...tool('shell', 'partial', { desc: 'Still typ' }),
+      state: 'input-streaming',
+    }
+    const msg = message([
+      tool('shell', 'new', { desc: 'Scan files' }),
+      tool('shell', 'old', { description: '  Read results  ' }),
+      tool('shell', 'blank', { desc: ' ', cmd: 'pwd' }),
+      tool('shell_output', 'poll', { desc: 'Poll results' }),
+      partial as Part,
+      text('Done'),
+    ])
+    const work = rows(msg).find((row) => row.kind === 'work')!
+    const summary = summarizeWork(msg.id, work.work, segmentGroupsFor(msg, undefined))
+    expect(summary.label).toBe('Read results')
+    expect(summary.descriptions.map(({ text }) => text)).toEqual([
+      'Scan files',
+      'Read results',
+    ])
+    expect(activeWorkSource(work, msg.id)).toBeUndefined()
   })
 
   test('labels skill listings once without counting them as other tools', () => {
@@ -266,7 +300,7 @@ describe('work summaries', () => {
           (_, index) => tool('list_skills', `skills-${index}`, { search: 'game' })),
       )
       expect(
-        summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+        summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
           .label,
       ).toBe('Listed skills')
     }
@@ -277,7 +311,7 @@ describe('work summaries', () => {
       tool('custom', 'other'),
     ])
     expect(
-      summarizeWork(layout(mixed).work[0], segmentGroupsFor(mixed, undefined))
+      summarizeWork(mixed.id, layout(mixed).work[0], segmentGroupsFor(mixed, undefined))
         .label,
     ).toBe('Read 1 file, listed skills, 1 other tool call')
   })
@@ -294,10 +328,11 @@ describe('work summaries', () => {
       tool('custom', 'c'),
     ])
     const result = summarizeWork(
+      msg.id,
       layout(msg).work[0],
       segmentGroupsFor(msg, undefined),
     )
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       label: 'Read 1 file, edited 2 files, ran 1 command, 1 other tool call',
       running: true,
     })
@@ -312,8 +347,8 @@ describe('work summaries', () => {
       } as Part,
     ])
     expect(
-      summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined)),
-    ).toEqual({ label: 'Ran 1 command', running: false })
+      summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined)),
+    ).toMatchObject({ label: 'Ran 1 command', running: false })
     expect(project(msg).map((row) => row.kind)).toEqual(['header', 'work'])
   })
 
@@ -322,11 +357,11 @@ describe('work summaries', () => {
     const [work] = layout(pending).work
     const groups = segmentGroupsFor(pending, undefined)
 
-    expect(summarizeWork(work, groups)).toEqual({
+    expect(summarizeWork(pending.id, work, groups)).toMatchObject({
       label: '1 other tool call',
       running: true,
     })
-    expect(summarizeWork(work, groups, ['e'])).toEqual({
+    expect(summarizeWork(pending.id, work, groups, ['e'])).toMatchObject({
       label: '1 other tool call',
       running: false,
     })
@@ -344,7 +379,7 @@ describe('work summaries', () => {
     ])
 
     expect(
-      summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+      summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
         .label,
     ).toBe('Read attachment ×2')
   })
@@ -358,7 +393,7 @@ describe('work summaries', () => {
     ])
 
     expect(
-      summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+      summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
         .label,
     ).toBe('Read 1 file, read attachment')
   })
@@ -374,7 +409,7 @@ describe('work summaries', () => {
       tool('read_attachment', 'continuation', { operationId: 'private-id' }),
     ])
     expect(
-      summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+      summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
         .label,
     ).toBe('Read attachment ×4')
   })
@@ -507,6 +542,7 @@ describe('work visibility and identity', () => {
       { kind: 'header', messageId: 'a' },
       { kind: 'work', messageId: 'a' },
       { kind: 'group', messageId: 'b', groupIndex: 1 },
+      { kind: 'footer', messageId: 'b', actions: true },
     ])
     const address = { kind: 'group', segmentIndex: 0, groupIndex: 0 } as const
     expect(findScrollContentRow(grouped, 'b', address)?.kind).toBe('group')

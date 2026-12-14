@@ -59,7 +59,9 @@ function attachNoteRows(rows: MessageRow[]): MessageRow[] {
     let end = start + 1
     while (isNoteBoundaryRow(rows[end])) end++
 
-    const surfaceId = noteSurface(rows[start - 1]) ?? noteSurface(rows[end])
+    const previousSurface = noteSurface(rows[start - 1])
+    const nextSurface = noteSurface(rows[end])
+    const surfaceId = previousSurface ?? nextSurface
     if (surfaceId) {
       for (let index = start; index < end; index++) {
         const row = rows[index]
@@ -67,6 +69,16 @@ function attachNoteRows(rows: MessageRow[]): MessageRow[] {
         rows[index] = row.kind === 'hidden' && !row.noteGroupId
           ? { ...row, noteSurfaceId: surfaceId, placement: 'inline' }
           : { ...row, noteSurfaceId: surfaceId }
+      }
+      // Keep a trailing message footer below notes folded into its surface.
+      const trailingFooter = rows[start - 1]
+      if (
+        previousSurface
+        && nextSurface !== previousSurface
+        && trailingFooter?.kind === 'footer'
+      ) {
+        rows.splice(start - 1, 1)
+        rows.splice(end - 1, 0, trailingFooter)
       }
     }
     start = end - 1

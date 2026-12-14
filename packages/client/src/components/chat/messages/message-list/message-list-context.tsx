@@ -4,10 +4,18 @@ import type { ScrollCoordinator } from '@/lib/scroll-coordinator'
 import type { ScrollLayoutAnchor } from '@/lib/scroll-layout'
 import { createContext, useLayoutEffect } from 'react'
 
-export const VirtualizedRowsContext = createContext<{
+type VirtualizedRows = {
   rows: readonly MessageRow[]
   showBackgrounds: boolean
-}>({ rows: [], showBackgrounds: false })
+  /** The surface drawn behind each row, empty when backgrounds are off. */
+  backgroundGroups: readonly (string | undefined)[]
+}
+
+export const VirtualizedRowsContext = createContext<VirtualizedRows>({
+  rows: [],
+  showBackgrounds: false,
+  backgroundGroups: [],
+})
 
 export const RowRevealContext = createContext(false)
 

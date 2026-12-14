@@ -21,6 +21,7 @@ import { GrowOnly } from './grow-only'
 import { HiddenChip } from './hidden-chip'
 import { LivePlanBlock } from './live-plan-block'
 import { MessageContext } from './message-context'
+import { MessageFooterActions } from './message-footer-actions'
 import { MessageHeader } from './message-header'
 import { highlightTargetForRow, useMessageHighlightRef } from './message-highlight-context'
 import { VirtualizedRowsContext } from './message-list/message-list-context'
@@ -118,7 +119,9 @@ export const MessageRowView = memo(function MessageRowView({
         : row.kind === 'footer' && !row.summary
         ? (
           <FooterRow
+            actions={row.actions}
             duration={row.duration}
+            senderGroupId={row.senderGroupId}
             message={message}
             messageMeta={messageMeta}
           />
@@ -201,8 +204,8 @@ function RowShell({
   )
 
   const messageCtx = useMemo(
-    () => ({ id: message.id, canEdit, content }),
-    [message.id, canEdit, content],
+    () => ({ id: message.id, canEdit, canMutate, content }),
+    [message.id, canEdit, canMutate, content],
   )
 
   const role = messageDisplayRole(message, messageMeta)
@@ -435,27 +438,39 @@ function GroupRow({
 }
 
 type FooterRowProps = {
+  actions?: boolean
   duration?: number
+  senderGroupId?: string
   message: UIMessage
   messageMeta?: MessageRecord
 }
 
-function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
+function FooterRow({
+  actions,
+  duration,
+  senderGroupId,
+  message,
+  messageMeta,
+}: FooterRowProps) {
   const highlightRef = useMessageHighlightRef(message.id)
   const isStreaming = useIsMessageStreaming(message.id)
+  const isGenerating = isStreaming
+    || (message as { status?: string }).status === 'processing'
   const awaitingContinuation = useIsAwaitingVisibleContinuation(message.id)
 
-  const showDuration = duration !== undefined && !isStreaming && !awaitingContinuation
+  const settled = !isGenerating && !awaitingContinuation
+  const showActions = Boolean(actions && settled)
+  const showDuration = duration !== undefined && settled
 
   const error = messageMeta?.metadata?.error
 
   const versionCount = messageMeta?.versionCount ?? 1
   const selectedVersion = messageMeta?.selectedVersion ?? 1
-  const showSwitcher = versionCount > 1
+  const showSwitcher = versionCount > 1 && !isGenerating
 
-  const showChanges = messageMeta?.hasChanges && !isStreaming
+  const showChanges = messageMeta?.hasChanges && !isGenerating
 
-  if (!error && !showDuration && !showSwitcher && !showChanges) {
+  if (!error && !showActions && !showDuration && !showSwitcher && !showChanges) {
     return null
   }
 
@@ -463,10 +478,10 @@ function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
     <div
       ref={highlightRef}
       data-slow='message-footer'
-      className='flex w-full flex-col empty:hidden'
+      className='flex w-full flex-col gap-3 pt-(--message-footer-gap) empty:hidden'
     >
       {error && (
-        <div className='px-4 pt-3'>
+        <div className='px-4'>
           <ErrorBlock messageId={message.id} error={error} />
         </div>
       )}
@@ -477,8 +492,8 @@ function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
           version={selectedVersion}
         />
       )}
-      {(showSwitcher || showDuration) && (
-        <div className='flex items-center gap-3 pt-4'>
+      {(showSwitcher || showActions || showDuration) && (
+        <div className='flex w-full items-center gap-3'>
           {showSwitcher && (
             <MessageVersionSwitcher
               messageId={message.id}
@@ -491,6 +506,13 @@ function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
             <span className='text-muted-foreground/80 text-sm tabular-nums'>
               Worked for {formatDuration(duration)}
             </span>
+          )}
+          {showActions && (
+            <MessageFooterActions
+              message={message}
+              senderGroupId={senderGroupId}
+              className='ml-auto'
+            />
           )}
         </div>
       )}

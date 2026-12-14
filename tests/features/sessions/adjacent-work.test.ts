@@ -25,8 +25,7 @@ type Options = {
 }
 
 function transcript(messages: UIMessage[], options: Options = {}) {
-  const getMessage = (id: string) =>
-    messages.find((msg) => msg.id === id) ?? null
+  const getMessage = (id: string) => messages.find((msg) => msg.id === id) ?? null
   const getMetadata = (id: string) => options.records?.[id] ?? agent
   const rows = buildRows(
     messages.map(({ id }) => id),
@@ -60,7 +59,7 @@ test('counts repeated call IDs per message and seeks to each original child', ()
   })
   expect(works).toHaveLength(1)
   const [summary] = works
-  expect(summary.combined?.summary).toEqual({
+  expect(summary.combined?.summary).toMatchObject({
     label: 'Ran 2 commands, thought for 5.9s',
     running: true,
   })

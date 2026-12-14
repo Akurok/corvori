@@ -1,6 +1,6 @@
 import type { ContextMenuOpenTarget } from '@/components/ui'
 import { ContextMenu } from '@/components/ui'
-import { ReplyIcon, RotateCcwIcon, SparklesIcon } from '@/components/ui/icons'
+import { ArrowReloadHorizontalIcon, ReplyIcon, SparklesIcon } from '@/components/ui/icons'
 import { readTerminalSelection } from '@/components/ui/terminal'
 import { useMessageStore, useRetryMessage } from '@/hooks/chat'
 import type { MessageRecord } from '@/lib/chat'
@@ -258,7 +258,7 @@ export function MessageContextMenu({
                 onPreviewChange={previewWholeMessage}
                 onSelect={() => retryMessage(message.id)}
               >
-                <RotateCcwIcon />
+                <ArrowReloadHorizontalIcon />
                 Retry Message
               </ContextMenu.Item>
             )}

@@ -95,6 +95,7 @@ export const FolderTreeIcon = /* @__PURE__ */ createIcon(glyphs.FolderTreeIcon)
 export const FolderUpIcon = /* @__PURE__ */ createIcon(glyphs.FolderUpIcon)
 export const ForwardIcon = /* @__PURE__ */ createIcon(glyphs.Forward01Icon)
 export const GanttChartIcon = /* @__PURE__ */ createIcon(glyphs.ChartNoAxesGanttIcon)
+export const GitBranchIcon = /* @__PURE__ */ createIcon(glyphs.GitBranchIcon)
 export const GlobeIcon = /* @__PURE__ */ createIcon(glyphs.GlobeIcon)
 export const GripVerticalIcon = /* @__PURE__ */ createIcon(glyphs.GripVerticalIcon)
 export const HistoryIcon = /* @__PURE__ */ createIcon(glyphs.HistoryIcon)
@@ -148,6 +149,9 @@ export const RemoveFormattingIcon = /* @__PURE__ */ createIcon(
   glyphs.RemoveFormattingIcon,
 )
 export const ReplyIcon = /* @__PURE__ */ createIcon(glyphs.ReplyIcon)
+export const ArrowReloadHorizontalIcon = /* @__PURE__ */ createIcon(
+  glyphs.ArrowReloadHorizontalIcon,
+)
 export const RotateCcwIcon = /* @__PURE__ */ createIcon(glyphs.RotateCcwIcon)
 export const RotateCwIcon = /* @__PURE__ */ createIcon(glyphs.RotateCwIcon)
 export const SaveIcon = /* @__PURE__ */ createIcon(glyphs.SaveIcon)

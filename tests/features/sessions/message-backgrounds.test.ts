@@ -91,6 +91,14 @@ test.each([false, true])(
       last: ranges[0].last - 1,
       paletteMessageId: 'first',
     }])
+    expect(rows[ranges[0].last + 1]).toMatchObject({
+      kind: 'footer',
+      messageId: 'third',
+    })
+    expect(rows.at(-1)).toMatchObject({
+      kind: 'footer',
+      messageId: 'last',
+    })
     expect(rows.some((row) => row.key === 'f:summary')).toBe(false)
   },
 )
@@ -104,6 +112,39 @@ test('uses separate surfaces for repeated headers when grouping is off', () => {
     'third',
     'other',
     'last',
+  ])
+})
+
+test('draws footers outside a surface unless the same surface continues', () => {
+  const ids = ['empty', 'answer', 'continued']
+  const rows = buildRows(
+    ids,
+    (id) => ({
+      id,
+      role: 'assistant',
+      parts: id === 'empty' ? [] : [{ type: 'text', text: id }],
+    }),
+    (id) =>
+      ({
+        sender: { type: 'agent', id: id === 'empty' ? 'retried' : 'agent' },
+        versionCount: 2,
+      }) as MessageRecord,
+    undefined,
+    { groupBySender: true },
+  )
+  const keys = (range: { first: number; last: number }) =>
+    rows.slice(range.first, range.last + 1).map((row) => row.key)
+
+  // A message with only a header and version controls has no surface.
+  expect(messageBackgroundRanges(rows).map(keys)).toEqual([
+    ['g:answer:s0:text:0', 'f:answer', 'g:continued:s0:text:0:grp'],
+  ])
+  expect(
+    messageBackgroundRanges(rows, new Set(['answer', 'continued']), {
+      includeHeaders: true,
+    }).map(keys),
+  ).toEqual([
+    ['h:answer', 'g:answer:s0:text:0', 'f:answer', 'g:continued:s0:text:0:grp'],
   ])
 })
 

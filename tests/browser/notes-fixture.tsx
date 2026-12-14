@@ -256,6 +256,7 @@ function Transcript() {
               largeWork > 0 ||
               composerParams.has('builtinWork') ||
               composerParams.has('mixedWork') ||
+              composerParams.has('bufferedWork') ||
               thinkingWork ? (
                 <MessageRowView row={row} />
               ) : isNoteRow(row) || row.kind === 'work' ? (

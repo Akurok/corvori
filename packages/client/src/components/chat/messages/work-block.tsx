@@ -1,8 +1,11 @@
+import { FadingText } from '@/components/ui/fading-text'
 import { useMessageStore } from '@/hooks/chat/messages'
 import { useActiveSessionId } from '@/hooks/chat/session'
-import { useStreamProcessingMessageId } from '@/hooks/chat/stream'
+import { useSmoothedText } from '@/hooks/chat/smoothed-text'
+import { useStreamProcessingMessageId, useStreamRawStatus } from '@/hooks/chat/stream'
+import { useWorkDescription } from '@/hooks/chat/work-description'
 import type { MessageRecord } from '@/lib/chat'
-import { workForMessage } from '@/lib/chat/adjacent-work'
+import { activeWorkSource } from '@/lib/chat/adjacent-work'
 import type { DetailWindow } from '@/lib/chat/row-expansion-state'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { getShellJobs } from '@/lib/chat/shell-jobs-store'
@@ -11,6 +14,7 @@ import { TRANSCRIPT_OVERSCAN } from '@/lib/chat/transcript-virtualizer'
 import { collapsibleShellKeys } from '@/lib/chat/work-shells'
 import { workExpansion } from '@/lib/chat/work-state'
 import { summarizeWork } from '@/lib/chat/work-summary'
+import { cn } from '@/lib/utils'
 import type { UIMessage } from 'ai'
 import { type MouseEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
@@ -46,15 +50,29 @@ export function WorkBlock({
   const store = useMessageStore()
   const list = useMessageList()
   const processingId = useStreamProcessingMessageId()
-  const isStreaming = processingId && workForMessage(row, processingId)
+  const streamStatus = useStreamRawStatus()
+  const active = activeWorkSource(row, processingId)
   const highlightRef = useMessageHighlightRef(message.id)
 
   const summary = useMemo(
     () =>
       row.combined?.summary
-        ?? summarizeWork(row.work, segmentGroupsFor(message, record), toolErrors),
+        ?? summarizeWork(message.id, row.work, segmentGroupsFor(message, record),
+          toolErrors),
     [row, message, record, toolErrors],
   )
+
+  const { label, labelRef, fading, revealing } = useWorkDescription(workId, summary,
+    active && {
+      messageId: active.messageId,
+      firstSegment: active.work.groups[0]?.segmentIndex ?? 0,
+      lastSegment: active.work.groups.at(-1)?.segmentIndex ?? 0,
+    })
+
+  const suffix = row.work.partial ? ' · partially loaded' : ''
+  const labelText = label + suffix
+  const turnInProgress = streamStatus === 'streaming' || streamStatus === 'retrying'
+  const shimmer = Boolean(active && (turnInProgress || summary.running))
 
   function toggle(event: MouseEvent<HTMLButtonElement>) {
     if (pendingOpen.current) {
@@ -109,18 +127,56 @@ export function WorkBlock({
       data-slot='work-block'
       data-open={expanded}
       isOpen={expanded}
-      shimmer={Boolean(isStreaming && summary.running)}
-      aria-label={`${expanded ? 'Collapse' : 'Expand'} work: ${summary.label}`}
+      aria-label={`${expanded ? 'Collapse' : 'Expand'} work: ${labelText}`}
       onClick={toggle}
       className='chat-summary-row bg-m3-surface-container-low -mx-1 rounded-lg border'
-      labelClassName='px-1'
-      label={
-        <>
-          {summary.label}
-          {row.work.partial && ' · partially loaded'}
-        </>
-      }
+      labelRef={labelRef}
+      labelClassName={cn(
+        'px-1 motion-safe:transition-opacity motion-safe:ease-linear',
+        shimmer && !revealing && 'motion-safe:text-shimmer',
+        fading
+          ? 'motion-safe:opacity-0 motion-safe:duration-180'
+          : 'motion-safe:duration-260',
+        revealing && 'motion-safe:starting:opacity-0',
+      )}
+      label={revealing
+        ? <RevealingLabel key={label} text={label} suffix={suffix} shimmer={shimmer} />
+        : labelText}
     />
+  )
+}
+
+type RevealingLabelProps = {
+  text: string
+  suffix: string
+  shimmer: boolean
+}
+
+function RevealingLabel({ text, suffix, shimmer }: RevealingLabelProps) {
+  const display = useSmoothedText(text, true, {
+    initialText: '',
+    maxDurationMs: 850,
+    msPerCharacter: 26,
+  })
+  const revealInProgress = display.text !== text || display.reveals.length > 0
+  const shimmerClass = revealInProgress
+    ? 'text-reveal-shimmer'
+    : shimmer && 'text-shimmer-from-end'
+
+  // Reserve the final label width so the chevron stays in place during the reveal.
+  return (
+    <span
+      aria-hidden='true'
+      data-label={text + suffix}
+      className='relative block truncate before:invisible before:content-[attr(data-label)]'
+    >
+      <span className='absolute inset-0 truncate'>
+        <span className={shimmerClass || undefined}>
+          <FadingText {...display} />
+        </span>
+        {suffix}
+      </span>
+    </span>
   )
 }
 

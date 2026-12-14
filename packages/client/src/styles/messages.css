@@ -90,6 +90,7 @@
       var(--message-compact-block-gap),
       calc(var(--message-block-gap) - var(--message-gutter, 0px))
     );
+    --message-footer-gap: var(--message-block-gap);
   }
 
   .chat-transcript-column[data-message-backgrounds] {
@@ -102,6 +103,7 @@
     --message-sender-gap: --spacing(8);
     --message-note-gap: var(--message-compact-block-gap);
     --message-header-gap: var(--message-compact-block-gap);
+    --message-footer-gap: var(--message-compact-block-gap);
   }
 
   .chat-transcript-full-width {
@@ -436,7 +438,37 @@
   }
 }
 
-/* --- Shimmer (running tool labels) --- */
+/* --- Text reveal and shimmer --- */
+@media (prefers-reduced-motion: no-preference) {
+  .stream-text-fade {
+    animation-name: stream-text-fade;
+    animation-timing-function: ease-out;
+  }
+
+  .text-reveal-shimmer .stream-text-fade {
+    animation-name: stream-text-fade, text-reveal-highlight;
+  }
+}
+
+@keyframes stream-text-fade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes text-reveal-highlight {
+  from,
+  35% {
+    color: var(--base-foreground);
+  }
+  to {
+    color: inherit;
+  }
+}
+
 @keyframes text-shimmer {
   0% {
     background-position: 200% 0;
@@ -447,6 +479,7 @@
 }
 
 @utility text-shimmer {
+  --text-shimmer-duration: 4s;
   background: linear-gradient(
     90deg,
     var(--base-muted-foreground) 35%,
@@ -458,7 +491,12 @@
   background-clip: text;
   -webkit-text-fill-color: transparent;
   color: transparent;
-  animation: text-shimmer 3s linear infinite;
+  animation: text-shimmer var(--text-shimmer-duration) linear infinite;
+}
+
+@utility text-shimmer-from-end {
+  @apply text-shimmer;
+  animation-delay: calc(var(--text-shimmer-duration) / -2);
 }
 
 /* --- Sticky code gutters --- */

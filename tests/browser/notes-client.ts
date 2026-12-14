@@ -160,6 +160,9 @@ const replyQuoteEditing = params.has('replyQuoteEditing')
 const selectedQuotes = params.has('selectedQuotes')
 let rejectQuoteSend = params.has('rejectFirstQuoteSend')
 let continuationActive = params.has('continuation')
+const bufferedWork = params.has('bufferedWork')
+let bufferedWorkActive = bufferedWork
+const bufferedWorkParts: UIMessage['parts'] = []
 let planContent = 'Original plan'
 const livePlan = params.has('livePlan')
 const planTranscript = params.has('planTranscript')
@@ -182,6 +185,18 @@ const backgrounds = params.has('backgrounds')
 const backgroundsKey = 'fixture-message-backgrounds'
 const agentColor = '#176b46'
 let messages = initialMessages()
+
+if (bufferedWork) {
+  window.addEventListener('update-fixture-work', (event) => {
+    const { parts, finish } = (event as CustomEvent<{
+      parts: UIMessage['parts']
+      finish: boolean
+    }>).detail
+    bufferedWorkParts.push(...parts)
+    if (finish) bufferedWorkActive = false
+    refresh()
+  })
+}
 
 if (livePlan) {
   window.addEventListener('update-fixture-plan', () => {
@@ -1497,12 +1512,12 @@ function query(name: string, args: Record<string, unknown>) {
     const start = sessionStorage.getItem('fixture-evaluation-started-at')
     return start ? Number(start) : null
   }
-  if (name === 'chat:getActiveStream' && continuationActive) {
+  if (name === 'chat:getActiveStream' && (continuationActive || bufferedWorkActive)) {
     return {
       _id: 'stream',
-      status: 'running',
+      status: 'streaming',
       invokedBy: 'owner',
-      processingMessageId: 'continuation',
+      processingMessageId: bufferedWorkActive ? 'buffered-work' : 'continuation',
     }
   }
   const readOnly = new URLSearchParams(location.search).has('readOnly')
@@ -1587,6 +1602,18 @@ function query(name: string, args: Record<string, unknown>) {
     }
   }
   if (name === 'chat:messagesWindow') {
+    if (bufferedWork) {
+      const work = message('buffered-work', 1)
+      work.role = 'assistant'
+      work.status = bufferedWorkActive ? 'processing' : 'done'
+      work.segments[0].parts = [...bufferedWorkParts]
+      return {
+        page: [message('buffered-prompt', 0), work],
+        hasOlder: false,
+        hasNewer: false,
+        atTail: true,
+      }
+    }
     if (
       params.has('unloadedDeleteTail') &&
       messages.some((row) => row._id === 'sibling')

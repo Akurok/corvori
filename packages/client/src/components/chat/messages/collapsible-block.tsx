@@ -173,17 +173,19 @@ export function CollapsibleBlock({
 }
 
 type LabelProps = {
+  ref?: React.Ref<HTMLSpanElement>
   leadingIcon?: React.ReactNode
   label: React.ReactNode
   shimmer?: boolean
   className?: string
 }
 
-function Label({ leadingIcon, label, shimmer, className }: LabelProps) {
+function Label({ ref, leadingIcon, label, shimmer, className }: LabelProps) {
   return (
     <>
       {leadingIcon}
       <span
+        ref={ref}
         className={cn(
           'min-w-0 truncate text-xs',
           shimmer ? 'text-shimmer' : 'text-muted-foreground',
@@ -235,6 +237,7 @@ export type CollapsibleTriggerProps =
     showChevron?: boolean
     shimmer?: boolean
     labelClassName?: string
+    labelRef?: React.Ref<HTMLSpanElement>
     alwaysShowChevron?: boolean
   }
 
@@ -247,6 +250,7 @@ export function CollapsibleTrigger({
   showChevron = true,
   shimmer,
   labelClassName,
+  labelRef,
   alwaysShowChevron,
   ...props
 }: CollapsibleTriggerProps) {
@@ -262,6 +266,7 @@ export function CollapsibleTrigger({
       {...props}
     >
       <Label
+        ref={labelRef}
         leadingIcon={leadingIcon}
         label={label}
         shimmer={shimmer}

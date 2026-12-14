@@ -95,8 +95,8 @@ describe('message rows', () => {
         .filter((row) => row.messageId === 'reply')
         .map((row) => row.kind)
 
-    expect(kinds(false)).toEqual(['header', 'reply', 'group'])
-    expect(kinds(true)).toEqual(['reply', 'group'])
+    expect(kinds(false)).toEqual(['header', 'reply', 'group', 'footer'])
+    expect(kinds(true)).toEqual(['reply', 'group', 'footer'])
   })
 
   test('skips non-renderable step boundary parts', () => {
@@ -182,7 +182,11 @@ describe('message rows', () => {
     expect(rows.map((row) => row.key)).toEqual([
       'h:message-1',
       'g:message-1:s0:tool:call-1',
+      'f:message-1',
     ])
+    const footer = rows.at(-1)
+    expect(footer).toMatchObject({ kind: 'footer', actions: true })
+    expect(footer?.kind === 'footer' ? footer.duration : null).toBeUndefined()
   })
 
   test('a headerless message with nothing to render keeps its footer row', () => {
@@ -240,6 +244,7 @@ describe('segment rows', () => {
       'g:message-1:s0:text:0',
       'g:message-1:s0:text:1',
       'g:message-1:s1:text:0',
+      'f:message-1',
     ])
   })
 
@@ -315,6 +320,7 @@ describe('segment rows', () => {
     expect(partial.slice(1)).toMatchObject([
       { kind: 'group', segmentIndex: 1, groupIndex: 0 },
       { kind: 'group', segmentIndex: 1, groupIndex: 1 },
+      { kind: 'footer', messageId: 'message-1', actions: true },
     ])
   })
 })
@@ -428,6 +434,7 @@ describe('sender grouping', () => {
         messageId: 'message-2',
         senderGroupId: 'message-1',
         duration: 10300,
+        actions: true,
       },
     ])
   })
@@ -449,6 +456,7 @@ describe('sender grouping', () => {
         messageId: 'message-2',
         senderGroupId: 'message-1',
         duration: 2,
+        actions: true,
       },
     ])
   })

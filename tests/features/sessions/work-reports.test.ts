@@ -71,10 +71,11 @@ test('a delayed report folds into its original work and retains its content addr
   const { rows, works, project } = transcript()
   expect(works).toHaveLength(1)
   const owner = works[0]
-  expect(summarizeWork(owner.work, segmentGroupsFor(source, agent))).toEqual({
-    label: 'Edited 1 file, ran 1 command',
-    running: true,
-  })
+  expect(summarizeWork(source.id, owner.work, segmentGroupsFor(source, agent)))
+    .toMatchObject({
+      label: 'Edited 1 file, ran 1 command',
+      running: true,
+    })
   const child = rows.find((row) => row.messageId === report.id)!
   expect(child).toMatchObject({
     kind: 'group',
@@ -105,8 +106,9 @@ test.each([
     } as unknown as UIMessage
     const { works } = transcript([commandMessage, completed])
     expect(
-      summarizeWork(works[0].work, segmentGroupsFor(commandMessage, agent)),
-    ).toEqual({
+      summarizeWork(commandMessage.id, works[0].work,
+        segmentGroupsFor(commandMessage, agent)),
+    ).toMatchObject({
       label: 'Ran 1 command',
       running: false,
     })
@@ -221,8 +223,8 @@ test.each([true, false])(
     expect(works).toHaveLength(1)
     const row = works[0]
     expect(
-      summarizeWork(row.work, segmentGroupsFor(failedReport, agent)),
-    ).toEqual({ label: 'Ran 1 command', running: false })
+      summarizeWork(failedReport.id, row.work, segmentGroupsFor(failedReport, agent)),
+    ).toMatchObject({ label: 'Ran 1 command', running: false })
     expect(project().filter((row) => row.kind === 'group')).toHaveLength(0)
     expect(
       project(new Set([row.work.id])).some((row) => row.kind === 'group'),
@@ -255,7 +257,7 @@ test('matching only the selected version never mutates rows from an earlier buil
   )
   expect(changed).toHaveLength(1)
   expect(changed[0].work.reports).toBeUndefined()
-  expect(changed[0].combined?.summary).toEqual({
+  expect(changed[0].combined?.summary).toMatchObject({
     label: 'Ran 2 commands',
     running: true,
   })

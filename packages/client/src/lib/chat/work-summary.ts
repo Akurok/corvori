@@ -3,33 +3,36 @@ import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { getDescription } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
-import { type ToolUIPart, isReasoningUIPart } from 'ai'
+import { isReasoningUIPart, type ToolUIPart } from 'ai'
 
-import { type PartGroup, getToolStatus } from './parts'
+import { getToolStatus, type PartGroup } from './parts'
 import type { SegmentGroups } from './rows'
 import { parseOutputValue } from './tool-output'
-import { type WorkGroup, toolsInGroup } from './work-layout'
+import type { WorkDescription } from './work-description'
+import { toolsInGroup, type WorkGroup } from './work-layout'
 
 /** Summarizes the loaded activity; file categories count distinct paths. */
 export function summarizeWork(
+  messageId: string,
   work: WorkGroup,
   slices: SegmentGroups[],
   toolErrors?: string[],
 ) {
-  return summarizeWorkSources([{ work, slices, toolErrors }])
+  return summarizeWorkSources([{ messageId, work, slices, toolErrors }])
 }
 
 type WorkSource = {
+  messageId: string
   work: WorkGroup
   slices: SegmentGroups[]
   toolErrors?: string[]
 }
 
-function sourceGroups({ work, slices }: WorkSource): PartGroup[] {
+function sourceGroups({ work, slices }: WorkSource) {
   return work.groups.flatMap(({ segmentIndex, groupIndex }) => {
     const group = slices.find((slice) => slice.segmentIndex === segmentIndex)
       ?.groups[groupIndex]
-    return group ? [group] : []
+    return group ? [{ group, segmentIndex }] : []
   })
 }
 
@@ -43,20 +46,25 @@ export function summarizeWorkSources(sources: WorkSource[]) {
   const matchedJobs = new Set<string>()
   const tools: ToolUIPart[] = []
   const groups: PartGroup[] = []
+  const descriptions: WorkDescription[] = []
   let running = false
-  let execDescription: string | null = null
   for (const source of sources) {
     const localGroups = sourceGroups(source)
-    groups.push(...localGroups)
+    groups.push(...localGroups.map(({ group }) => group))
     const calls = new Map(
-      localGroups.flatMap(toolsInGroup).map((part) => [part.toolCallId, part]),
+      localGroups.flatMap(({ group, segmentIndex }) =>
+        toolsInGroup(group).map((part) =>
+          [
+            part.toolCallId,
+            { part, segmentIndex },
+          ] as const
+        )
+      ),
     )
-    for (const part of calls.values()) {
+    for (const { part, segmentIndex } of calls.values()) {
       tools.push(part)
-      if (part.type === ToolNames.EXEC_TOOL_PART_TYPE) {
-        execDescription = getDescription(parseOutputValue(part.input))
-          ?? execDescription
-      }
+      const description = toolDescription(part, source.messageId, segmentIndex)
+      if (description) descriptions.push(description)
       const jobId = shellJobId(part)
       if (jobId && reports.has(jobId)) matchedJobs.add(jobId)
       else if (!source.toolErrors?.includes(part.toolCallId)) {
@@ -66,19 +74,47 @@ export function summarizeWorkSources(sources: WorkSource[]) {
     }
   }
   running ||= groups.some(isThinking)
-  if (execDescription) return { label: execDescription, running }
+  const preferred = descriptions.filter(({ kind }) => kind === 'exec').at(-1)
+    ?? descriptions.at(-1)
+  const activity = fallbackLabel(tools, groups, reports.size - matchedJobs.size)
+  return { label: preferred?.text ?? activity, activity, running, descriptions }
+}
 
-  const reportCommands = reports.size - matchedJobs.size
-  const activity =
-    tools.length || reportCommands ? activityLabel(tools, reportCommands) : ''
-  const label =
-    [activity, thinkingLabel(groups)].filter(Boolean).join(', ') ||
-    'Tool activity'
-
+function toolDescription(
+  part: ToolUIPart,
+  messageId: string,
+  segmentIndex: number,
+): WorkDescription | undefined {
+  if (part.state === 'input-streaming') return
+  const kind = part.type === ToolNames.EXEC_TOOL_PART_TYPE
+    ? 'exec'
+    : part.type === ToolNames.SHELL_TOOL_PART_TYPE
+    ? 'shell'
+    : undefined
+  if (!kind) return
+  const text = getDescription(parseOutputValue(part.input))
+  if (!text) return
   return {
-    label: label[0].toUpperCase() + label.slice(1),
-    running,
+    id: JSON.stringify([messageId, part.toolCallId]),
+    messageId,
+    segmentIndex,
+    kind,
+    text,
   }
+}
+
+function fallbackLabel(
+  tools: ToolUIPart[],
+  groups: PartGroup[],
+  reportCommands: number,
+) {
+  const activity = tools.length || reportCommands
+    ? activityLabel(tools, reportCommands)
+    : ''
+  const label = [activity, thinkingLabel(groups)].filter(Boolean).join(', ')
+    || 'Tool activity'
+
+  return label[0].toUpperCase() + label.slice(1)
 }
 
 /** Adds the recorded duration of every thinking block in the work group. */

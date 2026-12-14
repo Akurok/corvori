@@ -1,19 +1,27 @@
 import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
 
+import { isPendingMessage } from './messages'
 import { isShellReportPart } from './parts'
 import type { MessageRow } from './rows'
 import type { MessageRecord, PartMetadata } from './types'
+
+/** Identifies automated shell-job completion reports filed under an agent. */
+function isAgentShellReport(
+  message: UIMessage,
+  record: MessageRecord | undefined,
+) {
+  return message.role === 'user'
+    && record?.sender.type === 'agent'
+    && message.parts.some(isShellReportPart)
+}
 
 /** Presents background shell reports as activity from their owning agent. */
 export function messageDisplayRole(
   message: UIMessage,
   record: MessageRecord | undefined,
 ): UIMessage['role'] {
-  const isAgentReport = message.role === 'user'
-    && record?.sender.type === 'agent'
-    && message.parts.some(isShellReportPart)
-  return isAgentReport ? 'assistant' : message.role
+  return isAgentShellReport(message, record) ? 'assistant' : message.role
 }
 
 /** Context resets and join/leave notices divide the transcript. */
@@ -47,24 +55,49 @@ type FooterDurationOptions = {
   groupBySender: boolean
 }
 
-/** Places each completed agent group's total duration on its last message. */
-export function senderGroupDurations({
+export type SenderGroupFooter = {
+  /** Message the footer acts on (differs from the tail row when a report trails). */
+  messageId: string
+  duration?: number
+  actions?: boolean
+}
+
+function hasGroupActions(
+  message: UIMessage,
+  record: MessageRecord | undefined,
+) {
+  if (!record?.sender || record.type) return false
+  const role = messageDisplayRole(message, record)
+  return role === 'user' || role === 'assistant'
+}
+
+/** Places each completed sender group's duration and quick actions at the group tail. */
+export function senderGroupFooters({
   ids,
   getMessage,
   getMetadata,
   getPartMetadata,
   groupBySender,
-}: FooterDurationOptions): Map<string, number> {
-  const durations = new Map<string, number>()
+}: FooterDurationOptions): Map<string, SenderGroupFooter> {
+  const footers = new Map<string, SenderGroupFooter>()
   let previousKey: string | null = null
-  let lastId: string | undefined
+  let tailId: string | undefined
+  let ownerId: string | undefined
+  let ownerMessage: UIMessage | undefined
+  let ownerRecord: MessageRecord | undefined
   let duration = 0
-  let processing = false
+  let pending = false
 
   const finishGroup = () => {
-    if (lastId && duration > 0 && !processing) {
-      durations.set(lastId, duration)
-    }
+    if (!tailId || !ownerId || !ownerMessage || pending) return
+    const actions = hasGroupActions(ownerMessage, ownerRecord)
+    const totalDuration = duration > 0 ? duration : undefined
+    if (!actions && totalDuration === undefined) return
+    footers.set(tailId, {
+      messageId: ownerId,
+      ...(totalDuration !== undefined && { duration: totalDuration }),
+      ...(actions && { actions: true }),
+    })
   }
 
   for (const id of ids) {
@@ -78,17 +111,26 @@ export function senderGroupDurations({
     const grouped = groupBySender && key !== null && key === previousKey
     if (!grouped) {
       finishGroup()
+      tailId = undefined
+      ownerId = undefined
+      ownerMessage = undefined
+      ownerRecord = undefined
       duration = 0
-      processing = false
+      pending = false
     }
     previousKey = key
-    lastId = id
+    tailId = id
+    if (!isAgentShellReport(message, record)) {
+      ownerId = id
+      ownerMessage = message
+      ownerRecord = record
+    }
     if (messageDisplayRole(message, record) === 'assistant') {
       duration += Math.max(0, getPartMetadata(id)?.duration ?? 0)
     }
-    processing ||= (message as { status?: string }).status === 'processing'
+    pending ||= isPendingMessage(message)
   }
 
   finishGroup()
-  return durations
+  return footers
 }

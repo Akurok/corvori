@@ -50,7 +50,7 @@ test.each([tool('shell', 's'), thinking('second')])(
 test('sums thinking time and retains streaming and unknown-duration labels', () => {
   const label = (parts: Part[]) => {
     const msg = message(parts)
-    return summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+    return summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
   }
   expect(
     label([thinking('first', 10_000), thinking('second', 62_000)]).label,

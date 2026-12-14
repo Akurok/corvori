@@ -1,6 +1,6 @@
 import { RippleButton, WavyProgressCircle } from '@/components/ui'
 import { useVirtualizedLayout } from '@/hooks/chat/message-list/virtualized-layout'
-import { messageBackgroundGroup } from '@/lib/chat/message-backgrounds'
+import { messageBackgroundGroups } from '@/lib/chat/message-backgrounds'
 import { isNoteBoundaryRow } from '@/lib/chat/note-rows'
 import { noteExpansion } from '@/lib/chat/note-state'
 import type { RowTransition } from '@/lib/chat/row-expansion-state'
@@ -217,7 +217,11 @@ function MessageRows({
   )
 
   const rowOptions = useMemo(
-    () => ({ rows, showBackgrounds }),
+    () => ({
+      rows,
+      showBackgrounds,
+      backgroundGroups: showBackgrounds ? messageBackgroundGroups(rows) : [],
+    }),
     [rows, showBackgrounds],
   )
   const layout = useVirtualizedLayout({
@@ -319,7 +323,7 @@ function VirtualizedItem({
   children,
   ref,
 }: CustomItemComponentProps) {
-  const { rows, showBackgrounds } = useContext(VirtualizedRowsContext)
+  const { rows, backgroundGroups } = useContext(VirtualizedRowsContext)
   const transitions = useContext(RowTransitionsContext)
   const row = rows[index]
   const previousRow = rows[index - 1]
@@ -330,13 +334,11 @@ function VirtualizedItem({
   const spacing = getRowSpacing(row, previousRow)
   const workDetailTrailingSpacing = getWorkDetailTrailingSpacing(row, nextRow)
 
-  const backgroundGroup = showBackgrounds
-    ? messageBackgroundGroup(row)
-    : undefined
+  const backgroundGroup = backgroundGroups[index]
   const startsBackground = backgroundGroup
-    && messageBackgroundGroup(previousRow) !== backgroundGroup
+    && backgroundGroups[index - 1] !== backgroundGroup
   const endsBackground = backgroundGroup
-    && messageBackgroundGroup(nextRow) !== backgroundGroup
+    && backgroundGroups[index + 1] !== backgroundGroup
 
   const gap = spacing && (
     <MessageMenuGap height={spacing} row={row} adjacent={previousRow} />
@@ -353,7 +355,6 @@ function VirtualizedItem({
         <MessageMenuSpace className='h-(--message-background-padding-block-start)' />
       )}
       {children}
-      {backgroundEnd}
     </>
   )
 
@@ -403,22 +404,20 @@ function VirtualizedItem({
         )
         : noteGroupId
         ? (
-          <>
-            <VirtualizedRowTransition
-              state={transitions.get(noteGroupId)?.phase}
-            >
-              <div className='pl-(--work-row-inset)'>
-                {gap}
-                {children}
-              </div>
-              {needsTrailingNoteGap && (
-                <div aria-hidden className='h-(--message-compact-block-gap)' />
-              )}
-            </VirtualizedRowTransition>
-            {backgroundEnd}
-          </>
+          <VirtualizedRowTransition
+            state={transitions.get(noteGroupId)?.phase}
+          >
+            <div className='pl-(--work-row-inset)'>
+              {gap}
+              {children}
+            </div>
+            {needsTrailingNoteGap && (
+              <div aria-hidden className='h-(--message-compact-block-gap)' />
+            )}
+          </VirtualizedRowTransition>
         )
         : content}
+      {backgroundEnd}
     </div>
   )
 }

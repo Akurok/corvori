@@ -3,108 +3,91 @@ import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 import type { UIMessage } from 'ai'
 import { dequal } from 'dequal'
 
-import { foldAdjacentWork, workForMessage } from './adjacent-work'
 import type { CombinedWork } from './adjacent-work'
+import { foldAdjacentWork, workForMessage } from './adjacent-work'
 import { messageExtra } from './messages'
 import { groupNoteRows } from './note-rows'
-import {
-  type PartAddress,
-  type PartGroup,
-  groupHasToolCall,
-  groupKey,
-  groupPartIndices,
-  groupPartsCached,
-} from './parts'
-import {
-  isTranscriptDivider,
-  messageSenderKey,
-  senderGroupDurations,
-} from './sender-groups'
+import { groupHasToolCall, groupKey, groupPartIndices, groupPartsCached, type PartAddress, type PartGroup } from './parts'
+import { isTranscriptDivider, messageSenderKey, senderGroupFooters } from './sender-groups'
 import { groupShellReportRows } from './shell-work-reports'
 import type { MessageRecord, PartMetadata } from './types'
-import {
-  type LayoutGroup,
-  type ReasoningAddress,
-  type ResolveWorkId,
-  type WorkGroup,
-  buildWorkLayout,
-  estimateWorkDetailHeight,
-  latestReasoning,
-} from './work-layout'
+import { buildWorkLayout, estimateWorkDetailHeight, latestReasoning, type LayoutGroup, type ReasoningAddress, type ResolveWorkId, type WorkGroup } from './work-layout'
 
 export type HiddenChipPlacement = 'standalone' | 'inline' | 'grouped'
 
 type MessageRowKind =
   | {
-      kind: 'header'
-      key: string
-      messageId: string
-      reasoning?: ReasoningAddress
-      grouped?: boolean
-    }
+    kind: 'header'
+    key: string
+    messageId: string
+    reasoning?: ReasoningAddress
+    grouped?: boolean
+  }
   | {
-      kind: 'plan'
-      key: string
-      messageId: string
-      segmentIndex: number
-      groupIndex: number
-      presentationId: Id<'planPresentations'>
-      grouped?: boolean
-    }
+    kind: 'plan'
+    key: string
+    messageId: string
+    segmentIndex: number
+    groupIndex: number
+    presentationId: Id<'planPresentations'>
+    grouped?: boolean
+  }
   | {
-      /** The quote card above a reply's content. */
-      kind: 'reply'
-      key: string
-      messageId: string
-      grouped?: boolean
-    }
+    /** The quote card above a reply's content. */
+    kind: 'reply'
+    key: string
+    messageId: string
+    grouped?: boolean
+  }
   | {
-      kind: 'group'
-      key: string
-      messageId: string
-      segmentIndex: number
-      groupIndex: number
-      workId?: string
-      estimatedWorkDetailHeight?: number
-      promotedToolCallIds?: string[]
-      grouped?: boolean
-    }
+    kind: 'group'
+    key: string
+    messageId: string
+    segmentIndex: number
+    groupIndex: number
+    workId?: string
+    estimatedWorkDetailHeight?: number
+    promotedToolCallIds?: string[]
+    grouped?: boolean
+  }
   | {
-      kind: 'work'
-      key: string
-      messageId: string
-      work: WorkGroup
-      combined?: CombinedWork
-      grouped?: boolean
-    }
+    kind: 'work'
+    key: string
+    messageId: string
+    work: WorkGroup
+    trailing?: boolean
+    combined?: CombinedWork
+    grouped?: boolean
+  }
   | {
-      kind: 'footer'
-      key: string
-      messageId: string
-      duration?: number
-      grouped?: boolean
-    }
+    kind: 'footer'
+    key: string
+    messageId: string
+    duration?: number
+    actions?: boolean
+    grouped?: boolean
+  }
   | {
-      kind: 'note-group'
-      key: string
-      messageId: string
-      messageIds: string[]
-      grouped?: boolean
-    }
+    kind: 'note-group'
+    key: string
+    messageId: string
+    messageIds: string[]
+    grouped?: boolean
+  }
   | {
-      kind: 'context-reset' | 'presence'
-      key: string
-      messageId: string
-      grouped?: boolean
-    }
+    kind: 'context-reset' | 'presence'
+    key: string
+    messageId: string
+    grouped?: boolean
+  }
   | {
-      kind: 'hidden'
-      key: string
-      messageId: string
-      placement: HiddenChipPlacement
-      noteGroupId?: string
-      grouped?: boolean
-    }
+    kind: 'hidden'
+    key: string
+    messageId: string
+    placement: HiddenChipPlacement
+    noteGroupId?: string
+    grouped?: boolean
+  }
 
 export type MessageRow = MessageRowKind & {
   /** The message ID of the shared sender header for a grouped message. */
@@ -194,12 +177,14 @@ export type BuildRowsOptions = {
 export function hasFooterContent(
   meta: MessageRecord | undefined,
   duration: number | undefined,
+  actions?: boolean,
 ): boolean {
   return Boolean(
-    meta?.hasChanges ||
-    meta?.metadata?.error ||
-    (meta?.versionCount ?? 1) > 1 ||
-    duration !== undefined,
+    meta?.hasChanges
+      || meta?.metadata?.error
+      || (meta?.versionCount ?? 1) > 1
+      || duration !== undefined
+      || actions,
   )
 }
 
@@ -245,13 +230,14 @@ export function buildRows(
   const rows: MessageRow[] = []
   let previousSenderKey: string | null = null
   let senderHeader: Extract<MessageRow, { kind: 'header' }> | undefined
-  const durations = senderGroupDurations({
+  const footers = senderGroupFooters({
     ids,
     getMessage,
     getMetadata: getMessageMetadata,
     getPartMetadata,
     groupBySender,
   })
+  const emittedFooterKeys = new Set<string>()
 
   for (const id of ids) {
     const message = getMessage(id)
@@ -283,8 +269,7 @@ export function buildRows(
 
     // Summaries and other typed messages never join a sender group
     const senderKey = messageSenderKey(message, meta)
-    const grouped =
-      groupBySender && senderKey !== null && senderKey === previousSenderKey
+    const grouped = groupBySender && senderKey !== null && senderKey === previousSenderKey
     previousSenderKey = senderKey
 
     const hasHeader = (!meta?.type || message.role === 'system') && !grouped
@@ -294,17 +279,15 @@ export function buildRows(
     const reasoning = !meta?.type ? latestReasoning(id, slices) : undefined
     const layout = buildWorkLayout(message, meta, slices, resolveWorkId)
     // The send's text can move to a new segment when other parts are inserted.
-    const sentText =
-      clientSendId === undefined || meta?.hasNewerSegments
-        ? undefined
-        : lastTextGroup(layout.groups)
+    const sentText = clientSendId === undefined || meta?.hasNewerSegments
+      ? undefined
+      : lastTextGroup(layout.groups)
     const summarizedWork = new Map(layout.work.map((work) => [work.id, work]))
     if (!grouped) senderHeader = undefined
     if (grouped && senderHeader && reasoning) senderHeader.reasoning = reasoning
-    const senderGroup =
-      grouped && senderHeader
-        ? { senderGroupId: senderHeader.messageId }
-        : undefined
+    const senderGroup = grouped && senderHeader
+      ? { senderGroupId: senderHeader.messageId }
+      : undefined
 
     // An intervening note belongs to the group once the same sender continues.
     if (senderGroup) {
@@ -347,8 +330,10 @@ export function buildRows(
     }
 
     const emitted = new Set<string>()
-    const fileCounts =
-      clientSendId === undefined ? null : new Map<number, number>()
+    const trailingWorkId = meta?.hasNewerSegments
+      ? undefined
+      : layout.groups.at(-1)?.workId
+    const fileCounts = clientSendId === undefined ? null : new Map<number, number>()
     for (const entry of layout.groups) {
       const work = entry.workId ? summarizedWork.get(entry.workId) : undefined
       if (work && !emitted.has(work.id)) {
@@ -357,6 +342,7 @@ export function buildRows(
           key: firstKey(`w:${work.id}`),
           messageId: id,
           work,
+          ...(work.id === trailingWorkId && { trailing: true }),
           ...senderGroup,
           ...summary,
           ...(first && grouped && { grouped }),
@@ -399,20 +385,44 @@ export function buildRows(
     }
 
     // Keep an anchor for empty messages, including compactions before they stream.
-    const duration = summary ? undefined : durations.get(id)
+    const footer = summary ? undefined : footers.get(id)
+    const ownerId = footer?.messageId ?? id
+    const ownFooter = ownerId === id
+    const duration = ownFooter ? footer?.duration : undefined
+    const actions = ownFooter ? footer?.actions : undefined
     const processing = (message as { status?: string }).status === 'processing'
     if (
-      first ||
-      (!summary && (processing || hasFooterContent(meta, duration)))
+      first
+      || (!summary && (processing || hasFooterContent(meta, duration, actions)))
     ) {
+      const key = firstKey(`f:${renderId}`)
+      emittedFooterKeys.add(key)
       rows.push({
         kind: 'footer',
-        key: firstKey(`f:${renderId}`),
+        key,
         messageId: id,
         ...senderGroup,
         ...summary,
         ...(duration !== undefined && { duration }),
+        ...(actions && { actions }),
         ...(first && grouped && { grouped }),
+      })
+    }
+    if (!summary && footer && !ownFooter) {
+      const ownerMeta = getMessageMetadata(ownerId)
+      const ownerRenderId = ownerMeta?.clientSendId === undefined
+        ? ownerId
+        : `send:${ownerMeta.clientSendId}`
+      const baseKey = `f:${ownerRenderId}`
+      const key = emittedFooterKeys.has(baseKey) ? `${baseKey}:tail` : baseKey
+      emittedFooterKeys.add(key)
+      rows.push({
+        kind: 'footer',
+        key,
+        messageId: ownerId,
+        ...senderGroup,
+        ...(footer.duration !== undefined && { duration: footer.duration }),
+        ...(footer.actions && { actions: footer.actions }),
       })
     }
   }
@@ -430,9 +440,8 @@ export function buildRows(
     getPartMetadata,
     resolveWorkId,
   })
-  return groupNoteRows(folded, (id) =>
-    messageExtra(getMessageMetadata(id), 'command')?.source === 'contextWindow'
-  )
+  return groupNoteRows(folded,
+    (id) => messageExtra(getMessageMetadata(id), 'command')?.source === 'contextWindow')
 }
 
 /**
@@ -447,25 +456,25 @@ export function findToolRow(
 ): MessageRow | undefined {
   for (const slice of segmentGroupsFor(message, record)) {
     const groupIndex = slice.groups.findIndex((group) =>
-      groupHasToolCall(group, toolCallId),
+      groupHasToolCall(group, toolCallId)
     )
     if (groupIndex < 0) continue
 
     return (
       rows.find(
         (row) =>
-          row.kind === 'group' &&
-          row.messageId === message.id &&
-          row.segmentIndex === slice.segmentIndex &&
-          row.groupIndex === groupIndex &&
-          (!row.promotedToolCallIds ||
-            row.promotedToolCallIds.includes(toolCallId)),
-      ) ??
-      rows.find(
-        (row) =>
-          row.kind === 'work' &&
-          workForMessage(row, message.id)?.toolCallIds.includes(toolCallId),
+          row.kind === 'group'
+          && row.messageId === message.id
+          && row.segmentIndex === slice.segmentIndex
+          && row.groupIndex === groupIndex
+          && (!row.promotedToolCallIds
+            || row.promotedToolCallIds.includes(toolCallId)),
       )
+        ?? rows.find(
+          (row) =>
+            row.kind === 'work'
+            && workForMessage(row, message.id)?.toolCallIds.includes(toolCallId),
+        )
     )
   }
 }
@@ -482,15 +491,15 @@ export function findPartRow(
     const groupIndex = slice.groups.findIndex((group) =>
       address
         ? groupPartIndices(slice.parts, group).includes(address.partIndex)
-        : group.type === 'single' && group.part.type === 'text',
+        : group.type === 'single' && group.part.type === 'text'
     )
     if (groupIndex < 0) continue
     return rows.find(
       (row) =>
-        row.kind === 'group' &&
-        row.messageId === message.id &&
-        row.segmentIndex === slice.segmentIndex &&
-        row.groupIndex === groupIndex,
+        row.kind === 'group'
+        && row.messageId === message.id
+        && row.segmentIndex === slice.segmentIndex
+        && row.groupIndex === groupIndex,
     )
   }
 }

@@ -902,10 +902,11 @@ for (const grouped of [true, false]) {
     }
     await expect(page.locator('[data-slot="shell-block"]')).toHaveCount(5)
     if (grouped) {
-      await expect(page.locator('[data-slow="message-footer"]')).toHaveCount(1)
-      await expect(page.locator('[data-slow="message-footer"]')).toContainText(
-        '2m26s',
-      )
+      const durationFooter = page.locator('[data-slow="message-footer"]', {
+        hasText: 'Worked for',
+      })
+      await expect(durationFooter).toHaveCount(1)
+      await expect(durationFooter).toContainText('2m26s')
     }
   })
 }
