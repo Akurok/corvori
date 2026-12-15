@@ -89,6 +89,7 @@ function applyDecision(part: PendingPart, decision?: PathDecision) {
   const {
     approvalRecheck: _claim,
     approvalPaths: _paths,
+    approvalAgentPaths: _agentPaths,
     approvalRecheckHold: _hold,
     ...rest
   } = part
@@ -103,6 +104,7 @@ function applyDecision(part: PendingPart, decision?: PathDecision) {
     ...rest,
     approvalPathStatus: decision ? decision.status : 'analysis',
     ...(decision?.paths.length && { approvalPaths: decision.paths }),
+    ...(decision?.agentPaths?.length && { approvalAgentPaths: decision.agentPaths }),
     ...(decision?.hold && { approvalRecheckHold: decision.hold }),
   }
 }

@@ -10,8 +10,10 @@ import { checkShellToolPaths, checkToolPaths } from './paths'
 import type { ShellJobInput } from './shell'
 
 export async function workspaceSandbox(shell?: string) {
+  const query = shell ? '?' + new URLSearchParams({ shell }).toString() : ''
   const info = await getSidecar<{
     shell?: string
+    selectedShell?: string
     sandbox?: {
       platform: string
       backend?: string
@@ -19,7 +21,7 @@ export async function workspaceSandbox(shell?: string) {
       mixedPipelineVersion?: number
       pipelineEngines?: PipelineEngine[]
     }
-  }>('/shell/info').catch(() => undefined)
+  }>('/shell/info' + query).catch(() => undefined)
 
   const capability = info?.sandbox
   const docker = capability?.backend === 'docker'
@@ -43,6 +45,7 @@ export async function workspaceSandbox(shell?: string) {
     mixedPipeline,
     qualified: !!engine && mixedPipeline,
     shell: resolvedShell,
+    effectiveShell: info?.selectedShell,
   }
 }
 

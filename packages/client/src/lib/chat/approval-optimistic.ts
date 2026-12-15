@@ -122,6 +122,7 @@ function respondToPart(parts: unknown[], args: ApproveToolArgs): unknown[] {
     }
     const typed = part as { state?: string; approval?: { id?: string } }
     if (typed.state !== 'approval-requested') return part
+    if (args.approvalId && typed.approval?.id !== args.approvalId) return part
 
     return {
       ...typed,

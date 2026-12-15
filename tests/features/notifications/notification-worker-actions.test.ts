@@ -86,18 +86,18 @@ test('queued session approval survives a failed attempt and retains its selected
 
 test('desktop actions respect platform limits and prioritize the requested allow choices', () => {
   const options: NotificationApprovalOption[] = [
-    { action: 'allow', label: 'Allow' },
-    { action: 'allow-session', label: 'Allow for this session' },
-    { action: 'deny', label: 'Deny' },
+    { action: 'allow', label: 'Allow once' },
+    { action: 'allow-session', label: 'Allow for session' },
+    { action: 'deny', label: 'Decline' },
   ]
   expect(desktopApprovalActions(options, 0)).toEqual([])
   expect(desktopApprovalActions(options, 1)).toEqual([
-    { action: 'allow', title: 'Allow' },
+    { action: 'allow', title: 'Allow once' },
   ])
   expect(
     desktopApprovalActions(options, 2).map((action) => action.title),
-  ).toEqual(['Allow', 'Allow for this session'])
+  ).toEqual(['Allow once', 'Allow for session'])
   expect(
     desktopApprovalActions(options, 3).map((action) => action.title),
-  ).toEqual(['Allow', 'Allow for this session', 'Deny'])
+  ).toEqual(['Allow once', 'Allow for session', 'Decline'])
 })

@@ -21,7 +21,7 @@ import { sandboxReady, sandboxSetupDetail } from './sandbox/readiness'
 import { sandboxRoots } from './sandbox/roots'
 import { resolveShellCommand } from './scoped-command'
 import { pumpShellJobStream } from './stream'
-import { canBindSessionDir, shellPath } from './system-shell'
+import { canBindSessionDir, isAbsoluteShellPath, shellPath } from './system-shell'
 
 const jobFields = {
   sessionId: z.string(),
@@ -95,14 +95,17 @@ const killSessionSchema = z.object({
   includeBackground: z.boolean().optional(),
 })
 
-/** What an unconfigured shell resolves to on this host. */
+/** Reports the default shell and resolves an optional configured shell. */
 export const shellInfo: Handler = async (c) => {
   try {
     const ready = await sandboxReady()
     const docker = !!windowsDockerFallback()
     const shell = shellPath()
+    const configured = c.req.query('shell')
+    const selected = configured ? shellPath(configured) : shell
     return c.json({
       shell,
+      ...(isAbsoluteShellPath(selected) && { selectedShell: selected }),
       label: shellLabel(shell),
       sandbox: {
         automaticShellExecution: ready,

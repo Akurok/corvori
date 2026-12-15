@@ -55,6 +55,7 @@ export type YieldRequestArgs = Infer<typeof yieldRequestArgsValidator>
 /** Exposes chat controls without coupling clients to persisted execution data. */
 export const activeStreamValidator = v.object({
   _id: v.id('streams'),
+  agentId: v.optional(v.id('agents')),
   invokedBy: v.id('users'),
   status: streamStatusValidator,
   generation: v.number(),

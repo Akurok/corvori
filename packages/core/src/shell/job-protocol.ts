@@ -70,6 +70,7 @@ export type PollResult = {
   sandboxed?: true
   sandboxDenials?: ShellDenial[]
   retryCwd?: string
+  retryShell?: { path: string; interactive?: true }
   chunk: string
   nextOffset: number
   bufferStart: number

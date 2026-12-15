@@ -17,18 +17,18 @@ export function ReviewApprovalButton({
 
   return (
     <div
-      data-slot="review-approval"
+      data-slot='review-approval'
       className={cn('flex items-center justify-between gap-2', className)}
     >
       <span
-        role="status"
+        role='status'
         className={compact ? 'sr-only' : 'text-muted-foreground text-xs'}
       >
         {notice}
       </span>
       <RippleButton
-        size={compact ? 'default' : 'sm'}
-        variant="tertiary"
+        size='sm'
+        variant='tertiary'
         title={compact ? notice : undefined}
         onMouseDown={(event) => event.preventDefault()}
         onClick={onClick}

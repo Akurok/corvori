@@ -362,9 +362,15 @@ export const approveToolArgsValidator = v.object({
   sessionId: v.id('sessions'),
   childSessionId: v.optional(v.id('sessions')),
   toolCallId: v.string(),
+  approvalId: v.optional(v.string()),
   approved: v.boolean(),
   reason: v.optional(v.string()),
   remember: v.optional(rememberScopeValidator),
+  rememberAgent: v.optional(v.object({
+    agentId: v.id('agents'),
+    list: v.union(v.literal('shell'), v.literal('paths')),
+    values: v.array(v.string()),
+  })),
   /** Note from the user, delivered to the agent alongside the response. */
   note: v.optional(v.string()),
 })

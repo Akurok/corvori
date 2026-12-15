@@ -61,6 +61,29 @@ export function useApprovalInteraction({
     if (!event.repeat) selectAction(action)
   }
 
+  function handlePickerKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Tab' || event.defaultPrevented) return
+    const root = rootRef.current
+    if (!root || !(event.target instanceof HTMLElement)) return
+    if (!root.contains(event.target)) return
+
+    const focusable = [
+      actionsRef.current,
+      actionsRef.current?.querySelector<HTMLElement>('[data-slot="popover-trigger"]'),
+      root.querySelector<HTMLElement>('[data-slot="approval-note"] [contenteditable="true"]'),
+    ].filter((element): element is HTMLElement => Boolean(element))
+    if (!focusable.length) return
+
+    let index = focusable.indexOf(event.target)
+    if (index < 0 && actionsRef.current?.contains(event.target)) index = 0
+    const direction = event.shiftKey ? -1 : 1
+    const next = index < 0
+      ? (event.shiftKey ? focusable.length - 1 : 0)
+      : (index + direction + focusable.length) % focusable.length
+    event.preventDefault()
+    focusable[next]?.focus({ preventScroll: true })
+  }
+
   function handleNoteKey(event: KeyboardEvent<HTMLDivElement>) {
     if (isComposing(event)) {
       if (event.key === 'Escape') event.stopPropagation()
@@ -86,6 +109,7 @@ export function useApprovalInteraction({
     actionsRef,
     selectedAction: selected?.id ?? '',
     setSelectedAction,
+    handlePickerKey,
     handleActionKey,
     handleNoteKey,
   }

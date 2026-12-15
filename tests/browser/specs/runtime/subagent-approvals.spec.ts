@@ -9,11 +9,13 @@ const review = (page: Page) =>
   page.getByRole('button', { name: 'Review approval', exact: true })
 const actions = (page: Page) =>
   picker(page).getByRole('group', { name: 'Approval actions' })
+const moreOptions = (page: Page) =>
+  picker(page).getByRole('button', { name: 'More approval options' })
+const approvalMenu = (page: Page) =>
+  page.getByRole('dialog', { name: 'Remember approval' })
 
 async function releaseApprovals(page: Page) {
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('release-approvals')),
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event('release-approvals')))
 }
 
 async function mutations(page: Page) {
@@ -79,6 +81,7 @@ test('approves locally with a note and keeps the parent queue synchronized', asy
       sessionId: 'parent',
       childSessionId: 'child',
       toolCallId: 'first',
+      approvalId: 'first',
       approved: true,
       note: 'Use the test remote',
     },
@@ -87,7 +90,7 @@ test('approves locally with a note and keeps the parent queue synchronized', asy
   await page.getByRole('button', { name: 'View parent', exact: true }).click()
   await expect(picker(page)).toContainText('Sub-agent: Explore')
   await expect(picker(page)).toContainText('git push origin second')
-  await picker(page).getByRole('option', { name: /^Deny/ }).click()
+  await picker(page).getByRole('option', { name: /^Decline/ }).click()
   await expect(picker(page)).toContainText('git push origin sibling')
   await resolveApproval(page)
   await page.getByRole('button', { name: 'View child', exact: true }).click()
@@ -119,6 +122,46 @@ test('displays the shared session alias in shell approvals', async ({ page }) =>
     .toBeVisible()
 })
 
+test('previews network denials and scrolls the complete list without moving the actions off-screen', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 480 })
+  await page.goto('/?fixture=subagent-approvals&id=child&retryDenials')
+  const prompt = picker(page)
+  await expect(prompt.getByText('remote:*:443', { exact: true })).toBeVisible()
+  await expect(prompt.getByText('+16 file operations', { exact: true })).toBeVisible()
+  await expect(prompt.getByText('/System/Library/dyld', { exact: true })).toHaveCount(0)
+  await prompt.getByRole('button', { name: /Show all.*Sandbox blocked/ }).click()
+  const expanded = prompt.locator('[data-slot="collapsible-content"]')
+  await expect(expanded.getByText('Network', { exact: true })).toBeVisible()
+  await expect(expanded.getByText('File writes', { exact: true })).toBeVisible()
+  await expect(expanded.getByText('File reads', { exact: true })).toBeVisible()
+  await expect(expanded.getByText('/System/Library/dyld', { exact: true })).toBeAttached()
+  await expect(actions(page)).toBeInViewport({ ratio: 1 })
+  await expect(note(page)).toBeInViewport({ ratio: 1 })
+  await actions(page).press('2')
+  expect((await mutations(page))[0].args.approved).toBe(false)
+  await resolveApproval(page)
+})
+
+test('discloses the full path list and can save the verified paths permanently', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=child&manyApprovalPaths')
+  const prompt = picker(page)
+  const last = '/work/outside/path-13.txt'
+  await expect(prompt.getByText(last, { exact: true })).toHaveCount(0)
+  await prompt.getByRole('button', { name: /Show all.*Paths requiring approval/ }).click()
+  await expect(prompt.getByText(last, { exact: true })).toBeAttached()
+  await moreOptions(page).click()
+  const menu = approvalMenu(page)
+  await expect(menu.getByText(last, { exact: true })).toBeAttached()
+  await menu.getByRole('button', { name: 'Always allow this agent' }).click()
+  expect((await mutations(page))[0].args).toMatchObject({
+    toolCallId: 'first',
+    approved: true,
+    rememberAgent: { agentId: 'explore-agent', list: 'paths', values: expect.arrayContaining([last]) },
+  })
+  await resolveApproval(page)
+  await expect(prompt).toContainText('git push origin second')
+})
+
 test('shows a nested shell approval and restores it on reload', async ({ page }) => {
   await page.goto(
     '/?fixture=subagent-approvals&id=parent&localApproval&workspaceExec',
@@ -127,7 +170,7 @@ test('shows a nested shell approval and restores it on reload', async ({ page })
   await page.reload()
   await expect(picker(page)).toContainText('git push origin local')
   await expect(page.getByText('PRIVATE_SCRIPT_SOURCE')).toHaveCount(0)
-  await picker(page).getByRole('option', { name: /^Deny/ }).click()
+  await picker(page).getByRole('option', { name: /^Decline/ }).click()
   expect((await mutations(page))[0].args).toMatchObject({
     toolCallId: 'cell/workspace/local',
     approved: false,
@@ -211,8 +254,8 @@ test('restores note drafts and approval navigation when moving between views', a
   await expect(note(page)).toHaveText('Shared child note')
   const options = actions(page)
   await expect(options).toBeFocused()
-  const deny = picker(page).getByRole('option', { name: /^Deny/ })
-  const abort = picker(page).getByRole('option', { name: /^Abort/ })
+  const deny = picker(page).getByRole('option', { name: /^Decline/ })
+  const abort = picker(page).getByRole('option', { name: /^Stop turn/ })
   await deny.hover()
   await expect(deny).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('ArrowDown')
@@ -221,20 +264,35 @@ test('restores note drafts and approval navigation when moving between views', a
   await expect(deny).toHaveAttribute('aria-selected', 'true')
 
   await page.keyboard.press('Tab')
+  await expect(moreOptions(page)).toBeFocused()
+  const allow = picker(page).getByRole('option', { name: 'Allow', exact: true })
+  await expect(allow).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Tab')
+  await expect(note(page)).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(options).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
   await expect(note(page)).toBeFocused()
   await page.keyboard.press('Shift+Tab')
+  await expect(moreOptions(page)).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
   await expect(options).toBeFocused()
-  await expect(deny).toHaveAttribute('aria-selected', 'true')
+  await expect(allow).toHaveAttribute('aria-selected', 'true')
+  await deny.hover()
+  await moreOptions(page).hover()
+  await expect(allow).toHaveAttribute('aria-selected', 'true')
   expect(await mutations(page)).toEqual([])
 })
 
-test('remembers a local approval through the shared parent policy', async ({
-  page,
-}) => {
+test('remembers a local approval through the shared parent policy', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child')
-  await picker(page)
-    .getByRole('option', { name: /for this session/ })
-    .click()
+  const details = moreOptions(page)
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await details.press('Enter')
+  const menu = approvalMenu(page)
+  await expect(menu.getByText('git push', { exact: true })).toBeVisible()
+  expect(await mutations(page)).toEqual([])
+  await menu.getByRole('button', { name: 'Allow for session' }).click()
   await expect(picker(page)).toContainText('git push origin second')
   expect((await mutations(page))[0].args).toMatchObject({
     sessionId: 'parent',
@@ -249,7 +307,7 @@ test('remembers a local approval through the shared parent policy', async ({
 test('aborts only the viewed child', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child')
   await picker(page)
-    .getByRole('option', { name: /^Abort/ })
+    .getByRole('option', { name: /^Stop turn/ })
     .click()
   await expect(picker(page)).toHaveCount(0)
   await expect(page.locator('[data-slot="activity-indicator"]')).toHaveCount(0)
@@ -362,6 +420,7 @@ test('keeps typing and sends chat messages independently of the current approval
         sessionId: 'parent',
         content: 'Keep this draft1',
         clientSendId: expect.any(String),
+        fileLinks: [],
       },
     },
   ])
@@ -382,7 +441,7 @@ test('keeps typing and sends chat messages independently of the current approval
   const allow = picker(page).getByRole('option', { name: /^Allow(?:\s+1)?$/ })
   await expect(allow).toHaveAttribute('aria-selected', 'true')
   await picker(page)
-    .getByRole('option', { name: /^Deny/ })
+    .getByRole('option', { name: /^Decline/ })
     .dispatchEvent('pointermove', { pointerType: 'mouse' })
   await expect(allow).toHaveAttribute('aria-selected', 'true')
   await note(page).press('ControlOrMeta+Enter')
@@ -393,6 +452,7 @@ test('keeps typing and sends chat messages independently of the current approval
       args: {
         sessionId: 'parent',
         toolCallId: 'local',
+        approvalId: 'local',
         approved: true,
         note: 'Use the test remote',
       },
@@ -447,8 +507,8 @@ test('keeps the fullscreen draft open until the user chooses to review', async (
 
 test('remembering a path skips the overlapping pending prompt', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child&pathOverlap')
-  await picker(page).getByRole('option', { name: /Allow access and edits/ })
-    .click()
+  await moreOptions(page).click()
+  await approvalMenu(page).getByRole('button', { name: 'Allow for session' }).click()
   await expect(picker(page)).toContainText('git push origin first')
   await resolveApproval(page)
   await expect(picker(page)).toHaveCount(0)

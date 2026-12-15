@@ -1,8 +1,7 @@
-import { buildApprovalActions } from '@/lib/chat/tool-approval-policy'
-import { approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
+import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
 import { consumeProviderStep } from '@cv/convex/model/stream/engineStep'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
-import { type UIMessage, tool } from 'ai'
+import { tool, type UIMessage } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
@@ -17,6 +16,7 @@ type ApprovalPart = UIMessage['parts'][number] & {
   input?: { cmd: string }
   approvalPathStatus?: PathApprovalStatus
   approvalPaths?: string[]
+  approvalAgentPaths?: string[]
 }
 
 function approvalModel(
@@ -171,6 +171,7 @@ describe('approval details are attached before requests are published', () => {
       for (const request of requests) {
         expect(request.approvalPathStatus).toBe('paths')
         expect(request.approvalPaths).toEqual(['tmp'])
+        expect(request.approvalAgentPaths).toEqual([path.join(sidecar.root, 'tmp')])
         const hold = approvalHold(
           'shell',
           request.input,
@@ -178,8 +179,12 @@ describe('approval details are attached before requests are published', () => {
           request.approvalPathStatus,
         )
         expect(
-          buildApprovalActions(true, null, hold).map((action) => action.id),
-        ).toContain('remember-paths')
+          toolRememberOption({
+            toolName: 'shell',
+            input: request.input,
+            hold,
+          })?.remember,
+        ).toBe('paths')
       }
       expect(sidecar.requests.at(-1)?.arguments).toMatchObject({
         sessionId: 'parent',

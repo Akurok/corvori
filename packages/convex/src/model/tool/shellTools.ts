@@ -9,6 +9,7 @@ import { isScopedPath, parseScopedPath } from '@cv/core/workspace/scoped-path'
 
 import { ToolError } from '../../errors'
 import { analyzeShellPathCandidates, isUnrestrictedAccess } from '../../lib/tool/approval'
+import { exactShellKey } from '../../lib/tool/shellRetryApproval'
 import { postSidecar } from '../sidecar'
 import { type WatchedJobRef, workspaceArgs, type WorkspaceToolContext } from './context'
 import { approvalsForFilesystemCall } from './filesystemApprovals'
@@ -39,6 +40,7 @@ export async function createShellTool(
     mixedPipeline,
     qualified,
     shell: hostShell,
+    effectiveShell,
   } = workspaceShell
     ? await workspaceSandbox(context.shell)
     : {
@@ -47,6 +49,7 @@ export async function createShellTool(
       mixedPipeline: false,
       qualified: false,
       shell: context.shell,
+      effectiveShell: undefined,
     }
 
   async function checkAliases(input: ShellJobInput, toolCallId: string) {
@@ -85,6 +88,13 @@ export async function createShellTool(
       && hasShellPrefixGrant(input.cmd, approvals?.shell, hostShell)
   }
 
+  async function hasExactGrant(input: ShellJobInput, approvals?: ToolApprovals) {
+    if (!workspaceShell || docker || input.retry || !effectiveShell) return false
+    const keys = approvals?.shellExact
+    if (!keys?.length) return false
+    return keys.includes(await exactShellKey(input.cmd, effectiveShell))
+  }
+
   async function needsLaunchApproval(
     input: ShellJobInput,
     current: WorkspaceToolContext,
@@ -96,7 +106,9 @@ export async function createShellTool(
     const approvals = await current.approvals?.()
     if (isUnrestrictedAccess(approvals)) return false
 
-    if (hasHostPrefix(input, approvals) && !await current.isPlanMode?.()) {
+    const granted = hasHostPrefix(input, approvals)
+      || await hasExactGrant(input, approvals)
+    if (granted && !await current.isPlanMode?.()) {
       return false
     }
     if (workspaceShell && !sandboxAvailable) return false
@@ -122,8 +134,11 @@ export async function createShellTool(
     const planMode = await context.isPlanMode?.()
     const requestedFallback = fallbackRequests.get(toolCallId)
     const pathApproved = context.pathApprovedCalls?.has(toolCallId)
+    const exactApproved = !pathApproved && !planMode
+      && await hasExactGrant(input, approvals)
     const hostApproved = !pathApproved && (
       isUnrestrictedAccess(approvals)
+      || exactApproved
       || (!planMode && hasHostPrefix(input, approvals))
     )
 
@@ -168,6 +183,7 @@ export async function createShellTool(
         : []
     const job = {
       ...workspaceArgs(context),
+      ...(exactApproved && { shell: effectiveShell }),
       ...jobRef(context, toolCallId),
       allowedPaths: [...(approvals?.paths ?? []), ...cwdGrant],
     }

@@ -1,10 +1,13 @@
+import type { ApprovalHold } from '@cv/core/approval-presentation'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 import { acceptsExecApproval, hasRunnableScriptDecision } from '@cv/core/workspace/exec'
+import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
 import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
+import type { ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
 import { settleRequest } from '../notifications/requests'
@@ -14,12 +17,12 @@ import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolEnabled } from '../tool/selection'
 import { publishReview } from '../workspaceExec/approval'
-import { type ApprovedTool, rememberApproval } from './approvalMemory'
+import { type ApprovedTool, isShellRetryDecision, rememberAgentApproval, rememberApproval } from './approvalMemory'
 import { recheckChatPaths } from './pendingPathApprovals'
 
 type ApprovalResponse = Pick<
   ApproveToolArgs,
-  'toolCallId' | 'approved' | 'reason' | 'note'
+  'toolCallId' | 'approvalId' | 'approved' | 'reason' | 'note'
 >
 
 type ApprovalPart = {
@@ -27,7 +30,12 @@ type ApprovalPart = {
   input?: unknown
   state?: string
   approvalRecheck?: string
+  approvalRecheckHold?: ApprovalHold
   approvalPaths?: string[]
+  approvalAgentPaths?: string[]
+  approvalPathStatus?: PathApprovalStatus
+  approvalSessionRoot?: string
+  approvalRetryReview?: ShellRetryReview
   approval?: { id?: string; reason?: string; approved?: boolean; note?: string }
 }
 
@@ -61,6 +69,7 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     row.parts,
     args,
   )
+  const paths = await rememberToolDecision(ctx, session, stream, matched, args)
   await patchSegmentParts(ctx, message._id, row, parts)
   if (stream.execApprovalPending) {
     await publishReview(ctx, stream, row, parts)
@@ -72,7 +81,9 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     toolCallId: args.toolCallId,
   })
 
-  await rememberToolDecision(ctx, session, stream, matched, args)
+  if (paths?.length) {
+    await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id, paths)
+  }
 
   if (!parked) {
     if (
@@ -98,24 +109,35 @@ async function rememberToolDecision(
   session: Awaited<ReturnType<typeof resolveApprovalSession>>,
   stream: Doc<'streams'>,
   matched: ApprovedTool,
-  { approved, remember }: ApproveToolArgs,
+  { approvalId, approved, remember, rememberAgent }: ApproveToolArgs,
 ) {
-  if (!approved || !remember) return
+  if (
+    rememberAgent
+    && (!approved || remember || !approvalId || rememberAgent.agentId !== stream.agentId)
+  ) {
+    error('This approval option is no longer available', 409)
+  }
+  if (!approved || (!remember && !rememberAgent)) return
+  const retry = isShellRetryDecision(matched)
+  if (retry && !approvalId) error('This approval option is no longer available', 409)
   const agent = await ctx.db.get(stream.agentId)
-  if (!agent) return
-  const enabled = await sessionToolEnabled(
+  const enabled = agent && await sessionToolEnabled(
     ctx,
     session._id,
     agent,
     stream.invokedBy,
     matched.toolName,
   )
-  if (!enabled) return
-
-  const paths = await rememberApproval(ctx, session, matched, remember)
-  if (paths?.length) {
-    await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id, paths)
+  if (!enabled) {
+    if (retry || rememberAgent) {
+      error('This approval option is no longer available', 409)
+    }
+    return
   }
+  if (rememberAgent) {
+    return rememberAgentApproval(ctx, session, matched, agent, rememberAgent)
+  }
+  if (remember) return rememberApproval(ctx, session, matched, remember)
 }
 
 export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
@@ -130,6 +152,7 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
 
     if (typed.state !== 'approval-requested') return part
     if (!typed.approval?.id) return part
+    if (args.approvalId && typed.approval.id !== args.approvalId) return part
     if (typed.approvalRecheck && args.approved) {
       error('Approval is being rechecked', 409)
     }
@@ -138,6 +161,11 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
       toolName: typed.type?.replace(/^tool-/, '') ?? '',
       input: typed.input,
       paths: typed.approvalPaths,
+      agentPaths: typed.approvalAgentPaths,
+      pathStatus: typed.approvalPathStatus,
+      recheckHold: typed.approvalRecheckHold,
+      sessionRoot: typed.approvalSessionRoot,
+      retryReview: typed.approvalRetryReview,
     }
     const note = args.note?.trim()
     const { approvalRecheck: _checking, ...answered } = typed

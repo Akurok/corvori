@@ -1,19 +1,22 @@
 'use node'
 
+import { getCommand } from '@cv/core/approval-presentation'
 import type { PollResult } from '@cv/core/shell/job-protocol'
 import { shellRetry } from '@cv/core/shell/retry'
 import * as ToolNames from '@cv/core/tool-names'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
-import { pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
+import { canonicalApprovalPaths, pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
 import type { UIMessage } from 'ai'
 
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { fileToolPath, isFileTool, mergeToolApprovals } from '../../lib/tool/approval'
+import { exactShellKey, type ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import { postSidecar } from '../sidecar'
 import { checkShellToolPaths, checkToolPaths } from '../tool/paths'
+import { workspaceSandbox } from '../tool/shellLaunchPolicy'
 import { type prepare } from './engineSetup'
 
 export function hasAwaitingApproval(parts: UIMessage['parts']) {
@@ -47,7 +50,7 @@ export async function attachApprovalPreviews(
 
   const [allowedPaths, approvalSessionRoot] = await Promise.all([
     previewPaths(ctx, setup),
-    shellApprovalSessionRoot(setup, parts),
+    workspaceApprovalSessionRoot(setup, parts),
   ])
   const context = {
     sessionId: setup.workspaceSessionId,
@@ -58,7 +61,7 @@ export async function attachApprovalPreviews(
   }
   const result = await Promise.all(parts.map(async (part) => {
     const preview = await withApprovalPreview(ctx, context, part)
-    return approvalSessionRoot && isShellApproval(part)
+    return approvalSessionRoot && isFilesystemApproval(part)
       ? { ...preview, approvalSessionRoot }
       : preview
   }))
@@ -66,16 +69,18 @@ export async function attachApprovalPreviews(
   return result as UIMessage['parts']
 }
 
-function isShellApproval(part: UIMessage['parts'][number]) {
-  return part.type === ToolNames.SHELL_TOOL_PART_TYPE
-    && isPendingToolApproval(part)
+function isFilesystemApproval(part: UIMessage['parts'][number]) {
+  return isPendingToolApproval(part) && (
+    part.type === ToolNames.SHELL_TOOL_PART_TYPE
+    || isFileTool(part.type.replace(/^tool-/, ''))
+  )
 }
 
-async function shellApprovalSessionRoot(
+async function workspaceApprovalSessionRoot(
   setup: NonNullable<Awaited<ReturnType<typeof prepare>>>,
   parts: UIMessage['parts'],
 ) {
-  if (!setup.workspace?.sessionFiles || !parts.some(isShellApproval)) return
+  if (!setup.workspace?.sessionFiles || !parts.some(isFilesystemApproval)) return
 
   const location = await postSidecar<{ root: string }>('/session-files/root', {
     sessionId: setup.workspaceSessionId,
@@ -114,20 +119,7 @@ async function withApprovalPreview(
   const retry = part.type === ToolNames.SHELL_TOOL_PART_TYPE
     && shellRetry((part as { input?: unknown }).input)
   if (retry) {
-    const ref = await ctx.runQuery(internal.shellJobs._findReference, {
-      sessionId: context.sessionId,
-      jobId: retry.jobId,
-    })
-    if (!ref) return part
-    const status = await postSidecar<PollResult>('/shell/poll', {
-      sessionId: context.sessionId,
-      jobId: ref.jobId,
-      offset: 0,
-      limit: 0,
-    }).catch(() => undefined)
-    return status?.sandboxDenials?.length
-      ? { ...part, sandboxDenials: status.sandboxDenials }
-      : part
+    return withRetryApprovalPreview(ctx, context, part, retry.jobId)
   }
 
   if (isFileTool(part.type.replace(/^tool-/, ''))) {
@@ -140,6 +132,46 @@ async function withApprovalPreview(
   return part.type === ToolNames.SHELL_TOOL_PART_TYPE
     ? withApprovalPaths(context, part)
     : part
+}
+
+async function withRetryApprovalPreview(
+  ctx: ActionCtx,
+  context: ApprovalContext,
+  part: UIMessage['parts'][number],
+  jobId: string,
+) {
+  const ref = await ctx.runQuery(internal.shellJobs._findReference, {
+    sessionId: context.sessionId,
+    jobId,
+  })
+  if (!ref) return part
+  const status = await postSidecar<PollResult>('/shell/poll', {
+    sessionId: context.sessionId,
+    jobId: ref.jobId,
+    offset: 0,
+    limit: 0,
+  }).catch(() => undefined)
+  const command = getCommand((part as { input?: unknown }).input)
+  const approvalRetryReview = await retryReview(command, status?.retryShell)
+  return {
+    ...part,
+    ...(approvalRetryReview && { approvalRetryReview }),
+    ...(status?.sandboxDenials?.length && { sandboxDenials: status.sandboxDenials }),
+  }
+}
+
+async function retryReview(
+  command: string | null,
+  retryShell: PollResult['retryShell'],
+): Promise<ShellRetryReview | undefined> {
+  if (!command || !retryShell) return
+  const shell = retryShell.path
+  const sandbox = await workspaceSandbox(shell)
+  return {
+    shell,
+    ...(sandbox.qualified && !retryShell.interactive && { qualified: true }),
+    exactKey: await exactShellKey(command, shell),
+  }
 }
 
 async function withFileApprovalPaths(
@@ -216,9 +248,11 @@ function withPathApprovalResult(
     ? result.resolved.filter((item, index) => index === 0 || item.allowed)
       .map((item) => item.absolutePath)
     : []
+  const agentPaths = canonicalApprovalPaths(result)
   return {
     ...part,
     approvalPathStatus: pathApprovalStatus(result),
+    ...(agentPaths && { approvalAgentPaths: agentPaths }),
     ...(candidates.length && { approvalCheckPaths: [...new Set(candidates)] }),
     ...(result?.complete && result.uncovered.length
       ? { approvalPaths: result.uncovered }

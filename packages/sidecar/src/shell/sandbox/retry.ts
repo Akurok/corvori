@@ -1,6 +1,7 @@
 import type { StartShellJobInput } from '../job-protocol'
+import { isAbsoluteShellPath, shellPath } from '../system-shell'
 
-function identity(job: StartShellJobInput) {
+function identity(job: StartShellJobInput, resolvedShell = shellPath(job.shell)) {
   return JSON.stringify([
     job.sessionId,
     job.owner,
@@ -11,6 +12,7 @@ function identity(job: StartShellJobInput) {
     job.command,
     job.cwd,
     job.shell,
+    resolvedShell,
     job.boundSessionDir,
     job.authority,
     [...(job.grantedPaths ?? [])].filter((path) => path !== job.cwd).sort(),
@@ -21,13 +23,21 @@ function identity(job: StartShellJobInput) {
 /** Bind a single replay to the failed process and the authority used to launch it. */
 export class ShellRetryAuthorization {
   readonly cwd: string
+  readonly shell?: { path: string; interactive?: true }
   private readonly original: string
   private spent = false
   private requestedToolCallId?: string
 
   constructor(input: StartShellJobInput) {
     this.cwd = input.cwd
-    this.original = identity(input)
+    const path = shellPath(input.shell)
+    if (isAbsoluteShellPath(path)) {
+      this.shell = {
+        path,
+        ...(input.allowInteractiveShells && { interactive: true }),
+      }
+    }
+    this.original = identity(input, path)
   }
 
   get available() {

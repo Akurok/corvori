@@ -56,15 +56,21 @@ export function addApproval(file = false, sessionId = 'approval-chat') {
       },
       approvalPending: true,
       approvalActions: [
-        { action: 'allow', label: 'Allow' },
+        { action: 'allow', label: 'Allow once' },
         {
           action: 'allow-session',
-          label: 'Allow for this session',
-          description: file
-            ? 'Allow access and edits to these paths for this session'
-            : 'Allow for this session: `bun run`',
+          label: 'Allow for session',
+          details: file
+            ? {
+              description: 'Allow access and edits to these paths for this session.',
+              values: ['../shared/server.ts'],
+            }
+            : {
+              description: 'Allow these command prefixes for this session.',
+              values: ['bun run'],
+            },
         },
-        { action: 'deny', label: 'Deny' },
+        { action: 'deny', label: 'Decline' },
       ],
     } as NotificationItem,
   ]

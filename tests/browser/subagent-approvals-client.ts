@@ -2,6 +2,7 @@ import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
+import type { ShellDenial } from '@cv/core/shell/retry'
 import { transcriptExecPart } from '@cv/core/workspace/exec'
 import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
@@ -12,15 +13,31 @@ const sessionApprovalPaths = new URLSearchParams(location.search).has(
   'sessionApprovalPaths',
 )
 const sessionRoot = '/data/sidecar/sessions/parent'
+const retryDenials = new URLSearchParams(location.search).has('retryDenials')
+const manyApprovalPaths = new URLSearchParams(location.search).has('manyApprovalPaths')
+const externalPaths = Array.from({ length: 14 }, (_, i) => `/work/outside/path-${i}.txt`)
+const denials: ShellDenial[] = [
+  { access: 'filesystem', operation: 'file-read-data', target: '/System/Library/dyld' },
+  { access: 'filesystem', operation: 'file-write-data', target: '/dev/tty' },
+  ...externalPaths.map(target => ({
+    access: 'filesystem' as const,
+    operation: 'file-read-data',
+    target,
+  })),
+  { access: 'network', operation: 'network-outbound', target: 'remote:*:443' },
+]
 
 type Part = {
   approvalPathStatus?: 'paths'
   approvalPaths?: string[]
+  approvalAgentPaths?: string[]
   approvalSessionRoot?: string
+  approvalRetryReview?: { shell: string; exactKey: string }
+  sandboxDenials?: ShellDenial[]
   approvalRecheck?: string
   type: 'tool-shell'
   toolCallId: string
-  input: { cmd: string; cwd?: string }
+  input: { cmd: string; cwd?: string; retry?: { jobId: string } }
   state: string
   approval: { id: string; approved?: boolean; note?: string }
 }
@@ -29,6 +46,15 @@ const part = (id: string): Part => ({
   type: 'tool-shell',
   toolCallId: workspaceExec ? 'cell/workspace/' + id : id,
   ...(pathOverlap && { approvalPathStatus: 'paths' }),
+  ...(retryDenials && {
+    sandboxDenials: denials,
+    approvalRetryReview: { shell: '/bin/bash', exactKey: 'fixture' },
+  }),
+  ...(manyApprovalPaths && {
+    approvalPathStatus: 'paths',
+    approvalPaths: externalPaths,
+    approvalAgentPaths: externalPaths,
+  }),
   ...(sessionApprovalPaths && {
     approvalPathStatus: 'paths',
     approvalPaths: [
@@ -40,6 +66,7 @@ const part = (id: string): Part => ({
   input: {
     cmd: `git push origin ${id}`,
     ...(sessionApprovalPaths && { cwd: sessionRoot }),
+    ...(retryDenials && { retry: { jobId: id } }),
   },
   state: 'approval-requested',
   approval: { id },
@@ -185,6 +212,7 @@ function stream(sessionId: string) {
     processingMessageId: `${sessionId}_message`,
     status: awaitingQuestion ? 'awaiting_input' : status,
     invokedBy: 'owner',
+    agentId: sessionId === 'child' ? 'explore-agent' : 'agent',
   }
 }
 
@@ -263,6 +291,13 @@ function query(name: string, args: Record<string, unknown>) {
         : 'admin',
     }
   if (name === 'settings:get') return DEFAULT_SETTINGS
+  if (name === 'agents:get') {
+    return {
+      _id: args.agentId,
+      ownerId: 'owner',
+      name: args.agentId === 'explore-agent' ? 'Explore' : 'Writer',
+    }
+  }
   if (name === 'sessionAgents:list' && sessionId === 'parent') {
     const userOnly = new URLSearchParams(location.search).has('userOnly')
     return userOnly ? [] : [{ _id: 'agent', name: 'Writer' }]
@@ -333,6 +368,7 @@ function query(name: string, args: Record<string, unknown>) {
       ) // prettier-ignore
       .map((request) => ({
         ...request,
+        agentId: request.sessionId === 'child' ? 'explore-agent' : 'agent',
         toolApprovals: {},
         parts: pendingParts(request.sessionId).filter((part) => !part.approvalRecheck),
       }))

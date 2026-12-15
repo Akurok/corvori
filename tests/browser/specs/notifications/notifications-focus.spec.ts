@@ -96,7 +96,7 @@ test('viewing a session suppresses all popup types but preserves pending inbox r
   ).toBeVisible()
   await expect(inbox.getByText('Answer needed', { exact: true })).toBeVisible()
   await expect(
-    inbox.getByRole('button', { name: 'Allow', exact: true }),
+    inbox.getByRole('button', { name: 'Allow once', exact: true }),
   ).toBeEnabled()
 })
 
@@ -209,7 +209,7 @@ test('marking ordinary activity read updates the badges and closes just its desk
   await expect(
     page
       .getByRole('tabpanel', { name: 'Unread', exact: true })
-      .getByRole('button', { name: 'Allow', exact: true }),
+      .getByRole('button', { name: 'Allow once', exact: true }),
   ).toBeEnabled()
 })
 

@@ -75,21 +75,36 @@ export function hasShellPrefixGrant(
   shell?: string,
   qualified = false,
 ) {
-  if (!grants.length) return false
+  return Boolean(coveringShellPrefixes(command, grants, shell, qualified))
+}
+
+/** Returns the literal prefixes used to cover a complete command. */
+export function coveringShellPrefixes(
+  command: string,
+  grants: string[],
+  shell?: string,
+  qualified = false,
+) {
+  if (!grants.length) return
 
   const name = shell && shellBasename(shell)
   if (
     name && !PREFIX_SHELLS.includes(name)
     && !(qualified && EXTRA_UNIX_SHELLS.includes(name))
-  ) return false
+  ) return
 
   const stages = literalCommands(command, name, true,
     !!name && EXTRA_UNIX_SHELLS.includes(name))?.stages
   const prefixes = literalPrefixes(grants, name)
 
-  return !!stages?.every(({ words }) =>
-    prefixes.some(({ words: prefix }) => matchesPrefix(words, prefix))
-  )
+  if (!stages) return
+  const covering = new Set<string>()
+  for (const { words } of stages) {
+    const matches = prefixes.filter(({ words: prefix }) => matchesPrefix(words, prefix))
+    if (!matches.length) return
+    for (const { grant } of matches) covering.add(grant)
+  }
+  return covering
 }
 
 export function supportsMixedPipelineShell(shell: string, platform: string) {

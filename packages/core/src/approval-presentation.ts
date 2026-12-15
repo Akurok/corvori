@@ -14,28 +14,29 @@ export type ApprovalHold =
   | null
 
 export const HOLD_HINTS: Record<NonNullable<ApprovalHold>, string> = {
-  sandbox: 'The sandbox could not verify this launch.',
-  retry: 'This command requires broader system access in order to run.',
+  sandbox: 'The sandbox could not verify this command.',
+  retry: 'Allowing this command will run it outside the sandbox.',
   forbidden: 'This command is trying to access a forbidden path.',
   plan: 'Plan mode requires read-only operations.',
   paths: 'This accesses git-ignored files or paths outside the workspace.',
   analysis: "This command's file paths cannot be automatically verified.",
 }
 
-type RememberOption = { remember: RememberScope; label: string }
+export const APPROVAL_ACTION_LABELS = {
+  once: 'Allow once',
+  session: 'Allow for session',
+  decline: 'Decline',
+  stop: 'Stop turn',
+} as const
 
-/** Selects the remember scope only when it can remove the current approval hold. */
-export function approvalRememberOption(
-  hold: ApprovalHold,
-  label: string | null,
-): RememberOption | undefined {
-  if (hold === 'paths') {
-    return {
-      remember: 'paths',
-      label: 'Allow access and edits to these paths for this session',
-    }
-  }
-  if (hold === null && label) return { remember: 'patterns', label }
+export type ApprovalGrantDetails = {
+  description: string
+  values?: string[]
+}
+
+export type ApprovalRememberOption = {
+  remember: RememberScope
+  details: ApprovalGrantDetails
 }
 
 /** Normalizes the legacy tool description before strict input validation. */

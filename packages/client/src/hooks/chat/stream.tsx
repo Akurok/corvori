@@ -55,6 +55,11 @@ export function useStreamInvokedBy(): Id<'users'> | undefined {
   return useSyncExternalStore(store.subscribe, store.getInvokedBy)
 }
 
+export function useStreamAgentId(): Id<'agents'> | undefined {
+  const store = useStreamStore()
+  return useSyncExternalStore(store.subscribe, store.getAgentId)
+}
+
 export function useStreamAwaitingApproval(): boolean {
   return useStreamRawStatus() === 'awaiting_approval'
 }

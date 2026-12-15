@@ -1,3 +1,4 @@
+import type { ApprovalGrantDetails } from './approval-presentation'
 import { APP_ID } from './const'
 
 export const NOTIFICATION_ACTION = `${APP_ID}:notification-action`
@@ -9,7 +10,7 @@ export type NotificationApprovalAction = 'allow' | 'allow-session' | 'deny'
 export type NotificationApprovalOption = {
   action: NotificationApprovalAction
   label: string
-  description?: string
+  details?: ApprovalGrantDetails
 }
 
 export type NotificationWorkerAction = {

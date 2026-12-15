@@ -1,27 +1,31 @@
 import type { ToolApprovalPickerProps } from '@/components/chat/workspace/tool-approval-picker'
 import { useAccountId } from '@/hooks/account-scope'
-import type { RememberScope } from '@/lib/chat'
 import { optimisticallyRespondApproval } from '@/lib/chat/approval-optimistic'
 import { createTextDraftStore } from '@/lib/chat/text-draft-store'
 import { type ApprovalAction, buildApprovalActions } from '@/lib/chat/tool-approval-policy'
 import { toastError } from '@/lib/notifications'
 import { serializeBlocksToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
 import { api } from '@cv/convex/_generated/api'
-import { alwaysLabel, approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
-import { getDescription } from '@cv/core/approval-presentation'
+import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
+import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
+import type { ShellRetryReview } from '@cv/convex/lib/tool/shellRetryApproval'
+import { APPROVAL_ACTION_LABELS, type ApprovalGrantDetails, getDescription } from '@cv/core/approval-presentation'
 import { APP_ID } from '@cv/core/const'
-import * as ToolNames from '@cv/core/tool-names'
 import { type ShellDenial, shellRetry } from '@cv/core/shell/retry'
+import * as ToolNames from '@cv/core/tool-names'
 import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
+import { aliasSessionPath } from '@cv/core/workspace/scoped-path'
 import type { Editor } from '@tiptap/react'
 import type { ToolUIPart } from 'ai'
-import { useMutation } from 'convex/react'
+import { useMutation, useQuery } from 'convex/react'
+import type { FunctionArgs } from 'convex/server'
 import { useCallback, useMemo, useRef } from 'react'
 
+import { useOwnedAgent } from './agent'
 import { useChatMessage } from './messages'
 import { useActiveSession, useActiveSessionState } from './session'
-import { useStreamProcessingMessageId } from './stream'
+import { useStreamAgentId, useStreamProcessingMessageId } from './stream'
 
 const accountNotes = createTextDraftStore(`${APP_ID}-approval-note-drafts`)
 
@@ -30,11 +34,24 @@ export type PendingToolApproval = {
   part: ToolUIPart & {
     approvalRecheckHold?: 'sandbox' | 'plan'
     approvalPaths?: string[]
+    approvalAgentPaths?: string[]
     approvalPathStatus?: PathApprovalStatus
     approvalSessionRoot?: string
+    approvalRetryReview?: ShellRetryReview
     sandboxDenials?: ShellDenial[]
   }
 }
+
+export type ApprovalMenuOption = {
+  label: string
+  details: ApprovalGrantDetails
+  memory: ApprovalMemory
+}
+
+type ApprovalMemory = Pick<
+  FunctionArgs<typeof api.chat.approveTool>,
+  'remember' | 'rememberAgent'
+>
 
 type PendingApprovalOptions = {
   childApproval?: ToolApprovalPickerProps['childApproval']
@@ -84,6 +101,10 @@ export function useToolApprovalPicker({
   const retry = toolName === ToolNames.SHELL_TOOL_NAME
     ? shellRetry(part.input)
     : undefined
+  const streamAgentId = useStreamAgentId()
+  const agent = useOwnedAgent(childApproval ? childApproval.agentId : streamAgentId)
+  const parentId = session?.parent?.sessionId
+  const parent = useQuery(api.sessions.get, parentId ? { sessionId: parentId } : 'skip')
   const description = getDescription(
     part.input,
     toolName === ToolNames.SHELL_TOOL_NAME ? 'desc' : 'description',
@@ -96,26 +117,46 @@ export function useToolApprovalPicker({
       part.approvalPathStatus,
     )
     : null
-  const rememberLabel = session && hold !== 'forbidden'
-    ? alwaysLabel(toolName, part.input, approvals)
-    : null
+  const mode = parentId ? parent?.mode : session?.mode
+  const remembered = session && (!retry || !parentId || parent) && toolRememberOption({
+    toolName,
+    input: part.input,
+    approvals,
+    hold,
+    mode,
+    paths: part.approvalPaths?.map(path =>
+      aliasSessionPath(path, part.approvalSessionRoot)
+    ),
+    retryReview: part.approvalRetryReview,
+  })
+  const permanent = agent && part.approval?.id && session && (!parentId || parent)
+    ? agentApprovalGrant({
+      toolName,
+      input: part.input,
+      hold,
+      mode,
+      paths: part.approvalAgentPaths,
+      sessionRoot: part.approvalSessionRoot,
+      retryReview: part.approvalRetryReview,
+    }, agent.autoApprove)
+    : undefined
 
-  async function respond(approved: boolean, remember?: RememberScope) {
+  async function respond(approved: boolean, memory?: ApprovalMemory) {
     if (!session || responding.current) return
     responding.current = true
     try {
       const editor = noteEditorRef.current
-      const note =
-        (editor ? serializeBlocksToMarkdown(editor) : notes.read(key)).trim()
+      const note = (editor ? serializeBlocksToMarkdown(editor) : notes.read(key)).trim()
       const childSessionId = childApproval?.sessionId
         ?? (session.parent ? session._id : undefined)
       await approveTool({
         sessionId: session.parent?.sessionId ?? session._id,
         ...(childSessionId ? { childSessionId } : {}),
         toolCallId: part.toolCallId,
+        approvalId: part.approval?.id,
         approved,
-        ...(remember ? { remember } : {}),
-        ...(!approved ? { reason: 'Denied by user.' } : {}),
+        ...memory,
+        ...(!approved ? { reason: 'Declined by user.' } : {}),
         ...(note ? { note } : {}),
       })
       notes.clear(key)
@@ -128,7 +169,7 @@ export function useToolApprovalPicker({
 
   function selectAction(action: ApprovalAction) {
     if (action.abort) onAbort?.()
-    else void respond(action.approved, action.remember)
+    else void respond(action.approved)
   }
 
   const handleNoteReady = useCallback(
@@ -144,18 +185,40 @@ export function useToolApprovalPicker({
     [key, notes],
   )
 
+  const options: ApprovalMenuOption[] = []
+  if (remembered) {
+    options.push({
+      label: APPROVAL_ACTION_LABELS.session,
+      details: remembered.details,
+      memory: { remember: remembered.remember },
+    })
+  }
+  if (agent && permanent) {
+    options.push({
+      label: 'Always allow this agent',
+      details: {
+        description: '',
+        values: permanent.values,
+      },
+      memory: {
+        rememberAgent: {
+          agentId: agent._id,
+          list: permanent.list,
+          values: permanent.values,
+        },
+      },
+    })
+  }
+
   return {
     retry,
     toolName,
     description,
     hold,
-    actions: buildApprovalActions(
-      Boolean(session),
-      rememberLabel,
-      hold,
-      retry?.label,
-    ),
+    actions: buildApprovalActions(Boolean(session), !!onAbort),
+    options,
     selectAction,
+    selectOption: (option: ApprovalMenuOption) => void respond(true, option.memory),
     handleNoteReady,
   }
 }

@@ -1,16 +1,18 @@
-import { approvalRememberOption } from '@cv/core/approval-presentation'
+import { APPROVAL_ACTION_LABELS } from '@cv/core/approval-presentation'
 import type { NotificationApprovalOption } from '@cv/core/notification-actions'
 import { shellRetry } from '@cv/core/shell/retry'
 import * as ToolNames from '@cv/core/tool-names'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
 import { acceptsExecApproval } from '@cv/core/workspace/exec'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
+import { aliasSessionPath } from '@cv/core/workspace/scoped-path'
 
 import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import { type AuthMutationCtx, type AuthQueryCtx, requireRole } from '../../functions'
 import { minRole } from '../../lib/roles'
-import { alwaysLabel, approvalHold } from '../../lib/tool/approvalPolicy'
+import { approvalHold, toolRememberOption } from '../../lib/tool/approvalPolicy'
+import type { ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import type { NotificationApprovalAction } from '../../validators/notifications'
 import { approveTool } from '../chat/approvals'
 import { getProcessingSegmentRow } from '../messageContents'
@@ -27,6 +29,9 @@ type ApprovalPart = {
   approvalRecheck?: string
   approvalRecheckHold?: 'sandbox' | 'plan'
   approvalPathStatus?: PathApprovalStatus
+  approvalPaths?: string[]
+  approvalSessionRoot?: string
+  approvalRetryReview?: ShellRetryReview
 }
 
 /** Resolves the exact invocation, never a later request in the same session. */
@@ -82,7 +87,7 @@ async function requestOptions(
     : undefined
   const options: NotificationApprovalOption[] = [{
     action: 'allow',
-    label: retry?.label ?? 'Allow',
+    label: APPROVAL_ACTION_LABELS.once,
   }]
   const hold = part.approvalRecheckHold ?? approvalHold(
     toolName,
@@ -90,20 +95,29 @@ async function requestOptions(
     session.mode,
     part.approvalPathStatus,
   )
-  const label = alwaysLabel(
+  const [approvals, root] = await Promise.all([
+    getApprovals(ctx, session._id),
+    retry && session.parent ? ctx.db.get(session.parent.sessionId) : session,
+  ])
+  const remembered = toolRememberOption({
     toolName,
-    part.input,
-    await getApprovals(ctx, session._id),
-  )
-  const remembered = approvalRememberOption(hold, label)
+    input: part.input,
+    approvals,
+    hold,
+    mode: root?.mode,
+    paths: part.approvalPaths?.map(path =>
+      aliasSessionPath(path, part.approvalSessionRoot)
+    ),
+    retryReview: part.approvalRetryReview,
+  })
   if (remembered) {
     options.push({
       action: 'allow-session',
-      label: 'Allow for this session',
-      description: remembered.label,
+      label: APPROVAL_ACTION_LABELS.session,
+      details: remembered.details,
     })
   }
-  options.push({ action: 'deny', label: 'Deny' })
+  options.push({ action: 'deny', label: APPROVAL_ACTION_LABELS.decline })
 
   return { options, remember: remembered?.remember }
 }
@@ -147,9 +161,10 @@ export async function respondApproval(
     sessionId: notification.sessionId,
     ...(request.session.parent ? { childSessionId: request.session._id } : {}),
     toolCallId: request.part.toolCallId,
+    approvalId: request.part.approval.id,
     approved: action !== 'deny',
     ...(action === 'allow-session' ? { remember } : {}),
-    ...(action === 'deny' ? { reason: 'Denied by user.' } : {}),
+    ...(action === 'deny' ? { reason: 'Declined by user.' } : {}),
   })
 
   return 'applied' as const

@@ -462,6 +462,7 @@ export function ChatSessionView({
                       review.childApproval ? review.abortChild : handleAbort
                     }
                     onHide={subagentParent ? undefined : hideReview}
+                    viewportHeight={keyboardViewport.height}
                     className="pointer-events-auto w-full"
                   />
                 )}

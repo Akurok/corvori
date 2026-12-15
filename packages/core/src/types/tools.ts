@@ -12,6 +12,7 @@ export type ApproveToolArgs<SessionId extends string = string> = {
   sessionId: SessionId
   childSessionId?: SessionId
   toolCallId: string
+  approvalId?: string
   approved: boolean
   reason?: string
   remember?: RememberScope

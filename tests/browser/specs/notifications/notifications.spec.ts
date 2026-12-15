@@ -16,13 +16,16 @@ test('toast shows the agent description and applies a session approval without n
   await expect(link).toHaveAttribute('href', 'https://example.test/sidecar')
   await link.click({ trial: true })
   await expect(
-    toast.getByRole('button', { name: 'Deny', exact: true }),
+    toast.getByRole('button', { name: 'Decline', exact: true }),
   ).toBeVisible()
+  await expect(toast.getByText('bun run', { exact: true })).not.toBeVisible()
+  await toast.getByRole('button', { name: 'Session approval details' }).click()
+  await expect(toast.getByText('bun run', { exact: true })).toBeVisible()
   await toast
-    .getByRole('button', { name: 'Allow for this session', exact: true })
+    .getByRole('button', { name: 'Allow for session', exact: true })
     .click()
   await expect(
-    toast.getByRole('button', { name: 'Allow', exact: true }),
+    toast.getByRole('button', { name: 'Allow once', exact: true }),
   ).toBeDisabled()
   await expect(
     page.getByRole('status', { name: 'Approval mutations' }),
@@ -87,8 +90,8 @@ test('desktop notifications show the app and sender and support background appro
         body: 'Start the local sidecar test server',
         requireInteraction: true,
         actions: [
-          { action: 'allow', title: 'Allow' },
-          { action: 'allow-session', title: 'Allow for this session' },
+          { action: 'allow', title: 'Allow once' },
+          { action: 'allow-session', title: 'Allow for session' },
         ],
       },
     ])
@@ -164,14 +167,14 @@ test('desktop notifications show the app and sender and support background appro
   await expect(page).toHaveURL('/?id=approval-chat')
 })
 
-test('inbox file requests use the existing path summary and support Deny', async ({
+test('inbox file requests use the existing path summary and support Decline', async ({
   page,
 }) => {
   await page.getByRole('button', { name: 'Notify file', exact: true }).click()
   await page.getByRole('button', { name: /Notifications/ }).click()
   const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
   await expect(inbox.locator('code')).toHaveText('../shared/server.ts')
-  await inbox.getByRole('button', { name: 'Deny', exact: true }).click()
+  await inbox.getByRole('button', { name: 'Decline', exact: true }).click()
   await expect(
     page.getByRole('status', { name: 'Approval mutations' }),
   ).toContainText('deny')
@@ -185,7 +188,7 @@ test('inbox file requests use the existing path summary and support Deny', async
     read.getByText('write_file: ../shared/server.ts', { exact: true }),
   ).toBeVisible()
   await expect(
-    read.getByRole('button', { name: 'Allow', exact: true }),
+    read.getByRole('button', { name: 'Allow once', exact: true }),
   ).toHaveCount(0)
 })
 
@@ -197,12 +200,12 @@ test('failed approval stays actionable and can be retried', async ({
   const toast = page
     .locator('[data-sonner-toast]')
     .filter({ hasText: 'Start the local sidecar test server' })
-  await toast.getByRole('button', { name: 'Allow', exact: true }).click()
+  await toast.getByRole('button', { name: 'Allow once', exact: true }).click()
   await page.getByRole('button', { name: 'Complete response' }).click()
   await expect(
-    toast.getByRole('button', { name: 'Allow', exact: true }),
+    toast.getByRole('button', { name: 'Allow once', exact: true }),
   ).toBeEnabled()
-  await toast.getByRole('button', { name: 'Allow', exact: true }).click()
+  await toast.getByRole('button', { name: 'Allow once', exact: true }).click()
   await page.getByRole('button', { name: 'Complete response' }).click()
   await expect(toast).not.toBeVisible()
 })
@@ -243,7 +246,7 @@ test('persistent stack preserves all approvals in the inbox after minimizing', a
   for (let remaining = 4; remaining > 0; remaining--) {
     await page.getByRole('button', { name: /Notifications/ }).click()
     const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
-    const allow = inbox.getByRole('button', { name: 'Allow', exact: true })
+    const allow = inbox.getByRole('button', { name: 'Allow once', exact: true })
     await expect(allow).toHaveCount(remaining)
     await allow.first().click()
     await page.keyboard.press('Escape')

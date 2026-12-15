@@ -1,6 +1,5 @@
-import { buildApprovalActions } from '@/lib/chat/tool-approval-policy'
 import { createOpenAI } from '@ai-sdk/openai'
-import { alwaysLabel, approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
+import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
 import { rememberApproval } from '@cv/convex/model/chat/approvalMemory'
 import { patchToolApproval } from '@cv/convex/model/chat/approvals'
 import { getSessionWithWorkspace } from '@cv/convex/model/session/folderContext'
@@ -510,15 +509,17 @@ async function sessionApprovalFixture(scope: 'project' | 'personal') {
   }
 }
 
-test('a retry request cannot grant persistent shell or path approval', async () => {
+test('an invalid retry request cannot grant shell or path approval', async () => {
   const fixture = await sessionApprovalFixture('project')
   const matched = {
     toolName: 'shell',
     input: { cmd: 'touch report', retry: { jobId: '1', unexpected: true } },
     paths: [outside],
   }
-  await rememberApproval(fixture.ctx, fixture.session, matched, 'patterns')
-  await rememberApproval(fixture.ctx, fixture.session, matched, 'paths')
+  for (const scope of ['patterns', 'paths'] as const) {
+    await expect(rememberApproval(fixture.ctx, fixture.session, matched, scope))
+      .rejects.toThrow('no longer available')
+  }
   expect(await fixture.liveApprovals()).toEqual({})
 })
 
@@ -568,15 +569,19 @@ test.each([
     }
     expect(request.approvalPaths).toEqual([grant])
     const hold = approvalHold(toolName, input, undefined, request.approvalPathStatus) // prettier-ignore
-    const choices = buildApprovalActions(true, alwaysLabel(toolName, input, {}), hold) // prettier-ignore
-    const remembered = choices.find((choice) => choice.remember)
+    const remembered = toolRememberOption({
+      toolName,
+      input,
+      hold,
+      paths: request.approvalPaths,
+    })
     expect(remembered?.remember).toBe('paths')
 
     const { matched } = patchToolApproval(parts, {
       toolCallId: options.toolCallId,
       approved: true,
     })
-    await rememberApproval(fixture.ctx, fixture.session, matched, remembered!.remember!) // prettier-ignore
+    await rememberApproval(fixture.ctx, fixture.session, matched, remembered!.remember)
     expect(await fixture.liveApprovals()).toEqual({
       paths: [grant],
     })

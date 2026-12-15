@@ -1,13 +1,18 @@
 import { shellBasename } from '@cv/core/shell/name'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { delimiter, isAbsolute, join, parse } from 'node:path'
 
 export type ShellInvocation = { file: string; args: string[] }
 
 type ShellFlavor = 'cmd' | 'posix' | 'powershell'
 
 const isWindows = process.platform === 'win32'
+
+/** An executable path anchored independently of the job's working directory. */
+export function isAbsoluteShellPath(file: string) {
+  return isAbsolute(file) && (!isWindows || parse(file).root.length > 1)
+}
 
 /** The shell agent commands run under. */
 export function shellPath(shell?: string): string {

@@ -1,33 +1,108 @@
-import { formatAlwaysAllowLabel } from '@cv/core/approval-label'
-import { type ApprovalHold, getCommand } from '@cv/core/approval-presentation'
-import * as ToolNames from '@cv/core/tool-names'
+import { type ApprovalHold, type ApprovalRememberOption, getCommand, toolDisplayName } from '@cv/core/approval-presentation'
 import { shellRetry } from '@cv/core/shell/retry'
+import * as ToolNames from '@cv/core/tool-names'
+import { mcpProtocolBrokerSchema } from '@cv/core/types/mcp-protocol'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
 import { analyzeShellCommand, isFileMutationTool, isFileTool, isPathForbidden, isReadOnlyShellCommand } from './approval'
+import { retrySessionGrant, type ShellRetryReview } from './shellRetryApproval'
 
-export function alwaysLabel(
+type RememberOptions = {
+  toolName: string
+  input: unknown
+  approvals?: ToolApprovals
+  hold: ApprovalHold
+  mode?: string
+  paths?: string[]
+  retryReview?: ShellRetryReview
+}
+
+export function toolRememberOption({
+  toolName,
+  input,
+  approvals,
+  hold,
+  mode,
+  paths,
+  retryReview,
+}: RememberOptions): ApprovalRememberOption | undefined {
+  if (hold === 'paths') {
+    return {
+      remember: 'paths',
+      details: {
+        description: 'Allow access and edits to these paths for this session.',
+        ...(paths?.length && { values: paths }),
+      },
+    }
+  }
+
+  if (hold === 'retry') {
+    const grant = retrySessionGrant(input, retryReview, approvals, mode)
+    if (!grant) return
+    return {
+      remember: 'patterns',
+      details: retryGrantDetails(grant),
+    }
+  }
+  if (hold !== null || isFileMutationTool(toolName)) return
+  return ordinaryRememberOption(toolName, input, approvals)
+}
+
+function retryGrantDetails(grant: NonNullable<ReturnType<typeof retrySessionGrant>>) {
+  return grant.list === 'shell'
+    ? {
+      description: 'Allow these command prefixes to run outside the sandbox.',
+      values: grant.patterns,
+    }
+    : {
+      description: 'Allow this exact command to run outside the sandbox.',
+      values: [grant.command],
+    }
+}
+
+function ordinaryRememberOption(
   toolName: string,
   input: unknown,
-  approvals: ToolApprovals | undefined,
-): string | null {
-  if (toolName === ToolNames.CALL_MCP_TOOL_NAME) {
-    return 'Always allow this MCP target for this session'
+  approvals?: ToolApprovals,
+): ApprovalRememberOption | undefined {
+  if (toolName === ToolNames.SHELL_TOOL_NAME) {
+    const command = getCommand(input)
+    if (!command || shellRetry(input)) return
+    const { unapproved } = analyzeShellCommand(command, approvals?.shell ?? [])
+    if (!unapproved.length) return
+    return {
+      remember: 'patterns',
+      details: {
+        description: 'Allow these command prefixes for this session.',
+        values: unapproved,
+      },
+    }
   }
-  if (isFileMutationTool(toolName)) return null
-  if (toolName !== ToolNames.SHELL_TOOL_NAME) {
-    return 'Always allow for this session'
+
+  if (toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME) {
+    const request = mcpProtocolBrokerSchema.safeParse(input)
+    if (request.success) {
+      return {
+        remember: 'patterns',
+        details: {
+          description:
+            'Allow this MCP request with the same server and arguments for this session.',
+          values: [JSON.stringify(request.data, null, 2)],
+        },
+      }
+    }
   }
 
-  if (shellRetry(input)) return null
-  const command = getCommand(input)
-  if (command === null) return null
-
-  const { unapproved } = analyzeShellCommand(command, approvals?.shell ?? [])
-  if (unapproved.length === 0) return null
-
-  return formatAlwaysAllowLabel(unapproved)
+  return {
+    remember: 'patterns',
+    details: {
+      description: toolName === ToolNames.CALL_MCP_TOOL_NAME
+        ? 'Allow this MCP target for this session.'
+        : 'Allow this tool for this session.',
+      values: [toolDisplayName(toolName, input)],
+    },
+  }
 }
 
 export function approvalHold(

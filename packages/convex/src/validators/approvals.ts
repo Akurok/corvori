@@ -14,6 +14,8 @@ export const toolApprovalsValidator = v.object({
   tools: v.optional(v.array(v.string())),
   /** Allow-listed shell command patterns. */
   shell: v.optional(v.array(v.string())),
+  /** Digests of exact commands and shells approved for host execution. */
+  shellExact: v.optional(v.array(v.string())),
   /** Allow-listed sensitive paths. */
   paths: v.optional(v.array(v.string())),
 })
@@ -40,6 +42,7 @@ export const pathDecisionValidator = v.object({
   status: v.union(v.null(), v.literal('analysis'), v.literal('paths'),
     v.literal('forbidden')),
   paths: v.array(v.string()),
+  agentPaths: v.optional(v.array(v.string())),
   hold: v.optional(v.union(v.literal('plan'), v.literal('sandbox'))),
 })
 export type PathDecision = Infer<typeof pathDecisionValidator>

@@ -32,6 +32,7 @@ export async function pendingApprovals(
       const agent = await ctx.db.get(stream.agentId)
       return {
         sessionId: child._id,
+        agentId: stream.agentId,
         title: child.title,
         agentName: agent?.name ?? 'Sub-agent',
         mode: child.mode,

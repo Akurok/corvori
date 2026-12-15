@@ -1,6 +1,6 @@
 import * as ToolNames from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
-import { isCanonicalPathAllowed, pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
+import { canonicalApprovalPaths, isCanonicalPathAllowed, pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
 
 import { analyzeShellPathCandidates, fileToolPath, isReadOnlyShellCommand } from '../../lib/tool/approval'
 import type { PathDecision } from '../../validators/approvals'
@@ -16,6 +16,7 @@ function pathDecision(
   result: PathCheckResult | null,
   paths: string[],
 ): Decision {
+  const agentPaths = canonicalApprovalPaths(result)
   return {
     approved: !!result?.complete && !result.uncovered.length
       && result.resolved.some((item) =>
@@ -23,6 +24,7 @@ function pathDecision(
       ),
     status: pathApprovalStatus(result),
     paths: result?.complete ? result.uncovered : [],
+    ...(agentPaths && { agentPaths }),
   }
 }
 

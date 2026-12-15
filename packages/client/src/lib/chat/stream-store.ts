@@ -25,9 +25,9 @@ export function createStreamStore() {
     getStream: (): ActiveStream | null => stream,
     getNormalizedStatus: () => normalizeStatus(stream),
     getRawStatus: (): ActiveStream['status'] | undefined => stream?.status,
-    getProcessingMessageId: (): Id<'messages'> | undefined =>
-      stream?.processingMessageId,
+    getProcessingMessageId: (): Id<'messages'> | undefined => stream?.processingMessageId,
     getInvokedBy: (): Id<'users'> | undefined => stream?.invokedBy,
+    getAgentId: (): Id<'agents'> | undefined => stream?.agentId,
     getStreamId: (): Id<'streams'> | undefined => stream?._id,
     getFireAt: (): number | undefined => stream?.fireAt,
     getExecInputPending: () => stream?.execInputPending === true,

@@ -1,11 +1,12 @@
-import { approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
+import { retrySessionGrant, type ShellRetryReview } from '@cv/convex/lib/tool/shellRetryApproval'
 import { getSidecar } from '@cv/convex/model/sidecar'
+import { attachApprovalPreviews } from '@cv/convex/model/stream/engineApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { type ShellJobInput, shellToModelOutput } from '@cv/convex/model/tool/shell'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
 import { shellRetryField } from '@cv/convex/model/tool/shellFields'
 import { createKillShellTool, createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
-import { approvalRememberOption, approvalSummary, HOLD_HINTS } from '@cv/core/approval-presentation'
+import { approvalSummary, HOLD_HINTS } from '@cv/core/approval-presentation'
 import { hasShellPrefixGrant } from '@cv/core/shell/direct-command'
 import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
 import type { ShellToolOutput } from '@cv/core/types/tools'
@@ -678,7 +679,7 @@ nativeSuite('native shell retry approval', () => {
     }
   })
 
-  test('restarts once on the host with filesystem and network access', async () => {
+  test('retries on the host and remembers access only when requested', async () => {
     const count = join(sandbox, 'retry-starts')
     const url = 'http://127.0.0.1:' + server.port + '/fixture'
     let script = [
@@ -717,12 +718,6 @@ nativeSuite('native shell retry approval', () => {
     const call = 'host-retry'
     expect(await approveRequest(request, call)).toBe('user-approval')
     expect(await readFile(count, 'utf8')).toBe('x')
-    expect(
-      approvalRememberOption(
-        approvalHold('shell', request, undefined),
-        'Remember',
-      ),
-    ).toBeUndefined()
     const summary = approvalSummary('shell', request)
     expect(summary).toContain('Run outside the sandbox')
     expect(summary).toContain(request.desc)
@@ -742,7 +737,40 @@ nativeSuite('native shell retry approval', () => {
     const next = await execute({ cmd: script }, 'host-next')
     expect(next.exitCode).toBe(42)
     expect(next.text).toContain('no no')
-  })
+
+    const savedRetry = { ...request, retry: { jobId: String(next.jobNumber) } }
+    expect(await approveRequest(savedRetry, 'host-save')).toBe('user-approval')
+    const approvalContext = {
+      runQuery: async (_query: unknown, args: { jobId?: string }) =>
+        args.jobId ? { jobId: next.jobId } : {},
+    } as Parameters<typeof attachApprovalPreviews>[0]
+    const setup = {
+      stream: { sessionId: context.sessionId },
+      workspace: context.workspace,
+      workspaceSessionId: context.sessionId,
+      agent: {},
+    } as Parameters<typeof attachApprovalPreviews>[1]
+    const [preview] = await attachApprovalPreviews(approvalContext, setup, [{
+      type: 'tool-shell',
+      toolCallId: 'host-save',
+      state: 'approval-requested',
+      approval: { id: 'host-save' },
+      input: savedRetry,
+    }])
+    const review = (preview as { approvalRetryReview?: ShellRetryReview }).approvalRetryReview
+    const grant = retrySessionGrant(savedRetry, review, {}, 'normal')
+    if (!grant) throw new Error('No session grant for the retry')
+    const previousApprovalResolver = context.approvals
+    context.approvals = async () => ({ [grant.list]: grant.additions })
+    try {
+      expect((await execute(savedRetry, 'host-save')).text).toContain('yes yes')
+      const fresh = await execute({ cmd: script }, 'host-remembered')
+      expect(fresh.text).toContain('yes yes')
+      expect(fresh.sandboxed).toBeUndefined()
+    } finally {
+      context.approvals = previousApprovalResolver
+    }
+  }, 20000)
 
   test('a background terminal keeps its failure and retry directory', async () => {
     const terminal = await nativeShellSidecar(

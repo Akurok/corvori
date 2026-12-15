@@ -182,7 +182,7 @@ export function mergeToolApprovals(
     return session
   }
   return {
-    ...(session?.mode && { mode: session.mode }),
+    ...session,
     tools: unionLists(session?.tools, agent.tools),
     shell: unionLists(session?.shell, agent.shell),
     paths: unionLists(session?.paths, agent.paths),

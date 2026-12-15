@@ -244,6 +244,9 @@ export function pollShellJob(
         && job.retryAuthorization?.available
       ? {
         retryCwd: job.retryAuthorization.cwd,
+        ...(job.retryAuthorization.shell && {
+          retryShell: job.retryAuthorization.shell,
+        }),
         ...(job.sandboxDenials?.length && {
           sandboxDenials: job.sandboxDenials,
         }),

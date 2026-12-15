@@ -114,6 +114,20 @@ export type PathCheckResult = {
 
 export type PathApprovalStatus = 'forbidden' | 'paths' | 'analysis' | null
 
+/** Resolve every uncovered path before allowing it across workspaces. */
+export function canonicalApprovalPaths(result: PathCheckResult | null) {
+  if (!result?.complete || !result.uncovered.length) return
+  const paths = new Set<string>()
+  for (const path of result.uncovered) {
+    const matches = new Set(result.resolved
+      .filter(item => item.path === path || item.absolutePath === path)
+      .map(item => item.absolutePath))
+    if (matches.size !== 1) return
+    for (const match of matches) paths.add(match)
+  }
+  return [...paths]
+}
+
 export function pathApprovalStatus(
   result: PathCheckResult | null,
 ): PathApprovalStatus {

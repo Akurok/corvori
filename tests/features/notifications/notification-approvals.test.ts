@@ -1,11 +1,13 @@
 import type { Doc } from '@cv/convex/_generated/dataModel'
+import { exactShellKey } from '@cv/convex/lib/tool/shellRetryApproval'
+import { approveTool } from '@cv/convex/model/chat/approvals'
 import { withApprovalActions } from '@cv/convex/model/notifications/approvals'
 import { notifyQuestions } from '@cv/convex/model/notifications/records'
-import {
-  notifyToolApprovals,
-  respondApproval,
-} from '@cv/convex/model/notifications/records'
+import { notifyToolApprovals, respondApproval } from '@cv/convex/model/notifications/records'
+import { getApprovals } from '@cv/convex/model/session/state'
+import { streamApprovalPolicy } from '@cv/convex/model/tool/executionApprovals'
 import { approvalSummary } from '@cv/core/approval-presentation'
+import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
 import * as ToolNames from '@cv/core/tool-names'
 import { describe, expect, test } from 'bun:test'
 import { fakeCtx } from '~/tests/setup/subagents'
@@ -81,7 +83,7 @@ function setup(child = false) {
       notification,
       content,
       { _id: 'message', selectedVersion: 1 },
-      { _id: 'agent', name: 'Ada', tools: ['shell'] },
+      { _id: 'agent', ownerId: 'user_1', name: 'Ada', tools: ['shell'] },
       { _id: 'user_1', role: 'admin' },
       state,
     ],
@@ -94,8 +96,142 @@ function setup(child = false) {
     },
     sessionStates: [state],
   })
-  return { ...fake, stream, notification, content, target, state }
+  return { ...fake, stream, notification, content, session, target, state }
 }
+
+async function retryRequest(command: string, child = false) {
+  const fixture = setup(child)
+  const shell = '/bin/bash'
+  const exactKey = await exactShellKey(command, shell)
+  for (const part of fixture.content.parts) {
+    Object.assign(part, {
+      input: { ...part.input, cmd: command, retry: { jobId: '1' } },
+      approvalRetryReview: { shell, exactKey },
+    })
+  }
+  return { ...fixture, exactKey }
+}
+
+const permanentDecision = {
+  sessionId: 'root' as never,
+  childSessionId: 'child' as never,
+  toolCallId: 'first',
+  approvalId: 'approval_first',
+  approved: true,
+  rememberAgent: {
+    agentId: 'agent' as never,
+    list: 'shell' as const,
+    values: ['git fetch', 'bun run build'],
+  },
+}
+
+describe('permanent agent approvals', () => {
+  test('saves checked retry prefixes to the running agent for future chats', async () => {
+    const { ctx, byId, stream, state, content } = await retryRequest(
+      'npm view react | head',
+      true,
+    )
+    Object.assign(byId.get('agent')!, { autoApprove: { shell: ['git status'] } })
+    await approveTool(ctx, {
+      ...permanentDecision,
+      rememberAgent: { ...permanentDecision.rememberAgent, values: ['npm view', 'head'] },
+    })
+    expect(byId.get('agent')?.autoApprove).toEqual({
+      shell: ['git status', 'npm view', 'head'],
+    })
+    expect(state.toolApprovals).toEqual({})
+    expect(content.parts).toMatchObject([
+      { state: 'approval-responded', approval: { approved: true } },
+      { state: 'approval-requested' },
+    ])
+    const future = { ...stream, sessionId: 'another-chat' } as unknown as Doc<'streams'>
+    expect((await streamApprovalPolicy(ctx, future)).approvals?.shell)
+      .toEqual(['git status', 'npm view', 'head'])
+  })
+
+  test('stores the verified absolute path and preserves existing agent grants', async () => {
+    const { ctx, byId, state, content } = setup(true)
+    const agent = byId.get('agent')!
+    Object.assign(agent, {
+      autoApprove: { shell: ['git status'], paths: ['/opt/shared'] },
+    })
+    Object.assign(content.parts[0], {
+      input: { cmd: 'cat ignored.txt' },
+      approvalPathStatus: 'paths',
+      approvalPaths: ['ignored.txt'],
+      approvalAgentPaths: ['/workspace-a/ignored.txt'],
+    })
+    await approveTool(ctx, {
+      ...permanentDecision,
+      rememberAgent: {
+        ...permanentDecision.rememberAgent,
+        list: 'paths',
+        values: ['/workspace-a/ignored.txt'],
+      },
+    })
+    expect(agent.autoApprove).toEqual({
+      shell: ['git status'],
+      paths: ['/opt/shared', '/workspace-a/ignored.txt'],
+    })
+    expect(state.toolApprovals).toEqual({})
+  })
+
+  test.each(
+    [
+      'owner',
+      'agent',
+      'request',
+      'plan',
+      'exact',
+      'capacity',
+      'private path',
+      'path scope',
+    ] as const,
+  )(
+    'rejects a permanent choice with an ineligible %s',
+    async (reason) => {
+      const { ctx, byId, session, content, state } = await retryRequest(
+        reason === 'exact' ? 'printf ready > status' : 'git fetch && bun run build',
+        true,
+      )
+      const agent = byId.get('agent')!
+      if (reason === 'owner') agent.ownerId = 'user_2'
+      if (reason === 'plan') Object.assign(session, { mode: 'plan' })
+      if (reason === 'capacity') {
+        agent.autoApprove = {
+          shell: Array.from({ length: MAX_APPROVAL_PATTERNS - 1 }, (_, i) => `tool-${i}`),
+        }
+      }
+      const pathGrant = reason === 'private path' || reason === 'path scope'
+      if (pathGrant) {
+        Object.assign(content.parts[0], {
+          input: { cmd: 'cat note' },
+          approvalPathStatus: 'paths',
+          approvalAgentPaths: ['/sessions/root/note'],
+          ...(reason === 'private path' && { approvalSessionRoot: '/sessions/root' }),
+        })
+      }
+      const allowlist = agent.autoApprove
+      await expect(approveTool(ctx, {
+        ...permanentDecision,
+        rememberAgent: {
+          ...permanentDecision.rememberAgent,
+          ...(reason === 'agent' && { agentId: 'other-agent' as never }),
+          ...(pathGrant && {
+            list: 'paths',
+            values: [
+              reason === 'path scope' ? '/another-path/note' : '/sessions/root/note',
+            ],
+          }),
+        },
+        ...(reason === 'request' && { approvalId: 'old-request' }),
+      })).rejects.toThrow()
+      expect(content.parts[0].state).toBe('approval-requested')
+      expect(agent.autoApprove).toEqual(allowlist)
+      expect(state.toolApprovals).toEqual({})
+    },
+  )
+})
 
 describe('approval notification content and delivery', () => {
   test('uses descriptions for shell and paths for predictable file tools', () => {
@@ -142,9 +278,9 @@ describe('approval notification responses', () => {
       const { ctx, notification, content, state } = setup(child)
       const item = await withApprovalActions(ctx, notification)
       expect(item.approvalActions.map((action) => action.label)).toEqual([
-        'Allow',
-        'Allow for this session',
-        'Deny',
+        'Allow once',
+        'Allow for session',
+        'Decline',
       ])
       expect(
         await respondApproval(ctx, {
@@ -171,7 +307,7 @@ describe('approval notification responses', () => {
     },
   )
 
-  test('Allow does not remember and Deny only rejects the selected call', async () => {
+  test('Allow once does not remember and Decline only rejects the selected call', async () => {
     const first = setup()
     await respondApproval(first.ctx, {
       notificationId: first.notification._id,
@@ -227,9 +363,90 @@ describe('approval notification responses', () => {
         .approvalActions[1],
     ).toMatchObject({
       action: 'allow-session',
-      description: expect.stringContaining('paths'),
+      details: { values: ['outside/file'] },
     })
   })
+
+  test('remembers each stage of a child retry without resolving another request', async () => {
+    const { ctx, session, notification, state, content } = await retryRequest(
+      'npm view react | head',
+      true,
+    )
+    const item = await withApprovalActions(ctx, notification)
+    expect(item.approvalActions[1]).toMatchObject({
+      action: 'allow-session',
+      details: { values: ['npm view', 'head'] },
+    })
+    expect(await respondApproval(ctx, {
+      notificationId: notification._id,
+      action: 'allow-session',
+    })).toBe('applied')
+    expect(state.toolApprovals).toEqual({ shell: ['npm view', 'head'] })
+    expect(content.parts).toMatchObject([
+      { state: 'approval-responded', approval: { approved: true } },
+      { state: 'approval-requested' },
+    ])
+    Object.assign(session, { workspace: { workspaceId: 'another-workspace' } })
+    expect(await getApprovals(ctx, 'child' as never)).toMatchObject({
+      shell: ['npm view', 'head'],
+    })
+    expect(await getApprovals(ctx, 'another-chat' as never)).toEqual({})
+  })
+
+  test.each(['allow', 'allow-session'] as const)(
+    '%s resolves an exact retry with the requested memory',
+    async (action) => {
+      const command = 'printf ready > status'
+      const { ctx, notification, state, content, exactKey } = await retryRequest(command)
+      const item = await withApprovalActions(ctx, notification)
+      expect(item.approvalActions[1]?.details?.values).toEqual([command])
+      await respondApproval(ctx, { notificationId: notification._id, action })
+      expect(content.parts[0]).toMatchObject({
+        state: 'approval-responded',
+        approval: { approved: true },
+      })
+      expect(state.toolApprovals).toEqual(
+        action === 'allow' ? {} : { shellExact: [exactKey] },
+      )
+    },
+  )
+
+  test.each(['capacity', 'plan'] as const)(
+    'rejects a stale session choice when %s changes after review',
+    async (reason) => {
+      const { ctx, notification, session, state, content } = await retryRequest(
+        'git fetch && bun run build',
+        true,
+      )
+      expect((await withApprovalActions(ctx, notification)).approvalActions)
+        .toHaveLength(3)
+      if (reason === 'capacity') {
+        Object.assign(state.toolApprovals, {
+          shell: Array.from({ length: MAX_APPROVAL_PATTERNS - 1 }, (_, i) => `tool-${i}`),
+        })
+      } else {
+        Object.assign(session, { mode: 'plan' })
+      }
+
+      expect((await withApprovalActions(ctx, notification)).approvalActions
+        .map(choice => choice.action)).toEqual(['allow', 'deny'])
+      await expect(approveTool(ctx, {
+        sessionId: 'root' as never,
+        childSessionId: 'child' as never,
+        toolCallId: 'first',
+        approvalId: 'approval_first',
+        approved: true,
+        remember: 'patterns',
+      })).rejects.toThrow('no longer available')
+      expect(content.parts[0].state).toBe('approval-requested')
+      expect(state.toolApprovals).not.toHaveProperty('shellExact')
+      if (reason === 'capacity') {
+        expect(state.toolApprovals).toMatchObject({
+          shell: expect.not.arrayContaining(['git fetch']),
+        })
+      }
+    },
+  )
 
   test.each(['messageId', 'contentId', 'approvalId', 'streamId'] as const)(
     'a stale %s never approves a replacement request',

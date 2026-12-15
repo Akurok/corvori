@@ -124,7 +124,7 @@ export async function getApprovals(
     : { ...approvals, paths: undefined }
 }
 
-type ApprovalList = 'tools' | 'shell' | 'paths'
+type ApprovalList = 'tools' | 'shell' | 'shellExact' | 'paths'
 
 const approvalCap = (list: ApprovalList) =>
   list === 'paths' ? MAX_APPROVAL_PATHS : MAX_APPROVAL_PATTERNS
