@@ -1,6 +1,11 @@
 import { expect, type Page, test } from '@playwright/test'
 
-import { openMarkdownEditor, pasteExternalText } from './markdown-editor-fixtures'
+import {
+  openMarkdownEditor,
+  pasteExternalText,
+  readBlockCaret,
+  setBlockCaret,
+} from './markdown-editor-fixtures'
 
 async function mockClipboard(page: Page) {
   await page.addInitScript(() => {
@@ -85,6 +90,47 @@ test('finds a Hugeicons icon by alias and keeps it selected in the script picker
   await trigger.click()
   await search.fill('house')
   await expect(icon).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('Home and End move and extend the selection on the current script line', async ({ page }) => {
+  await page.goto('/?fixture=script-menus&view=scripts')
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  const editor = page.locator('[data-slot="code-editor"]')
+  const before = 'function run() {\n'
+  const line = '  return "value"'
+  const after = '\n\n}\n'
+  const code = before + line + after
+  await editor.press('ControlOrMeta+a')
+  await editor.press('Backspace')
+  await pasteExternalText(editor, code)
+  await expect.poll(() => readBlockCaret(editor)).toMatchObject({ text: code })
+  const start = before.length
+  const end = start + line.length
+  const middle = start + '  return '.length
+  await setBlockCaret(editor, 0, middle)
+
+  for (const [key, offset] of [['Home', start], ['End', end]] as const) {
+    await editor.press(key)
+    await expect.poll(() => readBlockCaret(editor)).toMatchObject({ offset })
+  }
+
+  const selectedText = () => page.evaluate(() => getSelection()?.toString())
+  for (const [key, expected] of [
+    ['Shift+Home', '  return '],
+    ['Shift+End', '"value"'],
+  ] as const) {
+    await setBlockCaret(editor, 0, middle)
+    await editor.press(key)
+    await expect.poll(selectedText).toBe(expected)
+  }
+
+  for (const offset of [end + 1, code.length]) {
+    await setBlockCaret(editor, 0, offset)
+    for (const key of ['Home', 'End']) {
+      await editor.press(key)
+      await expect.poll(() => readBlockCaret(editor)).toMatchObject({ offset })
+    }
+  }
 })
 
 test('the editor menu runs scripts on the selection and opens the script manager', async ({ page }) => {

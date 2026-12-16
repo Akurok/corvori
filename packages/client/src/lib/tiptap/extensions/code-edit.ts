@@ -26,6 +26,10 @@ export const CodeEdit = Extension.create({
       'Shift-Tab': () => adjustIndent(this.editor, true),
       Enter: () => newlineKeepIndent(this.editor),
       'Shift-Enter': () => newlineKeepIndent(this.editor),
+      Home: () => moveToLineEdge(this.editor, 'start'),
+      End: () => moveToLineEdge(this.editor, 'end'),
+      'Shift-Home': () => moveToLineEdge(this.editor, 'start', true),
+      'Shift-End': () => moveToLineEdge(this.editor, 'end', true),
     }
   },
   addProseMirrorPlugins() {
@@ -49,6 +53,32 @@ export const CodeEdit = Extension.create({
 })
 
 const WORD = /[\w$]/
+
+function codeLineBounds(text: string, offset: number) {
+  const start = offset === 0 ? 0 : text.lastIndexOf('\n', offset - 1) + 1
+  const nextBreak = text.indexOf('\n', offset)
+  return { start, end: nextBreak === -1 ? text.length : nextBreak }
+}
+
+/** Use code offsets since the browser can land before the preceding newline. */
+function moveToLineEdge(
+  editor: Editor,
+  edge: 'start' | 'end',
+  extend = false,
+): boolean {
+  const { doc, selection, tr } = editor.state
+  if (!(selection instanceof TextSelection)) return false
+
+  const { $head } = selection
+  if ($head.parent.type.name !== 'codeBlock') return false
+
+  const line = codeLineBounds($head.parent.textContent, $head.parentOffset)
+  const head = $head.start() + line[edge]
+  const anchor = extend ? selection.anchor : head
+  tr.setSelection(TextSelection.create(doc, anchor, head))
+  editor.view.dispatch(tr.scrollIntoView())
+  return true
+}
 
 /** Undo condition with word/token boundary awareness. */
 function shouldBreakHistory(
@@ -86,10 +116,8 @@ function insertLineBelow(view: EditorView, event: KeyboardEvent): boolean {
   event.stopPropagation()
 
   const text = $to.parent.textContent
-  const lineStart = text.slice(0, $to.parentOffset).lastIndexOf('\n') + 1
-  const nextLineBreak = text.indexOf('\n', $to.parentOffset)
-  const lineEnd = nextLineBreak === -1 ? text.length : nextLineBreak
-  const line = text.slice(lineStart, lineEnd)
+  const { start, end } = codeLineBounds(text, $to.parentOffset)
+  const line = text.slice(start, end)
   const indent = line.match(/^[ \t]*/)![0]
 
   const { indent: nextIndent } = applyIndentRules({
@@ -98,7 +126,7 @@ function insertLineBelow(view: EditorView, event: KeyboardEvent): boolean {
     indent,
   })
 
-  const insertAt = $to.start() + lineEnd
+  const insertAt = $to.start() + end
   const insert = '\n' + nextIndent
   const tr = closeHistory(state.tr.insertText(insert, insertAt))
 
