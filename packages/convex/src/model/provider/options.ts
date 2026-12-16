@@ -40,7 +40,7 @@ export type ProviderRequestOptions = {
   observeTransport?: ProviderTransportObserver
   /** Supplies lazy resolvers for configured templates and transport defaults. */
   placeholderResolvers?: ProviderPlaceholderResolvers
-  onRequest?: (body: string) => void | Promise<void>
+  onRequest?: (body: Record<string, unknown>) => void
   fetch?: typeof globalThis.fetch
 }
 

@@ -1,9 +1,5 @@
 import type { ActionCtx } from '@cv/convex/_generated/server'
-import {
-  prepareProviderRequest,
-  recordCacheDiagnostic,
-  saveProviderContinuity,
-} from '@cv/convex/model/stream/providerRequests'
+import { prepareProviderRequest, saveProviderContinuity } from '@cv/convex/model/stream/providerRequests'
 import { getFunctionName } from 'convex/server'
 
 import { lifecycleDatabase } from './lifecycle-db'
@@ -23,12 +19,12 @@ export function streamDiagnosticsFixture() {
   const ctx = {
     runMutation: async (reference: never, args: never) => {
       const name = getFunctionName(reference)
-      if (name === 'streams:_prepareProviderRequest')
+      if (name === 'streams:_prepareProviderRequest') {
         return prepareProviderRequest(database.ctx, args)
-      if (name === 'streams:_saveProviderContinuity')
+      }
+      if (name === 'streams:_saveProviderContinuity') {
         return saveProviderContinuity(database.ctx, args)
-      if (name === 'streams:_recordCacheDiagnostic')
-        return recordCacheDiagnostic(database.ctx, args)
+      }
       throw new Error('Unexpected mutation in provider fixture')
     },
   } as unknown as ActionCtx

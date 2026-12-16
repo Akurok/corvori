@@ -3,6 +3,7 @@
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import type { StreamCommand, StreamExecutionArgs } from '../../validators/streams'
+import { saveSessionLog, type SessionRequestLog } from './engineLog'
 import type { PreparedStreamStep } from './engineSetup'
 import type { consumeProviderStep } from './engineStep'
 
@@ -26,18 +27,25 @@ export async function finishProviderStep(
     toolErrors: hasOutput.toolErrors,
     warnings: hasOutput.warnings,
     usage,
-    providerRequestId: setup.cacheDiagnostics?.requestId(),
     titleText,
   })
 
-  if (await handoffPendingWaits(ctx, execution)) return false
+  if (await handoffPendingWaits(ctx, execution, setup.requestLog)) return false
   // Entering Plan mode can redirect this turn. Exiting never starts more work.
   const needsAnotherStep = shouldContinue
-    || (!setup.planMode && await stepModeChanged(ctx, setup))
-  if (needsAnotherStep && (await honorSoftStop(ctx, execution))) return false
-  if (!(await settleProviderStep(ctx, execution, result))) return false
+    || (!setup.planMode && (await stepModeChanged(ctx, setup)))
+  if (
+    needsAnotherStep
+    && (await honorSoftStop(ctx, execution, setup.requestLog))
+  ) {
+    return false
+  }
+  if (!(await settleProviderStep(ctx, execution, result, setup.requestLog))) {
+    return false
+  }
 
   if (needsAnotherStep) return continueAfterStep(ctx, execution)
+  await saveSessionLog(ctx, execution, setup.requestLog)
   await completeStream(ctx, execution, command)
   return false
 }
@@ -54,12 +62,14 @@ export async function stepModeChanged(ctx: ActionCtx, setup: PreparedStreamStep)
 async function handoffPendingWaits(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
+  requestLog: SessionRequestLog,
 ) {
   const pendingMcp = await ctx.runQuery(internal.mcpOperations._pending, execution)
   const hasPendingWaits = pendingMcp.length > 0
-    || await ctx.runQuery(internal.shellJobs._pendingWaits, execution)
+    || (await ctx.runQuery(internal.shellJobs._pendingWaits, execution))
   if (!hasPendingWaits) return false
 
+  await saveSessionLog(ctx, execution, requestLog)
   await handoffStream(ctx, execution)
   return true
 }
@@ -68,11 +78,16 @@ async function settleProviderStep(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   result: ProviderStepResult,
+  requestLog: SessionRequestLog,
 ) {
-  const needsSuspension = result.awaitingApproval || result.awaitingQuestions
-    || result.awaitingTasks || result.awaitingYield || result.awaitingSleep
+  const needsSuspension = result.awaitingApproval
+    || result.awaitingQuestions
+    || result.awaitingTasks
+    || result.awaitingYield
+    || result.awaitingSleep
   if (!needsSuspension) return true
 
+  await saveSessionLog(ctx, execution, requestLog)
   const status = await ctx.runMutation(internal.streams._suspendStep, execution)
   return status === 'continue'
 }
@@ -93,10 +108,12 @@ export async function completeStream(
 export async function honorSoftStop(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
+  requestLog?: SessionRequestLog,
 ) {
   const state = await ctx.runQuery(internal.streams._getStopState, execution)
   if (state === 'active') return false
   if (state === 'requested') {
+    if (requestLog) await saveSessionLog(ctx, execution, requestLog)
     await ctx.runMutation(internal.streams._honorSoftStop, execution)
   }
   return true

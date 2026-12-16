@@ -4,18 +4,8 @@ import { normalizeReasoningEffort } from '@cv/core/model-reasoning'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
 import type { ModelReasoning, ReasoningEffort } from '@cv/core/types'
 
-import { writePayloadLog } from '../stream/payloadLog'
 import { providerReasoningField, resolveModelReasoning } from './known'
-import {
-  type ProviderPlaceholderResolvers,
-  type ProviderPlaceholderValues,
-  type ResolveProviderPlaceholder,
-  expandProviderParameters,
-  expandProviderTemplate,
-  findProviderPlaceholders,
-  requestPlaceholderResolver,
-  resolveProviderPlaceholders,
-} from './placeholders'
+import { expandProviderParameters, expandProviderTemplate, findProviderPlaceholders, type ProviderPlaceholderResolvers, type ProviderPlaceholderValues, requestPlaceholderResolver, type ResolveProviderPlaceholder, resolveProviderPlaceholders } from './placeholders'
 import { adaptReasoningResponse } from './response'
 
 /** Applies transport-specific options and merges the expanded model parameters. */
@@ -34,7 +24,7 @@ type RequestAdapterOptions = {
   extraHeaders?: string
   placeholderResolvers?: ProviderPlaceholderResolvers
   fetch?: FetchFunction
-  onRequest?: (body: string) => void | Promise<void>
+  onRequest?: (body: Record<string, unknown>) => void
   trackCredentials?: (
     headers: HeadersInit | undefined,
     parameters?: Record<string, unknown>,
@@ -83,17 +73,20 @@ export function createProviderFetch({
       effort,
       body,
     )
-    const parameters =
-      values && parameterPlaceholders.size
-        ? expandProviderParameters(extras, values)
-        : extras
+    const parameters = values && parameterPlaceholders.size
+      ? expandProviderParameters(extras, values)
+      : extras
     trackCredentials?.(requestInit?.headers, parameters)
     const combined = { ...body, ...reasoningPatch }
     const merged = transformRequest
       ? await transformRequest(combined, parameters, resolvePlaceholder)
       : { ...combined, ...parameters }
     if (onRequest) {
-      await writePayloadLog(merged, onRequest)
+      try {
+        onRequest(merged)
+      } catch {
+        console.warn('Could not capture provider payload log')
+      }
     }
 
     return adaptResponse(
@@ -169,10 +162,9 @@ function reasoningBodyPatch(
       return { reasoning: { effort } }
     default:
       if ('input' in body) {
-        const existing =
-          body.reasoning && typeof body.reasoning === 'object'
-            ? body.reasoning
-            : {}
+        const existing = body.reasoning && typeof body.reasoning === 'object'
+          ? body.reasoning
+          : {}
         return { reasoning: { ...existing, effort } }
       }
       return { reasoning_effort: effort }

@@ -12,7 +12,7 @@ import type { ProviderOptions } from '../provider/options'
 import { hasToolResultMedia } from '../tool/mcpOutput'
 import { filesystemWorkspace } from '../tool/sessionFilesystem'
 import type { SessionTools, ToolReplay } from '../tool/sessionTools'
-import type { createCacheDiagnostics } from './cacheDiagnostics'
+import type { SessionRequestLog } from './engineLog'
 import { prepareOperationMessages, prepareStepPrompts } from './enginePrompts'
 import { type PreparedProviderRequest, prepareProviderRequest, resolveStepModel, type StepModel } from './engineRequest'
 import { type PreparedStepTools, prepareStepTools, publishStepToolContext, readStepContext, type StepContext } from './engineTools'
@@ -36,8 +36,7 @@ export type PreparedStreamStep =
     isSubagent: boolean
     needsTitle: boolean
     resolved: ProviderOptions
-    requestLog: { body?: string }
-    cacheDiagnostics?: ReturnType<typeof createCacheDiagnostics>
+    requestLog: SessionRequestLog
     tools: SessionTools['tools']
     toolChoice?: 'none'
     toolRuntime?: SessionTools

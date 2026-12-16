@@ -324,7 +324,6 @@ import type * as model_skills_uploads from "../model/skills/uploads.js";
 import type * as model_skills_verification from "../model/skills/verification.js";
 import type * as model_skills_verificationAction from "../model/skills/verificationAction.js";
 import type * as model_stream_attachmentHistory from "../model/stream/attachmentHistory.js";
-import type * as model_stream_cacheDiagnostics from "../model/stream/cacheDiagnostics.js";
 import type * as model_stream_capabilities from "../model/stream/capabilities.js";
 import type * as model_stream_contextNotes from "../model/stream/contextNotes.js";
 import type * as model_stream_engine from "../model/stream/engine.js";
@@ -366,6 +365,7 @@ import type * as model_stream_manualCompaction from "../model/stream/manualCompa
 import type * as model_stream_operations from "../model/stream/operations.js";
 import type * as model_stream_payloadLog from "../model/stream/payloadLog.js";
 import type * as model_stream_providerCacheId from "../model/stream/providerCacheId.js";
+import type * as model_stream_providerContinuity from "../model/stream/providerContinuity.js";
 import type * as model_stream_providerHistory from "../model/stream/providerHistory.js";
 import type * as model_stream_providerRequests from "../model/stream/providerRequests.js";
 import type * as model_stream_reads from "../model/stream/reads.js";
@@ -900,7 +900,6 @@ declare const fullApi: ApiFromModules<{
   "model/skills/verification": typeof model_skills_verification;
   "model/skills/verificationAction": typeof model_skills_verificationAction;
   "model/stream/attachmentHistory": typeof model_stream_attachmentHistory;
-  "model/stream/cacheDiagnostics": typeof model_stream_cacheDiagnostics;
   "model/stream/capabilities": typeof model_stream_capabilities;
   "model/stream/contextNotes": typeof model_stream_contextNotes;
   "model/stream/engine": typeof model_stream_engine;
@@ -942,6 +941,7 @@ declare const fullApi: ApiFromModules<{
   "model/stream/operations": typeof model_stream_operations;
   "model/stream/payloadLog": typeof model_stream_payloadLog;
   "model/stream/providerCacheId": typeof model_stream_providerCacheId;
+  "model/stream/providerContinuity": typeof model_stream_providerContinuity;
   "model/stream/providerHistory": typeof model_stream_providerHistory;
   "model/stream/providerRequests": typeof model_stream_providerRequests;
   "model/stream/reads": typeof model_stream_reads;

@@ -273,11 +273,6 @@ export const _clearProviderContinuity = internalMutation({
   handler: ProviderRequests.clearProviderContinuity,
 })
 
-export const _recordCacheDiagnostic = internalMutation({
-  args: V.recordCacheDiagnosticArgsValidator.fields,
-  handler: ProviderRequests.recordCacheDiagnostic,
-})
-
 export const _getPathRecheck = internalQuery({
   args: pathRecheckValidator.fields,
   handler: pathRecheckSnapshot,

@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 type RequestLogSnapshot = FunctionReturnType<typeof api.sessions.getLogUrls>
 
-/** Freezes the URL and diagnostics together for one opening of the request log. */
+/** Freezes the request log URL for one opening of the request log dialog. */
 export function useRequestLogSnapshot(
   value: RequestLogSnapshot | undefined,
   open: boolean,

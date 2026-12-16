@@ -4,22 +4,18 @@ import type { skillRequests } from './skill-requests'
 
 export async function captureRequest(
   provider: string,
-  request: NonNullable<
-    Awaited<ReturnType<ReturnType<typeof skillRequests>['nextTurn']>>
-  >,
+  request: NonNullable<Awaited<ReturnType<ReturnType<typeof skillRequests>['nextTurn']>>>,
 ) {
-  const { dispatchLanguageModel } =
-    await import('@cv/convex/model/tool/dispatchTransport')
+  const { dispatchLanguageModel } = await import(
+    '@cv/convex/model/tool/dispatchTransport'
+  )
   const { generateText } = await import('ai')
-  const { getProviderOptions } =
-    await import('@cv/convex/model/provider/options')
+  const { getProviderOptions } = await import('@cv/convex/model/provider/options')
   const { applyPromptCaching } = await import('@cv/convex/model/provider/cache')
   let captured: Record<string, unknown> | undefined
   let logged: unknown
   const parse = (body: string) =>
-    JSON.parse(body, (key, value) =>
-      key === 'cache_control' ? undefined : value,
-    )
+    JSON.parse(body, (key, value) => key === 'cache_control' ? undefined : value)
   const capture = (async (_url: RequestInfo | URL, init?: RequestInit) => {
     captured = parse(String(init?.body))
     throw new Error('Captured provider request')
@@ -30,7 +26,7 @@ export async function captureRequest(
     { providerId: provider, apiKey: 'fixture' },
     {
       onRequest: (body) => {
-        logged = parse(body)
+        logged = parse(JSON.stringify(body))
       },
       fetch: capture,
     },
@@ -44,9 +40,9 @@ export async function captureRequest(
       ...options,
       model: request.toolRuntime
         ? await dispatchLanguageModel(
-            options.languageModel,
-            request.toolRuntime,
-          )
+          options.languageModel,
+          request.toolRuntime,
+        )
         : options.languageModel,
       system: prefix.systemPrompt,
       allowSystemInMessages: true,

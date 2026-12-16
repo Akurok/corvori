@@ -1,6 +1,6 @@
 import { type Infer, v } from 'convex/values'
 
-import { cacheDiagnosticValidator, providerContinuityScopeValidator, providerContinuityValidator, providerContinuityValueValidator } from './providerRequests'
+import { providerContinuityScopeValidator, providerContinuityValidator, providerContinuityValueValidator } from './providerRequests'
 import { tokenUsageValidator } from './providers'
 import { sessionModeValidator } from './sessionModes'
 import { saveSessionCacheArgsValidator } from './sessions'
@@ -191,9 +191,7 @@ export const patchStreamMessageArgsValidator = v.object({
   parts: v.array(v.any()),
 })
 
-export type PatchStreamMessageArgs = Infer<
-  typeof patchStreamMessageArgsValidator
->
+export type PatchStreamMessageArgs = Infer<typeof patchStreamMessageArgsValidator>
 
 export const recordStreamStepArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
@@ -223,7 +221,6 @@ export const saveStreamMetaArgsValidator = v.object({
   toolErrors: v.array(v.string()),
   warnings: v.array(v.string()),
   usage: tokenUsageValidator,
-  providerRequestId: v.optional(v.string()),
   titleText: v.optional(v.string()),
 })
 
@@ -235,9 +232,7 @@ export const scheduleStreamRetryArgsValidator = v.object({
   retryError: v.string(),
 })
 
-export type ScheduleStreamRetryArgs = Infer<
-  typeof scheduleStreamRetryArgsValidator
->
+export type ScheduleStreamRetryArgs = Infer<typeof scheduleStreamRetryArgsValidator>
 
 /** A leased background turn, including retries and deferred work. */
 export const streamSchema = v.object({
@@ -293,9 +288,7 @@ export const compactAtThresholdArgsValidator = v.object({
   environment: v.optional(v.record(v.string(), v.any())),
 })
 
-export type ThresholdCompactionArgs = Infer<
-  typeof compactAtThresholdArgsValidator
->
+export type ThresholdCompactionArgs = Infer<typeof compactAtThresholdArgsValidator>
 
 export const saveStreamLogArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
@@ -313,9 +306,7 @@ export const prepareCapabilitiesArgsValidator = v.object({
   skillAvailability: v.optional(skillAvailabilityValidator),
 })
 
-export type PrepareCapabilitiesArgs = Infer<
-  typeof prepareCapabilitiesArgsValidator
->
+export type PrepareCapabilitiesArgs = Infer<typeof prepareCapabilitiesArgsValidator>
 
 export const assertToolAccessArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
@@ -336,27 +327,21 @@ export const prepareContextNoteArgsValidator = v.object({
   toolkitFingerprint: v.optional(v.string()),
 })
 
-export type PrepareContextNoteArgs = Infer<
-  typeof prepareContextNoteArgsValidator
->
+export type PrepareContextNoteArgs = Infer<typeof prepareContextNoteArgsValidator>
 
 export const resolveProviderCacheIdArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   prefixDigest: v.string(),
 })
 
-export type ResolveProviderCacheIdArgs = Infer<
-  typeof resolveProviderCacheIdArgsValidator
->
+export type ResolveProviderCacheIdArgs = Infer<typeof resolveProviderCacheIdArgsValidator>
 
 export const prepareProviderRequestArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   scope: providerContinuityScopeValidator,
 })
 
-export type PrepareProviderRequestArgs = Infer<
-  typeof prepareProviderRequestArgsValidator
->
+export type PrepareProviderRequestArgs = Infer<typeof prepareProviderRequestArgsValidator>
 
 export const saveProviderContinuityArgsValidator = v.object({
   ...prepareProviderRequestArgsValidator.fields,
@@ -364,15 +349,4 @@ export const saveProviderContinuityArgsValidator = v.object({
   reset: v.boolean(),
 })
 
-export type SaveProviderContinuityArgs = Infer<
-  typeof saveProviderContinuityArgsValidator
->
-
-export const recordCacheDiagnosticArgsValidator = v.object({
-  ...streamExecutionArgsValidator.fields,
-  diagnostic: cacheDiagnosticValidator,
-})
-
-export type RecordCacheDiagnosticArgs = Infer<
-  typeof recordCacheDiagnosticArgsValidator
->
+export type SaveProviderContinuityArgs = Infer<typeof saveProviderContinuityArgsValidator>

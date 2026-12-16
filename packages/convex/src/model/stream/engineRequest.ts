@@ -6,21 +6,15 @@ import { usableContextWindow } from '@cv/core/discovered-model'
 
 import { internal } from '../../_generated/api'
 import { error } from '../../errors'
-import {
-  effectiveAgentSelection,
-  unavailableModelOverride,
-} from '../agent/modelOverride'
+import { effectiveAgentSelection, unavailableModelOverride } from '../agent/modelOverride'
 import type { PromptItem } from '../prompt/prompts'
 import { appendOperationMessages, applyPromptCaching } from '../provider/cache'
 import { getProviderOptions, supportsAttachmentClips } from '../provider/options'
 import { findCredentialsForModel } from '../provider/providers'
 import type { ClipEmbedding } from './attachmentHistory'
-import { buildSessionLogBody, patchSessionLogBody } from './engineLog'
+import type { SessionRequestLog } from './engineLog'
 import type { PreparedStepTools, StepContext } from './engineTools'
-import {
-  type ProviderHistorySnapshot,
-  readHistorySnapshot,
-} from './historySnapshot'
+import { type ProviderHistorySnapshot, readHistorySnapshot } from './historySnapshot'
 import { buildProviderPrefix } from './operations'
 import type { resolveStreamCacheId } from './providerCacheId'
 import type { StreamContext } from './types'
@@ -123,10 +117,10 @@ async function configureProviderRequest(
   prefix: Parameters<typeof resolveStreamCacheId>[2],
 ) {
   const { ctx, execution } = step
-  const cacheDiagnostics = await prepareCacheDiagnostics(step, credentials)
+  const observeTransport = await prepareProviderContinuity(step, credentials)
 
-  // Apply logging after replay filtering for more accuracy
-  const requestLog: { body?: string } = {}
+  // Capture wire JSON in memory; persisted once when the turn settles or fails.
+  const requestLog: SessionRequestLog = {}
   const resolved = await getProviderOptions(
     modelId,
     reasoningEffort,
@@ -138,29 +132,26 @@ async function configureProviderRequest(
           return resolveStreamCacheId(ctx, execution, prefix)
         },
       },
-      observeTransport: cacheDiagnostics?.observeTransport,
-      onRequest: async (body) => {
-        requestLog.body = body
-        await patchSessionLogBody(ctx, {
-          body: buildSessionLogBody({ requestBody: body }),
-          execution,
-        })
+      observeTransport,
+      onRequest: (body) => {
+        requestLog.request = body
       },
     },
   )
-  return { resolved, requestLog, cacheDiagnostics }
+  return { resolved, requestLog }
 }
 
-async function prepareCacheDiagnostics(
+async function prepareProviderContinuity(
   { ctx, execution, data }: StepContext,
   credentials: StepModel['credentials'],
 ) {
-  const { createCacheDiagnostics } = await import('./cacheDiagnostics')
   if (credentials?.providerId === 'openai' && credentials.auth === 'chatgpt') {
-    return createCacheDiagnostics(ctx, {
+    const { createProviderContinuityObserver } = await import(
+      './providerContinuity'
+    )
+    return createProviderContinuityObserver(ctx, {
       execution,
       messageId: data.stream.state.processingMessageId,
-      attempt: data.stream.attempt,
       credentials,
     })
   }

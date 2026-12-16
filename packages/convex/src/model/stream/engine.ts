@@ -6,6 +6,7 @@ import { sanitizeChatError } from '../../errors'
 import type { StreamCommand, StreamExecutionArgs } from '../../validators/streams'
 import { waitForPendingHistory } from '../promptEvaluation/historyWait'
 import { compactBeforeDispatch } from './engineCompaction'
+import { saveSessionLog } from './engineLog'
 import { finishProviderStep, handoffStream, honorSoftStop, stepModeChanged } from './engineProgress'
 import { prepare, type PreparedStreamStep } from './engineSetup'
 import { consumeProviderStep, ProviderStreamFailure } from './engineStep'
@@ -79,16 +80,20 @@ async function runStreamSteps(
     run.attempt = 0
   }
 
+  if (run.lastSetup) {
+    await saveSessionLog(ctx, execution, run.lastSetup.requestLog)
+  }
   await handoffStream(ctx, execution)
 }
 
 async function readyForStep(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
-  { command, windowDeadline }: StreamRun,
+  { command, windowDeadline, lastSetup }: StreamRun,
 ) {
-  if (await honorSoftStop(ctx, execution)) return false
+  if (await honorSoftStop(ctx, execution, lastSetup?.requestLog)) return false
   if (Date.now() >= windowDeadline) {
+    if (lastSetup) await saveSessionLog(ctx, execution, lastSetup.requestLog)
     await handoffStream(ctx, execution)
     return false
   }

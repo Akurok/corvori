@@ -1,15 +1,11 @@
-import type { CacheDiagnostic } from '@cv/convex/validators/providerRequests'
-
 export function buildRequestLogBody(
   requestBody?: string,
   responseBody?: string,
-  cacheDiagnostics?: CacheDiagnostic[],
 ) {
-  if (!requestBody && !responseBody && !cacheDiagnostics?.length) return null
+  if (!requestBody && !responseBody) return null
 
   return JSON.stringify(
     {
-      ...(cacheDiagnostics?.length ? { cacheDiagnostics } : {}),
       request: requestBody
         ? orderRequestFields(requestBody)
         : 'Not captured yet.',

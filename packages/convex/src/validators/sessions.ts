@@ -3,7 +3,6 @@ import { type Infer, v } from 'convex/values'
 
 import { approvalModeValidator, exactShellDetailsValidator, toolApprovalsValidator } from './approvals'
 import { queuedCommandValidator } from './commands'
-import { cacheDiagnosticValidator } from './providerRequests'
 import { modelSelectionValidator, tokenUsageValidator } from './providers'
 import { sessionArchiveValidator } from './sessionArchives'
 import { sessionModeValidator } from './sessionModes'
@@ -142,7 +141,6 @@ export const sessionStateSchema = v.object({
       switchedAgents: v.boolean(),
     }),
   ),
-  cacheDiagnostics: v.optional(v.array(cacheDiagnosticValidator)),
   updatedAt: v.number(),
 })
 

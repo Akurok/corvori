@@ -1,12 +1,6 @@
 import { chatGPTFetch } from '@cv/convex/model/provider/openai/chatgpt'
-import {
-  type ProviderOptions,
-  getProviderOptions,
-} from '@cv/convex/model/provider/options'
-import { createCacheDiagnostics } from '@cv/convex/model/stream/cacheDiagnostics'
-import { accumulateSessionUsage } from '@cv/convex/model/stream/lifecycleMeta'
-import { resolveUsage } from '@cv/convex/model/stream/usage'
-import type { CacheDiagnostic } from '@cv/convex/validators/providerRequests'
+import { getProviderOptions, type ProviderOptions } from '@cv/convex/model/provider/options'
+import { createProviderContinuityObserver } from '@cv/convex/model/stream/providerContinuity'
 import { sidecarAuthentication } from '@cv/sidecar/auth'
 import { sidecarError } from '@cv/sidecar/http-errors'
 import { chatGPTResponses } from '@cv/sidecar/providers/openai/handlers'
@@ -87,29 +81,33 @@ async function captureFetch(input: RequestInfo | URL, init?: RequestInit) {
     headers: new Headers(init?.headers),
     redirect: init?.redirect,
   })
-  if (truncated)
+  if (truncated) {
     return new Response(
       'data: {"type":"response.created","response":{"id":"fixture-response"}}\n\n',
       { headers: upstreamHeaders },
     )
-  if (upstreamStatus >= 400)
+  }
+  if (upstreamStatus >= 400) {
     return Response.json(
       { error: { message: 'fixture error' } },
       { status: upstreamStatus, headers: upstreamHeaders },
     )
+  }
   return new Response(
-    `data: ${JSON.stringify({
-      type: 'response.completed',
-      response: {
-        id: 'fixture-response',
-        model: 'fixture-model',
-        usage: {
-          input_tokens: 2048,
-          output_tokens: 2,
-          input_tokens_details: { cached_tokens: 1024 },
+    `data: ${
+      JSON.stringify({
+        type: 'response.completed',
+        response: {
+          id: 'fixture-response',
+          model: 'fixture-model',
+          usage: {
+            input_tokens: 2048,
+            output_tokens: 2,
+            input_tokens_details: { cached_tokens: 1024 },
+          },
         },
-      },
-    })}\n\n`,
+      })
+    }\n\n`,
     { headers: { 'Content-Type': 'text/event-stream', ...upstreamHeaders } },
   )
 }
@@ -140,7 +138,7 @@ function legacyRequest(body: Record<string, unknown>) {
 
 describe('ChatGPT cache routing', () => {
   test('preserves session identity through the SDK, logging, sidecar and reconstructed models', async () => {
-    const logs: string[] = []
+    const logs: Record<string, unknown>[] = []
     const derivedKey = 'a'.repeat(64)
     for (const resolveCacheId of [
       () => 'session-a',
@@ -174,7 +172,7 @@ describe('ChatGPT cache routing', () => {
       expect(request.body.prompt_cache_key).toBe(
         request.headers.get('session-id'),
       )
-      expect(request.body).toEqual(JSON.parse(logs[index]))
+      expect(request.body).toEqual(logs[index])
       expect(request.headers.get('Authorization')).toBe(
         'Bearer fixture-oauth-token',
       )
@@ -325,9 +323,9 @@ describe('ChatGPT cache routing', () => {
   })
 })
 
-describe('ChatGPT turn routing and diagnostics', () => {
-  test('round-trips first state through reconstructed SDK models and correlates saved usage', async () => {
-    const { ctx, rows, databaseCtx } = streamDiagnosticsFixture()
+describe('ChatGPT turn routing continuity', () => {
+  test('round-trips first state through reconstructed SDK models and strips internal headers', async () => {
+    const { ctx, rows } = streamDiagnosticsFixture()
     for (let index = 0; index < 4; index++) {
       const messageId = index < 3 ? 'message' : 'next-turn'
       rows('streams')[0].state = {
@@ -335,10 +333,9 @@ describe('ChatGPT turn routing and diagnostics', () => {
         processingMessageId: messageId,
       }
       rows('streams')[0].generation = index + 1
-      const diagnostics = createCacheDiagnostics(ctx, {
+      const observeTransport = createProviderContinuityObserver(ctx, {
         execution: { streamId: 'stream' as never, generation: index + 1 },
         messageId: messageId as never,
-        attempt: 0,
         credentials,
       })
       upstreamHeaders = {
@@ -353,7 +350,7 @@ describe('ChatGPT turn routing and diagnostics', () => {
         credentials,
         {
           placeholderResolvers: { cacheId: () => 'session' },
-          observeTransport: diagnostics.observeTransport,
+          observeTransport,
         },
       )
       const result = streamText({
@@ -362,40 +359,15 @@ describe('ChatGPT turn routing and diagnostics', () => {
         prompt: 'Reply OK',
         maxRetries: 0,
       })
-      const normalized = await resolveUsage({
-        usage: await result.usage,
-        outputText: '',
-      })
-      const step = (await result.steps).at(-1)
-      await diagnostics.complete(normalized, step?.usage, step?.response)
-      await accumulateSessionUsage(
-        databaseCtx,
-        'session' as never,
-        normalized,
-        diagnostics.requestId(),
-      )
-      const log = rows('sessionState')[0].cacheDiagnostics as CacheDiagnostic[]
-      expect(log.at(-1)).toMatchObject({
-        outcome: 'completed',
-        rawInputTokens: 2048,
-        rawCacheReadTokens: 1024,
-        cacheReadTokens: 1024,
-        upstreamRequestId: `request-${index}`,
-      })
+      await result.usage
       const responseHeaders = (await result.response).headers
       expect(responseHeaders).not.toHaveProperty('x-codex-turn-state')
       expect(responseHeaders).not.toHaveProperty('x-corvori-auth-revision')
       expect(responseHeaders).not.toHaveProperty('x-private-upstream')
-      expect(JSON.stringify(log)).not.toContain('first-token')
-      expect(JSON.stringify(log)).not.toContain('fixture-oauth-token')
     }
     expect(
       requests.map((request) => request.headers.get('x-codex-turn-state')),
     ).toEqual([null, 'first-token', 'first-token', null])
-    expect(
-      (rows('sessionState')[0].cacheDiagnostics as CacheDiagnostic[])[1]
-        .continuityConflict,
-    ).toBe(true)
     const stream = rows('streams')[0]
     expect(stream.providerContinuity).toMatchObject({
       value: { token: 'first-token' },
@@ -404,17 +376,15 @@ describe('ChatGPT turn routing and diagnostics', () => {
 
   test('captures routing before a truncated stream and preserves it when a later response omits state', async () => {
     const { ctx, rows } = streamDiagnosticsFixture()
-    const makeDiagnostics = () =>
-      createCacheDiagnostics(ctx, {
+    const makeObserver = () =>
+      createProviderContinuityObserver(ctx, {
         execution: { streamId: 'stream' as never, generation: 1 },
         messageId: 'message' as never,
-        attempt: 0,
         credentials,
       })
-    const first = makeDiagnostics()
     upstreamHeaders = { 'x-codex-turn-state': 'retry-token' }
     truncated = true
-    const response = await chatGPTFetch(credentials, first.observeTransport)(
+    const response = await chatGPTFetch(credentials, makeObserver())(
       'ignored',
       {
         body: JSON.stringify({
@@ -428,12 +398,10 @@ describe('ChatGPT turn routing and diagnostics', () => {
       value: { token: 'retry-token' },
     })
     await expect(response.text()).rejects.toThrow()
-    await first.fail(false)
     truncated = false
     upstreamHeaders = {}
-    const next = makeDiagnostics()
     await (
-      await chatGPTFetch(credentials, next.observeTransport)('ignored', {
+      await chatGPTFetch(credentials, makeObserver())('ignored', {
         body: JSON.stringify({
           model: 'fixture-model',
           input: [],
@@ -445,25 +413,20 @@ describe('ChatGPT turn routing and diagnostics', () => {
     expect(rows('streams')[0].providerContinuity).toMatchObject({
       value: { token: 'retry-token' },
     })
-    expect(
-      (rows('sessionState')[0].cacheDiagnostics as CacheDiagnostic[])[0]
-        .outcome,
-    ).toBe('stream_error')
   })
 
   test('drops old sign-in state, even if the connection ID is reused', async () => {
     const { ctx, rows } = streamDiagnosticsFixture()
     const invoke = async () => {
-      const diagnostics = createCacheDiagnostics(ctx, {
+      const observeTransport = createProviderContinuityObserver(ctx, {
         execution: { streamId: 'stream' as never, generation: 1 },
         messageId: 'message' as never,
-        attempt: 0,
         credentials,
       })
       await runRequest(
         await getProviderOptions('fixture-model', 'auto', credentials, {
           placeholderResolvers: { cacheId: () => 'session' },
-          observeTransport: diagnostics.observeTransport,
+          observeTransport,
         }),
       )
     }
@@ -483,10 +446,6 @@ describe('ChatGPT turn routing and diagnostics', () => {
     expect(rows('streams')[0].providerContinuity).toMatchObject({
       value: { token: 'new-sign-in' },
     })
-    expect(
-      (rows('sessionState')[0].cacheDiagnostics as CacheDiagnostic[]).at(-1)
-        ?.authReset,
-    ).toBe(true)
   })
 
   test.each(['', ' padded ', 'bad\r\nheader', 'bad\0', '😀', 'a'.repeat(8193)])(
@@ -509,56 +468,39 @@ describe('ChatGPT turn routing and diagnostics', () => {
     },
   )
 
-  test('flags invalid upstream state without failing inference, and retains metadata on HTTP failures', async () => {
+  test('ignores invalid upstream state without failing inference, and preserves state on HTTP failures', async () => {
     const { ctx, rows } = streamDiagnosticsFixture()
     upstreamHeaders = { 'x-codex-turn-state': '' }
-    const diagnostics = createCacheDiagnostics(ctx, {
-      execution: { streamId: 'stream' as never, generation: 1 },
-      messageId: 'message' as never,
-      attempt: 0,
-      credentials,
-    })
+    const observe = () =>
+      createProviderContinuityObserver(ctx, {
+        execution: { streamId: 'stream' as never, generation: 1 },
+        messageId: 'message' as never,
+        credentials,
+      })
     await runRequest(
       await getProviderOptions('fixture-model', 'auto', credentials, {
         placeholderResolvers: { cacheId: () => 'session' },
-        observeTransport: diagnostics.observeTransport,
+        observeTransport: observe(),
       }),
     )
     expect(rows('streams')[0].providerContinuity).toMatchObject({
       value: undefined,
     })
-    expect(
-      (rows('sessionState')[0].cacheDiagnostics as CacheDiagnostic[]).at(-1)
-        ?.invalidContinuity,
-    ).toBe(true)
     upstreamStatus = 500
     upstreamHeaders = {
       'x-codex-turn-state': 'error-token',
       'x-request-id': 'failed-request',
     }
-    const failed = createCacheDiagnostics(ctx, {
-      execution: { streamId: 'stream' as never, generation: 1 },
-      messageId: 'message' as never,
-      attempt: 0,
-      credentials,
-    })
     await expect(
       runRequest(
         await getProviderOptions('fixture-model', 'auto', credentials, {
           placeholderResolvers: { cacheId: () => 'session' },
-          observeTransport: failed.observeTransport,
+          observeTransport: observe(),
         }),
       ),
     ).rejects.toThrow()
     expect(rows('streams')[0].providerContinuity).toMatchObject({
       value: { token: 'error-token' },
-    })
-    expect(
-      (rows('sessionState')[0].cacheDiagnostics as CacheDiagnostic[]).at(-1),
-    ).toMatchObject({
-      outcome: 'http_error',
-      status: 500,
-      upstreamRequestId: 'failed-request',
     })
   })
 })

@@ -3,11 +3,7 @@ import { addCacheUsage } from '@cv/core/cache-usage'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { TokenUsage } from '../../validators/providers'
-import type {
-  SaveStreamCacheArgs,
-  SaveStreamLogArgs,
-  SaveStreamMetaArgs,
-} from '../../validators/streams'
+import type { SaveStreamCacheArgs, SaveStreamLogArgs, SaveStreamMetaArgs } from '../../validators/streams'
 import { getProcessingSegmentRow, saveSegmentMeta } from '../messageContents'
 import { scheduleTitle } from '../messages'
 import { _save, findCache } from '../session/cache'
@@ -24,7 +20,6 @@ export async function _saveMeta(
     toolErrors,
     warnings,
     usage,
-    providerRequestId,
     titleText,
   }: SaveStreamMetaArgs,
 ) {
@@ -44,11 +39,11 @@ export async function _saveMeta(
     })
   }
 
-  await accumulateSessionUsage(ctx, stream.sessionId, usage, providerRequestId)
+  await accumulateSessionUsage(ctx, stream.sessionId, usage)
 
   if (
-    stream.command.kind === 'invoke' &&
-    stream.command.skipThresholdCompaction
+    stream.command.kind === 'invoke'
+    && stream.command.skipThresholdCompaction
   ) {
     await ctx.db.patch(streamId, {
       command: { ...stream.command, skipThresholdCompaction: undefined },
@@ -86,7 +81,6 @@ export async function accumulateSessionUsage(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
   delta: TokenUsage,
-  providerRequestId?: string,
 ) {
   const state = await getState(ctx, sessionId)
   const prev = state?.usage ?? {
@@ -95,19 +89,7 @@ export async function accumulateSessionUsage(
     totalTokens: 0,
   }
 
-  const cacheDiagnostics = state?.cacheDiagnostics?.map((entry) =>
-    entry.id === providerRequestId
-      ? {
-          ...entry,
-          usageSavedAt: Date.now(),
-          inputTokens: delta.inputTokens,
-          cacheReadTokens: delta.cache?.readTokens,
-        }
-      : entry,
-  )
-
   await patchState(ctx, sessionId, {
-    ...(providerRequestId && cacheDiagnostics ? { cacheDiagnostics } : {}),
     usage: {
       inputTokens: prev.inputTokens + delta.inputTokens,
       outputTokens: prev.outputTokens + delta.outputTokens,

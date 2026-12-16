@@ -105,15 +105,14 @@ export async function toListItem(
     ...agents.filter((agent): agent is SessionParticipant => agent !== null),
   ]
 
-  const folderId =
-    session.ownerId === ctx.userId ? session.folderId : personalFolderId
+  const folderId = session.ownerId === ctx.userId ? session.folderId : personalFolderId
 
   const folder = folderId ? await ctx.db.get(folderId) : null
 
   const folderPath = folder
     ? (await readFolderTrail(ctx, folder._id, ctx.userId))
-        .map((f) => f.name)
-        .join(' / ')
+      .map((f) => f.name)
+      .join(' / ')
     : undefined
 
   return {
@@ -153,7 +152,6 @@ export async function getLogUrls(
   const state = await getState(ctx, sessionId)
   return {
     logUrl: state?.log ? await ctx.storage.getUrl(state.log) : null,
-    cacheDiagnostics: state?.cacheDiagnostics ?? [],
   }
 }
 
@@ -169,7 +167,7 @@ export async function getStateView(
   return {
     toolApprovals: await getApprovals(ctx, sessionId),
     usage: state?.usage,
-    hasLog: Boolean(state?.log || state?.cacheDiagnostics?.length),
+    hasLog: Boolean(state?.log),
   }
 }
 

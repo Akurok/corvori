@@ -15,8 +15,7 @@ import { hasMessageScript } from '../messages'
 import { dispatchLanguageModel, replayLanguageModel, restoreRejectedCalls } from '../tool/dispatchTransport'
 import { hasAwaitingApproval } from './engineApproval'
 import { attachApprovalPreviews } from './engineApproval'
-import { buildSessionLogBody } from './engineLog'
-import { patchSessionLogBody } from './engineLog'
+import { saveSessionLog } from './engineLog'
 import { offloadLargeParts } from './engineOutput'
 import { createStreamPatcher } from './enginePatches'
 import type { PreparedStreamStep } from './engineSetup'
@@ -24,7 +23,6 @@ import { STEP_DEADLINE_GRACE_MS } from './engineWatchdog'
 import { STEP_DEADLINE_REASON } from './engineWatchdog'
 import { watchForStop } from './engineWatchdog'
 import { collectRespondedApprovalNotes, insertApprovalNoteMessages } from './history'
-import { writePayloadLog } from './payloadLog'
 import { assertProviderStepOutput, hasReplayableToolOutputSince } from './retry'
 import { isPendingSleep } from './sleep'
 import { toolStateSignature, withoutFileImageBytes } from './toolOutput'
@@ -319,15 +317,7 @@ export async function consumeProviderStep(
     const lastStep = steps.at(-1)
     const finishReason = lastStep?.finishReason
 
-    const response = { parts: latestParts, usage, finishReason }
-    await writePayloadLog(response, (responseBody) =>
-      patchSessionLogBody(ctx, {
-        body: buildSessionLogBody({
-          requestBody: setup.requestLog.body,
-          responseBody,
-        }),
-        execution,
-      }))
+    setup.requestLog.response = { parts: latestParts, usage, finishReason }
 
     const needsSummaryText = command.kind === 'compact'
       && command.thresholdResume
@@ -335,11 +325,6 @@ export async function consumeProviderStep(
       ? Boolean(lastStep?.text.trim())
       : outputTracker.hasOutput
     assertProviderStepOutput(hasExpectedOutput, finishReason)
-    await setup.cacheDiagnostics?.complete(
-      usage,
-      lastStep?.usage,
-      lastStep?.response,
-    )
 
     const needsTitle = setup.needsTitle && finishReason !== 'error'
     const titleText = needsTitle && lastStep && !hasMessageScript(lastStep.text)
@@ -373,12 +358,12 @@ export async function consumeProviderStep(
   } catch (error) {
     await patches.close()
     if (patches.rejected) return stopped()
-    await setup.cacheDiagnostics?.fail(abortController.signal.aborted)
     latestParts = await prepareParts(latestParts).catch(() =>
       latestParts.map(withoutFileImageBytes)
     )
 
     await tryPatchMessage(ctx, execution, latestParts)
+    await saveSessionLog(ctx, execution, setup.requestLog)
 
     throw new ProviderStreamFailure(
       patches.failure ? patches.failure.error : (streamError ?? error),
