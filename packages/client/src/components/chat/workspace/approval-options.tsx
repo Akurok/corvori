@@ -1,22 +1,32 @@
-import { BookmarkIcon, CheckIcon, ChevronDownIcon, FolderIcon, LockKeyholeIcon, MessagesSquareIcon, PlusIcon, TerminalIcon } from '@/components/ui/icons'
+import { CheckIcon, ChevronDownIcon, FolderIcon, type IconComponent, InfinityIcon, LockKeyholeIcon, MessageSquareIcon, PlusIcon, TerminalIcon, WrenchIcon } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
 import type { ApprovalMenuOption } from '@/hooks/chat/tool-approval'
 import { APPROVAL_ACTION_LABELS } from '@cv/core/approval-presentation'
-import { useState } from 'react'
+import { type KeyboardEvent, useState } from 'react'
+
+type ShellPermission = 'command' | 'retry'
 
 type ApprovalOptionsProps = {
   options: ApprovalMenuOption[]
   requiredPaths: string[]
   shellPrefixes: string[]
+  shellPermission?: ShellPermission
   onSelect: (option: ApprovalMenuOption | undefined, prefixes: string[]) => void
   onHighlight: () => void
   canHighlightOnPointer: () => boolean
 }
 
 export function ApprovalOptions(
-  { options, requiredPaths, shellPrefixes, onSelect, onHighlight, canHighlightOnPointer }:
-    ApprovalOptionsProps,
+  {
+    options,
+    requiredPaths,
+    shellPrefixes,
+    shellPermission,
+    onSelect,
+    onHighlight,
+    canHighlightOnPointer,
+  }: ApprovalOptionsProps,
 ) {
   const [selected, setSelected] = useState<string[]>([])
 
@@ -55,15 +65,13 @@ export function ApprovalOptions(
       <Popover.Content
         align='end'
         sideOffset={8}
-        className='max-h-(--available-height) w-80 overflow-y-auto'
-        onKeyDown={event => {
-          // Keep the approval action list from handling keys inside the popup.
-          if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
-        }}
+        className='max-h-(--available-height) w-88 gap-3 overflow-y-auto rounded-xl p-3 [&_button:focus-visible]:ring-inset'
+        onKeyDown={handlePermissionKeyDown}
       >
         <PermissionChoices
           paths={requiredPaths}
           prefixes={shellPrefixes}
+          shellPermission={shellPermission}
           options={options}
           selected={selected}
           onToggle={togglePrefix}
@@ -74,9 +82,37 @@ export function ApprovalOptions(
   )
 }
 
+function handlePermissionKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key === 'Escape' || event.key === 'Tab') return
+
+  // Keep the approval action list from handling keys inside the popup.
+  event.stopPropagation()
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  if (
+    event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey
+    || event.shiftKey
+  ) return
+
+  const buttons = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+      'button:not(:disabled, [aria-disabled="true"])',
+    ),
+  )
+  if (!buttons.length) return
+
+  event.preventDefault()
+  const index = buttons.findIndex(button => button === event.target)
+  const direction = event.key === 'ArrowDown' ? 1 : -1
+  const next = index < 0
+    ? (direction === 1 ? 0 : buttons.length - 1)
+    : (index + direction + buttons.length) % buttons.length
+  buttons[next]?.focus()
+}
+
 type PermissionChoicesProps = {
   paths: string[]
   prefixes: string[]
+  shellPermission?: ShellPermission
   options: ApprovalMenuOption[]
   selected: string[]
   onToggle: (prefix: string) => void
@@ -86,6 +122,7 @@ type PermissionChoicesProps = {
 function PermissionChoices({
   paths,
   prefixes,
+  shellPermission,
   options,
   selected,
   onToggle,
@@ -93,11 +130,18 @@ function PermissionChoices({
 }: PermissionChoicesProps) {
   return (
     <>
-      <Popover.Title className='px-2 pt-1 text-sm font-semibold'>
+      <Popover.Title className='px-1 pt-0.5 text-sm font-semibold'>
         Permissions
       </Popover.Title>
-      <div className='grid min-h-0 gap-1.5 overflow-y-auto p-0.5'>
-        {paths.map(path => <RequiredPath key={path} path={path} />)}
+      <div className='grid min-h-0 gap-2 overflow-y-auto p-0.5'>
+        {paths.map(path => (
+          <RequiredPermission
+            key={path}
+            value={path}
+            icon={FolderIcon}
+            description='Read and edit files'
+          />
+        ))}
         {prefixes.map(prefix => (
           <PrefixButton
             key={prefix}
@@ -106,7 +150,7 @@ function PermissionChoices({
             onClick={() => onToggle(prefix)}
           />
         ))}
-        <GrantDetails paths={paths} options={options} />
+        <GrantDetails paths={paths} options={options} shellPermission={shellPermission} />
       </div>
       <div className='border-border grid shrink-0 gap-0.5 border-t pt-2'>
         <PermissionAction onSelect={() => onSelect()} />
@@ -122,16 +166,35 @@ function PermissionChoices({
   )
 }
 
-function RequiredPath({ path }: { path: string }) {
+type PermissionSummaryProps = {
+  value: string
+  icon: IconComponent
+  description: string
+}
+
+const permissionRow =
+  'min-h-12 min-w-0 items-center gap-2.5 rounded-lg border px-2.5 py-2'
+
+function PermissionSummary({ value, icon: Icon, description }: PermissionSummaryProps) {
   return (
-    <div className='flex min-w-0 items-center gap-2.5 px-2.5 py-2'>
-      <FolderIcon className='text-muted-foreground size-4 shrink-0' />
+    <>
+      <Icon className='text-muted-foreground size-4 shrink-0' />
       <span className='min-w-0 flex-1'>
-        <code className='font-mono break-all'>{path}</code>
-        <span className='text-muted-foreground block text-xs'>Read and edit files</span>
+        <code className='font-mono break-all whitespace-pre-wrap'>{value}</code>
+        {description && (
+          <span className='text-muted-foreground block text-xs'>{description}</span>
+        )}
       </span>
-      <span className='text-muted-foreground flex shrink-0 items-center gap-1 text-xs'>
-        <LockKeyholeIcon className='size-3' />
+    </>
+  )
+}
+
+function RequiredPermission(props: PermissionSummaryProps) {
+  return (
+    <div className={`${permissionRow} border-m3-primary/40 bg-m3-primary/10 flex`}>
+      <PermissionSummary {...props} />
+      <span className='text-m3-primary flex shrink-0 items-center gap-1 px-2 py-1 text-xs'>
+        <LockKeyholeIcon className='size-3.5' />
         Required
       </span>
     </div>
@@ -139,6 +202,8 @@ function RequiredPath({ path }: { path: string }) {
 }
 
 type PrefixButtonProps = { prefix: string; selected: boolean; onClick: () => void }
+
+const outsideSandbox = 'Run outside the sandbox'
 
 function PrefixButton({ prefix, selected, onClick }: PrefixButtonProps) {
   return (
@@ -148,18 +213,16 @@ function PrefixButton({ prefix, selected, onClick }: PrefixButtonProps) {
       aria-pressed={selected}
       aria-label={`Run ${prefix} outside the sandbox`}
       onClick={onClick}
-      className='group bg-m3-surface-container border-border min-h-12 w-full justify-start gap-2.5 rounded-lg border px-2.5 py-2 text-left whitespace-normal aria-pressed:border-green-500/40 aria-pressed:bg-green-500/10 aria-pressed:hover:bg-green-500/15'
+      className={`${permissionRow} group bg-m3-surface-container border-border aria-pressed:border-m3-secondary/40 aria-pressed:bg-m3-secondary/10 aria-pressed:hover:bg-m3-secondary/15 w-full justify-start text-left whitespace-normal`}
     >
-      <TerminalIcon className='text-muted-foreground size-4' />
-      <span className='min-w-0 flex-1'>
-        <code className='font-mono font-medium break-all'>{prefix}</code>
-        <span className='text-muted-foreground block text-xs'>
-          Run outside the sandbox
-        </span>
-      </span>
+      <PermissionSummary
+        value={prefix}
+        icon={TerminalIcon}
+        description={outsideSandbox}
+      />
       <span
         aria-hidden='true'
-        className='bg-popover border-border flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-xs group-aria-pressed:border-transparent group-aria-pressed:bg-transparent group-aria-pressed:text-green-700 dark:group-aria-pressed:text-green-400'
+        className='bg-popover border-border group-aria-pressed:text-m3-secondary flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-xs group-aria-pressed:border-transparent group-aria-pressed:bg-transparent'
       >
         {selected
           ? <CheckIcon className='size-3.5' />
@@ -176,8 +239,8 @@ function PermissionAction({ option, onSelect }: PermissionActionProps) {
   const Icon = !option
     ? CheckIcon
     : option.memory.rememberAgent
-    ? BookmarkIcon
-    : MessagesSquareIcon
+    ? InfinityIcon
+    : MessageSquareIcon
   return (
     <Popover.Close
       onClick={onSelect}
@@ -195,7 +258,12 @@ function PermissionAction({ option, onSelect }: PermissionActionProps) {
   )
 }
 
-function GrantDetails({ paths, options }: Pick<PermissionChoicesProps, 'paths' | 'options'>) {
+function GrantDetails(
+  { paths, options, shellPermission }: Pick<
+    PermissionChoicesProps,
+    'paths' | 'options' | 'shellPermission'
+  >,
+) {
   const first = options[0]?.details
   if (!first) return null
   const sharedValues = options.every(({ details }) =>
@@ -207,7 +275,13 @@ function GrantDetails({ paths, options }: Pick<PermissionChoicesProps, 'paths' |
     : options
 
   return groups.map(({ label, details }) => (
-    <GrantGroup key={label} label={label} details={details} paths={paths} />
+    <GrantGroup
+      key={label}
+      label={label}
+      details={details}
+      paths={paths}
+      shellPermission={shellPermission}
+    />
   ))
 }
 
@@ -215,25 +289,34 @@ type GrantGroupProps = {
   label: string
   details: ApprovalMenuOption['details']
   paths: string[]
+  shellPermission?: ShellPermission
 }
 
-function GrantGroup({ label, details, paths }: GrantGroupProps) {
+function GrantGroup({ label, details, paths, shellPermission }: GrantGroupProps) {
   const values = details.values?.filter(value => !paths.includes(value)) ?? []
-  const description = paths.length ? '' : details.description
-  if (!values.length && !description) return null
+  if (!values.length) {
+    return !paths.length && details.description
+      ? <p className='text-muted-foreground px-2.5 py-1 text-xs'>{details.description}</p>
+      : null
+  }
+  const description = shellPermission === 'retry'
+    ? outsideSandbox
+    : shellPermission === 'command'
+    ? 'Run shell command'
+    : details.description
   return (
-    <div className='space-y-1 px-2.5 py-1 text-xs'>
-      {label && <h3 className='font-medium'>{label}</h3>}
-      {description && <p className='text-muted-foreground'>{description}</p>}
-      {!!values.length && (
-        <ul className='bg-m3-surface-container border-border divide-border divide-y rounded-lg border'>
-          {values.map(value => (
-            <li key={value} className='px-2.5 py-2'>
-              <code className='font-mono text-sm break-all whitespace-pre-wrap'>{value}</code>
-            </li>
-          ))}
-        </ul>
+    <div className='grid gap-1'>
+      {label && (
+        <h3 className='text-muted-foreground px-2.5 text-xs font-medium'>{label}</h3>
       )}
+      {values.map(value => (
+        <RequiredPermission
+          key={value}
+          value={value}
+          icon={shellPermission ? TerminalIcon : WrenchIcon}
+          description={description}
+        />
+      ))}
     </div>
   )
 }

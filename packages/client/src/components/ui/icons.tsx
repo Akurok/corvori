@@ -101,6 +101,7 @@ export const GripVerticalIcon = /* @__PURE__ */ createIcon(glyphs.GripVerticalIc
 export const HistoryIcon = /* @__PURE__ */ createIcon(glyphs.HistoryIcon)
 export const HourglassIcon = /* @__PURE__ */ createIcon(glyphs.HourglassIcon)
 export const HouseIcon = /* @__PURE__ */ createIcon(glyphs.House01Icon)
+export const InfinityIcon = /* @__PURE__ */ createIcon(glyphs.InfinityIcon)
 export const ItalicIcon = /* @__PURE__ */ createIcon(glyphs.ItalicIcon)
 export const KeyboardIcon = /* @__PURE__ */ createIcon(glyphs.KeyboardIcon)
 export const LibraryIcon = /* @__PURE__ */ createIcon(glyphs.LibraryIcon)
@@ -119,6 +120,7 @@ export const LogInIcon = /* @__PURE__ */ createIcon(glyphs.LogInIcon)
 export const LogOutIcon = /* @__PURE__ */ createIcon(glyphs.LogOutIcon)
 export const MailOpenIcon = /* @__PURE__ */ createIcon(glyphs.MailOpenIcon)
 export const Maximize2Icon = /* @__PURE__ */ createIcon(glyphs.ArrowExpandDiagonal01Icon)
+export const MessageSquareIcon = /* @__PURE__ */ createIcon(glyphs.Message01Icon)
 export const MessageSquareWarningIcon = /* @__PURE__ */ createIcon(
   glyphs.MessageSquareWarningIcon,
 )

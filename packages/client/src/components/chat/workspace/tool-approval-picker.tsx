@@ -63,6 +63,9 @@ export function ToolApprovalPicker({
     ? aliasSessionPath(cwd, sessionRoot)
     : undefined
   const stage = retry && part.approvalRetryReview?.stage
+  const shellPermission = toolName === SHELL_TOOL_NAME && hold !== 'paths'
+    ? retry ? 'retry' : 'command'
+    : undefined
 
   const {
     rootRef,
@@ -245,6 +248,7 @@ export function ToolApprovalPicker({
                       options={options}
                       requiredPaths={hold === 'paths' ? paths ?? [] : []}
                       shellPrefixes={prefixes}
+                      shellPermission={shellPermission}
                       onSelect={selectOption}
                       onHighlight={() => setSelectedAction(action.id)}
                       canHighlightOnPointer={() =>
