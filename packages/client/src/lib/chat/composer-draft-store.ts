@@ -1,3 +1,4 @@
+import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import { useAccountId } from '@/hooks/account-scope'
 import { APP_ID } from '@cv/core/const'
 import type { JSONContent } from '@tiptap/core'
@@ -68,7 +69,7 @@ export function useComposerDraft(key: string | undefined): ComposerDraft {
 
   return useMemo(
     () => ({
-      read: () => (key ? store.read(key)?.document : undefined),
+      read: () => (key ? normalizeParagraphLines(store.read(key)?.document) : undefined),
       save: debouncedSave,
       clear: () => {
         debouncedSave.cancel()

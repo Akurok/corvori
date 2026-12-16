@@ -1,10 +1,16 @@
 import { renderSanitizedHtml } from '@/lib/markdown/html'
 import { findHtmlSpans, isWholeHtml } from '@/lib/markdown/html-scan'
 import type { SourceSpan } from '@/lib/tiptap/inline-source'
+import {
+  containsPreviewRow,
+  hidePreviewRows,
+  multilinePreviews,
+  type PreviewRows,
+} from '@/lib/tiptap/decorations/preview-lines'
 import { sourceCodeRanges } from '@/lib/tiptap/source-context'
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
-import type { Selection } from '@tiptap/pm/state'
+import type { EditorState, Selection } from '@tiptap/pm/state'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
@@ -56,17 +62,28 @@ export const HtmlDecoration = Extension.create({
   },
 })
 
-type Span = { from: number; to: number; html: string; block: boolean }
+type Span = { from: number; to: number; html: string; block: boolean; rows?: PreviewRows['rows'] }
+
+/** Whether vertical navigation should enter this preview's source. */
+export function isHtmlPreviewBlock(state: EditorState, pos: number): boolean {
+  const node = state.doc.nodeAt(pos)
+  if (!node?.isTextblock) return false
+  return htmlKey.getState(state)?.spans.some((span) =>
+    span.block && containsPreviewRow(span, pos, node.nodeSize)
+  ) ?? false
+}
 
 /** Walks the doc for every HTML span, independent of the current selection. */
 function collectSpans(doc: Node): Span[] {
-  const spans: Span[] = []
+  const multiline = multilinePreviews(doc, findHtmlSpans)
+  const spans: Span[] = multiline.map((span) => ({ ...span, block: true }))
+  const rows = new Set(multiline.flatMap((span) => span.rows.map(({ pos }) => pos)))
   const code = sourceCodeRanges(doc)
 
   doc.descendants((node, pos) => {
     // Skip HTML inside code blocks
     if (node.type.spec.code) return false
-    if (!node.isBlock || !node.inlineContent) return
+    if (!node.isBlock || !node.inlineContent || rows.has(pos)) return
 
     // A block that is entirely one element renders as a block preview
     const text = node.textBetween(0, node.content.size, '\n', '\n')
@@ -177,7 +194,10 @@ function buildDecorations(
     // be hidden behind an empty preview
     const html = renderSanitizedHtml(span.html)
     if (!html) continue
-    decorations.push(hideSource(span.from, span.to))
+    const first = span.rows?.[0]
+    const end = first ? first.pos + first.size - 1 : span.to
+    if (end > span.from) decorations.push(hideSource(span.from, end))
+    decorations.push(...hidePreviewRows(span.rows))
     decorations.push(renderWidget(span, html))
   }
   return DecorationSet.create(doc, decorations)

@@ -1,3 +1,8 @@
+import {
+  parseEditorMarkdown,
+  serializeSliceToMarkdown,
+} from '@/lib/tiptap/serialize'
+import type { Node } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 
 /**
@@ -120,15 +125,33 @@ function scopeRange(editor: Editor, scope: Scope): Range {
       return { from: 0, to }
     case 'paragraph': {
       const block = doc.resolve(from).blockRange(doc.resolve(to))
-      return block ? { from: block.start, to: block.end } : { from, to }
+      if (!block) return { from, to }
+      if (block.depth > 0) return { from: block.start, to: block.end }
+      return proseRange(doc, block.startIndex, block.endIndex, block.start, block.end)
     }
   }
 }
 
+/** Expands a script's paragraph scope across adjacent non-empty prose lines. */
+function proseRange(doc: Node, start: number, end: number, from: number, to: number): Range {
+  const isProse = (node: Node) => node.type.name === 'paragraph' && node.content.size > 0
+  if (isProse(doc.child(start))) {
+    while (start > 0 && isProse(doc.child(start - 1))) {
+      from -= doc.child(--start).nodeSize
+    }
+  }
+  if (isProse(doc.child(end - 1))) {
+    while (end < doc.childCount && isProse(doc.child(end))) {
+      to += doc.child(end++).nodeSize
+    }
+  }
+  return { from, to }
+}
+
 function rangeText(editor: Editor, range: Range, plain: boolean): string {
   if (plain) return editor.state.doc.textBetween(range.from, range.to, '\n')
-  const content = editor.state.doc.slice(range.from, range.to).content.toJSON()
-  return markdownManager(editor).serialize({ type: 'doc', content }).trim()
+  const slice = editor.state.doc.slice(range.from, range.to)
+  return serializeSliceToMarkdown(editor, slice).trim()
 }
 
 function replacePlain(editor: Editor, range: Range, value: string) {
@@ -149,7 +172,6 @@ function replaceMarkdown(
   value: string,
   scope: Scope,
 ) {
-  const manager = markdownManager(editor)
   editor
     .chain()
     .focus()
@@ -157,7 +179,7 @@ function replaceMarkdown(
       if (value === '') {
         tr.delete(range.from, range.to)
       } else {
-        const nodes = nodesFromMarkdown(manager, value, scope).map((node) =>
+        const nodes = nodesFromMarkdown(editor, value, scope).map((node) =>
           state.schema.nodeFromJSON(node),
         )
         tr.replaceWith(range.from, range.to, nodes)
@@ -172,33 +194,11 @@ function replaceMarkdown(
 }
 
 /** Parses markdown into nodes to insert. */
-function nodesFromMarkdown(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  manager: any,
-  value: string,
-  scope: Scope,
-): Array<{ type: string; content?: unknown[] }> {
-  const parsed = manager.parse(value) as {
-    type: 'doc'
-    content: Array<{ type: string; content?: unknown[] }>
+function nodesFromMarkdown(editor: Editor, value: string, scope: Scope) {
+  const content = parseEditorMarkdown(editor, value).content ?? []
+  const only = content[0]
+  if (scope === 'selection' && content.length === 1 && only.type === 'paragraph') {
+    return only.content ?? []
   }
-
-  const inlineOnly =
-    scope === 'selection' &&
-    parsed.content.length === 1 &&
-    parsed.content[0].type === 'paragraph' &&
-    parsed.content[0].content
-
-  return inlineOnly
-    ? (parsed.content[0].content as Array<{
-        type: string
-        content?: unknown[]
-      }>)
-    : parsed.content
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function markdownManager(editor: Editor): any {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (editor.storage.markdown as any).manager
+  return content
 }

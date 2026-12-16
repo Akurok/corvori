@@ -1,5 +1,6 @@
 import type { MathMode } from '@/lib/chat'
 import { attachmentUrlTransform } from '@/lib/markdown/attachment-link'
+import { rehypeBlockSpacing } from '@/lib/markdown/block-spacing'
 import { separateQuoteLines } from '@/lib/markdown/blockquote'
 import { normalizeMathDelimiters } from '@/lib/markdown/helpers'
 import {
@@ -119,6 +120,7 @@ export function MarkdownRenderer({
         rehypeRaw,
         [rehypeSanitize, sanitizeSchema],
         rehypeSlug,
+        rehypeBlockSpacing,
         ...(extraRehypePlugins as []),
       ]}
       urlTransform={urlTransform}

@@ -375,12 +375,26 @@
   margin-block-start: 0;
 }
 
-.chat-markdown > :not(.ProseMirror-gapcursor, h1, h2, h3, h4) {
+.chat-markdown > :not(.ProseMirror-gapcursor, h1, h2, h3, h4),
+.chat-markdown > :is(h1, h2, h3, h4):has(+ p) {
   margin-block-end: 0;
 }
 
 .chat-markdown > :not(.ProseMirror-gapcursor) ~ :not(.ProseMirror-gapcursor) {
-  margin-block-start: var(--message-block-gap);
+  margin-block-start: calc(var(--markdown-line-height) * var(--chat-font-size, 1rem));
+}
+
+.chat-markdown:not(.ProseMirror)
+  > :is(
+    [data-markdown-no-blank-line],
+    .markdown-heading:has(> h2[data-markdown-no-blank-line])
+  ) {
+  margin-block-start: 0;
+}
+
+/* Render list items and nested lists on the same line rhythm as the editor. */
+.chat-markdown:not(.ProseMirror) :where(li, li > :is(p, ul, ol)) {
+  margin-block: 0;
 }
 
 /* --- Streaming caret --- */

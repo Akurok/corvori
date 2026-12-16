@@ -15,7 +15,7 @@ import { theme, themeName } from './theme'
 let highlighter: Highlighter | null = null
 let highlighterPromise: Promise<Highlighter> | null = null
 
-const langs = [
+export const codeLanguageOptions = [
   'typescript',
   'javascript',
   'tsx',
@@ -75,13 +75,13 @@ const langRemap: Record<string, string> = {
   dart: 'dart',
 }
 
-function detectLanguage(code: string): string {
+function detectLanguage(code: string, fallback = 'typescript'): string {
   try {
     const res = flourite(code, { shiki: true })
-    if (res.language === 'Unknown') return 'typescript'
+    if (res.language === 'Unknown') return fallback
     return res.language.toLowerCase()
   } catch {
-    return 'typescript'
+    return fallback
   }
 }
 
@@ -91,7 +91,7 @@ export async function getHighlighter() {
   if (!highlighterPromise) {
     highlighterPromise = createHighlighter({
       themes: [theme],
-      langs,
+      langs: codeLanguageOptions,
     }).then((hl) => {
       highlighter = hl
       return hl
@@ -99,6 +99,14 @@ export async function getHighlighter() {
   }
 
   return highlighterPromise
+}
+
+/** Reads the info string or infers a supported grammar from the code. */
+export function resolveCodeLanguage(code: string, info?: string | null): string {
+  const language = info?.trim().split(/\s+/, 1)[0]?.toLowerCase()
+  if (language) return langRemap[language] ?? language
+  if (!code.trim() || code.length > 20_000) return 'text'
+  return detectLanguage(code, 'text')
 }
 
 /** Resolve to a loaded grammar, falling back to plain text for unknown langs. */

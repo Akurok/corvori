@@ -10,14 +10,12 @@ import { applyIndentRules } from '@/lib/tiptap/extensions/code-edit'
 import { collectDocText, offsetAt } from '@/lib/tiptap/interpreter-doc'
 import { missingInterpreterCloser } from '@/lib/tiptap/interpreter-scaffold'
 import { isInCodeContext } from '@/lib/tiptap/interpreter-syntax'
-import { blockLines, caretLine } from '@/lib/tiptap/lines'
+import { blockLines, caretLine, insertParagraphLines } from '@/lib/tiptap/lines'
 import { Extension } from '@tiptap/core'
-import { Fragment, type Node } from '@tiptap/pm/model'
 import {
   type EditorState,
   Plugin,
   PluginKey,
-  TextSelection,
 } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
@@ -49,7 +47,7 @@ export const InterpreterInput = Extension.create({
         key: new PluginKey('interpreterInput'),
         props: {
           handleKeyDown: (view, event) =>
-            handleEnter(editor, event) ||
+            handleInterpreterEnter(editor, event) ||
             deletePair(view, event, inCode) ||
             backspaceIndent(view, event, inCode),
           handleTextInput: (view, from, to, text) => {
@@ -124,9 +122,9 @@ function indentCodeRegion(editor: Editor, outdent: boolean): boolean {
 }
 
 /** Routes a plain Enter to `#then` scaffolding or an indented newline. */
-function handleEnter(editor: Editor, event: KeyboardEvent): boolean {
+export function handleInterpreterEnter(editor: Editor, event: KeyboardEvent): boolean {
   if (event.key !== 'Enter') return false
-  if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) {
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
     return false
   }
   const handled = scaffoldBlock(editor.view) || newlineKeepIndent(editor)
@@ -150,18 +148,11 @@ function newlineKeepIndent(editor: Editor): boolean {
   const indent = before.match(/^[ \t]*/)![0]
   const result = applyIndentRules({ before, after, indent })
 
-  const hardBreak = state.schema.nodes.hardBreak
-  if (!hardBreak) return false
-
-  const nodes: Node[] = [hardBreak.create()]
-  if (result.indent) nodes.push(state.schema.text(result.indent))
-  if (result.closeIndent !== undefined) {
-    nodes.push(hardBreak.create())
-    if (result.closeIndent) nodes.push(state.schema.text(result.closeIndent))
-  }
-
-  const tr = state.tr.insert(from, Fragment.fromArray(nodes))
-  tr.setSelection(TextSelection.create(tr.doc, from + 1 + result.indent.length))
+  const lines = result.closeIndent === undefined
+    ? [result.indent]
+    : [result.indent, result.closeIndent]
+  const tr = state.tr
+  if (!insertParagraphLines(tr, from, lines)) return false
   editor.view.dispatch(tr.scrollIntoView())
   return true
 }
@@ -172,19 +163,10 @@ function scaffoldBlock(view: EditorView, typed = ''): boolean {
   const closer = missingInterpreterCloser(state, typed)
   if (!closer) return false
 
-  const hardBreak = state.schema.nodes.hardBreak
-  if (!hardBreak) return false
-  const scaffold = Fragment.fromArray([
-    hardBreak.create(),
-    hardBreak.create(),
-    state.schema.text(closer),
-  ])
   const { from } = state.selection
   const tr = state.tr
   if (typed) tr.insertText(typed, from)
-  const insertAt = from + typed.length
-  tr.insert(insertAt, scaffold)
-  tr.setSelection(TextSelection.create(tr.doc, insertAt + 1))
+  if (!insertParagraphLines(tr, from + typed.length, ['', closer])) return false
   view.dispatch(tr.scrollIntoView())
   return true
 }

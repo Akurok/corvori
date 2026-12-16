@@ -14,10 +14,9 @@ import type { CommandAvailabilityContext, CommandDefinition } from '@/lib/chat/c
 import { commandRegistry } from '@/lib/chat/commands'
 import { pasteComposerShellText, serializeComposerContent } from '@/lib/chat/composer-content'
 import { getReplyTargets, setReplyTargets } from '@/lib/chat/reply-target-store'
-import { handleSelectAllDelete } from '@/lib/editor-clear'
 import { isCovered } from '@/lib/focus-return'
 import { toast } from '@/lib/notifications'
-import { pasteCollapsedText } from '@/lib/tiptap/paste'
+import { handleInterpreterEnter } from '@/lib/tiptap/extensions/interpreter-input'
 import { cn } from '@/lib/utils'
 import { ATTACHMENT_CLIP_MAX_BYTES, isAttachmentClip } from '@cv/core/attachment-embedding'
 import { shouldAttachTextPaste } from '@cv/core/attachments'
@@ -365,8 +364,6 @@ export function ChatComposer({
 
   function handleEditorKeyDown(e: KeyboardEvent): boolean {
     const editor = editorRef.current
-    if (editor && handleSelectAllDelete(editor.view, e)) return true
-
     if (mentions.handleKey(e)) return true
 
     // Escape stops an in-flight or debouncing agent turn if not fullscreen
@@ -389,6 +386,8 @@ export function ChatComposer({
     }
 
     if (e.key !== 'Enter') return false
+
+    if (editor && !isShellMode && handleInterpreterEnter(editor, e)) return true
 
     const modifier = e.ctrlKey || e.metaKey
 
@@ -448,7 +447,7 @@ export function ChatComposer({
       if (shares.pasteShareLinks(editor, e, slice)) return true
     }
 
-    return editor ? pasteCollapsedText(editor, e) : false
+    return false
   }
 
   function handleFilePick(picked: ComposerFileBatch) {
@@ -570,6 +569,7 @@ export function ChatComposer({
             >
               <Suspense fallback={null}>
                 <ComposerEditor
+                  interpreter
                   placeholder={placeholder}
                   autoFocus={focusOnMount}
                   editorClassName='pt-2 pr-6! group-data-[fullscreen]/fullscreen:pr-0!'

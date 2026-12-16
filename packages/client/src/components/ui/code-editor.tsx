@@ -5,7 +5,7 @@ import {
 import { javascriptSource } from '@/lib/completion/javascript-source'
 import { handleSelectAllDelete } from '@/lib/editor-clear'
 import { getHighlighter } from '@/lib/shiki/core'
-import { theme, themeName } from '@/lib/shiki/theme'
+import { themeName } from '@/lib/shiki/theme'
 import { CodeEdit } from '@/lib/tiptap/extensions/code-edit'
 import { RevealInsert } from '@/lib/tiptap/extensions/reveal-insert'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
@@ -92,9 +92,9 @@ export function CodeEditor({
       CodeDocument,
       CodeBlockShiki.configure({
         themes: { light: themeName, dark: themeName },
-        customThemes: [theme],
         highlighter: getHighlighter(),
         defaultLanguage: language,
+        exitOnArrowUp: false,
         exitOnArrowDown: false,
         exitOnTripleEnter: false,
         debounce: 60,

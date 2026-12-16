@@ -1,21 +1,27 @@
 import { fullscreenGrow } from '@/components/ui'
 import { usePlaceholder } from '@/hooks/chat/composer-placeholder'
+import { useCodeCompletion } from '@/hooks/code-completion'
 import { isCovered } from '@/lib/focus-return'
+import { InterpreterHighlight } from '@/lib/tiptap/decorations/interpreter'
 import { MentionDecoration } from '@/lib/tiptap/decorations/mention'
 import { ShellHighlight } from '@/lib/tiptap/decorations/shell'
-import { BlankLineNavigation } from '@/lib/tiptap/extensions/blank-line-navigation'
-import { editorKit } from '@/lib/tiptap/kit'
+import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
+import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
+import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
 import { cn } from '@/lib/utils'
 import type { Slice } from '@tiptap/pm/model'
 import { Selection, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/react'
-import { useEffect, useMemo, useRef } from 'react'
+import { EditorContent, useEditor } from '@tiptap/react'
+import { useEffect, useMemo } from 'react'
+
+import { promptCompletionDocument, sessionCompletionSource } from '../prompts/session-completions'
 
 export type ComposerEditorProps = {
   placeholder?: string
   autoFocus?: boolean
+  interpreter?: boolean
   editorClassName?: string
   onReady?: (editor: Editor) => void
   /** ProseMirror keydown hook. Return true to stop default handling. */
@@ -31,30 +37,26 @@ export type ComposerEditorProps = {
 export function ComposerEditor({
   placeholder,
   autoFocus = true,
+  interpreter = false,
   editorClassName,
   onReady,
   handleKeyDown,
   handlePaste,
 }: ComposerEditorProps) {
-  const handleKeyDownRef = useRef(handleKeyDown)
-  const handlePasteRef = useRef(handlePaste)
   const { extension: placeholderExtension, setEditor: setPlaceholderEditor } =
     usePlaceholder(placeholder)
 
-  useEffect(() => {
-    handleKeyDownRef.current = handleKeyDown
-    handlePasteRef.current = handlePaste
-  })
-
   const extensions = useMemo(
-    () => [
-      ...editorKit({ debounce: 60, collapseBlocks: true }),
-      BlankLineNavigation,
-      MentionDecoration,
-      ShellHighlight,
-      placeholderExtension,
-    ],
-    [placeholderExtension],
+    () => editorKit({
+      debounce: 60,
+      extraExtensions: [
+        MentionDecoration,
+        ShellHighlight,
+        placeholderExtension,
+        ...(interpreter ? [SnippetStops, InterpreterInput, InterpreterHighlight] : []),
+      ],
+    }),
+    [interpreter, placeholderExtension],
   )
 
   const editor = useEditor({
@@ -63,23 +65,31 @@ export function ComposerEditor({
     onSelectionUpdate: ({ editor, transaction }) => {
       if (!transaction.getMeta('pointer')) scheduleComposerStart(editor.view)
     },
-    editorProps: {
+    editorProps: markdownEditorProps({
       attributes: {
-        'data-slot': 'editor',
         class: cn(
           'min-h-9 group-data-[fullscreen]/fullscreen:min-h-full',
           editorClassName,
         ),
       },
       handleKeyDown: (view, event) => {
-        if (handleKeyDownRef.current?.(view, event)) return true
+        if (handleKeyDown?.(view, event)) return true
         // Home can leave the selection unchanged after manual scrolling.
-        if (event.key === 'Home') scheduleComposerStart(view)
+        if (event.key !== 'Home') return false
+        if (
+          (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
+          && !view.composing
+        ) {
+          const { doc, tr } = view.state
+          view.dispatch(tr.setSelection(Selection.atStart(doc)).scrollIntoView())
+          scheduleComposerStart(view)
+          return true
+        }
+        scheduleComposerStart(view)
         return false
       },
-      handlePaste: (view, event, slice) =>
-        handlePasteRef.current?.(view, event, slice) ?? false,
-    },
+      handlePaste,
+    }),
   })
 
   useEffect(() => {
@@ -99,9 +109,16 @@ export function ComposerEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor])
 
+  const completionPopup = useCodeCompletion(
+    interpreter ? editor : null,
+    sessionCompletionSource,
+    { document: promptCompletionDocument },
+  )
+
   return (
-    <div data-slot="editor-container" className={fullscreenGrow}>
+    <div data-slot='editor-container' className={fullscreenGrow}>
       <EditorContent className={fullscreenGrow} editor={editor} />
+      {completionPopup}
     </div>
   )
 }
@@ -121,6 +138,6 @@ function scheduleComposerStart(view: EditorView) {
   requestAnimationFrame(() => {
     if (view.isDestroyed || !view.hasFocus() || view.composing) return
     if (!view.state.selection.eq(selection)) return
-    if (view.endOfTextblock('up')) viewport.scrollTop = 0
+    if (selection.head === start.head || view.endOfTextblock('up')) viewport.scrollTop = 0
   })
 }

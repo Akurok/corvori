@@ -1,5 +1,7 @@
 import { formatMarkdown, trimLineEnds } from '@/lib/markdown/format'
+import { collapseSourceDocument } from '@/lib/tiptap/source-normalize'
 import type { JSONContent } from '@tiptap/core'
+import type { MarkdownManager } from '@tiptap/markdown'
 import type { Fragment, Node, Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 
@@ -7,60 +9,58 @@ import type { Editor } from '@tiptap/react'
 export const leafText = (node: Node) =>
   node.type.name === 'hardBreak' ? '\n' : ''
 
-type MarkdownManager = {
-  parse: (markdown: string) => JSONContent
-  serialize: (doc: JSONContent) => string
-}
+const isParagraph = (node: Node) => node.type.name === 'paragraph'
+const isBlank = (node: Node) => isParagraph(node) && node.content.size === 0
 
-/** The manager the editor's markdown extension parses and serializes with. */
-function markdownManager(editor: Editor): MarkdownManager {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (editor.storage.markdown as any).manager as MarkdownManager
-}
-
-/** Markdown for a whole document, with blocks separated by a blank line. */
-function renderDocument(editor: Editor, doc: Node): string {
-  return markdownManager(editor).serialize(doc.toJSON())
-}
-
-/** Markdown for every top-level block, separated by a single line break. */
-function renderBlocks(editor: Editor, content: Fragment): string {
-  const manager = markdownManager(editor)
-  const blocks: string[] = []
+/** Preserves explicit blank lines and separates other blocks as Markdown. */
+function renderDocument(editor: Editor, content: Fragment): string {
+  const manager = editor.markdown!
+  let markdown = ''
+  let previous: Node | undefined
+  let proseStart = 0
   content.forEach((node) => {
-    // Trimmed before the trailing breaks go, so that a break at the end of a
-    // block doesn't leave the two spaces it serializes as behind
-    const markdown = trimLineEnds(
-      manager.serialize({ type: 'doc', content: [node.toJSON()] }),
-    )
-    blocks.push(markdown.replace(/\n+$/, ''))
+    const block = manager.serialize({ type: 'doc', content: [node.toJSON()] })
+    if (previous) {
+      const afterProse = isParagraph(previous) && !isBlank(previous)
+      markdown += afterProse && node.type.name === 'heading'
+        ? headingSeparator(manager, markdown.slice(proseStart), block)
+        : blockSeparator(previous, node, block)
+      if (!afterProse) proseStart = markdown.length
+    }
+    markdown += block
+    previous = node
   })
-  return blocks.join('\n')
+  return markdown
 }
 
-/**
- * Serializes the editor to markdown, preserving the blank lines that separate
- * blocks. Pass `doc` to serialize a document the editor no longer holds.
- */
-export function serializeDocumentToMarkdown(
-  editor: Editor,
-  doc?: Node,
+function blockSeparator(before: Node, after: Node, markdown: string): string {
+  if (isBlank(before) || isBlank(after)) return '\n'
+  if (before.type.name === 'heading' && isParagraph(after)) return '\n'
+  if (!isParagraph(before)) return '\n\n'
+  if (isParagraph(after) || canInterruptParagraph(after, markdown)) return '\n'
+  return '\n\n'
+}
+
+/** A literal HTML block can consume a following heading until a blank line. */
+function headingSeparator(
+  manager: MarkdownManager,
+  prose: string,
+  heading: string,
 ): string {
-  return formatMarkdown(renderDocument(editor, doc ?? editor.state.doc))
+  const last = manager.instance.lexer(prose + '\n' + heading).at(-1)
+  return last?.type === 'heading' ? '\n' : '\n\n'
 }
 
-/**
- * Serializes the editor to markdown with paragraph breaks collapsed into
- * single line breaks, so that Enter reads as a newline rather than a blank
- * line. Chat input only, it discards block spacing.
- */
-export function serializeBlocksToMarkdown(editor: Editor): string {
-  return formatMarkdown(renderBlocks(editor, editor.state.doc.content))
+/** Requires a nonempty first item and a starting number of 1 for ordered lists. */
+function canInterruptParagraph(node: Node, markdown: string): boolean {
+  const { name } = node.type
+  const isList = name === 'bulletList' || name === 'orderedList'
+  return isList && /^(?:[-+*]|1[.)])[ \t]+\S/.test(markdown)
 }
 
-export type SliceSerializeOptions = {
-  /** Separate blocks with a line break rather than a blank line. */
-  collapseBlocks?: boolean
+/** Serializes the current document or a snapshot of it for storage. */
+export function serializeDocumentToMarkdown(editor: Editor, doc?: Node): string {
+  return formatMarkdown(renderDocument(editor, (doc ?? editor.state.doc).content))
 }
 
 /**
@@ -71,7 +71,6 @@ export type SliceSerializeOptions = {
 export function serializeSliceToMarkdown(
   editor: Editor,
   slice: Slice,
-  { collapseBlocks }: SliceSerializeOptions = {},
 ): string {
   const { content } = slice
   if (isWithinCode(slice)) {
@@ -79,11 +78,7 @@ export function serializeSliceToMarkdown(
   }
 
   const doc = asDocument(editor, content)
-  return trimLineEnds(
-    collapseBlocks
-      ? renderBlocks(editor, doc.content)
-      : renderDocument(editor, doc),
-  )
+  return trimLineEnds(renderDocument(editor, doc.content))
 }
 
 /** Whether the selection sits inside a single code block. */
@@ -113,11 +108,16 @@ export function parseEditorMarkdown(
   editor: Editor,
   markdown: string,
 ): JSONContent {
-  return markdownManager(editor).parse(markdown)
+  return editor.markdown!.parse(markdown)
 }
 
 /** Replaces the editor content with the given markdown. */
 export function setEditorMarkdown(editor: Editor, markdown: string): void {
   const content = markdown ? parseEditorMarkdown(editor, markdown) : ''
   editor.commands.setContent(content)
+}
+
+/** Captures the same document shape regardless of where the caret is. */
+export function readMarkdownDocument(editor: Editor, doc = editor.state.doc): Node {
+  return editor.markdown ? collapseSourceDocument(doc, editor.markdown) : doc
 }

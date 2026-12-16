@@ -1,31 +1,39 @@
-import { type Editor, Extension } from '@tiptap/core'
-import { TextSelection } from '@tiptap/pm/state'
+import { SOURCE_MARK } from '@/lib/tiptap/source-normalize'
+import { Extension } from '@tiptap/core'
+import { Mark } from '@tiptap/pm/model'
+import type { EditorState } from '@tiptap/pm/state'
 
-/** Leaves inline formatting when an arrow points out of its marked range. */
+/** Preserves a caret stop on either side of a native formatting boundary. */
 export const MarkExit = Extension.create({
   name: 'markExit',
-  // Keep inline code's built-in exit shortcut ahead of this fallback
   priority: 50,
+
   addKeyboardShortcuts() {
-    return {
-      ArrowLeft: () => exitMarks(this.editor, -1),
-      ArrowRight: () => exitMarks(this.editor, 1),
+    const move = (direction: -1 | 1) => () => {
+      const tr = stepCaretAcrossStyledEdge(this.editor.state, direction)
+      if (!tr) return false
+      this.editor.view.dispatch(tr)
+      return true
     }
+    return { ArrowLeft: move(-1), ArrowRight: move(1) }
   },
 })
 
-function exitMarks(editor: Editor, direction: -1 | 1): boolean {
-  const { state } = editor
-  const { selection } = state
-  if (!(selection instanceof TextSelection) || !selection.empty) return false
-
+/** Selects the target side's typing style at the same document position. */
+function stepCaretAcrossStyledEdge(state: EditorState, direction: -1 | 1) {
+  const { selection, storedMarks } = state
   const { $from } = selection
-  const adjacent = direction < 0 ? $from.nodeBefore : $from.nodeAfter
-  const active = state.storedMarks ?? $from.marks()
-  const remaining = active.filter((mark) => mark.isInSet(adjacent?.marks ?? []))
-  if (remaining.length === active.length) return false
+  if (!selection.empty || !$from.parent.inlineContent) return null
 
-  // Change only the formatting of subsequent typing, leaving the text intact
-  editor.view.dispatch(state.tr.setStoredMarks(remaining))
-  return true
+  const active = styleMarks(storedMarks ?? $from.marks())
+  const adjacent = direction < 0 ? $from.nodeBefore : $from.nodeAfter
+  const target = styleMarks(adjacent?.marks ?? Mark.none)
+  const other = styleMarks((direction < 0 ? $from.nodeAfter : $from.nodeBefore)?.marks ?? Mark.none)
+  if (Mark.sameSet(active, target) || !Mark.sameSet(active, other)) return null
+
+  return state.tr.setStoredMarks(target)
+}
+
+function styleMarks(marks: readonly Mark[]) {
+  return marks.filter((mark) => mark.type.name !== SOURCE_MARK)
 }

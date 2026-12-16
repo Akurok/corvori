@@ -114,10 +114,11 @@ test('quotes only the highlighted words across inline formatting', async ({ page
     return { x, y, width, height }
   })
   const bounds = (await highlight.boundingBox())!
-  expect(bounds.x).toBeCloseTo(selected.x - 3)
-  expect(bounds.y).toBeCloseTo(selected.y - 1)
-  expect(bounds.width).toBeCloseTo(selected.width + 6)
-  expect(bounds.height).toBeCloseTo(selected.height + 2)
+  // WebKit can round the CSS overlay and the DOM range to different subpixels.
+  expect(bounds.x).toBeCloseTo(selected.x - 3, 1)
+  expect(bounds.y).toBeCloseTo(selected.y - 1, 1)
+  expect(bounds.width).toBeCloseTo(selected.width + 6, 1)
+  expect(bounds.height).toBeCloseTo(selected.height + 2, 1)
   await expect(page.locator('[data-slot="message-highlight"]')).toHaveCount(0)
 
   await page.keyboard.press('Escape')

@@ -1,9 +1,8 @@
-import { editableMarkdownLines } from '@/lib/tiptap/markdown-lines'
+import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import type { JSONContent } from '@tiptap/core'
 import { Extension } from '@tiptap/core'
 
 type EditableLinesOptions = {
-  collapseBlocks: boolean
   trimTrailingBlankLinesOnLoad: boolean
 }
 
@@ -13,22 +12,15 @@ export const EditableLines = Extension.create<EditableLinesOptions>({
   // The Markdown extension must parse the initial content first
   priority: 50,
   addOptions() {
-    return { collapseBlocks: false, trimTrailingBlankLinesOnLoad: false }
+    return { trimTrailingBlankLinesOnLoad: false }
   },
   onBeforeCreate() {
-    const manager = this.editor.markdown
-    if (!manager) return
-    const normalize = (doc: ReturnType<typeof manager.parse>) =>
-      editableMarkdownLines(doc, this.options.collapseBlocks)
-    const parse = manager.parse.bind(manager)
-    manager.parse = (markdown) => normalize(parse(markdown))
-
     const { content } = this.editor.options
     if (content && typeof content !== 'string' && !Array.isArray(content)) {
       const initial = this.options.trimTrailingBlankLinesOnLoad
         ? trimTrailingBlankParagraphs(content)
         : content
-      this.editor.options.content = normalize(initial)
+      this.editor.options.content = normalizeParagraphLines(initial)
     }
   },
 })

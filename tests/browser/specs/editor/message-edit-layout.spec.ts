@@ -1,17 +1,22 @@
 import type { Locator } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 
+const bullets = ['First bullet', 'Nested bullet', 'Last bullet']
 const lines = [
   'Before the table',
   'After the table',
   'Next paragraph',
   'Soft break',
+  ...bullets,
+  'After the list',
 ]
 const markdown = [
   lines[0],
   '| Name | Value |\n| --- | --- |\n| Sample | Example |',
   `**${lines[1]}**`,
   `${lines[2]}\n${lines[3]}`,
+  `- ${bullets[0]}\n  - ${bullets[1]}\n- ${bullets[2]}`,
+  lines.at(-1),
 ].join('\n\n')
 
 async function measureLayout(message: Locator) {
@@ -38,7 +43,7 @@ async function measureLayout(message: Locator) {
   }, lines)
 }
 
-test('message edit mode matches the viewed paragraph and table spacing', async ({
+test('message edit mode matches the viewed paragraph, list, and table spacing', async ({
   page,
 }) => {
   await page.goto(
@@ -55,7 +60,7 @@ test('message edit mode matches the viewed paragraph and table spacing', async (
 
   expect(edited.tops).toHaveLength(lines.length)
   for (const [index, top] of viewed.tops.entries()) {
-    expect(edited.tops[index]).toBeCloseTo(top, 0)
+    expect(edited.tops[index], lines[index]).toBeCloseTo(top, 0)
   }
   expect(edited.tableTop).toBeCloseTo(viewed.tableTop, 0)
   expect(edited.tableHeight).toBeCloseTo(viewed.tableHeight, 0)
@@ -78,6 +83,68 @@ test('message quotes end on the next unprefixed line', async ({ page }) => {
   await expect(message.locator('blockquote')).toContainText(
     'Second quoted line',
   )
+})
+
+test('saving a message keeps the blank line before a list deleted', async ({ page }) => {
+  const source = 'Intro\n\n- First\n- Second'
+  const fixture = (text: string) => `/?fixture=script-menus&message=${encodeURIComponent(text)}`
+  await page.goto(fixture(source))
+  const message = page.locator('[data-slot="text-block"]')
+  const list = message.getByRole('list')
+  const listTop = () =>
+    list.evaluate(async (element) => {
+      await document.fonts.ready
+      return element.getBoundingClientRect().top
+        - element.closest('[data-slot="text-block"]')!.getBoundingClientRect().top
+    })
+  const withBlankLine = await listTop()
+
+  const startEditing = page.getByRole('button', { name: 'Start editing' })
+  await startEditing.click()
+  const editor = message.locator('.ProseMirror')
+  const paragraphs = editor.locator(':scope > p')
+  await expect(paragraphs).toHaveCount(2)
+  await paragraphs.last().click()
+  await page.keyboard.press('Backspace')
+  await expect(paragraphs).toHaveCount(1)
+  const withoutBlankLine = await listTop()
+  expect(withoutBlankLine).toBeLessThan(withBlankLine)
+
+  await editor.press('ControlOrMeta+s')
+  const saved = page.getByLabel('Saved message markdown')
+  const expected = 'Intro\n- First\n- Second'
+  await expect.poll(() => saved.textContent()).toBe(expected)
+  await page.goto(fixture((await saved.textContent())!))
+  expect(await listTop()).toBeCloseTo(withoutBlankLine, 0)
+  await startEditing.click()
+  await expect(paragraphs).toHaveCount(1)
+})
+
+test('message edit mode matches the viewed spacing around headings', async ({ page }) => {
+  for (const separator of ['\n', '\n\n']) {
+    const source = ['Intro', '## Heading', 'Body'].join(separator)
+    await page.goto(
+      `/?fixture=script-menus&message=${encodeURIComponent(source)}`,
+    )
+    const message = page.locator('[data-slot="text-block"]')
+    const measure = () => message.evaluate(async (element) => {
+      await document.fonts.ready
+      const top = element.querySelector('p')!.getBoundingClientRect().top
+      return [...element.querySelectorAll('h2, p')]
+        .filter((node) => node.textContent)
+        .map((node) => node.getBoundingClientRect().top - top)
+    })
+    const viewed = await measure()
+
+    await page.getByRole('button', { name: 'Start editing' }).click()
+    await expect(message.locator('.ProseMirror')).toBeFocused()
+    const edited = await measure()
+    expect(viewed).toHaveLength(3)
+    expect(edited).toHaveLength(viewed.length)
+    for (const [index, top] of viewed.entries()) {
+      expect(edited[index]).toBeCloseTo(top, 0)
+    }
+  }
 })
 
 test('quoted code has the same row spacing as standalone code', async ({
@@ -106,27 +173,41 @@ test('quoted code has the same row spacing as standalone code', async ({
   expect(await height(edited.last())).toBeCloseTo(editedHeight, 0)
 })
 
-test('the caret can still type on the blank line between paragraphs', async ({
+test('typing on a blank line after a heading keeps the next paragraph in place', async ({
   page,
 }) => {
-  await page.goto('/?fixture=script-menus&message=First%0A%0ASecond')
+  await page.goto('/?fixture=script-menus&message=%23%23%20First%0A%0ASecond')
   await page.getByRole('button', { name: 'Start editing' }).click()
   const editor = page.locator('[data-slot="text-block"] .ProseMirror')
   await expect(editor).toBeFocused()
+  await page.evaluate(() => document.fonts.ready)
+
+  const second = editor.getByText('Second', { exact: true })
+  const secondTop = () =>
+    second.evaluate((line) =>
+      line.getBoundingClientRect().top
+        - line.closest('.ProseMirror')!.getBoundingClientRect().top
+    )
+  const initialTop = await secondTop()
 
   const blankLine = await editor
-    .locator('br')
-    .nth(1)
+    .locator('p:has(> br.ProseMirror-trailingBreak:only-child)')
     .evaluate((line) => {
       const { x, y, height } = line.getBoundingClientRect()
       return { x, y: y + height / 2 }
     })
   await page.mouse.click(blankLine.x + 2, blankLine.y)
   await page.keyboard.insertText('Inserted')
+  await expect(editor.getByText('Inserted', { exact: true })).toBeVisible()
+  expect(await secondTop()).toBeCloseTo(initialTop, 0)
+  await editor.press('ControlOrMeta+z')
+  await expect(editor.getByText('Inserted', { exact: true })).toHaveCount(0)
+  expect(await secondTop()).toBeCloseTo(initialTop, 0)
+  await page.keyboard.insertText('Inserted')
   await editor.press('ControlOrMeta+s')
 
   const saved = page.getByLabel('Saved message markdown')
-  await expect.poll(() => saved.textContent()).toBe('First\nInserted\nSecond')
+  await expect.poll(() => saved.textContent()).toBe('## First\nInserted\nSecond')
 })
 
 for (const source of ['test', 'Earlier\n\ntest']) {
@@ -142,13 +223,11 @@ for (const source of ['test', 'Earlier\n\ntest']) {
     await lastLine.click()
     await editor.press('End')
 
-    const { lineHeight, textTop } = await lastLine.evaluate((element) => {
-      const range = document.createRange()
-      range.selectNodeContents(element)
+    const { lineHeight, lineTop } = await lastLine.evaluate((element) => {
       const origin = element.closest('.ProseMirror')!.getBoundingClientRect()
       return {
         lineHeight: parseFloat(getComputedStyle(element).lineHeight),
-        textTop: range.getBoundingClientRect().top - origin.top,
+        lineTop: element.getBoundingClientRect().top - origin.top,
       }
     })
     const height = () =>
@@ -156,18 +235,21 @@ for (const source of ['test', 'Earlier\n\ntest']) {
         (element) => element.getBoundingClientRect().height,
       )
     const caretTop = () =>
-      editor.evaluate((element) =>
-        parseFloat(element.style.getPropertyValue('--prose-caret-y'))
-      )
+      editor.evaluate((element) => {
+        const anchor = getSelection()?.anchorNode
+        const line = anchor instanceof Element ? anchor : anchor?.parentElement
+        return line?.closest('p')!.getBoundingClientRect().top as number
+          - element.getBoundingClientRect().top
+      })
     const initialHeight = await height()
     for (let count = 1; count <= 3; count++) {
       await editor.press('Enter')
       expect(await height()).toBeCloseTo(initialHeight + count * lineHeight, 0)
-      await expect.poll(caretTop).toBeCloseTo(textTop + count * lineHeight, 0)
+      await expect.poll(caretTop).toBeCloseTo(lineTop + count * lineHeight, 0)
     }
 
     await page.keyboard.press('ArrowUp')
-    const middleBlankTop = textTop + 2 * lineHeight
+    const middleBlankTop = lineTop + 2 * lineHeight
     await expect.poll(caretTop).toBeCloseTo(middleBlankTop, 0)
     await page.keyboard.insertText('New text')
     await expect.poll(caretTop).toBeCloseTo(middleBlankTop, 0)
@@ -260,6 +342,7 @@ test('messages show editable link destinations and disable navigation during edi
   await page.getByRole('button', { name: 'Start editing' }).click()
   const editor = message.locator('.ProseMirror')
   await expect(editor).toBeFocused()
+  await editor.getByRole('link', { name: 'Museum' }).click()
   await expect(
     editor.getByText('](https://example.com/old)', { exact: true }),
   ).toBeVisible()

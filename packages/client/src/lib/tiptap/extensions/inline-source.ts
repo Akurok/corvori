@@ -1,222 +1,174 @@
-import type { SourceSpan } from '@/lib/tiptap/inline-source'
-import { clearSourceFormatting } from '@/lib/tiptap/source-commands'
-import {
-  documentSourceSpans,
-  registerSourceManager,
-} from '@/lib/tiptap/source-context'
-import { updateSourceHeadings } from '@/lib/tiptap/source-headings'
-import {
-  handleSourceBeforeInput,
-  handleSourceKey,
-} from '@/lib/tiptap/source-input'
+import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
+import { sourcePresentation, SourceHistory } from '@/lib/tiptap/extensions/source-history'
+import { scanInlineSource, sourceDelimiterRanges } from '@/lib/tiptap/inline-source'
+import { registerSourceManager } from '@/lib/tiptap/source-context'
+import { headingPrefixSize } from '@/lib/tiptap/source-headings'
 import { preventLinkNavigation } from '@/lib/tiptap/source-links'
 import {
-  normalizeSourceDocument,
-  normalizeSourceMarks,
+  collapseSourceDocument,
+  reconcileSource,
+  SOURCE_MARK,
+  sourceRuns,
 } from '@/lib/tiptap/source-normalize'
-import { Extension } from '@tiptap/core'
+import { SHELL_PREFIX } from '@cv/core/shell/command'
+import { type Command, Extension, Mark } from '@tiptap/core'
+import type { MarkdownManager } from '@tiptap/markdown'
 import type { Node } from '@tiptap/pm/model'
-import { Plugin, PluginKey, type Selection } from '@tiptap/pm/state'
-import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { Plugin } from '@tiptap/pm/state'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 
-type SourceState = {
-  spans: SourceSpan[]
-  focused: boolean
-  dragging: boolean
-  decorations: DecorationSet
+/** Collapses editable delimiters before block or native formatting commands. */
+export const collapseShownMarkdownSource: Command = ({ editor, tr }) => {
+  if (editor.markdown) reconcileSource(tr, { manager: editor.markdown })
+  return true
 }
-type SourceMeta = { focused?: boolean; dragging?: boolean }
-const sourceKey = new PluginKey<SourceState>('inlineSource')
 
-/** Previews inline Markdown while retaining every editable source character. */
-export const InlineSource = Extension.create<{ sourceLinks: boolean }>({
-  name: 'inlineSource',
-  // Normalize JSON after Markdown and EditableLines have initialized
-  priority: 40,
+/** Uses native marks outside the selection and editable Markdown at the caret. */
+export const InlineSource = Mark.create({
+  name: SOURCE_MARK,
+  priority: 1001,
+  inclusive: true,
 
-  addOptions() {
-    return { sourceLinks: false }
-  },
+  renderHTML: () => ['span', { class: 'markdown-source' }, 0],
 
-  onBeforeCreate() {
-    const manager = this.editor.markdown
-    if (manager) registerSourceManager(this.editor.schema, manager)
-    const content = this.editor.options.content
-    if (content && typeof content !== 'string' && !Array.isArray(content)) {
-      this.editor.options.content = normalizeSourceDocument(
-        this.editor.schema,
-        content,
-        this.options.sourceLinks,
-      )
+  addExtensions: () => [SourceHistory, SourceMigration],
+
+  addKeyboardShortcuts() {
+    const toggle = (name: string) => () => this.editor.chain()
+      .command(collapseShownMarkdownSource).toggleMark(name).run()
+    return {
+      'Mod-b': toggle('bold'),
+      'Mod-i': toggle('italic'),
+      'Mod-e': toggle('code'),
+      'Mod-Shift-s': toggle('strike'),
     }
-  },
-
-  addCommands() {
-    return { unsetAllMarks: () => clearSourceFormatting }
   },
 
   addProseMirrorPlugins() {
     const manager = this.editor.markdown
-    if (!manager) return []
-    const { sourceLinks } = this.options
-    // Only former headings should recover when an edited marker becomes valid.
-    const editedMarkers = new WeakSet<Node>()
-    return [
-      new Plugin<SourceState>({
-        key: sourceKey,
-        state: {
-          init: (_, state) => {
-            const spans = documentSourceSpans(state.doc)
-            return {
-              spans,
-              focused: false,
-              dragging: false,
-              decorations: decorate(state.doc, spans, state.selection, false),
-            }
-          },
-          apply: (tr, prev, _old, state) => {
-            const meta = tr.getMeta(sourceKey) as SourceMeta | undefined
-            const focused = meta?.focused ?? prev.focused
-            const dragging = meta?.dragging ?? prev.dragging
-            const displayChanged = focused !== prev.focused || dragging !== prev.dragging // prettier-ignore
-
-            if (!tr.docChanged && !tr.selectionSet && !displayChanged)
-              return prev
-
-            const spans = tr.docChanged
-              ? documentSourceSpans(state.doc)
-              : prev.spans
-            // Keep native drag coordinates stable until the mouse is released
-            const decorations =
-              dragging && !tr.docChanged
-                ? prev.decorations
-                : decorate(state.doc, spans, state.selection, focused)
-
-            return { spans, focused, dragging, decorations }
-          },
-        },
-        appendTransaction: (transactions, old, state) => {
-          if (!transactions.some((tr) => tr.docChanged)) return null
-          const tr = state.tr
-          updateSourceHeadings(tr, old.doc, transactions, editedMarkers)
-          normalizeSourceMarks(tr, sourceLinks)
-          return tr.docChanged ? tr : null
-        },
-        view: (view) => {
-          const finishDrag = () => {
-            if (sourceKey.getState(view.state)?.dragging) {
-              view.dispatch(
-                view.state.tr.setMeta(sourceKey, { dragging: false }),
-              )
-            }
-          }
-          const doc = view.dom.ownerDocument
-
-          doc.addEventListener('mouseup', finishDrag)
-          doc.addEventListener('dragend', finishDrag)
-          return {
-            destroy: () => {
-              doc.removeEventListener('mouseup', finishDrag)
-              doc.removeEventListener('dragend', finishDrag)
-            },
-          }
-        },
-        props: {
-          decorations: (state) => sourceKey.getState(state)?.decorations,
-          handleKeyDown: (view, event) =>
-            handleSourceKey(view, event, sourceKey.getState(view.state)),
-          handleDOMEvents: {
-            click: preventLinkNavigation,
-            auxclick: preventLinkNavigation,
-            beforeinput: (view, event) =>
-              handleSourceBeforeInput(
-                view,
-                event,
-                sourceKey.getState(view.state),
-              ),
-            mousedown: (view, event) => {
-              if (event.button === 0)
-                view.dispatch(
-                  view.state.tr.setMeta(sourceKey, { dragging: true }),
-                )
-              return false
-            },
-            focus: (view) => {
-              view.dispatch(view.state.tr.setMeta(sourceKey, { focused: true }))
-              return false
-            },
-            blur: (view) => {
-              view.dispatch(
-                view.state.tr.setMeta(sourceKey, {
-                  focused: false,
-                  dragging: false,
-                }),
-              )
-              return false
-            },
-          },
-        },
-      }),
-    ]
+    return manager ? [sourcePlugin(manager, hasShellMode(this.editor))] : []
   },
 })
 
-function decorate(
-  doc: Node,
-  spans: SourceSpan[],
-  selection: Selection,
-  focused: boolean,
-): DecorationSet {
-  const decorations: Decoration[] = []
-  const caret = focused && selection.empty ? selection.from : null
-  let revealedThrough = -1
-
-  for (const span of spans) {
-    if (span.format === 'heading') {
-      const active = focused && selection.from <= span.to
-        && selection.to >= span.from
-      decorations.push(delimiter(span.from, span.contentFrom, active))
-      continue
+const SourceMigration = Extension.create({
+  name: 'markdownSourceMigration',
+  priority: 40,
+  onBeforeCreate() {
+    const { editor } = this
+    const manager = editor.markdown
+    if (!manager) return
+    registerSourceManager(editor.schema, manager)
+    const { content } = editor.options
+    if (content && typeof content !== 'string' && !Array.isArray(content)) {
+      const doc = editor.schema.nodeFromJSON(normalizeParagraphLines(content))
+      editor.options.content = collapseSourceDocument(doc, manager, !isShell(doc, hasShellMode(editor))).toJSON()
     }
-    const selectionTouchesSpan =
-      focused &&
-      (selection.empty
-        ? selection.from > span.from && selection.from < span.to
-        : selection.from < span.to && selection.to > span.from)
-    if (selectionTouchesSpan)
-      revealedThrough = Math.max(revealedThrough, span.to)
+  },
+})
 
-    const revealed = span.format === 'link' || span.to <= revealedThrough
+function hasShellMode(editor: Parameters<Command>[0]['editor']) {
+  return editor.extensionManager.extensions.some((extension) => extension.name === 'shellHighlight')
+}
 
-    decorations.push(
-      Decoration.inline(span.contentFrom, span.contentTo, {
-        class: `md-source-${span.format}`,
-      }),
-    )
+function isShell(doc: Node, shellMode: boolean) {
+  return shellMode && doc.firstChild?.textContent.startsWith(SHELL_PREFIX)
+}
 
-    decorations.push(
-      delimiter(span.from, span.contentFrom, revealed, caret === span.from),
-    )
-    decorations.push(
-      delimiter(span.contentTo, span.to, revealed, caret === span.to),
-    )
+function sourcePlugin(manager: MarkdownManager, shellMode: boolean) {
+  let view: EditorView | null = null
+  let focused = false
+  let mouseSelecting = false
+  const decorationCache = new WeakMap<Node, DecorationSet>()
+  const reconcile = () => {
+    if (view && !view.isDestroyed) view.dispatch(view.state.tr.setSelection(view.state.selection))
   }
+  return new Plugin({
+    appendTransaction(transactions, _, state) {
+      if (mouseSelecting || view?.composing) return null
+      const changes = transactions.filter((tr) => !tr.getMeta(sourcePresentation))
+      if (!changes.some((tr) => tr.docChanged || tr.selectionSet)) return null
+      const literal = isShell(state.doc, shellMode) || changes.some((tr) => tr.getMeta('literalSource'))
+      const tr = reconcileSource(state.tr, {
+        manager,
+        reveal: focused && !literal,
+        revealRanges: true,
+        scanPlainText: !literal && changes.some((tr) => tr.docChanged),
+      })
+      return tr.docChanged ? tr.setMeta(sourcePresentation, true) : null
+    },
+    view(editorView) {
+      view = editorView
+      const target = editorView.dom.ownerDocument.defaultView
+      const release = () => {
+        if (!mouseSelecting) return
+        mouseSelecting = false
+        if (view?.state.selection.empty) reconcile()
+      }
+      for (const event of pointerEnd) target?.addEventListener(event, release)
+      return {
+        destroy() {
+          for (const event of pointerEnd) target?.removeEventListener(event, release)
+          view = null
+        },
+      }
+    },
+    props: {
+      decorations: ({ doc }) => {
+        let decorations = decorationCache.get(doc)
+        if (!decorations) {
+          decorations = decorate(doc, manager)
+          decorationCache.set(doc, decorations)
+        }
+        return decorations
+      },
+      handleDOMEvents: {
+        click: preventLinkNavigation,
+        auxclick: preventLinkNavigation,
+        mousedown: (_, event) => {
+          mouseSelecting = event.button === 0
+          return false
+        },
+        focus: () => {
+          focused = true
+          reconcile()
+          return false
+        },
+        blur: () => {
+          focused = false
+          mouseSelecting = false
+          reconcile()
+          return false
+        },
+      },
+    },
+  })
+}
 
+const pointerEnd = ['mouseup', 'dragstart', 'contextmenu']
+
+function decorate(doc: Node, manager: MarkdownManager): DecorationSet {
+  const decorations: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return
+    const base = pos + 1
+    const prefix = headingPrefixSize(node)
+    if (prefix) decorations.push(delimiter(base, base + prefix))
+    for (const range of sourceRuns(node, base)) {
+      const spans = scanInlineSource(manager, doc.textBetween(range.from, range.to))
+      for (const span of spans) {
+        decorations.push(Decoration.inline(range.from + span.contentFrom, range.from + span.contentTo, {
+          class: `md-source-${span.format}`,
+        }))
+      }
+      for (const { from, to } of sourceDelimiterRanges(spans)) {
+        decorations.push(delimiter(range.from + from, range.from + to))
+      }
+    }
+    return false
+  })
   return DecorationSet.create(doc, decorations)
 }
 
-function delimiter(
-  from: number,
-  to: number,
-  revealed: boolean,
-  atCaret = false,
-): Decoration {
-  const attrs = {
-    class: 'md-source-delimiter',
-    ...(revealed
-      ? {}
-      : { 'data-source-hidden': 'true', 'aria-hidden': 'true' }),
-    ...(atCaret && !revealed ? { 'data-source-caret': 'true' } : {}),
-  }
-  return Decoration.inline(from, to, attrs, { hiddenSource: !revealed })
+function delimiter(from: number, to: number) {
+  return Decoration.inline(from, to, { class: 'md-source-delimiter' })
 }

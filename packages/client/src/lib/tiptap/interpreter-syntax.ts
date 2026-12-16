@@ -121,7 +121,7 @@ export function scanInterpreterSyntax(text: string): SyntaxToken[] {
 
     const bareM = RE_IF_BARE.exec(line.text)
     if (bareM) {
-      pushKeyword(tokens, line, bareM[1], bareM[2])
+      pushKeyword(tokens, line, bareM[1], line.text.slice(bareM[1].length))
       const close = findCloser(lines, i + 1, RE_THEN)
       if (close !== -1) {
         pushBody(tokens, lines, i + 1, close)
@@ -135,7 +135,7 @@ export function scanInterpreterSyntax(text: string): SyntaxToken[] {
 
     const exprM = RE_IF_EXPR.exec(line.text)
     if (exprM) {
-      pushKeyword(tokens, line, exprM[1], exprM[2])
+      pushKeyword(tokens, line, exprM[1], exprM[2] + exprM[3])
       const exprStart =
         line.start + exprM[1].length + exprM[2].length + exprM[3].length
       const expr = exprM[4].trimEnd()

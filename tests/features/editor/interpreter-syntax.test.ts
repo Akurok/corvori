@@ -15,7 +15,7 @@ function slices(text: string): string[] {
 describe('scanInterpreterSyntax', () => {
   test('single-line if with expression', () => {
     expect(slices('#if userCount > 1')).toEqual([
-      'keyword:#if',
+      'keyword:#if ',
       'code:userCount > 1',
     ])
   })
@@ -43,9 +43,9 @@ describe('scanInterpreterSyntax', () => {
     ])
   })
 
-  test('a bare if keyword highlights before its then closer exists', () => {
+  test('a bare if keyword and its spacing highlight before the closer exists', () => {
     expect(slices('#if')).toEqual(['keyword:#if'])
-    expect(slices('#elif')).toEqual(['keyword:#elif'])
+    expect(slices('#elif  ')).toEqual(['keyword:#elif  '])
     // the body is left as prose until #then appears
     expect(slices('#if\nuserCount > 1')).toEqual(['keyword:#if'])
   })
@@ -65,7 +65,7 @@ describe('scanInterpreterSyntax', () => {
   test('body outside the block is left alone', () => {
     const text = '#if x\nplain body {{ user }}\n#endif'
     expect(slices(text)).toEqual([
-      'keyword:#if',
+      'keyword:#if ',
       'code:x',
       'keyword:{{',
       'code: user ',

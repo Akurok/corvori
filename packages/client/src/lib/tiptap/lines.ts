@@ -1,5 +1,6 @@
 import type { Node, ResolvedPos } from '@tiptap/pm/model'
-import type { EditorState } from '@tiptap/pm/state'
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { canSplit } from '@tiptap/pm/transform'
 
 /** A single line within a text block, as its hard breaks delimit it. */
 export type BlockLine = {
@@ -15,13 +16,7 @@ export type PositionRange = { from: number; to: number }
 export type CaretLine = BlockLine & {
   before: string
   after: string
-  /**
-   * The breaks that separate the line from the one above, blank lines
-   * included, or null when the line opens its block.
-   */
-  breakBefore: PositionRange | null
-  /** The same below the line, or null when the line closes its block. */
-  breakAfter: PositionRange | null
+
 }
 
 /**
@@ -78,41 +73,29 @@ export function caretLine(state: EditorState): CaretLine | null {
     ...line,
     before: line.text.slice(0, column),
     after: line.text.slice(column),
-    breakBefore: breakRunBefore(lines, index),
-    breakAfter: breakRunAfter(lines, index),
-  }
-}
-
-/** The run of breaks above `index`, blank lines making it longer than one. */
-function breakRunBefore(
-  lines: BlockLine[],
-  index: number,
-): PositionRange | null {
-  if (index === 0) return null
-  let above = index - 1
-  while (above > 0 && lines[above].text === '') above -= 1
-  return {
-    from: lines[above].start + lines[above].text.length,
-    to: lines[index].start,
-  }
-}
-
-/** The run of breaks below `index`. */
-function breakRunAfter(
-  lines: BlockLine[],
-  index: number,
-): PositionRange | null {
-  const last = lines.length - 1
-  if (index === last) return null
-  let below = index + 1
-  while (below < last && lines[below].text === '') below += 1
-  return {
-    from: lines[index].start + lines[index].text.length,
-    to: lines[below].start,
   }
 }
 
 /** Whether the position sits in a paragraph the document holds directly. */
 export function inTopLevelParagraph($pos: ResolvedPos): boolean {
   return $pos.depth === 1 && $pos.parent.type.name === 'paragraph'
+}
+
+/** Splits prose at the caret and puts each inserted line in its own paragraph. */
+export function insertParagraphLines(
+  tr: Transaction,
+  from: number,
+  lines: readonly string[],
+): boolean {
+  const { paragraph } = tr.doc.type.schema.nodes
+  const types = [{ type: paragraph }]
+  if (!lines.length || !canSplit(tr.doc, from, 1, types)) return false
+
+  // Split from the end so the last new paragraph takes the existing suffix.
+  for (const line of [...lines].reverse()) {
+    tr.split(from, 1, types)
+    if (line) tr.insertText(line, from + 2)
+  }
+  tr.setSelection(TextSelection.create(tr.doc, from + 2 + lines[0].length))
+  return true
 }

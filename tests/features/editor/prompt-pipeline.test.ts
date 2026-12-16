@@ -1,6 +1,6 @@
 /// <reference types="bun-types" />
 import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
-import { LineBreaks } from '@/lib/tiptap/extensions/line-breaks'
+import { BlockNewline } from '@/lib/tiptap/extensions/line-breaks'
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
 import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
 import { evaluate } from '@cv/core/interpreter/evaluate'
@@ -24,7 +24,7 @@ function open(): Editor {
       StarterKit.configure({ codeBlock: false }),
       Markdown,
       InterpreterInput,
-      LineBreaks,
+      BlockNewline,
     ],
     content: '',
     contentType: 'markdown',
@@ -65,7 +65,7 @@ function reopen(markdown: string): string {
       StarterKit.configure({ codeBlock: false }),
       Markdown,
       InterpreterInput,
-      LineBreaks,
+      BlockNewline,
     ],
     content: markdown,
     contentType: 'markdown',

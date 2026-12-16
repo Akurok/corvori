@@ -2,23 +2,24 @@ import { expect, type Locator, test } from '@playwright/test'
 import type { Editor } from '@tiptap/core'
 import sharp from 'sharp'
 
-async function caretClip(editor: Locator, offset: number) {
-  return editor.evaluate((element: HTMLElement & { editor?: Editor }, pos) => {
+import { openMarkdownEditor, setBlockCaret, setMarkdown } from './markdown-editor-fixtures'
+
+async function caretClip(editor: Locator, block: number, offset: number) {
+  await setBlockCaret(editor, block, offset)
+  return editor.evaluate((element: HTMLElement & { editor?: Editor }) => {
     const current = element.editor!
-    current.view.focus()
-    current.commands.setTextSelection(pos)
-    const { left, top } = current.view.coordsAtPos(pos)
+    const { left, top } = current.view.coordsAtPos(current.state.selection.head)
     return {
-      x: Math.floor(left) - 6,
-      y: Math.floor(top) - 14,
+      x: Math.max(0, Math.floor(left) - 6),
+      y: Math.max(0, Math.floor(top) - 14),
       width: 12,
       height: 50,
     }
-  }, offset)
+  })
 }
 
-async function paintedHeight(editor: Locator, offset: number) {
-  const clip = await caretClip(editor, offset)
+async function paintedHeight(editor: Locator, block: number, offset: number) {
+  const clip = await caretClip(editor, block, offset)
   await editor.page().evaluate(() => new Promise(resolve => {
     requestAnimationFrame(() => requestAnimationFrame(resolve))
   }))
@@ -47,55 +48,38 @@ async function paintedHeight(editor: Locator, offset: number) {
   return height
 }
 
-test('message caret has a consistent height across text and hard breaks', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/?fixture=script-menus&message=Plain%0A%0ASecond%0AThird')
-  await page.getByRole('button', { name: 'Start editing' }).click()
-  const editor = page.locator('[data-slot="text-block"] .ProseMirror')
-  await expect(editor).toBeFocused()
-  await page.addStyleTag({
-    content: `
-    .ProseMirror { color: #ff00ff; }
-    .ProseMirror p { color: black; }
-    .ProseMirror:not([data-prose-caret]) p { caret-color: #ff00ff; }
-  `,
+async function caretFontHeight(editor: Locator, block: number, offset: number) {
+  await setBlockCaret(editor, block, offset)
+  return editor.evaluate((element) => {
+    const selection = element.ownerDocument.getSelection()
+    const anchor = selection?.anchorNode
+    const container = anchor instanceof HTMLElement ? anchor : anchor?.parentElement
+    if (!selection?.isCollapsed || !container || !element.contains(container)) return 0
+    const { fontSize, fontFamily } = getComputedStyle(container)
+    const context = document.createElement('canvas').getContext('2d')!
+    context.font = `${fontSize} ${fontFamily}`
+    const { fontBoundingBoxAscent, fontBoundingBoxDescent } = context.measureText('M')
+    return fontBoundingBoxAscent + fontBoundingBoxDescent
   })
+}
 
-  const firstLine = await paintedHeight(editor, 2)
-  for (const offset of [7, 9, 16]) {
-    const height = await paintedHeight(editor, offset)
-    expect(Math.abs(height - firstLine),
-      `caret at offset ${offset}: ${height}px vs ${firstLine}px`)
-      .toBeLessThanOrEqual(1)
-  }
-  await page.keyboard.insertText('X')
-  await expect(editor.locator('p')).toContainText('TXhird')
-})
-
-test('the painted caret stays visible while typing and blinks after a pause', async ({ page }) => {
-  await page.clock.install()
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.goto('/?fixture=script-menus&message=First%0ASecond')
-  await page.getByRole('button', { name: 'Start editing' }).click()
-  const editor = page.locator('[data-slot="text-block"] .ProseMirror')
-  await expect(editor).toHaveAttribute('data-prose-caret')
-  await page.clock.pauseAt(new Date(Date.now() + 1_000))
-
-  const animation = () => editor.evaluate(element => {
-    const style = getComputedStyle(element, '::after')
-    return {
-      name: style.animationName,
-      duration: style.animationDuration,
-      opacity: style.opacity,
+for (const surface of ['composer', 'prompt', 'plan', 'message'] as const) {
+  test(`${surface} uses a consistent native caret height`, async ({ page, browserName }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const editor = await openMarkdownEditor(page, surface)
+    await setMarkdown(editor, 'Plain text\n\n**Formatted** text\nLast line')
+    await page.addStyleTag({
+      content: '.ProseMirror, .ProseMirror * { caret-color: #ff00ff; }',
+    })
+    // Firefox's page screenshots omit the painted caret.
+    const measure = browserName === 'firefox' ? caretFontHeight : paintedHeight
+    const baseline = await measure(editor, 0, 3)
+    expect(baseline).toBeGreaterThan(0)
+    for (const [block, offset] of [[1, 0], [2, 4], [3, 5]]) {
+      const height = await measure(editor, block, offset)
+      expect(Math.abs(height - baseline),
+        `paragraph ${block}: ${height}px vs ${baseline}px`)
+        .toBeLessThanOrEqual(1)
     }
   })
-  expect(await animation()).toMatchObject({ name: 'blink', duration: '1.2s' })
-
-  for (const letter of 'abc') {
-    await page.keyboard.insertText(letter)
-    await page.clock.runFor(250)
-    expect(await animation()).toMatchObject({ name: 'none', opacity: '1' })
-  }
-  await page.clock.runFor(250)
-  expect(await animation()).toMatchObject({ name: 'blink', duration: '1.2s' })
-})
+}

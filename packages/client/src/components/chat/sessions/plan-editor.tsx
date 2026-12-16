@@ -1,24 +1,16 @@
-import {
-  EditorScrollArea,
-  FullscreenEditor,
-  codeEditorVariants,
-  fullscreenFill,
-} from '@/components/ui'
+import { codeEditorVariants, EditorScrollArea, FullscreenEditor, fullscreenFill } from '@/components/ui'
 import { useMathMode } from '@/hooks/chat'
 import { useEditorBaseline } from '@/hooks/editor-baseline'
 import type { MathMode } from '@/lib/chat'
 import { normalizeMathDelimiters } from '@/lib/markdown/helpers'
 import { setEditorMathMode } from '@/lib/tiptap/decorations'
-import { editorKit } from '@/lib/tiptap/kit'
-import { pasteTextLines } from '@/lib/tiptap/paste'
-import {
-  serializeDocumentToMarkdown,
-  setEditorMarkdown,
-} from '@/lib/tiptap/serialize'
+import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
+import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
+import { readMarkdownDocument, serializeDocumentToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
 import { cn } from '@/lib/utils'
 import type { JSONContent } from '@tiptap/core'
-import { type Editor, useEditor } from '@tiptap/react'
-import { useEffect, useImperativeHandle, useRef } from 'react'
+import { useEditor } from '@tiptap/react'
+import { useEffect, useImperativeHandle } from 'react'
 
 /**
  * What the editor holds, in both the forms it is needed in: markdown to save
@@ -64,15 +56,7 @@ export function PlanEditor({
   ref,
 }: PlanEditorProps) {
   const mathMode = useMathMode()
-  const editorRef = useRef<Editor | null>(null)
-  const onChangeRef = useRef(onChange)
-  const onSaveRef = useRef(onSave)
   const baseline = useEditorBaseline(onBaseline)
-
-  useEffect(() => {
-    onChangeRef.current = onChange
-    onSaveRef.current = onSave
-  })
 
   const editor = useEditor({
     extensions: editorKit({ math: mathMode, tables: true }),
@@ -86,29 +70,24 @@ export function PlanEditor({
       baseline(e)
     },
     onUpdate({ editor: e }) {
-      onChangeRef.current({
+      onChange({
         markdown: serializeDocumentToMarkdown(e),
-        doc: e.getJSON(),
+        doc: readMarkdownDocument(e).toJSON(),
       })
     },
-    editorProps: {
+    editorProps: markdownEditorProps({
       attributes: {
-        'data-slot': 'editor',
         class: 'min-h-full',
       },
       handleKeyDown: (_view, event) => {
-        const save =
-          event.key.toLowerCase() === 's' && (event.metaKey || event.ctrlKey)
-        if (!save || !onSaveRef.current) return false
+        const save = event.key.toLowerCase() === 's' && !event.shiftKey
+          && (event.metaKey || event.ctrlKey)
+        if (!save || !onSave) return false
         event.preventDefault()
-        onSaveRef.current()
+        onSave()
         return true
       },
-      handlePaste: (_view, event) => {
-        const current = editorRef.current
-        return current ? pasteTextLines(current, event) : false
-      },
-    },
+    }),
   })
 
   useImperativeHandle(
@@ -125,14 +104,13 @@ export function PlanEditor({
   )
 
   useEffect(() => {
-    editorRef.current = editor
     if (editor) setEditorMathMode(editor, mathMode)
   }, [editor, mathMode])
 
   return (
     <FullscreenEditor id={fullscreenId}>
       <div
-        data-slot="editor-container"
+        data-slot='editor-container'
         className={cn(
           codeEditorVariants({ variant: 'default' }),
           fullscreenFill,
@@ -140,9 +118,7 @@ export function PlanEditor({
       >
         <EditorScrollArea
           editor={editor}
-          toolbar={
-            <FullscreenEditor.Toolbar>{toolbar}</FullscreenEditor.Toolbar>
-          }
+          toolbar={<FullscreenEditor.Toolbar>{toolbar}</FullscreenEditor.Toolbar>}
         />
       </div>
     </FullscreenEditor>
@@ -154,6 +130,6 @@ function forEditor(
   mathMode: MathMode,
 ): string | JSONContent {
   return typeof content !== 'string' || mathMode === 'off'
-    ? content
+    ? typeof content === 'string' ? content : normalizeParagraphLines(content)
     : normalizeMathDelimiters(content)
 }

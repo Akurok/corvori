@@ -4,7 +4,7 @@ import { optimisticallyRespondApproval } from '@/lib/chat/approval-optimistic'
 import { createTextDraftStore } from '@/lib/chat/text-draft-store'
 import { type ApprovalAction, buildApprovalActions } from '@/lib/chat/tool-approval-policy'
 import { toastError } from '@/lib/notifications'
-import { serializeBlocksToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
+import { serializeDocumentToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
 import { api } from '@cv/convex/_generated/api'
 import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
 import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
@@ -155,7 +155,7 @@ export function useToolApprovalPicker({
     responding.current = true
     try {
       const editor = noteEditorRef.current
-      const note = (editor ? serializeBlocksToMarkdown(editor) : notes.read(key)).trim()
+      const note = (editor ? serializeDocumentToMarkdown(editor) : notes.read(key)).trim()
       const childSessionId = childApproval?.sessionId
         ?? (session.parent ? session._id : undefined)
       await approveTool({
@@ -189,7 +189,7 @@ export function useToolApprovalPicker({
       const saved = notes.read(key)
       if (saved) setEditorMarkdown(editor, saved)
       editor.on('update', () => {
-        notes.write(key, serializeBlocksToMarkdown(editor))
+        notes.write(key, serializeDocumentToMarkdown(editor))
       })
     },
     [key, notes],

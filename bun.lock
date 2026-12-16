@@ -69,6 +69,7 @@
         "js-tiktoken": "^1.0.21",
         "katex": "^0.19.1",
         "linkedom": "^0.18.15",
+        "marked": "^17.0.6",
         "mime-types": "^3.0.2",
         "modern-gif": "^2.1.0",
         "moment-timezone": "^0.6.6",

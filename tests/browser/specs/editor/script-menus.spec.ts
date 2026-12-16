@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
+import { openMarkdownEditor, pasteExternalText } from './markdown-editor-fixtures'
+
 async function mockClipboard(page: Page) {
   await page.addInitScript(() => {
     let clipboard = ''
@@ -93,7 +95,7 @@ test('the editor menu runs scripts on the selection and opens the script manager
   await expect(editor).toBeFocused()
   await editor.click({ button: 'right', modifiers: ['Shift'] })
   await expect(menu).toHaveCount(0)
-  await editor.press('ArrowLeft')
+  await editor.click()
   await editor.click({ button: 'right' })
   await expect(menu.getByRole('menuitem')).toHaveText([
     'Scripts',
@@ -225,6 +227,72 @@ test('copies the browser selection inside and outside the message', async ({ pag
   expect(await readClipboard()).toBe(spanningText)
 })
 
+for (const shape of ['checklist and image', 'single image'] as const) {
+  test(`Copy Message preserves a ${shape} through Composer paste and send`, async ({ page }) => {
+    await mockClipboard(page)
+    const imageUrl = new URL('/favicon.png', page.url()).href
+    const image = `![Sample image](${imageUrl} "Sample title")`
+    const checklist = '- [x] Write the article\n- [ ] Add images\n- [ ] Publish'
+    const withChecklist = shape === 'checklist and image'
+    const markdown = withChecklist
+      ? `${checklist}\n\n[Example](https://example.test)\n${image}`
+      : image
+    await page.goto(`/?fixture=script-menus&message=${encodeURIComponent(markdown)}`)
+
+    await page.getByTestId('message').click({
+      button: 'right',
+      position: { x: 8, y: 8 },
+    })
+    await page.getByRole('menuitem', { name: 'Copy Message', exact: true }).click()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied).toBe(markdown)
+
+    const editor = await openMarkdownEditor(page, 'composer')
+    await editor.click()
+    await pasteExternalText(editor, copied)
+    await editor.press('Enter')
+
+    const sent = page.locator('[data-slot="message-row"][data-message-id^="sent-"]')
+    await expect(sent.first()).toBeVisible()
+    await page.getByRole('button', { name: 'Copy message', exact: true }).last().click()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown)
+    const sentImage = sent.getByRole('img', { name: 'Sample image' })
+    await expect(sentImage).toBeVisible()
+    await expect(sentImage).toHaveAttribute('src', imageUrl)
+    await expect(sentImage).toHaveAttribute('title', 'Sample title')
+    if (withChecklist) {
+      await expect(sent.getByRole('checkbox', { checked: true })).toHaveCount(1)
+      await expect(sent.getByRole('checkbox', { checked: false })).toHaveCount(2)
+    }
+  })
+}
+
+test('dragging over rendered tasks selects the checkbox symbols', async ({ page }) => {
+  await mockClipboard(page)
+  const markdown = '- [x] Write the article\n- [ ] Add images'
+  await page.goto(`/?fixture=script-menus&message=${encodeURIComponent(markdown)}`)
+  const message = page.getByTestId('message')
+  const checked = message.getByRole('checkbox', { checked: true })
+  const finish = message.getByText('Add images', { exact: false })
+  await expect(checked).toBeVisible()
+  await expect(checked).toBeDisabled()
+  const start = (await checked.boundingBox())!
+  const end = (await finish.boundingBox())!
+  await page.mouse.move(start.x + 1, start.y + start.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(end.x + end.width - 1, end.y + end.height / 2, { steps: 10 })
+  await page.mouse.up()
+
+  const selected = await page.evaluate(() => getSelection()?.toString())
+  expect(selected).toMatch(/☑ Write the article\s+☐ Add images/)
+  await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2, {
+    button: 'right',
+  })
+  await page.getByRole('menuitem', { name: 'Copy Selection', exact: true }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText()))
+    .toMatch(/☑ Write the article\s+☐ Add images/)
+})
+
 test('app text selection and element dragging are opt-in', async ({ page }) => {
   await page.goto(
     '/?fixture=script-menus&message=%5BExample%5D(https%3A%2F%2Fexample.com)',
@@ -265,19 +333,10 @@ test('pasting external text into a message keeps its editable blank lines on sav
   await expect(editor).toBeFocused()
   await editor.press('ControlOrMeta+a')
   const source = 'First line\ncontinued\n\nSecond paragraph\n\n\n\nThird paragraph'
-  await editor.evaluate((element, text) => {
-    const clipboardData = new DataTransfer()
-    clipboardData.setData('text/plain', text.replaceAll('\n', '\r\n'))
-    element.dispatchEvent(
-      new ClipboardEvent('paste', {
-        clipboardData,
-        bubbles: true,
-        cancelable: true,
-      }),
-    )
-  }, source)
+  await pasteExternalText(editor, source.replaceAll('\n', '\r\n'))
 
-  await expect(editor.locator('br')).toHaveCount(7)
+  await expect(editor.locator('p:has(> br.ProseMirror-trailingBreak:only-child)'))
+    .toHaveCount(4)
   await editor.press('ControlOrMeta+s')
   const saved = page.getByLabel('Saved message markdown')
   await expect.poll(() => saved.textContent()).toBe(source)
@@ -297,7 +356,8 @@ test('Paste reads the clipboard through the existing multiline paste handler', a
   await editor.press('ControlOrMeta+a')
   await editor.click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Paste', exact: true }).click()
-  await expect(editor.locator('br')).toHaveCount(3)
+  await expect(editor.locator('p:has(> br.ProseMirror-trailingBreak:only-child)'))
+    .toHaveCount(1)
   await editor.press('ControlOrMeta+s')
   await expect
     .poll(() => page.getByLabel('Saved message markdown').textContent())

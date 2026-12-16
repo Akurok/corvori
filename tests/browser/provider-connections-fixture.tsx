@@ -9,11 +9,13 @@ import { ModelSettings } from '@/components/chat/entities/user/model-settings'
 import type { SettingsFormValues } from '@/components/chat/entities/user/settings-schema'
 import { defaultSettingsValues } from '@/components/chat/entities/user/user-settings-values'
 import { ModelPicker } from '@/components/chat/models/model-picker'
+import { PromptEditor } from '@/components/chat/prompts/prompt-editor'
 import { ChatAgentPicker } from '@/components/chat/sessions/chat-agent-picker'
 import { Input, RippleButton, SettingsList } from '@/components/ui'
 import '@/globals.css'
 import { useAgentSettingsPersistence } from '@/hooks/chat/agent-settings-save'
 import { useUserSettingsPersistence } from '@/hooks/chat/user-settings-persistence'
+import { newPrompt } from '@/lib/chat/prompts'
 import { providerForm } from '@/lib/provider-settings'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -29,16 +31,37 @@ import {
 } from './provider-connections-client'
 
 export function ProviderConnectionsFixture() {
+  const params = new URLSearchParams(location.search)
+  const agentPrompt = params.get('agentPrompt')
   return (
     <ConvexProvider client={providerConnectionsClient}>
       <ConvexQueryCacheProvider>
-        {new URLSearchParams(location.search).has('agentOverrides') ? (
+        {agentPrompt !== null ? (
+          <AgentPrompt content={agentPrompt} />
+        ) : params.has('agentOverrides') ? (
           <AgentOverrides />
         ) : (
           <Settings />
         )}
       </ConvexQueryCacheProvider>
     </ConvexProvider>
+  )
+}
+
+function AgentPrompt({ content }: { content: string }) {
+  const [prompt, setPrompt] = useState(() => newPrompt({ content }))
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Edit agent prompt</button>
+      <PromptEditor
+        prompt={prompt}
+        open={open}
+        onOpenChange={setOpen}
+        onSave={(saved) => setPrompt((current) => ({ ...current, ...saved }))}
+      />
+      <output aria-label="Saved agent prompt">{prompt.content}</output>
+    </>
   )
 }
 

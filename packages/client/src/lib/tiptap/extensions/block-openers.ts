@@ -1,140 +1,78 @@
 import { inSourceCode } from '@/lib/tiptap/inline-source'
-import {
-  type PositionRange,
-  caretLine,
-  inTopLevelParagraph,
-} from '@/lib/tiptap/lines'
+import { inTopLevelParagraph } from '@/lib/tiptap/lines'
 import { sourceCodeManager } from '@/lib/tiptap/source-context'
 import { Extension } from '@tiptap/core'
-import {
-  type EditorState,
-  Plugin,
-  PluginKey,
-  TextSelection,
-  type Transaction,
-} from '@tiptap/pm/state'
+import { Plugin, TextSelection, type EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
 
-/** Line contents that open a block. */
+const CODE_FENCE = /^(?:```|~~~)([^\s`~]*)[ \t]*$/
+
 const BLOCK_OPENERS = [
-  /^#{1,6}\s$/, // heading
-  /^\s*>\s$/, // blockquote
-  /^\s*[-+*]\s$/, // bullet list
-  /^\d+\.\s$/, // ordered list
-  /^(?:```|~~~)[a-z]*[\s\n]$/, // code block
-  /^(?:---|—-|___\s|\*\*\*\s)$/, // horizontal rule
+  /^#{1,6}\s$/,
+  /^\s*>\s$/,
+  /^\s*[-+*]\s$/,
+  /^\d+\.\s$/,
+  /^(?:---|—-|___\s|\*\*\*\s)$/,
 ]
 
-/** Opens blocks after line break without needing a hard break. */
+/** Opens fenced code as soon as the third backtick is typed. */
 export const BlockOpeners = Extension.create({
   name: 'blockOpeners',
-  // Above LineBreaks
   priority: 160,
 
-  addKeyboardShortcuts() {
-    return {
-      'Shift-Enter': () => openLineBlock(this.editor),
-    }
-  },
-
   addProseMirrorPlugins() {
-    return [
-      new Plugin({
-        key: new PluginKey('blockOpeners'),
-        props: { handleTextInput: openBlock },
-      }),
-    ]
+    return [new Plugin({
+      props: {
+        handleTextInput: (view, from, to, text) =>
+          from === to && text === '`' && openCodeFence(view, text),
+      },
+    })]
   },
 })
 
-/** Opens the block and reports whether it opened. */
+/** Opens a fence or offers a completed line opener to native input rules. */
 export function openLineBlock(editor: Editor): boolean {
   const { state, view } = editor
   if (!opensBlock(state, '\n')) return false
+  if (openCodeFence(view)) return true
 
-  const tr = promoteLine(state)
-  if (tr) view.dispatch(tr)
-
-  return offerToRules(view, ' ')
+  const caret = state.selection.from
+  const insert = () => state.tr.insertText(' ', caret)
+  return view.someProp('handleTextInput', (handler) =>
+    handler(view, caret, caret, ' ', insert),
+  ) === true
 }
 
-/** Whether typing `typed` at the caret completes a block opener. */
+/** Whether typing at this position would complete a Markdown block opener. */
 export function opensBlock(state: EditorState, typed: string): boolean {
   const { $from, empty } = state.selection
-  if (!empty) return false
-  if (!inTopLevelParagraph($from)) return false
+  if (!empty || !inTopLevelParagraph($from)) return false
   if (inSourceCode($from, sourceCodeManager(state))) return false
 
-  const line = caretLine(state)
-  if (!line) return false
-
-  const text = line.before + typed
-  return BLOCK_OPENERS.some((opener) => opener.test(text))
-}
-
-/**
- * Turns the breaks around the caret's line into paragraph splits, leaving the
- * line as a text block of its own with the caret still on it.
- * Returns null when the line is already the whole block.
- */
-function promoteLine(state: EditorState): Transaction | null {
-  const line = caretLine(state)
-  if (!line || (!line.breakBefore && !line.breakAfter)) return null
-
-  const tr = state.tr
-  // Below first, so that the split above leaves its positions alone
-  if (line.breakAfter) splitAtBreaks(tr, line.breakAfter)
-  if (line.breakBefore) splitAtBreaks(tr, line.breakBefore)
-
-  // A split leaves two positions where the breaks it replaces were
-  const { breakBefore } = line
-  const shift = breakBefore ? breakBefore.to - breakBefore.from : 0
-  tr.setSelection(TextSelection.create(tr.doc, state.selection.from + shift))
-  return tr
-}
-
-/** Replaces each break with a paragraph split, preserving blank lines. */
-function splitAtBreaks(tr: Transaction, breaks: PositionRange): void {
-  const count = breaks.to - breaks.from
-  tr.delete(breaks.from, breaks.to)
-  for (let index = 0; index < count; index++) {
-    tr.split(breaks.from + index * 2)
+  const before = $from.parent.textBetween(0, $from.parentOffset)
+  const input = before + typed
+  if ($from.parentOffset === $from.parent.content.size) {
+    const fence = typed === '\n' ? before : input
+    if (CODE_FENCE.test(fence)) return true
   }
+  return BLOCK_OPENERS.some((opener) => opener.test(input))
 }
 
-/** Promotes the caret's line when the typed character completes an opener. */
-function openBlock(
-  view: EditorView,
-  from: number,
-  to: number,
-  text: string,
-): boolean {
-  if (from !== to || text.length !== 1) return false
-
+function openCodeFence(view: EditorView, typed = ''): boolean {
   const { state } = view
-  if (!opensBlock(state, text)) return false
+  const { $from, empty } = state.selection
+  if (!empty || !inTopLevelParagraph($from) || view.composing) return false
+  if ($from.parentOffset !== $from.parent.content.size) return false
+  const match = CODE_FENCE.exec($from.parent.textContent + typed)
+  const type = state.schema.nodes.codeBlock
+  if (!match || !type) return false
 
-  // Without a promotion the input rule matches the line on its own
-  const tr = promoteLine(state)
-  if (!tr) return false
-
-  view.dispatch(tr)
-  if (!offerToRules(view, text)) {
-    view.dispatch(view.state.tr.insertText(text))
-  }
+  const start = $from.before()
+  const tr = state.tr.replaceWith(start, $from.after(), type.create({
+    language: match[1] || null,
+  }))
+  tr.setSelection(TextSelection.create(tr.doc, start + 1))
+  view.dispatch(tr.scrollIntoView())
   return true
-}
-
-/**
- * Offers `text` to the input rules at the caret, the way the browser offers a
- * character it is about to type, and reports whether it was handled.
- */
-function offerToRules(view: EditorView, text: string): boolean {
-  const caret = view.state.selection.from
-  const insert = () => view.state.tr.insertText(text, caret)
-  const handled = view.someProp('handleTextInput', (handler) =>
-    handler(view, caret, caret, text, insert),
-  )
-  return handled === true
 }

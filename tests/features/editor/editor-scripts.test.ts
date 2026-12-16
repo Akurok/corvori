@@ -22,11 +22,11 @@ afterEach(() => {
 })
 
 const cases = [
-  ['selection', 'first\nmle\nlast', 'first\nmle\nlast'],
-  ['paragraph', 'first\nlast', ''],
+  ['selection', 'first\n\nmle\n\nlast', 'first\nmle\nlast'],
+  ['paragraph', 'first\n\n\nlast', ''],
   ['message', '', ''],
-  ['toEnd', 'first\nm', 'first\nm'],
-  ['toStart', 'le\nlast', 'le\nlast'],
+  ['toEnd', 'first\n\nm', 'first\nm'],
+  ['toStart', 'le\n\nlast', 'le\nlast'],
 ] as const
 
 function selectedEditor(codeBlock: boolean): Editor {
@@ -38,7 +38,7 @@ function selectedEditor(codeBlock: boolean): Editor {
     contentType: 'markdown',
   })
   // Select "idd" within the middle line or paragraph.
-  const from = codeBlock ? 8 : 9
+  const from = codeBlock ? 8 : 11
   editor.commands.setTextSelection({ from, to: from + 3 })
   return editor
 }
@@ -61,11 +61,11 @@ for (const codeBlock of [false, true]) {
     }
 
     test.each([
-      ['selection', 'first\nmXle\nlast', 'first\nmXle\nlast'],
-      ['paragraph', 'first\nX\nlast', 'X'],
+      ['selection', 'first\n\nmXle\n\nlast', 'first\nmXle\nlast'],
+      ['paragraph', 'first\n\nX\n\nlast', 'X'],
       ['message', 'X', 'X'],
-      ['toEnd', 'first\nm\nX', 'first\nmX'],
-      ['toStart', 'X\nle\nlast', 'Xle\nlast'],
+      ['toEnd', 'first\n\nm\nX', 'first\nmX'],
+      ['toStart', 'X\nle\n\nlast', 'Xle\nlast'],
     ])('replaces the %s scope', (scope, markdown, plain) => {
       const editor = selectedEditor(codeBlock)
       applyScript(editor, `return replace('${scope}', 'X')`)
@@ -80,7 +80,7 @@ for (const codeBlock of [false, true]) {
 test('continues to replace the selection when returning a string', () => {
   const editor = selectedEditor(false)
   applyScript(editor, 'return text.toUpperCase()')
-  expect(editor.getText({ blockSeparator: '\n' })).toBe('first\nmIDDle\nlast')
+  expect(editor.getText({ blockSeparator: '\n' })).toBe('first\n\nmIDDle\n\nlast')
 })
 
 test('coerces replacement values to strings', () => {
@@ -97,7 +97,7 @@ test.each(['', "'unknown'"])(
     try {
       applyScript(editor, `return replace(${argument})`)
       expect(editor.getText({ blockSeparator: '\n' })).toBe(
-        'first\nmiddle\nlast',
+        'first\n\nmiddle\n\nlast',
       )
       expect(error).toHaveBeenCalled()
     } finally {

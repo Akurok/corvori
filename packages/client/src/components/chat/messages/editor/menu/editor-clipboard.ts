@@ -31,13 +31,16 @@ export async function pasteIntoEditor(editor: Editor) {
     const clipboardData = new DataTransfer()
     clipboardData.setData('text/plain', text)
     if (html) clipboardData.setData('text/html', html)
-    editor.view.dom.dispatchEvent(
-      new ClipboardEvent('paste', {
-        bubbles: true,
-        cancelable: true,
-        clipboardData,
-      }),
-    )
+    const event = new ClipboardEvent('paste', {
+      bubbles: true,
+      cancelable: true,
+      clipboardData,
+    })
+    // Firefox can omit the data provided to a synthetic clipboard event.
+    if (!event.clipboardData?.types.length) {
+      Object.defineProperty(event, 'clipboardData', { value: clipboardData })
+    }
+    editor.view.dom.dispatchEvent(event)
   })
   if (!pasted) toast.info('Press Ctrl+V or ⌘V to paste')
 }

@@ -268,7 +268,7 @@ test('restoring a failed pending message preserves duplicate occurrence IDs and 
 
 test('inserting one duplicate text paste uses its own position and preserves the other', async () => {
   editor = new Editor({
-    extensions: editorKit({ collapseBlocks: true }),
+    extensions: editorKit(),
     content: 'abcdefghij',
     contentType: 'markdown',
   })

@@ -1,7 +1,8 @@
 import { separateQuoteLines } from '@/lib/markdown/blockquote'
-import { keepMarksOnOneLine } from '@/lib/tiptap/markdown-lines'
-import type { MarkdownToken } from '@tiptap/core'
+import { keepMarksOnOneLine, normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
+import type { JSONContent, MarkdownToken } from '@tiptap/core'
 import { MarkdownManager, Markdown as TiptapMarkdown } from '@tiptap/markdown'
+import { Marked, type marked } from 'marked'
 
 type TextEncoder = { encodeTextForMarkdown: (text: string) => string }
 
@@ -9,7 +10,12 @@ type TokenParser = {
   parseTokens: (
     tokens: MarkdownToken[],
     implicitParagraphs?: boolean,
-  ) => unknown
+  ) => JSONContent[]
+  createImplicitEmptyParagraphsFromSpace: (
+    token: MarkdownToken,
+    previous: number,
+    next: number,
+  ) => JSONContent[]
 }
 
 type HtmlDetector = {
@@ -54,8 +60,10 @@ function extractAbsorbedBlankLines(tokens: MarkdownToken[]): MarkdownToken[] {
     const absorbed = raw.match(TRAILING_BLANK_LINES)
     if (!absorbed) return [token]
 
+    const rawEnd = raw.length - absorbed[0].length
+    const text = token.type === 'html' ? token.text?.trimEnd() : token.text
     return [
-      { ...token, raw: raw.slice(0, -absorbed[0].length) },
+      { ...token, text, raw: raw.slice(0, rawEnd) },
       { type: 'space', raw: absorbed[0] } as MarkdownToken,
     ]
   })
@@ -93,9 +101,25 @@ keepHtmlLiteral(MarkdownManager.prototype)
 recoverAbsorbedBlankLines(MarkdownManager.prototype)
 keepMarksOnOneLine(MarkdownManager.prototype)
 
+const parser = MarkdownManager.prototype as unknown as TokenParser
+parser.createImplicitEmptyParagraphsFromSpace = (token, previous, next) => {
+  const breaks = token.raw?.match(/\n/g)?.length ?? 0
+  return blankParagraphs(breaks - (previous < 0 || next < 0 ? 0 : 1))
+}
+
+function blankParagraphs(count: number): JSONContent[] {
+  return Array.from({ length: count }, () => ({ type: 'paragraph' }))
+}
+
 const parse = MarkdownManager.prototype.parse
 MarkdownManager.prototype.parse = function (markdown) {
-  return parse.call(this, separateQuoteLines(markdown))
+  const source = markdown.replace(/\r\n?/g, '\n')
+  const trailing = source.match(/(?:\n[^\S\n]*)+$/)?.[0] ?? ''
+  const body = source.slice(0, source.length - trailing.length)
+  const doc = parse.call(this, separateQuoteLines(body))
+  const blanks = blankParagraphs(trailing.split('\n').length - 1)
+  if (blanks.length && !doc.content?.length) blanks.unshift({ type: 'paragraph' })
+  return normalizeParagraphLines({ ...doc, content: [...doc.content ?? [], ...blanks] })
 }
 
 /**
@@ -105,4 +129,12 @@ MarkdownManager.prototype.parse = function (markdown) {
  * Editors must import this rather than `@tiptap/markdown`'s extension to make
  * use of the patches above.
  */
-export const Markdown = TiptapMarkdown
+export const Markdown = TiptapMarkdown.extend({
+  addOptions() {
+    return {
+      ...this.parent?.(),
+      // A shared lexer would retain tokenizers from the last editor that opened.
+      marked: new Marked() as unknown as typeof marked,
+    }
+  },
+})

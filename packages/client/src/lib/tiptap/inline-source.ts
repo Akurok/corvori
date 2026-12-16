@@ -4,8 +4,6 @@ import type { PositionRange } from '@/lib/tiptap/lines'
 import { headingPrefixSize } from '@/lib/tiptap/source-headings'
 import { linkLabelRange } from '@/lib/tiptap/source-links'
 import type {
-  JSONContent,
-  MarkdownParseHelpers,
   MarkdownToken,
 } from '@tiptap/core'
 import type { MarkdownManager } from '@tiptap/markdown'
@@ -26,6 +24,9 @@ export type SourceSpan = {
   to: number
   contentFrom: number
   contentTo: number
+  href?: string
+  title?: string | null
+  linkStyle?: string
 }
 
 /** Returns the delimiter characters, including code span padding. */
@@ -57,21 +58,6 @@ export function inlineTokens(
   text: string,
 ): MarkdownToken[] {
   return (manager as unknown as InlineLexer).tokenizeInline(text)
-}
-
-/** Keeps delimiters while allowing links and other inline children to parse normally. */
-export function parseSourceMark(
-  token: MarkdownToken,
-  helpers: MarkdownParseHelpers,
-): JSONContent[] {
-  const raw = token.raw ?? ''
-  if (token.type === 'codespan') return [{ type: 'text', text: raw }]
-  const size = delimiterSize(token)
-  return [
-    { type: 'text', text: raw.slice(0, size) },
-    ...helpers.parseInline(token.tokens ?? []),
-    { type: 'text', text: raw.slice(-size) },
-  ]
 }
 
 function delimiterSize(token: MarkdownToken): number {
@@ -150,12 +136,15 @@ function walkLink(
   offset: number,
   spans: SourceSpan[],
 ): void {
-  const label = linkLabelRange(token)
-  if (!label) return
-
   const raw = token.raw ?? ''
+  const linkStyle = raw.startsWith('<') ? 'angle' : raw.startsWith('[') ? null : 'bare'
+  const label = linkLabelRange(token) ?? (linkStyle === 'bare' ? { from: 0, to: raw.length } : null)
+  if (!label || (linkStyle === 'angle' && !isMarkdownAutolink(raw))) return
   spans.push({
     format: 'link',
+    href: token.href,
+    title: token.title,
+    linkStyle: linkStyle ?? undefined,
     from: offset,
     to: offset + raw.length,
     contentFrom: offset + label.from,
@@ -169,6 +158,11 @@ function walkLink(
       ? (token.tokens ?? [])
       : inlineTokens(manager, labelSource)
   walkTokens(manager, tokens, offset + label.from, spans)
+}
+
+/** Leaves XML namespace tags literal rather than treating them as URL schemes. */
+export function isMarkdownAutolink(raw: string): boolean {
+  return /^<(?:[a-z][a-z\d+.-]*:\/\/|mailto:|[^<>\s]+@)/i.test(raw)
 }
 
 /** Reads a text block without losing offsets at hard breaks or inline atoms. */

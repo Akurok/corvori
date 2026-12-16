@@ -1,3 +1,4 @@
+import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import { useEditorDraft } from '@/lib/chat/editor-draft-store'
 import type { EditorDocumentHandle } from '@/lib/tiptap/handle'
 import type { JSONContent } from '@tiptap/core'
@@ -90,7 +91,7 @@ export function usePromptDraft<T extends WithContent>({
         baseline.current = restored.baseline
         reset({ ...initial(), content: restored.baseline })
       }
-      setDoc(restored.doc)
+      setDoc(normalizeParagraphLines(restored.doc))
       reset(restored.values, { keepDefaultValues: true })
     })
   }, [key, draft, reset, initial])

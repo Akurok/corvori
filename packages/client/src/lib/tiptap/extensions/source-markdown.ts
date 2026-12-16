@@ -1,5 +1,6 @@
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
-import type { JSONContent, MarkdownToken } from '@tiptap/core'
+import { linkLabelRange, linkSourceSuffix } from '@/lib/tiptap/source-links'
+import { Extension, type JSONContent, type MarkdownToken } from '@tiptap/core'
 import type { MarkdownManager } from '@tiptap/markdown'
 
 type InlineParser = {
@@ -21,6 +22,25 @@ function preserveEscapes(manager: MarkdownManager): void {
     )
   }
 }
+
+/** Keeps image URLs and titles as editable Markdown without loading them. */
+export const ImageSource = Extension.create({
+  name: 'imageSource',
+  markdownTokenName: 'image',
+  parseMarkdown(token) {
+    const raw = token.raw ?? ''
+    if (linkLabelRange({ ...token, raw: raw.slice(1) })) {
+      return { type: 'text', text: raw }
+    }
+
+    // Reference definitions are outside the editor's block model.
+    const label = (token.text ?? '').replace(/[[\]]/g, '\\$&')
+    return {
+      type: 'text',
+      text: '![' + label + linkSourceSuffix(token.href, token.title),
+    }
+  },
+})
 
 /** Keeps editable inline source in the shared Markdown editors. */
 export const SourceMarkdown = Markdown.extend({

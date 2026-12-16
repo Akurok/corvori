@@ -1,9 +1,15 @@
 import type { MathMode } from '@/lib/chat'
 import { renderMathHtml } from '@/lib/katex/render'
+import {
+  containsPreviewRow,
+  hidePreviewRows,
+  multilinePreviews,
+  type PreviewRows,
+} from '@/lib/tiptap/decorations/preview-lines'
 import { sourceCodeRanges } from '@/lib/tiptap/source-context'
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
-import type { Selection } from '@tiptap/pm/state'
+import type { EditorState, Selection } from '@tiptap/pm/state'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
@@ -87,17 +93,28 @@ export function setEditorMathMode(editor: Editor, mathMode: MathMode) {
   editor.view.dispatch(editor.state.tr.setMeta(mathKey, { mathMode }))
 }
 
-type Span = { from: number; to: number; latex: string; display: boolean }
+type Span = { from: number; to: number; latex: string; display: boolean; rows?: PreviewRows['rows'] }
+
+/** Whether vertical navigation should enter this preview's source. */
+export function isMathPreviewBlock(state: EditorState, pos: number): boolean {
+  const node = state.doc.nodeAt(pos)
+  if (!node?.isTextblock) return false
+  return mathKey.getState(state)?.spans.some((span) =>
+    span.display && containsPreviewRow(span, pos, node.nodeSize)
+  ) ?? false
+}
 
 /** Walks the doc for every math span, independent of the current selection. */
 function collectSpans(doc: Node, mathMode: MathMode): Span[] {
   if (mathMode === 'off') return []
 
-  const spans: Span[] = []
+  const multiline = multilinePreviews(doc, displayRows)
+  const spans: Span[] = multiline.map((span) => ({ ...span, display: true }))
+  const rows = new Set(multiline.flatMap((span) => span.rows.map(({ pos }) => pos)))
   const code = sourceCodeRanges(doc)
   doc.descendants((node, pos) => {
     if (node.type.spec.code) return false
-    if (!node.isBlock || !node.inlineContent) return
+    if (!node.isBlock || !node.inlineContent || rows.has(pos)) return
 
     // A block that is entirely a `$$..$$` renders centered display
     const display = matchDisplayBlock(node)
@@ -157,7 +174,10 @@ function buildDecorations(
   const decorations: Decoration[] = []
   for (const span of spans) {
     if (isRevealed(span, selection)) continue
-    decorations.push(hideSource(span.from, span.to))
+    const first = span.rows?.[0]
+    const end = first ? first.pos + first.size - 1 : span.to
+    if (end > span.from) decorations.push(hideSource(span.from, end))
+    decorations.push(...hidePreviewRows(span.rows))
     decorations.push(renderWidget(span.from, span.to, span))
   }
   return DecorationSet.create(doc, decorations)
@@ -194,6 +214,14 @@ function renderWidget(from: number, to: number, math: MathRender): Decoration {
 // A block that is entirely a `$$..$$` or a `\[..\]`
 const DISPLAY_BLOCK = /^\$\$((?:(?!\$\$)[\s\S])+)\$\$$/
 const DISPLAY_BLOCK_BRACKET = /^\\\[([\s\S]+?)\\\]$/
+
+function displayRows(text: string) {
+  return [...text.matchAll(/^(?:\$\$((?:(?!\$\$)[\s\S])+?)\$\$|\\\[([\s\S]+?)\\\])$/gm)]
+    .flatMap((match) => {
+      const latex = (match[1] ?? match[2]).trim()
+      return latex ? [{ start: match.index, end: match.index + match[0].length, latex }] : []
+    })
+}
 
 /** Latex of a block that is entirely a `$$..$$` / `\[..\]`, else null. */
 function matchDisplayBlock(node: Node): string | null {

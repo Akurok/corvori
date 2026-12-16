@@ -21,6 +21,7 @@ const defaultVariant: MarkdownComponents = {
   ul: T.ul,
   ol: T.ol,
   li: MarkdownListItem,
+  input: MarkdownInput,
   hr: T.hr,
   table: T.table,
   thead: T.thead,
@@ -42,6 +43,19 @@ const slimVariant: MarkdownComponents = {
   li: SlimListItem,
   code: SlimCodeBlock,
   p: (props) => <p className="m-0" {...props} />,
+}
+
+function MarkdownInput({
+  node: _node,
+  ...props
+}: React.ComponentProps<'input'> & { node?: unknown }) {
+  if (props.type !== 'checkbox' || !props.disabled) return <input {...props} />
+
+  return (
+    <span role="checkbox" aria-checked={!!props.checked} aria-disabled="true" className="select-text">
+      {props.checked ? '☑' : '☐'}
+    </span>
+  )
 }
 
 function MarkdownMention({

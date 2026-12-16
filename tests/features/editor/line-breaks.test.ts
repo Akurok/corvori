@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import { BlockOpeners } from '@/lib/tiptap/extensions/block-openers'
 import { HardBreakKeys } from '@/lib/tiptap/extensions/hard-break'
-import { LineBreaks } from '@/lib/tiptap/extensions/line-breaks'
+import { BlockNewline } from '@/lib/tiptap/extensions/line-breaks'
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
 import { editorKit } from '@/lib/tiptap/kit'
 import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
@@ -25,7 +25,7 @@ function open(markdown: string): Editor {
     extensions: [
       StarterKit.configure({ codeBlock: false, hardBreak: false }),
       Markdown,
-      LineBreaks,
+      BlockNewline,
       HardBreakKeys,
       BlockOpeners,
     ],
@@ -45,16 +45,16 @@ function caretAtLineStart(e: Editor, needle: string): void {
 }
 
 /** Presses Backspace through the editor's key handlers. */
-function pressBackspace({ view }: Editor): void {
-  const event = new KeyboardEvent('keydown', { key: 'Backspace' })
+function press({ view }: Editor, key: string): void {
+  const event = new KeyboardEvent('keydown', { key: key === 'Shift-Enter' ? 'Enter' : key, shiftKey: key === 'Shift-Enter' })
   view.someProp('handleKeyDown', (handle) => handle(view, event))
 }
 
-describe('LineBreaks', () => {
-  test('Enter inserts a line break, not a paragraph break', () => {
+describe('BlockNewline', () => {
+  test('Enter splits a paragraph at the caret', () => {
     const e = open('a')
     e.commands.focus('end')
-    e.commands.keyboardShortcut('Enter')
+    press(e, 'Enter')
     e.commands.insertContent('b')
     expect(serializeDocumentToMarkdown(e)).toBe('a\nb')
   })
@@ -62,8 +62,8 @@ describe('LineBreaks', () => {
   test('Enter twice still makes a blank line', () => {
     const e = open('a')
     e.commands.focus('end')
-    e.commands.keyboardShortcut('Enter')
-    e.commands.keyboardShortcut('Enter')
+    press(e, 'Enter')
+    press(e, 'Enter')
     e.commands.insertContent('b')
     expect(serializeDocumentToMarkdown(e)).toBe('a\n\nb')
   })
@@ -71,16 +71,16 @@ describe('LineBreaks', () => {
   test('Enter in a list still makes a list item', () => {
     const e = open('- one')
     e.commands.focus('end')
-    e.commands.keyboardShortcut('Enter')
+    press(e, 'Enter')
     e.commands.insertContent('two')
     expect(serializeDocumentToMarkdown(e)).toBe('- one\n- two')
   })
 
-  test('Backspace at a paragraph start leaves a line break', () => {
-    const e = open('a\n\nb')
+  test('Backspace joins adjacent prose lines', () => {
+    const e = open('a\nb')
     caretAtLineStart(e, 'b')
-    e.commands.keyboardShortcut('Backspace')
-    expect(serializeDocumentToMarkdown(e)).toBe('a\nb')
+    press(e, 'Backspace')
+    expect(serializeDocumentToMarkdown(e)).toBe('ab')
   })
 
   // Deleting the break itself is the browser's own Backspace, which happy-dom
@@ -88,9 +88,9 @@ describe('LineBreaks', () => {
   test('Backspace inside a line is left to the browser', () => {
     const e = open('a\n\nb')
     caretAtLineStart(e, 'b')
-    e.commands.keyboardShortcut('Backspace')
+    e.commands.setTextSelection(e.state.selection.from + 1)
     const afterFirst = serializeDocumentToMarkdown(e)
-    e.commands.keyboardShortcut('Backspace')
+    press(e, 'Backspace')
     expect(serializeDocumentToMarkdown(e)).toBe(afterFirst)
   })
 
@@ -98,7 +98,7 @@ describe('LineBreaks', () => {
     const prose = 'A few things:'
     const item = 'item'
     editor = new Editor({
-      extensions: editorKit({ collapseBlocks: true }),
+      extensions: editorKit(),
       content: `${prose}\n\n- ${item}`,
       contentType: 'markdown',
     })
@@ -109,14 +109,16 @@ describe('LineBreaks', () => {
     expect(e.state.selection.$from.parent.content.size).toBe(0)
     expect(e.state.doc.lastChild?.type.name).toBe('bulletList')
 
-    pressBackspace(e)
+    press(e, 'Backspace')
 
-    expect(e.state.doc.childCount).toBe(2)
+    expect(e.state.doc.childCount).toBe(3)
     expect(e.state.doc.lastChild?.type.name).toBe('paragraph')
     expect(e.state.selection.$from.parent.content.size).toBe(0)
 
-    pressBackspace(e)
+    press(e, 'Backspace')
 
+    expect(e.state.doc.childCount).toBe(2)
+    press(e, 'Backspace')
     expect(e.state.doc.childCount).toBe(1)
     expect(e.state.doc.firstChild?.textContent).toBe(prose)
     expect(e.state.selection.from).toBe(prose.length + 1)
@@ -138,12 +140,12 @@ describe('LineBreaks', () => {
       e.commands.selectTextblockEnd()
       const blockEnd = e.state.selection.from
       for (let count = 0; count < enters; count++) {
-        e.commands.keyboardShortcut('Enter')
+        press(e, 'Enter')
       }
       expect(e.state.selection.$from.depth).toBe(1)
       expect(e.state.selection.$from.parent.content.size).toBe(0)
 
-      pressBackspace(e)
+      press(e, 'Backspace')
 
       expect(e.state.doc.toJSON()).toEqual(original)
       expect(e.state.selection.from).toBe(blockEnd)
@@ -152,7 +154,7 @@ describe('LineBreaks', () => {
   test('Backspace after a heading is left to the default', () => {
     const e = open('# Head\n\nbody')
     caretAtLineStart(e, 'body')
-    e.commands.keyboardShortcut('Backspace')
+    press(e, 'Backspace')
     expect(serializeDocumentToMarkdown(e)).not.toContain('# Head\nbody')
   })
 })
@@ -160,14 +162,14 @@ describe('LineBreaks', () => {
 for (const key of ['Enter', 'Shift-Enter']) {
   test(`${key} twice exits a quote without leaving an empty block`, () => {
     editor = new Editor({
-      extensions: editorKit({ collapseBlocks: true }),
+      extensions: editorKit(),
       content: '> quoted',
       contentType: 'markdown',
     })
     const e = editor
     e.commands.selectTextblockEnd()
-    e.commands.keyboardShortcut(key)
-    e.commands.keyboardShortcut(key)
+    press(e, key)
+    press(e, key)
     e.commands.insertContent('outside')
 
     expect(e.state.doc.firstChild?.childCount).toBe(1)
@@ -182,7 +184,7 @@ describe('Shift+Enter', () => {
   test('inserts a line break just like Enter', () => {
     const e = open('a')
     e.commands.focus('end')
-    e.commands.keyboardShortcut('Shift-Enter')
+    press(e, 'Shift-Enter')
     e.commands.insertContent('b')
     expect(serializeDocumentToMarkdown(e)).toBe('a\nb')
   })
@@ -190,7 +192,7 @@ describe('Shift+Enter', () => {
   test('in a list still makes a list item', () => {
     const e = open('- one')
     e.commands.focus('end')
-    e.commands.keyboardShortcut('Shift-Enter')
+    press(e, 'Shift-Enter')
     e.commands.insertContent('two')
     expect(serializeDocumentToMarkdown(e)).toBe('- one\n- two')
   })
@@ -198,8 +200,8 @@ describe('Shift+Enter', () => {
   test('leaves an empty list item like Enter', () => {
     const e = open('- one')
     e.commands.focus('end')
-    e.commands.keyboardShortcut('Shift-Enter')
-    e.commands.keyboardShortcut('Shift-Enter')
+    press(e, 'Shift-Enter')
+    press(e, 'Shift-Enter')
     e.commands.insertContent('out')
     expect(serializeDocumentToMarkdown(e)).toBe('- one\n\nout')
   })
@@ -207,7 +209,7 @@ describe('Shift+Enter', () => {
   test('leaves a heading like Enter', () => {
     const e = open('# Head')
     e.commands.focus('end')
-    e.commands.keyboardShortcut('Shift-Enter')
+    press(e, 'Shift-Enter')
     e.commands.insertContent('body')
     expect(serializeDocumentToMarkdown(e)).toBe('# Head\n\nbody')
   })

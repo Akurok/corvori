@@ -25,35 +25,6 @@
   overflow-wrap: anywhere;
 }
 
-@media (forced-colors: none) {
-  .ProseMirror[data-prose-caret] {
-    position: relative;
-  }
-
-  .ProseMirror[data-prose-caret]:focus,
-  .ProseMirror[data-prose-caret]:focus [data-source-caret] {
-    caret-color: transparent;
-  }
-
-  .ProseMirror[data-prose-caret]:focus::after {
-    content: '';
-    position: absolute;
-    z-index: 1;
-    top: var(--prose-caret-y);
-    left: var(--prose-caret-x);
-    width: 1px;
-    height: var(--prose-caret-height);
-    background: currentColor;
-    pointer-events: none;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .ProseMirror[data-prose-caret]:focus:not([data-prose-caret-steady])::after {
-      animation: blink 1.2s step-end infinite;
-    }
-  }
-}
-
 /* Extend text hit areas into the gutters while keeping line wrapping. */
 :where(
     .chat-transcript-column .chat-markdown,
@@ -139,18 +110,49 @@
   @apply markdown-heading scroll-m-20 text-xl font-semibold tracking-tight not-first:mt-4;
 }
 
-.ProseMirror p {
-  @apply leading-7;
+.chat-markdown,
+.markdown-editor {
+  --markdown-line-height: 1.5;
 }
 
-/* Keep editable blank lines as tall as the gap between rendered paragraphs. */
-.ProseMirror p.chat-markdown-paragraph {
-  line-height: var(--message-block-gap);
+.chat-markdown :where(p),
+.markdown-editor p {
+  line-height: var(--markdown-line-height);
 }
 
-.chat-markdown-paragraph
-  :is(span.chat-markdown-text, .html-preview, .math-preview) {
-  @apply leading-7;
+.markdown-editor p {
+  margin-block: 0;
+}
+
+:where(.markdown-editor:focus)::selection,
+:where(.markdown-editor:focus) ::selection {
+  background-color: Highlight;
+  color: HighlightText;
+}
+
+/* Fill the selected blank row without adding a DOM caret stop. */
+.markdown-editor:focus .tiptap-selected-blank-line {
+  position: relative;
+
+  &::selection,
+  & ::selection {
+    background-color: transparent;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: var(--selection-gutter-start, 0px);
+    inset-block: 0;
+    inline-size: 0.6ch;
+    background-color: Highlight;
+    pointer-events: none;
+  }
+}
+
+/* Paragraphs occupy one line whether they are empty or contain text. */
+.ProseMirror.chat-markdown > :not(.ProseMirror-gapcursor) ~ :is(p, p + *) {
+  margin-block-start: 0;
 }
 
 .ProseMirror blockquote {
@@ -178,11 +180,6 @@
   margin-block-start: var(--message-block-gap);
 }
 
-.ProseMirror li > p,
-[data-slot='chat-box'] .ProseMirror[data-slot='editor'] > p {
-  @apply my-0 leading-normal;
-}
-
 .ProseMirror :not(pre) > code,
 .ProseMirror .md-source-code {
   /* Positioned inline backgrounds paint over the native editing caret. */
@@ -207,40 +204,58 @@
   @apply relative m-0 min-h-full rounded-none border-0;
 }
 
-[data-slot='code-editor'] pre.is-editor-empty:first-child::before {
+[data-slot='code-editor'] .node-codeBlock.is-editor-empty::before {
   @apply text-muted-foreground pointer-events-none absolute inset-x-4 top-4 whitespace-pre-wrap;
   content: attr(data-placeholder);
 }
 
-.ProseMirror pre.tiptap-code-numbered {
-  position: relative;
-  padding-left: calc(var(--line-number-digits, 2) * 1ch + 3rem);
+.ProseMirror .tiptap-code-block {
+  @apply bg-m3-surface-container-low my-2 overflow-hidden rounded-2xl border font-mono text-sm;
 }
 
-.ProseMirror pre.tiptap-code-numbered::before {
-  content: '';
-  position: absolute;
-  top: 1rem;
-  bottom: 1rem;
-  left: calc(var(--line-number-digits, 2) * 1ch + 2rem);
-  border-left: 1px solid var(--base-border);
-  pointer-events: none;
+.ProseMirror .tiptap-code-header {
+  @apply text-muted-foreground flex border-b px-3 py-1.5;
 }
 
-.ProseMirror pre.tiptap-code-numbered .tiptap-code-line-number {
-  position: absolute;
-  left: 1rem;
-  box-sizing: content-box;
-  width: calc(var(--line-number-digits, 2) * 1ch);
-  padding-right: 1rem;
-  text-align: right;
+.ProseMirror .tiptap-code-header select {
+  @apply cursor-pointer rounded bg-transparent px-1 text-xs;
+}
+
+.ProseMirror .tiptap-code-body {
+  display: flex;
+  line-height: calc(var(--spacing) * 4.5);
+}
+
+.ProseMirror .tiptap-code-body pre {
+  @apply relative m-0 min-w-0 flex-1 overflow-x-auto rounded-none border-0;
   white-space: pre;
   overflow-wrap: normal;
-  word-break: normal;
-  color: var(--base-muted-foreground);
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
+}
+
+.ProseMirror .tiptap-code-body code {
+  display: block;
+  min-height: 1lh;
+  white-space: inherit;
+  overflow-wrap: inherit;
+}
+
+.ProseMirror .tiptap-code-gutter {
+  @apply text-muted-foreground shrink-0 border-r px-4 py-4 text-right select-none;
+  min-width: calc(2ch + 2rem);
+  white-space: pre;
+}
+
+[data-slot='code-editor'] .tiptap-code-block {
+  @apply m-0 min-h-full rounded-none border-0;
+}
+
+[data-slot='code-editor'] .node-codeBlock {
+  position: relative;
+}
+
+[data-slot='code-editor'] .node-codeBlock,
+[data-slot='code-editor'] .tiptap-code-body {
+  min-height: 100%;
 }
 
 .ProseMirror table {
@@ -344,6 +359,10 @@
   display: none;
 }
 
+.markdown-editor .tiptap-preview-continuation {
+  display: none;
+}
+
 .ProseMirror .html-preview {
   cursor: pointer;
 }
@@ -371,23 +390,8 @@
   white-space: pre;
 }
 
-/* Delimiters remain document text; revealing them never changes the document. */
 .ProseMirror .md-source-delimiter {
   @apply text-muted-foreground;
-}
-
-.ProseMirror [data-source-hidden='true'] {
-  display: none;
-}
-
-.ProseMirror [data-source-caret] {
-  /* Keep a native caret box at both ends of a visually collapsed delimiter. */
-  display: inline;
-  line-height: 0;
-  font-family: monospace;
-  letter-spacing: -1ch;
-  color: transparent;
-  caret-color: var(--color-foreground);
 }
 
 .ProseMirror .md-source-bold {

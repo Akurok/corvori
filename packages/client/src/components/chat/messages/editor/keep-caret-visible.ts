@@ -1,4 +1,4 @@
-import { readTextCaretRect } from '@/lib/tiptap/decorations/prose-caret'
+import { readTextCaretRect } from '@/lib/tiptap/caret-rect'
 import { Extension } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'

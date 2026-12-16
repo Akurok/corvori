@@ -5,6 +5,7 @@ import {
 } from '@/lib/chat/composer-content'
 import { useComposerDraft } from '@/lib/chat/composer-draft-store'
 import { listenForComposerInsertion } from '@/lib/chat/composer-insert'
+import { readMarkdownDocument } from '@/lib/tiptap/serialize'
 import { registerFocusReturn } from '@/lib/focus-return'
 import type { Editor } from '@tiptap/react'
 import {
@@ -28,7 +29,7 @@ function draftDocument(editor: Editor) {
   ) {
     return undefined
   }
-  return doc.toJSON()
+  return readMarkdownDocument(editor, doc).toJSON()
 }
 
 // Only one composer is mounted, so it shares a fixed fullscreen view id.

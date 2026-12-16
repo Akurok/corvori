@@ -101,7 +101,7 @@ function captureSharePaste(
     !text.includes('#attachment=') &&
     clipboard?.getData('text/html').includes('#attachment=')
   ) {
-    text = serializeSliceToMarkdown(editor, slice, { collapseBlocks: true })
+    text = serializeSliceToMarkdown(editor, slice)
   }
   if (!text.includes('#attachment=')) return null
 

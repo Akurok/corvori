@@ -1,9 +1,8 @@
 /// <reference types="bun-types" />
 import { BlockOpeners } from '@/lib/tiptap/extensions/block-openers'
-import { LineBreaks } from '@/lib/tiptap/extensions/line-breaks'
+import { BlockNewline } from '@/lib/tiptap/extensions/line-breaks'
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
 import {
-  serializeBlocksToMarkdown,
   serializeDocumentToMarkdown,
 } from '@/lib/tiptap/serialize'
 import { Editor } from '@tiptap/react'
@@ -22,7 +21,7 @@ afterEach(() => {
 
 function open(markdown: string): Editor {
   editor = new Editor({
-    extensions: [StarterKit, Markdown, LineBreaks, BlockOpeners],
+    extensions: [StarterKit, Markdown, BlockNewline, BlockOpeners],
     content: markdown,
     contentType: 'markdown',
   })
@@ -74,10 +73,18 @@ function openOnNewLine(opener: string, body: string): string {
 }
 
 describe('BlockOpeners', () => {
+  test('the third backtick opens an empty code block', () => {
+    const e = open('before\n')
+    e.commands.focus('end')
+    type(e, '```')
+    expect(e.state.selection.$from.parent.type.name).toBe('codeBlock')
+    expect(e.state.selection.$from.parent.textContent).toBe('')
+  })
+
   test('Enter opens a code block on a fence line', () => {
     const e = open('')
     e.commands.focus('end')
-    type(e, '```ts')
+    e.commands.insertContent('```ts')
     press(e, 'Enter')
     type(e, 'code')
     expect(e.state.doc.firstChild?.type.name).toBe('codeBlock')
@@ -88,7 +95,7 @@ describe('BlockOpeners', () => {
     const e = open('hello')
     e.commands.focus('end')
     press(e, 'Enter')
-    type(e, '```ts')
+    e.commands.insertContent('```ts')
     press(e, 'Enter')
     type(e, 'code')
     expect(serializeDocumentToMarkdown(e)).toBe('hello\n\n```ts\ncode\n```')
@@ -99,7 +106,7 @@ describe('BlockOpeners', () => {
     const e = open('hello')
     e.commands.focus('end')
     press(e, 'Enter', true)
-    type(e, '```ts')
+    e.commands.insertContent('```ts')
     press(e, 'Enter', true)
     type(e, 'code')
     expect(serializeDocumentToMarkdown(e)).toBe('hello\n\n```ts\ncode\n```')
@@ -147,7 +154,7 @@ describe('BlockOpeners', () => {
     type(e, 'item')
     expect(e.state.doc.child(1).type.name).toBe('paragraph')
     expect(e.state.doc.child(1).content.size).toBe(0)
-    expect(serializeBlocksToMarkdown(e)).toBe('hello\n\n- item')
+    expect(serializeDocumentToMarkdown(e)).toBe('hello\n\n- item')
   })
 
   test('a marker within a line is left alone', () => {
@@ -155,7 +162,7 @@ describe('BlockOpeners', () => {
     e.commands.focus('end')
     press(e, 'Enter')
     type(e, 'see # ')
-    expect(e.state.doc.childCount).toBe(1)
+    expect(e.state.doc.childCount).toBe(2)
     expect(serializeDocumentToMarkdown(e)).toBe('hello\nsee #')
   })
 

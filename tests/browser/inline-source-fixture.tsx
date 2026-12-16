@@ -1,5 +1,5 @@
 import '@/globals.css'
-import { editorKit } from '@/lib/tiptap/kit'
+import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
 import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
 import type { Editor } from '@tiptap/core'
 import { EditorContent, useEditor } from '@tiptap/react'
@@ -16,9 +16,9 @@ export function InlineSourceFixture() {
     extensions: editorKit({ math: 'single', tables: true }),
     content: INITIAL,
     contentType: 'markdown',
-    editorProps: {
+    editorProps: markdownEditorProps({
       attributes: { role: 'textbox', 'aria-label': 'Markdown editor' },
-    },
+    }),
     onUpdate({ editor: current }) {
       setMarkdown(serializeDocumentToMarkdown(current))
       setUpdates((count) => count + 1)

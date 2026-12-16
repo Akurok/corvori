@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
+import { pasteExternalText } from '../editor/markdown-editor-fixtures'
+
 function watchTranscriptGap(page: Page) {
   return page.evaluateHandle(() => {
     const transcript = document.querySelector(
@@ -41,7 +43,9 @@ async function loadLongComposer(page: Page) {
   const viewport = page.locator('[data-slot="composer-scroll-viewport"]')
   const editor = viewport.locator('[contenteditable="true"]')
   const scrollTop = () => viewport.evaluate((el) => el.scrollTop)
-  await editor.fill(
+  await editor.click()
+  await pasteExternalText(
+    editor,
     [
       'First composer line',
       'Second composer line',
@@ -52,8 +56,7 @@ async function loadLongComposer(page: Page) {
   return { editor, viewport, scrollTop }
 }
 
-test('scrolls to the top of the composer with Ctrl+Home', async ({ page, browserName }) => {
-  test.skip(browserName === 'webkit', 'Linux WebKit does not bind Ctrl+Home')
+test('scrolls to the top of the composer with Ctrl+Home', async ({ page }) => {
   const { viewport, scrollTop } = await loadLongComposer(page)
   await page.keyboard.press('Control+Home')
   await expect.poll(scrollTop).toBe(0)

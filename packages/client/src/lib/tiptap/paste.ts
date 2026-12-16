@@ -1,34 +1,5 @@
+import { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
-import remarkGfm from 'remark-gfm'
-import remarkParse from 'remark-parse'
-import { unified } from 'unified'
-
-const pasteParser = unified().use(remarkParse).use(remarkGfm)
-const BLANK_LINE = /\n[\t ]*\n/
-const EDGE_BREAK = /^[\t ]*\n|\n[\t ]*$/
-
-/** Preserves pasted blank lines when the composer collapses block gaps. */
-function expandPastedBlockGaps(markdown: string): string {
-  if (!BLANK_LINE.test(markdown) && !EDGE_BREAK.test(markdown)) return markdown
-
-  const { children } = pasteParser.parse(markdown)
-  let result = ''
-  let end = 0
-  for (const { position } of children) {
-    const start = position?.start.offset
-    const nextEnd = position?.end.offset
-    if (start === undefined || nextEnd === undefined) continue
-    const gap = markdown.slice(end, start)
-    result += end === 0 || BLANK_LINE.test(gap) ? doubleNewlines(gap) : gap
-    result += markdown.slice(start, nextEnd)
-    end = nextEnd
-  }
-  return result + doubleNewlines(markdown.slice(end))
-}
-
-function doubleNewlines(gap: string): string {
-  return gap.replaceAll('\n', '\n\n')
-}
 
 /** Whether the clipboard contains a slice written by an editor. */
 function hasEditorSlice(event: ClipboardEvent): boolean {
@@ -36,46 +7,37 @@ function hasEditorSlice(event: ClipboardEvent): boolean {
   return !!html?.includes('data-pm-slice')
 }
 
-/** Pasted plain text, or null when the default paste should run instead. */
-export function multilinePasteText(
-  editor: Editor,
-  event: ClipboardEvent,
-): string | null {
+/** Reads external text while leaving editor slices and code to ProseMirror. */
+function externalPasteText(editor: Editor, event: ClipboardEvent): string | null {
   if (editor.state.selection.$from.parent.type.spec.code) return null
   if (hasEditorSlice(event)) return null
   const text = event.clipboardData?.getData('text/plain')
-  if (!text || !/\r|\n/.test(text)) return null
-  return text.replace(/\r\n?/g, '\n')
+  return text?.replace(/\r\n?/g, '\n') || null
 }
 
-/**
- * Paste handler for editors that collapse paragraph spacing by serializing
- * blocks with single newlines (composer).
- *
- * @returns true when it handled the paste.
- */
-export function pasteCollapsedText(
-  editor: Editor,
-  event: ClipboardEvent,
-): boolean {
-  const text = multilinePasteText(editor, event)
-  if (text === null) return false
-
-  editor.commands.insertContent(expandPastedBlockGaps(text), {
-    contentType: 'markdown',
-  })
-  return true
+/** Reads multiline external text for the Composer's attachment-sharing hook. */
+export function multilinePasteText(editor: Editor, event: ClipboardEvent): string | null {
+  const text = externalPasteText(editor, event)
+  return text?.includes('\n') ? text : null
 }
 
-/**
- * Paste handler for editors that preserve paragraph spacing.
- *
- * @returns true when it handled the paste.
- */
-export function pasteTextLines(editor: Editor, event: ClipboardEvent): boolean {
-  const text = multilinePasteText(editor, event)
-  if (text === null) return false
+/** Parses multiline Markdown and inline image source like a loaded document. */
+export function pasteMarkdownText(editor: Editor, event: ClipboardEvent): boolean {
+  const text = externalPasteText(editor, event)
+  if (!text || (!text.includes('\n') && !text.includes('!['))) return false
 
-  editor.commands.insertContent(text, { contentType: 'markdown' })
+  const { state, view, schema } = editor
+  const doc = schema.nodeFromJSON(editor.markdown!.parse(text))
+  // Keep table rows, headings, lists, and fenced code as complete blocks.
+  const open = (node: typeof doc.firstChild) => node?.type.name === 'paragraph' ? 1 : 0
+  const slice = new Slice(doc.content, open(doc.firstChild), open(doc.lastChild))
+  if (!slice.size) return false
+  // Markdown is already parsed. TipTap's plain-text paste rules would relink image URLs.
+  view.dispatch(
+    state.tr.replaceSelection(slice)
+      .setMeta('preventAutolink', true)
+      .setMeta('paste', true)
+      .scrollIntoView(),
+  )
   return true
 }
