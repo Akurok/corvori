@@ -1,11 +1,14 @@
 'use node'
 
 import { mcpArgumentShape } from '@cv/core/types/mcp-paths'
-import type { ToolSet } from 'ai'
+import type { asSchema as AsSchema, ToolSet } from 'ai'
 
 import type { ActionCtx } from '../../_generated/server'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import type { ToolDefinition, ToolManifest } from './manifest'
+import type { McpDefinitionLoadOptions } from './mcpDefinition'
+
+const serializedSchemaCache = new WeakMap<object, string>()
 
 /** Serializes the exact function definitions independently of their live behavior. */
 export async function toolDefinitions(
@@ -18,11 +21,23 @@ export async function toolDefinitions(
       description: typeof definition.description === 'string'
         ? definition.description
         : undefined,
-      inputSchema: JSON.stringify(
-        await asSchema(definition.inputSchema).jsonSchema,
-      ),
+      inputSchema: await serializeInputSchema(definition.inputSchema, asSchema),
     })),
   )
+}
+
+async function serializeInputSchema(
+  inputSchema: ToolSet[string]['inputSchema'],
+  asSchema: typeof AsSchema,
+): Promise<string> {
+  if (inputSchema && typeof inputSchema === 'object') {
+    const cached = serializedSchemaCache.get(inputSchema)
+    if (cached !== undefined) return cached
+    const serialized = JSON.stringify(await asSchema(inputSchema).jsonSchema)
+    serializedSchemaCache.set(inputSchema, serialized)
+    return serialized
+  }
+  return JSON.stringify(await asSchema(inputSchema).jsonSchema)
 }
 
 /** Keeps immutable MCP blobs referenced rather than copying large schemas into Convex rows. */
@@ -50,6 +65,7 @@ export async function frozenDefinitions(
   ctx: ActionCtx,
   manifest: ToolManifest,
   execution: StreamExecutionArgs,
+  definitionOptions?: McpDefinitionLoadOptions,
 ): Promise<ToolDefinition[]> {
   const { loadMcpDefinition } = await import('./mcpDefinition')
   return Promise.all(
@@ -59,6 +75,7 @@ export async function frozenDefinitions(
         ctx,
         entry.definitionRef,
         execution,
+        definitionOptions,
       )
       return {
         name: entry.name,

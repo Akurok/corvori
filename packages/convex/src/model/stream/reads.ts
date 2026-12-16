@@ -12,10 +12,13 @@ import type { StreamExecutionArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
 import { activeAttachmentMessages, hasLoadedAttachmentMedia, isAttachmentImage } from '../attachments/media'
 import { forStream as changeSetForStream } from '../changes/sets'
+import { hasInvocationAccess } from '../mcp/runtime'
 import { resolve as resolveMcpServers } from '../mcp/servers'
-import { memoryReady } from '../memory/vectors'
+import { memoryState } from '../memory/vectors'
 import { getProcessingSegmentRow, withParts } from '../messageContents'
+import { textFromParts } from '../messages'
 import { getBySession as getPlan } from '../plans'
+import { withModelParts } from '../promptEvaluation/messageParts'
 import { listItems as listPromptEvaluationItems } from '../promptEvaluation/records'
 import { evaluateHistoryStatus, readHistoryEvaluationInputs } from '../promptEvaluation/state'
 import { resolveSets as resolvePromptSets } from '../prompts'
@@ -30,6 +33,7 @@ import { agentWithHome } from '../skills/homes'
 import { hasStoredMcpOutput } from '../tool/availabilityRead'
 import { availableToolkits } from '../toolkits/access'
 import { toolkitSkillFingerprint } from '../toolkits/skillContext'
+import { latestContextFingerprints } from './contextNotes'
 import { ownsExecution } from './execution'
 import { replaysProcessingMessage, resolveHistoryBoundary } from './historyBoundary'
 import { listDoneHistory } from './providerHistory'
@@ -111,16 +115,19 @@ export async function _getStepPreflight(
     return { status: 'pending_history' as const, history }
   }
 
-  const context = await loadStreamContext(ctx, stream, outputRow)
+  const context = await loadStreamContext(ctx, stream, outputRow, boundary)
   if (!context) return { status: 'stopped' as const }
   return { status: 'ready' as const, context }
 }
+
+type HistoryBoundary = Awaited<ReturnType<typeof resolveHistoryBoundary>>
 
 /** Loads stream step context in parallel, reusing an already-fetched output row. */
 async function loadStreamContext(
   ctx: QueryCtx,
   stream: RunningStream,
   preloadedOutputRow?: Doc<'messageContents'> | null,
+  preloadedBoundary?: HistoryBoundary,
 ) {
   const [session, agent, invoker, output] = await Promise.all([
     getSessionWithWorkspace(ctx, stream.sessionId),
@@ -134,6 +141,7 @@ async function loadStreamContext(
   // Sub-agent sessions never spawn further sub-agents (flat only)
   const canSpawn = agent.tools?.includes(ToolNames.TASK_TOOL_NAME) && !session.parent
   const checksMcpOutput = Boolean(agent.tools?.includes('mcp_access'))
+  const isReply = stream.command.kind === 'invoke' || stream.command.kind === 'retry'
 
   const [
     owner,
@@ -149,7 +157,7 @@ async function loadStreamContext(
     sessionCache,
     state,
     toolkits,
-    hasMemory,
+    memory,
     parentApprovals,
     storedMcpOutput,
     changeSet,
@@ -179,30 +187,57 @@ async function loadStreamContext(
     ),
     getState(ctx, stream.sessionId),
     availableToolkits(ctx, agent._id, stream.sessionId),
-    memoryReady(ctx, agent),
+    memoryState(ctx, agent),
     session.parent ? getApprovals(ctx, stream.sessionId) : null,
     checksMcpOutput ? hasStoredMcpOutput(ctx, session._id, agent) : false,
     changeSetForStream(ctx, stream._id),
   ])
   if (!owner) return null
 
-  const [toolkitContext, toolkitSkillRevision, promptEvaluationItems] = await Promise.all(
-    [
-      buildToolkitContext(toolkits),
-      toolkitSkillFingerprint(toolkits),
-      sessionCache?.promptEvaluationId
-        ? readPromptEvaluationItems(ctx, sessionCache.promptEvaluationId)
-        : undefined,
-    ],
-  )
+  const contextId = isReply ? sessionCache?.tools?.contextId : undefined
+  const wantsRecallQuery = isReply
+    && memory.ready
+    && Boolean(agent.memoriesEnabled)
+    && Boolean(memory.searchIndex)
+    && !output.metadata?.recalledMemories
+  const boundary = (contextId || wantsRecallQuery)
+    ? (preloadedBoundary ?? (await resolveHistoryBoundary(ctx, stream)))
+    : undefined
+
+  const [
+    toolkitContext,
+    toolkitSkillRevision,
+    promptEvaluationItems,
+    hasToolkitAccess,
+    contextNoteFingerprints,
+    recallQuery,
+  ] = await Promise.all([
+    buildToolkitContext(toolkits),
+    toolkitSkillFingerprint(toolkits),
+    sessionCache?.promptEvaluationId
+      ? readPromptEvaluationItems(ctx, sessionCache.promptEvaluationId)
+      : undefined,
+    toolkits.length > 0 && minRole(invoker.role, 'admin')
+      ? hasInvocationAccess(ctx, stream.sessionId, invoker._id)
+      : false,
+    contextId
+      ? latestContextFingerprints(ctx, stream, contextId, boundary?.resetAt)
+      : undefined,
+    wantsRecallQuery && boundary
+      ? readLatestRecallQuery(ctx, stream.sessionId, boundary)
+      : undefined,
+  ])
 
   return {
     sessionCache,
     promptEvaluationItems,
+    contextNoteFingerprints,
     hasChangeSet: Boolean(changeSet),
     changeSetPhase: changeSet?.phase,
     changeSetMessageId: changeSet?.messageId,
-    memoryReady: hasMemory,
+    memoryReady: memory.ready,
+    memorySearchIndex: memory.searchIndex,
+    recallQuery,
     manualCompactionQueued: state?.commandQueue?.some(({ name }) => name === 'compact')
       ?? false,
     environment: state?.environment ?? {},
@@ -220,6 +255,8 @@ async function loadStreamContext(
     output: { ...output, parts: outputRow?.parts ?? [] },
     settings,
     prompts,
+    toolkits,
+    hasToolkitAccess,
     toolkitContext,
     toolkitSkillRevision,
     toolkitCount: toolkits.length,
@@ -229,6 +266,32 @@ async function loadStreamContext(
     plan,
     ...participants,
   }
+}
+
+async function readLatestRecallQuery(
+  ctx: QueryCtx,
+  sessionId: Id<'sessions'>,
+  { floor, upper }: HistoryBoundary,
+) {
+  if (floor >= upper) return undefined
+  const messages = ctx.db
+    .query('messages')
+    .withIndex('by_sessionId_status_contextEligible', (q) =>
+      q
+        .eq('sessionId', sessionId)
+        .eq('status', 'done')
+        .eq('contextEligible', true)
+        .gt('_creationTime', floor)
+        .lte('_creationTime', upper))
+    .order('desc')
+
+  for await (const row of messages) {
+    if (row.role !== 'user' || row.type || row.hidden) continue
+    const joined = await withModelParts(ctx, row)
+    const text = textFromParts(joined.parts).trim()
+    return text || undefined
+  }
+  return undefined
 }
 
 async function readPromptEvaluationItems(

@@ -12,6 +12,16 @@ import type { RunningStream } from './types'
 
 type ContextType = 'skills' | 'workspace' | 'mcp' | 'capabilities'
 
+export type ContextNoteFingerprints = {
+  contextId: string
+  mcp?: string
+  workspace?: string
+  skills?: string
+}
+
+const CONTEXT_NOTE_TYPES = ['mcp', 'workspace', 'skills'] as const
+type CachedContextType = (typeof CONTEXT_NOTE_TYPES)[number]
+
 const WORKSPACE_CHANGE_GUIDANCE =
   'The filesystem context changed. Re-read files you need; do not rely on earlier paths or file contents.'
 
@@ -212,14 +222,17 @@ export async function latestModeContext(ctx: QueryCtx, stream: RunningStream) {
 }
 
 async function latestContext(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   stream: Doc<'streams'>,
   type: ContextType,
   contextId?: string,
+  resetAt?: number,
 ) {
   if (contextId) {
-    const upper = historyUpperBound(stream)
-    const reset = await latestContextReset(ctx, stream.sessionId, upper)
+    const after = resetAt
+      ?? (await latestContextReset(ctx, stream.sessionId, historyUpperBound(stream)))
+        ?._creationTime
+      ?? 0
     return ctx.db
       .query('messages')
       .withIndex('by_sessionId_type_status', (q) =>
@@ -227,7 +240,7 @@ async function latestContext(
           .eq('sessionId', stream.sessionId)
           .eq('type', type)
           .eq('status', 'done')
-          .gt('_creationTime', reset?._creationTime ?? 0))
+          .gt('_creationTime', after))
       .filter((q) =>
         q.and(
           q.eq(q.field('contextEligible'), true),
@@ -255,6 +268,58 @@ async function latestContext(
     )
     .order('desc')
     .first()
+}
+
+/** Reads the latest context-note fingerprints for a warm contextId in parallel. */
+export async function latestContextFingerprints(
+  ctx: QueryCtx,
+  stream: Doc<'streams'>,
+  contextId: string,
+  preloadedResetAt?: number,
+): Promise<ContextNoteFingerprints> {
+  const resetAt = preloadedResetAt
+    ?? (await latestContextReset(ctx, stream.sessionId, historyUpperBound(stream)))
+      ?._creationTime
+    ?? 0
+  const [mcp, workspace, skills] = await Promise.all(
+    CONTEXT_NOTE_TYPES.map((type) =>
+      latestContext(ctx, stream, type, contextId, resetAt)
+    ),
+  )
+  return {
+    contextId,
+    mcp: contextFingerprint(mcp, stream.agentId),
+    workspace: contextFingerprint(workspace, stream.agentId),
+    skills: contextFingerprint(skills, stream.agentId),
+  }
+}
+
+function contextFingerprint(
+  message: Doc<'messages'> | null,
+  agentId: Id<'agents'>,
+) {
+  if (message?.sender.id !== agentId || !message.extra) return undefined
+  return 'fingerprint' in message.extra ? message.extra.fingerprint : undefined
+}
+
+/** Checks whether a context note mutation would be a no-op for the current step. */
+export function contextNoteUnchanged(
+  stream: Doc<'streams'>,
+  cached: ContextNoteFingerprints | undefined,
+  type: CachedContextType,
+  fingerprint: string,
+  contextId?: string,
+  toolkitFingerprint?: string,
+) {
+  if (contextId) {
+    return cached?.contextId === contextId && cached[type] === fingerprint
+  }
+  if (type === 'mcp') return stream.mcpContextFingerprint === fingerprint
+  if (type === 'skills') {
+    return Boolean(stream.skillContextPrepared)
+      && stream.skillToolkitFingerprint === toolkitFingerprint
+  }
+  return Boolean(stream.workspaceContextPrepared)
 }
 
 /** Removes local ordering references when copying an already ordered transcript. */

@@ -5,6 +5,7 @@ import type { ActionCtx } from '../../_generated/server'
 import { sanitizeChatError } from '../../errors'
 import type { StreamCommand, StreamExecutionArgs } from '../../validators/streams'
 import { waitForPendingHistory } from '../promptEvaluation/historyWait'
+import { createMcpDefinitionCache } from '../tool/mcpDefinition'
 import { compactBeforeDispatch } from './engineCompaction'
 import { saveSessionLog } from './engineLog'
 import { finishProviderStep, handoffStream, honorSoftStop } from './engineProgress'
@@ -59,6 +60,7 @@ async function runStreamSteps(
 ) {
   const history: ProviderHistorySnapshot = {}
   const changes: ChangesTracker = {}
+  const mcpDefinitions = createMcpDefinitionCache()
   const { windowDeadline, command } = run
   for (let step = 0; step < MAX_STEPS; step++) {
     const preflight = await readyForStep(ctx, execution, run)
@@ -71,6 +73,7 @@ async function runStreamSteps(
       windowDeadline,
       preflight.context,
       changes,
+      mcpDefinitions,
     )
     if (!setup) return
     run.lastSetup = setup

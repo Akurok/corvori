@@ -28,22 +28,34 @@ export function watchForStop(
   options?: { deadlineAt?: number },
 ) {
   let disposed = false
+  const startedAt = Date.now()
+  let lastHeartbeat = startedAt
+  let lastActiveAt = startedAt
+
   void (async () => {
-    let lastHeartbeat = 0
     while (!disposed && !abortController.signal.aborted) {
+      await sleep(STOP_POLL_INTERVAL_MS)
+      if (disposed || abortController.signal.aborted) return
+
+      const now = Date.now()
+      const deadlineElapsed = options?.deadlineAt !== undefined
+        && now >= options.deadlineAt
+      if (deadlineElapsed) {
+        abortController.abort(STEP_DEADLINE_REASON)
+        return
+      }
+
       try {
-        const active = await ctx.runQuery(internal.streams._isActive, {
-          ...execution,
-        })
-        if (!active) {
-          abortController.abort()
-          return
-        }
-        const deadlineElapsed =
-          options?.deadlineAt !== undefined && Date.now() >= options.deadlineAt
-        if (deadlineElapsed) {
-          abortController.abort(STEP_DEADLINE_REASON)
-          return
+        // Active _patchMessage writes already verify ownership and renew the lease.
+        if (now - lastActiveAt >= STOP_POLL_INTERVAL_MS) {
+          const active = await ctx.runQuery(internal.streams._isActive, {
+            ...execution,
+          })
+          if (!active) {
+            abortController.abort()
+            return
+          }
+          lastActiveAt = Date.now()
         }
         if (Date.now() - lastHeartbeat >= HEARTBEAT_INTERVAL_MS) {
           lastHeartbeat = Date.now()
@@ -52,11 +64,15 @@ export function watchForStop(
       } catch {
         // Keep polling
       }
-      await sleep(STOP_POLL_INTERVAL_MS)
     }
   })()
 
   return {
+    noteActivity: () => {
+      const now = Date.now()
+      lastActiveAt = now
+      lastHeartbeat = now
+    },
     dispose: () => {
       disposed = true
     },

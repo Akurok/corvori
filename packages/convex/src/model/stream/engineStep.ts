@@ -151,7 +151,11 @@ export async function consumeProviderStep(
   let lastToolStates = toolStateSignature(latestParts)
   let hasPatchedText = false
   const patches = createStreamPatcher(
-    async (parts) => patchMessage(ctx, execution, await prepareParts(parts)),
+    async (parts) => {
+      const applied = await patchMessage(ctx, execution, await prepareParts(parts))
+      if (applied) stopWatcher.noteActivity()
+      return applied
+    },
     abortController,
   )
   const startedAt = Date.now()
@@ -255,13 +259,12 @@ export async function consumeProviderStep(
             && part.type === 'text'
             && part.text.length > 0,
         )
-      const write = patches.update(
+      patches.update(
         latestParts,
         firstText || toolStates !== lastToolStates,
       )
       hasPatchedText ||= firstText
       lastToolStates = toolStates
-      if (write) await write
       if (patches.rejected || patches.failure) break
     }
 

@@ -2,6 +2,7 @@
 
 import { validateTypes } from '@ai-sdk/provider-utils'
 import { getDescription } from '@cv/core/approval-presentation'
+import { STREAM_PATCH_INTERVAL_MS } from '@cv/core/const'
 import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
 import { isMcpResult } from '@cv/core/types/mcp-result'
@@ -199,15 +200,11 @@ async function executeChild(
 
   let output: unknown = await execute()
   if (output && typeof output === 'object' && Symbol.asyncIterator in output) {
-    for await (const progress of output as AsyncIterable<unknown>) {
-      output = progress
-      await journal.put({
-        ...started,
-        state: 'output-available',
-        output,
-        preliminary: true,
-      })
-    }
+    output = await streamChildProgress(
+      journal,
+      started,
+      output as AsyncIterable<unknown>,
+    )
   }
 
   const result = {
@@ -219,6 +216,103 @@ async function executeChild(
   await journal.put(result)
 
   return completed(run, sequence, result)
+}
+
+function progressStateKey(value: unknown) {
+  if (!value || typeof value !== 'object') return ''
+  const snapshot = value as {
+    jobId?: string
+    status?: string
+    waitUntil?: number
+    waiting?: boolean
+  }
+  const waiting = snapshot.waiting ? '1' : '0'
+  return `${snapshot.jobId ?? ''}:${snapshot.status ?? ''}:${
+    snapshot.waitUntil ?? ''
+  }:${waiting}`
+}
+
+/** Throttles preliminary SSE progress writes while flushing state transitions immediately. */
+async function streamChildProgress(
+  journal: Journal,
+  started: ScriptPart,
+  stream: AsyncIterable<unknown>,
+) {
+  let latestOutput: unknown
+  let pending: ScriptPart | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let inFlight: Promise<void> | undefined
+  const failure: { failed: boolean; error?: unknown } = { failed: false }
+  let lastStarted = -Infinity
+  let lastStateKey: string | undefined
+
+  const remaining = () => STREAM_PATCH_INTERVAL_MS - (performance.now() - lastStarted)
+
+  const clearTimer = () => {
+    clearTimeout(timer)
+    timer = undefined
+  }
+
+  const schedule = () => {
+    if (!pending || timer || inFlight || failure.failed) return
+    timer = setTimeout(() => {
+      void flush()
+    }, Math.max(0, Math.ceil(remaining())))
+  }
+
+  const flush = () => {
+    clearTimer()
+    const part = pending
+    if (!part || inFlight || failure.failed) return undefined
+    pending = undefined
+    lastStarted = performance.now()
+    inFlight = Promise.resolve()
+      .then(() => journal.put(part))
+      .catch((error: unknown) => {
+        if (!failure.failed) {
+          failure.failed = true
+          failure.error = error
+        }
+      })
+      .finally(() => {
+        inFlight = undefined
+        schedule()
+      })
+    return inFlight
+  }
+
+  try {
+    for await (const progress of stream) {
+      if (failure.failed) throw failure.error
+      latestOutput = progress
+      const stateKey = progressStateKey(progress)
+      const immediate = lastStateKey === undefined || stateKey !== lastStateKey
+      lastStateKey = stateKey
+      pending = {
+        ...started,
+        state: 'output-available',
+        output: progress,
+        preliminary: true,
+      }
+      if (immediate) {
+        clearTimer()
+        if (inFlight) await inFlight
+        if (failure.failed) throw failure.error
+        await flush()
+        if (failure.failed) throw failure.error
+      } else if (!inFlight && remaining() <= 0) {
+        void flush()
+      } else {
+        schedule()
+      }
+    }
+  } finally {
+    pending = undefined
+    clearTimer()
+    await inFlight
+  }
+  if (failure.failed) throw failure.error
+  return latestOutput
 }
 
 const isTurnTool = (name: string) =>
@@ -348,7 +442,7 @@ export async function runChild(
     abortSignal: run.signal,
   }
   try {
-    await runtime.assertAccess(name)
+    await runtime.assertAccess(name, id)
     const input = await validateTypes({
       value: call.input,
       schema: tool.inputSchema,

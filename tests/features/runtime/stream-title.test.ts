@@ -8,6 +8,7 @@ import { _stream } from '@cv/convex/model/stream/engine'
 import * as EngineSetup from '@cv/convex/model/stream/engineSetup'
 import { _saveMeta } from '@cv/convex/model/stream/lifecycleMeta'
 import { _patchMessage } from '@cv/convex/model/stream/lifecycleProgress'
+import { _finishStep } from '@cv/convex/model/stream/lifecycleStepFinish'
 import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
 import { requestImmediateStop } from '@cv/convex/model/stream/stop'
 import { _suspendStep } from '@cv/convex/model/stream/subagents'
@@ -47,7 +48,9 @@ function streamFixture() {
   rows('streams').push(stream)
   rows('messages').push({
     _id: 'reply',
+    _creationTime: 1,
     sessionId,
+    sender: { type: 'agent', id: 'agent' },
     role: 'assistant',
     status: 'processing',
     selectedVersion: 1,
@@ -155,6 +158,9 @@ function streamAction(ctx: MutationCtx, baseURL?: string) {
         case 'streams:_saveMeta':
           savedExcerpts.push((args as { titleText?: string }).titleText)
           return _saveMeta(ctx, args)
+        case 'streams:_finishStep':
+          savedExcerpts.push((args as { titleText?: string }).titleText)
+          return _finishStep(ctx, args)
         case 'streams:_complete':
           return _complete(ctx, args)
         case 'streams:_suspendStep':

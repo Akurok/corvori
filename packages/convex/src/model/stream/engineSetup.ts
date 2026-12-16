@@ -6,9 +6,11 @@ import { hasFilesystemTools, hasSessionFileTools } from '@cv/core/tool-capabilit
 import type { ActionCtx } from '../../_generated/server'
 import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import { startSpeculativeRecall } from '../memory/recall'
 import { hasSavedTitle } from '../messages'
 import type { CacheableRequest } from '../provider/cache'
 import type { ProviderOptions } from '../provider/options'
+import type { McpDefinitionBlobCache } from '../tool/mcpDefinition'
 import { hasToolResultMedia } from '../tool/mcpOutput'
 import { filesystemWorkspace } from '../tool/sessionFilesystem'
 import type { SessionTools, ToolReplay } from '../tool/sessionTools'
@@ -54,6 +56,7 @@ export async function prepare(
   windowDeadline?: number,
   initialContext?: StreamContext,
   changes?: ChangesTracker,
+  mcpDefinitions?: McpDefinitionBlobCache,
 ): Promise<PreparedStreamStep | null> {
   const step = await readStepContext(
     ctx,
@@ -61,10 +64,12 @@ export async function prepare(
     windowDeadline,
     initialContext,
     changes,
+    mcpDefinitions,
   )
   if (!step) return null
 
   const model = resolveStepModel(step.data)
+  const prefetchedRecall = startSpeculativeRecall(ctx, step.data)
   const tools = await prepareStepTools(step)
   if (!tools) return null
 
@@ -83,6 +88,7 @@ export async function prepare(
     promptItems: prompts.items,
     operationMessages,
     historySnapshot,
+    prefetchedRecall,
   })
   if (!request) return null
 

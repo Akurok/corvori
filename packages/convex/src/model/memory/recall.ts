@@ -8,6 +8,7 @@ import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import type { MemoryExcerpt } from '../../validators/memories'
+import type { MemoryIndex } from '../../validators/memoryModels'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import type { MessageWithParts } from '../messageContents'
 import { textFromParts } from '../messages'
@@ -15,6 +16,28 @@ import { estimateMessageTokens } from '../stream/requestTokens'
 import type { StreamContext } from '../stream/types'
 import { recallExcerpts } from './ranking'
 import { search } from './search'
+
+export type PrefetchedRecall = {
+  query: string
+  promise: Promise<MemoryExcerpt[]>
+}
+
+/** Starts automatic memory recall early so embedding and vector search overlap setup. */
+export function startSpeculativeRecall(
+  ctx: ActionCtx,
+  data: StreamContext,
+): PrefetchedRecall | undefined {
+  const { agent, output, stream } = data
+  if (stream.command.kind !== 'invoke' && stream.command.kind !== 'retry') return
+  if (!data.memoryReady || !agent.memoriesEnabled) return
+  if (output.metadata?.recalledMemories) return
+  if (!data.memorySearchIndex || !data.recallQuery) return
+
+  const query = data.recallQuery
+  const promise = search(ctx, agent._id, query, true, data.memorySearchIndex)
+    .catch(() => [] as MemoryExcerpt[])
+  return { query, promise }
+}
 
 type RecallPlan = {
   replyId: Id<'messages'>
@@ -176,8 +199,12 @@ export async function recallForReply(
   plan: RecallPlan,
   seen: ReadonlySet<Id<'agentMemories'>>,
   remainingTokens?: number,
+  memorySearchIndex?: MemoryIndex | null,
+  prefetched?: PrefetchedRecall,
 ) {
-  const matches = await search(ctx, agentId, plan.query, true)
+  const matches = prefetched && prefetched.query === plan.query
+    ? await prefetched.promise
+    : await search(ctx, agentId, plan.query, true, memorySearchIndex)
   const excerpts = recallExcerpts(matches.filter(({ id }) => !seen.has(id)))
   const recalled = await fitRecall(excerpts, remainingTokens)
   const saved = await ctx.runMutation(internal.memories._saveRecall, {

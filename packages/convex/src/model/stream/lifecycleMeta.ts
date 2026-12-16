@@ -10,22 +10,33 @@ import { _save, findCache } from '../session/cache'
 import { _patchSessionLog } from '../session/sessionWorkspace'
 import { getState, patchState } from '../session/state'
 import { ownsExecution } from './execution'
+import type { RunningStream } from './types'
 
 export async function _saveMeta(
   ctx: MutationCtx,
+  args: SaveStreamMetaArgs,
+) {
+  const { streamId, generation } = args
+  const stream = await ctx.db.get(streamId)
+  if (!ownsExecution(stream, { streamId, generation })) return
+  await saveStepMeta(ctx, stream, args)
+}
+
+/** Saves per-step metrics, session usage, and title excerpt for an owned stream. */
+export async function saveStepMeta(
+  ctx: MutationCtx,
+  stream: RunningStream,
   {
-    streamId,
-    generation,
     duration,
     toolErrors,
     warnings,
     usage,
     titleText,
-  }: SaveStreamMetaArgs,
+  }: Pick<
+    SaveStreamMetaArgs,
+    'duration' | 'toolErrors' | 'warnings' | 'usage' | 'titleText'
+  >,
 ) {
-  const stream = await ctx.db.get(streamId)
-  if (!ownsExecution(stream, { streamId, generation })) return
-
   const row = await getProcessingSegmentRow(ctx, stream)
   if (row && stream.state.processingMessageId) {
     // Accumulate step deltas into the segment's slice and the turn total
@@ -45,7 +56,7 @@ export async function _saveMeta(
     stream.command.kind === 'invoke'
     && stream.command.skipThresholdCompaction
   ) {
-    await ctx.db.patch(streamId, {
+    await ctx.db.patch(stream._id, {
       command: { ...stream.command, skipThresholdCompaction: undefined },
     })
   }

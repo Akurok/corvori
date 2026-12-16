@@ -26,6 +26,7 @@ import { createExternalMcpTool } from './mcp'
 import { guardMcpApproval } from './mcpApproval'
 import { createMcpBrokerTools } from './mcpBroker'
 import type { McpConnected, McpFailed } from './mcpConnection'
+import type { McpDefinitionLoadOptions } from './mcpDefinition'
 import type { McpOperationContext } from './mcpOperation'
 import { createMcpProtocolTools } from './mcpProtocol'
 import { createMemoryTool } from './memory'
@@ -62,6 +63,7 @@ export type ToolBuildOptions = {
   shellPathReviews?: WorkspaceToolContext['shellPathReviews']
   taskInvocation?: boolean
   shellWindowDeadline?: number
+  mcpDefinitionOptions?: McpDefinitionLoadOptions
 }
 
 /**
@@ -165,69 +167,79 @@ export async function getEnabledTools(
     : undefined
 
   const mcpByName = new Map((manifest.mcp ?? []).map((e) => [e.name, e]))
-  const tools: ToolSet = {}
+  const buildContext: BuildContext = {
+    manifest,
+    mcpByName,
+    resources: resources ?? EMPTY_TOOL_RESOURCES,
+    workspace,
+    skillsContext: ctx && options?.execution
+      ? {
+        ctx,
+        execution: options.execution,
+        toolNames: manifest.names,
+      }
+      : undefined,
+    planContext,
+    messageId: options?.messageId,
+    execution: options?.execution,
+    omitActiveMedia: options?.omitActiveMedia,
+    mcpApprovals: approvals,
+    mcpOperation: ctx && options?.execution && options.messageId
+      ? {
+        ctx,
+        execution: options.execution,
+        messageId: options.messageId,
+        omitMedia: options.omitActiveMedia,
+        canReadOutput: manifest.names.includes(
+          ToolNames.READ_MCP_OUTPUT_TOOL_NAME,
+        ),
+      }
+      : undefined,
+    mcpFailed: ctx
+      ? async (runtimeId, key, reason, startupStderr) => {
+        await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
+          runtimeId,
+          key,
+          state: 'lost',
+          reason,
+          startupStderr,
+        })
+      }
+      : undefined,
+    mcpConnected: ctx
+      ? async (runtimeId, key, bootId, generation, initialization) =>
+        ctx.runMutation(internal.mcp._connected, {
+          runtimeId,
+          key,
+          bootId,
+          generation,
+          initialization,
+        })
+      : undefined,
+    mcpExecution: ctx && sessionId && options?.agentId
+      ? (serverKey, toolName) =>
+        ctx.runMutation(internal.mcp._getExecution, {
+          sessionId: session!._id,
+          agentId: options.agentId!,
+          serverKey,
+          toolName,
+          ...options?.execution,
+        })
+      : undefined,
+    mcpDefinitionOptions: options?.mcpDefinitionOptions,
+  }
 
-  for (const name of manifest.names) {
-    const built = await createManifestTool(name, {
-      manifest,
-      mcpByName,
-      resources: resources ?? EMPTY_TOOL_RESOURCES,
-      workspace,
-      skillsContext: ctx && options?.execution
-        ? {
-          ctx,
-          execution: options.execution,
-          toolNames: manifest.names,
-        }
-        : undefined,
-      planContext,
-      messageId: options?.messageId,
-      execution: options?.execution,
-      omitActiveMedia: options?.omitActiveMedia,
-      mcpApprovals: approvals,
-      mcpOperation: ctx && options?.execution && options.messageId
-        ? {
-          ctx,
-          execution: options.execution,
-          messageId: options.messageId,
-          omitMedia: options.omitActiveMedia,
-          canReadOutput: manifest.names.includes(
-            ToolNames.READ_MCP_OUTPUT_TOOL_NAME,
-          ),
-        }
-        : undefined,
-      mcpFailed: ctx
-        ? async (runtimeId, key, reason, startupStderr) => {
-          await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
-            runtimeId,
-            key,
-            state: 'lost',
-            reason,
-            startupStderr,
-          })
-        }
-        : undefined,
-      mcpConnected: ctx
-        ? async (runtimeId, key, bootId, generation, initialization) =>
-          ctx.runMutation(internal.mcp._connected, {
-            runtimeId,
-            key,
-            bootId,
-            generation,
-            initialization,
-          })
-        : undefined,
-      mcpExecution: ctx && sessionId && options?.agentId
-        ? (serverKey, toolName) =>
-          ctx.runMutation(internal.mcp._getExecution, {
-            sessionId: session!._id,
-            agentId: options.agentId!,
-            serverKey,
-            toolName,
-            ...options?.execution,
-          })
-        : undefined,
-    })
+  const builtEntries = await Promise.all(
+    manifest.names.map(async (name) =>
+      [
+        name,
+        await createManifestTool(name, buildContext),
+      ] as const
+    ),
+  )
+
+  const tools: ToolSet = {}
+  for (const [name, built] of builtEntries) {
     if (built) {
       tools[name] = guardFilesystemTool(name, built, workspace, options)
     }
@@ -305,6 +317,9 @@ type BuildContext = {
   mcpOperation?: McpOperationContext
   mcpConnected?: McpConnected
   mcpExecution?: McpExecution
+  mcpDefinitionOptions?: McpDefinitionLoadOptions
+  brokerTools?: Promise<Record<string, AnyTool>>
+  protocolTools?: Promise<Record<string, AnyTool>>
 }
 
 /** Constructs one tool by its cached name. */
@@ -320,18 +335,19 @@ async function createManifestTool(
     case ToolNames.SEARCH_MCP_TOOLS_NAME:
     case ToolNames.CALL_MCP_TOOL_NAME: {
       if (!build.mcpOperation || !build.mcpExecution) return undefined
-      const create = name === ToolNames.MCP_PROTOCOL_TOOL_NAME
-          || name === ToolNames.READ_MCP_OUTPUT_TOOL_NAME
-        ? createMcpProtocolTools
-        : createMcpBrokerTools
-      const broker = await create({
+      const isProtocol = name === ToolNames.MCP_PROTOCOL_TOOL_NAME
+        || name === ToolNames.READ_MCP_OUTPUT_TOOL_NAME
+      const groupKey = isProtocol ? 'protocolTools' : 'brokerTools'
+      const create = isProtocol ? createMcpProtocolTools : createMcpBrokerTools
+      build[groupKey] ??= create({
         operation: build.mcpOperation,
         current: build.mcpExecution,
         connected: build.mcpConnected,
         approvals: build.mcpApprovals,
         failed: build.mcpFailed,
-      })
-      return guardMcpApproval((broker as Record<string, AnyTool>)[name])
+      }) as Promise<Record<string, AnyTool>>
+      const broker = await build[groupKey]
+      return guardMcpApproval(broker[name])
     }
     case ToolNames.SEARCH_MEMORIES_TOOL_NAME:
     case ToolNames.UPDATE_MEMORY_TOOL_NAME:
@@ -410,6 +426,7 @@ async function createManifestTool(
     build.mcpApprovals,
     build.mcpFailed,
     build.mcpOperation,
+    build.mcpDefinitionOptions,
   )
   return guardMcpApproval(external)
 }

@@ -26,13 +26,13 @@ export async function prepareToolAvailability(
     storedMcpOutput: data.hasStoredMcpOutput,
   }
 
-  const readsSkills =
-    data.agent.tools?.includes('skills') && minRole(data.invoker.role, 'admin')
+  const readsSkills = data.agent.tools?.includes('skills')
+    && minRole(data.invoker.role, 'admin')
   if (!readsSkills) return availability
 
   if (
-    data.sessionCache?.tools?.contextId &&
-    data.stream.skillCatalogSource === source
+    data.sessionCache?.tools?.contextId
+    && data.stream.skillCatalogSource === source
   ) {
     return { ...availability, ...data.stream.skillAvailability }
   }
@@ -44,13 +44,13 @@ export async function prepareToolAvailability(
     data.agent,
     data.session.workspace,
     data.session._id,
+    data.toolkits,
   )
 
   availability.catalog = catalog
 
-  availability.skills =
-    catalog.availability?.skills ??
-    catalog.entries.some((entry) => !entry.error)
+  availability.skills = catalog.availability?.skills
+    ?? catalog.entries.some((entry) => !entry.error)
 
   return availability
 }

@@ -133,6 +133,11 @@ export const _saveMeta = internalMutation({
   handler: StreamLifecycle._saveMeta,
 })
 
+export const _finishStep = internalMutation({
+  args: V.finishStreamStepArgsValidator.fields,
+  handler: StreamLifecycle._finishStep,
+})
+
 export const _saveSessionCache = internalMutation({
   args: V.saveStreamCacheArgsValidator.fields,
   handler: StreamMeta.saveCache,

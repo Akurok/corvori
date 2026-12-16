@@ -1,14 +1,14 @@
 'use node'
 
-import * as ToolNames from '@cv/core/tool-names'
 import { catalogEntryText } from '@cv/core/skills/catalog'
 import type { AgentHome, SkillCatalogPage } from '@cv/core/skills/types'
 import { stableStringify } from '@cv/core/stable-json'
+import * as ToolNames from '@cv/core/tool-names'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 import { withAgentHome } from '@cv/core/workspace/personal'
 
 import { internal } from '../../_generated/api'
-import type { Id } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { SkillReadArgs } from '../../validators/skills'
@@ -29,22 +29,34 @@ export async function resolvePersonalWorkspace(
   project?: Session['workspace'],
 ): Promise<Session['workspace']> {
   if (!agent.home?.path) return project
-  const status = await postSidecar<{ exists: boolean }>('/agent-files/status', {
-    ownerId: agent.ownerId,
-    agentId: agent._id,
-    originAgentId: agent.home.originAgentId,
-    path: agent.home.path,
-  })
+  const status = await postSidecar<{ exists: boolean; path?: string }>(
+    '/agent-files/status',
+    {
+      ownerId: agent.ownerId,
+      agentId: agent._id,
+      originAgentId: agent.home.originAgentId,
+      path: agent.home.path,
+    },
+  )
   if (!status.exists) return project
 
-  const home = await postSidecar<AgentHome>('/agent-files/home', {
-    ownerId: agent.ownerId,
-    agentId: agent._id,
-    homeId: agent.homeId,
-    originAgentId: agent.home?.originAgentId,
-    path: agent.home?.path,
-    revision: agent.home?.revision ?? 0,
-  })
+  const home: AgentHome = status.path
+    ? {
+      ownerId: agent.ownerId,
+      agentId: agent._id,
+      homeId: agent.homeId,
+      originAgentId: agent.home.originAgentId,
+      path: status.path,
+      revision: agent.home.revision ?? 0,
+    }
+    : await postSidecar<AgentHome>('/agent-files/home', {
+      ownerId: agent.ownerId,
+      agentId: agent._id,
+      homeId: agent.homeId,
+      originAgentId: agent.home.originAgentId,
+      path: agent.home.path,
+      revision: agent.home.revision ?? 0,
+    })
 
   return { ...withAgentHome(project, home), folderId: project?.folderId }
 }
@@ -72,6 +84,7 @@ export async function compactSkillCatalog(
   agent: AgentWithHome,
   workspace?: FolderWorkspace,
   sessionId?: Id<'sessions'>,
+  preloadedToolkits?: Doc<'toolkits'>[],
 ): Promise<PreparedSkillCatalog> {
   return sessionSkillCatalog(
     ctx,
@@ -79,6 +92,7 @@ export async function compactSkillCatalog(
     workspace,
     { compact: true },
     sessionId,
+    preloadedToolkits,
   )
 }
 
@@ -88,13 +102,15 @@ async function sessionSkillCatalog(
   workspace: FolderWorkspace | undefined,
   input: CatalogRequest,
   sessionId?: Id<'sessions'>,
+  preloadedToolkits?: Doc<'toolkits'>[],
 ) {
-  const toolkits = sessionId
-    ? await ctx.runQuery(internal.toolkits._available, {
+  const toolkits = preloadedToolkits
+    ?? (sessionId
+      ? await ctx.runQuery(internal.toolkits._available, {
         agentId: agent._id,
         sessionId,
       })
-    : []
+      : [])
   const page = await combinedSkillCatalog(
     ctx,
     agent,
@@ -110,21 +126,24 @@ async function sessionSkillCatalog(
 
 export function catalogNote(
   page: SkillCatalogPage,
-  names: readonly string[] = [ToolNames.LIST_SKILLS_TOOL_NAME, ToolNames.READ_SKILL_TOOL_NAME],
+  names: readonly string[] = [
+    ToolNames.LIST_SKILLS_TOOL_NAME,
+    ToolNames.READ_SKILL_TOOL_NAME,
+  ],
 ) {
   if (!page.entries.length && page.isDone) return ''
   return [
     'Available skills: read the relevant SKILL.md before following its instructions.',
     ...(names.includes(ToolNames.READ_SKILL_TOOL_NAME)
       ? [
-          'Use read_skill with a skill_id below. A unique skill name also works.',
-        ]
+        'Use read_skill with a skill_id below. A unique skill name also works.',
+      ]
       : []),
     ...page.entries.map(catalogEntryText),
     ...(!page.isDone && names.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
       ? [
-          `More skills are available. Use list_skills to search by name or continue with cursor ${page.cursor}.`,
-        ]
+        `More skills are available. Use list_skills to search by name or continue with cursor ${page.cursor}.`,
+      ]
       : []),
   ].join('\n')
 }
@@ -133,8 +152,9 @@ export async function readAssignedSkill(ctx: ActionCtx, args: SkillReadArgs) {
   const access = await ctx.runQuery(internal.skills._assignedSkillAccess, args)
   const result = await postSidecar('/agent-files/read-skill', access)
   const current = await ctx.runQuery(internal.skills._assignedSkillAccess, args)
-  if (stableStringify(access) !== stableStringify(current))
+  if (stableStringify(access) !== stableStringify(current)) {
     error('Agent skill access changed while reading', 409)
+  }
   return result
 }
 
@@ -146,8 +166,9 @@ export async function catalogForTool(
   sessionId?: Id<'sessions'>,
 ) {
   const agent = await ctx.runQuery(internal.skills._agent, { agentId })
-  if (!agent || agent.fileOperationId || agent.home?.operationId)
+  if (!agent || agent.fileOperationId || agent.home?.operationId) {
     throw new Error('Personal folder is being updated or no longer exists')
+  }
   return sessionSkillCatalog(ctx, agent, workspace, input, sessionId)
 }
 

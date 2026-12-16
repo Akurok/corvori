@@ -2,27 +2,16 @@ import type { Doc } from '@cv/convex/_generated/dataModel'
 import type { QueryCtx } from '@cv/convex/_generated/server'
 import { error } from '@cv/convex/errors'
 import { minRole } from '@cv/convex/lib/roles'
-import type {
-  McpCatalogDefinitionAccessArgs,
-  McpCatalogSearchArgs,
-  McpCatalogTargetArgs,
-} from '@cv/convex/validators/mcpCatalogs'
+import type { McpCatalogDefinitionAccessArgs, McpCatalogSearchArgs, McpCatalogTargetArgs } from '@cv/convex/validators/mcpCatalogs'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import { sha256 } from '@cv/core/sha256'
 import { type McpServer, mcpToolName } from '@cv/core/types'
 
-import {
-  getSessionWithWorkspace,
-  workspaceKey,
-} from '../../session/folderContext'
+import { getSessionWithWorkspace, workspaceKey } from '../../session/folderContext'
 import { requireExecution } from '../operations/access'
-import { hasInvocationAccess } from '../runtime'
+import { hasInvocationAccess, runtimeScope } from '../runtime'
 import { resolve } from '../servers'
-import {
-  canReadMcpTool,
-  isMcpServerSelected,
-  isMcpToolSelected,
-} from '../toolPolicy'
+import { canReadMcpTool, isMcpServerSelected, isMcpToolSelected } from '../toolPolicy'
 
 /** Catalog visibility follows the same live agent and local-process authority as execution. */
 async function catalogActor(ctx: QueryCtx, execution: StreamExecutionArgs) {
@@ -57,8 +46,9 @@ export async function available(ctx: QueryCtx, execution: StreamExecutionArgs) {
     })
   ).filter((server) => {
     if (!server.enabled) return false
-    if (server.transport === 'stdio' && !minRole(invoker.role, 'admin'))
+    if (server.transport === 'stdio' && !minRole(invoker.role, 'admin')) {
       return false
+    }
     return isMcpServerSelected(agent, server)
   })
 
@@ -138,8 +128,9 @@ export async function search(ctx: QueryCtx, args: McpCatalogSearchArgs) {
   const catalog = await ctx.db.get(
     server.catalogId as Doc<'mcpCatalogs'>['_id'],
   )
-  if (catalog?.configRevision !== (stored.revision ?? 0))
+  if (catalog?.configRevision !== (stored.revision ?? 0)) {
     error('MCP configuration changed; refresh the catalog', 409)
+  }
 
   const fingerprint = await sha256(
     JSON.stringify([
@@ -159,9 +150,7 @@ export async function search(ctx: QueryCtx, args: McpCatalogSearchArgs) {
 
   const rows = await ctx.db
     .query('mcpCatalogTools')
-    .withIndex('by_catalogId_order', (q) =>
-      q.eq('catalogId', stored.catalogId!),
-    )
+    .withIndex('by_catalogId_order', (q) => q.eq('catalogId', stored.catalogId!))
     .collect()
 
   const policies = new Map(server.tools?.map((tool) => [tool.name, tool]))
@@ -171,8 +160,8 @@ export async function search(ctx: QueryCtx, args: McpCatalogSearchArgs) {
     const policy = policies.get(row.name)
     if (!policy) return false
     const selected = canReadMcpTool(agent, server, policy)
-    const text =
-      `${row.name} ${policy.nameOverride ?? ''} ${row.description ?? ''}`.toLocaleLowerCase()
+    const text = `${row.name} ${policy.nameOverride ?? ''} ${row.description ?? ''}`
+      .toLocaleLowerCase()
     return selected && text.includes(needle)
   })
   const exactIndex = matches.findIndex((row) => row.name === args.query)
@@ -210,7 +199,7 @@ async function listServers(
   )
   const offset = cursorOffset(args.cursor, fingerprint)
   const matching = servers.filter((server) =>
-    server.label.toLowerCase().includes(args.query.toLowerCase()),
+    server.label.toLowerCase().includes(args.query.toLowerCase())
   )
   const currentPage = matching.slice(offset, offset + limit)
   const failures = await catalogStartupFailures(ctx, runtime, currentPage)
@@ -247,28 +236,64 @@ export async function catalogStartupFailures(
   runtime: CatalogRuntimeScope,
   servers: McpServer[],
 ) {
+  if (!servers.length) return new Map<string, string>()
+  const rows = await listSessionRuntimes(ctx, runtime.sessionId, runtime.agentId)
+  return startupFailuresFromRows(rows, runtime.workspaceKey, servers)
+}
+
+/** Reads all MCP runtime rows scoped to a session and agent. */
+export function listSessionRuntimes(
+  ctx: QueryCtx,
+  sessionId: Doc<'streams'>['sessionId'],
+  agentId: Doc<'streams'>['agentId'],
+) {
+  return ctx.db
+    .query('mcpRuntimes')
+    .withIndex('by_sessionId_agentId_serverKey',
+      (q) => q.eq('sessionId', sessionId).eq('agentId', agentId))
+    .collect()
+}
+
+/** Extracts current-revision startup failures from preloaded session runtimes. */
+export function startupFailuresFromRows(
+  rows: readonly Doc<'mcpRuntimes'>[],
+  workspaceKey: string,
+  servers: readonly McpServer[],
+) {
   const failures = new Map<string, string>()
   if (!servers.length) return failures
 
   const revisions = new Map(
     servers.map((server) => [server.id, String(server.revision ?? 0)]),
   )
-  const rows = await ctx.db
-    .query('mcpRuntimes')
-    .withIndex('by_sessionId_agentId_serverKey', (q) =>
-      q.eq('sessionId', runtime.sessionId).eq('agentId', runtime.agentId),
-    )
-    .collect()
-
   for (const row of rows) {
     if (row.state !== 'lost' || row.bootId) continue
-    if (row.workspaceKey !== runtime.workspaceKey) continue
+    if (row.workspaceKey !== workspaceKey) continue
     if (revisions.get(row.serverKey) !== row.revision) continue
     const reason = row.reason?.slice(0, 512) ?? 'MCP connection lost'
     failures.set(row.serverKey, reason)
   }
 
   return failures
+}
+
+/** Extracts connected runtimes matching available servers from preloaded rows. */
+export function activeRuntimesFromRows(
+  rows: readonly Doc<'mcpRuntimes'>[],
+  servers: readonly McpServer[],
+) {
+  const serverIds = new Map(
+    servers.map((server) => [server.id, server.recordId]),
+  )
+  return rows
+    .filter((row) => row.state === 'connected' && serverIds.has(row.serverKey))
+    .map((row) => ({
+      scope: runtimeScope(row),
+      initialization: row.initialization,
+      bootId: row.bootId,
+      generation: row.generation,
+      serverId: serverIds.get(row.serverKey),
+    }))
 }
 
 function catalogDiagnostic(server: McpServer, startupError?: string) {
@@ -288,8 +313,7 @@ function cursorOffset(cursor: string | undefined, fingerprint: string) {
   try {
     const parsed = JSON.parse(cursor)
     if (parsed.fingerprint !== fingerprint) throw new Error('stale')
-    const offsetInRange =
-      Number.isSafeInteger(parsed.offset) && parsed.offset >= 0
+    const offsetInRange = Number.isSafeInteger(parsed.offset) && parsed.offset >= 0
     if (!offsetInRange) throw new Error('invalid offset')
     return parsed.offset as number
   } catch {
@@ -316,9 +340,7 @@ export async function definitionAccess(
   const { agent } = await catalogActor(ctx, args)
   const tool = await ctx.db
     .query('mcpCatalogTools')
-    .withIndex('by_definitionRef', (q) =>
-      q.eq('definitionRef', args.definitionRef),
-    )
+    .withIndex('by_definitionRef', (q) => q.eq('definitionRef', args.definitionRef))
     .unique()
 
   const catalog = tool ? await ctx.db.get(tool.catalogId) : null

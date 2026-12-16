@@ -7,6 +7,7 @@ import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { MemoryExcerpt, MemorySemanticSearchArgs } from '../../validators/memories'
+import type { MemoryIndex } from '../../validators/memoryModels'
 import { postSidecar } from '../sidecar'
 import { semanticMatches } from './ranking'
 import { scope } from './vectors'
@@ -17,8 +18,12 @@ async function vectorHits(
   text: string,
   limit: number,
   automatic = false,
+  preloadedIndex?: MemoryIndex | null,
 ) {
-  const index = await ctx.runQuery(internal.memories._searchIndex, { agentId })
+  if (preloadedIndex === null) return []
+  const index = preloadedIndex !== undefined
+    ? preloadedIndex
+    : await ctx.runQuery(internal.memories._searchIndex, { agentId })
   if (!index) return []
   const vector = await postSidecar<number[]>('/embeddings', {
     kind: 'query',
@@ -58,9 +63,17 @@ export async function search(
   agentId: Id<'agents'>,
   query: string,
   automatic = false,
+  preloadedIndex?: MemoryIndex | null,
 ): Promise<MemoryExcerpt[]> {
   if (!query.trim()) return []
-  const hits = await vectorHits(ctx, agentId, query, 10, automatic).catch(() => {
+  const hits = await vectorHits(
+    ctx,
+    agentId,
+    query,
+    10,
+    automatic,
+    preloadedIndex,
+  ).catch(() => {
     if (!automatic) error('Semantic search is unavailable.', 503)
     return []
   })

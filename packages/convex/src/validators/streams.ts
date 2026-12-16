@@ -226,6 +226,17 @@ export const saveStreamMetaArgsValidator = v.object({
 
 export type SaveStreamMetaArgs = Infer<typeof saveStreamMetaArgsValidator>
 
+export const finishStreamStepArgsValidator = v.object({
+  ...saveStreamMetaArgsValidator.fields,
+  shouldContinue: v.boolean(),
+  checkModeChange: v.boolean(),
+  needsSuspension: v.boolean(),
+  completeImmediately: v.boolean(),
+  logStorageId: v.optional(v.id('_storage')),
+})
+
+export type FinishStreamStepArgs = Infer<typeof finishStreamStepArgsValidator>
+
 export const scheduleStreamRetryArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   retryAt: v.number(),

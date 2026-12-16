@@ -146,6 +146,7 @@ export default defineSchema({
 
   mcpServers: defineTable(V.mcpServerSchema)
     .index('by_toolkitId', ['toolkitId'])
+    .index('by_ownerId_key', ['ownerId', 'key'])
     .index('by_ownerId_order', ['ownerId', 'order']),
 
   mcpRuntimes: defineTable(V.mcpRuntimeSchema)

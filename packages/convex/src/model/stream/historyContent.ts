@@ -27,10 +27,12 @@ export async function resolveParts(
   parts: unknown[],
   role: MessageRole,
   attachmentOptions: AttachmentResolveOptions,
+  expireAttachmentToolPart?: (part: unknown) => unknown,
 ) {
   const expire = attachmentOptions.toolMediaActive
     ? undefined
-    : (await import('../tool/attachments')).expireAttachmentToolPart
+    : (expireAttachmentToolPart
+      ?? (await import('../tool/attachments')).expireAttachmentToolPart)
   const resolve = async (part: unknown) => {
     if (
       isScriptChild(part) && !attachmentOptions.toolMediaActive

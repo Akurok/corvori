@@ -361,6 +361,7 @@ import type * as model_stream_lifecycleControl from "../model/stream/lifecycleCo
 import type * as model_stream_lifecycleMeta from "../model/stream/lifecycleMeta.js";
 import type * as model_stream_lifecycleProgress from "../model/stream/lifecycleProgress.js";
 import type * as model_stream_lifecycleReservations from "../model/stream/lifecycleReservations.js";
+import type * as model_stream_lifecycleStepFinish from "../model/stream/lifecycleStepFinish.js";
 import type * as model_stream_lifecycleTerminal from "../model/stream/lifecycleTerminal.js";
 import type * as model_stream_manualCompaction from "../model/stream/manualCompaction.js";
 import type * as model_stream_operations from "../model/stream/operations.js";
@@ -938,6 +939,7 @@ declare const fullApi: ApiFromModules<{
   "model/stream/lifecycleMeta": typeof model_stream_lifecycleMeta;
   "model/stream/lifecycleProgress": typeof model_stream_lifecycleProgress;
   "model/stream/lifecycleReservations": typeof model_stream_lifecycleReservations;
+  "model/stream/lifecycleStepFinish": typeof model_stream_lifecycleStepFinish;
   "model/stream/lifecycleTerminal": typeof model_stream_lifecycleTerminal;
   "model/stream/manualCompaction": typeof model_stream_manualCompaction;
   "model/stream/operations": typeof model_stream_operations;

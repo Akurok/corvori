@@ -7,6 +7,7 @@ import { usableContextWindow } from '@cv/core/discovered-model'
 import { internal } from '../../_generated/api'
 import { error } from '../../errors'
 import { effectiveAgentSelection, unavailableModelOverride } from '../agent/modelOverride'
+import type { PrefetchedRecall } from '../memory/recall'
 import type { PromptItem } from '../prompt/prompts'
 import { appendOperationMessages, applyPromptCaching } from '../provider/cache'
 import { getProviderOptions, supportsAttachmentClips } from '../provider/options'
@@ -46,6 +47,7 @@ type RequestInput = {
   promptItems: PromptItem[]
   operationMessages?: ModelMessage[]
   historySnapshot?: ProviderHistorySnapshot
+  prefetchedRecall?: PrefetchedRecall
 }
 
 export async function prepareProviderRequest(
@@ -92,9 +94,11 @@ async function prepareRequestPrefix(
   { ctx, execution, data }: StepContext,
   { contextWindow, trimContext }: StepModel,
   { names, manifest, replay }: PreparedStepTools,
-  { promptItems, operationMessages, historySnapshot, clips }: RequestInput & {
-    clips: ClipEmbedding
-  },
+  { promptItems, operationMessages, historySnapshot, prefetchedRecall, clips }:
+    & RequestInput
+    & {
+      clips: ClipEmbedding
+    },
 ) {
   const snapshot = historySnapshot ?? {}
   const historyRows = await readHistorySnapshot(
@@ -114,6 +118,7 @@ async function prepareRequestPrefix(
     operationMessages,
     historyRows,
     recallExecution: execution,
+    prefetchedRecall,
   })
   return { ...prefix, snapshotPlanMode: snapshot.sessionMode === 'plan' }
 }

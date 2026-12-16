@@ -8,6 +8,7 @@ import { setMode } from '@cv/convex/model/session/sessionSettings'
 import { finishProviderStep, stepModeChanged } from '@cv/convex/model/stream/engineProgress'
 import { _claim } from '@cv/convex/model/stream/lifecycleClaims'
 import { _continue, _recordStep } from '@cv/convex/model/stream/lifecycleProgress'
+import { _finishStep } from '@cv/convex/model/stream/lifecycleStepFinish'
 import { _complete, _finalizeStopped } from '@cv/convex/model/stream/lifecycleTerminal'
 import { describe, expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
@@ -232,6 +233,8 @@ test('entering plan mode can extend a finishing turn and leaving it does not', a
         switch (getFunctionName(ref)) {
           case 'streams:_saveMeta':
             return true
+          case 'streams:_finishStep':
+            return _finishStep(f.ctx, args)
           case 'streams:_recordStep':
             return _recordStep(f.ctx, args)
           case 'streams:_continue':

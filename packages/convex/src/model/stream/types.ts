@@ -4,6 +4,7 @@ import type { ToolApprovals } from '@cv/core/types/tools'
 import type { Infer } from 'convex/values'
 
 import type { Doc, Id } from '../../_generated/dataModel'
+import type { MemoryIndex } from '../../validators/memoryModels'
 import type { StreamState } from '../../validators/streams'
 import type { toolkitContextValidator } from '../../validators/tools'
 import type { SpawnableAgent } from '../agent/subagents'
@@ -11,6 +12,7 @@ import type { PromptItem } from '../prompt/prompts'
 import type { PromptSets } from '../prompts'
 import type { Session } from '../session/types'
 import type { AgentWithHome } from '../skills/homes'
+import type { ContextNoteFingerprints } from './contextNotes'
 
 export type RunningStream = Omit<Doc<'streams'>, 'state'> & {
   state: Extract<StreamState, { phase: 'streaming' }>
@@ -24,10 +26,15 @@ export type StreamContext = {
   toolApprovals?: ToolApprovals
   agent: AgentWithHome
   memoryReady?: boolean
+  memorySearchIndex?: MemoryIndex | null
+  recallQuery?: string
   hasStoredMcpOutput?: boolean
+  toolkits?: Doc<'toolkits'>[]
+  hasToolkitAccess?: boolean
   toolkitContext?: Infer<typeof toolkitContextValidator>[]
   toolkitSkillRevision?: string
   toolkitCount?: number
+  contextNoteFingerprints?: ContextNoteFingerprints
   invoker: Doc<'users'>
   invokerSettings: Doc<'settings'> | null
   owner: Doc<'users'>

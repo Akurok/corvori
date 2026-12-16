@@ -5,6 +5,7 @@ import type { ModelMessage } from '@ai-sdk/provider-utils'
 import type { Doc } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import type { PrefetchedRecall } from '../memory/recall'
 import type { MessageWithParts } from '../messageContents'
 import type { PromptItem } from '../prompt/prompts'
 import { buildExtraInstructions, buildPromptMessages, buildSystemPrompt, mergePrompts, removeStarterPrompts, resolveCompactionPrompts, resolveImpersonationPrompts } from '../prompt/prompts'
@@ -81,6 +82,7 @@ type PrefixOptions = {
   operationMessages?: ModelMessage[]
   historyRows?: MessageWithParts[]
   recallExecution?: StreamExecutionArgs
+  prefetchedRecall?: PrefetchedRecall
   clips?: ClipEmbedding
 }
 
@@ -97,6 +99,7 @@ export async function buildProviderPrefix(
     operationMessages,
     historyRows,
     recallExecution,
+    prefetchedRecall,
     clips,
   }: PrefixOptions,
 ) {
@@ -111,6 +114,7 @@ export async function buildProviderPrefix(
     contextId: manifest.contextId,
     historyRows,
     recallExecution,
+    prefetchedRecall,
     trim: trimWindow
       ? {
         contextWindow: trimWindow,

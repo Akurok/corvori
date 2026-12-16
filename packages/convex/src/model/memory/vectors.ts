@@ -19,8 +19,23 @@ export function active(state: Doc<'memorySettings'> | null) {
 }
 
 export async function memoryReady(ctx: QueryCtx, agent: Doc<'agents'>) {
+  return (await memoryState(ctx, agent)).ready
+}
+
+/** Resolves memory readiness and active search index in one pass for stream setup. */
+export async function memoryState(ctx: QueryCtx, agent: Doc<'agents'>) {
   const usesMemory = agent.memoriesEnabled || agent.tools?.some(isMemoryTool)
-  return !!usesMemory && !!active(await settings(ctx))
+  if (!usesMemory) return { ready: false, searchIndex: null }
+
+  const index = active(await settings(ctx))
+  if (!index) return { ready: false, searchIndex: null }
+  if (!agent.memoriesEnabled) return { ready: true, searchIndex: null }
+
+  const record = await ctx.db
+    .query('agentMemories')
+    .withIndex('by_agent_updated', (q) => q.eq('agentId', agent._id))
+    .first()
+  return { ready: true, searchIndex: record ? index : null }
 }
 
 export function scope(agentId: Id<'agents'>, index: MemoryIndex) {

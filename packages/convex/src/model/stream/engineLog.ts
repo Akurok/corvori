@@ -46,24 +46,46 @@ export async function patchSessionLogBody(
   }
 }
 
-/** Persists the latest captured request/response log once without blocking inference. */
-export async function saveSessionLog(
+/** Uploads the captured request/response log blob without mutating the DB yet. */
+export async function uploadSessionLog(
   ctx: ActionCtx,
-  execution: StreamExecutionArgs,
   requestLog: SessionRequestLog,
 ) {
   const { request, response } = requestLog
-  if (!request) return
+  if (!request) return undefined
   requestLog.request = undefined
   requestLog.response = undefined
 
   try {
     const body = buildSessionLogBody({
       requestBody: serializePayloadLog(request),
-      responseBody: response !== undefined ? serializePayloadLog(response) : undefined,
+      responseBody: response !== undefined
+        ? serializePayloadLog(response)
+        : undefined,
     })
-    await patchSessionLogBody(ctx, { body, execution })
+    return await storeSessionLogBody(ctx, body)
   } catch {
+    console.warn('Could not write provider payload log')
+    return undefined
+  }
+}
+
+/** Persists the latest captured request/response log once without blocking inference. */
+export async function saveSessionLog(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  requestLog: SessionRequestLog,
+) {
+  const storageId = await uploadSessionLog(ctx, requestLog)
+  if (!storageId) return
+
+  try {
+    await ctx.runMutation(internal.streams._saveLog, {
+      ...execution,
+      storageId,
+    })
+  } catch {
+    await ctx.storage.delete(storageId).catch(() => {})
     console.warn('Could not write provider payload log')
   }
 }

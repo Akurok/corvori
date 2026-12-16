@@ -18,6 +18,7 @@ import { resolvePersonalWorkspace } from '../skills/runtime'
 import { type PreparedAvailability, prepareToolAvailability } from '../tool/availability'
 import { capabilitySource } from '../tool/capabilitySource'
 import { resolveToolManifest } from '../tool/manifest'
+import type { McpDefinitionBlobCache } from '../tool/mcpDefinition'
 import { prepareSessionTools, prepareToolReplay, type SessionTools } from '../tool/sessionTools'
 import { isApprovedToolAwaitingExecution } from './lifecycleProgress'
 import { isPendingSleep } from './sleep'
@@ -37,6 +38,7 @@ export type StepContext = {
   selectedTools: string[]
   windowDeadline?: number
   changes: ChangesTracker
+  mcpDefinitions?: McpDefinitionBlobCache
   ensureChangesPrepared: () => Promise<boolean>
   hasChangeSet: () => boolean | undefined
 }
@@ -47,6 +49,7 @@ export async function readStepContext(
   windowDeadline?: number,
   initialContext?: StreamContext,
   changes: ChangesTracker = {},
+  mcpDefinitions?: McpDefinitionBlobCache,
 ): Promise<StepContext | null> {
   let data = initialContext
     ?? (await ctx.runQuery(internal.streams._getContext, execution))
@@ -61,7 +64,11 @@ export async function readStepContext(
     && minRole(data.invoker.role, 'admin')
   if (observesToolkits) {
     const { observeLinkedToolkits } = await import('../toolkits/actions') // prettier-ignore
-    const invalidated = await observeLinkedToolkits(ctx, execution)
+    const invalidated = await observeLinkedToolkits(
+      ctx,
+      execution,
+      data.hasToolkitAccess ? data.toolkits : undefined,
+    )
     if (invalidated.length) {
       data = await ctx.runQuery(internal.streams._getContext, execution)
       if (!data) return null
@@ -76,6 +83,7 @@ export async function readStepContext(
     selectedTools,
     windowDeadline,
     changes,
+    mcpDefinitions,
   })
 }
 
@@ -114,13 +122,20 @@ export async function prepareStepTools(step: StepContext) {
     : undefined
   const frozen = data.sessionCache?.tools
   const prepared = invokesTools || !frozen
-    ? await prepareSessionTools(ctx, data, current, step.windowDeadline, onMutate)
+    ? await prepareSessionTools(
+      ctx,
+      data,
+      current,
+      step.windowDeadline,
+      onMutate,
+      step.mcpDefinitions,
+    )
     : undefined
   const manifest = prepared?.frozen ?? frozen!
   const runtime = invokesTools ? prepared : undefined
   if (runtime) runtime.refreshLiveTools = liveToolRefresh(step, runtime)
   const { wireDefinitions } = prepared
-    ?? (await prepareToolReplay(ctx, manifest, execution))
+    ?? (await prepareToolReplay(ctx, manifest, execution, step.mcpDefinitions))
 
   return {
     names: current.names,
@@ -197,6 +212,7 @@ function liveToolRefresh(step: StepContext, initial: SessionTools) {
         current,
         windowDeadline,
         onMutate,
+        step.mcpDefinitions,
       )
       source = Promise.resolve(nextSource)
     }
@@ -216,18 +232,16 @@ async function prepareWorkspaceAndShell({
     || selectedTools.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
   const personalWorkspaceResolved = needsPersonalWorkspace
     && minRole(data.invoker.role, 'admin')
-  if (personalWorkspaceResolved) {
-    data.session.workspace = await resolvePersonalWorkspace(
-      data.agent,
-      data.session.workspace,
-    )
-  }
-
-  // The shell default is only needed when resolving a manifest.
   const needsShell = (invokesTools || !data.sessionCache)
     && data.agent.tools?.includes(ToolNames.SHELL_TOOL_NAME)
     && minRole(data.invoker.role, 'admin')
-  const defaultShell = needsShell ? await sidecarDefaultShell() : undefined
+  const [workspace, defaultShell] = await Promise.all([
+    personalWorkspaceResolved
+      ? resolvePersonalWorkspace(data.agent, data.session.workspace)
+      : undefined,
+    needsShell ? sidecarDefaultShell() : undefined,
+  ])
+  if (personalWorkspaceResolved) data.session.workspace = workspace
   return { defaultShell, personalWorkspaceResolved }
 }
 
@@ -263,7 +277,7 @@ async function ensureMutatingChanges(step: StepContext) {
 
 export async function publishStepToolContext(
   step: StepContext,
-  { availability, names, runtime }: PreparedStepTools,
+  { availability, names, runtime, personalWorkspaceResolved }: PreparedStepTools,
 ) {
   const { ctx, execution, data } = step
   const parts = data.output.parts
@@ -283,6 +297,7 @@ export async function publishStepToolContext(
     names,
     runtime?.frozen.contextId,
     availability,
+    personalWorkspaceResolved,
   )
 }
 

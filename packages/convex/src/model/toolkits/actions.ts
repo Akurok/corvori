@@ -3,7 +3,7 @@
 import type { ToolkitSnapshot } from '@cv/core/types/toolkit'
 
 import { api, internal } from '../../_generated/api'
-import type { Id } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { extractErrorMessage } from '../../errors'
 import { authorizeAdmin } from '../../functions'
@@ -88,39 +88,49 @@ export async function discover(
   )
 }
 
-/** Checks selected linked roots without launching any processes. */
+/** Checks selected linked roots in parallel without launching any processes. */
 export async function observeLinkedToolkits(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
+  preloadedRows?: Doc<'toolkits'>[],
 ): Promise<string[]> {
-  const invalidated: string[] = []
-  const rows = await ctx.runQuery(internal.toolkits._execution, execution)
-  for (const row of rows) {
-    let snapshot: Inspection
-    try {
-      snapshot = await toolkitRequest<Inspection>('inspect', {
-        root: row.root,
-      })
-    } catch (cause) {
-      await ctx.runMutation(internal.toolkits._observe, {
-        ...execution,
-        toolkitId: row._id,
-        acceptedRevision: row.revision,
-        diagnostic: extractErrorMessage(cause),
-      })
-      invalidated.push(row._id)
-      continue
-    }
-    if (snapshot.revision === row.revision) continue
+  const rows = preloadedRows
+    ?? (await ctx.runQuery(internal.toolkits._execution, execution))
+  if (!rows.length) return []
+
+  const results = await Promise.all(
+    rows.map((row) => observeLinkedToolkit(ctx, execution, row)),
+  )
+  return results.filter((id): id is Id<'toolkits'> => id !== undefined)
+}
+
+async function observeLinkedToolkit(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  row: Doc<'toolkits'>,
+) {
+  let snapshot: Inspection
+  try {
+    snapshot = await toolkitRequest<Inspection>('inspect', {
+      root: row.root,
+    })
+  } catch (cause) {
     await ctx.runMutation(internal.toolkits._observe, {
       ...execution,
       toolkitId: row._id,
       acceptedRevision: row.revision,
-      observedRevision: snapshot.revision,
+      diagnostic: extractErrorMessage(cause),
     })
-    invalidated.push(row._id)
+    return row._id
   }
-  return invalidated
+  if (snapshot.revision === row.revision) return undefined
+  await ctx.runMutation(internal.toolkits._observe, {
+    ...execution,
+    toolkitId: row._id,
+    acceptedRevision: row.revision,
+    observedRevision: snapshot.revision,
+  })
+  return row._id
 }
 
 function publicationFields(inspection: Inspection) {

@@ -1,5 +1,5 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { shellRetry } from '@cv/core/shell/retry'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolExecutionOptions, ToolSet } from 'ai'
 
 import { internal } from '../../_generated/api'
@@ -45,7 +45,9 @@ export function guardFilesystemTool(
         const home = bound.agentHome
         const homeChanged = home.path !== live.agent.home?.path
           || home.revision !== live.agent.home?.revision
-        if (homeChanged) throw new ToolError('The personal folder changed after path approval')
+        if (homeChanged) {
+          throw new ToolError('The personal folder changed after path approval')
+        }
       }
       if (pathApproved || retry) {
         const projectChanged = live.workspace?.folderId !== bound?.folderId
@@ -64,6 +66,16 @@ export function guardFilesystemTool(
 
   const execute = tool.execute
   const needsApproval = tool.needsApproval
+  const verifiedCalls = new Set<string>()
+
+  const verifyBeforeExecute = async (
+    input: unknown,
+    execution: ToolExecutionOptions<unknown>,
+  ) => {
+    const toolCallId = execution?.toolCallId
+    if (toolCallId && verifiedCalls.delete(toolCallId)) return
+    await assertAccess(input, toolCallId)
+  }
 
   return {
     ...tool,
@@ -72,19 +84,24 @@ export function guardFilesystemTool(
       execution: ToolExecutionOptions<unknown>,
     ) => {
       await assertAccess(input, execution?.toolCallId)
-      return typeof needsApproval === 'function'
-        ? needsApproval(input, execution)
+      const needed = typeof needsApproval === 'function'
+        ? await needsApproval(input, execution)
         : !!needsApproval
+      if (execution?.toolCallId) {
+        if (needed) verifiedCalls.delete(execution.toolCallId)
+        else verifiedCalls.add(execution.toolCallId)
+      }
+      return needed
     },
     execute: !execute
       ? undefined
       : name === ToolNames.SHELL_TOOL_NAME || name === ToolNames.SHELL_OUTPUT_TOOL_NAME
       ? async function*(input, execution) {
-        await assertAccess(input, execution?.toolCallId)
+        await verifyBeforeExecute(input, execution)
         yield* execute(input, execution) as AsyncIterable<unknown>
       }
       : async (input, execution) => {
-        await assertAccess(input, execution?.toolCallId)
+        await verifyBeforeExecute(input, execution)
         return execute(input, execution)
       },
   }

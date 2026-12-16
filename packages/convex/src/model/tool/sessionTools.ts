@@ -15,6 +15,7 @@ import { compactDefinitions, frozenDefinitions, toolDefinitions } from './defini
 import { createExecTools, execDefinitions } from './execDefinition'
 import { providerToolName, type ToolDefinition, type ToolManifest } from './manifest'
 import { guardMcpApproval } from './mcpApproval'
+import { createMcpDefinitionCache, type McpDefinitionBlobCache, type McpDefinitionLoadOptions } from './mcpDefinition'
 
 export type ToolReplay = {
   wireDefinitions: ToolDefinition[]
@@ -26,7 +27,7 @@ export type SessionTools = ToolReplay & {
   frozen: ToolManifest
   current: ToolManifest
   tools: ToolSet
-  assertAccess: (name: string) => Promise<void>
+  assertAccess: (name: string, toolCallId?: string) => Promise<void>
   /** Uncompacted, model-visible schemas from the live tool implementations. */
   discovery?: ToolDefinition[]
   refreshLiveTools?: () => Promise<SessionTools | undefined>
@@ -37,10 +38,15 @@ export async function prepareToolReplay(
   ctx: ActionCtx,
   frozen: ToolManifest,
   execution: StreamExecutionArgs,
+  blobCache?: McpDefinitionBlobCache,
 ): Promise<ToolReplay> {
+  const definitionOptions: McpDefinitionLoadOptions = {
+    authorized: new Set(),
+    blobCache,
+  }
   return {
     wireDefinitions: wireDefinitions(
-      await frozenDefinitions(ctx, frozen, execution),
+      await frozenDefinitions(ctx, frozen, execution, definitionOptions),
     ),
   }
 }
@@ -61,6 +67,7 @@ type ToolPreparation = {
   data: StreamContext
   manifest: ToolManifest
   shellWindowDeadline?: number
+  definitionOptions: McpDefinitionLoadOptions
 }
 
 const MUTATING_FILE_TOOLS = new Set<string>([
@@ -77,14 +84,20 @@ export async function prepareSessionTools(
   manifest: ToolManifest,
   shellWindowDeadline?: number,
   prepareChanges?: () => Promise<void>,
+  blobCache?: McpDefinitionBlobCache,
 ): Promise<SessionTools> {
   const shellPathReviews = new Map<string, ShellPathReview>()
+  const definitionOptions: McpDefinitionLoadOptions = {
+    authorized: new Set(),
+    blobCache: blobCache ?? createMcpDefinitionCache(),
+  }
   const tools = await currentTools({
     shellPathReviews,
     ctx,
     data,
     manifest,
     shellWindowDeadline,
+    definitionOptions,
   })
   const definitions = await toolDefinitions(tools)
 
@@ -93,16 +106,22 @@ export async function prepareSessionTools(
     definitions: compactDefinitions(manifest, definitions),
   }
 
-  const assertAccess = accessAssertion(ctx, data, current)
+  const verifiedAccess = new Set<string>()
+  const assertAccess = accessAssertion(ctx, data, current, verifiedAccess)
 
   const saved = data.sessionCache?.tools
   const openBatch = data.output.parts.some(unsettledTool)
   const frozen = selectFrozenManifest(saved, manifest, definitions, openBatch)
 
-  const frozenContracts = await frozenDefinitions(ctx, frozen, {
-    streamId: data.stream._id,
-    generation: data.stream.generation,
-  })
+  const frozenContracts = await frozenDefinitions(
+    ctx,
+    frozen,
+    {
+      streamId: data.stream._id,
+      generation: data.stream.generation,
+    },
+    definitionOptions,
+  )
   const runtime: SessionTools = {
     shellPathReviews,
     wireDefinitions: wireDefinitions(frozenContracts),
@@ -120,6 +139,7 @@ export async function prepareSessionTools(
     tools,
     frozenContracts,
     assertAccess,
+    verifiedAccess,
     prepareChanges,
   )
   return runtime
@@ -154,6 +174,7 @@ async function currentTools({
   data,
   manifest,
   shellWindowDeadline,
+  definitionOptions,
 }: ToolPreparation) {
   const { getEnabledTools } = await import('./build')
   return getEnabledTools(
@@ -172,6 +193,7 @@ async function currentTools({
       pathApprovedCalls: pathApprovedCallIds(data.output.parts),
       shellPathReviews,
       taskInvocation: !!data.stream.taskRunId,
+      mcpDefinitionOptions: definitionOptions,
       execution: {
         streamId: data.stream._id,
         generation: data.stream.generation,
@@ -180,18 +202,24 @@ async function currentTools({
   )
 }
 
+function accessKey(name: string, toolCallId: string) {
+  return `${name}:${toolCallId}`
+}
+
 function accessAssertion(
   ctx: ActionCtx,
   data: StreamContext,
   manifest: ToolManifest,
+  verifiedAccess: Set<string>,
 ): SessionTools['assertAccess'] {
-  return async (name) => {
+  return async (name, toolCallId) => {
     await ctx.runQuery(internal.streams._assertToolAccess, {
       streamId: data.stream._id,
       generation: data.stream.generation,
       name,
       manifest,
     })
+    if (toolCallId) verifiedAccess.add(accessKey(name, toolCallId))
   }
 }
 
@@ -233,6 +261,7 @@ async function executionTools(
   tools: ToolSet,
   definitions: ToolDefinition[],
   assertAccess: SessionTools['assertAccess'],
+  verifiedAccess: Set<string>,
   prepareChanges?: () => Promise<void>,
 ) {
   const [{ tool, jsonSchema }, { z }] = await Promise.all([
@@ -247,6 +276,7 @@ async function executionTools(
         name,
         definition,
         assertAccess,
+        verifiedAccess,
         MUTATING_FILE_TOOLS.has(name) ? prepareChanges : undefined,
       ),
     ]),
@@ -278,6 +308,7 @@ function guardToolAccess(
   name: string,
   definition: ToolSet[string],
   assertAccess: SessionTools['assertAccess'],
+  verifiedAccess: Set<string>,
   prepareChanges?: () => Promise<void>,
 ): ToolSet[string] {
   const { execute, needsApproval } = definition
@@ -286,20 +317,34 @@ function guardToolAccess(
     input: unknown,
     options: ToolExecutionOptions<unknown>,
   ) => {
-    await assertAccess(name)
-    return typeof needsApproval === 'function'
-      ? needsApproval(input, options)
+    const key = options?.toolCallId
+      ? accessKey(name, options.toolCallId)
+      : undefined
+    if (!key || !verifiedAccess.has(key)) {
+      await assertAccess(name, options?.toolCallId)
+    }
+    const needed = typeof needsApproval === 'function'
+      ? await needsApproval(input, options)
       : !!needsApproval
+    if (key && needed) verifiedAccess.delete(key)
+    return needed
+  }
+  const verifyBeforeExecute = async (options: ToolExecutionOptions<unknown>) => {
+    const key = options?.toolCallId
+      ? accessKey(name, options.toolCallId)
+      : undefined
+    if (key && verifiedAccess.delete(key)) return
+    await assertAccess(name)
   }
   const guarded: typeof execute =
     name === ToolNames.SHELL_TOOL_NAME || name === ToolNames.SHELL_OUTPUT_TOOL_NAME
       ? async function*(input, options) {
-        await assertAccess(name)
+        await verifyBeforeExecute(options)
         if (prepareChanges) await prepareChanges()
         yield* execute(input, options) as AsyncIterable<unknown>
       }
       : async (input, options) => {
-        await assertAccess(name)
+        await verifyBeforeExecute(options)
         if (prepareChanges) await prepareChanges()
         return execute(input, options)
       }
