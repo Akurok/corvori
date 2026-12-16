@@ -52,10 +52,12 @@ function fixture(
   const queries: string[] = []
   globalThis.fetch = (async (input, init) => {
     const path = new URL(String(input)).pathname
-    if (path === '/mcp-ext/runtimes')
+    if (path === '/mcp-ext/runtimes') {
       return Response.json({ bootId: 'boot', runtimes: statuses })
-    if (path !== '/mcp-ext/disconnect')
+    }
+    if (path !== '/mcp-ext/disconnect') {
       throw new Error(`Unexpected route ${path}`)
+    }
     disconnected.push(JSON.parse(String(init?.body)).scope.key)
     return Response.json({ ok: true })
   }) as typeof fetch
@@ -71,8 +73,19 @@ function fixture(
           continueCursor: '',
         }
       }
-      if (name !== 'mcp:_inspectRuntime')
+      if (name === 'mcp:_inspectRuntimes') {
+        const scopes = args.scopes as Array<{ key: string }>
+        return Object.fromEntries(
+          scopes.map((scope) => [
+            scope.key,
+            !denied.has(scope.key)
+            && rows.some((row) => row.key === scope.key),
+          ]),
+        )
+      }
+      if (name !== 'mcp:_inspectRuntime') {
         throw new Error(`Unexpected query ${name}`)
+      }
       const key = (args.scope as { key: string }).key
       return denied.has(key) ? null : rows.find((row) => row.key === key)
     },
@@ -128,11 +141,12 @@ test('sidecar replacement reports loss and orphan cleanup preserves known connec
       stderr: '',
     }),
   )
-  const { ctx, mutations, disconnected } = fixture(rows, statuses)
+  const { ctx, mutations, disconnected, queries } = fixture(rows, statuses)
   await reconcile(ctx)
+  // Healthy 'known' runtime matches snapshot state+reason, so no redundant write occurs.
   expect(mutations.map((call) => [call.args.key, call.args.state])).toEqual([
-    ['known', 'connected'],
     ['old-boot', 'lost'],
   ])
+  expect(queries.filter((name) => name === 'mcp:_inspectRuntimes')).toHaveLength(1)
   expect(disconnected).toEqual(['orphan'])
 })

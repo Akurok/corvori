@@ -7,12 +7,19 @@ import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
 import { authorKey, type MessageSender } from '../../validators/messages'
 import type { ConfirmSessionProfileAvatar, SessionProfileChanges, SessionProfileTarget, UpdateSessionProfile } from '../../validators/sessionAuthors'
 import { _create as createAvatar, removeIfUnreferenced } from '../avatars'
+import { getDisplayProfile } from '../displayProfiles'
 import { getByOwnerId } from '../settings'
 import { findUserBySubject } from '../users'
 import { findLink } from './agents'
 import { getAccess } from './memberships'
 
-type LiveSender = Exclude<MessageSender, { type: 'archived' }>
+export type LiveSender = Exclude<MessageSender, { type: 'archived' }>
+
+export type LiveProfile = {
+  exists: boolean
+  name?: string
+  avatarId?: Id<'avatars'>
+}
 
 export type AuthorProfile = Pick<Doc<'sessionAuthors'>, 'kind' | 'name' | 'avatarId'>
 
@@ -52,8 +59,17 @@ export async function resolveAuthor(
     readLiveProfile(ctx, sender),
   ])
 
+  return mergeAuthorProfile(sender.type, override, profile)
+}
+
+/** Applies a session-level profile override on top of a live display profile. */
+export function mergeAuthorProfile(
+  kind: LiveSender['type'],
+  override: Pick<Doc<'sessionProfiles'>, 'name' | 'avatarId'> | null | undefined,
+  profile: Pick<LiveProfile, 'name' | 'avatarId'>,
+): AuthorProfile {
   return {
-    kind: sender.type,
+    kind,
     name: resolveName(override?.name) ?? profile.name,
     avatarId: override?.avatarId === null
       ? undefined
@@ -65,13 +81,30 @@ function resolveName(name: string | undefined) {
   return name === undefined ? undefined : toDisplayName(name)
 }
 
-async function readLiveProfile(ctx: QueryCtx, sender: LiveSender) {
+/** Reads cold display metadata first, falling back to source tables when absent. */
+export async function readLiveProfile(
+  ctx: QueryCtx,
+  sender: LiveSender,
+): Promise<LiveProfile> {
+  const display = await getDisplayProfile(ctx, sender.type, sender.id)
+  if (display) {
+    return {
+      exists: true,
+      name: toOptionalName(display.name),
+      avatarId: display.avatarId,
+    }
+  }
   if (sender.type === 'agent') {
     const agent = await ctx.db.get(sender.id)
-    return { name: toOptionalName(agent?.name), avatarId: agent?.avatarId }
+    return {
+      exists: agent !== null,
+      name: toOptionalName(agent?.name),
+      avatarId: agent?.avatarId,
+    }
   }
   const settings = await getByOwnerId(ctx, sender.id)
   return {
+    exists: true,
     name: toOptionalName(settings?.displayName),
     avatarId: settings?.avatarId,
   }

@@ -40,23 +40,32 @@ export async function reconcile(ctx: ActionCtx): Promise<void> {
     ),
   }
 
-  for (const state of ['connecting', 'connected']) {
-    await reconcileState(ctx, state, reconciliation)
-  }
-  for (const status of reconciliation.remaining.values()) {
-    await postSidecar('/mcp-ext/disconnect', { scope: status.scope })
-  }
+  await Promise.all(
+    ['connecting', 'connected'].map((state) =>
+      reconcileState(ctx, state, reconciliation)
+    ),
+  )
+  await Promise.all(
+    [...reconciliation.remaining.values()].map((status) =>
+      postSidecar('/mcp-ext/disconnect', { scope: status.scope })
+    ),
+  )
 }
 
 async function retryCleanups(ctx: ActionCtx) {
   const pending = await ctx.runQuery(internal.mcp._pendingCleanups, {})
-  for (const row of pending) {
-    try {
-      await ctx.runAction(internal.actions.mcp._cleanup, { cleanupId: row._id })
-    } catch {
-      /* The next reconciliation retries teardown. */
-    }
-  }
+  if (pending.length === 0) return
+  await Promise.all(
+    pending.map(async (row) => {
+      try {
+        await ctx.runAction(internal.actions.mcp._cleanup, {
+          cleanupId: row._id,
+        })
+      } catch {
+        /* The next reconciliation retries teardown. */
+      }
+    }),
+  )
 }
 
 async function reconcileState(
@@ -70,8 +79,15 @@ async function reconcileState(
       internal.mcp._runtimePage,
       { state, paginationOpts: { cursor, numItems: 64 } },
     )
-    for (const row of page.page) {
-      await reconcileRuntime(ctx, row, reconciliation)
+    if (page.page.length > 0) {
+      const authorized = await ctx.runQuery(internal.mcp._inspectRuntimes, {
+        scopes: page.page.map((row) => runtimeScope(row)),
+      })
+      await Promise.all(
+        page.page.map((row) =>
+          reconcileRuntime(ctx, row, reconciliation, Boolean(authorized[row.key]))
+        ),
+      )
     }
     cursor = page.isDone ? null : page.continueCursor
   } while (cursor)
@@ -81,13 +97,10 @@ async function reconcileRuntime(
   ctx: ActionCtx,
   row: Runtime,
   reconciliation: Reconciliation,
+  allowed: boolean,
 ) {
   const status = reconciliation.remaining.get(row.key)
   reconciliation.remaining.delete(row.key)
-
-  const allowed = await ctx.runQuery(internal.mcp._inspectRuntime, {
-    scope: runtimeScope(row),
-  })
 
   if (!allowed) {
     await ctx.runMutation(internal.mcp._retireRuntime, {
@@ -121,15 +134,18 @@ async function recordSnapshotStatus(
   status: McpRuntimeStatus | undefined,
   bootId: string,
 ) {
-  const sidecarRestarted = row.bootId && row.bootId !== bootId
+  const sidecarRestarted = Boolean(row.bootId && row.bootId !== bootId)
+  const nextState = sidecarRestarted ? 'lost' : (status?.state ?? 'lost')
+  const nextReason = sidecarRestarted || !status
+    ? 'MCP session lost; connect again'
+    : status.reason
+  if (row.state === nextState && row.reason === nextReason) return
+
   await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
     runtimeId: row._id,
     key: row.key,
-    state: sidecarRestarted ? 'lost' : (status?.state ?? 'lost'),
-    reason:
-      sidecarRestarted || !status
-        ? 'MCP session lost; connect again'
-        : status.reason,
+    state: nextState,
+    reason: nextReason,
   })
 }
 
@@ -144,14 +160,17 @@ export async function runtimeStatus(
   })
   if (!status && !row.bootId) return null
 
-  await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
-    runtimeId: row._id,
-    key: row.key,
-    state: status?.state ?? 'lost',
-    reason:
-      status?.reason ??
-      (status ? undefined : 'MCP session lost; connect again'),
-  })
+  const nextState = status?.state ?? 'lost'
+  const nextReason = status?.reason
+    ?? (status ? undefined : 'MCP session lost; connect again')
+  if (row.state !== nextState || row.reason !== nextReason) {
+    await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
+      runtimeId: row._id,
+      key: row.key,
+      state: nextState,
+      reason: nextReason,
+    })
+  }
 
   return status
 }

@@ -1,22 +1,26 @@
-import {
-  MAX_READ_NOTIFICATIONS,
-  MAX_UNREAD_NOTIFICATIONS,
-} from '@cv/core/limits'
+import { MAX_READ_NOTIFICATIONS, MAX_UNREAD_NOTIFICATIONS } from '@cv/core/limits'
 
+import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import type { NotificationStatus } from '../../validators/notifications'
 import { removeIfUnreferenced } from '../avatars'
 
+export const NOTIFICATION_PRUNE_BATCH_SIZE = 64
+const RETENTION_USER_PAGE_SIZE = 16
+
 export async function removeNotificationDocs(
   ctx: MutationCtx,
   rows: Doc<'notifications'>[],
 ) {
+  if (rows.length === 0) return
   const avatarIds = new Set<Id<'avatars'>>()
-  for (const row of rows) {
-    await ctx.db.delete(row._id)
-    if (row.actorAvatarId) avatarIds.add(row.actorAvatarId)
-  }
+  await Promise.all(
+    rows.map((row) => {
+      if (row.actorAvatarId) avatarIds.add(row.actorAvatarId)
+      return ctx.db.delete(row._id)
+    }),
+  )
   for (const avatarId of avatarIds) await removeIfUnreferenced(ctx, avatarId)
 }
 
@@ -37,9 +41,32 @@ export function ordinaryNotifications(
       q
         .eq('recipientId', recipientId)
         .eq('status', status)
-        .eq('attention', undefined),
-    )
+        .eq('attention', undefined))
     .order(order)
+}
+
+/** Trims ordinary notifications for one recipient in bounded batches. */
+export async function pruneOrdinaryNotifications(
+  ctx: MutationCtx,
+  recipientId: Id<'users'>,
+  status: NotificationStatus,
+  maxKeep = statusLimit(status),
+) {
+  const limit = Math.max(0, maxKeep)
+  const cap = limit + NOTIFICATION_PRUNE_BATCH_SIZE
+  const rows = await ordinaryNotifications(ctx, recipientId, status).take(cap)
+  const excess = rows.slice(limit)
+  if (excess.length === 0) return 0
+
+  await removeNotificationDocs(ctx, excess)
+  if (rows.length === cap) {
+    await ctx.scheduler.runAfter(0, internal.notifications._pruneRecipient, {
+      recipientId,
+      status,
+      maxKeep: limit,
+    })
+  }
+  return excess.length
 }
 
 /** Retains the newest ordinary read entries after a read or request settlement. */
@@ -47,75 +74,51 @@ export async function pruneReadNotifications(
   ctx: MutationCtx,
   recipientId: Id<'users'>,
 ) {
-  const rows = await ordinaryNotifications(ctx, recipientId, 'read').collect()
-  await removeNotificationDocs(ctx, rows.slice(MAX_READ_NOTIFICATIONS))
+  await pruneOrdinaryNotifications(ctx, recipientId, 'read')
 }
 
-type NewNotification = Omit<
-  Doc<'notifications'>,
-  '_id' | '_creationTime' | 'status'
->
+/** Retains the newest ordinary unread entries in the background. */
+export async function pruneUnreadNotifications(
+  ctx: MutationCtx,
+  recipientId: Id<'users'>,
+) {
+  await pruneOrdinaryNotifications(ctx, recipientId, 'unread')
+}
 
-/** Inserts an unread notification and retains the newest ordinary entries. */
+/** Paginates users and trims excess ordinary unread and read notifications. */
+export async function pruneRetentionBatch(
+  ctx: MutationCtx,
+  { cursor }: { cursor?: string | null },
+) {
+  const page = await ctx.db.query('users').paginate({
+    cursor: cursor ?? null,
+    numItems: RETENTION_USER_PAGE_SIZE,
+  })
+  for (const user of page.page) {
+    await pruneUnreadNotifications(ctx, user._id)
+    await pruneReadNotifications(ctx, user._id)
+  }
+  if (!page.isDone) {
+    await ctx.scheduler.runAfter(0, internal.notifications._pruneRetention, {
+      cursor: page.continueCursor,
+    })
+  }
+}
+
+type NewNotification = Omit<Doc<'notifications'>, '_id' | '_creationTime' | 'status'>
+
+/**
+ * Inserts an unread notification without contending on per-recipient counters
+ * or inline eviction. Reads take at most `MAX_UNREAD_NOTIFICATIONS` and
+ * background retention trims overflow.
+ */
 export async function insertUnreadNotification(
   ctx: MutationCtx,
   notification: NewNotification,
 ) {
   await ctx.db.insert('notifications', { ...notification, status: 'unread' })
-  if (notification.attention) return
-
-  const { recipientId } = notification
-  const count = await unreadCount(ctx, recipientId)
-
-  if (!count) {
-    const rows = await ordinaryNotifications(
-      ctx,
-      recipientId,
-      'unread',
-    ).collect()
-    await removeNotificationDocs(ctx, rows.slice(MAX_UNREAD_NOTIFICATIONS))
-    await ctx.db.insert('notificationUnreadCounts', {
-      recipientId,
-      count: Math.min(rows.length, MAX_UNREAD_NOTIFICATIONS),
-    })
-  } else if (count.count < MAX_UNREAD_NOTIFICATIONS) {
-    await ctx.db.patch(count._id, { count: count.count + 1 })
-  } else {
-    const oldest = await ordinaryNotifications(
-      ctx,
-      recipientId,
-      'unread',
-      'asc',
-    ).first()
-    if (oldest) await removeNotificationDocs(ctx, [oldest])
-  }
-}
-
-/** Decrements initialized counts after ordinary entries leave the unread inbox. */
-export async function recordUnreadRemovals(
-  ctx: MutationCtx,
-  rows: Doc<'notifications'>[],
-) {
-  const removals = new Map<Id<'users'>, number>()
-  for (const row of rows) {
-    if (isOrdinaryUnread(row)) {
-      const { recipientId } = row
-      removals.set(recipientId, (removals.get(recipientId) ?? 0) + 1)
-    }
-  }
-  for (const [recipientId, removed] of removals) {
-    const count = await unreadCount(ctx, recipientId)
-    if (count) await ctx.db.patch(count._id, { count: count.count - removed })
-  }
 }
 
 export function isOrdinaryUnread(row: Doc<'notifications'>) {
   return row.status === 'unread' && !row.attention
-}
-
-function unreadCount(ctx: MutationCtx, recipientId: Id<'users'>) {
-  return ctx.db
-    .query('notificationUnreadCounts')
-    .withIndex('by_recipientId', (q) => q.eq('recipientId', recipientId))
-    .unique()
 }

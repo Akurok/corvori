@@ -12,7 +12,7 @@ import type { AuthMutationCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
 import type { SendMessageArgs } from '../../validators/messages'
 import { insertMessage } from '../messageContents'
-import { partsHaveScript, syncActivity } from '../messages'
+import { messagePreview, partsHaveScript, syncActivity } from '../messages'
 import { notifyUserMessage } from '../notifications/records'
 import { createPlanLinkPart, getBySession as getPlan, type PlanLinkPart } from '../plans'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
@@ -132,12 +132,14 @@ export async function sendMessage(
     parts,
   )
 
-  for (const { attachment } of attachments) {
-    await ctx.db.patch(attachment._id, {
-      messageId,
-      ...(pendingSend && { pendingSendId: undefined }),
-    })
-  }
+  await Promise.all(
+    attachments.map(({ attachment }) =>
+      ctx.db.patch(attachment._id, {
+        messageId,
+        ...(pendingSend && { pendingSendId: undefined }),
+      })
+    ),
+  )
   if (pendingSend) await ctx.db.delete(pendingSend._id)
 
   // A long send may comprise several segments, each evaluated on its own row
@@ -151,25 +153,33 @@ export async function sendMessage(
       segmentIndex,
     })
   }
-  const members = await syncActivity(ctx, args.sessionId, parts)
+  const trackSendAt = role === 'user' && !pendingSend
+  const members = await syncActivity(ctx, args.sessionId, parts, {
+    now,
+    session,
+    ...(trackSendAt
+      ? { senderMembershipId: membership._id, lastSendAt: now }
+      : {}),
+  })
 
   if (sender.type === 'user') {
     const profile = role === 'system'
       ? null
       : await resolveAuthor(ctx, args.sessionId, sender)
+    const sessionTitle = session.title
+      || session.firstMessagePreview
+      || messagePreview(parts)
+      || 'New chat'
     await notifyUserMessage(ctx, {
       sessionId: args.sessionId,
       senderId: sender.id,
       members,
+      sessionTitle,
       actorName: role === 'system' ? 'System' : toDisplayName(profile?.name),
       actorAvatarId: profile?.avatarId,
       preview: content.trim() || 'Sent an attachment',
       sourceMessageId: messageId,
     })
-  }
-
-  if (role === 'user' && !pendingSend) {
-    await ctx.db.patch(membership._id, { lastSendAt: now })
   }
 
   await reserveOrDebounceTurn(ctx, {

@@ -53,6 +53,7 @@ crons.daily(
   'prune orphaned tool outputs',
   { hourUTC: 3, minuteUTC: 30 },
   internal.streams.pruneOrphanedOutputs,
+  {},
 )
 
 crons.interval(
@@ -83,6 +84,13 @@ crons.interval(
   'recover attachment transfers and session file operations',
   { minutes: 1 },
   internal.sessions._sweepSessionFiles,
+)
+
+crons.interval(
+  'prune ordinary notification retention overflow',
+  { hours: 1 },
+  internal.notifications._pruneRetention,
+  {},
 )
 
 crons.interval(

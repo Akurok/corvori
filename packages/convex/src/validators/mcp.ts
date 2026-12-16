@@ -89,9 +89,7 @@ export const mcpRuntimeConnectedArgsValidator = v.object({
   initialization: v.optional(v.string()),
 })
 
-export type McpRuntimeConnectedArgs = Infer<
-  typeof mcpRuntimeConnectedArgsValidator
->
+export type McpRuntimeConnectedArgs = Infer<typeof mcpRuntimeConnectedArgsValidator>
 
 export const mcpRuntimeStatusArgsValidator = v.object({
   ...mcpRuntimeArgsValidator.fields,
@@ -113,6 +111,10 @@ export type McpRuntimeRetireArgs = Infer<typeof mcpRuntimeRetireArgsValidator>
 
 export const mcpRuntimeInspectArgsValidator = v.object({
   scope: mcpScopeValidator,
+})
+
+export const mcpRuntimeInspectBatchArgsValidator = v.object({
+  scopes: v.array(mcpScopeValidator),
 })
 
 export const mcpRuntimeListArgsValidator = v.object({

@@ -93,6 +93,22 @@ export async function _getExecution(
   }
 }
 
+/** Resolves a single MCP server by key without loading sibling servers or credentials unless requested. */
+export async function resolveByKey(
+  ctx: QueryCtx | MutationCtx,
+  ownerId: Id<'users'>,
+  serverKey: string,
+  options: {
+    agent: Doc<'agents'>
+    sessionId: Id<'sessions'>
+    withCredentials?: boolean
+  },
+): Promise<McpServer | null> {
+  const serverRow = await findServerByKey(ctx, ownerId, serverKey)
+  if (!serverRow) return null
+  return resolveServerByKey(ctx, serverRow, options)
+}
+
 async function resolveServerByKey(
   ctx: QueryCtx | MutationCtx,
   server: Doc<'mcpServers'>,

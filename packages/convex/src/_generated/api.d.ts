@@ -124,6 +124,7 @@ import type * as model_chat_yieldTurn from "../model/chat/yieldTurn.js";
 import type * as model_context from "../model/context.js";
 import type * as model_credentials from "../model/credentials.js";
 import type * as model_defaults from "../model/defaults.js";
+import type * as model_displayProfiles from "../model/displayProfiles.js";
 import type * as model_editorScripts from "../model/editorScripts.js";
 import type * as model_io_base64 from "../model/io/base64.js";
 import type * as model_linkPreviews_preview from "../model/linkPreviews/preview.js";
@@ -702,6 +703,7 @@ declare const fullApi: ApiFromModules<{
   "model/context": typeof model_context;
   "model/credentials": typeof model_credentials;
   "model/defaults": typeof model_defaults;
+  "model/displayProfiles": typeof model_displayProfiles;
   "model/editorScripts": typeof model_editorScripts;
   "model/io/base64": typeof model_io_base64;
   "model/linkPreviews/preview": typeof model_linkPreviews_preview;

@@ -8,19 +8,11 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
-import type {
-  McpRuntimeArgs,
-  McpRuntimeConnectedArgs,
-  McpRuntimeControlArgs,
-  McpRuntimeListArgs,
-  McpRuntimePageArgs,
-  McpRuntimeRetireArgs,
-  McpRuntimeStatusArgs,
-} from '../../validators/mcp'
+import type { McpRuntimeArgs, McpRuntimeConnectedArgs, McpRuntimeControlArgs, McpRuntimeListArgs, McpRuntimePageArgs, McpRuntimeRetireArgs, McpRuntimeStatusArgs } from '../../validators/mcp'
 import { getSessionWithWorkspace, workspaceKey } from '../session/folderContext'
 import { getMembership } from '../session/memberships'
 import { cancelForRuntime } from './operations/records'
-import { resolve } from './servers'
+import { resolve, resolveByKey } from './servers'
 import { isMcpServerSelected } from './toolPolicy'
 
 type Runtime = Doc<'mcpRuntimes'>
@@ -143,12 +135,11 @@ async function ensureRuntime(
       q
         .eq('sessionId', input.sessionId)
         .eq('agentId', input.agentId)
-        .eq('serverKey', input.serverKey),
-    )
+        .eq('serverKey', input.serverKey))
     .unique()
 
-  const sameConfiguration =
-    row?.revision === String(input.revision) && row.workspaceKey === authority
+  const sameConfiguration = row?.revision === String(input.revision)
+    && row.workspaceKey === authority
   if (row && sameConfiguration) {
     return row
   }
@@ -191,11 +182,10 @@ export async function connected(
   if (!matchesCurrentRuntime(row, args.key)) return false
   if (!(await isAuthorized(ctx, row))) return false
   const initialization = args.initialization ?? row.initialization
-  const connectionRecorded =
-    row.state === 'connected' &&
-    row.bootId === args.bootId &&
-    row.generation === args.generation &&
-    row.initialization === initialization
+  const connectionRecorded = row.state === 'connected'
+    && row.bootId === args.bootId
+    && row.generation === args.generation
+    && row.initialization === initialization
   if (connectionRecorded) return true
 
   await ctx.db.patch(row._id, {
@@ -229,12 +219,11 @@ export async function isAuthorized(
   if (workspaceKey(session.workspace) !== row.workspaceKey) return false
   if (!(await hasInvocationAccess(ctx, row.sessionId, row.invokedBy))) return false // prettier-ignore
 
-  const servers = await resolve(ctx, row.ownerId, {
-    agentId: row.agentId,
+  const server = await resolveByKey(ctx, row.ownerId, row.serverKey, {
+    agent,
     sessionId: row.sessionId,
   })
-  const server = servers.find((server) => server.id === row.serverKey && server.enabled) // prettier-ignore
-  if (!server) return false
+  if (!server || !server.enabled) return false
   if (String(server.revision ?? 0) !== row.revision) return false
   if (server.transport === 'stdio' && !minRole(invoker.role, 'admin')) return false // prettier-ignore
 
@@ -252,8 +241,7 @@ export async function inspect(ctx: QueryCtx, scope: McpRuntimeScope) {
       q
         .eq('sessionId', sessionId)
         .eq('agentId', agentId)
-        .eq('serverKey', scope.serverId),
-    )
+        .eq('serverKey', scope.serverId))
     .unique()
 
   if (!matchesCurrentRuntime(row, scope.key)) return null
@@ -261,13 +249,22 @@ export async function inspect(ctx: QueryCtx, scope: McpRuntimeScope) {
   return row
 }
 
+/** Batch-inspects a page of runtime scopes in a single query. */
+export async function inspectBatch(ctx: QueryCtx, scopes: McpRuntimeScope[]) {
+  const results = await Promise.all(
+    scopes.map(async (scope) => [scope.key, Boolean(await inspect(ctx, scope))] as const),
+  )
+  return Object.fromEntries(results) as Record<string, boolean>
+}
+
 export async function catalogRuntime(
   ctx: QueryCtx,
   args: { runtimeId: Id<'mcpRuntimes'>; key: string },
 ) {
   const runtime = await ctx.db.get(args.runtimeId)
-  if (!runtime || runtime.key !== args.key || runtime.state !== 'connected')
+  if (!runtime || runtime.key !== args.key || runtime.state !== 'connected') {
     return null
+  }
   if (!(await isAuthorized(ctx, runtime))) return null
   return {
     scope: runtimeScope(runtime),
@@ -289,9 +286,8 @@ export async function list(
 ) {
   return ctx.db
     .query('mcpRuntimes')
-    .withIndex('by_ownerId_serverKey', (q) =>
-      q.eq('ownerId', ctx.userId).eq('serverKey', serverKey),
-    )
+    .withIndex('by_ownerId_serverKey',
+      (q) => q.eq('ownerId', ctx.userId).eq('serverKey', serverKey))
     .order('desc')
     .paginate(paginationOpts)
 }
@@ -358,11 +354,17 @@ export async function updateStatus(
 ) {
   const row = await ctx.db.get(args.runtimeId)
   if (!matchesCurrentRuntime(row, args.key)) return
+  const startupStderr = args.startupStderr?.slice(-MAX_MCP_STDERR_CHARS)
+    ?? row.startupStderr
+  const unchanged = row.state === args.state
+    && row.reason === args.reason
+    && row.startupStderr === startupStderr
+  if (unchanged) return
+
   await ctx.db.patch(row._id, {
     state: args.state,
     reason: args.reason,
-    startupStderr:
-      args.startupStderr?.slice(-MAX_MCP_STDERR_CHARS) ?? row.startupStderr,
+    startupStderr,
     updatedAt: Date.now(),
   })
 }

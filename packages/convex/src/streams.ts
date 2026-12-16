@@ -209,7 +209,10 @@ export const _trackOffloadedOutput = internalMutation({
 })
 
 export const pruneOrphanedOutputs = internalMutation({
-  args: {},
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    cutoff: v.optional(v.number()),
+  },
   handler: StreamLifecycle.pruneOrphanedOutputs,
 })
 

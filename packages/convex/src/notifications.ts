@@ -1,13 +1,12 @@
 import { paginationOptsValidator } from 'convex/server'
 import { v } from 'convex/values'
 
+import { internalMutation } from './_generated/server'
 import { authMutation, authQuery } from './functions'
 import * as Notifications from './model/notifications/records'
 import * as Requests from './model/notifications/requests'
-import {
-  notificationApprovalActionValidator,
-  notificationStatusValidator,
-} from './validators/notifications'
+import * as Retention from './model/notifications/retention'
+import { notificationApprovalActionValidator, notificationStatusValidator } from './validators/notifications'
 
 export const respondApproval = authMutation({
   args: {
@@ -70,4 +69,20 @@ export const summary = authQuery({
 export const acknowledge = authMutation({
   args: { notificationId: v.id('notifications') },
   handler: Requests.acknowledge,
+})
+
+export const _pruneRecipient = internalMutation({
+  args: {
+    recipientId: v.id('users'),
+    status: notificationStatusValidator,
+    maxKeep: v.optional(v.number()),
+  },
+  handler: async (ctx, { recipientId, status, maxKeep }) => {
+    await Retention.pruneOrdinaryNotifications(ctx, recipientId, status, maxKeep)
+  },
+})
+
+export const _pruneRetention = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: Retention.pruneRetentionBatch,
 })

@@ -52,6 +52,11 @@ export const _inspectRuntime = internalQuery({
   handler: (ctx, { scope }) => Runtime.inspect(ctx, scope),
 })
 
+export const _inspectRuntimes = internalQuery({
+  args: V.mcpRuntimeInspectBatchArgsValidator.fields,
+  handler: (ctx, { scopes }) => Runtime.inspectBatch(ctx, scopes),
+})
+
 export const _updateRuntimeStatus = internalMutation({
   args: V.mcpRuntimeStatusArgsValidator.fields,
   handler: Runtime.updateStatus,

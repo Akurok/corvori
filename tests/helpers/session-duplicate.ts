@@ -18,6 +18,7 @@ export function makeCtx() {
     sessionAgents: [],
     sessionAuthors: [],
     sessionProfiles: [],
+    displayProfiles: [],
     plans: [],
     sessionState: [],
     messages: [],

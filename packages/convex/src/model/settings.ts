@@ -3,12 +3,9 @@ import type { MutationCtx, QueryCtx } from '../_generated/server'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
 import type { SettingsKey, SettingsPatch } from '../validators/settings'
 import * as Avatars from './avatars'
-import {
-  assertCustomCssCap,
-  assertShellPathCap,
-  assertWebSearchInstancesCap,
-} from './caps'
+import { assertCustomCssCap, assertShellPathCap, assertWebSearchInstancesCap } from './caps'
 import { DEFAULT_SETTINGS, type ResolvedSettings } from './defaults'
+import { syncDisplayProfile } from './displayProfiles'
 
 export async function getOrDefault(
   ctx: AuthQueryCtx,
@@ -52,13 +49,21 @@ export async function update(
   assertWebSearchInstancesCap(patch.webSearchInstances)
 
   const existing = await get(ctx)
-  const changes =
-    theme === undefined ? patch : { ...patch, theme: theme ?? undefined }
+  const changes = theme === undefined ? patch : { ...patch, theme: theme ?? undefined }
 
   if (existing) {
     await ctx.db.patch(existing._id, changes)
   } else {
     await ctx.db.insert('settings', { ownerId: ctx.userId, ...changes })
+  }
+
+  if ('displayName' in patch) {
+    await syncDisplayProfile(ctx, {
+      kind: 'user',
+      targetId: ctx.userId,
+      name: patch.displayName,
+      avatarId: existing?.avatarId,
+    })
   }
 }
 
@@ -68,11 +73,19 @@ export async function ensureForUser(
   patch: Partial<Doc<'settings'>>,
 ) {
   const existing = await getByOwnerId(ctx, ownerId)
-  if (existing) {
-    await ctx.db.patch(existing._id, patch)
-    return existing._id
+  const id = existing
+    ? (await ctx.db.patch(existing._id, patch), existing._id)
+    : await ctx.db.insert('settings', { ownerId, ...patch })
+
+  if ('displayName' in patch || 'avatarId' in patch) {
+    await syncDisplayProfile(ctx, {
+      kind: 'user',
+      targetId: ownerId,
+      name: 'displayName' in patch ? patch.displayName : existing?.displayName,
+      avatarId: 'avatarId' in patch ? patch.avatarId : existing?.avatarId,
+    })
   }
-  return ctx.db.insert('settings', { ownerId, ...patch })
+  return id
 }
 
 export async function remove(
@@ -86,6 +99,14 @@ export async function remove(
 
   if (existing) {
     await ctx.db.patch(existing._id, { [key]: undefined })
+    if (key === 'displayName') {
+      await syncDisplayProfile(ctx, {
+        kind: 'user',
+        targetId: ctx.userId,
+        name: undefined,
+        avatarId: existing.avatarId,
+      })
+    }
   }
 }
 
@@ -95,6 +116,12 @@ export async function clearAvatar(ctx: AuthMutationCtx) {
 
   const previousAvatarId = existing.avatarId
   await ctx.db.patch(existing._id, { avatarId: undefined })
+  await syncDisplayProfile(ctx, {
+    kind: 'user',
+    targetId: ctx.userId,
+    name: existing.displayName,
+    avatarId: undefined,
+  })
   await Avatars.removeIfUnreferenced(ctx, previousAvatarId)
 }
 
@@ -117,12 +144,24 @@ export async function confirmAvatarUpload(
   if (existing) {
     const previousAvatarId = existing.avatarId
     await ctx.db.patch(existing._id, { avatarId })
+    await syncDisplayProfile(ctx, {
+      kind: 'user',
+      targetId: ctx.userId,
+      name: existing.displayName,
+      avatarId,
+    })
     if (previousAvatarId) {
       await Avatars.removeIfUnreferenced(ctx, previousAvatarId)
     }
   } else {
     await ctx.db.insert('settings', {
       ownerId: ctx.userId,
+      avatarId,
+    })
+    await syncDisplayProfile(ctx, {
+      kind: 'user',
+      targetId: ctx.userId,
+      name: undefined,
       avatarId,
     })
   }

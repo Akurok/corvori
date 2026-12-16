@@ -238,6 +238,9 @@ export default defineSchema({
     .index('by_messageId_version_segment', ['messageId', 'version', 'segmentIndex'])
     .searchIndex('search_contents', { searchField: 'searchText', filterFields: ['sessionId'] }),
 
+  displayProfiles: defineTable(V.displayProfileSchema)
+    .index('by_target', ['kind', 'targetId']),
+
   sessionProfiles: defineTable(V.sessionProfileSchema)
     .index('by_sessionId_sender', ['sessionId', 'sender.type', 'sender.id'])
     .index('by_avatarId', ['avatarId']),
@@ -253,10 +256,12 @@ export default defineSchema({
   userSessions: defineTable(V.userSessionSchema)
     .index('by_folderId', ['folderId'])
     .index('by_user_group_activity', ['userId', 'hidden', 'groupKey', 'lastMessageAt'])
+    .index('by_user_group_userHidden_activity', ['userId', 'hidden', 'groupKey', 'userHidden', 'lastMessageAt'])
     .index('by_sessionId', ['sessionId'])
     .index('by_sessionId_userId', ['sessionId', 'userId'])
     .index('by_userId_hidden_lastMessageAt', ['userId', 'hidden', 'lastMessageAt'])
-    .searchIndex('search_title', { searchField: 'title', filterFields: ['userId', 'hidden'] }),
+    .index('by_userId_hidden_userHidden_lastMessageAt', ['userId', 'hidden', 'userHidden', 'lastMessageAt'])
+    .searchIndex('search_title', { searchField: 'title', filterFields: ['userId', 'hidden', 'userHidden'] }),
 
   notifications: defineTable(V.notificationSchema)
     .index('by_actorAvatarId', ['actorAvatarId'])

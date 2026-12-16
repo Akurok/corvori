@@ -12,7 +12,7 @@ import { sharedSessionId } from '../../lib/subagent'
 import { isShellToolPart, type ShellToolPart } from '../../lib/userShell'
 import { generateId } from '../../lib/utils'
 import { getSegmentRow, insertMessage, invalidateCompletedHistory, patchSegmentParts, setSegmentParts } from '../messageContents'
-import { syncActivity } from '../messages'
+import { messagePreview, syncActivity } from '../messages'
 import { notifyUserMessage } from '../notifications/records'
 import { resolveAuthor } from '../session/authorProfiles'
 import { getSessionWithWorkspace } from '../session/folderContext'
@@ -81,18 +81,29 @@ export async function runShellCommand(
   )
 
   // The preview reads from text parts, which a command message has none of
-  const members = await syncActivity(ctx, session._id, `$ ${command}`)
+  const now = Date.now()
+  const commandPreview = `$ ${command}`
+  const members = await syncActivity(ctx, session._id, commandPreview, {
+    now,
+    session,
+    senderMembershipId: membership._id,
+    lastSendAt: now,
+  })
   const profile = await resolveAuthor(ctx, session._id, sender)
+  const sessionTitle = session.title
+    || session.firstMessagePreview
+    || messagePreview(commandPreview)
+    || 'New chat'
   await notifyUserMessage(ctx, {
     sessionId: session._id,
     senderId: sender.id,
     members,
+    sessionTitle,
     actorName: toDisplayName(profile?.name),
     actorAvatarId: profile?.avatarId,
-    preview: `$ ${command}`,
+    preview: commandPreview,
     sourceMessageId: messageId,
   })
-  await ctx.db.patch(membership._id, { lastSendAt: Date.now() })
 
   await ctx.scheduler.runAfter(0, internal.actions.userShell._run, {
     messageId,
