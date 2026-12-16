@@ -1,10 +1,5 @@
 import flourite from 'flourite'
-import {
-  type DecorationItem,
-  type Highlighter,
-  type ShikiTransformer,
-  createHighlighter,
-} from 'shiki'
+import { bundledLanguagesInfo, createHighlighter, type DecorationItem, type Highlighter, type ShikiTransformer } from 'shiki'
 import { hastToHtml } from 'shiki/core'
 import type { GrammarState } from 'shiki/types'
 
@@ -15,7 +10,7 @@ import { theme, themeName } from './theme'
 let highlighter: Highlighter | null = null
 let highlighterPromise: Promise<Highlighter> | null = null
 
-export const codeLanguageOptions = [
+const codeLanguageIds = [
   'typescript',
   'javascript',
   'tsx',
@@ -75,6 +70,40 @@ const langRemap: Record<string, string> = {
   dart: 'dart',
 }
 
+const bundledLanguageById = new Map<string, (typeof bundledLanguagesInfo)[number]>(
+  bundledLanguagesInfo.map((entry) => [entry.id, entry]),
+)
+const shellNames = new Map([['bash', 'Bash'], ['sh', 'Shell (sh)'], ['zsh', 'Zsh']])
+
+function codeLanguageOption(value: string) {
+  const bundled = bundledLanguageById.get(value)
+  const aliases = new Set(bundled?.aliases)
+  if (value === 'sh') aliases.add('shell').add('shellscript')
+  for (const [alias, target] of Object.entries(langRemap)) {
+    if (target === value && alias !== value) aliases.add(alias)
+  }
+  return {
+    value,
+    label: shellNames.get(value) ?? bundled?.name ?? value,
+    aliases: [...aliases],
+  }
+}
+
+export const codeLanguageOptions = [
+  { value: 'text', label: 'Plain text', aliases: ['txt', 'plaintext'] },
+  ...codeLanguageIds.map(codeLanguageOption),
+]
+
+const codeLanguageByAlias = new Map(
+  codeLanguageOptions.flatMap((option) =>
+    [option.value, ...option.aliases].map((alias) => [alias, option] as const)
+  ),
+)
+
+export function findCodeLanguageOption(language: string) {
+  return codeLanguageByAlias.get(language.toLowerCase())
+}
+
 function detectLanguage(code: string, fallback = 'typescript'): string {
   try {
     const res = flourite(code, { shiki: true })
@@ -91,7 +120,7 @@ export async function getHighlighter() {
   if (!highlighterPromise) {
     highlighterPromise = createHighlighter({
       themes: [theme],
-      langs: codeLanguageOptions,
+      langs: codeLanguageIds,
     }).then((hl) => {
       highlighter = hl
       return hl

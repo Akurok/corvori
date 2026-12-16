@@ -276,6 +276,7 @@ test('copies the browser selection inside and outside the message', async ({ pag
 for (const shape of ['checklist and image', 'single image'] as const) {
   test(`Copy Message preserves a ${shape} through Composer paste and send`, async ({ page }) => {
     await mockClipboard(page)
+    const readClipboard = () => page.evaluate(() => navigator.clipboard.readText())
     const imageUrl = new URL('/favicon.png', page.url()).href
     const image = `![Sample image](${imageUrl} "Sample title")`
     const checklist = '- [x] Write the article\n- [ ] Add images\n- [ ] Publish'
@@ -290,8 +291,8 @@ for (const shape of ['checklist and image', 'single image'] as const) {
       position: { x: 8, y: 8 },
     })
     await page.getByRole('menuitem', { name: 'Copy Message', exact: true }).click()
-    const copied = await page.evaluate(() => navigator.clipboard.readText())
-    expect(copied).toBe(markdown)
+    await expect.poll(readClipboard).toBe(markdown)
+    const copied = await readClipboard()
 
     const editor = await openMarkdownEditor(page, 'composer')
     await editor.click()
@@ -299,9 +300,8 @@ for (const shape of ['checklist and image', 'single image'] as const) {
     await editor.press('Enter')
 
     const sent = page.locator('[data-slot="message-row"][data-message-id^="sent-"]')
-    await expect(sent.first()).toBeVisible()
-    await page.getByRole('button', { name: 'Copy message', exact: true }).last().click()
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown)
+    await sent.getByRole('button', { name: 'Copy message', exact: true }).click()
+    await expect.poll(readClipboard).toBe(markdown)
     const sentImage = sent.getByRole('img', { name: 'Sample image' })
     await expect(sentImage).toBeVisible()
     await expect(sentImage).toHaveAttribute('src', imageUrl)

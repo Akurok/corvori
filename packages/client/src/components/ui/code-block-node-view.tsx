@@ -1,24 +1,52 @@
-import { codeLanguageOptions, resolveCodeLanguage } from '@/lib/shiki/core'
-import {
-  NodeViewContent,
-  type NodeViewProps,
-  NodeViewWrapper,
-} from '@tiptap/react'
-import { useMemo } from 'react'
+import { commandFilter } from '@/lib/command-filter'
+import { codeLanguageOptions, findCodeLanguageOption, resolveCodeLanguage } from '@/lib/shiki/core'
+import { NodeViewContent, type NodeViewProps, NodeViewWrapper } from '@tiptap/react'
+import { useMemo, useState } from 'react'
 
 import type { CodeBlockShikiOptions } from './code-block-shiki'
+import { Combobox } from './combobox'
+
+type LanguageOption = (typeof codeLanguageOptions)[number]
+
+const autoLanguage: LanguageOption = {
+  value: 'auto detect',
+  label: 'Auto detect',
+  aliases: [],
+}
+
+function filterLanguages(search: string, customLanguage: string) {
+  const options = [autoLanguage, ...codeLanguageOptions]
+  if (customLanguage) {
+    options.splice(1, 0, { value: customLanguage, label: customLanguage, aliases: [] })
+  }
+  const query = search.trim().toLowerCase()
+  if (!query) return options
+
+  return options.map((option) => {
+    const { value, label, aliases } = option
+    const terms = [label, value, ...aliases]
+    const exact = terms.some((term) => term.toLowerCase() === query)
+    return { option, score: exact ? 1 : commandFilter(value, query, terms) }
+  }).filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(({ option }) => option)
+}
 
 export function CodeBlockNodeView(props: NodeViewProps) {
   const { node, extension } = props
   const { lineNumbers, showHeader } = extension.options as CodeBlockShikiOptions
 
   return (
-    <NodeViewWrapper className="tiptap-code-block">
+    <NodeViewWrapper className='tiptap-code-block'>
       {showHeader && <CodeBlockLanguage {...props} />}
-      <div className="tiptap-code-body">
+      <div className='tiptap-code-body'>
         {lineNumbers && <CodeGutter code={node.textContent} />}
-        <pre className="shiki">
-          <NodeViewContent<'code'> as="code" spellCheck={false} />
+        <pre className='shiki'>
+          <NodeViewContent<'code'>
+            as="code"
+            spellCheck={false}
+            style={{ whiteSpace: 'inherit' }}
+          />
         </pre>
       </div>
     </NodeViewWrapper>
@@ -26,9 +54,10 @@ export function CodeBlockNodeView(props: NodeViewProps) {
 }
 
 function CodeGutter({ code }: { code: string }) {
-  const numbers = useMemo(() => code.split('\n').map((_, index) => index + 1).join('\n'), [code])
+  const numbers = useMemo(() => code.split('\n').map((_, index) => index + 1).join('\n'),
+    [code])
   return (
-    <div className="tiptap-code-gutter" aria-hidden="true" contentEditable={false}>
+    <div className='tiptap-code-gutter' aria-hidden='true' contentEditable={false}>
       {numbers}
     </div>
   )
@@ -38,11 +67,17 @@ function CodeBlockLanguage({ node, editor, getPos, updateAttributes }: NodeViewP
   const info: string = node.attrs.language ?? ''
   const [language = ''] = info.trim().split(/\s+/)
   const text = node.textContent
-  const resolved = useMemo(() => resolveCodeLanguage(text, language), [text, language])
+  const resolved = useMemo(() => language || resolveCodeLanguage(text), [text, language])
+  const option = findCodeLanguageOption(resolved)
+  const label = option?.label ?? resolved
+  const selected = language ? option?.value ?? language : autoLanguage.value
+  const customLanguage = option ? '' : language
 
   const changeLanguage = (next: string) => {
-    const suffix = info.trim().slice(language.length)
-    updateAttributes({ language: next ? next + suffix : null })
+    if (next !== selected) {
+      const suffix = info.trim().slice(language.length)
+      updateAttributes({ language: next === autoLanguage.value ? null : next + suffix })
+    }
     const pos = getPos()
     if (typeof pos === 'number') {
       editor.commands.focus(pos + 1 + node.content.size)
@@ -50,18 +85,49 @@ function CodeBlockLanguage({ node, editor, getPos, updateAttributes }: NodeViewP
   }
 
   return (
-    <div className="tiptap-code-header" contentEditable={false}>
-      <select aria-label="Code block language" value={language} disabled={!editor.isEditable}
-        onChange={(event) => changeLanguage(event.currentTarget.value)}>
-        <option value="">{resolved === 'text' ? 'Auto · Plain text' : `Auto · ${resolved}`}</option>
-        <option value="text">Plain text</option>
-        {language && language !== 'text' && !codeLanguageOptions.includes(language) && (
-          <option value={language}>{language}</option>
-        )}
-        {codeLanguageOptions.map((option) => (
-          <option key={option} value={option}>{option}</option>
-        ))}
-      </select>
+    <div className='tiptap-code-header' contentEditable={false}>
+      <Combobox
+        value={selected}
+        onValueChange={changeLanguage}
+        noDeselect
+      >
+        <Combobox.Trigger
+          aria-label='Code block language'
+          disabled={!editor.isEditable}
+          variant='stealth'
+          size='sm'
+          className='text-muted-foreground h-6 w-auto px-2 text-xs'
+        >
+          <Combobox.DisplayValue label={language ? label : `Auto · ${label}`} />
+        </Combobox.Trigger>
+        <Combobox.Content
+          shouldFilter={false}
+          className='max-h-(--available-height) w-56 *:data-[slot=command]:min-h-0'
+        >
+          <CodeLanguageOptions customLanguage={customLanguage} />
+        </Combobox.Content>
+      </Combobox>
     </div>
+  )
+}
+
+function CodeLanguageOptions({ customLanguage }: { customLanguage: string }) {
+  const [search, setSearch] = useState('')
+  const options = filterLanguages(search, customLanguage)
+
+  return (
+    <>
+      <Combobox.Search
+        aria-label='Search languages'
+        placeholder='Search languages…'
+        onValueChange={setSearch}
+      />
+      <Combobox.List label='Languages' className='max-h-52 min-h-0 overscroll-contain'>
+        <Combobox.Empty>No languages found.</Combobox.Empty>
+        {options.map(({ value, label }) => (
+          <Combobox.Item key={value} value={value}>{label}</Combobox.Item>
+        ))}
+      </Combobox.List>
+    </>
   )
 }

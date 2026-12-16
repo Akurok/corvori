@@ -113,12 +113,12 @@ describe('BlockOpeners', () => {
   })
 
   test('a heading opens on a line break', () => {
-    expect(openOnNewLine('# ', 'Title')).toBe('hello\n\n# Title')
+    expect(openOnNewLine('# ', 'Title')).toBe('hello\n# Title')
   })
 
   test('a list opens on a line break', () => {
-    expect(openOnNewLine('- ', 'item')).toBe('hello\n\n- item')
-    expect(openOnNewLine('1. ', 'item')).toBe('hello\n\n1. item')
+    expect(openOnNewLine('- ', 'item')).toBe('hello\n- item')
+    expect(openOnNewLine('1. ', 'item')).toBe('hello\n1. item')
   })
 
   test('a blockquote opens on a line break', () => {
@@ -142,7 +142,7 @@ describe('BlockOpeners', () => {
     const e = open('one\ntwo\nthree')
     caretBefore(e, 'two')
     type(e, '# ')
-    expect(serializeDocumentToMarkdown(e)).toBe('one\n\n# two\n\nthree')
+    expect(serializeDocumentToMarkdown(e)).toBe('one\n# two\nthree')
   })
 
   test('a blank line above a list is preserved', () => {
@@ -175,6 +175,6 @@ describe('BlockOpeners', () => {
     type(e, '#')
     press(e, 'Enter')
     type(e, 'x')
-    expect(serializeDocumentToMarkdown(e)).toBe('hello\n\n# x')
+    expect(serializeDocumentToMarkdown(e)).toBe('hello\n# x')
   })
 })

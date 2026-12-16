@@ -214,11 +214,7 @@
 }
 
 .ProseMirror .tiptap-code-header {
-  @apply text-muted-foreground flex border-b px-3 py-1.5;
-}
-
-.ProseMirror .tiptap-code-header select {
-  @apply cursor-pointer rounded bg-transparent px-1 text-xs;
+  @apply flex border-b px-2 py-1;
 }
 
 .ProseMirror .tiptap-code-body {
@@ -235,11 +231,11 @@
 .ProseMirror .tiptap-code-body code {
   display: block;
   min-height: 1lh;
-  white-space: inherit;
   overflow-wrap: inherit;
 }
 
-.ProseMirror .tiptap-code-gutter {
+/* Keep line breaks despite TipTap's whitespace reset on non-editable elements. */
+.ProseMirror .tiptap-code-body > .tiptap-code-gutter {
   @apply text-muted-foreground shrink-0 border-r px-4 py-4 text-right select-none;
   min-width: calc(2ch + 2rem);
   white-space: pre;

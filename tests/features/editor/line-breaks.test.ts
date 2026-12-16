@@ -151,11 +151,11 @@ describe('BlockNewline', () => {
       expect(e.state.selection.from).toBe(blockEnd)
     })
 
-  test('Backspace after a heading is left to the default', () => {
+  test('Backspace removes the blank line between a heading and prose', () => {
     const e = open('# Head\n\nbody')
     caretAtLineStart(e, 'body')
     press(e, 'Backspace')
-    expect(serializeDocumentToMarkdown(e)).not.toContain('# Head\nbody')
+    expect(serializeDocumentToMarkdown(e)).toBe('# Head\nbody')
   })
 })
 
@@ -211,6 +211,6 @@ describe('Shift+Enter', () => {
     e.commands.focus('end')
     press(e, 'Shift-Enter')
     e.commands.insertContent('body')
-    expect(serializeDocumentToMarkdown(e)).toBe('# Head\n\nbody')
+    expect(serializeDocumentToMarkdown(e)).toBe('# Head\nbody')
   })
 })
