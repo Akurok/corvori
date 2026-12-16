@@ -31,9 +31,9 @@ export async function retryMessage(
     error('Message is being processed', 409)
   }
   if (
-    message.role !== 'assistant' ||
-    message.type === 'summary' ||
-    message.sender.type !== 'agent'
+    message.role !== 'assistant'
+    || message.type === 'summary'
+    || message.sender.type !== 'agent'
   ) {
     error('Only agent messages can be retried', 400)
   }
@@ -61,7 +61,7 @@ export async function selectMessageVersion(
   const message = await ctx.db.get(messageId)
   if (!message) error('Not found', 404)
 
-  await Memberships.requireMember(ctx, message.sessionId, ctx.userId)
+  await Memberships.requireAccess(ctx, message.sessionId, ctx.userId)
 
   if (await Memberships.getActiveStream(ctx, message.sessionId)) {
     error('Session is busy', 409)
@@ -91,8 +91,8 @@ export async function listMessageVersions(
   const message = await ctx.db.get(messageId)
   if (!message) return []
 
-  const member = await Memberships.getMember(ctx, message.sessionId, ctx.userId)
-  if (!member) return []
+  const access = await Memberships.getAccess(ctx, message.sessionId, ctx.userId)
+  if (!access) return []
 
   const rows = await listVersionHeads(ctx, message)
   return rows.map((row) => ({

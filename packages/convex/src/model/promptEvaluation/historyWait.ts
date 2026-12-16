@@ -5,17 +5,24 @@ import type { ActionCtx } from '../../_generated/server'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { sleep } from '../stream/engineWatchdog'
 
+export type PendingHistoryStatus = {
+  waiting: boolean
+  error?: string
+  needsLiveEvaluation: boolean
+}
+
 export async function waitForPendingHistory(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   deadline: number,
+  initialStatus?: PendingHistoryStatus,
 ) {
   let lastHeartbeat = 0
+  let pending = initialStatus
   while (Date.now() < deadline) {
-    const status = await ctx.runQuery(
-      internal.promptEvaluations._pendingHistory,
-      execution,
-    )
+    const status = pending
+      ?? (await ctx.runQuery(internal.promptEvaluations._pendingHistory, execution))
+    pending = undefined
     if (!status) return false
     if (status.error) throw new Error(status.error)
     if (status.needsLiveEvaluation) {

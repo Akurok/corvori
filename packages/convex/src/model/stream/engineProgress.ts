@@ -40,13 +40,13 @@ export async function finishProviderStep(
   ) {
     return false
   }
-  if (!(await settleProviderStep(ctx, execution, result, setup.requestLog))) {
+  if (!(await settleProviderStep(ctx, execution, result, setup))) {
     return false
   }
 
   if (needsAnotherStep) return continueAfterStep(ctx, execution)
   await saveSessionLog(ctx, execution, setup.requestLog)
-  await completeStream(ctx, execution, command)
+  await completeStream(ctx, execution, command, setup.hasChangeSet?.())
   return false
 }
 
@@ -64,10 +64,11 @@ async function handoffPendingWaits(
   execution: StreamExecutionArgs,
   requestLog: SessionRequestLog,
 ) {
-  const pendingMcp = await ctx.runQuery(internal.mcpOperations._pending, execution)
-  const hasPendingWaits = pendingMcp.length > 0
-    || (await ctx.runQuery(internal.shellJobs._pendingWaits, execution))
-  if (!hasPendingWaits) return false
+  const [pendingMcp, pendingShell] = await Promise.all([
+    ctx.runQuery(internal.mcpOperations._pending, execution),
+    ctx.runQuery(internal.shellJobs._pendingWaits, execution),
+  ])
+  if (pendingMcp.length === 0 && !pendingShell) return false
 
   await saveSessionLog(ctx, execution, requestLog)
   await handoffStream(ctx, execution)
@@ -78,7 +79,7 @@ async function settleProviderStep(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   result: ProviderStepResult,
-  requestLog: SessionRequestLog,
+  setup: PreparedStreamStep,
 ) {
   const needsSuspension = result.awaitingApproval
     || result.awaitingQuestions
@@ -87,7 +88,15 @@ async function settleProviderStep(
     || result.awaitingSleep
   if (!needsSuspension) return true
 
-  await saveSessionLog(ctx, execution, requestLog)
+  if (
+    result.awaitingTasks
+    && setup.ensureChangesPrepared
+    && !(await setup.ensureChangesPrepared())
+  ) {
+    return false
+  }
+
+  await saveSessionLog(ctx, execution, setup.requestLog)
   const status = await ctx.runMutation(internal.streams._suspendStep, execution)
   return status === 'continue'
 }
@@ -96,9 +105,13 @@ export async function completeStream(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   command: StreamCommand,
+  hasChangeSet?: boolean,
 ) {
   await recordStep(ctx, execution, false)
-  if (command.kind !== 'compact' || !command.thresholdResume) {
+  if (
+    hasChangeSet !== false
+    && (command.kind !== 'compact' || !command.thresholdResume)
+  ) {
     const { finishStreamChanges } = await import('../changes/actions')
     await finishStreamChanges(ctx, execution)
   }

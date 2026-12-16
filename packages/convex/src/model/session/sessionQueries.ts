@@ -9,7 +9,7 @@ import type { SessionMode } from '../../validators/sessionModes'
 import type { ListSessionsArgs } from '../../validators/sessions'
 import { resolveAuthor } from './authorProfiles'
 import { readFolderTrail } from './folderTree'
-import { getMember, getMembership } from './memberships'
+import { getAccess, getMember } from './memberships'
 import { sessionListQuery, sessionSearchMatcher } from './sessionSearch'
 import { getApprovals, getApprovalState, getState } from './state'
 import type { SessionListItem, SessionParticipant } from './types'
@@ -146,8 +146,8 @@ export async function getLogUrls(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  const member = await getMember(ctx, sessionId, ctx.userId)
-  if (!member) return null
+  const access = await getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return null
 
   const state = await getState(ctx, sessionId)
   return {
@@ -160,8 +160,8 @@ export async function getStateView(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  const member = await getMember(ctx, sessionId, ctx.userId)
-  if (!member) return null
+  const access = await getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return null
 
   const state = await getState(ctx, sessionId)
   return {
@@ -175,12 +175,12 @@ export async function getPermissions(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  const member = await getMember(ctx, sessionId, ctx.userId)
-  if (!member) return null
+  const access = await getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return null
 
   const { approvals, exactShellDetails, ownerId } = await getApprovalState(ctx, sessionId)
   const canRevoke = minRole(ctx.role, 'admin')
-    && (ownerId === sessionId || Boolean(await getMembership(ctx, ownerId, ctx.userId)))
+    && (ownerId === sessionId || Boolean(await getAccess(ctx, ownerId, ctx.userId)))
 
   return {
     canRevoke,
@@ -204,8 +204,8 @@ export async function getMemberMode(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ): Promise<SessionMode | null> {
-  const member = await getMembership(ctx, sessionId, ctx.userId)
-  if (!member) return null
+  const access = await getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return null
 
   const session = await ctx.db.get(sessionId)
   return session ? session.mode ?? 'normal' : null

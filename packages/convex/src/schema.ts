@@ -245,6 +245,10 @@ export default defineSchema({
     .index('by_sessionId', ['sessionId'])
     .index('by_avatarId', ['avatarId']),
 
+  sessionMembers: defineTable(V.sessionMemberSchema)
+    .index('by_sessionId', ['sessionId'])
+    .index('by_sessionId_userId', ['sessionId', 'userId']),
+
   userSessions: defineTable(V.userSessionSchema)
     .index('by_folderId', ['folderId'])
     .index('by_user_group_activity', ['userId', 'hidden', 'groupKey', 'lastMessageAt'])

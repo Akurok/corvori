@@ -444,6 +444,8 @@ export const messageContentSchema = v.object({
   /** This segment's index, starting from 0. Gaps allowed after part deletion. */
   segmentIndex: v.number(),
   parts: v.array(v.any()),
+  /** Cached serialized size of the segment's client-facing transcript parts. */
+  transcriptSizeBytes: v.optional(v.number()),
   /** Reserved store numbers keyed by exec cell and call sequence. */
   execResultReservations: v.optional(
     v.record(v.string(), v.record(v.string(), v.number())),

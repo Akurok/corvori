@@ -73,6 +73,11 @@ export const _getContext = internalQuery({
   handler: StreamReads._getContext,
 })
 
+export const _getStepPreflight = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: StreamReads._getStepPreflight,
+})
+
 export const _getProviderHistory = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: ProviderHistory._getProviderHistory,

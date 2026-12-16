@@ -4,6 +4,7 @@ import type { ApprovalMode } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
 import { getByOwnerId as getSettings } from '../settings'
 import { requireFolder, sessionGroup } from './folderContext'
+import { grantMembership } from './memberships'
 import { resolveSessionModel } from './models'
 import { requireOwnedAgent } from './sessionAccess'
 import { setApprovalMode as setStateApprovalMode } from './state'
@@ -71,7 +72,7 @@ export async function create(
     mode,
   })
 
-  await ctx.db.insert('userSessions', {
+  await grantMembership(ctx, {
     sessionId,
     userId: ctx.userId,
     role: 'owner',

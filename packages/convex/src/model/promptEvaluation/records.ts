@@ -1,15 +1,15 @@
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
+import { transcriptSegmentSize } from '../chat/transcriptParts'
 import { replaceEvaluationPlaceholders, searchTextFromParts } from '../messages'
 import { advanceCompletedHistoryRevision } from '../session/state'
 
 export function listPending(ctx: QueryCtx, sessionId: Id<'sessions'>) {
   return ctx.db
     .query('promptEvaluations')
-    .withIndex('by_sessionId_state_finishedAt', (q) =>
-      q.eq('sessionId', sessionId).eq('state', 'pending'),
-    )
+    .withIndex('by_sessionId_state_finishedAt',
+      (q) => q.eq('sessionId', sessionId).eq('state', 'pending'))
     .collect()
 }
 
@@ -19,9 +19,7 @@ export function listItems(
 ) {
   return ctx.db
     .query('promptEvaluationItems')
-    .withIndex('by_evaluationId_position', (q) =>
-      q.eq('evaluationId', evaluationId),
-    )
+    .withIndex('by_evaluationId_position', (q) => q.eq('evaluationId', evaluationId))
     .collect()
 }
 
@@ -45,15 +43,18 @@ export async function cancelEvaluation(
     ])
 
     if (row?.promptEvaluationId === evaluation._id) {
-      const parts =
-        'promptId' in evaluation.target
-          ? [{ type: 'text', text: 'Prompt evaluation stopped' }]
-          : replaceEvaluationPlaceholders(
-              row.parts,
-              'Prompt evaluation stopped',
-            )
+      const parts = 'promptId' in evaluation.target
+        ? [{ type: 'text', text: 'Prompt evaluation stopped' }]
+        : replaceEvaluationPlaceholders(
+          row.parts,
+          'Prompt evaluation stopped',
+        )
       await ctx.db.patch(row._id, {
         parts,
+        transcriptSizeBytes: transcriptSegmentSize({
+          parts,
+          memorySnapshots: row.memorySnapshots,
+        }),
         searchText: message?.hidden ? undefined : searchTextFromParts(parts),
       })
       await advanceCompletedHistoryRevision(ctx, row.sessionId)

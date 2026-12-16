@@ -144,6 +144,18 @@ export const sessionStateSchema = v.object({
   updatedAt: v.number(),
 })
 
+/**
+ * Cold session membership authorization record. Kept separate from
+ * `userSessions` because hot activity/sidebar updates (`lastMessageAt`,
+ * `lastSendAt`, `title`, `pinned`, `folderId`) would otherwise invalidate
+ * every mounted session query that only checks access.
+ */
+export const sessionMemberSchema = v.object({
+  sessionId: v.id('sessions'),
+  userId: v.id('users'),
+  role: v.union(v.literal('owner'), v.literal('member')),
+})
+
 /** A user’s membership and personal listing state for a session. */
 export const userSessionSchema = v.object({
   /** Personal organization for joined sessions. */

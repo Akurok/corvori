@@ -13,7 +13,7 @@ import { getBySession as getPlan, upsert as upsertPlan } from '../plans'
 import { portableContextExtra } from '../stream/contextNotes'
 import { duplicateAuthorProfiles } from './authorProfileLifecycle'
 import { assertSessionsIdle, sessionFamilies } from './folderTransitionSessions'
-import { getActiveStream, requireOwner } from './memberships'
+import { getActiveStream, grantMembership, requireOwner } from './memberships'
 import { getState, patchState } from './state'
 
 /**
@@ -72,7 +72,7 @@ export async function duplicate(
     firstMessagePreview: session.firstMessagePreview,
   })
 
-  await ctx.db.insert('userSessions', {
+  await grantMembership(ctx, {
     sessionId: newSessionId,
     userId: ctx.userId,
     role: 'owner',

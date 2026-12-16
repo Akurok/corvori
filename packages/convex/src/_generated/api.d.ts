@@ -118,6 +118,7 @@ import type * as model_chat_send from "../model/chat/send.js";
 import type * as model_chat_sharedAttachments from "../model/chat/sharedAttachments.js";
 import type * as model_chat_shell from "../model/chat/shell.js";
 import type * as model_chat_starters from "../model/chat/starters.js";
+import type * as model_chat_transcriptParts from "../model/chat/transcriptParts.js";
 import type * as model_chat_types from "../model/chat/types.js";
 import type * as model_chat_yieldTurn from "../model/chat/yieldTurn.js";
 import type * as model_context from "../model/context.js";
@@ -694,6 +695,7 @@ declare const fullApi: ApiFromModules<{
   "model/chat/sharedAttachments": typeof model_chat_sharedAttachments;
   "model/chat/shell": typeof model_chat_shell;
   "model/chat/starters": typeof model_chat_starters;
+  "model/chat/transcriptParts": typeof model_chat_transcriptParts;
   "model/chat/types": typeof model_chat_types;
   "model/chat/yieldTurn": typeof model_chat_yieldTurn;
   "model/context": typeof model_context;

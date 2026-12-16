@@ -15,7 +15,7 @@ import type { SessionTools, ToolReplay } from '../tool/sessionTools'
 import type { SessionRequestLog } from './engineLog'
 import { prepareOperationMessages, prepareStepPrompts } from './enginePrompts'
 import { type PreparedProviderRequest, prepareProviderRequest, resolveStepModel, type StepModel } from './engineRequest'
-import { type PreparedStepTools, prepareStepTools, publishStepToolContext, readStepContext, type StepContext } from './engineTools'
+import { type ChangesTracker, type PreparedStepTools, prepareStepTools, publishStepToolContext, readStepContext, type StepContext } from './engineTools'
 import type { ProviderHistorySnapshot } from './historySnapshot'
 import type { StreamContext } from './types'
 
@@ -33,6 +33,7 @@ export type PreparedStreamStep =
     workspace: StreamContext['session']['workspace']
     workspaceSessionId: StreamContext['session']['_id']
     planMode: boolean
+    modeChanged?: boolean
     isSubagent: boolean
     needsTitle: boolean
     resolved: ProviderOptions
@@ -42,6 +43,8 @@ export type PreparedStreamStep =
     toolRuntime?: SessionTools
     toolReplay: ToolReplay
     hasActiveMedia: boolean
+    ensureChangesPrepared?: () => Promise<boolean>
+    hasChangeSet?: () => boolean | undefined
   }
 
 export async function prepare(
@@ -49,8 +52,16 @@ export async function prepare(
   execution: StreamExecutionArgs,
   historySnapshot?: ProviderHistorySnapshot,
   windowDeadline?: number,
+  initialContext?: StreamContext,
+  changes?: ChangesTracker,
 ): Promise<PreparedStreamStep | null> {
-  const step = await readStepContext(ctx, execution, windowDeadline)
+  const step = await readStepContext(
+    ctx,
+    execution,
+    windowDeadline,
+    initialContext,
+    changes,
+  )
   if (!step) return null
 
   const model = resolveStepModel(step.data)
@@ -79,13 +90,15 @@ export async function prepare(
 }
 
 function buildPreparedStep(
-  { data, invokesTools }: StepContext,
+  { data, invokesTools, ensureChangesPrepared, hasChangeSet }: StepContext,
   { modelId, contextWindow, trimContext, credentials }: StepModel,
-  { names, runtime, replay }: PreparedStepTools,
+  { names, runtime, replay, capturesFiles }: PreparedStepTools,
   request: PreparedProviderRequest,
 ): PreparedStreamStep {
+  const planMode = data.session.mode === 'plan'
+  const { snapshotPlanMode, ...providerRequest } = request
   return {
-    ...request,
+    ...providerRequest,
     stream: data.stream,
     manualCompactionQueued: data.manualCompactionQueued,
     modelId,
@@ -98,7 +111,8 @@ function buildPreparedStep(
       ? filesystemWorkspace(data.session)
       : data.session.workspace,
     workspaceSessionId: sharedSessionId(data.session),
-    planMode: data.session.mode === 'plan',
+    planMode,
+    modeChanged: Boolean(runtime) && planMode !== snapshotPlanMode,
     isSubagent: !!data.session.parent,
     needsTitle: data.stream.command.kind === 'invoke'
       && !hasSavedTitle(data.session),
@@ -109,6 +123,8 @@ function buildPreparedStep(
       : 'none',
     toolRuntime: runtime,
     toolReplay: replay,
+    ensureChangesPrepared: capturesFiles ? ensureChangesPrepared : undefined,
+    hasChangeSet,
     hasActiveMedia: hasToolResultMedia(request.messages)
       || request.messages.some((message) =>
         message.role === 'user' && Array.isArray(message.content)

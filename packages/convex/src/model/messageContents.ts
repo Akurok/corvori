@@ -9,6 +9,7 @@ import { error } from '../errors'
 import type { TokenUsage } from '../validators/providers'
 import { assertPartsCap, assertSegmentFits } from './caps'
 import { insertQuoteLinks } from './chat/quoteLinks'
+import { EMPTY_TRANSCRIPT_PARTS_SIZE, transcriptSegmentSize } from './chat/transcriptParts'
 import { canGenerateLinkPreviews, deleteLinkPreviewImages, reconcileLinkPreviews } from './linkPreviews/records'
 import { removeForMessage as removeMcpOperations } from './mcp/operations/records'
 import { isContextEligible, replaceEvaluationPlaceholders, searchTextFromParts } from './messages'
@@ -267,6 +268,9 @@ async function insertSegment(
     version: 1,
     segmentIndex,
     parts,
+    ...(fields.status !== 'processing' && {
+      transcriptSizeBytes: transcriptSegmentSize({ parts }),
+    }),
     metadata: segmentIndex === 0 ? fields.metadata : undefined,
     // Hidden messages must not surface in message search
     searchText: fields.hidden ? undefined : searchTextFromParts(parts),
@@ -296,6 +300,7 @@ export async function addVersion(
     version,
     segmentIndex: 0,
     parts,
+    transcriptSizeBytes: transcriptSegmentSize({ parts }),
     searchText: searchTextFromParts(parts),
   })
 
@@ -324,6 +329,7 @@ export async function appendSegment(
     version: activeRow.version,
     segmentIndex,
     parts: [],
+    transcriptSizeBytes: EMPTY_TRANSCRIPT_PARTS_SIZE,
   })
   await ctx.db.patch(activeRow.messageId, { activeSegmentIndex: segmentIndex })
   return contentId
@@ -338,7 +344,7 @@ export async function patchSegmentParts(
 ) {
   parts = preserveStoredExecResults(row.parts, parts)
   parts = preservePlanPresentationParts(row.parts, parts)
-  await ctx.db.patch(row._id, { parts })
+  await ctx.db.patch(row._id, { parts, transcriptSizeBytes: undefined })
   const contextEligible = row.segmentIndex > 0 || isContextEligible(parts)
   const message = await ctx.db.get(messageId)
   if (!message) return
@@ -377,9 +383,11 @@ export async function sealSegment(
 ) {
   parts = preserveStoredExecResults(row.parts, parts)
   parts = preservePlanPresentationParts(row.parts, parts)
+  const memorySnapshots = retainedMemorySnapshots(row.memorySnapshots, parts)
   await ctx.db.patch(row._id, {
     parts,
-    memorySnapshots: retainedMemorySnapshots(row.memorySnapshots, parts),
+    transcriptSizeBytes: transcriptSegmentSize({ parts, memorySnapshots }),
+    memorySnapshots,
     searchText: searchTextFromParts(parts),
     metadata,
   })
@@ -473,6 +481,7 @@ export async function replaceSelectedContent(
     memorySnapshots: undefined,
     segmentIndex: 0,
     parts,
+    transcriptSizeBytes: transcriptSegmentSize({ parts }),
     searchText: searchTextFromParts(parts),
   })
   const collapsed = segments.slice(1)
@@ -509,9 +518,11 @@ export async function setSegmentParts(
     await releaseEvaluation(ctx, row.promptEvaluationId)
   }
 
+  const memorySnapshots = retainedMemorySnapshots(row.memorySnapshots, parts)
   await ctx.db.patch(row._id, {
     parts,
-    memorySnapshots: retainedMemorySnapshots(row.memorySnapshots, parts),
+    transcriptSizeBytes: transcriptSegmentSize({ parts, memorySnapshots }),
+    memorySnapshots,
     searchText: message.hidden ? undefined : searchTextFromParts(parts),
     promptEvaluationId: evaluationId,
   })

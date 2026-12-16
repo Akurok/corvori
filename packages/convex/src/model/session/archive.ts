@@ -6,28 +6,17 @@ import type { Infer } from 'convex/values'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import { type ReplyQuote, authorKey } from '../../validators/messages'
-import type {
-  currentSessionArchiveValidator,
-  sessionArchiveValidator,
-} from '../../validators/sessionArchives'
+import { authorKey, type ReplyQuote } from '../../validators/messages'
+import type { currentSessionArchiveValidator, sessionArchiveValidator } from '../../validators/sessionArchives'
 import type { ImportSessionArgs } from '../../validators/sessions'
 import { replaceReplyQuotes } from '../chat/quoteLinks'
 import { flattenedPartIndex, partAddressAt } from '../chat/replies'
 import { insertMessage, listSelectedSegments } from '../messageContents'
-import {
-  finalizeMessageParts,
-  messagePreview,
-  notACommandChip,
-} from '../messages'
+import { finalizeMessageParts, messagePreview, notACommandChip } from '../messages'
 import { portableContextExtra } from '../stream/contextNotes'
 import { findUserBySubject } from '../users'
-import {
-  exportAuthors,
-  importAuthors,
-  normalizeArchive,
-} from './archiveAuthors'
-import { getMember } from './memberships'
+import { exportAuthors, importAuthors, normalizeArchive } from './archiveAuthors'
+import { getMember, grantMembership } from './memberships'
 import { resolveTitle } from './title'
 
 export type SessionArchive = Infer<typeof sessionArchiveValidator>
@@ -36,9 +25,18 @@ export type CurrentSessionArchive = Infer<typeof currentSessionArchiveValidator>
 type ArchiveMessage = CurrentSessionArchive['session']['messages'][number]
 type ArchiveQuote = NonNullable<ArchiveMessage['replyTo']>
 type ArchivedSenders = Awaited<ReturnType<typeof importAuthors>>
-type ImportedMessage = Pick<Awaited<ReturnType<typeof insertMessage>>, 'messageId' | 'segments'>
-type ExportMessage = Doc<'messages'> & { segments: Doc<'messageContents'>[]; parts: unknown[] }
-type ExportTargets = Map<Id<'messages'>, { index: number; segments: ExportMessage['segments'] }>
+type ImportedMessage = Pick<
+  Awaited<ReturnType<typeof insertMessage>>,
+  'messageId' | 'segments'
+>
+type ExportMessage = Doc<'messages'> & {
+  segments: Doc<'messageContents'>[]
+  parts: unknown[]
+}
+type ExportTargets = Map<
+  Id<'messages'>,
+  { index: number; segments: ExportMessage['segments'] }
+>
 
 export type SessionArchiveExportData = {
   archive: CurrentSessionArchive
@@ -65,14 +63,13 @@ export async function exportOne(
     .order('asc')
     .collect()
 
-  const [messagesWithParts, { authors, avatars, authorKeys }] =
-    await Promise.all([
-      Promise.all(messages.map(async (message) => {
-        const segments = await listSelectedSegments(ctx, message)
-        return { ...message, segments, parts: segments.flatMap((segment) => segment.parts) }
-      })),
-      exportAuthors(ctx, sessionId, messages),
-    ])
+  const [messagesWithParts, { authors, avatars, authorKeys }] = await Promise.all([
+    Promise.all(messages.map(async (message) => {
+      const segments = await listSelectedSegments(ctx, message)
+      return { ...message, segments, parts: segments.flatMap((segment) => segment.parts) }
+    })),
+    exportAuthors(ctx, sessionId, messages),
+  ])
 
   const targets: ExportTargets = new Map(messagesWithParts.map(
     ({ _id, segments }, index) => [_id, { index, segments }],
@@ -86,7 +83,7 @@ export async function exportOne(
         title: resolveTitle(member.session.title, messagesWithParts),
         authors,
         messages: messagesWithParts.map((message) =>
-          exportMessage(message, authorKeys, targets),
+          exportMessage(message, authorKeys, targets)
         ),
       },
     },
@@ -124,7 +121,10 @@ async function importMessages(
   senders: ArchivedSenders,
 ) {
   const imported: ImportedMessage[] = []
-  for (const { authorKey, extra, parts, replyTo: _quote, replyQuotes: _quotes, ...fields } of messages) {
+  for (
+    const { authorKey, extra, parts, replyTo: _quote, replyQuotes: _quotes, ...fields }
+      of messages
+  ) {
     const sender = senders.get(authorKey)!
     const result = await insertMessage(
       ctx,
@@ -132,8 +132,7 @@ async function importMessages(
         ...fields,
         sessionId,
         sender,
-        extra:
-          extra && 'event' in extra ? { ...extra, participant: sender } : extra,
+        extra: extra && 'event' in extra ? { ...extra, participant: sender } : extra,
         status: 'done',
         skipLinkPreviews: true,
       },
@@ -207,7 +206,7 @@ async function createImportedSession(
     lastMessagePreview: preview,
   })
 
-  await ctx.db.insert('userSessions', {
+  await grantMembership(ctx, {
     sessionId,
     userId,
     role: 'owner',
@@ -224,13 +223,14 @@ function exportMessage(
   targets: ExportTargets,
 ) {
   const extra = portableContextExtra(message)
-  const quotes = replyQuotesFor(message).map((quote) => archiveQuote(quote, authorKeys, targets))
+  const quotes = replyQuotesFor(message).map((quote) =>
+    archiveQuote(quote, authorKeys, targets)
+  )
   return {
     role: message.role,
     type: message.type,
     hidden: message.hidden,
-    extra:
-      extra && 'event' in extra ? { ...extra, participant: undefined } : extra,
+    extra: extra && 'event' in extra ? { ...extra, participant: undefined } : extra,
     parts: sanitizeParts(finalizeMessageParts(message.parts)),
     authorKey: authorKeys.get(authorKey(message.sender))!,
     senderName: message.senderName,
@@ -239,14 +239,19 @@ function exportMessage(
   }
 }
 
-function archiveQuote(quote: ReplyQuote, authorKeys: Map<string, string>, targets: ExportTargets): ArchiveQuote {
+function archiveQuote(
+  quote: ReplyQuote,
+  authorKeys: Map<string, string>,
+  targets: ExportTargets,
+): ArchiveQuote {
   const { sender, target, ...excerpt } = quote
   const source = target && targets.get(target.id)
   return {
     ...excerpt,
     authorKey: authorKeys.get(authorKey(sender))!,
     targetIndex: source?.index,
-    targetPartIndex: source && target.part && flattenedPartIndex(source.segments, target.part),
+    targetPartIndex: source && target.part
+      && flattenedPartIndex(source.segments, target.part),
   }
 }
 
@@ -259,10 +264,9 @@ function sanitizeParts(parts: unknown[]) {
     }
     if (part.type !== 'file') return part
 
-    const filename =
-      typeof part.filename === 'string' && part.filename.trim()
-        ? part.filename.trim()
-        : 'attachment'
+    const filename = typeof part.filename === 'string' && part.filename.trim()
+      ? part.filename.trim()
+      : 'attachment'
 
     return {
       type: 'text',

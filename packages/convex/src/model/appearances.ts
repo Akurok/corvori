@@ -1,6 +1,6 @@
 import type { Id } from '../_generated/dataModel'
 import type { AuthQueryCtx } from '../functions'
-import { getMember } from './session/memberships'
+import { getAccess } from './session/memberships'
 import { getByOwnerId } from './settings'
 
 type AppearanceArgs = {
@@ -30,13 +30,12 @@ async function canReadInSession(
   ctx: AuthQueryCtx,
   { agentId, sessionId }: AppearanceArgs,
 ): Promise<boolean> {
-  if (!sessionId || !(await getMember(ctx, sessionId, ctx.userId))) return false
+  if (!sessionId || !(await getAccess(ctx, sessionId, ctx.userId))) return false
 
   const linked = await ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', sessionId).eq('agentId', agentId),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', sessionId).eq('agentId', agentId))
     .unique()
   if (linked) return true
 
@@ -46,8 +45,7 @@ async function canReadInSession(
       q
         .eq('sessionId', sessionId)
         .eq('sender.type', 'agent')
-        .eq('sender.id', agentId),
-    )
+        .eq('sender.id', agentId))
     .first()
   return message !== null
 }

@@ -71,6 +71,7 @@ export async function remove(
 
   const sessionTables = [
     'attachmentSends',
+    'sessionMembers',
     'userSessions',
     'sessionShares',
     'sessionAgents',

@@ -5,7 +5,7 @@ import type { QueryCtx } from '../../_generated/server'
 import type { ProviderHistorySnapshotArgs, StreamExecutionArgs } from '../../validators/streams'
 import type { MessageWithParts } from '../messageContents'
 import { withModelParts } from '../promptEvaluation/messageParts'
-import { historyEvaluationStatus } from '../promptEvaluation/state'
+import { evaluateHistoryStatus, historyEvaluationStatus, readHistoryEvaluationInputs } from '../promptEvaluation/state'
 import { getState } from '../session/state'
 import { contextNoteMatchesVersion } from './contextNotes'
 import { ownsExecution } from './execution'
@@ -35,11 +35,23 @@ export async function _getProviderHistorySnapshot(
   const stream = await ctx.db.get(execution.streamId)
   if (!ownsExecution(stream, execution)) return null
 
-  const [boundary, state] = await Promise.all([
+  const [boundary, state, session, evalInputs] = await Promise.all([
     resolveHistoryBoundary(ctx, stream),
     getState(ctx, stream.sessionId),
+    ctx.db.get(stream.sessionId),
+    readHistoryEvaluationInputs(ctx, stream),
   ])
-  if (await hasUnsettledEvaluation(ctx, stream, boundary)) {
+  const evalStatus = await evaluateHistoryStatus(
+    ctx,
+    stream,
+    boundary,
+    evalInputs,
+  )
+  if (
+    evalStatus.waiting
+    || evalStatus.needsLiveEvaluation
+    || Boolean(evalStatus.error)
+  ) {
     return { waiting: true as const }
   }
   const identity = JSON.stringify([
@@ -58,7 +70,12 @@ export async function _getProviderHistorySnapshot(
     readLive(ctx, stream, boundary.floor),
   ])
 
-  return { identity, completed, live }
+  return {
+    identity,
+    completed,
+    live,
+    sessionMode: session?.mode === 'plan' ? ('plan' as const) : undefined,
+  }
 }
 
 async function hasUnsettledEvaluation(
@@ -85,16 +102,18 @@ async function readCompleted(
 async function readLive(ctx: QueryCtx, stream: Doc<'streams'>, floor: number) {
   const currentId = stream.state.processingMessageId
   if (!currentId) return { notes: [], current: null }
-  const notes = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_contextAnchor', (q) =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .eq('extra.anchorMessageId', currentId))
-    .collect()
-
   const includeCurrent = replaysProcessingMessage(stream.command)
-  const current = includeCurrent ? await ctx.db.get(currentId) : null
+  const [notes, current] = await Promise.all([
+    ctx.db
+      .query('messages')
+      .withIndex('by_sessionId_contextAnchor', (q) =>
+        q
+          .eq('sessionId', stream.sessionId)
+          .eq('extra.anchorMessageId', currentId))
+      .collect(),
+    includeCurrent ? ctx.db.get(currentId) : null,
+  ])
+
   const visible = notes.filter(note => note.contextEligible && note._creationTime > floor)
   const [joinedNotes, joinedCurrent] = await Promise.all([
     joinVisibleHistory(ctx, stream, visible),

@@ -1,7 +1,7 @@
 'use node'
 
-import * as ToolNames from '@cv/core/tool-names'
 import type { EvaluationResult } from '@cv/core/interpreter/request'
+import * as ToolNames from '@cv/core/tool-names'
 
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
@@ -17,8 +17,7 @@ const api = internal.promptEvaluations
 const route = '/eval/operations'
 const pollMs = 250
 const requestTimeoutMs = 10_000
-const lost =
-  'Prompt evaluation was interrupted. The command outcome is unknown.'
+const lost = 'Prompt evaluation was interrupted. The command outcome is unknown.'
 
 type EvaluationId = Id<'promptEvaluations'>
 
@@ -30,6 +29,8 @@ type Options = {
   model?: { id: string; label?: string }
   active?: () => Promise<boolean>
   heartbeat?: () => Promise<unknown>
+  workspaceResolved?: boolean
+  resolvedWorkspace?: NonNullable<EvaluationInput>['session']['workspace']
 }
 
 type Status =
@@ -134,8 +135,7 @@ async function watch(
 
     const grant = status.call === undefined
       ? undefined
-      : await shellGrant(ctx, state.evaluation.sessionId, status.call,
-        state.allowed)
+      : await shellGrant(ctx, state.evaluation.sessionId, status.call, state.allowed)
     if (!grant) await sleep(pollMs)
 
     status = await request<Status>('status', { ...ref, grant })
@@ -190,7 +190,9 @@ async function sidecarInput(
   const sessionWorkspace = session.workspace
 
   if (agent && data.invoker.role === 'admin') {
-    session.workspace = await resolvePersonalWorkspace(agent, session.workspace)
+    session.workspace = options.workspaceResolved
+      ? options.resolvedWorkspace
+      : await resolvePersonalWorkspace(agent, session.workspace)
   }
 
   const toolNames = options.toolNames
@@ -291,28 +293,24 @@ async function publish(
         ? { ...part, text: texts[index++], evaluationRendered: true }
         : part
     )
-    if (!parts) await stageItems(ctx, id, data.items, texts)
-    await ctx.runMutation(api._finish, { id, parts, writes })
+    const items = parts ? undefined : buildStagedItems(data.items, texts)
+    await ctx.runMutation(api._finish, { id, parts, items, writes })
   }
   await request('acknowledge', ref).catch(() => {})
 }
 
-async function stageItems(
-  ctx: ActionCtx,
-  id: EvaluationId,
+function buildStagedItems(
   items: NonNullable<EvaluationInput>['items'],
   texts: string[],
 ) {
+  const staged: { itemId: Id<'promptEvaluationItems'>; content: string }[] = []
   let index = 0
   for (const { _id, item } of items) {
     if ('content' in item && item.enabled) {
-      await ctx.runMutation(api._stage, {
-        id,
-        itemId: _id,
-        content: texts[index++],
-      })
+      staged.push({ itemId: _id, content: texts[index++]! })
     }
   }
+  return staged
 }
 
 function request<T>(action: string, input: unknown) {

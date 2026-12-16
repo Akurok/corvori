@@ -107,23 +107,33 @@ export async function setApprovalMode(
   const { mode: _current, ...remembered } = approvals
 
   await patchState(ctx, sessionId, {
-    toolApprovals:
-      mode === 'unrestricted' ? { ...remembered, mode } : remembered,
+    toolApprovals: mode === 'unrestricted' ? { ...remembered, mode } : remembered,
   })
+}
+
+/** Filters path approvals when the session workspace has changed. */
+export function resolveApprovals(
+  state: SessionState | null,
+  workspace: Parameters<typeof workspaceKey>[0],
+) {
+  const approvals = state?.toolApprovals ?? {}
+  return state?.pathApprovalRevision === workspaceKey(workspace)
+    ? approvals
+    : { ...approvals, paths: undefined }
 }
 
 export async function getApprovalState(ctx: QueryCtx, sessionId: Id<'sessions'>) {
   const ownerId = await getApprovalSessionId(ctx, sessionId)
-  const [state, session] = await Promise.all([
-    getState(ctx, ownerId),
-    getSessionWithWorkspace(ctx, ownerId),
-  ])
-  const approvals = state?.toolApprovals ?? {}
+  const state = await getState(ctx, ownerId)
+  const approvals = state?.toolApprovals?.paths !== undefined
+    ? resolveApprovals(
+      state,
+      (await getSessionWithWorkspace(ctx, ownerId))?.workspace,
+    )
+    : (state?.toolApprovals ?? {})
   return {
     ownerId,
-    approvals: state?.pathApprovalRevision === workspaceKey(session?.workspace)
-      ? approvals
-      : { ...approvals, paths: undefined },
+    approvals,
     exactShellDetails: state?.exactShellDetails,
   }
 }
@@ -224,10 +234,9 @@ export async function setApprovals(
     ),
     toolApprovals: {
       ...approvals,
-      [list]:
-        list === 'paths'
-          ? capApprovalPaths(values)
-          : values.slice(0, approvalCap(list)),
+      [list]: list === 'paths'
+        ? capApprovalPaths(values)
+        : values.slice(0, approvalCap(list)),
     },
   })
 }

@@ -9,20 +9,24 @@ import type { PartAddress, ReplyQuote, ReplySelection, SendMessageArgs } from '.
 import { getSegmentRow, invalidateCompletedHistory, listSelectedSegments, queryMessageSegments } from '../messageContents'
 import { hasMessageScript } from '../messages'
 import { modelSegmentParts } from '../promptEvaluation/messageParts'
-import { getMember } from '../session/memberships'
+import { getAccess } from '../session/memberships'
 import { replaceReplyQuotes } from './quoteLinks'
 
 /** Resolves all references before the message is written. */
 export async function resolveReplyQuotes(ctx: QueryCtx, args: SendMessageArgs) {
   const { sessionId, replyReferences, replyToId, replyToPart, replyToSelection } = args
   if (replyReferences) {
-    if (replyToId || replyToPart || replyToSelection) error('Conflicting reply references')
+    if (replyToId || replyToPart || replyToSelection) {
+      error('Conflicting reply references')
+    }
     if (replyReferences.length > MAX_REPLY_REFERENCES) {
       error(`A message can reference up to ${MAX_REPLY_REFERENCES} replies or quotes`)
     }
-    return Promise.all(replyReferences.map(({ messageId, part, selection }) =>
-      quoteMessage(ctx, sessionId, messageId, part, selection)
-    ))
+    return Promise.all(
+      replyReferences.map(({ messageId, part, selection }) =>
+        quoteMessage(ctx, sessionId, messageId, part, selection)
+      ),
+    )
   }
   if (replyToSelection && !replyToId) error('Missing quoted message')
   return replyToId
@@ -39,8 +43,8 @@ export async function getReplyAttachment(
   if (!message || message.hidden || message.type) return null
   if (message.status === 'processing') return null
 
-  const member = await getMember(ctx, message.sessionId, ctx.userId)
-  if (!member) return null
+  const access = await getAccess(ctx, message.sessionId, ctx.userId)
+  if (!access) return null
 
   const segments = queryMessageSegments(ctx, messageId, message.selectedVersion)
   for await (const segment of segments) {
@@ -54,17 +58,13 @@ export async function getReplyAttachment(
 
 function replyFilePart(part: unknown) {
   if (typeof part !== 'object' || part === null) return
-  const { type, url, mediaType, filename, attachmentId } = part as Record<
-    string,
-    unknown
-  >
+  const { type, url, mediaType, filename, attachmentId } = part as Record<string, unknown>
   if (type !== 'file' || typeof url !== 'string') return
 
   return {
     type: 'file' as const,
     url,
-    mediaType:
-      typeof mediaType === 'string' ? mediaType : 'application/octet-stream',
+    mediaType: typeof mediaType === 'string' ? mediaType : 'application/octet-stream',
     ...(typeof filename === 'string' && { filename }),
     ...(typeof attachmentId === 'string' && { attachmentId }),
   }
@@ -242,8 +242,7 @@ export async function remapReplyQuote(
   const copy = copyId && (await ctx.db.get(copyId))
   if (!copy) return detached
 
-  const part =
-    target?.part && (await remapQuotedPart(ctx, target.id, copy, target.part))
+  const part = target?.part && (await remapQuotedPart(ctx, target.id, copy, target.part))
   return {
     ...detached,
     target: {

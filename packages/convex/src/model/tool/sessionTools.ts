@@ -63,12 +63,20 @@ type ToolPreparation = {
   shellWindowDeadline?: number
 }
 
+const MUTATING_FILE_TOOLS = new Set<string>([
+  ToolNames.WRITE_FILE_TOOL_NAME,
+  ToolNames.EDIT_FILE_TOOL_NAME,
+  ToolNames.SHELL_TOOL_NAME,
+  ToolNames.COPY_ATTACHMENT_TOOL_NAME,
+])
+
 /** Builds live execution policies while capturing provider definitions only once. */
 export async function prepareSessionTools(
   ctx: ActionCtx,
   data: StreamContext,
   manifest: ToolManifest,
   shellWindowDeadline?: number,
+  prepareChanges?: () => Promise<void>,
 ): Promise<SessionTools> {
   const shellPathReviews = new Map<string, ShellPathReview>()
   const tools = await currentTools({
@@ -108,7 +116,12 @@ export async function prepareSessionTools(
   if (definitions.length) {
     Object.assign(tools, await createExecTools(() => liveToolRuntime(runtime)))
   }
-  runtime.tools = await executionTools(tools, frozenContracts, assertAccess)
+  runtime.tools = await executionTools(
+    tools,
+    frozenContracts,
+    assertAccess,
+    prepareChanges,
+  )
   return runtime
 }
 
@@ -220,6 +233,7 @@ async function executionTools(
   tools: ToolSet,
   definitions: ToolDefinition[],
   assertAccess: SessionTools['assertAccess'],
+  prepareChanges?: () => Promise<void>,
 ) {
   const [{ tool, jsonSchema }, { z }] = await Promise.all([
     import('ai'),
@@ -229,7 +243,12 @@ async function executionTools(
   const current = Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => [
       name,
-      guardToolAccess(name, definition, assertAccess),
+      guardToolAccess(
+        name,
+        definition,
+        assertAccess,
+        MUTATING_FILE_TOOLS.has(name) ? prepareChanges : undefined,
+      ),
     ]),
   )
 
@@ -259,6 +278,7 @@ function guardToolAccess(
   name: string,
   definition: ToolSet[string],
   assertAccess: SessionTools['assertAccess'],
+  prepareChanges?: () => Promise<void>,
 ): ToolSet[string] {
   const { execute, needsApproval } = definition
   if (!execute || isExecTool(name)) return definition
@@ -275,10 +295,12 @@ function guardToolAccess(
     name === ToolNames.SHELL_TOOL_NAME || name === ToolNames.SHELL_OUTPUT_TOOL_NAME
       ? async function*(input, options) {
         await assertAccess(name)
+        if (prepareChanges) await prepareChanges()
         yield* execute(input, options) as AsyncIterable<unknown>
       }
       : async (input, options) => {
         await assertAccess(name)
+        if (prepareChanges) await prepareChanges()
         return execute(input, options)
       }
   return guardMcpApproval({

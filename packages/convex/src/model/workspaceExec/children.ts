@@ -265,6 +265,12 @@ async function runTurnTool(
     return { sequence, value: { queued: true } }
   }
 
+  if (
+    run.setup.ensureChangesPrepared
+    && !(await run.setup.ensureChangesPrepared())
+  ) {
+    return 'handoff'
+  }
   await journal.put({
     ...part,
     state: 'input-available',

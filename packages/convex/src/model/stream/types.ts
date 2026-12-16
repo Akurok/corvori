@@ -3,10 +3,11 @@ import type { ModelProviderConfig } from '@cv/core/types/providers'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { Infer } from 'convex/values'
 
-import type { Doc } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import type { StreamState } from '../../validators/streams'
 import type { toolkitContextValidator } from '../../validators/tools'
 import type { SpawnableAgent } from '../agent/subagents'
+import type { PromptItem } from '../prompt/prompts'
 import type { PromptSets } from '../prompts'
 import type { Session } from '../session/types'
 import type { AgentWithHome } from '../skills/homes'
@@ -26,6 +27,7 @@ export type StreamContext = {
   hasStoredMcpOutput?: boolean
   toolkitContext?: Infer<typeof toolkitContextValidator>[]
   toolkitSkillRevision?: string
+  toolkitCount?: number
   invoker: Doc<'users'>
   invokerSettings: Doc<'settings'> | null
   owner: Doc<'users'>
@@ -40,5 +42,11 @@ export type StreamContext = {
   modelProviders: ModelProviderConfig[]
   plan: Doc<'plans'> | null
   sessionCache: Doc<'sessionCache'> | null
+  /** Frozen evaluated prompt items for a complete cached prompt snapshot. */
+  promptEvaluationItems?: PromptItem[]
+  /** Whether this stream already owns a changeSets row. */
+  hasChangeSet?: boolean
+  changeSetPhase?: Doc<'changeSets'>['phase']
+  changeSetMessageId?: Id<'messages'>
   spawnableAgents: SpawnableAgent[]
 }

@@ -8,7 +8,7 @@ import type { AttachmentImageDimensions, ConfirmAttachmentWithDimensionsArgs, Cr
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { requireAttachmentSend } from '../chat/attachmentSendRecords'
 import { allVersionParts } from '../messageContents'
-import { getMember, requireEnabled, requireMember } from '../session/memberships'
+import { getAccess, getMember, requireAccess, requireEnabled, requireMember } from '../session/memberships'
 import { ownsExecution } from '../stream/execution'
 import { findUserBySubject } from '../users'
 import { allocateAttachmentName } from './names'
@@ -208,7 +208,7 @@ export async function listBySession(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
   return ctx.db
     .query('attachments')
     .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
@@ -237,46 +237,116 @@ export async function remove(
   await removeAttachment(ctx, attachment)
 }
 
-export async function getUrlMap(ctx: AuthQueryCtx, { ids }: { ids: string[] }) {
-  const result: Record<string, {
-    url: string
-    previewUrl: string | null
-    shareUrl: string
-    byteLength: number | null
-    imageDimensions?: AttachmentImageDimensions
-    mediaType: string
-    filename: string
-    createdAt: number
-  }> = {}
-  for (const value of ids) {
-    const id = ctx.db.normalizeId('attachments', value)
-    if (!id) continue
-    const attachment = await readableOrNull(ctx, id)
-    if (!attachment) continue
+export type AttachmentUrlEntry = {
+  url: string
+  previewUrl: string | null
+  shareUrl: string
+  byteLength: number | null
+  imageDimensions?: AttachmentImageDimensions
+  mediaType: string
+  filename: string
+  createdAt: number
+}
 
-    const file = await ctx.db.get(attachment.fileId)
+export async function getUrlMap(
+  ctx: AuthQueryCtx,
+  { ids }: { ids: string[] },
+): Promise<Record<string, AttachmentUrlEntry>> {
+  const uniqueIds = [
+    ...new Set(
+      ids
+        .map((value) => ctx.db.normalizeId('attachments', value))
+        .filter((id): id is Id<'attachments'> => id !== null),
+    ),
+  ]
+  if (uniqueIds.length === 0) return {}
+
+  const docs = await Promise.all(uniqueIds.map((id) => ctx.db.get(id)))
+  const visible = docs.filter(
+    (doc): doc is Doc<'attachments'> => doc !== null && !doc.pendingSendId,
+  )
+  if (visible.length === 0) return {}
+
+  const allowedSessions = await accessibleSessions(
+    ctx,
+    visible.map((doc) => doc.sessionId),
+  )
+  const readable = visible.filter((doc) => allowedSessions.has(doc.sessionId))
+  if (readable.length === 0) return {}
+
+  const filesById = await loadAttachmentFiles(
+    ctx,
+    readable.map((doc) => doc.fileId),
+  )
+  const urlsByStorage = await loadStorageUrls(ctx, [...filesById.values()])
+
+  const result: Record<string, AttachmentUrlEntry> = {}
+  for (const attachment of readable) {
+    const file = filesById.get(attachment.fileId)
     if (!file) continue
-
-    const url = await ctx.storage.getUrl(file.storageId)
-    const previewStorageId = file.previewStorageId
-    const previewUrl = previewStorageId
-      ? await ctx.storage.getUrl(previewStorageId)
+    const url = urlsByStorage.get(file.storageId)
+    if (!url) continue
+    const previewUrl = file.previewStorageId
+      ? (urlsByStorage.get(file.previewStorageId) ?? null)
       : url
-
-    if (url) {
-      result[id] = {
-        url,
-        previewUrl,
-        shareUrl: attachmentShareUrl(url, file._id),
-        byteLength: file.byteLength,
-        imageDimensions: file.imageDimensions,
-        mediaType: file.mediaType,
-        filename: file.filename,
-        createdAt: attachment._creationTime,
-      }
+    result[attachment._id] = {
+      url,
+      previewUrl,
+      shareUrl: attachmentShareUrl(url, file._id),
+      byteLength: file.byteLength,
+      imageDimensions: file.imageDimensions,
+      mediaType: file.mediaType,
+      filename: file.filename,
+      createdAt: attachment._creationTime,
     }
   }
   return result
+}
+
+async function accessibleSessions(
+  ctx: AuthQueryCtx,
+  sessionIds: Id<'sessions'>[],
+) {
+  const unique = [...new Set(sessionIds)]
+  const accesses = await Promise.all(
+    unique.map((sessionId) => getAccess(ctx, sessionId, ctx.userId)),
+  )
+  const allowed = new Set<Id<'sessions'>>()
+  for (const [index, sessionId] of unique.entries()) {
+    if (accesses[index]) allowed.add(sessionId)
+  }
+  return allowed
+}
+
+async function loadAttachmentFiles(
+  ctx: QueryCtx,
+  fileIds: Id<'attachmentFiles'>[],
+) {
+  const unique = [...new Set(fileIds)]
+  const files = await Promise.all(unique.map((id) => ctx.db.get(id)))
+  const byId = new Map<Id<'attachmentFiles'>, Doc<'attachmentFiles'>>()
+  for (const file of files) {
+    if (file) byId.set(file._id, file)
+  }
+  return byId
+}
+
+async function loadStorageUrls(
+  ctx: QueryCtx,
+  files: Doc<'attachmentFiles'>[],
+) {
+  const storageIds = new Set<Id<'_storage'>>()
+  for (const file of files) {
+    storageIds.add(file.storageId)
+    if (file.previewStorageId) storageIds.add(file.previewStorageId)
+  }
+  const ids = [...storageIds]
+  const urls = await Promise.all(ids.map((id) => ctx.storage.getUrl(id)))
+  const byStorage = new Map<Id<'_storage'>, string | null>()
+  for (const [index, id] of ids.entries()) {
+    byStorage.set(id, urls[index])
+  }
+  return byStorage
 }
 
 export async function _createGenerated(
@@ -486,16 +556,6 @@ async function requireReadable(
 ) {
   const attachment = await ctx.db.get(attachmentId)
   if (!attachment || attachment.pendingSendId) error('Not found', 404)
-  await requireMember(ctx, attachment.sessionId, ctx.userId)
+  await requireAccess(ctx, attachment.sessionId, ctx.userId)
   return attachment
-}
-
-async function readableOrNull(
-  ctx: AuthQueryCtx,
-  attachmentId: Id<'attachments'>,
-) {
-  const attachment = await ctx.db.get(attachmentId)
-  if (!attachment || attachment.pendingSendId) return null
-  const member = await getMember(ctx, attachment.sessionId, ctx.userId)
-  return member ? attachment : null
 }

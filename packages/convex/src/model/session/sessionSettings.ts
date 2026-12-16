@@ -9,7 +9,7 @@ import { demoteToDraft, dismissPlanReview } from '../plans'
 import { ensureForUser as ensureSettingsForUser } from '../settings'
 import { stopForSession } from '../stream/lifecycle'
 import { syncTitle } from '../userSessions'
-import { requireMember, requireNonBlockingStream, requireOwner } from './memberships'
+import { requireAccess, requireMember, requireNonBlockingStream, requireOwnerAccess } from './memberships'
 import { resolveSessionModel } from './models'
 import { requireActiveAgentOwner } from './sessionAccess'
 import { requireLinkedAgent } from './sessionAccess'
@@ -19,7 +19,7 @@ export async function update(
   ctx: AuthMutationCtx,
   { sessionId, ...patch }: UpdateSessionArgs,
 ) {
-  await requireOwner(ctx, sessionId, ctx.userId)
+  await requireOwnerAccess(ctx, sessionId, ctx.userId)
 
   if ('activeAgentId' in patch) {
     await requireNonBlockingStream(ctx, sessionId)
@@ -108,7 +108,7 @@ export async function setApprovalMode(
   { sessionId, mode }: { sessionId: Id<'sessions'>; mode: ApprovalMode },
 ) {
   requireRole(ctx.role, 'admin')
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
   await setStateApprovalMode(ctx, sessionId, mode)
 }
 
@@ -117,9 +117,9 @@ export async function revokeApproval(
   args: RevokeSessionApprovalArgs,
 ) {
   requireRole(ctx.role, 'admin')
-  await requireMember(ctx, args.sessionId, ctx.userId)
+  await requireAccess(ctx, args.sessionId, ctx.userId)
   const ownerId = await getApprovalSessionId(ctx, args.sessionId)
-  if (ownerId !== args.sessionId) await requireMember(ctx, ownerId, ctx.userId)
+  if (ownerId !== args.sessionId) await requireAccess(ctx, ownerId, ctx.userId)
   await removeApproval(ctx, { ...args, sessionId: ownerId })
 }
 
@@ -127,7 +127,7 @@ export async function setDisabled(
   ctx: AuthMutationCtx,
   { sessionId, disabled }: { sessionId: Id<'sessions'>; disabled: boolean },
 ) {
-  await requireOwner(ctx, sessionId, ctx.userId)
+  await requireOwnerAccess(ctx, sessionId, ctx.userId)
   const session = await ctx.db.get(sessionId)
   await ctx.db.patch(sessionId, {
     settings: { ...session?.settings, disabled },

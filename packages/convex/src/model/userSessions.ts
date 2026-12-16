@@ -6,7 +6,7 @@ import { error } from '../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
 import * as Notifications from './notifications/records'
 import { resolveAuthor } from './session/authorProfiles'
-import { getMember, getMembership, requireOwner } from './session/memberships'
+import { getAccess, getMembership, requireOwner, revokeMembership } from './session/memberships'
 import { announcePresence } from './session/presence'
 import type { SessionMember } from './session/types'
 import { stopForUser } from './stream/lifecycle'
@@ -31,7 +31,7 @@ export async function list(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  if (!(await getMember(ctx, sessionId, ctx.userId))) return []
+  if (!(await getAccess(ctx, sessionId, ctx.userId))) return []
 
   const userSessions = await ctx.db
     .query('userSessions')
@@ -82,7 +82,7 @@ export async function remove(
 
   await stopForUser(ctx, userId)
   await Notifications.removeForMembership(ctx, userId, sessionId)
-  await ctx.db.delete(membership._id)
+  await revokeMembership(ctx, membership)
   await announcePresence(ctx, {
     sessionId,
     participant: { type: 'user', id: userId },

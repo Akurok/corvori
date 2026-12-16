@@ -8,7 +8,7 @@ import { generateId } from '../lib/utils'
 import type { CategoryEdit, CategoryKind, ItemCategoryEdit, ItemEdit, PickerItem, PickerItemPreferences, PickerOrganization } from '../validators/userCategories'
 import { listProviders } from './provider/connections'
 import { findLink } from './session/agents'
-import { getMember } from './session/memberships'
+import { getAccess } from './session/memberships'
 
 const emptyOrganization: PickerOrganization = { categories: [], items: [] }
 
@@ -58,7 +58,7 @@ async function requireVisible(ctx: AuthMutationCtx, item: PickerItem) {
 
   const agent = await ctx.db.get(item.ref)
   if (agent?.ownerId === ctx.userId) return
-  if (agent && item.sessionId && await getMember(ctx, item.sessionId, ctx.userId)) {
+  if (agent && item.sessionId && await getAccess(ctx, item.sessionId, ctx.userId)) {
     const link = await findLink(ctx, { sessionId: item.sessionId, agentId: item.ref })
     if (link) return
   }

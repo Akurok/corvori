@@ -1,17 +1,12 @@
 'use node'
 
-import { hasInterpolation } from '@cv/core/interpreter/parse'
-
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import { minRole } from '../../lib/roles'
 import type { PromptItem } from '../prompt/prompts'
+import { itemsHaveInterpolation } from '../promptEvaluation/reserve'
 import { runPromptEvaluation } from '../promptEvaluation/runner'
-import {
-  type PreparedStepTools,
-  type StepContext,
-  prepareStepChanges,
-} from './engineTools'
+import type { PreparedStepTools, StepContext } from './engineTools'
 import { buildOperationMessages, createOperationPlan } from './operations'
 
 type OperationPlan = ReturnType<typeof createOperationPlan>
@@ -20,6 +15,8 @@ type EvaluationOptions = {
   deadline: number
   toolNames: string[]
   model?: { id: string; label?: string }
+  workspaceResolved?: boolean
+  resolvedWorkspace?: StepContext['data']['session']['workspace']
 }
 
 export async function prepareStepPrompts(
@@ -29,8 +26,9 @@ export async function prepareStepPrompts(
 ) {
   const { data, windowDeadline } = step
   const plan = createOperationPlan(data, tools.manifest)
-  const capturesScriptChanges = needsScriptCapture(step, tools, plan)
-  if (capturesScriptChanges && !(await prepareStepChanges(step))) return null
+  if (needsScriptCapture(step, plan) && !(await step.ensureChangesPrepared())) {
+    return null
+  }
 
   const options: EvaluationOptions = {
     toolNames: tools.names,
@@ -38,7 +36,25 @@ export async function prepareStepPrompts(
       ? { id: data.agent.modelOverride.modelId, label: modelLabel }
       : undefined,
     deadline: windowDeadline ?? Date.now() + 60_000,
+    workspaceResolved: tools.personalWorkspaceResolved,
+    resolvedWorkspace: tools.personalWorkspaceResolved
+      ? data.session.workspace
+      : undefined,
   }
+
+  const cachedId = data.sessionCache?.promptEvaluationId
+  if (cachedId && data.promptEvaluationItems) {
+    const patch = tools.builtTools && plan.snapshotPatch()
+    if (patch && !(await savePromptSnapshot(step, cachedId, patch))) {
+      return null
+    }
+    return {
+      items: data.promptEvaluationItems,
+      operationPrompts: plan.operationPrompts,
+      options,
+    }
+  }
+
   const snapshotId = await reservePromptSnapshot(step, plan.evalItems)
   if (!snapshotId) return null
 
@@ -53,10 +69,8 @@ export async function prepareStepPrompts(
 
 function needsScriptCapture(
   { data }: StepContext,
-  { capturesFiles }: PreparedStepTools,
   { evalItems, operationPrompts }: OperationPlan,
 ) {
-  if (capturesFiles) return false
   if (!minRole(data.invoker.role, 'admin')) return false
   if (!minRole(data.owner.role, 'admin')) return false
 
@@ -64,19 +78,15 @@ function needsScriptCapture(
     ...(data.sessionCache?.promptEvaluationId ? [] : evalItems),
     ...operationPrompts,
   ]
-  return authored.some(
-    (item) =>
-      'content' in item && item.enabled && hasInterpolation(item.content),
-  )
+  return itemsHaveInterpolation(authored)
 }
 
 async function reservePromptSnapshot(
   { ctx, execution, data }: StepContext,
   items: PromptItem[],
 ) {
-  const id =
-    data.sessionCache?.promptEvaluationId ??
-    (await ctx.runMutation(internal.promptEvaluations._reserve, {
+  const id = data.sessionCache?.promptEvaluationId
+    ?? (await ctx.runMutation(internal.promptEvaluations._reserve, {
       ...execution,
       kind: 'snapshot',
       items,
@@ -103,9 +113,7 @@ async function savePromptSnapshot(
   return saved
 }
 
-type PreparedPrompts = NonNullable<
-  Awaited<ReturnType<typeof prepareStepPrompts>>
->
+type PreparedPrompts = NonNullable<Awaited<ReturnType<typeof prepareStepPrompts>>>
 
 export async function prepareOperationMessages(
   step: StepContext,
@@ -114,6 +122,13 @@ export async function prepareOperationMessages(
   if (!operationPrompts.length) return undefined
 
   const { ctx, execution, data } = step
+  if (
+    !data.stream.promptEvaluationId
+    && !itemsHaveInterpolation(operationPrompts)
+  ) {
+    return buildOperationMessages(operationPrompts, data.stream.command)
+  }
+
   const id = await ctx.runMutation(internal.promptEvaluations._reserve, {
     ...execution,
     kind: 'operation',
@@ -132,14 +147,16 @@ async function prepareEvaluation(
   options: EvaluationOptions,
 ): Promise<PromptItem[] | null> {
   const api = internal.promptEvaluations
-
   const active = () => ctx.runQuery(internal.streams._isActive, execution)
 
-  const frozen = await ctx.runQuery(api._result, { id })
-  if (frozen) return (await active()) ? frozen : null
+  const [frozen, isActive] = await Promise.all([
+    ctx.runQuery(api._result, { id }),
+    active(),
+  ])
+  if (!isActive) return null
+  if (frozen) return frozen
 
-  const heartbeat = () =>
-    ctx.runMutation(internal.streams._heartbeat, execution)
+  const heartbeat = () => ctx.runMutation(internal.streams._heartbeat, execution)
   const result = await runPromptEvaluation(ctx, id, {
     ...options,
     active,
@@ -150,15 +167,19 @@ async function prepareEvaluation(
     return null
   }
 
-  if (!(await active())) return null
+  const [stillActive, state] = await Promise.all([
+    active(),
+    ctx.runQuery(api._get, { id }),
+  ])
+  if (!stillActive) return null
 
-  const state = await ctx.runQuery(api._get, { id })
   if (!state || state.evaluation.state === 'cancelled') {
     await ctx.runMutation(internal.streams._handoff, execution)
     return null
   }
-  if (state.evaluation.state === 'failed')
+  if (state.evaluation.state === 'failed') {
     throw new Error(state.evaluation.error)
+  }
 
   return ctx.runQuery(api._result, { id })
 }

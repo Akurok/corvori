@@ -49,6 +49,7 @@ describe('_suspendStep', () => {
       'sessions',
       'sessionTaskDirectories',
       'userSessions',
+      'sessionMembers',
       'sessionAgents',
       'messages',
       'messageContents',

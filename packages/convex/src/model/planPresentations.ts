@@ -95,7 +95,7 @@ export async function applyToolChange(ctx: MutationCtx, change: PlanChange) {
   const parts = previous
     ? settled
     : preservePlanPresentationParts([...row.parts, part], settled)
-  await ctx.db.patch(row._id, { parts })
+  await ctx.db.patch(row._id, { parts, transcriptSizeBytes: undefined })
 }
 
 async function saveToolSnapshot(

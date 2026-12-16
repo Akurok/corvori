@@ -17,7 +17,7 @@ import type { NotificationApprovalAction } from '../../validators/notifications'
 import { approveTool } from '../chat/approvals'
 import { getProcessingSegmentRow } from '../messageContents'
 import { getSessionWithWorkspace } from '../session/folderContext'
-import { getMembership } from '../session/memberships'
+import { getAccess } from '../session/memberships'
 import { getApprovals } from '../session/state'
 
 type ApprovalPart = {
@@ -69,7 +69,7 @@ async function pendingRequest(
 
   const rootId = session.parent?.sessionId ?? session._id
   if (rootId !== notification.sessionId) return null
-  if (!(await getMembership(ctx, rootId, ctx.userId))) return null
+  if (!(await getAccess(ctx, rootId, ctx.userId))) return null
 
   return { session, part }
 }

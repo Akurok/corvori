@@ -63,7 +63,7 @@ export async function prepareProviderRequest(
   const built = await prepareRequestPrefix(step, model, tools, { ...input, clips })
   if (!built) return null
 
-  const { remainingPrompts, ...prefix } = built
+  const { remainingPrompts, snapshotPlanMode, ...prefix } = built
   const transport = await configureProviderRequest(step, model, {
     sessionId: step.data.stream.sessionId,
     systemPrompt: prefix.systemPrompt,
@@ -76,7 +76,12 @@ export async function prepareProviderRequest(
     input.operationMessages ?? [],
     providerId,
   )
-  return { ...request, ...transport, clipWarnings: clips.warnings }
+  return {
+    ...request,
+    ...transport,
+    snapshotPlanMode,
+    clipWarnings: clips.warnings,
+  }
 }
 
 export type PreparedProviderRequest = NonNullable<
@@ -91,15 +96,16 @@ async function prepareRequestPrefix(
     clips: ClipEmbedding
   },
 ) {
+  const snapshot = historySnapshot ?? {}
   const historyRows = await readHistorySnapshot(
     ctx,
     execution,
-    historySnapshot ?? {},
+    snapshot,
     () => ctx.runMutation(internal.streams._handoff, execution),
   )
   if (!historyRows) return null
 
-  return buildProviderPrefix(ctx, data, promptItems, {
+  const prefix = await buildProviderPrefix(ctx, data, promptItems, {
     clips,
     manifest,
     toolNames: names,
@@ -109,6 +115,7 @@ async function prepareRequestPrefix(
     historyRows,
     recallExecution: execution,
   })
+  return { ...prefix, snapshotPlanMode: snapshot.sessionMode === 'plan' }
 }
 
 async function configureProviderRequest(

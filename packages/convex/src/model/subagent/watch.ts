@@ -1,7 +1,7 @@
 import type { Id } from '../../_generated/dataModel'
 import type { AuthQueryCtx } from '../../functions'
 import type { ActiveStream } from '../../validators/streams'
-import { getActiveStream, getMembership } from '../session/memberships'
+import { getAccess, getActiveStream } from '../session/memberships'
 import { activeStreamView } from '../stream/view'
 import { lastRequestInputTokens } from './usage'
 
@@ -26,10 +26,9 @@ export async function watch(
   if (!session?.parent) return null
 
   // Parent session members may watch even without a child membership row
-  const membership =
-    (await getMembership(ctx, sessionId, ctx.userId)) ??
-    (await getMembership(ctx, session.parent.sessionId, ctx.userId))
-  if (!membership) return null
+  const access = (await getAccess(ctx, sessionId, ctx.userId))
+    ?? (await getAccess(ctx, session.parent.sessionId, ctx.userId))
+  if (!access) return null
 
   const agent = session.activeAgentId
     ? await ctx.db.get(session.activeAgentId)

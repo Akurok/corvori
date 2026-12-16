@@ -9,6 +9,7 @@ import { getProcessingSegmentRow, insertMessage, patchSegmentParts } from '../me
 import { syncActivity } from '../messages'
 import { createPlanLinkPart, getBySession as getPlan } from '../plans'
 import { getSessionWithWorkspace } from '../session/folderContext'
+import { grantMembership } from '../session/memberships'
 import { reserveTaskDirectory } from '../session/sessionFiles'
 import type { Session } from '../session/types'
 import { assertAgentAvailable } from '../skills/access'
@@ -52,9 +53,7 @@ export async function startScriptTask(
   })
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
 
-  return parts.find(item =>
-    (item as { toolCallId?: string })?.toolCallId === toolCallId
-  )
+  return parts.find(item => (item as { toolCallId?: string })?.toolCallId === toolCallId)
 }
 
 type SpawnTaskArgs = {
@@ -85,9 +84,7 @@ export async function spawnChildForTask(
       ...part,
       state: 'output-error',
       errorText: input
-        ? `Unknown agent "${input.agent_name}". Available agents: ${
-          roster || 'none'
-        }.`
+        ? `Unknown agent "${input.agent_name}". Available agents: ${roster || 'none'}.`
         : 'Invalid task input: agent_name and prompt are required.',
     })
   }
@@ -172,7 +169,7 @@ async function spawnChild(
   const taskDirectory = await reserveTaskDirectory(ctx, session._id)
   await ctx.db.patch(childSessionId, { taskDirectory })
 
-  await ctx.db.insert('userSessions', {
+  await grantMembership(ctx, {
     sessionId: childSessionId,
     userId: session.ownerId,
     role: 'owner',

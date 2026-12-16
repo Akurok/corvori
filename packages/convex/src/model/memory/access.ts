@@ -68,6 +68,7 @@ export async function toolChange(
     const snapshots = row.memorySnapshots ?? []
     await ctx.db.patch(row._id, {
       memorySnapshots: [...snapshots, { callId, text: previousText }],
+      transcriptSizeBytes: undefined,
     })
   }
   await ctx.db.patch(first._id, { memoryWrites: [...receipts, { callId, id }] })

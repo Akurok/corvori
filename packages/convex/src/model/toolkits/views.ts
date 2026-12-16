@@ -8,7 +8,7 @@ import type { ToolkitListArgs } from '../../validators/toolkits'
 import * as Credentials from '../credentials'
 import { currentCatalogId } from '../mcp/servers'
 import { getSessionWithWorkspace } from '../session/folderContext'
-import { getMembership } from '../session/memberships'
+import { getAccess } from '../session/memberships'
 import { availableToolkits, ownedToolkit, requireSelectionAccess } from './access'
 import { componentRows } from './components'
 
@@ -54,9 +54,7 @@ async function pendingCleanupCount(
     const pending = await ctx.db
       .query('mcpCleanups')
       .withIndex('by_ownerId_serverKey',
-        (q) =>
-          q.eq('scope.ownerId', server.ownerId).eq('scope.serverId',
-            server.key))
+        (q) => q.eq('scope.ownerId', server.ownerId).eq('scope.serverId', server.key))
       .take(65 - count)
     count += pending.length
     if (count >= 65) return count
@@ -80,8 +78,8 @@ export async function sources(
 
   if (session.ownerId === ctx.userId) {
     requireRole(ctx.role, 'admin')
-    const membership = await getMembership(ctx, session._id, ctx.userId)
-    if (membership?.role !== 'owner') error('Session not found', 404)
+    const access = await getAccess(ctx, session._id, ctx.userId)
+    if (access?.role !== 'owner') error('Session not found', 404)
     if (session.contextLock) error('Folder sources are being updated', 409)
   } else {
     if (!session.activeAgentId) return []

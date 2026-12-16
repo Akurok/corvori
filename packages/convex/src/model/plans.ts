@@ -4,7 +4,7 @@ import { error } from '../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
 import type { PlanStatus } from '../validators/plans'
 import { assertPlanContentCap } from './caps'
-import { getMember, requireMember } from './session/memberships'
+import { getAccess, requireAccess } from './session/memberships'
 
 export type PlanEdit = { oldText: string; newText: string }
 
@@ -91,7 +91,7 @@ export async function get(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  if (!(await getMember(ctx, sessionId, ctx.userId))) return null
+  if (!(await getAccess(ctx, sessionId, ctx.userId))) return null
   const plan = await getBySession(ctx, sessionId)
   const review = plan?.currentPresentationId
     && await ctx.db.get(plan.currentPresentationId)
@@ -103,7 +103,7 @@ export async function update(
   ctx: AuthMutationCtx,
   { sessionId, content }: { sessionId: Id<'sessions'>; content: string },
 ) {
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
   if ((await getBySession(ctx, sessionId))?.currentPresentationId) {
     error('This plan has changed. Reopen it and try again.', 409)
   }
@@ -114,6 +114,6 @@ export async function removePlan(
   ctx: AuthMutationCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
   await remove(ctx, sessionId)
 }

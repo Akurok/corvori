@@ -21,15 +21,16 @@ export async function stopStream(
 
   const stream = await Memberships.getActiveStream(ctx, sessionId)
   if (
-    execution &&
-    (stream?._id !== execution.streamId || !matchesExecution(stream, execution))
+    execution
+    && (stream?._id !== execution.streamId || !matchesExecution(stream, execution))
   ) {
     return
   }
 
   for (const evaluation of await listPending(ctx, sessionId)) {
-    if (evaluation.target.kind === 'message')
+    if (evaluation.target.kind === 'message') {
       await cancelEvaluation(ctx, evaluation)
+    }
   }
   if (!stream) return
   const result = await requestImmediateStop(ctx, stream, {
@@ -53,7 +54,7 @@ export async function retryStreamNow(
   ctx: AuthMutationCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  await Memberships.requireMember(ctx, sessionId, ctx.userId)
+  await Memberships.requireAccess(ctx, sessionId, ctx.userId)
 
   const stream = await Memberships.getActiveStream(ctx, sessionId)
   if (!stream || stream.state.phase !== 'retrying') return

@@ -3,6 +3,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import { autoCompact, runScheduledEvent, timeout } from '@cv/convex/model/chat/scheduling'
 import { sendMessage } from '@cv/convex/model/chat/send'
+import * as ContextTokens from '@cv/convex/model/context'
 import { insertMessage } from '@cv/convex/model/messageContents'
 import { _stream } from '@cv/convex/model/stream/engine'
 import { compactBeforeDispatch, reachesCompactionThreshold } from '@cv/convex/model/stream/engineCompaction'
@@ -76,6 +77,53 @@ test('checks estimated input at 90% and includes textual tool payloads and schem
   expect(
     await reachesCompactionThreshold({ ...request, tools }, contextWindow),
   ).toBe(true)
+})
+
+test('skips BPE tokenization when UTF-8 byte upper bound is below threshold and matches exact counts otherwise', async () => {
+  const estimate = spyOn(ContextTokens, 'estimateTokens')
+  try {
+    const shortRequest = {
+      systemPrompt: 'You are helpful.',
+      messages: [
+        { role: 'user', content: 'Hello 🌍 日本語' },
+      ] as ModelMessage[],
+      tools: {},
+      toolReplay: {
+        wireDefinitions: [
+          { name: 'read', description: 'Read a file', inputSchema: '{}' },
+        ],
+      },
+    }
+    expect(await reachesCompactionThreshold(shortRequest, 1000)).toBe(false)
+    expect(estimate).not.toHaveBeenCalled()
+
+    // Multi-byte UTF-8 whose byte length exceeds threshold (9) while exact token count is below it.
+    const multibyteBelow = {
+      systemPrompt: '你好世界', // 12 UTF-8 bytes, < 9 tokens in cl100k_base
+      messages: [] as ModelMessage[],
+      tools: {},
+      toolReplay: { wireDefinitions: [] },
+    }
+    expect(await reachesCompactionThreshold(multibyteBelow, contextWindow)).toBe(
+      false,
+    )
+    expect(estimate).toHaveBeenCalledTimes(1)
+
+    // Tool definitions are skipped when exact prefix + tool byte upper bound stays below threshold.
+    estimate.mockClear()
+    const toolSkipped = {
+      systemPrompt: 'hello world '.repeat(20), // 240 bytes >= 90, ~41 tokens
+      messages: [] as ModelMessage[],
+      tools: {},
+      toolReplay: {
+        wireDefinitions: [{ name: 't', description: 'tiny', inputSchema: '{}' }],
+      },
+    }
+    expect(await reachesCompactionThreshold(toolSkipped, 100)).toBe(false)
+    expect(estimate).toHaveBeenCalledTimes(1)
+  } finally {
+    estimate.mockRestore()
+  }
 })
 
 async function fixture({ withHistory = true, withMedia = false } = {}) {
@@ -232,14 +280,21 @@ test('preempts normal dispatch, consumes the one-shot, and resumes with unread m
       }) as unknown as NonNullable<Awaited<ReturnType<typeof EngineSetup.prepare>>>,
   )
   const action = {
-    runQuery: (
+    runQuery: async (
       ref: Parameters<typeof getFunctionName>[0],
       args: StreamExecutionArgs,
     ) => {
-      if (getFunctionName(ref) === 'streams:_getStopState') {
+      const name = getFunctionName(ref)
+      if (name === 'streams:_getStepPreflight') {
+        const stopState = await _getStopState(f.ctx, args)
+        if (stopState === 'stopped') return { status: 'stopped' }
+        if (stopState === 'requested') return { status: 'stop_requested' }
+        return { status: 'ready', context: undefined }
+      }
+      if (name === 'streams:_getStopState') {
         return _getStopState(f.ctx, args)
       }
-      if (getFunctionName(ref) === 'shellJobs:_pendingWaits') return null
+      if (name === 'shellJobs:_pendingWaits') return null
       return []
     },
     runMutation: (
