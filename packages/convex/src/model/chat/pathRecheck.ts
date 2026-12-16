@@ -90,6 +90,7 @@ function applyDecision(part: PendingPart, decision?: PathDecision) {
     approvalRecheck: _claim,
     approvalPaths: _paths,
     approvalAgentPaths: _agentPaths,
+    approvalShellReview: _shellReview,
     approvalRecheckHold: _hold,
     ...rest
   } = part

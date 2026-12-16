@@ -1,6 +1,7 @@
 import { analyzeShellPathCandidates } from '@cv/convex/lib/tool/approval'
 import { attachApprovalPreviews } from '@cv/convex/model/stream/engineApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
+import { checkToolPaths } from '@cv/convex/model/tool/paths'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { ensureSessionDirectory } from '@cv/sidecar/session-files/storage'
@@ -263,6 +264,36 @@ describe.skipIf(process.platform === 'win32')(
         }
       } finally {
         restoreEnvironment(previous)
+      }
+    })
+
+    test('recognizes the absolute managed session root without covering ignored operands', async () => {
+      const sessionId = 'ignored-session-root' as WorkspaceToolContext['sessionId']
+      const cwd = await ensureSessionDirectory(sessionId)
+      const sessions = path.dirname(cwd)
+      expect(Bun.spawnSync(['git', 'init', '-q', sessions]).exitCode).toBe(0)
+      await writeFile(path.join(sessions, '.gitignore'), `/${sessionId}/\n`)
+      const ignored = path.join(cwd, 'ignored')
+      await mkdir(ignored)
+      const workspace = context.workspace!
+
+      for (const sessionOnly of [false, true]) {
+        const scope = { ...context, sessionId, workspace: { ...workspace, sessionOnly } }
+        const alias = await checkToolPaths([], scope, [], { cwd: 'session://' })
+        expect(alias).toMatchObject({ complete: true, uncovered: [] })
+        expect(await checkToolPaths([], scope, [], { cwd })).toEqual(alias)
+        expect(await checkToolPaths(['ignored'], scope, [], { cwd })).toMatchObject({
+          complete: true,
+          uncovered: [ignored],
+        })
+        expect(await checkToolPaths([], scope, [], { cwd: ignored })).toMatchObject({
+          complete: true,
+          uncovered: [ignored],
+        })
+        expect(await checkToolPaths([], scope, [], { cwd: sessionRoot })).toMatchObject({
+          complete: true,
+          uncovered: [sessionRoot],
+        })
       }
     })
   },

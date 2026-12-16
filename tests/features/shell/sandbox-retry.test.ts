@@ -1,4 +1,5 @@
 import { retrySessionGrant, type ShellRetryReview } from '@cv/convex/lib/tool/shellRetryApproval'
+import { patchToolApproval } from '@cv/convex/model/chat/approvals'
 import { getSidecar } from '@cv/convex/model/sidecar'
 import { attachApprovalPreviews } from '@cv/convex/model/stream/engineApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
@@ -210,6 +211,214 @@ nativeSuite('native shell retry approval', () => {
     })
   }
 
+  async function previewShell(input: ShellJobInput, toolCallId: string) {
+    const approvalContext = {
+      runQuery: async (_query: unknown, args: { jobId?: string }) =>
+        args.jobId ? jobs.get(args.jobId) : {},
+    } as Parameters<typeof attachApprovalPreviews>[0]
+    const setup = {
+      stream: { sessionId: context.sessionId },
+      workspace: context.workspace,
+      workspaceSessionId: context.sessionId,
+      toolRuntime: {
+        current: { shell: context.shell },
+        shellPathReviews: context.shellPathReviews,
+      },
+      agent: {},
+    } as Parameters<typeof attachApprovalPreviews>[1]
+    const [preview] = await attachApprovalPreviews(approvalContext, setup, [{
+      type: 'tool-shell',
+      toolCallId,
+      state: 'approval-requested',
+      approval: { id: toolCallId },
+      input,
+    }])
+    return preview
+  }
+
+  async function previewRetry(input: ShellJobInput, toolCallId: string) {
+    const preview = await previewShell(input, toolCallId)
+    return (preview as { approvalRetryReview?: ShellRetryReview }).approvalRetryReview
+  }
+
+  test.skipIf(!linux)('rejects the system temp directory before requesting approval', async () => {
+    const cwd = await realpath(tmpdir())
+    const input = {
+      cmd: 'curl -qfsS --max-time 5 https://example.com/ | head -n 3',
+      cwd,
+      desc: 'Read Example Domain',
+    }
+    const toolCallId = 'system-temp-directory'
+    const previousShell = shell
+    const configured = context.shell
+    try {
+      context.shell = 'bash'
+      context.shellPathReviews = new Map()
+      shell = await createShellTool(context)
+      const denial = {
+        type: 'denied' as const,
+        reason: expect.stringContaining(`The sandbox cannot use ${cwd}`),
+      }
+      expect(await approveRequest(input, toolCallId)).toEqual(denial)
+      expect(context.shellPathReviews.has(toolCallId)).toBe(false)
+
+      // An existing grant for this directory must not turn a mixed launch into a host fallback.
+      context.approvals = async () => ({ paths: [cwd], shell: ['curl'] })
+      expect(await approveRequest({ ...input, cwd: sandbox }, toolCallId)).toEqual(denial)
+      const gate = shell.needsApproval
+      if (typeof gate !== 'function') throw new Error('Expected shell approval gate')
+      await expect(gate(input, {
+        toolCallId, messages: [], context: undefined as never,
+      })).rejects.toThrow('remove it from Allowed Paths')
+    } finally {
+      delete context.shellPathReviews
+      delete context.approvals
+      context.shell = configured
+      shell = previousShell
+    }
+  })
+
+  test.skipIf(!linux)('one working directory prompt can authorize only curl in a pipeline', async () => {
+    const cwd = join(root, 'external-directory')
+    await mkdir(cwd)
+    const cmd = `curl -qfsS --max-time 5 ${server.url.origin}/ | head -n 3`
+    const input = { cmd, cwd, desc: 'Read the loopback fixture' }
+    const original = shell
+    const originalShell = context.shell
+    const toolCallId = 'combined-shell-path'
+    try {
+      context.shell = 'bash'
+      context.shellPathReviews = new Map()
+      shell = await createShellTool(context)
+      expect(await approveRequest(input, toolCallId)).toBe('user-approval')
+      const preview = await previewShell(input, toolCallId)
+      expect(preview).toMatchObject({
+        approvalPathStatus: 'paths',
+        approvalPaths: [cwd],
+        approvalShellReview: { cwd, prefixes: ['curl'] },
+      })
+      const answer = { toolCallId, approvalId: toolCallId, approved: true }
+      const { matched } = patchToolApproval([preview], {
+        ...answer,
+        remember: 'paths',
+        shellPrefixes: ['curl'],
+      })
+      const saved = { paths: [cwd], shell: ['curl'] }
+      context.approvals = async () => saved
+      context.pathPolicy = async () => ({
+        approvals: saved,
+        manuallyApproved: true,
+        shellAccess: matched.shellAccess,
+      })
+      expect(await approveRequest(input, toolCallId)).toBe('not-applicable')
+      const before = requests
+      const output = await execute(input, toolCallId)
+      expect(output.text.trim()).toBe('ok')
+      expect(output.sandboxed).toBe(true)
+      expect(requests).toBe(before + 1)
+
+      const variation = { ...input, cmd: cmd.replace('head -n 3', 'head -n 1') }
+      context.pathPolicy = async () => ({ approvals: saved })
+      expect(await approveRequest(variation, 'saved-shell-path')).toBe('not-applicable')
+      expect((await execute(variation, 'saved-shell-path')).text.trim()).toBe('ok')
+
+      delete context.approvals
+      const beforePathOnly = requests
+      const next = 'directory-only'
+      expect(await approveRequest(input, next)).toBe('user-approval')
+      const pathOnly = patchToolApproval([await previewShell(input, next)], {
+        toolCallId: next, approvalId: next, approved: true,
+      })
+      context.pathPolicy = async () => ({
+        manuallyApproved: true,
+        shellAccess: pathOnly.matched.shellAccess,
+      })
+      const failed = await execute(input, next)
+      expect(failed.retryStage?.index).toBe(0)
+      expect(requests).toBe(beforePathOnly)
+
+      const retry = { ...input, retry: { jobId: String(failed.jobNumber) } }
+      await expect(approveRequest({ ...retry, cwd: sandbox }, 'changed-retry-cwd'))
+        .rejects.toThrow('Use the absolute working directory of the failed job')
+      expect(await approveRequest(retry, 'combined-shell-path-retry')).toBe('user-approval')
+      expect((await execute(retry, 'combined-shell-path-retry')).text.trim()).toBe('ok')
+    } finally {
+      delete context.shellPathReviews
+      delete context.pathPolicy
+      delete context.approvals
+      context.shell = originalShell
+      shell = original
+    }
+  })
+
+  test.skipIf(windows)('attributes failures when sh is configured by name', async () => {
+    const original = shell
+    const originalShell = context.shell
+    try {
+      context.shell = 'sh'
+      shell = await createShellTool(context)
+      const { exitCode, retryStage, text } = await execute(
+        { cmd: 'echo before && false && echo after' },
+        'named-sh-chain',
+      )
+      expect(exitCode, text).toBe(1)
+      expect(text.trim()).toBe('before')
+      expect(retryStage).toMatchObject({ index: 1, command: 'false ', operator: '&&' })
+    } finally {
+      shell = original
+      context.shell = originalShell
+    }
+  })
+
+  const fishPath = Bun.which('fish')
+  for (const configured of ['bash', 'fish', fishPath]) {
+    test.skipIf(!linux || !configured || !Bun.which(configured))(
+      `${configured} reports the curl DNS failure masked by head to the agent`,
+      async () => {
+        const original = shell
+        const originalShell = context.shell
+        try {
+          context.shell = configured ?? undefined
+          shell = await createShellTool(context)
+          await checkCurlPipeline()
+        } finally {
+          shell = original
+          context.shell = originalShell
+        }
+      },
+    )
+  }
+
+  async function checkCurlPipeline() {
+    const cmd = 'curl -qfsS --max-time 5 https://example.com/ | head -n 3'
+    const result = await execute({ cmd }, 'curl-head')
+    expect(result.exitCode, result.text).toBe(0)
+    expect(result.text).toContain('curl: (6) Could not resolve host: example.com')
+    expect(result.retryCwd).toBe(sandbox)
+    expect(result.retryStage).toEqual({
+      index: 0,
+      command: 'curl -qfsS --max-time 5 https://example.com/ ',
+      operator: '|',
+      exitCode: 6,
+    })
+    const modelOutput = shellToModelOutput({ output: result }).value
+    expect(modelOutput).toContain(`ran in ${sandbox}`)
+    expect(modelOutput).toContain('Sandboxed stage 1 exited with code 6: curl')
+
+    const retry = {
+      cmd,
+      cwd: result.retryCwd,
+      retry: { jobId: String(result.jobNumber) },
+      desc: 'Allow network access for curl',
+    }
+    const call = 'curl-head-approval'
+    expect(await approveRequest(retry, call)).toBe('user-approval')
+    const review = await previewRetry(retry, call)
+    expect(review?.stage).toEqual(result.retryStage!)
+    expect(retrySessionGrant(retry, review, {}, 'normal'))
+      .toMatchObject({ list: 'shell', patterns: ['curl'] })
+  }
+
   const requiredEngines = process.env.CORVORI_REQUIRED_PIPELINE_ENGINES?.split(',')
     ?? [undefined]
   for (const required of requiredEngines) {
@@ -252,7 +461,11 @@ nativeSuite('native shell retry approval', () => {
             expect(result.exitCode, result.text).toBe(0)
             expect(result.text.trim()).toBe('fixtureok true')
             expect(result.sandboxed).toBe(true)
-            if (!windows) continue
+            if (!windows) {
+              delete context.approvals
+              await checkQualifiedRetry(engine.name, command)
+              continue
+            }
             context.approvals = async () => ({ shell: ['Get-Item'] })
             const properties = await execute({
               cmd:
@@ -270,6 +483,25 @@ nativeSuite('native shell retry approval', () => {
       },
       180000,
     )
+  }
+
+  async function checkQualifiedRetry(name: string, cmd: string) {
+    const first = await execute({ cmd }, `${name}-masked`)
+    expect(first.exitCode, first.text).toBe(0)
+    expect(first.retryCwd).toBe(sandbox)
+    expect(first.retryStage?.index).toBe(0)
+    const retry = {
+      cmd,
+      cwd: first.retryCwd,
+      desc: 'Allow the producer to read its input and contact the fixture',
+      retry: { jobId: String(first.jobNumber) },
+    }
+    const call = `${name}-scoped-retry`
+    expect(await approveRequest(retry, call)).toBe('user-approval')
+    const result = await execute(retry, call)
+    expect(result.exitCode, result.text).toBe(0)
+    expect(result.text.trim()).toBe('fixtureok true')
+    expect(result.sandboxed).toBe(true)
   }
 
   test.skipIf(!windows)(
@@ -328,6 +560,7 @@ nativeSuite('native shell retry approval', () => {
     url: server.url.origin,
     requestCount: () => requests,
     approveRequest,
+    previewRetry,
     execute,
     readFinishedJob,
   }))
@@ -740,24 +973,7 @@ nativeSuite('native shell retry approval', () => {
 
     const savedRetry = { ...request, retry: { jobId: String(next.jobNumber) } }
     expect(await approveRequest(savedRetry, 'host-save')).toBe('user-approval')
-    const approvalContext = {
-      runQuery: async (_query: unknown, args: { jobId?: string }) =>
-        args.jobId ? { jobId: next.jobId } : {},
-    } as Parameters<typeof attachApprovalPreviews>[0]
-    const setup = {
-      stream: { sessionId: context.sessionId },
-      workspace: context.workspace,
-      workspaceSessionId: context.sessionId,
-      agent: {},
-    } as Parameters<typeof attachApprovalPreviews>[1]
-    const [preview] = await attachApprovalPreviews(approvalContext, setup, [{
-      type: 'tool-shell',
-      toolCallId: 'host-save',
-      state: 'approval-requested',
-      approval: { id: 'host-save' },
-      input: savedRetry,
-    }])
-    const review = (preview as { approvalRetryReview?: ShellRetryReview }).approvalRetryReview
+    const review = await previewRetry(savedRetry, 'host-save')
     const grant = retrySessionGrant(savedRetry, review, {}, 'normal')
     if (!grant) throw new Error('No session grant for the retry')
     const previousApprovalResolver = context.approvals

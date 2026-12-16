@@ -252,6 +252,11 @@ export async function preparePreview(
     : shell.startsWith('/')
     ? shell
     : '/bin/' + shell
+  const shellExecutable = engine?.executable ?? binShell
+  // Bubblewrap cannot bind a file over a symlink such as /usr/bin/sh.
+  const shellRead = process.platform === 'linux'
+    ? await realpath(shellExecutable)
+    : shellExecutable
   const jobs = shellJobDirectory()
   await mkdir(jobs, { recursive: true, mode: 0o700 })
   const temporary = await realpath(await mkdtemp(join(jobs, 'job-')))
@@ -311,7 +316,7 @@ export async function preparePreview(
           roots.some((allowed) => !isOutside(allowed, root))
         ),
         systemReads: [
-          ...runtimeReadPaths(runtime, engine?.executable ?? binShell),
+          ...runtimeReadPaths(runtime, shellRead),
           ...tools.reads,
           tools.git,
         ],

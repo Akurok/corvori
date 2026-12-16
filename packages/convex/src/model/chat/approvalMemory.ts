@@ -1,4 +1,5 @@
 import { type ApprovalHold, getCommand } from '@cv/core/approval-presentation'
+import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
 import { mcpExecutionSelectionKey } from '@cv/core/mcp-tool-selection'
 import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
@@ -14,11 +15,12 @@ import { sharedSessionId } from '../../lib/subagent'
 import { agentApprovalGrant } from '../../lib/tool/agentApproval'
 import { analyzeShellCommand, isFileMutationTool, isFileTool } from '../../lib/tool/approval'
 import { approvalHold } from '../../lib/tool/approvalPolicy'
+import type { ShellPathAccess } from '../../lib/tool/shellPathApproval'
 import { exactShellKey, retrySessionGrant, type ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { approvalTarget, findName } from '../mcp/brokerNames'
 import { allowToolPaths } from '../session/sessionWorkspace'
-import { appendApprovals, getApprovals } from '../session/state'
+import { appendApprovals, getApprovals, rememberExactShellCommand, setApprovals } from '../session/state'
 import type { Session } from '../session/types'
 
 /** The tool call an approval answered. */
@@ -32,6 +34,17 @@ export type ApprovedTool = {
   recheckHold?: ApprovalHold
   sessionRoot?: string
   retryReview?: ShellRetryReview
+  shellAccess?: ShellPathAccess
+}
+
+function combinedShellList(matched: ApprovedTool, existing: string[] = []) {
+  const prefixes = matched.shellAccess?.prefixes
+  if (!prefixes?.length) return
+  const shell = [...new Set([...existing, ...prefixes])]
+  if (shell.length > MAX_APPROVAL_PATTERNS) {
+    error('The command allowlist is full', 409)
+  }
+  return shell
 }
 
 /** Saves the complete grant to the agent running the reviewed call. */
@@ -58,8 +71,13 @@ export async function rememberAgentApproval(
   const unchanged = grant?.list === reviewed.list
     && stableStringify(grant.values) === stableStringify(reviewed.values)
   if (!unchanged) error('This approval option is no longer available', 409)
+  const shell = combinedShellList(matched, agent.autoApprove?.shell)
   await ctx.db.patch(agent._id, {
-    autoApprove: { ...agent.autoApprove, [grant.list]: grant.allowlist },
+    autoApprove: {
+      ...agent.autoApprove,
+      [grant.list]: grant.allowlist,
+      ...(shell && { shell }),
+    },
   })
 }
 
@@ -130,6 +148,10 @@ async function rememberRetry(
     if (key !== retryReview.exactKey) {
       error('This approval option is no longer available', 409)
     }
+    return rememberExactShellCommand(ctx, sessionId, key, {
+      command: grant.command,
+      shell: retryReview.shell,
+    })
   }
   if (grant.additions.length) {
     await appendApprovals(ctx, sessionId, grant.list, grant.additions)
@@ -157,8 +179,18 @@ async function rememberPaths(
     || isFileTool(matched.toolName)
   if (!supportsPathGrants || !matched.paths?.length) return
 
-  return allowToolPaths(ctx, {
+  const shell = matched.shellAccess?.prefixes.length
+    ? combinedShellList(matched, (await getApprovals(ctx, session._id)).shell)
+    : undefined
+  const saved = await allowToolPaths(ctx, {
     sessionId: session._id,
     paths: matched.paths,
   })
+  if (shell) {
+    if (saved.length !== matched.paths.length) {
+      error('The allowlist could not save every requested path', 409)
+    }
+    await setApprovals(ctx, session._id, 'shell', shell)
+  }
+  return saved
 }

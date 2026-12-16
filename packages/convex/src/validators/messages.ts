@@ -366,6 +366,8 @@ export const approveToolArgsValidator = v.object({
   approved: v.boolean(),
   reason: v.optional(v.string()),
   remember: v.optional(rememberScopeValidator),
+  /** Additional host prefixes selected on a working directory prompt. */
+  shellPrefixes: v.optional(v.array(v.string())),
   rememberAgent: v.optional(v.object({
     agentId: v.id('agents'),
     list: v.union(v.literal('shell'), v.literal('paths')),

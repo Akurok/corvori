@@ -1,4 +1,5 @@
 import type { ShellJobStatus } from '@cv/core/shell/job-protocol'
+import type { ShellRetryDetails } from '@cv/core/shell/retry'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 
 import { extractErrorMessage } from '../../errors'
@@ -213,12 +214,19 @@ export function handleStreamEvent(
     return { part: runningPart(jobId, state) }
   }
   if (event.event === 'end') {
-    const { status, exitCode } = JSON.parse(event.data) as {
+    const { status, exitCode, retryCwd, retryStage, sandboxDenials } = JSON.parse(
+      event.data,
+    ) as {
       status: ShellJobStatus
       exitCode: number | null
-    }
+    } & ShellRetryDetails
     return {
-      part: finalOutput(jobId, status, exitCode, state.output),
+      part: {
+        ...finalOutput(jobId, status, exitCode, state.output),
+        ...(retryCwd && { retryCwd, sandboxed: true }),
+        ...(retryStage && { retryStage }),
+        ...(sandboxDenials && { sandboxDenials }),
+      },
       done: true,
     }
   }

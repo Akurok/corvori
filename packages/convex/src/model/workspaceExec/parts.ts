@@ -83,9 +83,12 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
     parts[index] = part
     return save()
   }
-  async function requestApproval(part: ScriptPart) {
+  async function requestApproval(
+    part: ScriptPart,
+    runtime: PreparedStreamStep['toolRuntime'],
+  ) {
     const [preview] = await attachApprovalPreviews(run.ctx, run.setup,
-      [part] as UIMessage['parts'])
+      [part] as UIMessage['parts'], runtime)
     await put(preview as ScriptPart)
   }
   function reserve(

@@ -7,6 +7,7 @@ import { dataRoot } from '../../agent-files/storage'
 import { isOutside } from '../../mcp/workspace/access'
 import { ensurePlainDirectory } from '../../session-files/storage'
 import type { ShellEnvironment } from '../launch'
+import { SandboxScopeError } from './scope-error'
 
 function installationData() {
   return resolve(process.env.CHAT_DATA_DIR || '.data')
@@ -76,8 +77,9 @@ export async function privateShellPaths(
       if (isOutside(canonical, root)) continue
       const ownDirectory = personal.some((dir) => dir && !isOutside(dir, root))
       if (storage.includes(path) && ownDirectory && root !== canonical) continue
-      throw new Error(
-        'A sandbox workspace overlaps private Corvori storage or credentials',
+      throw new SandboxScopeError(
+        root,
+        'private Corvori storage or credentials',
       )
     }
     hidden.add(canonical)

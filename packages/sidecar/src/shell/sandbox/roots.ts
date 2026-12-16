@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { isOutside } from '../../mcp/workspace/access'
 import type { ShellEnvironment } from '../launch'
 import { linuxPaths } from './preview-platform'
+import { SandboxScopeError } from './scope-error'
 import { systemTools } from './system-tools'
 import { windowsWorker } from './windows-request'
 
@@ -30,8 +31,9 @@ async function validateHostPaths(roots: string[]) {
       (path) => !isOutside(root, path) || !isOutside(path, root),
     )
     if (!isOutside(root, temporary) || overlapsHelper) {
-      throw new Error(
-        'A sandbox workspace overlaps a host tool or temporary directory',
+      throw new SandboxScopeError(
+        root,
+        'a host tool or the system temporary directory',
       )
     }
   }

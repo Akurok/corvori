@@ -1,3 +1,4 @@
+import { retrySessionGrant, type ShellRetryReview } from '@cv/convex/lib/tool/shellRetryApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import type { ShellJobInput } from '@cv/convex/model/tool/shell'
 import { createKillShellTool } from '@cv/convex/model/tool/shellTools'
@@ -18,6 +19,7 @@ type MixedPipelineFixture = {
   url: string
   requestCount: () => number
   approveRequest: (input: ShellJobInput, id: string) => Promise<unknown>
+  previewRetry: (input: ShellJobInput, id: string) => Promise<ShellRetryReview | undefined>
   execute: (input: ShellJobInput, id: string) => Promise<ShellToolOutput>
   readFinishedJob: (
     first: ShellToolOutput,
@@ -102,22 +104,158 @@ export function registerMixedPipelineTests(
     }
   })
 
-  test.skipIf(windows)('head closes a granted producer after its last line',
+  test.skipIf(windows)('head closes a granted producer after its last line', async () => {
+    const { context, execute } = fixture()
+    context.approvals = async () => ({ shell: ['yes'] })
+    try {
+      const input = { cmd: 'yes "owner/repo|other" | head -100' }
+      const output = await execute(input, 'mixed-head')
+      expect(output.sandboxed).toBe(true)
+      expect(output.exitCode, output.text).toBe(0)
+      expect(output.text.trim().split(/\r?\n/)).toEqual(
+        Array<string>(100).fill('owner/repo|other'),
+      )
+    } finally {
+      delete context.approvals
+    }
+  })
+
+  test.skipIf(windows)('an && chain applies each command’s approval and stops on failure',
     async () => {
-      const { context, execute } = fixture()
-      context.approvals = async () => ({ shell: ['yes'] })
+      const { context, sandbox, url, requestCount, execute } = fixture()
+      await writeFile(join(sandbox, 'chain-host.cjs'), [
+        "const fs = require('node:fs')",
+        "if (process.argv[2] === 'fail') process.exit(42)",
+        'fetch(process.argv[2]).then(async response => {',
+        "  fs.writeFileSync('chain.private', await response.text())",
+        "  console.log('online')",
+        '})',
+      ].join('\n'))
+      await writeFile(join(sandbox, 'chain-sandbox.cjs'), [
+        "const fs = require('node:fs')",
+        "try { fs.readFileSync('chain.private'); process.exit(17) } catch {}",
+        'fetch(process.argv[2], { signal: AbortSignal.timeout(2000) }).then(',
+        "  () => process.exit(17), () => console.log('protected offline'),",
+        ')',
+      ].join('\n'))
+
+      const host = 'node chain-host.cjs'
+      const tail = `node chain-sandbox.cjs ${url} && echo finished`
+      context.approvals = async () => ({ shell: [host] })
+
       try {
-        const input = { cmd: 'yes "owner/repo|other" | head -100' }
-        const output = await execute(input, 'mixed-head')
-        expect(output.sandboxed).toBe(true)
-        expect(output.exitCode, output.text).toBe(0)
-        expect(output.text.trim().split(/\r?\n/)).toEqual(
-          Array<string>(100).fill('owner/repo|other'),
-        )
+        const before = requestCount()
+        const result = await execute({ cmd: `${host} ${url} && ${tail}` },
+          'chain-success')
+        expect(result.sandboxed).toBe(true)
+        expect(result.exitCode, result.text).toBe(0)
+        expect(result.text.trim().split(/\r?\n/)).toEqual([
+          'online',
+          'protected offline',
+          'finished',
+        ])
+        expect(requestCount()).toBe(before + 1)
+
+        const failure = await execute({ cmd: `${host} fail && ${tail}` }, 'chain-failure')
+        expect(failure.exitCode).toBe(42)
+        expect(failure.text.trim()).toBe('')
+        expect(failure.retryCwd).toBeUndefined()
+        expect(requestCount()).toBe(before + 1)
       } finally {
         delete context.approvals
       }
     })
+
+  test.skipIf(windows)(
+    'a successful filter preserves an upstream retry without widening it',
+    async () => {
+      const { context, sandbox, url, approveRequest, previewRetry, execute } = fixture()
+      await writeFile(join(sandbox, 'scoped-fetch.cjs'), [
+        'fetch(process.argv[2]).then(r => r.text()).then(console.log, () => process.exit(42))',
+      ].join('\n'))
+      await writeFile(join(sandbox, 'scoped-filter.cjs'), [
+        "const fs = require('node:fs')",
+        "process.stdout.write(fs.readFileSync(0, 'utf8'))",
+        "try { fs.readFileSync('protected.private'); console.log('host') }",
+        "catch { console.log('sandbox') }",
+      ].join('\n'))
+      const producer = `node scoped-fetch.cjs ${url}`
+      const cmd = `${producer} | node scoped-filter.cjs`
+
+      const first = await execute({ cmd }, 'scoped-pipe-first')
+      expect(first.exitCode, first.text).toBe(0)
+      expect(first.retryCwd).toBe(sandbox)
+      expect(first.retryStage).toMatchObject({
+        command: producer + ' ',
+        index: 0,
+        operator: '|',
+        exitCode: 42,
+      })
+
+      const retry = retryInput(cmd, first)
+      const call = 'scoped-pipe-approved'
+      expect(await approveRequest(retry, call)).toBe('user-approval')
+      const review = await previewRetry(retry, call)
+      expect(review?.stage).toEqual(first.retryStage!)
+      expect(retrySessionGrant(retry, review, {}, 'normal'))
+        .toMatchObject({ list: 'shell', patterns: ['node scoped-fetch.cjs'] })
+      // Saving a prefix during approval must not broaden the immediate replay.
+      context.approvals = async () => ({ shell: ['node'] })
+      try {
+        const replay = await execute(retry, call)
+        expect(replay.exitCode, replay.text).toBe(0)
+        expect(replay.text.trim().split(/\r?\n/)).toEqual(['ok', 'sandbox'])
+        expect(replay.retryCwd).toBeUndefined()
+      } finally {
+        delete context.approvals
+      }
+    },
+  )
+
+  test.skipIf(windows)('successive chain retries resume at the failed stage',
+    async () => {
+      const { sandbox, url, requestCount, approveRequest, execute } = fixture()
+      await writeFile(join(sandbox, 'scoped-chain.cjs'), [
+        'const [step, url] = process.argv.slice(2)',
+        "if (!url) require('node:fs').appendFileSync('scoped-starts', 'x')",
+        'else fetch(url).then(() => console.log(step), () => process.exit(42))',
+      ].join('\n'))
+      const producer = 'node scoped-chain.cjs'
+      const cmd = [
+        `${producer} prepare`,
+        `${producer} first ${url}`,
+        `${producer} second ${url}`,
+        'echo finished',
+      ].join(' && ')
+      const before = requestCount()
+      const first = await execute({ cmd }, 'scoped-chain-first')
+      expect(first.exitCode).toBe(42)
+      expect(first.retryStage).toMatchObject({ index: 1, operator: '&&' })
+
+      const retry = retryInput(cmd, first)
+      expect(await approveRequest(retry, 'scoped-chain-retry')).toBe('user-approval')
+      const second = await execute(retry, 'scoped-chain-retry')
+      expect(second.exitCode).toBe(42)
+      expect(second.text.trim()).toBe('first')
+      expect(second.retryStage).toMatchObject({ index: 2, operator: '&&' })
+      expect(requestCount()).toBe(before + 1)
+
+      const again = retryInput(cmd, second)
+      expect(await approveRequest(again, 'scoped-chain-again')).toBe('user-approval')
+      const done = await execute(again, 'scoped-chain-again')
+      expect(done.exitCode, done.text).toBe(0)
+      expect(done.text.trim().split(/\r?\n/)).toEqual(['second', 'finished'])
+      expect(requestCount()).toBe(before + 2)
+      expect(await readFile(join(sandbox, 'scoped-starts'), 'utf8')).toBe('x')
+    })
+
+  test.skipIf(windows)('closing a sandboxed producer early offers no retry', async () => {
+    const { execute } = fixture()
+    const result = await execute({ cmd: 'yes hello | head -1' }, 'scoped-early-pipe')
+    expect(result.exitCode, result.text).toBe(0)
+    expect(result.text.trim().split(/\r?\n/)).toContain('hello')
+    expect(result.retryCwd).toBeUndefined()
+  })
 
   test('an early host consumer closes a sandboxed producer', async () => {
     const { context, sandbox, execute } = fixture()
@@ -171,6 +309,9 @@ export function registerMixedPipelineTests(
       expect(first.text.trim()).toBe('piped output')
       expect(first.exitCode).toBe(42)
       expect(first.retryCwd).toBe(sandbox)
+      if (!windows) {
+        expect(first.retryStage).toMatchObject({ index: 1, operator: '|' })
+      }
       if (process.platform === 'darwin') {
         expect(first.sandboxDenials).toContainEqual({
           access: 'filesystem',
@@ -256,4 +397,13 @@ export function registerMixedPipelineTests(
       delete context.approvals
     }
   })
+}
+
+function retryInput(cmd: string, result: ShellToolOutput): ShellJobInput {
+  return {
+    cmd,
+    cwd: result.retryCwd,
+    desc: 'Retry the failed fixture request',
+    retry: { jobId: String(result.jobNumber) },
+  }
 }

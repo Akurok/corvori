@@ -1,3 +1,5 @@
+import type { ShellRetryDetails } from '@cv/core/shell/retry'
+
 import { finishCheckpointJob } from '../checkpoints/manager'
 import { type CheckpointScope, pathScopes } from '../checkpoints/scope'
 import { startWaitProbe } from './job-interaction'
@@ -11,9 +13,10 @@ import { type ShellStreamEvent } from './job-protocol'
 import { type ShellJob } from './job-state'
 import { OutputRing } from './output-ring'
 import type { PtyMode, ShellJobProcess } from './pty'
-import { readJobDenials } from './sandbox/denials'
+import { readJobDenials, readTaggedJobDenials } from './sandbox/denials'
 import { publishWorkspaceChanges } from './sandbox/publish'
 import { ShellRetryAuthorization } from './sandbox/retry'
+import { failedSandboxStages, selectStageRetry, type StageResults } from './stage-retry'
 import { ShellJobSubscriber } from './subscriber'
 
 export type { ShellJobStatus } from './job-protocol'
@@ -64,6 +67,7 @@ function runningSessionJobs(sessionId: string): ShellJob[] {
 type ShellCapture = {
   scopes: CheckpointScope[]
   groupId: string | null
+  trackStage?: (pid: number) => Promise<void>
   finish?: (pids: readonly number[]) => Promise<void>
 }
 
@@ -80,16 +84,21 @@ export async function startShellJob(
     )
   }
 
-  if (input.retry) checkShellRetry(input).consume(input)
+  const retryStage = input.retry ? checkShellRetry(input).consume(input) : undefined
 
-  const { proc, sandbox } = await launchShellJob(input, roots, undefined, signal)
+  const { proc, sandbox } = await launchShellJob(input, roots, {
+    signal,
+    trackStage: capture.trackStage,
+    retryStage,
+  })
 
   const job: ShellJob = {
     jobId: nextJobId(),
     sandboxed: sandbox !== undefined,
-    retryAuthorization: sandbox && sandbox.backend !== 'docker'
+    retryAuthorization: sandbox && sandbox.backend !== 'docker' && !sandbox.stageResults
       ? new ShellRetryAuthorization(input)
       : undefined,
+    stageResults: sandbox?.stageResults,
     retryOf: input.retry?.jobId,
     agentId: input.agentId,
     homeId: input.homeId,
@@ -126,7 +135,8 @@ export async function startShellJob(
 
   proc.onExit((exitCode) => {
     job.processExited = true
-    if (exitCode && !job.endReason && sandbox?.tags.length) {
+    if (sandbox?.canRetry?.() === false) job.retryAuthorization = undefined
+    if (exitCode && !job.endReason && job.retryAuthorization && sandbox?.tags.length) {
       job.collectingDenials = readJobDenials(
         sandbox.tags,
         job.startedAt,
@@ -138,6 +148,9 @@ export async function startShellJob(
     const publish = sandbox?.publish
     const finish = async () => {
       try {
+        if (sandbox?.stageResults && !job.endReason && exitCode !== null) {
+          await finishStageRetry(job, input, sandbox.stageResults)
+        }
         if (publish && exitCode === 0 && !job.endReason) {
           await publishWorkspaceChanges(
             input.sessionId,
@@ -169,6 +182,20 @@ export async function startShellJob(
   return { jobId: job.jobId, mode: proc.mode }
 }
 
+async function finishStageRetry(
+  job: ShellJob,
+  input: StartShellJobInput,
+  results: StageResults,
+) {
+  const failed = failedSandboxStages(results)
+  if (!failed.length) return
+  const tags = failed.flatMap(({ index }) => results.tags.get(index) ?? [])
+  results.denials = await readTaggedJobDenials(tags, job.startedAt)
+  const { scoped, denials } = selectStageRetry(results, failed)
+  job.retryAuthorization = new ShellRetryAuthorization(input, scoped)
+  job.sandboxDenials = denials
+}
+
 function completeShellJob(
   job: ShellJob,
   exitCode: number | null,
@@ -178,7 +205,9 @@ function completeShellJob(
   job.exitedAt = Date.now()
   job.waiting = false
   if (job.status === 'running') job.status = job.endReason ?? 'done'
-  for (const sub of job.subscribers) sub.onEnd(job.status, job.exitCode)
+  for (const sub of job.subscribers) {
+    sub.onEnd(job.status, job.exitCode, streamRetryDetails(job))
+  }
   job.subscribers.clear()
   const pids = processIds(job.proc)
   const cleanup = finish ? finish(pids) : finishCheckpointJob(job.sessionId, ...pids)
@@ -195,12 +224,17 @@ function requireJob(jobId: string, sessionId: string): ShellJob {
   return job
 }
 
-export function checkShellRetry(input: StartShellJobInput) {
+export function checkShellRetry(
+  input: Pick<StartShellJobInput, 'sandbox' | 'retry' | 'sessionId'>,
+) {
   if (!input.sandbox || !input.retry) {
     throw new Error('Sandbox retry unavailable')
   }
   const job = requireJob(input.retry.jobId, input.sessionId)
-  if (job.status !== 'done' || job.exitCode === null || job.exitCode === 0) {
+  if (
+    job.status !== 'done' || job.exitCode === null
+    || (job.exitCode === 0 && !job.stageResults)
+  ) {
     throw new Error(
       'Only a failed shell job can be retried outside the sandbox',
     )
@@ -209,6 +243,21 @@ export function checkShellRetry(input: StartShellJobInput) {
     throw new Error('This job has no sandbox retry available')
   }
   return job.retryAuthorization
+}
+
+function retryDetails(job: ShellJob): ShellRetryDetails {
+  const auth = job.retryAuthorization
+  if (job.status !== 'done' || !auth?.available) return {}
+  if (!job.exitCode && !job.stageResults) return {}
+  return {
+    retryCwd: auth.cwd,
+    ...(auth.scoped && { retryStage: auth.scoped.stage }),
+    ...(job.sandboxDenials?.length && { sandboxDenials: job.sandboxDenials }),
+  }
+}
+
+function streamRetryDetails(job: ShellJob) {
+  return job.stageResults ? retryDetails(job) : {}
 }
 
 /** Wait for native evidence only when returning a completed failure over HTTP. */
@@ -229,6 +278,7 @@ export function pollShellJob(
   const tail = options.tailChars === undefined
     ? undefined
     : job.ring.read(Math.max(0, bufferEnd - options.tailChars))
+  const retry = retryDetails(job)
   return {
     chunk: text,
     nextOffset: end,
@@ -239,19 +289,10 @@ export function pollShellJob(
     waiting: job.waiting,
     bufferEnd,
     ...(job.sandboxed && { sandboxed: true }),
-    ...(job.status === 'done'
-        && job.exitCode
-        && job.retryAuthorization?.available
-      ? {
-        retryCwd: job.retryAuthorization.cwd,
-        ...(job.retryAuthorization.shell && {
-          retryShell: job.retryAuthorization.shell,
-        }),
-        ...(job.sandboxDenials?.length && {
-          sandboxDenials: job.sandboxDenials,
-        }),
-      }
-      : {}),
+    ...retry,
+    ...(retry.retryCwd && job.retryAuthorization?.shell && {
+      retryShell: job.retryAuthorization.shell,
+    }),
     ...(tail && { term: tail.text, termOffset: tail.start }),
   }
 }
@@ -262,6 +303,7 @@ export type ShellJobStream = {
   exitCode: number | null
   background: boolean
   waiting: boolean
+  retry?: ShellRetryDetails
   registered: boolean // false when the job already ended
   events: AsyncGenerator<ShellStreamEvent>
   unsubscribe: () => void
@@ -296,6 +338,7 @@ export function subscribeShellJob(
     exitCode: job.exitCode,
     background: job.background,
     waiting: job.waiting,
+    retry: streamRetryDetails(job),
     registered,
     events: sub.events(),
     unsubscribe: () => {

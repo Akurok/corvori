@@ -395,7 +395,7 @@ describe('sender grouping', () => {
       .toEqual([1, 1])
   })
 
-  test('waits for the grouped continuation to finish across a hidden note', () => {
+  test('reserves the group footer while a continuation runs across a hidden note', () => {
     const ids = ['message-1', 'note', 'message-2']
     const getMetadata = (id: string) =>
       id === 'note'
@@ -416,27 +416,18 @@ describe('sender grouping', () => {
         { groupBySender: true },
       )
 
-    const processing = rowsAt('processing')
-    expect(processing.filter((row) => row.kind === 'footer')).toEqual([
-      {
-        kind: 'footer',
-        key: 'f:message-2',
-        messageId: 'message-2',
-        senderGroupId: 'message-1',
-      },
-    ])
-
-    const completed = rowsAt('done')
-    expect(completed.filter((row) => row.kind === 'footer')).toEqual([
-      {
-        kind: 'footer',
-        key: 'f:message-2',
-        messageId: 'message-2',
-        senderGroupId: 'message-1',
-        duration: 10300,
-        actions: true,
-      },
-    ])
+    const footer = {
+      kind: 'footer' as const,
+      key: 'f:message-2',
+      messageId: 'message-2',
+      senderGroupId: 'message-1',
+      duration: 10300,
+      actions: true,
+    }
+    expect(rowsAt('processing').filter((row) => row.kind === 'footer'))
+      .toEqual([{ ...footer, pending: true }])
+    expect(rowsAt('done').filter((row) => row.kind === 'footer'))
+      .toEqual([footer])
   })
 
   test('preserves message-specific footer controls inside a group', () => {

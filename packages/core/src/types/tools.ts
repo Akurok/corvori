@@ -2,7 +2,7 @@ import type * as V from '@cv/convex/validators'
 import type { Infer } from 'convex/values'
 
 import type { ShellJobSummary as SidecarShellJobSummary } from '../shell/job-protocol'
-import type { ShellDenial } from '../shell/retry'
+import type { ShellRetryDetails } from '../shell/retry'
 
 export type RememberScope = Infer<typeof V.rememberScopeValidator>
 
@@ -22,13 +22,15 @@ export type ApproveToolArgs<SessionId extends string = string> = {
 
 /** Includes `timeout` for shell output saved before process limits were removed. */
 export type ShellJobStatus =
-  'running' | 'done' | 'killed' | 'timeout' | 'background' | 'lost'
+  | 'running'
+  | 'done'
+  | 'killed'
+  | 'timeout'
+  | 'background'
+  | 'lost'
 
-export type ShellToolOutput = {
+export type ShellToolOutput = ShellRetryDetails & {
   sandboxed?: true
-  sandboxDenials?: ShellDenial[]
-  /** Original directory for an agent-requested, one-time sandbox retry. */
-  retryCwd?: string
   jobId: string
   /** Public handle within the shared chat. */
   jobNumber?: number

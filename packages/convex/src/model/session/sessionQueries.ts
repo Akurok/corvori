@@ -4,13 +4,14 @@ import { toDisplayName } from '@cv/core/utils/names'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
 import { type AuthQueryCtx } from '../../functions'
+import { minRole } from '../../lib/roles'
 import type { SessionMode } from '../../validators/sessionModes'
 import type { ListSessionsArgs } from '../../validators/sessions'
 import { resolveAuthor } from './authorProfiles'
 import { readFolderTrail } from './folderTree'
 import { getMember, getMembership } from './memberships'
 import { sessionListQuery, sessionSearchMatcher } from './sessionSearch'
-import { getApprovals, getState } from './state'
+import { getApprovals, getApprovalState, getState } from './state'
 import type { SessionListItem, SessionParticipant } from './types'
 
 export async function list(
@@ -169,6 +170,28 @@ export async function getStateView(
     toolApprovals: await getApprovals(ctx, sessionId),
     usage: state?.usage,
     hasLog: Boolean(state?.log || state?.cacheDiagnostics?.length),
+  }
+}
+
+export async function getPermissions(
+  ctx: AuthQueryCtx,
+  { sessionId }: { sessionId: Id<'sessions'> },
+) {
+  const member = await getMember(ctx, sessionId, ctx.userId)
+  if (!member) return null
+
+  const { approvals, exactShellDetails, ownerId } = await getApprovalState(ctx, sessionId)
+  const canRevoke = minRole(ctx.role, 'admin')
+    && (ownerId === sessionId || Boolean(await getMembership(ctx, ownerId, ctx.userId)))
+
+  return {
+    canRevoke,
+    commands: [...new Set(approvals.shell)],
+    exactCommands: (approvals.shellExact ?? []).map(key => ({
+      key,
+      details: exactShellDetails?.[key],
+    })),
+    paths: approvals.paths ?? [],
   }
 }
 

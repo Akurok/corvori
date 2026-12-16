@@ -12,7 +12,9 @@ import type { UIMessage } from 'ai'
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import { fileToolPath, isFileTool, mergeToolApprovals } from '../../lib/tool/approval'
+import { ToolError } from '../../errors'
+import { analyzeShellPathCandidates, fileToolPath, isFileTool, mergeToolApprovals } from '../../lib/tool/approval'
+import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
 import { exactShellKey, type ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import { postSidecar } from '../sidecar'
 import { checkShellToolPaths, checkToolPaths } from '../tool/paths'
@@ -44,6 +46,7 @@ export async function attachApprovalPreviews(
   ctx: ActionCtx,
   setup: NonNullable<Awaited<ReturnType<typeof prepare>>>,
   parts: UIMessage['parts'],
+  runtime = setup.toolRuntime,
 ): Promise<UIMessage['parts']> {
   const workspaceId = setup.workspace?.workspaceId
   if (!workspaceId) return parts
@@ -56,11 +59,14 @@ export async function attachApprovalPreviews(
     sessionId: setup.workspaceSessionId,
     workspaceId,
     workspace: setup.workspace,
-    shell: setup.toolRuntime?.current.shell,
+    shell: runtime?.current.shell,
     allowedPaths,
   }
   const result = await Promise.all(parts.map(async (part) => {
-    const preview = await withApprovalPreview(ctx, context, part)
+    const review = 'toolCallId' in part
+      ? runtime?.shellPathReviews?.get(part.toolCallId)
+      : undefined
+    const preview = await withApprovalPreview(ctx, context, part, review)
     return approvalSessionRoot && isFilesystemApproval(part)
       ? { ...preview, approvalSessionRoot }
       : preview
@@ -113,6 +119,7 @@ async function withApprovalPreview(
   ctx: ActionCtx,
   context: ApprovalContext,
   part: UIMessage['parts'][number],
+  review?: ShellPathReview,
 ) {
   if (!isPendingToolApproval(part)) return part
 
@@ -130,7 +137,7 @@ async function withApprovalPreview(
   }
 
   return part.type === ToolNames.SHELL_TOOL_PART_TYPE
-    ? withApprovalPaths(context, part)
+    ? withApprovalPaths(context, part, review)
     : part
 }
 
@@ -144,33 +151,43 @@ async function withRetryApprovalPreview(
     sessionId: context.sessionId,
     jobId,
   })
-  if (!ref) return part
+  if (!ref) throw new ToolError('The shell job for this retry is no longer available')
+
   const status = await postSidecar<PollResult>('/shell/poll', {
     sessionId: context.sessionId,
     jobId: ref.jobId,
     offset: 0,
     limit: 0,
-  }).catch(() => undefined)
+  })
+  if (!status.retryCwd) throw new ToolError('This shell retry is no longer available')
+
   const command = getCommand((part as { input?: unknown }).input)
-  const approvalRetryReview = await retryReview(command, status?.retryShell)
+  const approvalRetryReview = await retryReview(command, status)
+  if (status.retryStage && !approvalRetryReview) {
+    throw new ToolError('Cannot verify the shell stage for this retry')
+  }
+
   return {
     ...part,
     ...(approvalRetryReview && { approvalRetryReview }),
-    ...(status?.sandboxDenials?.length && { sandboxDenials: status.sandboxDenials }),
+    ...(status.sandboxDenials?.length && { sandboxDenials: status.sandboxDenials }),
   }
 }
 
 async function retryReview(
   command: string | null,
-  retryShell: PollResult['retryShell'],
+  status: PollResult,
 ): Promise<ShellRetryReview | undefined> {
+  const { retryShell, retryStage } = status
   if (!command || !retryShell) return
   const shell = retryShell.path
-  const sandbox = await workspaceSandbox(shell)
+  const qualified = !retryShell.interactive
+    && (await workspaceSandbox(shell)).qualified
   return {
     shell,
-    ...(sandbox.qualified && !retryShell.interactive && { qualified: true }),
+    ...(qualified && { qualified: true }),
     exactKey: await exactShellKey(command, shell),
+    ...(retryStage && { stage: retryStage }),
   }
 }
 
@@ -223,6 +240,7 @@ export async function withPreviewDiff(
 export async function withApprovalPaths(
   context: ApprovalContext,
   part: UIMessage['parts'][number],
+  review?: ShellPathReview,
 ) {
   const input = (part as { input?: { cmd?: string; cwd?: string } }).input
   if (shellRetry(input)) return part
@@ -236,7 +254,26 @@ export async function withApprovalPaths(
     input?.cwd,
   )
 
-  return withPathApprovalResult(part, result)
+  if (!review) return withPathApprovalResult(part, result)
+
+  // A URL or an opaque argument can prevent operand analysis. The launch gate
+  // independently checked the working directory before requesting approval.
+  if (!result && !analyzeShellPathCandidates(command).complete) {
+    return {
+      ...part,
+      approvalPathStatus: 'paths',
+      approvalPaths: [review.cwd],
+      approvalAgentPaths: [review.cwd],
+      approvalCheckPaths: [review.cwd],
+      approvalShellReview: review,
+    }
+  }
+  const preview = withPathApprovalResult(part, result)
+  const includesCwd = preview.approvalPathStatus === 'paths'
+    && preview.approvalPaths?.includes(review.cwd)
+  return includesCwd
+    ? { ...preview, approvalShellReview: review }
+    : preview
 }
 
 function withPathApprovalResult(

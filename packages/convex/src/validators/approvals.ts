@@ -7,6 +7,21 @@ export const approvalModeValidator = v.union(
 
 export type ApprovalMode = Infer<typeof approvalModeValidator>
 
+export const exactShellDetailsValidator = v.object({
+  command: v.string(),
+  shell: v.string(),
+})
+
+export type ExactShellDetails = Infer<typeof exactShellDetailsValidator>
+
+export const revokeSessionApprovalValidator = v.object({
+  sessionId: v.id('sessions'),
+  list: v.union(v.literal('shell'), v.literal('shellExact'), v.literal('paths')),
+  value: v.string(),
+})
+
+export type RevokeSessionApprovalArgs = Infer<typeof revokeSessionApprovalValidator>
+
 export const toolApprovalsValidator = v.object({
   /** Whether unsafe tools will require user approval. */
   mode: v.optional(approvalModeValidator),

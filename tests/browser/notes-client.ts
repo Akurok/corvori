@@ -160,6 +160,7 @@ const replyQuoteEditing = params.has('replyQuoteEditing')
 const selectedQuotes = params.has('selectedQuotes')
 let rejectQuoteSend = params.has('rejectFirstQuoteSend')
 let continuationActive = params.has('continuation')
+const footerScroll = params.has('footerScroll')
 const bufferedWork = params.has('bufferedWork')
 let bufferedWorkActive = bufferedWork
 const bufferedWorkParts: UIMessage['parts'] = []
@@ -234,6 +235,24 @@ if (backgrounds) {
     refresh()
   })
 }
+
+if (footerScroll) {
+  const reply = { ...message('continuation', 46), role: 'assistant' }
+  window.addEventListener('start-fixture-continuation', () => {
+    continuationActive = true
+    refresh()
+  })
+  window.addEventListener('show-fixture-continuation', () => {
+    messages = [...messages, { ...reply, status: 'processing' }]
+    refresh()
+  })
+  window.addEventListener('finish-fixture-continuation', () => {
+    continuationActive = false
+    messages = messages.map(entry => entry._id === reply._id ? reply : entry)
+    refresh()
+  })
+}
+
 let linkedAgents = [fixtureAgent]
 let members = [
   {
@@ -1516,7 +1535,7 @@ function query(name: string, args: Record<string, unknown>) {
     return {
       _id: 'stream',
       status: 'streaming',
-      invokedBy: 'owner',
+      invokedBy: footerScroll ? 'guest' : 'owner',
       processingMessageId: bufferedWorkActive ? 'buffered-work' : 'continuation',
     }
   }

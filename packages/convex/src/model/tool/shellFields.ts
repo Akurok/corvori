@@ -22,7 +22,7 @@ export const shellFields = {
 export const shellRetryField = z.strictObject({
   jobId: shellJobIdField,
 }).describe(
-  'Request one retry of a failed sandboxed job outside the sandbox. Repeat its exact command and absolute cwd. Explain why the retry is needed in desc. The user must approve before the command starts again.',
+  'Request running a job outside the sandbox. Repeat its exact command and absolute cwd. Explain why the retry is needed in desc.',
 ).optional()
 
 export const shellOutputFields = {

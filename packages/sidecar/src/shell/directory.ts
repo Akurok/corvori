@@ -1,6 +1,7 @@
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 import { assertPersonalScope, defaultShellDirectory, selectFileWorkspace } from '@cv/core/workspace/personal'
 import { stat } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 
 import { parseScopedPath } from '@cv/core/workspace/scoped-path'
 import { projectScopes } from '../checkpoints/group'
@@ -8,7 +9,7 @@ import { type CheckpointScope, pathScopes, sameScope } from '../checkpoints/scop
 import { isOutside, resolvePathGrants } from '../mcp/workspace/access'
 import { resolveFileToolPath } from '../mcp/workspace/file-path'
 import { requireWorkspace } from '../mcp/workspace/resolve-workspace'
-import { ensureSessionDirectory } from '../session-files/storage'
+import { ensureSessionDirectory, sessionDirectory } from '../session-files/storage'
 
 export type ShellDirectoryInput = {
   sessionId: string
@@ -22,8 +23,10 @@ export type ShellDirectoryInput = {
 export async function inspectShellDirectory(input: ShellDirectoryInput) {
   const path = input.cwd ?? defaultShellDirectory(input.workspace)
   const context = input.workspace
-  const fromSession = context?.agentOnly && context.sessionFiles
-    && !parseScopedPath(path).explicit
+  // Retry metadata reports the managed root as an absolute path.
+  const fromSession = context?.sessionFiles && !parseScopedPath(path).explicit
+    && (context.agentOnly
+      || (isAbsolute(path) && path === sessionDirectory(input.sessionId)))
   const selected = context
     ? selectFileWorkspace(context, fromSession ? 'session://' : path)
     : undefined
@@ -43,7 +46,12 @@ export async function inspectShellDirectory(input: ShellDirectoryInput) {
   if (!(await stat(target.absolutePath)).isDirectory()) {
     throw new Error('Shell cwd is not a directory')
   }
-  return { ...workspace, cwd: target.absolutePath }
+  return {
+    ...workspace,
+    cwd: target.absolutePath,
+    isSessionRoot: selected?.fileScope === 'session'
+      && target.absolutePath === workspace.root,
+  }
 }
 
 /** Collect trusted shell authority independently from the selected cwd. */

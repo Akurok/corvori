@@ -1,3 +1,5 @@
+import type { ShellRetryDetails } from '@cv/core/shell/retry'
+
 import { type ShellJobStatus } from './job-protocol'
 import { type ShellStreamEvent } from './job-protocol'
 
@@ -5,8 +7,9 @@ import { type ShellStreamEvent } from './job-protocol'
 export class ShellJobSubscriber {
   private pendingChunk = ''
   private pendingMeta: { background: boolean; waiting: boolean } | null = null
-  private ended: { status: ShellJobStatus; exitCode: number | null } | null =
-    null
+  private ended:
+    | ({ status: ShellJobStatus; exitCode: number | null } & ShellRetryDetails)
+    | null = null
   private wake: (() => void) | null = null
   private cancelled = false
 
@@ -22,8 +25,8 @@ export class ShellJobSubscriber {
     this.signal()
   }
 
-  onEnd(status: ShellJobStatus, exitCode: number | null) {
-    this.ended = { status, exitCode }
+  onEnd(status: ShellJobStatus, exitCode: number | null, retry?: ShellRetryDetails) {
+    this.ended = { status, exitCode, ...retry }
     this.signal()
   }
 

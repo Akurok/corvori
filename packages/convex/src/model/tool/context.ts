@@ -3,6 +3,7 @@ import type { FolderWorkspace } from '@cv/core/types/workspace'
 
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
+import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
 import type { ExecutionApprovals, FilesystemCall } from './executionApprovals'
 import type { ShellReadPosition } from './shellContracts'
 
@@ -22,7 +23,8 @@ export type WorkspaceToolContext = {
   /** Tool approvals, resolved on every call since they update often. */
   approvals?: () => Promise<ToolApprovals | undefined>
   manuallyApproved?: (call: FilesystemCall) => Promise<boolean>
-  pathPolicy?: () => Promise<ExecutionApprovals>
+  pathPolicy?: (call?: FilesystemCall) => Promise<ExecutionApprovals>
+  shellPathReviews?: Map<string, ShellPathReview>
   pathApprovedCalls?: ReadonlySet<string>
   taskApprovals?: (call?: FilesystemCall) => Promise<ExecutionApprovals>
   isPlanMode?: () => Promise<boolean>

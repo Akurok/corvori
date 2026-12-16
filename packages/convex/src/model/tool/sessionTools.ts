@@ -7,6 +7,7 @@ import type { ToolExecutionOptions, ToolSet } from 'ai'
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
+import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
 import { generateId } from '../../lib/utils'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import type { StreamContext } from '../stream/types'
@@ -20,6 +21,7 @@ export type ToolReplay = {
 }
 
 export type SessionTools = ToolReplay & {
+  shellPathReviews?: Map<string, ShellPathReview>
   rejectedCalls: Map<string, { name: string; input: unknown }>
   frozen: ToolManifest
   current: ToolManifest
@@ -54,6 +56,7 @@ function wireDefinitions(definitions: ToolDefinition[]) {
 }
 
 type ToolPreparation = {
+  shellPathReviews: Map<string, ShellPathReview>
   ctx: ActionCtx
   data: StreamContext
   manifest: ToolManifest
@@ -67,7 +70,9 @@ export async function prepareSessionTools(
   manifest: ToolManifest,
   shellWindowDeadline?: number,
 ): Promise<SessionTools> {
+  const shellPathReviews = new Map<string, ShellPathReview>()
   const tools = await currentTools({
+    shellPathReviews,
     ctx,
     data,
     manifest,
@@ -91,6 +96,7 @@ export async function prepareSessionTools(
     generation: data.stream.generation,
   })
   const runtime: SessionTools = {
+    shellPathReviews,
     wireDefinitions: wireDefinitions(frozenContracts),
     rejectedCalls: new Map(),
     discovery: definitions,
@@ -130,6 +136,7 @@ function pathApprovedCallIds(parts: unknown[]) {
 }
 
 async function currentTools({
+  shellPathReviews,
   ctx,
   data,
   manifest,
@@ -150,6 +157,7 @@ async function currentTools({
       agentId: data.agent._id,
       invokedBy: data.stream.invokedBy,
       pathApprovedCalls: pathApprovedCallIds(data.output.parts),
+      shellPathReviews,
       taskInvocation: !!data.stream.taskRunId,
       execution: {
         streamId: data.stream._id,

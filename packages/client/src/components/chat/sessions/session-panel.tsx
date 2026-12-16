@@ -5,6 +5,7 @@ import { ImportedAuthors } from './imported-authors'
 import { SessionAgentList } from './session-agent-list'
 import { SessionConfig } from './session-config'
 import { SessionMemberList } from './session-member-list'
+import { SessionPermissionsSection } from './session-permissions-section'
 import { SessionPlanSection } from './session-plan-section'
 
 export function SessionPanel() {
@@ -29,6 +30,7 @@ export function SessionPanel() {
       </Sidebar.Section>
       <ImportedAuthors sessionId={session._id} canEdit={isOwner} />
       <SessionPlanSection />
+      <SessionPermissionsSection key={session._id} sessionId={session._id} />
       {isOwner && <SessionConfig />}
     </>
   )

@@ -9,6 +9,7 @@ import {
 import { insertMessage } from '@cv/convex/model/messageContents'
 import {
   appendApprovals,
+  rememberExactShellCommand,
   setApprovalMode,
 } from '@cv/convex/model/session/state'
 import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
@@ -214,6 +215,16 @@ describe('appendApprovals', () => {
     const approvals = state.row?.toolApprovals as { shell: string[] }
     expect(approvals.shell).toHaveLength(MAX_APPROVAL_PATTERNS)
     expect(approvals.shell.at(-1)).toBe('a')
+  })
+
+  test('preserves an exact grant when its display text exceeds the row budget', async () => {
+    const state = fakeSessionState({})
+    await rememberExactShellCommand(makeCtx(state), SESSION as never, 'digest', {
+      command: 'x'.repeat(MAX_SEGMENT_BYTES),
+      shell: '/bin/bash',
+    })
+    expect(state.row?.toolApprovals).toEqual({ shellExact: ['digest'] })
+    expect(state.row?.exactShellDetails).toBeUndefined()
   })
 })
 

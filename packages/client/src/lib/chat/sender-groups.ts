@@ -60,6 +60,7 @@ export type SenderGroupFooter = {
   messageId: string
   duration?: number
   actions?: boolean
+  pending?: true
 }
 
 function hasGroupActions(
@@ -71,7 +72,7 @@ function hasGroupActions(
   return role === 'user' || role === 'assistant'
 }
 
-/** Places each completed sender group's duration and quick actions at the group tail. */
+/** Places duration and quick actions at the sender group's tail. */
 export function senderGroupFooters({
   ids,
   getMessage,
@@ -89,7 +90,7 @@ export function senderGroupFooters({
   let pending = false
 
   const finishGroup = () => {
-    if (!tailId || !ownerId || !ownerMessage || pending) return
+    if (!tailId || !ownerId || !ownerMessage) return
     const actions = hasGroupActions(ownerMessage, ownerRecord)
     const totalDuration = duration > 0 ? duration : undefined
     if (!actions && totalDuration === undefined) return
@@ -97,6 +98,7 @@ export function senderGroupFooters({
       messageId: ownerId,
       ...(totalDuration !== undefined && { duration: totalDuration }),
       ...(actions && { actions: true }),
+      ...(pending && { pending: true }),
     })
   }
 

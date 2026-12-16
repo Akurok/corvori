@@ -2,7 +2,7 @@ import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { type AuthMutationCtx, requireRole } from '../../functions'
-import type { ApprovalMode } from '../../validators/approvals'
+import type { ApprovalMode, RevokeSessionApprovalArgs } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
 import type { UpdateSessionArgs } from '../../validators/sessions'
 import { demoteToDraft, dismissPlanReview } from '../plans'
@@ -13,7 +13,7 @@ import { requireMember, requireNonBlockingStream, requireOwner } from './members
 import { resolveSessionModel } from './models'
 import { requireActiveAgentOwner } from './sessionAccess'
 import { requireLinkedAgent } from './sessionAccess'
-import { patchState, setApprovalMode as setStateApprovalMode } from './state'
+import { getApprovalSessionId, patchState, removeApproval, setApprovalMode as setStateApprovalMode } from './state'
 
 export async function update(
   ctx: AuthMutationCtx,
@@ -110,6 +110,17 @@ export async function setApprovalMode(
   requireRole(ctx.role, 'admin')
   await requireMember(ctx, sessionId, ctx.userId)
   await setStateApprovalMode(ctx, sessionId, mode)
+}
+
+export async function revokeApproval(
+  ctx: AuthMutationCtx,
+  args: RevokeSessionApprovalArgs,
+) {
+  requireRole(ctx.role, 'admin')
+  await requireMember(ctx, args.sessionId, ctx.userId)
+  const ownerId = await getApprovalSessionId(ctx, args.sessionId)
+  if (ownerId !== args.sessionId) await requireMember(ctx, ownerId, ctx.userId)
+  await removeApproval(ctx, { ...args, sessionId: ownerId })
 }
 
 export async function setDisabled(

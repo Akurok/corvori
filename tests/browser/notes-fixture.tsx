@@ -82,6 +82,7 @@ const largeWork = Number(composerParams.get('largeWork') ?? 0)
 const backgrounds = composerParams.has('backgrounds')
 const showComposer =
   backgrounds ||
+  composerParams.has('footerScroll') ||
   composerParams.has('shellComposer') ||
   composerParams.has('composer') ||
   composerParams.has('liveAuthors')

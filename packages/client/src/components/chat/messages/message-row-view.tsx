@@ -1,13 +1,12 @@
 import { CodeAppearanceContext } from '@/components/markdown/code-appearance'
 import { useActiveSession, useAttachmentIds, useChatMessage, useIsMessageStreaming, useMessageAppearance, useUserProfile } from '@/hooks/chat'
 import { useAuthorProfile } from '@/hooks/chat/author-profile'
-import { useIsAwaitingVisibleContinuation } from '@/hooks/chat/messages'
 import type { MessageRecord, PartMetadata } from '@/lib/chat'
 import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStructureSignature, useScopedAppearance } from '@/lib/chat'
 import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
-import { cn, formatDuration, isTouchDevice } from '@/lib/utils'
+import { cn, isTouchDevice } from '@/lib/utils'
 import { replyQuotesFor } from '@cv/core/reply-quote'
 import { toDisplayName } from '@cv/core/utils/names'
 import { isReasoningUIPart, isTextUIPart, type UIMessage } from 'ai'
@@ -16,16 +15,14 @@ import { memo, useContext, useMemo, useRef } from 'react'
 import { ChangesSummary } from './changes/changes-summary'
 import { ContextDivider } from './context-divider'
 import { MessageContextMenu } from './context-menu/message-context-menu'
-import { ErrorBlock } from './error-block'
 import { GrowOnly } from './grow-only'
 import { HiddenChip } from './hidden-chip'
 import { LivePlanBlock } from './live-plan-block'
 import { MessageContext } from './message-context'
-import { MessageFooterActions } from './message-footer-actions'
+import { MessageFooter } from './message-footer'
 import { MessageHeader } from './message-header'
 import { highlightTargetForRow, useMessageHighlightRef } from './message-highlight-context'
 import { VirtualizedRowsContext } from './message-list/message-list-context'
-import { MessageVersionSwitcher } from './message-version-switcher'
 import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
 import { ReasoningHeader } from './reasoning-header'
@@ -122,13 +119,7 @@ export const MessageRowView = memo(function MessageRowView({
         ? <ChangesRow message={message} messageMeta={messageMeta} />
         : row.kind === 'footer' && !row.summary
         ? (
-          <FooterRow
-            actions={row.actions}
-            duration={row.duration}
-            senderGroupId={row.senderGroupId}
-            message={message}
-            messageMeta={messageMeta}
-          />
+          <MessageFooter row={row} message={message} messageMeta={messageMeta} />
         )
         : null}
     </RowShell>
@@ -460,80 +451,6 @@ function ChangesRow({
         messageId={message.id}
         version={selectedVersion}
       />
-    </div>
-  )
-}
-
-type FooterRowProps = {
-  actions?: boolean
-  duration?: number
-  senderGroupId?: string
-  message: UIMessage
-  messageMeta?: MessageRecord
-}
-
-function FooterRow({
-  actions,
-  duration,
-  senderGroupId,
-  message,
-  messageMeta,
-}: FooterRowProps) {
-  const highlightRef = useMessageHighlightRef(message.id)
-  const isStreaming = useIsMessageStreaming(message.id)
-  const isGenerating = isStreaming
-    || (message as { status?: string }).status === 'processing'
-  const awaitingContinuation = useIsAwaitingVisibleContinuation(message.id)
-
-  const settled = !isGenerating && !awaitingContinuation
-  const showActions = Boolean(actions && settled)
-  const showDuration = duration !== undefined && settled
-
-  const error = messageMeta?.metadata?.error
-
-  const versionCount = messageMeta?.versionCount ?? 1
-  const selectedVersion = messageMeta?.selectedVersion ?? 1
-  const showSwitcher = versionCount > 1 && !isGenerating
-
-  if (!error && !showActions && !showDuration && !showSwitcher) {
-    return null
-  }
-
-  return (
-    <div
-      ref={highlightRef}
-      data-slow='message-footer'
-      className='flex w-full flex-col gap-3 pt-(--message-footer-gap) empty:hidden'
-    >
-      {error && (
-        <div className='px-4'>
-          <ErrorBlock messageId={message.id} error={error} />
-        </div>
-      )}
-      {(showSwitcher || showActions || showDuration) && (
-        <div className='flex w-full items-center gap-3'>
-          {showSwitcher && (
-            <MessageVersionSwitcher
-              messageId={message.id}
-              selectedVersion={selectedVersion}
-              versionCount={versionCount}
-              disabled={isStreaming}
-            />
-          )}
-          {showDuration && (
-            <span className='text-muted-foreground/80 text-sm tabular-nums'>
-              Worked for {formatDuration(duration)}
-            </span>
-          )}
-          {showActions && (
-            <MessageFooterActions
-              message={message}
-              senderGroupId={senderGroupId}
-              className='ml-auto'
-            />
-          )}
-        </div>
-      )}
     </div>
   )
 }

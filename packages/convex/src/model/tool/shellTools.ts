@@ -1,5 +1,5 @@
 import { normalizeToolDescription } from '@cv/core/approval-presentation'
-import { hasShellPrefixGrant, literalPowerShellCandidate, mixedShellPipeline } from '@cv/core/shell/direct-command'
+import { hasShellPrefixGrant, literalPowerShellCandidate, literalShellStages, mixedShellStages } from '@cv/core/shell/direct-command'
 import { scopedShellOperands } from '@cv/core/shell/scoped-operands'
 import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
@@ -9,6 +9,7 @@ import { isScopedPath, parseScopedPath } from '@cv/core/workspace/scoped-path'
 
 import { ToolError } from '../../errors'
 import { analyzeShellPathCandidates, isUnrestrictedAccess } from '../../lib/tool/approval'
+import { projectKey, type ShellPathAccess, shellPathPrefixes } from '../../lib/tool/shellPathApproval'
 import { exactShellKey } from '../../lib/tool/shellRetryApproval'
 import { postSidecar } from '../sidecar'
 import { type WatchedJobRef, workspaceArgs, type WorkspaceToolContext } from './context'
@@ -18,7 +19,7 @@ import type { McpOperationContext } from './mcpOperation'
 import { resolveScopedArguments } from './scopedArguments'
 import { executeShellJob, executeShellOutput, killShell, type ShellJobInput, shellLaunchRequest, type ShellOutputInput, shellToModelOutput } from './shell'
 import { killShellFields, shellFields, shellOutputFields, shellRetryField } from './shellFields'
-import { shellLaunchPolicy, shellNeedsApproval, workspaceSandbox } from './shellLaunchPolicy'
+import { applyShellPathAccess, shellLaunchPolicy, shellNeedsApproval, ShellSandboxScopeError, workspaceSandbox } from './shellLaunchPolicy'
 import { shellWaitSeconds, waitForShell } from './shellTimedWait'
 
 const dockerDescription =
@@ -38,6 +39,8 @@ export async function createShellTool(
     available: sandboxAvailable,
     docker,
     mixedPipeline,
+    stageRetry,
+    retryCwdGrant,
     qualified,
     shell: hostShell,
     effectiveShell,
@@ -47,6 +50,8 @@ export async function createShellTool(
       available: false,
       docker: false,
       mixedPipeline: false,
+      stageRetry: false,
+      retryCwdGrant: false,
       qualified: false,
       shell: context.shell,
       effectiveShell: undefined,
@@ -101,6 +106,7 @@ export async function createShellTool(
     toolCallId: string,
   ) {
     fallbackRequests.delete(toolCallId)
+    current.shellPathReviews?.delete(toolCallId)
     if (input.retry) return true
 
     const approvals = await current.approvals?.()
@@ -122,17 +128,38 @@ export async function createShellTool(
     if (decision === 'fallback') {
       fallbackRequests.set(toolCallId, stableStringify(input))
     }
-
-    return decision !== 'allow'
+    if (typeof decision !== 'object') return decision !== 'allow'
+    if ('scopeError' in decision) {
+      throw new ShellSandboxScopeError(decision.scopeError)
+    }
+    if (hostShell && !docker) {
+      current.shellPathReviews?.set(toolCallId, {
+        cwd: decision.cwd,
+        shell: hostShell,
+        workspace: projectKey(current.workspace),
+        prefixes: mixedPipeline && !current.allowInteractiveShells
+          ? shellPathPrefixes(input.cmd, hostShell, approvals?.shell, qualified)
+          : [],
+      })
+    }
+    return true
   }
 
   async function launch(
     input: ShellJobInput,
     toolCallId: string,
     approvals: ToolApprovals | undefined,
+    access?: ShellPathAccess,
   ) {
     const planMode = await context.isPlanMode?.()
     const requestedFallback = fallbackRequests.get(toolCallId)
+    if (access) {
+      const cannotSplit = !mixedPipeline || context.allowInteractiveShells
+      if (requestedFallback || planMode || (access.prefixes.length && cannotSplit)) {
+        throw new ToolError('Shell execution mode changed after approval')
+      }
+      approvals = applyShellPathAccess(access, approvals, context, hostShell)
+    }
     const pathApproved = context.pathApprovedCalls?.has(toolCallId)
     const exactApproved = !pathApproved && !planMode
       && await hasExactGrant(input, approvals)
@@ -198,9 +225,13 @@ export async function createShellTool(
     const retry = ref && { jobId: ref.jobId }
     const canSplit = mixedPipeline && sandbox && !planMode && !retry
       && !pathApproved && !context.allowInteractiveShells
-    const pipeline = canSplit
-      ? mixedShellPipeline(input.cmd, approvals?.shell, hostShell)
+    const staged = stageRetry && hostShell && (canSplit || retry)
+      ? literalShellStages(input.cmd, approvals?.shell ?? [], hostShell)
       : undefined
+    const legacy = canSplit && !staged
+      ? mixedShellStages(input.cmd, approvals?.shell, hostShell)
+      : undefined
+    const prefixes = staged?.matchingPrefixes ?? legacy?.matchingPrefixes
 
     return {
       job,
@@ -209,7 +240,11 @@ export async function createShellTool(
         readOnlyWorkspace: sandbox && planMode ? (true as const) : undefined,
         mixedPipelinePrefixes: canSplit && qualified
           ? approvals?.shell
-          : pipeline?.matchingPrefixes,
+          : prefixes?.length
+          ? prefixes
+          : undefined,
+        trackShellStages: staged && !retry ? (true as const) : undefined,
+        oneTimeCwd: sandbox && retryCwdGrant && access?.once ? access.cwd : undefined,
         retry,
         bindSessionDir: shouldBindSessionDir(input.cmd, context),
       },
@@ -262,12 +297,22 @@ export async function createShellTool(
     execute: async function*(input, { abortSignal, toolCallId }) {
       const aliases = await checkAliases(input, toolCallId)
       await aliases?.bind(false)
-      const approvals = await approvalsForFilesystemCall(
-        context,
-        { id: toolCallId, name: ToolNames.SHELL_TOOL_NAME, input },
-        (current) => needsLaunchApproval(input, current, toolCallId),
-      )
-      const { job, options } = await launch(input, toolCallId, approvals)
+      const call = { id: toolCallId, name: ToolNames.SHELL_TOOL_NAME, input }
+      const checkDirectory = input.cwd && !input.retry
+        && !context.pathApprovedCalls?.has(toolCallId)
+      const policy = checkDirectory ? await context.pathPolicy?.(call) : undefined
+      const approvals = policy && (policy.manuallyApproved || !context.taskApprovals)
+        ? policy.approvals
+        : await approvalsForFilesystemCall(
+          context,
+          call,
+          (current) => needsLaunchApproval(input, current, toolCallId),
+        )
+      const access = policy?.shellAccess
+      const { job, options } = await launch(input, toolCallId, approvals, access)
+      const scopedPaths = access && input.cwd
+        ? [{ alias: input.cwd, target: access.cwd }, ...(aliases?.targets ?? [])]
+        : aliases?.targets
 
       yield* trackJob(
         executeShellJob(
@@ -279,7 +324,7 @@ export async function createShellTool(
           {
             abortSignal,
             ...options,
-            scopedPaths: aliases?.targets,
+            scopedPaths,
             windowDeadline: context.shellWindowDeadline,
             onStarted: context.bindShell
               && ((jobId) => context.bindShell!(jobId, toolCallId, input.cmd)),

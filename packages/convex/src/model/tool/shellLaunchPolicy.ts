@@ -1,13 +1,42 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { supportsMixedPipelineShell } from '@cv/core/shell/direct-command'
-import { MIXED_PIPELINE_VERSION, type PipelineEngine } from '@cv/core/shell/job-protocol'
+import { MIXED_PIPELINE_VERSION, type PipelineEngine, type SandboxLaunchCheck, STAGE_RETRY_VERSION } from '@cv/core/shell/job-protocol'
 import { shellBasename } from '@cv/core/shell/name'
+import * as ToolNames from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
+import { isCanonicalPathAllowed, pathApprovalStatus } from '@cv/core/workspace/path-policy'
+import { ToolError } from '../../errors'
 import { isReadOnlyShellCommand, isToolAutoApproved, isUnrestrictedAccess } from '../../lib/tool/approval'
+import { projectKey, type ShellPathAccess } from '../../lib/tool/shellPathApproval'
 import { getSidecar, postSidecar } from '../sidecar'
 import { workspaceArgs, type WorkspaceToolContext } from './context'
 import { checkShellToolPaths, checkToolPaths } from './paths'
 import type { ShellJobInput } from './shell'
+
+export class ShellSandboxScopeError extends ToolError {}
+
+/** Bind a manual decision to its reviewed directory and the current shell. */
+export function applyShellPathAccess(
+  access: ShellPathAccess,
+  approvals: ToolApprovals | undefined,
+  context: WorkspaceToolContext,
+  shell: string | undefined,
+) {
+  if (access.shell !== shell || access.workspace !== projectKey(context.workspace)) {
+    throw new ToolError('The shell or workspace changed after approval')
+  }
+  const { cwd, prefixes } = access
+  if (access.once) {
+    return {
+      ...approvals,
+      paths: [...(approvals?.paths ?? []), cwd],
+      shell: [...new Set([...(approvals?.shell ?? []), ...prefixes])],
+    }
+  }
+  const granted = isCanonicalPathAllowed(cwd, approvals?.paths ?? [])
+    && prefixes.every(prefix => approvals?.shell?.includes(prefix))
+  if (!granted) throw new ToolError('The shell or path approval has changed')
+  return approvals
+}
 
 export async function workspaceSandbox(shell?: string) {
   const query = shell ? '?' + new URLSearchParams({ shell }).toString() : ''
@@ -19,6 +48,8 @@ export async function workspaceSandbox(shell?: string) {
       backend?: string
       automaticShellExecution: boolean
       mixedPipelineVersion?: number
+      stageRetryVersion?: number
+      retryCwdGrant?: true
       pipelineEngines?: PipelineEngine[]
     }
   }>('/shell/info' + query).catch(() => undefined)
@@ -44,6 +75,8 @@ export async function workspaceSandbox(shell?: string) {
     docker,
     mixedPipeline,
     qualified: !!engine && mixedPipeline,
+    stageRetry: mixedPipeline && capability.stageRetryVersion === STAGE_RETRY_VERSION,
+    retryCwdGrant: available && capability?.retryCwdGrant === true,
     shell: resolvedShell,
     effectiveShell: info?.selectedShell,
   }
@@ -62,25 +95,42 @@ export async function shellLaunchPolicy(
       : 'allow'
   }
 
-  const probe = await postSidecar<{ ready: boolean }>(
+  const directory = input.cwd
+    ? await checkToolPaths([], current, approvals?.paths, { cwd: input.cwd })
+    : undefined
+  const cwd = directory?.resolved[0]?.absolutePath
+  const pathStatus = pathApprovalStatus(directory ?? null)
+  const review = cwd && pathStatus === 'paths'
+    ? { cwd }
+    : undefined
+  const covered = directory?.complete && !directory.uncovered.length
+  const allowedPaths = review
+    ? [...(approvals?.paths ?? []), review.cwd]
+    : approvals?.paths
+  // Test the same directory and grant that the sandbox would use after approval.
+  const probe = await postSidecar<SandboxLaunchCheck>(
     '/shell/sandbox/check',
     {
       ...workspaceArgs(current),
       command: input.cmd,
-      allowedPaths: approvals?.paths,
+      cwd: covered || review ? input.cwd : undefined,
+      allowedPaths,
     },
   ).catch(() => undefined)
 
-  if (!probe?.ready) {
-    return 'fallback'
+  if (probe && !probe.ready && probe.scopeError) {
+    return { scopeError: probe.scopeError }
   }
-  if (!input.cwd) return 'allow'
-
-  const result = await checkToolPaths([], current, approvals?.paths, {
-    cwd: input.cwd,
-  })
-
-  return !result?.complete || result.uncovered.length > 0 ? 'approval' : 'allow'
+  if (!probe?.ready) {
+    return review
+      ? {
+        scopeError: 'The sandbox could not validate the requested directory. '
+          + 'Choose another working directory.',
+      }
+      : 'fallback'
+  }
+  if (!input.cwd || covered) return 'allow'
+  return review ?? 'approval'
 }
 
 function supportsSandboxShell(shell?: string, platform?: string) {

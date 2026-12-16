@@ -59,7 +59,9 @@ test.each(['processing', 'done'] as const)(
         key: 'f:after',
         messageId: 'after',
         senderGroupId: 'before',
-        ...(status === 'done' && { duration: 146000, actions: true }),
+        duration: 146000,
+        actions: true,
+        ...(status === 'processing' && { pending: true }),
       },
     ])
     expect(report.role).toBe('user')

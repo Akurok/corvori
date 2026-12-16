@@ -11,6 +11,7 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
+import type { ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import type {
   NotificationApproval,
   NotificationApprovalAction,
@@ -139,6 +140,7 @@ export async function notifyToolApprovals(
       toolCallId?: string
       input?: unknown
       approval?: { id?: string }
+      approvalRetryReview?: ShellRetryReview
     }
     if (!call.toolCallId || !call.approval?.id) continue
     await notifyAgentEvent(ctx, {
@@ -147,7 +149,7 @@ export async function notifyToolApprovals(
       kind: 'approval_required',
       sourceMessageId: messageId,
       preview: notificationPreview(
-        approvalSummary(call.type.slice(5), call.input),
+        approvalSummary(call.type.slice(5), call.input, call.approvalRetryReview?.stage),
         'Approval required',
       ),
       request: {

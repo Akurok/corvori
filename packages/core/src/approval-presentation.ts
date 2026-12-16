@@ -1,5 +1,5 @@
 import { mcpExecutionAlias } from './mcp-tool-selection'
-import { shellRetry } from './shell/retry'
+import { shellRetry, type ShellRetryStage } from './shell/retry'
 import * as ToolNames from './tool-names'
 import type { RememberScope } from './types/tools'
 
@@ -79,10 +79,17 @@ export function summarizeInput(toolName: string, input: unknown): string {
 }
 
 /** Describes one approval without exposing file contents in notifications. */
-export function approvalSummary(toolName: string, input: unknown): string {
+export function approvalSummary(
+  toolName: string,
+  input: unknown,
+  stage?: ShellRetryStage,
+): string {
   const retry = toolName === ToolNames.SHELL_TOOL_NAME ? shellRetry(input) : undefined
   if (retry) {
-    return `${retry.label} · Job ${retry.jobId}. ${HOLD_HINTS.retry} Agent’s reason: ${
+    const scope = stage
+      ? `Stage ${stage.index + 1} · ${stage.command.trimEnd()}`
+      : HOLD_HINTS.retry
+    return `${retry.label} · Job ${retry.jobId}. ${scope} Agent’s reason: ${
       getDescription(input) ?? ''
     }`
   }

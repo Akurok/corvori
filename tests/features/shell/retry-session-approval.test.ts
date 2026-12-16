@@ -1,3 +1,4 @@
+import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
 import { exactShellKey, retrySessionGrant } from '@cv/convex/lib/tool/shellRetryApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
@@ -61,6 +62,40 @@ test('retry grants deduplicate at the recorded scope', async () => {
   const approvals = { shell: ['npm view'] }
   expect(retrySessionGrant(request(cmd), { shell, exactKey }, approvals, 'normal'))
     .toMatchObject({ list: 'shell', patterns: ['npm view', 'head'], additions: ['head'] })
+})
+
+test('stage retries remember only the verified prefix for the session or agent', async () => {
+  const command = 'curl https://example.com | head -10'
+  const stage = {
+    command: 'curl https://example.com ',
+    index: 0,
+    operator: '|' as const,
+    exitCode: 6,
+  }
+  const review = { shell, exactKey: await exactShellKey(command, shell), stage }
+  const input = request(command)
+  expect(retrySessionGrant(input, review, {}, 'normal'))
+    .toEqual({ list: 'shell', additions: ['curl'], patterns: ['curl'] })
+  expect(
+    agentApprovalGrant({ toolName: 'shell', input, hold: 'retry', retryReview: review }),
+  )
+    .toEqual({ list: 'shell', values: ['curl'], allowlist: ['curl'] })
+  expect(
+    retrySessionGrant(input, { ...review, stage: { ...stage, index: 1 } }, {}, 'normal'),
+  )
+    .toBeUndefined()
+})
+
+test('an unrepresentable stage cannot save an exact grant for the entire pipeline', async () => {
+  const stage = {
+    command: 'git -C docs fetch ',
+    index: 0,
+    operator: '|' as const,
+    exitCode: 1,
+  }
+  const cmd = stage.command + '| tail'
+  const review = { shell, exactKey: await exactShellKey(cmd, shell), stage }
+  expect(retrySessionGrant(request(cmd), review, {}, 'normal')).toBeUndefined()
 })
 
 const sessionId = 'chat' as WorkspaceToolContext['sessionId']

@@ -47,6 +47,8 @@ export function shellLaunchRequest(
     ...(options.mixedPipelinePrefixes && {
       mixedPipelinePrefixes: options.mixedPipelinePrefixes,
     }),
+    ...(options.trackShellStages && { trackShellStages: true }),
+    ...(options.oneTimeCwd && { oneTimeCwd: options.oneTimeCwd }),
     ...(options.retry && { retry: options.retry }),
     shell: context.shell,
     allowInteractiveShells: context.allowInteractiveShells ?? false,

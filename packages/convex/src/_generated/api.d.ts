@@ -49,6 +49,7 @@ import type * as lib_subagent from "../lib/subagent.js";
 import type * as lib_tool_agentApproval from "../lib/tool/agentApproval.js";
 import type * as lib_tool_approval from "../lib/tool/approval.js";
 import type * as lib_tool_approvalPolicy from "../lib/tool/approvalPolicy.js";
+import type * as lib_tool_shellPathApproval from "../lib/tool/shellPathApproval.js";
 import type * as lib_tool_shellRetryApproval from "../lib/tool/shellRetryApproval.js";
 import type * as lib_userShell from "../lib/userShell.js";
 import type * as lib_utils from "../lib/utils.js";
@@ -624,6 +625,7 @@ declare const fullApi: ApiFromModules<{
   "lib/tool/agentApproval": typeof lib_tool_agentApproval;
   "lib/tool/approval": typeof lib_tool_approval;
   "lib/tool/approvalPolicy": typeof lib_tool_approvalPolicy;
+  "lib/tool/shellPathApproval": typeof lib_tool_shellPathApproval;
   "lib/tool/shellRetryApproval": typeof lib_tool_shellRetryApproval;
   "lib/userShell": typeof lib_userShell;
   "lib/utils": typeof lib_utils;

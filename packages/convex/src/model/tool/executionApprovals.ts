@@ -6,6 +6,7 @@ import type { QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { minRole } from '../../lib/roles'
 import { mergeToolApprovals } from '../../lib/tool/approval'
+import type { ShellPathAccess } from '../../lib/tool/shellPathApproval'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { getProcessingSegmentRow } from '../messageContents'
 import { getSessionWithWorkspace, workspaceKey } from '../session/folderContext'
@@ -17,6 +18,7 @@ export type ExecutionApprovals = {
   approvals?: ToolApprovals
   taskApprovalRevision?: number
   manuallyApproved?: boolean
+  shellAccess?: ShellPathAccess
 }
 
 export type FilesystemCall = { id: string; name: string; input: unknown }
@@ -71,31 +73,30 @@ async function activeTaskPolicy(ctx: QueryCtx, stream: Doc<'streams'>) {
   return { grants: task.approvals, revision: run.approvalRevision }
 }
 
-async function hasManualApproval(
+async function manualApproval(
   ctx: QueryCtx,
   stream: Doc<'streams'>,
   call: FilesystemCall,
 ) {
   const row = await getProcessingSegmentRow(ctx, stream)
-  return (
-    row?.parts.some((part) => {
-      const saved = part as {
-        type?: string
-        input?: unknown
-        toolCallId?: string
-        state?: string
-        approval?: { approved?: boolean; source?: string }
-      }
-      return (
-        saved?.toolCallId === call.id
-        && saved.type === `tool-${call.name}`
-        && saved.state === 'approval-responded'
-        && saved.approval?.approved === true
-        && saved.approval.source !== 'path'
-        && stableStringify(saved.input) === stableStringify(call.input)
-      )
-    }) ?? false
-  )
+  for (const part of row?.parts ?? []) {
+    const saved = part as {
+      type?: string
+      input?: unknown
+      toolCallId?: string
+      state?: string
+      approval?: { approved?: boolean; source?: string }
+      shellAccess?: ShellPathAccess
+    }
+    if (
+      saved?.toolCallId === call.id
+      && saved.type === `tool-${call.name}`
+      && saved.state === 'approval-responded'
+      && saved.approval?.approved === true
+      && saved.approval.source !== 'path'
+      && stableStringify(saved.input) === stableStringify(call.input)
+    ) return saved
+  }
 }
 
 /** Resolves the approval policy for the live invocation, including run-only grants. */
@@ -108,11 +109,11 @@ export async function executionApprovals(
     error('Tool invocation is no longer active', 409)
   }
 
+  const manual = args.call && await manualApproval(ctx, stream, args.call)
   return {
     ...await streamApprovalPolicy(ctx, stream),
-    manuallyApproved: args.call
-      ? await hasManualApproval(ctx, stream, args.call)
-      : undefined,
+    manuallyApproved: args.call ? !!manual : undefined,
+    ...(manual?.shellAccess && { shellAccess: manual.shellAccess }),
   }
 }
 

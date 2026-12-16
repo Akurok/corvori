@@ -8,6 +8,7 @@ import { foldAdjacentWork, workForMessage } from './adjacent-work'
 import { messageExtra } from './messages'
 import { groupNoteRows } from './note-rows'
 import { groupHasToolCall, groupKey, groupPartIndices, groupPartsCached, type PartAddress, type PartGroup } from './parts'
+import type { SenderGroupFooter } from './sender-groups'
 import { isTranscriptDivider, messageSenderKey, senderGroupFooters } from './sender-groups'
 import { groupShellReportRows } from './shell-work-reports'
 import type { MessageRecord, PartMetadata } from './types'
@@ -65,14 +66,11 @@ type MessageRowKind =
     messageId: string
     grouped?: boolean
   }
-  | {
+  | (SenderGroupFooter & {
     kind: 'footer'
     key: string
-    messageId: string
-    duration?: number
-    actions?: boolean
     grouped?: boolean
-  }
+  })
   | {
     kind: 'note-group'
     key: string
@@ -403,14 +401,9 @@ export function buildRows(
     }
 
     const footer = summary ? undefined : footers.get(id)
-    const ownerId = footer?.messageId ?? id
-    const ownFooter = ownerId === id
-    const duration = ownFooter ? footer?.duration : undefined
-    const actions = ownFooter ? footer?.actions : undefined
-    if (
-      first
-      || (!summary && (processing || hasFooterContent(meta, duration, actions)))
-    ) {
+    const ownFooter = footer?.messageId === id ? footer : undefined
+    const hasFooter = hasFooterContent(meta, ownFooter?.duration, ownFooter?.actions)
+    if (first || (!summary && (processing || hasFooter))) {
       const key = firstKey(`f:${renderId}`)
       emittedFooterKeys.add(key)
       rows.push({
@@ -419,12 +412,12 @@ export function buildRows(
         messageId: id,
         ...senderGroup,
         ...summary,
-        ...(duration !== undefined && { duration }),
-        ...(actions && { actions }),
+        ...ownFooter,
         ...(first && grouped && { grouped }),
       })
     }
-    if (!summary && footer && !ownFooter) {
+    if (footer && !ownFooter) {
+      const ownerId = footer.messageId
       const ownerMeta = getMessageMetadata(ownerId)
       const ownerRenderId = ownerMeta?.clientSendId === undefined
         ? ownerId
@@ -435,10 +428,8 @@ export function buildRows(
       rows.push({
         kind: 'footer',
         key,
-        messageId: ownerId,
+        ...footer,
         ...senderGroup,
-        ...(footer.duration !== undefined && { duration: footer.duration }),
-        ...(footer.actions && { actions: footer.actions }),
       })
     }
   }

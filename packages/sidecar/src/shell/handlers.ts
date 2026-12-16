@@ -1,5 +1,5 @@
 import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
-import { MIXED_PIPELINE_VERSION } from '@cv/core/shell/job-protocol'
+import { MIXED_PIPELINE_VERSION, type SandboxLaunchCheck, STAGE_RETRY_VERSION } from '@cv/core/shell/job-protocol'
 import { shellLabel } from '@cv/core/shell/name'
 import { SHELL_PAGE_CHARS, SHELL_TERM_TAIL_CHARS } from '@cv/core/shell/output-page'
 import type { Context, Handler } from 'hono'
@@ -19,6 +19,7 @@ import { previewAvailable } from './sandbox/preview-platform'
 import { privateShellPaths } from './sandbox/private-paths'
 import { sandboxReady, sandboxSetupDetail } from './sandbox/readiness'
 import { sandboxRoots } from './sandbox/roots'
+import { SandboxScopeError } from './sandbox/scope-error'
 import { resolveShellCommand } from './scoped-command'
 import { pumpShellJobStream } from './stream'
 import { canBindSessionDir, isAbsoluteShellPath, shellPath } from './system-shell'
@@ -52,6 +53,8 @@ const sandboxStartSchema = startSchema.extend({
   readOnlyWorkspace: z.literal(true).optional(),
   mixedPipelinePrefixes: z.array(z.string()).max(MAX_APPROVAL_PATTERNS)
     .optional(),
+  trackShellStages: z.literal(true).optional(),
+  oneTimeCwd: z.string().optional(),
   retry: z.strictObject({ jobId: z.string().min(1) }).optional(),
 })
 
@@ -114,7 +117,10 @@ export const shellInfo: Handler = async (c) => {
         ...(ready && !docker
           && {
             mixedPipelineVersion: MIXED_PIPELINE_VERSION,
-            pipelineEngines: await qualifiedPipelineEngines(),
+            retryCwdGrant: true,
+            ...(process.platform !== 'win32'
+              && { stageRetryVersion: STAGE_RETRY_VERSION }),
+            pipelineEngines: await qualifiedPipelineEngines(configured),
           }),
         detail: ready ? undefined : sandboxSetupDetail(),
       },
@@ -126,10 +132,34 @@ export const shellInfo: Handler = async (c) => {
 
 type StartRequest = z.infer<typeof sandboxStartSchema>
 
+/** Restore a one-time grant only for a retry of the job that used it. */
+function withRetryDirectory(input: StartRequest): StartRequest {
+  if (!input.retry) return input
+  const { cwd, oneTimeCwd } = checkShellRetry({
+    sandbox: true,
+    retry: input.retry,
+    sessionId: input.sessionId,
+  })
+  if (input.cwd !== cwd) {
+    throw new Error('Use the absolute working directory of the failed job')
+  }
+  const allowedPaths = oneTimeCwd
+    ? [...new Set([...(input.allowedPaths ?? []), oneTimeCwd])]
+    : input.allowedPaths
+  return {
+    ...input,
+    oneTimeCwd,
+    allowedPaths,
+  }
+}
+
 async function resolveLaunch(input: StartRequest, sandbox: boolean) {
+  input = withRetryDirectory(input)
   const directory = await resolveShellDirectory(input)
   const expectedCwd = input.scopedPaths?.find(({ alias }) => alias === input.cwd)?.target
-  if (expectedCwd && expectedCwd !== directory.cwd) {
+  const changedCwd = (input.oneTimeCwd && input.oneTimeCwd !== directory.cwd)
+    || (expectedCwd && expectedCwd !== directory.cwd)
+  if (changedCwd) {
     throw new Error('Shell working directory changed before launch')
   }
 
@@ -145,9 +175,14 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
     ? await sandboxDirectoryScope(input, directory)
     : { grantedPaths: [] }
 
+  const command = await resolveShellCommand(input, sandbox && !!windowsDockerFallback())
   const launch = {
     ...input,
-    command: await resolveShellCommand(input, sandbox && !!windowsDockerFallback()),
+    command,
+    // Keep an attributed stage identical to the text reviewed by the user.
+    trackShellStages: command === input.command && 'trackShellStages' in input
+      ? input.trackShellStages
+      : undefined,
     sandbox: sandbox ? (true as const) : undefined,
     ...scope,
     agentId: input.workspace.agentHome?.agentId,
@@ -241,6 +276,7 @@ async function queueShellLaunch(
     const started = await startShellJob(resolved, current.roots, {
       scopes: writes,
       groupId: writer.groupId,
+      trackStage: (pid) => manager.trackProcess(writer.groupId, writes, pid),
       finish: (pids) => manager.finishJob(input.sessionId, ...pids),
     }, signal)
     try {
@@ -258,7 +294,7 @@ export const startShell: Handler = (c) => shellLaunch(c, 'host')
 export const checkSandboxLaunch: Handler = async (c) => {
   try {
     const input = startSchema.parse(await c.req.json())
-    if (!(await sandboxReady())) return c.json({ ready: false })
+    if (!(await sandboxReady())) return c.json<SandboxLaunchCheck>({ ready: false })
     const { launch, roots } = await resolveLaunch(input, true)
     const scope = await sandboxRoots(
       [...roots, ...launch.grantedPaths],
@@ -268,9 +304,12 @@ export const checkSandboxLaunch: Handler = async (c) => {
       [...scope.roots, ...scope.personal],
       launch.environment,
     )
-    return c.json({ ready: true })
-  } catch {
-    return c.json({ ready: false })
+    return c.json<SandboxLaunchCheck>({ ready: true })
+  } catch (error) {
+    return c.json<SandboxLaunchCheck>({
+      ready: false,
+      ...(error instanceof SandboxScopeError && { scopeError: error.message }),
+    })
   }
 }
 

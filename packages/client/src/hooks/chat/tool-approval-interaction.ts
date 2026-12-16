@@ -29,8 +29,7 @@ export function useApprovalInteraction({
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => {
       const active = document.activeElement
-      const focusUnclaimed =
-        active === document.body || active?.closest('[inert]')
+      const focusUnclaimed = active === document.body || active?.closest('[inert]')
       if (focusOnOpen || focusUnclaimed) {
         actionsRef.current?.focus({ preventScroll: true })
       }
@@ -70,7 +69,9 @@ export function useApprovalInteraction({
     const focusable = [
       actionsRef.current,
       actionsRef.current?.querySelector<HTMLElement>('[data-slot="popover-trigger"]'),
-      root.querySelector<HTMLElement>('[data-slot="approval-note"] [contenteditable="true"]'),
+      root.querySelector<HTMLElement>(
+        '[data-slot="approval-note"] [contenteditable="true"]',
+      ),
     ].filter((element): element is HTMLElement => Boolean(element))
     if (!focusable.length) return
 

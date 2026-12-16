@@ -263,6 +263,7 @@ function finishPage(
     ...(current.sandboxed && { sandboxed: current.sandboxed }),
     ...(current.sandboxDenials && { sandboxDenials: current.sandboxDenials }),
     ...(current.retryCwd && { retryCwd: current.retryCwd }),
+    ...(current.retryStage && { retryStage: current.retryStage }),
     text,
     term: current.term,
     termOffset: current.termOffset,

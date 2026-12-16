@@ -52,11 +52,17 @@ export function formatOutputPage(output: ShellToolOutput): string {
   const failed = output.status === 'done'
     && output.exitCode !== null
     && output.exitCode !== 0
-  const sandboxNote = output.sandboxed && failed
+  const sandboxNote = output.sandboxed && (failed || output.retryCwd)
     && 'Sandbox restrictions applied to this job.'
   const denials = output.sandboxDenials?.map(describeShellDenial).join(', ')
+  const stage = output.retryStage
+  const stageNote = stage
+    ? `Sandboxed stage ${
+      stage.index + 1
+    } exited with code ${stage.exitCode}: ${stage.command.trimEnd()}. Additional access would apply to that stage.`
+    : ''
   const retry = output.retryCwd
-    && `Job ${jobId} ran in ${output.retryCwd}. ${
+    && `Job ${jobId} ran in ${output.retryCwd}. ${stageNote ? stageNote + ' ' : ''}${
       denials ? 'The sandbox recorded ' + denials + '. ' : ''
     }If additional access is needed, request a one-time retry outside the sandbox with this cwd and explain why.`
 

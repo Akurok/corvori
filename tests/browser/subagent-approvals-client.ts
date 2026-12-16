@@ -15,6 +15,7 @@ const sessionApprovalPaths = new URLSearchParams(location.search).has(
 const sessionRoot = '/data/sidecar/sessions/parent'
 const retryDenials = new URLSearchParams(location.search).has('retryDenials')
 const manyApprovalPaths = new URLSearchParams(location.search).has('manyApprovalPaths')
+const combinedApproval = new URLSearchParams(location.search).has('combinedApproval')
 const externalPaths = Array.from({ length: 14 }, (_, i) => `/work/outside/path-${i}.txt`)
 const denials: ShellDenial[] = [
   { access: 'filesystem', operation: 'file-read-data', target: '/System/Library/dyld' },
@@ -32,6 +33,7 @@ type Part = {
   approvalPaths?: string[]
   approvalAgentPaths?: string[]
   approvalSessionRoot?: string
+  approvalShellReview?: { prefixes: string[] }
   approvalRetryReview?: { shell: string; exactKey: string }
   sandboxDenials?: ShellDenial[]
   approvalRecheck?: string
@@ -55,6 +57,12 @@ const part = (id: string): Part => ({
     approvalPaths: externalPaths,
     approvalAgentPaths: externalPaths,
   }),
+  ...(combinedApproval && {
+    approvalPathStatus: 'paths',
+    approvalPaths: ['/work/outside'],
+    approvalAgentPaths: ['/work/outside'],
+    approvalShellReview: { prefixes: ['curl'] },
+  }),
   ...(sessionApprovalPaths && {
     approvalPathStatus: 'paths',
     approvalPaths: [
@@ -64,7 +72,8 @@ const part = (id: string): Part => ({
     approvalSessionRoot: sessionRoot,
   }),
   input: {
-    cmd: `git push origin ${id}`,
+    cmd: combinedApproval ? 'curl https://example.com/ | head -n 1' : `git push origin ${id}`,
+    ...(combinedApproval && { cwd: '/work/outside' }),
     ...(sessionApprovalPaths && { cwd: sessionRoot }),
     ...(retryDenials && { retry: { jobId: id } }),
   },
@@ -311,6 +320,14 @@ function query(name: string, args: Record<string, unknown>) {
     }
   if (name === 'sessions:getState')
     return { toolApprovals: unrestrictedAccess ? { mode: 'unrestricted' } : {} }
+  if (name === 'sessions:getPermissions') {
+    return {
+      canRevoke: true,
+      commands: externalPaths.map((_, i) => `command-${i}`),
+      exactCommands: [],
+      paths: externalPaths,
+    }
+  }
   if (name === 'chat:getActiveStream') return stream(sessionId)
   if (name === 'chat:messagesWindow') return messageWindow(sessionId)
   if (name === 'attachments:getUrlMap') {

@@ -52,6 +52,8 @@ export type ShellJobOptions = {
   readOnlyWorkspace?: true
   sandbox?: true
   mixedPipelinePrefixes?: string[]
+  trackShellStages?: true
+  oneTimeCwd?: string
   retry?: ShellRetry
   abortSignal?: AbortSignal
   bindSessionDir?: true

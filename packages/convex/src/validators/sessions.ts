@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from 'convex/server'
 import { type Infer, v } from 'convex/values'
 
-import { approvalModeValidator, toolApprovalsValidator } from './approvals'
+import { approvalModeValidator, exactShellDetailsValidator, toolApprovalsValidator } from './approvals'
 import { queuedCommandValidator } from './commands'
 import { cacheDiagnosticValidator } from './providerRequests'
 import { modelSelectionValidator, tokenUsageValidator } from './providers'
@@ -123,6 +123,8 @@ export const sessionStateSchema = v.object({
   sessionId: v.id('sessions'),
   environment: v.optional(environmentValidator),
   toolApprovals: v.optional(toolApprovalsValidator),
+  /** Display details indexed by the digest in toolApprovals.shellExact. */
+  exactShellDetails: v.optional(v.record(v.string(), exactShellDetailsValidator)),
   /** Successful provider steps completed by invoke streams. */
   stepCount: v.number(),
   completedHistoryRevision: v.optional(v.number()),

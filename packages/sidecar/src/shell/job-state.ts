@@ -5,11 +5,13 @@ import { type ShellJobStatus } from './job-protocol'
 import { type OutputRing } from './output-ring'
 import { type ShellJobProcess } from './pty'
 import type { ShellRetryAuthorization } from './sandbox/retry'
+import type { StageResults } from './stage-retry'
 import { type ShellJobSubscriber } from './subscriber'
 
 export type ShellJob = {
   collectingDenials?: Promise<void>
   sandboxed: boolean
+  stageResults?: StageResults
   sandboxDenials?: ShellDenial[]
   retryAuthorization?: ShellRetryAuthorization
   retryOf?: string

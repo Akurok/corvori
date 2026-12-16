@@ -131,6 +131,7 @@ function timedResult(
     ...(snapshot.sandboxed && { sandboxed: snapshot.sandboxed }),
     ...(snapshot.sandboxDenials && { sandboxDenials: snapshot.sandboxDenials }),
     ...(snapshot.retryCwd && { retryCwd: snapshot.retryCwd }),
+    ...(snapshot.retryStage && { retryStage: snapshot.retryStage }),
     text: page.text,
     term,
     termOffset,

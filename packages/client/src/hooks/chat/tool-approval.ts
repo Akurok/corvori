@@ -8,6 +8,7 @@ import { serializeBlocksToMarkdown, setEditorMarkdown } from '@/lib/tiptap/seria
 import { api } from '@cv/convex/_generated/api'
 import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
 import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
+import type { ShellPathReview } from '@cv/convex/lib/tool/shellPathApproval'
 import type { ShellRetryReview } from '@cv/convex/lib/tool/shellRetryApproval'
 import { APPROVAL_ACTION_LABELS, type ApprovalGrantDetails, getDescription } from '@cv/core/approval-presentation'
 import { APP_ID } from '@cv/core/const'
@@ -38,6 +39,7 @@ export type PendingToolApproval = {
     approvalPathStatus?: PathApprovalStatus
     approvalSessionRoot?: string
     approvalRetryReview?: ShellRetryReview
+    approvalShellReview?: ShellPathReview
     sandboxDenials?: ShellDenial[]
   }
 }
@@ -118,6 +120,9 @@ export function useToolApprovalPicker({
     )
     : null
   const mode = parentId ? parent?.mode : session?.mode
+  const prefixes = hold === 'paths' && mode !== 'plan' && (!parentId || parent)
+    ? part.approvalShellReview?.prefixes ?? []
+    : []
   const remembered = session && (!retry || !parentId || parent) && toolRememberOption({
     toolName,
     input: part.input,
@@ -141,7 +146,11 @@ export function useToolApprovalPicker({
     }, agent.autoApprove)
     : undefined
 
-  async function respond(approved: boolean, memory?: ApprovalMemory) {
+  async function respond(
+    approved: boolean,
+    memory?: ApprovalMemory,
+    shellPrefixes: string[] = [],
+  ) {
     if (!session || responding.current) return
     responding.current = true
     try {
@@ -156,6 +165,7 @@ export function useToolApprovalPicker({
         approvalId: part.approval?.id,
         approved,
         ...memory,
+        ...(approved && shellPrefixes.length && { shellPrefixes }),
         ...(!approved ? { reason: 'Declined by user.' } : {}),
         ...(note ? { note } : {}),
       })
@@ -212,13 +222,15 @@ export function useToolApprovalPicker({
 
   return {
     retry,
+    prefixes,
     toolName,
     description,
     hold,
     actions: buildApprovalActions(Boolean(session), !!onAbort),
     options,
     selectAction,
-    selectOption: (option: ApprovalMenuOption) => void respond(true, option.memory),
+    selectOption: (option: ApprovalMenuOption | undefined, selected: string[]) =>
+      void respond(true, option?.memory, prefixes.filter(prefix => selected.includes(prefix))),
     handleNoteReady,
   }
 }

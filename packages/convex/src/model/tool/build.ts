@@ -59,6 +59,7 @@ export type ToolBuildOptions = {
   invokedBy?: Id<'users'>
   execution?: StreamExecutionArgs
   pathApprovedCalls?: ReadonlySet<string>
+  shellPathReviews?: WorkspaceToolContext['shellPathReviews']
   taskInvocation?: boolean
   shellWindowDeadline?: number
 }
@@ -109,6 +110,7 @@ export async function getEnabledTools(
       approvals,
       taskApprovals,
       pathApprovedCalls: options?.pathApprovedCalls,
+      shellPathReviews: options?.shellPathReviews,
       pathPolicy: executionApprovals,
       manuallyApproved: executionApprovals
         ? async (call) => (await executionApprovals(call)).manuallyApproved === true

@@ -72,7 +72,9 @@ async function reviewShell(
   const { available } = await workspaceSandbox(context.shell)
   if (!available) return { ...review, hold: 'sandbox' }
   const gate = await shellLaunchPolicy(input, context, true, approvals)
-  if (gate === 'fallback') return { ...review, hold: 'sandbox' }
+  if (gate === 'fallback' || (typeof gate === 'object' && 'scopeError' in gate)) {
+    return { ...review, hold: 'sandbox' }
+  }
   if (gate !== 'allow') return review
 
   // Sandboxed scripts can be gated on cwd even when their operands are opaque. dprint-ignore

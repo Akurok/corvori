@@ -1,4 +1,5 @@
 import type { StartShellJobInput } from '../job-protocol'
+import type { ScopedShellRetry } from '../stage-retry'
 import { isAbsoluteShellPath, shellPath } from '../system-shell'
 
 function identity(job: StartShellJobInput, resolvedShell = shellPath(job.shell)) {
@@ -23,17 +24,23 @@ function identity(job: StartShellJobInput, resolvedShell = shellPath(job.shell))
 /** Bind a single replay to the failed process and the authority used to launch it. */
 export class ShellRetryAuthorization {
   readonly cwd: string
+  readonly oneTimeCwd?: string
   readonly shell?: { path: string; interactive?: true }
   private readonly original: string
   private spent = false
   private requestedToolCallId?: string
 
-  constructor(input: StartShellJobInput) {
+  constructor(
+    input: StartShellJobInput,
+    readonly scoped?: ScopedShellRetry,
+  ) {
     this.cwd = input.cwd
+    this.oneTimeCwd = input.oneTimeCwd
     const path = shellPath(input.shell)
-    if (isAbsoluteShellPath(path)) {
+    const reviewShell = scoped?.plan.engine?.path ?? path
+    if (isAbsoluteShellPath(reviewShell)) {
       this.shell = {
-        path,
+        path: reviewShell,
         ...(input.allowInteractiveShells && { interactive: true }),
       }
     }
@@ -67,5 +74,6 @@ export class ShellRetryAuthorization {
       throw new Error('This retry request has expired')
     }
     this.spent = true
+    return this.scoped
   }
 }

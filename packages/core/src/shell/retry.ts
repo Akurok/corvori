@@ -34,6 +34,19 @@ export function rankShellDenials(denials: readonly ShellDenial[]) {
 
 export type ShellRetry = { jobId: string }
 
+export type ShellRetryStage = {
+  command: string
+  index: number
+  operator: '|' | '&&'
+  exitCode: number
+}
+
+export type ShellRetryDetails = {
+  sandboxDenials?: ShellDenial[]
+  retryCwd?: string
+  retryStage?: ShellRetryStage
+}
+
 /** Read the one-time retry from a shell tool input. */
 export function shellRetry(input: unknown) {
   const retry = (input as { retry?: Partial<ShellRetry> } | null)?.retry

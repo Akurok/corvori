@@ -359,7 +359,7 @@ export async function runChild(
         ...part,
         state: 'approval-requested',
         approval: { id: 'approval-' + id },
-      })
+      }, runtime)
       return 'approval'
     }
     if (!execute) return await runTurnTool(run, journal, part, boundCall)

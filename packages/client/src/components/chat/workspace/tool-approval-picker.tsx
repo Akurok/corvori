@@ -39,6 +39,7 @@ export function ToolApprovalPicker({
 
   const {
     retry,
+    prefixes,
     toolName,
     description,
     hold,
@@ -54,6 +55,14 @@ export function ToolApprovalPicker({
     : undefined
   const sessionRoot = part.approvalSessionRoot
   const paths = part.approvalPaths?.map(path => aliasSessionPath(path, sessionRoot))
+  const shellPaths = hold === 'paths' && part.approvalShellReview && paths?.length
+    ? paths
+    : undefined
+  const singleShellPath = shellPaths?.length === 1 ? shellPaths[0] : undefined
+  const displayCwd = typeof cwd === 'string' && cwd.trim()
+    ? aliasSessionPath(cwd, sessionRoot)
+    : undefined
+  const stage = retry && part.approvalRetryReview?.stage
 
   const {
     rootRef,
@@ -121,9 +130,9 @@ export function ToolApprovalPicker({
             noLoadingIndicator
             wordWrap
           />
-          {typeof cwd === 'string' && cwd.trim() && (
+          {displayCwd && displayCwd !== singleShellPath && (
             <div className='text-muted-foreground -mt-2 ml-6 text-xs break-all'>
-              cwd: {aliasSessionPath(cwd, sessionRoot)}
+              cwd: {displayCwd}
             </div>
           )}
           {description && (
@@ -138,12 +147,39 @@ export function ToolApprovalPicker({
             />
           )}
           <T.hr className='mx-auto w-[calc(100%-(var(--spacing)*2.5))]' />
-          {hold && (
-            <div className='text-muted-foreground ml-2 text-xs'>
-              {HOLD_HINTS[hold]}
-            </div>
-          )}
-          {!!paths?.length && <ApprovalPathDetails paths={paths} />}
+          {stage
+            ? (
+              <div className='space-y-1 px-2'>
+                <div className='text-muted-foreground text-xs'>
+                  Run stage {stage.index + 1} outside the sandbox
+                </div>
+                <Code
+                  text={stage.command.trimEnd()}
+                  language='shell'
+                  innerClassName='max-h-24 py-0 border-0'
+                  noLoadingIndicator
+                  wordWrap
+                />
+                <div className='text-muted-foreground text-xs'>
+                  {stage.operator === '|'
+                    ? 'The pipeline will run again.'
+                    : 'The chain will resume at this command.'}
+                </div>
+              </div>
+            )
+            : hold && !shellPaths && (
+              <div className='text-muted-foreground ml-2 text-xs'>
+                {HOLD_HINTS[hold]}
+              </div>
+            )}
+          {singleShellPath
+            ? (
+              <p className='text-muted-foreground ml-2 text-xs'>
+                This command requests access to{' '}
+                <code className='text-foreground break-all'>{singleShellPath}</code>.
+              </p>
+            )
+            : !!paths?.length && <ApprovalPathDetails paths={paths} />}
         </div>
         <div className='@container/approval-actions relative shrink-0'>
           <Command
@@ -207,6 +243,8 @@ export function ToolApprovalPicker({
                   {action.approved && !!options.length && (
                     <ApprovalOptions
                       options={options}
+                      requiredPaths={hold === 'paths' ? paths ?? [] : []}
+                      shellPrefixes={prefixes}
                       onSelect={selectOption}
                       onHighlight={() => setSelectedAction(action.id)}
                       canHighlightOnPointer={() =>

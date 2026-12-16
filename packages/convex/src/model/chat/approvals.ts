@@ -7,6 +7,7 @@ import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
+import { projectKey, type ShellPathReview } from '../../lib/tool/shellPathApproval'
 import type { ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
@@ -22,7 +23,14 @@ import { recheckChatPaths } from './pendingPathApprovals'
 
 type ApprovalResponse = Pick<
   ApproveToolArgs,
-  'toolCallId' | 'approvalId' | 'approved' | 'reason' | 'note'
+  | 'toolCallId'
+  | 'approvalId'
+  | 'approved'
+  | 'reason'
+  | 'note'
+  | 'shellPrefixes'
+  | 'remember'
+  | 'rememberAgent'
 >
 
 type ApprovalPart = {
@@ -36,6 +44,7 @@ type ApprovalPart = {
   approvalPathStatus?: PathApprovalStatus
   approvalSessionRoot?: string
   approvalRetryReview?: ShellRetryReview
+  approvalShellReview?: ShellPathReview
   approval?: { id?: string; reason?: string; approved?: boolean; note?: string }
 }
 
@@ -114,10 +123,17 @@ async function rememberToolDecision(
   if (
     rememberAgent
     && (!approved || remember || !approvalId || rememberAgent.agentId !== stream.agentId)
-  ) {
-    error('This approval option is no longer available', 409)
+  ) error('This approval option is no longer available', 409)
+
+  const combined = !!matched.shellAccess?.prefixes.length
+  if (!approved || (!remember && !rememberAgent && !combined)) return
+  if (combined) {
+    const root = session.parent ? await ctx.db.get(session.parent.sessionId) : session
+    if (
+      !root || root.mode === 'plan'
+      || matched.shellAccess?.workspace !== projectKey(session.workspace)
+    ) error('This approval option is no longer available', 409)
   }
-  if (!approved || (!remember && !rememberAgent)) return
   const retry = isShellRetryDecision(matched)
   if (retry && !approvalId) error('This approval option is no longer available', 409)
   const agent = await ctx.db.get(stream.agentId)
@@ -129,7 +145,7 @@ async function rememberToolDecision(
     matched.toolName,
   )
   if (!enabled) {
-    if (retry || rememberAgent) {
+    if (retry || rememberAgent || combined) {
       error('This approval option is no longer available', 409)
     }
     return
@@ -138,6 +154,27 @@ async function rememberToolDecision(
     return rememberAgentApproval(ctx, session, matched, agent, rememberAgent)
   }
   if (remember) return rememberApproval(ctx, session, matched, remember)
+}
+
+function shellPathAccess(part: ApprovalPart, args: ApprovalResponse) {
+  const review = part.approvalShellReview
+  const prefixes = args.shellPrefixes ?? []
+  if (!review && !prefixes.length) return
+  if (!args.approved && !prefixes.length) return
+
+  const eligible = review && args.approved && (!prefixes.length || args.approvalId)
+    && part.type === 'tool-shell' && !part.approvalRecheckHold
+    && part.approvalPathStatus === 'paths' && part.approvalPaths?.includes(review.cwd)
+    && (!args.remember || args.remember === 'paths')
+    && (!args.rememberAgent || args.rememberAgent.list === 'paths')
+    && prefixes.every(prefix => review.prefixes.includes(prefix))
+  if (!eligible) error('This approval option is no longer available', 409)
+
+  return {
+    ...review,
+    prefixes: [...new Set(prefixes)],
+    once: !args.remember && !args.rememberAgent,
+  }
 }
 
 export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
@@ -157,7 +194,9 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
       error('Approval is being rechecked', 409)
     }
 
+    const shellAccess = shellPathAccess(typed, args)
     matched = {
+      shellAccess,
       toolName: typed.type?.replace(/^tool-/, '') ?? '',
       input: typed.input,
       paths: typed.approvalPaths,
@@ -171,6 +210,7 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
     const { approvalRecheck: _checking, ...answered } = typed
     return {
       ...answered,
+      ...(shellAccess && { shellAccess }),
       state: args.approved ? 'approval-responded' : 'output-denied',
       approval: {
         id: typed.approval.id,

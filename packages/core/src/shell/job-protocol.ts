@@ -1,4 +1,4 @@
-import type { ShellDenial, ShellRetry } from './retry'
+import type { ShellRetry, ShellRetryDetails } from './retry'
 
 export type PipelineEngine = {
   name: string
@@ -8,6 +8,11 @@ export type PipelineEngine = {
 }
 
 export const MIXED_PIPELINE_VERSION = 1
+export const STAGE_RETRY_VERSION = 1
+
+export type SandboxLaunchCheck =
+  | { ready: true }
+  | { ready: false; scopeError?: string }
 
 export type PtyMode = 'pty' | 'script' | 'pipe'
 
@@ -31,7 +36,10 @@ export type StartShellJobInput = {
   readOnlyWorkspace?: true
   sandbox?: true
   mixedPipelinePrefixes?: string[]
+  trackShellStages?: true
   retry?: ShellRetry
+  /** An explicit one-time directory grant that may follow this job's retry. */
+  oneTimeCwd?: string
   command: string
   cwd: string
   environment?: {
@@ -66,10 +74,8 @@ export type ShellJobSummary = {
   mode: PtyMode
 }
 
-export type PollResult = {
+export type PollResult = ShellRetryDetails & {
   sandboxed?: true
-  sandboxDenials?: ShellDenial[]
-  retryCwd?: string
   retryShell?: { path: string; interactive?: true }
   chunk: string
   nextOffset: number
@@ -92,4 +98,7 @@ export type ShellOutputSnapshot = PollResult & {
 export type ShellStreamEvent =
   | { type: 'chunk'; text: string; nextOffset: number }
   | { type: 'meta'; background: boolean; waiting: boolean }
-  | { type: 'end'; status: ShellJobStatus; exitCode: number | null }
+  | (
+    & { type: 'end'; status: ShellJobStatus; exitCode: number | null }
+    & ShellRetryDetails
+  )

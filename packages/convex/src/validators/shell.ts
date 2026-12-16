@@ -85,6 +85,12 @@ export const shellToolOutputValidator = v.object({
     ),
   ),
   retryCwd: v.optional(v.string()),
+  retryStage: v.optional(v.object({
+    command: v.string(),
+    index: v.number(),
+    operator: v.union(v.literal('|'), v.literal('&&')),
+    exitCode: v.number(),
+  })),
   jobId: v.string(),
   jobNumber: v.optional(v.number()),
   waitUntil: v.optional(v.number()),

@@ -4,9 +4,12 @@ import { approveTool } from '@cv/convex/model/chat/approvals'
 import { withApprovalActions } from '@cv/convex/model/notifications/approvals'
 import { notifyQuestions } from '@cv/convex/model/notifications/records'
 import { notifyToolApprovals, respondApproval } from '@cv/convex/model/notifications/records'
-import { getApprovals } from '@cv/convex/model/session/state'
+import { getPermissions } from '@cv/convex/model/session/sessionQueries'
+import { revokeApproval } from '@cv/convex/model/session/sessionSettings'
+import { getApprovals, getState } from '@cv/convex/model/session/state'
 import { streamApprovalPolicy } from '@cv/convex/model/tool/executionApprovals'
 import { approvalSummary } from '@cv/core/approval-presentation'
+import type { ShellRetryStage } from '@cv/core/shell/retry'
 import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
 import * as ToolNames from '@cv/core/tool-names'
 import { describe, expect, test } from 'bun:test'
@@ -99,14 +102,18 @@ function setup(child = false) {
   return { ...fake, stream, notification, content, session, target, state }
 }
 
-async function retryRequest(command: string, child = false) {
+async function retryRequest(
+  command: string,
+  child = false,
+  stage?: ShellRetryStage,
+) {
   const fixture = setup(child)
   const shell = '/bin/bash'
   const exactKey = await exactShellKey(command, shell)
   for (const part of fixture.content.parts) {
     Object.assign(part, {
       input: { ...part.input, cmd: command, retry: { jobId: '1' } },
-      approvalRetryReview: { shell, exactKey },
+      approvalRetryReview: { shell, exactKey, ...(stage && { stage }) },
     })
   }
   return { ...fixture, exactKey }
@@ -130,14 +137,15 @@ describe('permanent agent approvals', () => {
     const { ctx, byId, stream, state, content } = await retryRequest(
       'npm view react | head',
       true,
+      { command: 'npm view react ', index: 0, operator: '|', exitCode: 1 },
     )
     Object.assign(byId.get('agent')!, { autoApprove: { shell: ['git status'] } })
     await approveTool(ctx, {
       ...permanentDecision,
-      rememberAgent: { ...permanentDecision.rememberAgent, values: ['npm view', 'head'] },
+      rememberAgent: { ...permanentDecision.rememberAgent, values: ['npm view'] },
     })
     expect(byId.get('agent')?.autoApprove).toEqual({
-      shell: ['git status', 'npm view', 'head'],
+      shell: ['git status', 'npm view'],
     })
     expect(state.toolApprovals).toEqual({})
     expect(content.parts).toMatchObject([
@@ -146,7 +154,7 @@ describe('permanent agent approvals', () => {
     ])
     const future = { ...stream, sessionId: 'another-chat' } as unknown as Doc<'streams'>
     expect((await streamApprovalPolicy(ctx, future)).approvals?.shell)
-      .toEqual(['git status', 'npm view', 'head'])
+      .toEqual(['git status', 'npm view'])
   })
 
   test('stores the verified absolute path and preserves existing agent grants', async () => {
@@ -367,28 +375,29 @@ describe('approval notification responses', () => {
     })
   })
 
-  test('remembers each stage of a child retry without resolving another request', async () => {
+  test('remembers the failed stage of a child retry without resolving another request', async () => {
     const { ctx, session, notification, state, content } = await retryRequest(
       'npm view react | head',
       true,
+      { command: 'npm view react ', index: 0, operator: '|', exitCode: 1 },
     )
     const item = await withApprovalActions(ctx, notification)
     expect(item.approvalActions[1]).toMatchObject({
       action: 'allow-session',
-      details: { values: ['npm view', 'head'] },
+      details: { values: ['npm view'] },
     })
     expect(await respondApproval(ctx, {
       notificationId: notification._id,
       action: 'allow-session',
     })).toBe('applied')
-    expect(state.toolApprovals).toEqual({ shell: ['npm view', 'head'] })
+    expect(state.toolApprovals).toEqual({ shell: ['npm view'] })
     expect(content.parts).toMatchObject([
       { state: 'approval-responded', approval: { approved: true } },
       { state: 'approval-requested' },
     ])
     Object.assign(session, { workspace: { workspaceId: 'another-workspace' } })
     expect(await getApprovals(ctx, 'child' as never)).toMatchObject({
-      shell: ['npm view', 'head'],
+      shell: ['npm view'],
     })
     expect(await getApprovals(ctx, 'another-chat' as never)).toEqual({})
   })
@@ -397,7 +406,12 @@ describe('approval notification responses', () => {
     '%s resolves an exact retry with the requested memory',
     async (action) => {
       const command = 'printf ready > status'
-      const { ctx, notification, state, content, exactKey } = await retryRequest(command)
+      const { ctx, notification, state, content, exactKey } = await retryRequest(
+        command,
+        true,
+      )
+      const legacyKey = await exactShellKey('printf old > status', '/bin/bash')
+      Object.assign(state.toolApprovals, { shellExact: [legacyKey] })
       const item = await withApprovalActions(ctx, notification)
       expect(item.approvalActions[1]?.details?.values).toEqual([command])
       await respondApproval(ctx, { notificationId: notification._id, action })
@@ -405,9 +419,31 @@ describe('approval notification responses', () => {
         state: 'approval-responded',
         approval: { approved: true },
       })
-      expect(state.toolApprovals).toEqual(
-        action === 'allow' ? {} : { shellExact: [exactKey] },
-      )
+      const remembered = action === 'allow-session'
+      expect(state.toolApprovals).toEqual({
+        shellExact: remembered ? [legacyKey, exactKey] : [legacyKey],
+      })
+      const args = { sessionId: notification.sessionId! }
+      const permissions = await getPermissions(ctx, args)
+      expect(permissions?.exactCommands).toEqual([
+        { key: legacyKey, details: undefined },
+        ...(remembered
+          ? [{ key: exactKey, details: { command, shell: '/bin/bash' } }]
+          : []),
+      ])
+      const outsider = { ...(ctx as object), userId: 'outsider' } as never
+      expect(await getPermissions(outsider, args)).toBeNull()
+
+      await revokeApproval(ctx, { ...args, list: 'shellExact', value: legacyKey })
+      if (remembered) {
+        expect((await getPermissions(ctx, args))?.exactCommands).toEqual([
+          { key: exactKey, details: { command, shell: '/bin/bash' } },
+        ])
+        await revokeApproval(ctx, { ...args, list: 'shellExact', value: exactKey })
+      }
+      expect((await getPermissions(ctx, args))?.exactCommands).toEqual([])
+      expect((await getState(ctx, args.sessionId))?.exactShellDetails).toBeUndefined()
+      expect((await getApprovals(ctx, 'child' as never)).shellExact).toEqual([])
     },
   )
 

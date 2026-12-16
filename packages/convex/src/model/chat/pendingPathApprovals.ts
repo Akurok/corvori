@@ -21,6 +21,7 @@ export type PendingPart = {
   approvalPaths?: string[]
   approvalAgentPaths?: string[]
   approvalCheckPaths?: string[]
+  approvalShellReview?: unknown
   scriptId?: string
 }
 

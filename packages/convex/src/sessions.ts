@@ -8,7 +8,7 @@ import * as SessionFiles from './model/session/sessionFiles'
 import * as Sessions from './model/session/sessions'
 import * as SessionState from './model/session/state'
 import * as SessionTitles from './model/session/title'
-import { approvalModeValidator } from './validators/approvals'
+import { approvalModeValidator, revokeSessionApprovalValidator } from './validators/approvals'
 import {
   confirmSessionProfileAvatarValidator,
   sessionProfileTargetValidator,
@@ -79,6 +79,16 @@ export const getLogUrls = authQuery({
 export const getState = authQuery({
   args: { sessionId: v.id('sessions') },
   handler: Sessions.getStateView,
+})
+
+export const getPermissions = authQuery({
+  args: { sessionId: v.id('sessions') },
+  handler: Sessions.getPermissions,
+})
+
+export const revokeApproval = authMutation({
+  args: revokeSessionApprovalValidator.fields,
+  handler: Sessions.revokeApproval,
 })
 
 export const update = authMutation({

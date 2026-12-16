@@ -11,8 +11,10 @@ const actions = (page: Page) =>
   picker(page).getByRole('group', { name: 'Approval actions' })
 const moreOptions = (page: Page) =>
   picker(page).getByRole('button', { name: 'More approval options' })
-const approvalMenu = (page: Page) =>
-  page.getByRole('dialog', { name: 'Remember approval' })
+const permissionsMenu = (page: Page) =>
+  page.getByRole('dialog', { name: 'Permissions', exact: true })
+const curlPermission = (page: Page) =>
+  permissionsMenu(page).getByRole('button', { name: 'Run curl outside the sandbox' })
 
 async function releaseApprovals(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event('release-approvals')))
@@ -122,6 +124,78 @@ test('displays the shared session alias in shell approvals', async ({ page }) =>
     .toBeVisible()
 })
 
+test('can remember a directory and an explicitly selected shell prefix together', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=child&combinedApproval')
+  await expect(picker(page)).toContainText('This command requests access to /work/outside.')
+  await expect(picker(page).getByRole('button', { name: /outside the sandbox/ })).toHaveCount(0)
+  await moreOptions(page).click()
+  const menu = permissionsMenu(page)
+  await expect(menu.getByText('/work/outside', { exact: true })).toBeVisible()
+  const command = curlPermission(page)
+  await expect(command).toHaveAttribute('aria-pressed', 'false')
+  await expect(menu.getByRole('button', { name: /outside the sandbox/ })).toHaveCount(1)
+  await command.click()
+  await expect(command).toHaveAttribute('aria-pressed', 'true')
+  expect(await mutations(page)).toEqual([])
+  await menu.getByRole('button', { name: 'Allow for session', exact: true }).click()
+  expect((await mutations(page))[0].args).toMatchObject({
+    toolCallId: 'first',
+    approved: true,
+    remember: 'paths',
+    shellPrefixes: ['curl'],
+  })
+  await resolveApproval(page)
+})
+
+test('discards command selection when More is dismissed and the main action only allows the path', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=child&combinedApproval')
+  const more = moreOptions(page)
+  const command = curlPermission(page)
+  await more.press('Enter')
+  await expect(command).toBeFocused()
+  await command.press('Enter')
+  await expect(command).toHaveAttribute('aria-pressed', 'true')
+  expect(await mutations(page)).toEqual([])
+  await command.press('Escape')
+  await expect(more).toBeFocused()
+  await more.press('Enter')
+  await expect(command).toHaveAttribute('aria-pressed', 'false')
+  await command.press('Escape')
+  await actions(page).press('1')
+  expect((await mutations(page))[0].args).toMatchObject({
+    toolCallId: 'first',
+    approved: true,
+  })
+  expect((await mutations(page))[0].args).not.toHaveProperty('shellPrefixes')
+  expect((await mutations(page))[0].args).not.toHaveProperty('remember')
+  await resolveApproval(page)
+})
+
+test('can allow an explicitly selected command once from More', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 650 })
+  await page.goto('/?fixture=subagent-approvals&id=child&combinedApproval')
+  await moreOptions(page).click()
+  const command = curlPermission(page)
+  await command.click()
+  await command.click()
+  await expect(command).toHaveAttribute('aria-pressed', 'false')
+  await command.click()
+  const allowOnce = permissionsMenu(page).getByRole('button', { name: 'Allow once', exact: true })
+  await expect(allowOnce).toBeInViewport({ ratio: 1 })
+  await command.press('Tab')
+  await expect(allowOnce).toBeFocused()
+  await allowOnce.press('Enter')
+  const [approval] = await mutations(page)
+  expect(approval.args).toMatchObject({
+    toolCallId: 'first',
+    approved: true,
+    shellPrefixes: ['curl'],
+  })
+  expect(approval.args).not.toHaveProperty('remember')
+  expect(approval.args).not.toHaveProperty('rememberAgent')
+  await resolveApproval(page)
+})
+
 test('previews network denials and scrolls the complete list without moving the actions off-screen', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 480 })
   await page.goto('/?fixture=subagent-approvals&id=child&retryDenials')
@@ -150,7 +224,7 @@ test('discloses the full path list and can save the verified paths permanently',
   await prompt.getByRole('button', { name: /Show all.*Paths requiring approval/ }).click()
   await expect(prompt.getByText(last, { exact: true })).toBeAttached()
   await moreOptions(page).click()
-  const menu = approvalMenu(page)
+  const menu = permissionsMenu(page)
   await expect(menu.getByText(last, { exact: true })).toBeAttached()
   await menu.getByRole('button', { name: 'Always allow this agent' }).click()
   expect((await mutations(page))[0].args).toMatchObject({
@@ -289,8 +363,9 @@ test('remembers a local approval through the shared parent policy', async ({ pag
   const details = moreOptions(page)
   await expect(details).toHaveAttribute('aria-expanded', 'false')
   await details.press('Enter')
-  const menu = approvalMenu(page)
+  const menu = permissionsMenu(page)
   await expect(menu.getByText('git push', { exact: true })).toBeVisible()
+  await expect(menu.getByRole('button', { name: 'Allow once', exact: true })).toBeVisible()
   expect(await mutations(page)).toEqual([])
   await menu.getByRole('button', { name: 'Allow for session' }).click()
   await expect(picker(page)).toContainText('git push origin second')
@@ -508,9 +583,29 @@ test('keeps the fullscreen draft open until the user chooses to review', async (
 test('remembering a path skips the overlapping pending prompt', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child&pathOverlap')
   await moreOptions(page).click()
-  await approvalMenu(page).getByRole('button', { name: 'Allow for session' }).click()
+  await permissionsMenu(page).getByRole('button', { name: 'Allow for session' }).click()
   await expect(picker(page)).toContainText('git push origin first')
   await resolveApproval(page)
   await expect(picker(page)).toHaveCount(0)
   expect((await mutations(page))[0].args.remember).toBe('paths')
+})
+
+test('scrolls long session permission lists inside their dialogs', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 480 })
+  await page.goto('/?fixture=subagent-approvals&id=parent&sessionPermissions&delayedApprovals')
+
+  for (const [title, last] of [
+    ['Allowed Commands', 'command-13'],
+    ['Allowed Paths', '/work/outside/path-13.txt'],
+  ] as const) {
+    await page.getByRole('button', { name: title }).click()
+    const dialog = page.getByRole('dialog', { name: title })
+    const entry = dialog.getByRole('button', { name: `Remove approval for ${last}` })
+    await expect(entry).not.toBeInViewport()
+    await entry.scrollIntoViewIfNeeded()
+    await expect(entry).toBeInViewport({ ratio: 1 })
+    await expect(dialog).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('heading', { name: title })).toBeInViewport({ ratio: 1 })
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  }
 })
