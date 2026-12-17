@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { ChatAlert } from './chat-alert'
 import { SlowModeLabel } from './chat-countdowns'
@@ -155,11 +155,15 @@ export function ChatSessionView({
   const avatarSize = useAvatarSize()
   const showBackgrounds = useSettings()?.messageBackgrounds
     ?? DEFAULT_SETTINGS.messageBackgrounds
-  const messageStyle = {
-    width: columnWidth(chatWidth, '%'),
-    '--message-column-margin': columnMargin(chatWidth),
-    ...avatarVars(avatarSize),
-  } as React.CSSProperties
+  const messageStyle = useMemo(
+    () =>
+      ({
+        width: columnWidth(chatWidth, '%'),
+        '--message-column-margin': columnMargin(chatWidth),
+        ...avatarVars(avatarSize),
+      }) as React.CSSProperties,
+    [chatWidth, avatarSize],
+  )
 
   const hasPrompts = useAgentPrompts().messages.length > 0
 
@@ -313,17 +317,62 @@ export function ChatSessionView({
     }
   }, [onStop, showDock, showInteractionPicker])
 
-  const toolbar: ChatToolbarProps = {
-    showScroll: !isAtBottom,
-    activity: hasActivity,
-    onScrollToBottom: pinToBottom,
-    pinnable: !isEditing,
-    pinned: isPinned,
-    onPinChange: setPinned,
-    editing: isEditing,
-    onEditSave: editCtx?.onSave,
-    onEditCancel: editCtx?.onCancel,
-  }
+  const handleFollowToBottom = useCallback(() => {
+    messageListRef.current?.followToBottom()
+  }, [])
+
+  const toolbar: ChatToolbarProps = useMemo(
+    () => ({
+      showScroll: !isAtBottom,
+      activity: hasActivity,
+      onScrollToBottom: pinToBottom,
+      pinnable: !isEditing,
+      pinned: isPinned,
+      onPinChange: setPinned,
+      editing: isEditing,
+      onEditSave: editCtx?.onSave,
+      onEditCancel: editCtx?.onCancel,
+    }),
+    [
+      isAtBottom,
+      hasActivity,
+      pinToBottom,
+      isEditing,
+      isPinned,
+      editCtx?.onSave,
+      editCtx?.onCancel,
+    ],
+  )
+
+  const commandAvailability = useMemo(
+    () => ({
+      hasActiveSession: true,
+      hasActiveAgent,
+    }),
+    [hasActiveAgent],
+  )
+
+  const composerMode = useMemo(
+    () => ({
+      value: mode,
+      set: setMode,
+    }),
+    [mode, setMode],
+  )
+
+  const composerApproval = useMemo(
+    () => ({
+      value: approval.mode,
+      available: canApproveTools,
+      toggle: approval.toggleMode,
+    }),
+    [approval.mode, canApproveTools, approval.toggleMode],
+  )
+
+  const typingNames = useMemo(
+    () => typingUsers.map((user) => user.name),
+    [typingUsers],
+  )
 
   const reviewAction = showReviewAction && (
     <ReviewApprovalButton
@@ -392,7 +441,7 @@ export function ChatSessionView({
               <div className='flex h-4 w-full min-w-0 items-center'>
                 <ActivityIndicator
                   className='pl-2'
-                  names={typingUsers.map((user) => user.name)}
+                  names={typingNames}
                   agent={isOngoingStream(status)
                     ? {
                       name: activeAgentName ?? 'Agent',
@@ -430,7 +479,7 @@ export function ChatSessionView({
                     title={session?.title}
                     status={status}
                     onStop={onStop}
-                    onScrollToBottom={() => messageListRef.current?.followToBottom()}
+                    onScrollToBottom={handleFollowToBottom}
                   />
                 )}
                 {review.showApproval && review.request && (
@@ -478,29 +527,16 @@ export function ChatSessionView({
                       onRunCommand={onRunCommand}
                       onContinueAgent={onContinueAgent}
                       canContinueAgent={hasActiveAgent && status === 'ready'}
-                      commandAvailability={{
-                        hasActiveSession: true,
-                        hasActiveAgent,
-                      }}
+                      commandAvailability={commandAvailability}
                       activeAgentName={activeAgentName}
                       startContent={
                         <ComposerToolbar
                           fallbackAgent={activeAgentDisplay}
-                          mode={{
-                            value: mode,
-                            set: setMode,
-                          }}
-                          approval={{
-                            value: approval.mode,
-                            available: canApproveTools,
-                            toggle: approval.toggleMode,
-                          }}
+                          mode={composerMode}
+                          approval={composerApproval}
                         />
                       }
-                      mode={{
-                        value: mode,
-                        set: setMode,
-                      }}
+                      mode={composerMode}
                       onContentChange={handleContentChange}
                       notice={
                         <>

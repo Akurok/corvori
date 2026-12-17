@@ -50,8 +50,8 @@ const [MessageHighlightElementsContext, useMessageHighlightElements] =
 
 export { useMessageHighlightElements }
 
-const [HighlightRegistryVersionContext, useHighlightRegistryVersion] =
-  createOptionalContext<number>()
+const [HighlightRegistryListenersContext, useHighlightRegistryListeners] =
+  createOptionalContext<RefObject<Set<() => void>>>()
 
 /** Targets the block a row renders, falling back to the whole message. */
 export function highlightTargetForRow(
@@ -215,8 +215,8 @@ export function MessageHighlightProvider({
 }) {
   const [trackedSessionId, setTrackedSessionId] = useState(sessionId)
   const [target, setTarget] = useState<HighlightSelection | null>(null)
-  const [registryVersion, setRegistryVersion] = useState(0)
   const elementsRef = useRef<HighlightElements>(new Map())
+  const registryListenersRef = useRef<Set<() => void>>(new Set())
 
   if (trackedSessionId !== sessionId) {
     setTrackedSessionId(sessionId)
@@ -226,12 +226,12 @@ export function MessageHighlightProvider({
   const registerElement = useCallback(
     (target: HighlightTarget, element: HTMLElement) => {
       elementsRef.current.set(element, target)
-      setRegistryVersion((version) => version + 1)
+      for (const listener of registryListenersRef.current) listener()
 
       return () => {
         if (elementsRef.current.get(element) !== target) return
         elementsRef.current.delete(element)
-        setRegistryVersion((version) => version + 1)
+        for (const listener of registryListenersRef.current) listener()
       }
     },
     [],
@@ -275,9 +275,9 @@ export function MessageHighlightProvider({
   return (
     <MessageHighlightContext.Provider value={value}>
       <MessageHighlightElementsContext value={elementsRef}>
-        <HighlightRegistryVersionContext value={registryVersion}>
+        <HighlightRegistryListenersContext value={registryListenersRef}>
           {children}
-        </HighlightRegistryVersionContext>
+        </HighlightRegistryListenersContext>
       </MessageHighlightElementsContext>
     </MessageHighlightContext.Provider>
   )
@@ -323,8 +323,19 @@ function useHighlightRects(
   }: MessageHighlightLayerProps,
 ) {
   const elementsRef = useMessageHighlightElements()
-  const registryVersion = useHighlightRegistryVersion()
+  const registryListenersRef = useHighlightRegistryListeners()
+  const [registryVersion, setRegistryVersion] = useState(0)
   const [rects, setRects] = useState<HighlightRect[]>([])
+
+  useLayoutEffect(() => {
+    if (!selection || !registryListenersRef) return
+    const listeners = registryListenersRef.current
+    const onChange = () => setRegistryVersion((version) => version + 1)
+    listeners.add(onChange)
+    return () => {
+      listeners.delete(onChange)
+    }
+  }, [registryListenersRef, selection])
   const usesRowRanges = selection
     && ('messageIds' in selection || 'workId' in selection)
   const target = usesRowRanges ? detachedHeader : selection

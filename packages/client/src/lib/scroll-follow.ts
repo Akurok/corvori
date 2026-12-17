@@ -1,4 +1,4 @@
-import { ScrollFrameLoop, followDelta } from './scroll-animation'
+import { followDelta, ScrollFrameLoop } from './scroll-animation'
 import { preserveLayoutPosition } from './scroll-layout'
 import type { ScrollTarget } from './scroll-target'
 
@@ -27,6 +27,22 @@ export class FollowAnimation {
     this.loop.start(this.tick)
   }
 
+  /** Resumes the parked frame loop when content or viewport geometry changes. */
+  wake() {
+    if (this.loop.active || !this.options.running()) return
+    const target = this.options.target()
+    if (!target) return
+    if (!this.options.conditional()) {
+      const bottom = Math.max(
+        0,
+        target.getScrollHeight() - target.getClientHeight(),
+      )
+      if (bottom - target.getScrollTop() <= 0.5) return
+    }
+    this.lastTime = 0
+    this.loop.start(this.tick)
+  }
+
   cancel() {
     this.layoutPosition?.cancel()
     this.loop.cancel()
@@ -41,10 +57,9 @@ export class FollowAnimation {
     const target = this.options.target()
     if (!target || !heightShrank) return
 
-    const distance =
-      target.getScrollHeight() -
-      target.getClientHeight() -
-      target.getScrollTop()
+    const distance = target.getScrollHeight()
+      - target.getClientHeight()
+      - target.getScrollTop()
     if (distance > 1) return
 
     this.holdBottomThroughLayout()
@@ -61,6 +76,7 @@ export class FollowAnimation {
       pending,
       done: () => {
         this.layoutPosition = null
+        this.wake()
       },
     })
     return this.layoutPosition.cancel
@@ -72,7 +88,6 @@ export class FollowAnimation {
       return
     }
     this.lastTime = 0
-    this.loop.next()
   }
 
   private tick = () => {

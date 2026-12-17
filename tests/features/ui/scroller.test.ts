@@ -8,11 +8,18 @@ setupDom()
 let scroller: Scroller
 let content: HTMLDivElement
 let scrollHeight: number
+let clientHeight: number
 let mutate: () => void
 let resize: () => void
 let intersect: () => void
 let scrollFrame: FrameRequestCallback | null
 let restore: () => void
+
+function flushScrollFrame() {
+  const frame = scrollFrame
+  scrollFrame = null
+  frame?.(performance.now())
+}
 
 function mockContentObservers() {
   const originalMutation = globalThis.MutationObserver
@@ -86,9 +93,11 @@ function mockScrollObservers() {
 beforeEach(async () => {
   content = document.createElement('div')
   scrollHeight = 2000
+  clientHeight = 800
+  scrollFrame = null
   Object.defineProperties(content, {
     scrollHeight: { get: () => scrollHeight },
-    clientHeight: { value: 800 },
+    clientHeight: { get: () => clientHeight },
   })
   restore = mockScrollObservers()
   scroller = new Scroller({ bottomInset: 200 })
@@ -239,6 +248,76 @@ describe('following streamed output', () => {
     content.scrollTop = 1200
     content.dispatchEvent(new Event('scroll'))
     expect(scroller.autoScrolling).toBe(true)
+  })
+
+  test('parks animation frames at the bottom and wakes on content, layout, and viewport changes', async () => {
+    scroller.setImmediate(true)
+    intersect()
+    await Promise.resolve()
+
+    // Initial frame sees distance === 0 and parks without scheduling another rAF
+    expect(scrollFrame).not.toBeNull()
+    flushScrollFrame()
+    expect(scrollFrame).toBeNull()
+    expect(scroller.autoScrolling).toBe(true)
+
+    // Unrelated DOM mutation without height growth does not schedule an idle frame
+    mutate()
+    expect(scrollFrame).toBeNull()
+
+    // Content growth wakes follow, advances to bottom, and parks again
+    scrollHeight += 240
+    resize()
+    expect(scrollFrame).not.toBeNull()
+    flushScrollFrame()
+    expect(content.scrollTop).toBe(1440)
+    expect(scrollFrame).toBeNull()
+
+    // Virtual row height commit wakes parked follow
+    scrollHeight += 120
+    scroller.syncLayoutPosition()
+    expect(scrollFrame).not.toBeNull()
+    flushScrollFrame()
+    expect(content.scrollTop).toBe(1560)
+    expect(scrollFrame).toBeNull()
+
+    // Viewport shrink wakes parked follow even when scrollHeight is unchanged
+    clientHeight = 600
+    resize()
+    expect(scrollFrame).not.toBeNull()
+    flushScrollFrame()
+    expect(content.scrollTop).toBe(1760)
+    expect(scrollFrame).toBeNull()
+  })
+
+  test('parks conditional follow at bottom and wakes when new content arrives', async () => {
+    scroller.setImmediate(true)
+    intersect()
+    await Promise.resolve()
+    flushScrollFrame()
+
+    let ready = false
+    let settled = false
+    scroller.onSettle = () => {
+      settled = true
+    }
+    scroller.scrollUntilCondition(() => ready)
+
+    // Parks at bottom when the stop condition is not met yet
+    flushScrollFrame()
+    expect(scrollFrame).toBeNull()
+    expect(settled).toBe(false)
+    expect(scroller.autoScrolling).toBe(true)
+
+    // New content wakes conditional follow and settles once the condition passes
+    scrollHeight += 200
+    ready = true
+    resize()
+    expect(scrollFrame).not.toBeNull()
+    flushScrollFrame()
+    expect(settled).toBe(true)
+    expect(scroller.autoScrolling).toBe(false)
+    expect(scrollFrame).toBeNull()
   })
 })
 

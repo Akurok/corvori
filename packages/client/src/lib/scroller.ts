@@ -1,10 +1,7 @@
 import { ScrollBindings } from './scroll-bindings'
 import { ScrollCoordinator } from './scroll-coordinator'
 import { FollowAnimation } from './scroll-follow'
-import {
-  type ScrollLayoutAnchor,
-  preserveLayoutPosition,
-} from './scroll-layout'
+import { preserveLayoutPosition, type ScrollLayoutAnchor } from './scroll-layout'
 import type { AutoScrollerOptions } from './scroll-options'
 import type { ScrollTarget } from './scroll-target'
 
@@ -58,8 +55,7 @@ export class Scroller {
   private _immediate = false
   private _manualScrollActive = false
   private _userScrollIntent: 'up' | 'down' | null = null
-  private layoutPosition: ReturnType<typeof preserveLayoutPosition> | null =
-    null
+  private layoutPosition: ReturnType<typeof preserveLayoutPosition> | null = null
   onSettle: (() => void) | null = null
   onFollowRelease: (() => void) | null = null
   onPositionChange: ((autoScrolling: boolean) => void) | null = null
@@ -76,19 +72,17 @@ export class Scroller {
         return true
       },
       canIdle: () =>
-        this._enabled &&
-        !this.scrollLock &&
-        !this._manualScrollActive &&
-        this._userScrollIntent !== 'up',
+        this._enabled
+        && !this.scrollLock
+        && !this._manualScrollActive
+        && this._userScrollIntent !== 'up',
       release: () => {
         this.isFollowing = false
         this._updateOverflowAnchor()
       },
       immediate: () => this._immediate,
-      rate:
-        1 / (options.followTimeConstantMs ?? DEFAULT_FOLLOW_TIME_CONSTANT_MS),
-      speed:
-        options.maxFollowSpeedPxPerMs ?? DEFAULT_MAX_FOLLOW_SPEED_PX_PER_MS,
+      rate: 1 / (options.followTimeConstantMs ?? DEFAULT_FOLLOW_TIME_CONSTANT_MS),
+      speed: options.maxFollowSpeedPxPerMs ?? DEFAULT_MAX_FOLLOW_SPEED_PX_PER_MS,
     })
     this.coordinator = options.coordinator ?? new ScrollCoordinator()
     this._enabled = options.enabled ?? true
@@ -109,6 +103,7 @@ export class Scroller {
     this._compensateBottomInset(value - this._bottomInset)
     this._bottomInset = value
     this.bindings?.setBottomInset(value)
+    if (this.isFollowing) this.animation.wake()
   }
 
   /** Preserves a visible tail after its bottom padding has grown in the DOM. */
@@ -179,8 +174,8 @@ export class Scroller {
     const target = this.target
     if (!target) return
     if (
-      this.scrollLock &&
-      target.getScrollHeight() <= target.getClientHeight()
+      this.scrollLock
+      && target.getScrollHeight() <= target.getClientHeight()
     ) {
       this.scrollLock = false
       this._updateOverflowAnchor()
@@ -265,8 +260,7 @@ export class Scroller {
 
     const viewportRect = target.getViewportRect()
     const elementRect = element.getBoundingClientRect()
-    const elementScrollTop =
-      target.getScrollTop() + (elementRect.top - viewportRect.top)
+    const elementScrollTop = target.getScrollTop() + (elementRect.top - viewportRect.top)
     const targetScrollTop = Math.max(0, elementScrollTop - topPadding)
 
     this._userScrollIntent = 'up'
@@ -307,13 +301,13 @@ export class Scroller {
   private _ownsScroll = () => {
     if (this.coordinator.exclusive) return true
     return (
-      this.isFollowing &&
-      this._enabled &&
-      this.hasScrolled &&
-      !this.scrollLock &&
-      this._userScrollIntent !== 'up' &&
-      !this._manualScrollActive &&
-      !this._shiftInProgress
+      this.isFollowing
+      && this._enabled
+      && this.hasScrolled
+      && !this.scrollLock
+      && this._userScrollIntent !== 'up'
+      && !this._manualScrollActive
+      && !this._shiftInProgress
     )
   }
 
@@ -420,8 +414,7 @@ export class Scroller {
 
     const atBottom = getDistanceFromBottom(target) <= BOTTOM_EDGE_TOLERANCE
     const holdingBottom = this.layoutPosition?.anchor === 'bottom'
-    const layoutAnchor =
-      anchor ?? (atBottom || holdingBottom ? 'bottom' : 'top')
+    const layoutAnchor = anchor ?? (atBottom || holdingBottom ? 'bottom' : 'top')
 
     // An explicit toggle supersedes a saved position that is still settling.
     if (this.coordinator.kind === 'restore') this.coordinator.cancel()
@@ -450,6 +443,7 @@ export class Scroller {
     const position = this.layoutPosition
     if (position?.anchor === 'bottom') position.restore()
     this._syncFollowLayout()
+    if (this.isFollowing) this.animation.wake()
   }
 
   private _syncFollowLayout(heightShrank?: boolean) {
@@ -517,10 +511,10 @@ export class Scroller {
         intersect: () => {
           this.hasScrolled = true
           if (
-            this._enabled &&
-            !this._shiftInProgress &&
-            !this._manualScrollActive &&
-            this._userScrollIntent !== 'up'
+            this._enabled
+            && !this._shiftInProgress
+            && !this._manualScrollActive
+            && this._userScrollIntent !== 'up'
           ) {
             this.scrollLock = false
             this._updateOverflowAnchor()
@@ -541,6 +535,9 @@ export class Scroller {
           }
           if (!this.hasScrolled) {
             this.scrollToBottomImmediate()
+            if (this.isFollowing && this._stopCondition !== null) {
+              this.animation.wake()
+            }
             return
           }
           this._unlockIfContentFits()
@@ -548,17 +545,20 @@ export class Scroller {
             this.onPositionChange?.(this.autoScrolling)
             return
           }
-          const shouldFollowContent =
-            this._enabled &&
-            !this._manualScrollActive &&
-            !this.scrollLock &&
-            !this.isFollowing &&
-            !this._shiftInProgress
+          const shouldFollowContent = this._enabled
+            && !this._manualScrollActive
+            && !this.scrollLock
+            && !this.isFollowing
+            && !this._shiftInProgress
           if (shouldFollowContent) {
             this.lockScroll()
           }
           this._syncFollowLayout(heightShrank)
+          if (this.isFollowing) this.animation.wake()
           this.onPositionChange?.(this.autoScrolling)
+        },
+        viewportResize: () => {
+          if (this.isFollowing) this.animation.wake()
         },
         movement: ({
           scrollingUp,
@@ -583,7 +583,10 @@ export class Scroller {
           }
 
           // Ignore up detection caused by shrinking content or a viewport resize
-          if (heightShrank || viewportChanged) return
+          if (heightShrank || viewportChanged) {
+            if (this.isFollowing) this.animation.wake()
+            return
+          }
 
           if (this.isFollowing && scrollingUp && this._stopCondition === null) {
             this.onFollowRelease?.()
@@ -594,17 +597,20 @@ export class Scroller {
           const nearBottom = getDistanceFromBottom(t) < FOLLOW_RESUME_DISTANCE
 
           if (
-            !this.isFollowing &&
-            !this.scrollLock &&
-            scrollingUp &&
-            !nearBottom
+            !this.isFollowing
+            && !this.scrollLock
+            && scrollingUp
+            && !nearBottom
           ) {
             this.onFollowRelease?.()
             this.scrollLock = true
             return
           }
 
-          if (this.isFollowing) return
+          if (this.isFollowing) {
+            this.animation.wake()
+            return
+          }
 
           // A reveal can scroll down after explicitly releasing follow.
           if (nearBottom && scrollingDown && this._userScrollIntent !== 'up') {
@@ -612,10 +618,9 @@ export class Scroller {
           }
         },
         start: (target) => {
-          const expansionTrigger =
-            this.keepFollowingOnLayout &&
-            target instanceof Element &&
-            target.closest('button[aria-expanded]')
+          const expansionTrigger = this.keepFollowingOnLayout
+            && target instanceof Element
+            && target.closest('button[aria-expanded]')
           if (expansionTrigger && this.contentEl?.contains(expansionTrigger)) {
             return
           }

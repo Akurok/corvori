@@ -4,6 +4,10 @@ export class ScrollFrameLoop {
   private generation = 0
   private callback: (() => void) | null = null
 
+  get active() {
+    return this.frame !== null
+  }
+
   start(callback: () => void) {
     this.cancel()
     this.callback = callback

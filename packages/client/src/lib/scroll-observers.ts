@@ -6,13 +6,23 @@ export function observeScrollContent(
   content: HTMLElement,
   sentinel: HTMLElement,
   changed: (heightShrank?: boolean) => void,
+  onViewportResize?: () => void,
 ) {
   let height = target.getScrollHeight()
+  let viewport = target.getClientHeight()
   const notify = (notifyUnchanged: boolean) => {
     const next = target.getScrollHeight()
-    if (next === height && !notifyUnchanged) return
+    const nextViewport = target.getClientHeight()
+    const heightChanged = next !== height
+    const viewportChanged = nextViewport !== viewport
+    if (!heightChanged && !viewportChanged && !notifyUnchanged) return
     const heightShrank = next < height
     height = next
+    viewport = nextViewport
+    if (!heightChanged && viewportChanged && !notifyUnchanged) {
+      onViewportResize?.()
+      return
+    }
     changed(heightShrank)
   }
 
@@ -29,8 +39,9 @@ export function observeScrollContent(
 
   const resize = new ResizeObserver(() => notify(false))
   resize.observe(content)
-  for (const child of Array.from(content.children))
+  for (const child of Array.from(content.children)) {
     if (child !== sentinel) resize.observe(child)
+  }
 
   return () => {
     mutations.disconnect()
@@ -84,8 +95,7 @@ export function observeScrollInput(
     direction(direction: 1 | -1): void
   },
 ) {
-  const isTouch = (event: Event) =>
-    (event as PointerEvent).pointerType === 'touch'
+  const isTouch = (event: Event) => (event as PointerEvent).pointerType === 'touch'
   const start = (event: Event) => {
     if (!isTouch(event)) callbacks.start(event.target)
   }

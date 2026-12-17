@@ -1,5 +1,5 @@
 import { safeWindow } from '@/lib/utils'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 type ScrollerOptions = {
   container: Window | HTMLElement | undefined | null
@@ -39,7 +39,6 @@ const scrollCancelEvents = [
 
 const NEAR_BOTTOM_THRESHOLD = 20
 const MIN_SCROLL_DELTA = 5
-const INITIAL_BOTTOM_DISTANCE = 0
 
 /** Resolves sticky bottom state from position while preserving active follows. */
 export function nextStickyBottomState({
@@ -133,22 +132,22 @@ export function useAtBottomSticky(
   const resetKey = options.resetKey
   const [trackedResetKey, setTrackedResetKey] = useState(resetKey)
   const [isStuck, setIsStuck] = useState(true)
-  const [distanceFromBottom, setDistanceFromBottom] = useState(
-    INITIAL_BOTTOM_DISTANCE,
-  )
+  const isStuckRef = useRef(true)
   const onReachBottomRef = useRef(onReachBottom)
   const releasedRef = useRef(false)
 
   if (trackedResetKey !== resetKey) {
     setTrackedResetKey(resetKey)
     if (!isStuck) setIsStuck(true)
-    if (distanceFromBottom !== INITIAL_BOTTOM_DISTANCE) {
-      setDistanceFromBottom(INITIAL_BOTTOM_DISTANCE)
-    }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    isStuckRef.current = isStuck
+  }, [isStuck])
+
+  useLayoutEffect(() => {
     releasedRef.current = false
+    isStuckRef.current = true
   }, [resetKey])
 
   useEffect(() => {
@@ -160,7 +159,6 @@ export function useAtBottomSticky(
       const { distFromBottom, contentFits } = getScrollMetrics(e)
       const reservedInset = bottomInset + extraBottomInset
       const visibleDistance = Math.max(0, distFromBottom - reservedInset)
-      setDistanceFromBottom(visibleDistance)
       const atBottom = visibleDistance < NEAR_BOTTOM_THRESHOLD
 
       if (releasedRef.current) {
@@ -169,18 +167,19 @@ export function useAtBottomSticky(
         releasedRef.current = false
       }
 
-      setIsStuck((prev) => {
-        const next = nextStickyBottomState({
-          isStuck: prev,
-          distanceFromBottom: distFromBottom,
-          unstickDistance,
-          autoScrolling,
-          suspended,
-          bottomInset: reservedInset,
-        })
-        if (next && !prev) onReachBottomRef.current?.()
-        return next
+      const prev = isStuckRef.current
+      const next = nextStickyBottomState({
+        isStuck: prev,
+        distanceFromBottom: distFromBottom,
+        unstickDistance,
+        autoScrolling,
+        suspended,
+        bottomInset: reservedInset,
       })
+      if (next === prev) return
+      isStuckRef.current = next
+      if (next) onReachBottomRef.current?.()
+      setIsStuck(next)
     },
     [bottomInset, unstickDistance, suspended],
   )
@@ -188,10 +187,12 @@ export function useAtBottomSticky(
   const release = useCallback(() => {
     if (suspended) return
     releasedRef.current = true
+    if (!isStuckRef.current) return
+    isStuckRef.current = false
     setIsStuck(false)
   }, [suspended])
 
-  return { isAtBottom: isStuck, distanceFromBottom, onScroll, release }
+  return { isAtBottom: isStuck, onScroll, release }
 }
 
 export function useScrollToId(id?: string, smooth = false) {

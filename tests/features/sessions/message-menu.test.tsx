@@ -6,14 +6,14 @@ import { CopyMenu, DeleteMenu, EditMenu } from '@/components/chat/messages/conte
 import { getMessageContextMenuState, type GroupScope, textBlockHighlight } from '@/components/chat/messages/context-menu/message-menu-state'
 import { resolveMessageTarget, TargetActions } from '@/components/chat/messages/context-menu/target-actions'
 import { useMenuHighlight } from '@/components/chat/messages/context-menu/use-menu-highlight'
-import { type HighlightSelection, MessageHighlightProvider, useMessageHighlight } from '@/components/chat/messages/message-highlight-context'
+import { type HighlightSelection, MessageHighlightLayer, MessageHighlightProvider, useMessageHighlight, useMessageHighlightRef } from '@/components/chat/messages/message-highlight-context'
 import { ContextMenu } from '@/components/ui/context-menu'
 import type { MessageRecord } from '@/lib/chat'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import type { UIMessage } from 'ai'
 import { afterEach, expect, test } from 'bun:test'
-import { act, type ReactNode } from 'react'
+import { act, type ReactNode, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { message, text, tool } from '~/tests/helpers/work-layout'
 import { setupReactDom } from '~/tests/setup/dom'
@@ -547,4 +547,106 @@ test('resolveMessageTarget captures the anchor element and TargetActions preview
   act(() => copyLinkBtn.focus())
   act(() => copyLinkBtn.blur())
   expect(previewEvents).toEqual([true, false])
+})
+
+test('MessageHighlightProvider skips provider re-renders on row registration when idle and still tracks active targets', () => {
+  const originalRaf = globalThis.requestAnimationFrame
+  const originalCancelRaf = globalThis.cancelAnimationFrame
+  const originalResizeObserver = globalThis.ResizeObserver
+  const frames: FrameRequestCallback[] = []
+  globalThis.requestAnimationFrame = (cb) => {
+    frames.push(cb)
+    return frames.length
+  }
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  try {
+    let siblingRenders = 0
+    let setHighlight: ((next: HighlightSelection | null) => void) | null = null
+    let setRowIds: ((next: string[]) => void) | null = null
+
+    function SiblingObserver() {
+      siblingRenders++
+      const ctx = useMessageHighlight()
+      setHighlight = (next) => ctx?.setTarget(next)
+      return null
+    }
+
+    function HighlightRow({ id }: { id: string }) {
+      const ref = useMessageHighlightRef(id)
+      return (
+        <div
+          ref={(el) => {
+            if (el) {
+              el.getBoundingClientRect = () => new DOMRect(10, 20, 100, 30)
+            }
+            return ref(el)
+          }}
+        >
+          {id}
+        </div>
+      )
+    }
+
+    function Harness() {
+      const [ids, setIds] = useState(['m1'])
+      const layerRoot = useRef<HTMLDivElement | null>(null)
+      setRowIds = setIds
+      return (
+        <div
+          ref={(el) => {
+            if (el) el.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400)
+            layerRoot.current = el
+          }}
+        >
+          <MessageHighlightLayer root={layerRoot} rows={[]} layoutVersion={0} />
+          {ids.map((id) => <HighlightRow key={id} id={id} />)}
+        </div>
+      )
+    }
+
+    container = document.body.appendChild(document.createElement('div'))
+    root = createRoot(container)
+    act(() => {
+      root?.render(
+        <MessageHighlightProvider>
+          <SiblingObserver />
+          <Harness />
+        </MessageHighlightProvider>,
+      )
+    })
+    expect(siblingRenders).toBe(1)
+
+    // Mounting and unmounting virtualized rows while idle must not re-render siblings
+    act(() => setRowIds?.(['m1', 'm2', 'm3']))
+    act(() => setRowIds?.(['m2']))
+    expect(siblingRenders).toBe(1)
+
+    // Activating a highlight for a not-yet-mounted row then mounting it renders the overlay
+    act(() => setHighlight?.({ messageId: 'm4', segmentIndex: null, groupIndex: null }))
+    expect(siblingRenders).toBe(2)
+
+    act(() => {
+      while (frames.length) frames.shift()?.(0)
+    })
+    expect(container.querySelector('[data-slot="message-highlight"]')).toBeNull()
+
+    act(() => setRowIds?.(['m2', 'm4']))
+    // Even with an active highlight, row registration must not re-render provider siblings
+    expect(siblingRenders).toBe(2)
+
+    act(() => {
+      while (frames.length) frames.shift()?.(0)
+    })
+    expect(container.querySelector('[data-slot="message-highlight"]')).not.toBeNull()
+  } finally {
+    globalThis.requestAnimationFrame = originalRaf
+    globalThis.cancelAnimationFrame = originalCancelRaf
+    globalThis.ResizeObserver = originalResizeObserver
+  }
 })
