@@ -1,14 +1,13 @@
+import { MAX_MCP_STDERR_CHARS, type McpConnection } from '@cv/core/types'
 import { mcpOperationTimeouts } from '@cv/core/types/mcp-operation'
+import { McpDiagnostics } from '@cv/sidecar/mcp/external/diagnostics'
 import { McpOperations } from '@cv/sidecar/mcp/external/operation'
 import { McpOperationStore } from '@cv/sidecar/mcp/external/operation-store'
 import { McpRegistry } from '@cv/sidecar/mcp/external/registry'
 import { afterEach, expect, test } from 'bun:test'
-import { readFile, readdir } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import {
-  operationFixture,
-  untilOperation,
-} from '~/tests/helpers/mcp-operations'
+import { operationFixture, untilOperation } from '~/tests/helpers/mcp-operations'
 import { mcpText } from '~/tests/helpers/mcp-result'
 
 const fixtures: Awaited<ReturnType<typeof operationFixture>>[] = []
@@ -98,13 +97,11 @@ test('cancellation reaches the server and late completion cannot overwrite it', 
     args: { delay: 300, ignoreCancel: true, cancelFile, dispatchFile },
   })
   await untilOperation(
-    async () =>
-      (await readFile(dispatchFile, 'utf8').catch(() => '')) === '1\n',
+    async () => (await readFile(dispatchFile, 'utf8').catch(() => '')) === '1\n',
   )
   await operations.cancel(input)
   await untilOperation(
-    async () =>
-      (await readFile(cancelFile, 'utf8').catch(() => '')) === 'cancelled\n',
+    async () => (await readFile(cancelFile, 'utf8').catch(() => '')) === 'cancelled\n',
   )
   await untilOperation(async () => registry.status(input.scope) === null)
   expect((await operations.status(input))?.state).toBe('cancelled')
@@ -122,8 +119,8 @@ test('cancellation before start creates a durable tombstone and prevents delayed
   )
   await untilOperation(
     async () =>
-      (await operations.status({ ...input, id: 'next' }))?.state ===
-      'completed',
+      (await operations.status({ ...input, id: 'next' }))?.state
+      === 'completed',
   )
   expect(
     JSON.parse(
@@ -269,4 +266,59 @@ test('journal pagination is stable when earlier entries are reclaimed between pa
   expect(second.items[0].id).toBe('b')
   const third = await operations.list(second.nextCursor, 1)
   expect(third.items[0].id).toBe('c')
+})
+
+test('incremental diagnostics redacts overlapping and split secrets and bounds output', () => {
+  const withSecrets = new McpDiagnostics({
+    apiKey: 'secret1_long',
+    secretEnv: { SHORT: 'secret1' },
+  } as unknown as McpConnection)
+  withSecrets.append('prefix secret1')
+  expect(withSecrets.stderr).toBe('prefix [redacted]')
+  withSecrets.append('_long suffix')
+  expect(withSecrets.stderr).toBe('prefix [redacted] suffix')
+  withSecrets.append(' secr')
+  expect(withSecrets.stderr).toBe('prefix [redacted] suffix [redacted]')
+  withSecrets.append('et1_long done')
+  expect(withSecrets.stderr).toBe('prefix [redacted] suffix [redacted] done')
+
+  const plain = new McpDiagnostics({} as McpConnection)
+  plain.append('a'.repeat(MAX_MCP_STDERR_CHARS + 50))
+  expect(plain.stderr.length).toBe(MAX_MCP_STDERR_CHARS)
+  expect(plain.stderr).toBe('a'.repeat(MAX_MCP_STDERR_CHARS))
+})
+
+test('read-only status and list do not wait behind in-flight store writes', async () => {
+  const { input, store, registry, limits } = await fixture()
+  const operations = new McpOperations(registry, store, limits)
+  await operations.cancel({ ...input, id: 'existing' })
+
+  let releaseSave!: () => void
+  const saveStarted = new Promise<void>((resolve) => {
+    const originalSave = store.save.bind(store)
+    store.save = async (record) => {
+      if (record.id === 'blocked-write') {
+        resolve()
+        await new Promise<void>((done) => {
+          releaseSave = done
+        })
+      }
+      return originalSave(record)
+    }
+  })
+
+  const pendingWrite = operations.cancel({ ...input, id: 'blocked-write' })
+  await saveStarted
+
+  // Must resolve while `blocked-write` is still stalled inside store.save().
+  const existing = await operations.status({ ...input, id: 'existing' })
+  expect(existing?.state).toBe('cancelled')
+  const listed = await operations.list(null, 10)
+  expect(listed.items.map((item) => item.id)).toEqual(['existing'])
+
+  releaseSave()
+  await pendingWrite
+  expect(
+    (await operations.status({ ...input, id: 'blocked-write' }))?.state,
+  ).toBe('cancelled')
 })

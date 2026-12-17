@@ -16,6 +16,17 @@ import { requireWorkspace, resolveExistingPath } from './workspace'
 
 const MAX_INDEX_FILES = 10_000
 const GLOB_IGNORES = ['**/.git/**', '**/node_modules/**']
+const INDEX_CACHE_TTL_MS = 2_000
+const MAX_INDEX_CACHE_ENTRIES = 32
+const PATH_COLLATOR = new Intl.Collator()
+
+type CachedIndex = {
+  expiresAt: number
+  listing: WorkspaceFileListing
+}
+
+const indexCache = new Map<string, CachedIndex>()
+const indexInflight = new Map<string, Promise<WorkspaceFileListing>>()
 
 export const listWorkspaceFilesSchema = z.object({
   sessionId: z.string(),
@@ -114,13 +125,50 @@ export async function listWorkspaceFilesByRoot(
   return indexFiles(root)
 }
 
+function cloneListing(listing: WorkspaceFileListing): WorkspaceFileListing {
+  return { files: listing.files.slice(), truncated: listing.truncated }
+}
+
+function storeIndexCache(root: string, listing: WorkspaceFileListing) {
+  const now = Date.now()
+  if (indexCache.size >= MAX_INDEX_CACHE_ENTRIES) {
+    for (const [key, entry] of indexCache) {
+      if (entry.expiresAt <= now) indexCache.delete(key)
+    }
+    while (indexCache.size >= MAX_INDEX_CACHE_ENTRIES) {
+      const oldest = indexCache.keys().next().value
+      if (oldest === undefined) break
+      indexCache.delete(oldest)
+    }
+  }
+  indexCache.set(root, { expiresAt: now + INDEX_CACHE_TTL_MS, listing })
+}
+
 async function indexFiles(root: string): Promise<WorkspaceFileListing> {
+  const cached = indexCache.get(root)
+  if (cached && cached.expiresAt > Date.now()) {
+    return cloneListing(cached.listing)
+  }
+
+  let pending = indexInflight.get(root)
+  if (!pending) {
+    pending = computeIndexFiles(root).finally(() => {
+      indexInflight.delete(root)
+    })
+    indexInflight.set(root, pending)
+  }
+  return cloneListing(await pending)
+}
+
+async function computeIndexFiles(root: string): Promise<WorkspaceFileListing> {
   const all = (await gitListFiles(root)) ?? (await globListFiles(root))
   const truncated = all.length > MAX_INDEX_FILES
-  const files = (truncated ? all.slice(0, MAX_INDEX_FILES) : all).sort((a, b) =>
-    a.localeCompare(b),
+  const files = (truncated ? all.slice(0, MAX_INDEX_FILES) : all).sort(
+    PATH_COLLATOR.compare,
   )
-  return { files, truncated }
+  const listing = { files, truncated }
+  storeIndexCache(root, listing)
+  return listing
 }
 
 /**
@@ -170,8 +218,7 @@ async function readTextLink(filename: string, path: string, mediaType: string) {
   ) {
     return skipped
   }
-  const { buffer, truncated } = await readFilePrefix(filename,
-    FILE_TEXT_MAX_BYTES)
+  const { buffer, truncated } = await readFilePrefix(filename, FILE_TEXT_MAX_BYTES)
   if (buffer.includes(0)) return skipped
   if (truncated) return { ...skipped, reason: WORKSPACE_TEXT_LIMIT_REASON }
 
@@ -191,7 +238,7 @@ async function listDirectoryLink(target: {
   const dirents = await readdir(target.absolutePath, { withFileTypes: true })
   const names = dirents
     .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
-    .sort((a, b) => a.localeCompare(b))
+    .sort(PATH_COLLATOR.compare)
   const truncated = names.length > MAX_DIR_ENTRIES
 
   return {
@@ -207,12 +254,19 @@ function gitListFiles(root: string): Promise<string[] | null> {
     const child = spawn(
       'git',
       ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-      { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 },
+      {
+        cwd: root,
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 10_000,
+      },
     )
 
-    let stdout = ''
+    const chunks: Buffer[] = []
     let failed = false
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
+    child.stdout.on('data', (chunk: Buffer) => {
+      chunks.push(chunk)
+    })
     child.on('error', () => {
       failed = true
       resolve(null)
@@ -220,6 +274,7 @@ function gitListFiles(root: string): Promise<string[] | null> {
     child.on('close', (code) => {
       if (failed) return
       if (code !== 0) return resolve(null)
+      const stdout = Buffer.concat(chunks).toString('utf8')
       resolve(stdout.split('\0').filter(Boolean))
     })
   })

@@ -21,8 +21,9 @@ async function skill(
 test('project discovery stays at its selected root and returns bounded, deterministic pages', async () => {
   const root = await createTempDirectory('project-skills-')
   try {
-    for (let i = 0; i < 43; i++)
+    for (let i = 0; i < 43; i++) {
       await skill(root, `skill-${String(i).padStart(3, '0')}`)
+    }
     await skill(path.join(root, 'nested'), 'nested-skill')
     await skill(path.join(root, '.claude'), 'other-skill')
     await mkdir(path.join(root, '.agents/skills/not-a-skill'), {
@@ -55,6 +56,13 @@ test('project discovery stays at its selected root and returns bounded, determin
     expect((await projectSkillCatalog(input)).fingerprint).not.toBe(
       first.fingerprint,
     )
+    // Immediate same-length rewrite must not serve stale cached metadata.
+    await skill(root, 'skill-042', 'Updated metadata')
+    const updated = await projectSkillCatalog({
+      ...input,
+      exactName: 'skill-042',
+    })
+    expect(updated.entries[0]?.description).toBe('Updated metadata')
     expect(
       (await projectSkillCatalog({ ...input, search: 'skill-04' })).entries,
     ).toHaveLength(3)

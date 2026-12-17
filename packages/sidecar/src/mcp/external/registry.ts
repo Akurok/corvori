@@ -10,9 +10,11 @@ import { assertToolkitRevision } from '../../toolkits/manifest'
 import { connectExternalClient } from './client'
 import { McpDiagnostics } from './diagnostics'
 import { discoverTools } from './discovery'
+import { sameRuntimeScope } from './operation-record'
 import { initializationContext, requestProtocol } from './protocol'
 
 type Entry = {
+  binding: string
   status: McpRuntimeStatus
   toolkitBinding?: McpConnection['toolkitBinding']
   fingerprint: string
@@ -68,14 +70,14 @@ export class McpRegistry {
     }
 
     this.fences.set(binding, { epoch, key: scope.key, at: Date.now() })
-    const older = this.list().filter(
-      (item) =>
-        item.scope.key !== scope.key && this.binding(item.scope) === binding,
-    )
+    const older: McpRuntimeScope[] = []
+    for (const entry of this.entries.values()) {
+      if (entry.status.scope.key !== scope.key && entry.binding === binding) {
+        older.push(entry.status.scope)
+      }
+    }
     await Promise.all(
-      older.map((item) =>
-        this.disconnect(item.scope, 'MCP connection replaced')
-      ),
+      older.map((item) => this.disconnect(item, 'MCP connection replaced')),
     )
     if (this.fences.get(binding)?.key !== scope.key) {
       throw new Error('MCP authorization was superseded')
@@ -141,18 +143,22 @@ export class McpRegistry {
       return this.view(existing)
     }
 
-    const active = [...this.entries.values()].filter(
-      (entry) => !['lost', 'closed'].includes(entry.status.state),
-    )
-    if (active.length >= this.maxConnections) {
+    let active = 0
+    for (const entry of this.entries.values()) {
+      if (entry.status.state !== 'lost' && entry.status.state !== 'closed') {
+        active++
+      }
+    }
+    if (active >= this.maxConnections) {
       throw new Error(
         'MCP connection capacity reached; disconnect an existing session',
       )
     }
 
     const entry: Entry = {
+      binding: this.binding(scope),
       status: {
-        scope: structuredClone(scope),
+        scope: { ...scope },
         bootId: this.bootId,
         generation: randomUUID(),
         state: 'connecting',
@@ -240,15 +246,19 @@ export class McpRegistry {
   }
 
   private view(entry: Entry): McpRuntimeStatus {
-    return structuredClone(entry.status)
+    return { ...entry.status, scope: { ...entry.status.scope } }
+  }
+
+  private assertScope(entry: Entry | undefined, scope: McpRuntimeScope) {
+    if (entry && !sameRuntimeScope(entry.status.scope, scope)) {
+      throw new Error('MCP connection scope mismatch')
+    }
   }
 
   status(scope: McpRuntimeScope): McpRuntimeStatus | null {
     const entry = this.entries.get(scope.key)
     if (!entry) return null
-    if (JSON.stringify(entry.status.scope) !== JSON.stringify(scope)) {
-      throw new Error('MCP connection scope mismatch')
-    }
+    this.assertScope(entry, scope)
     return this.view(entry)
   }
 
@@ -273,7 +283,7 @@ export class McpRegistry {
     const entry = this.entries.get(scope.key)
 
     this.assertExpected(entry, expected)
-    this.status(scope)
+    this.assertScope(entry, scope)
     if (!entry) {
       throw new Error('MCP connection missing; connect again')
     }
@@ -313,7 +323,7 @@ export class McpRegistry {
   ) {
     const entry = this.entries.get(scope.key)
     this.assertExpected(entry, expected)
-    this.status(scope)
+    this.assertScope(entry, scope)
     if (!entry) return
     if (entry.catalogChanges === changeToken) entry.status.catalogStale = false
   }
@@ -335,7 +345,7 @@ export class McpRegistry {
   ) {
     const entry = this.entries.get(scope.key)
     this.assertExpected(entry, expected)
-    this.status(scope)
+    this.assertScope(entry, scope)
     if (!entry) throw new Error('MCP connection missing; connect again')
 
     const operation = entry.queue
@@ -392,7 +402,7 @@ export class McpRegistry {
   quiesce(scope: McpRuntimeScope, reason: string) {
     const entry = this.entries.get(scope.key)
     if (!entry) return
-    this.status(scope)
+    this.assertScope(entry, scope)
     entry.status.state = 'closing'
     entry.status.reason = reason
   }
@@ -404,7 +414,7 @@ export class McpRegistry {
     this.retired.set(scope.key, Date.now())
     const entry = this.entries.get(scope.key)
     if (!entry) return
-    this.status(scope)
+    this.assertScope(entry, scope)
     entry.status.state = 'closing'
     entry.status.reason = reason
     entry.startup.abort(new Error(reason))
@@ -415,29 +425,34 @@ export class McpRegistry {
   }
 
   async disconnectSessions(sessionIds: string[]) {
+    const sessions = new Set(sessionIds)
+    const scopes: McpRuntimeScope[] = []
+    for (const entry of this.entries.values()) {
+      if (sessions.has(entry.status.scope.sessionId)) {
+        scopes.push(entry.status.scope)
+      }
+    }
     await Promise.all(
-      this.list()
-        .filter((item) => sessionIds.includes(item.scope.sessionId))
-        .map((item) =>
-          this.disconnect(item.scope, 'Workspace authority changed')
-        ),
+      scopes.map((scope) => this.disconnect(scope, 'Workspace authority changed')),
     )
   }
 
   hasActivity(sessionId: string) {
-    return this.list().some(
-      (item) =>
-        item.scope.sessionId === sessionId
-        && ['connecting', 'closing'].includes(item.state),
-    )
+    for (const entry of this.entries.values()) {
+      const active = entry.status.state === 'connecting'
+        || entry.status.state === 'closing'
+      if (entry.status.scope.sessionId === sessionId && active) return true
+    }
+    return false
   }
 
   async close() {
     this.shuttingDown = true
+    const scopes = [...this.entries.values()].map(
+      (entry) => entry.status.scope,
+    )
     const results = await Promise.allSettled(
-      this.list().map((item) =>
-        this.disconnect(item.scope, 'Server shutting down')
-      ),
+      scopes.map((scope) => this.disconnect(scope, 'Server shutting down')),
     )
     const failures = results.filter((result) => result.status === 'rejected')
     if (failures.length) {
@@ -455,11 +470,14 @@ export class McpRegistry {
         this.entries.delete(key)
       }
     }
+    const activeBindings = new Set<string>()
+    for (const entry of this.entries.values()) {
+      activeBindings.add(entry.binding)
+    }
     for (const [binding, fence] of this.fences) {
-      const active = this.list().some(
-        (item) => this.binding(item.scope) === binding,
-      )
-      if (fence.at < cutoff && !active) this.fences.delete(binding)
+      if (fence.at < cutoff && !activeBindings.has(binding)) {
+        this.fences.delete(binding)
+      }
     }
     for (const [key, timestamp] of this.retired) {
       if (timestamp < cutoff) this.retired.delete(key)

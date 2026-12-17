@@ -7,8 +7,12 @@ import path from 'node:path'
 import { z } from 'zod'
 
 import { projectSkillCatalog } from '../agent-files/project-catalog'
-import { assertPlainPath, inside } from '../agent-files/storage'
+import { inside } from '../agent-files/storage'
+import { mapConcurrent, PlainPathCache } from '../checkpoints/concurrency'
 import { assertToolkitRevision } from './manifest'
+
+const ASSIGNED_CONCURRENCY = 24
+const SOURCE_CONCURRENCY = 8
 
 const sourceSchema = z.object({
   root: z.string(),
@@ -49,12 +53,15 @@ type Entries = Map<string, SkillCatalogEntry>
 
 /** Merges canonical directories and every origin before search, pagination and hashing. */
 export async function toolkitSkillCatalog(input: CatalogInput) {
+  const plainPaths = new PlainPathCache()
   const entries: Entries = new Map()
-  await addAssigned(entries, input.assigned)
-  const scans = new Map<string, ReturnType<typeof projectSkillCatalog>>()
+  await addAssigned(entries, input.assigned, plainPaths)
+  const pages = await scanSources(input.sources, plainPaths, input.exactName)
 
-  for (const source of input.sources) {
-    await mergeSource(entries, source, scans, input.exactName)
+  for (let i = 0; i < input.sources.length; i++) {
+    const page = pages[i]
+    if (!page) continue
+    await mergeSourcePage(entries, input.sources[i]!, page, plainPaths)
   }
 
   const selection = selectCatalog(input)
@@ -81,15 +88,19 @@ export async function toolkitSkillCatalog(input: CatalogInput) {
 async function addAssigned(
   entries: Entries,
   assigned: CatalogInput['assigned'],
+  plainPaths: PlainPathCache,
 ) {
+  await mapConcurrent(assigned, ASSIGNED_CONCURRENCY, async (entry) => {
+    if (!entry.canonicalDirectory) return
+    await plainPaths.assert(entry.canonicalDirectory)
+    const current = await realpath(entry.canonicalDirectory)
+    if (current !== entry.canonicalDirectory) {
+      throw new Error('Skill identity changed')
+    }
+  })
+
   for (const entry of assigned) {
     const canonical = entry.canonicalDirectory ?? entry.path
-    if (entry.canonicalDirectory) {
-      await assertPlainPath(entry.canonicalDirectory)
-      const current = await realpath(entry.canonicalDirectory)
-      if (current !== entry.canonicalDirectory)
-        throw new Error('Skill identity changed')
-    }
     entries.set(canonical, {
       ...entry,
       origins: [entry.origin ?? 'Agent'],
@@ -98,46 +109,65 @@ async function addAssigned(
   }
 }
 
-async function mergeSource(
-  entries: Entries,
-  source: CatalogSource,
-  scans: Map<string, ReturnType<typeof projectSkillCatalog>>,
+async function scanSources(
+  sources: CatalogSource[],
+  plainPaths: PlainPathCache,
   exactName?: string,
 ) {
-  if (source.toolkitName) {
-    await assertToolkitRevision({
-      root: source.root,
-      revision: source.revision!,
-    })
-  }
-
-  const key = path.resolve(source.root)
-  const projectSkills = path.join(key, '.agents', 'skills')
-  if (source.agentDir && inside(path.resolve(source.agentDir), projectSkills))
-    return
-  if (!scans.has(key)) {
-    scans.set(
-      key,
-      projectSkillCatalog({
+  const scans = new Map<string, ReturnType<typeof projectSkillCatalog>>()
+  return mapConcurrent(sources, SOURCE_CONCURRENCY, async (source) => {
+    if (source.toolkitName) {
+      await assertToolkitRevision({
         root: source.root,
-        label: source.origin,
-        offset: 0,
-        limit: 5001,
-        exactName,
-      }),
-    )
-  }
+        revision: source.revision!,
+      })
+    }
 
-  const page = await scans.get(key)!
-  if (page.total > 5000) {
-    throw new Error(
-      'Skill catalog exceeds 5,000 entries; no entries were silently discarded',
-    )
-  }
+    const key = path.resolve(source.root)
+    const projectSkills = path.join(key, '.agents', 'skills')
+    if (source.agentDir && inside(path.resolve(source.agentDir), projectSkills)) {
+      return null
+    }
+
+    let scan = scans.get(key)
+    if (!scan) {
+      scan = projectSkillCatalog(
+        {
+          root: source.root,
+          label: source.origin,
+          offset: 0,
+          limit: 5001,
+          exactName,
+        },
+        { plainPaths, includeCanonicalDirectory: true },
+      )
+      scans.set(key, scan)
+    }
+
+    const page = await scan
+    if (page.total > 5000) {
+      throw new Error(
+        'Skill catalog exceeds 5,000 entries; no entries were silently discarded',
+      )
+    }
+    return page
+  })
+}
+
+async function mergeSourcePage(
+  entries: Entries,
+  source: CatalogSource,
+  page: Awaited<ReturnType<typeof projectSkillCatalog>>,
+  plainPaths: PlainPathCache,
+) {
+  const disabled = source.disabledSkills.length
+    ? new Set(source.disabledSkills)
+    : null
+  const agentDir = source.agentDir ? path.resolve(source.agentDir) : undefined
 
   for (const entry of page.entries) {
-    if (source.disabledSkills.includes(entry.name)) continue
-    await mergeEntry(entries, source, entry)
+    if (disabled?.has(entry.name)) continue
+    await mergeEntry(entries, source, entry, agentDir, plainPaths)
   }
 }
 
@@ -145,22 +175,23 @@ async function mergeEntry(
   entries: Entries,
   source: CatalogSource,
   entry: SkillCatalogEntry,
+  agentDir: string | undefined,
+  plainPaths: PlainPathCache,
 ) {
   const canonical = entry.error
     ? entry.path
-    : await canonicalSkillDirectory(entry.path)
-  if (source.agentDir && inside(path.resolve(source.agentDir), canonical))
-    return
+    : (entry.canonicalDirectory
+      ?? (await canonicalSkillDirectory(entry.path, plainPaths)))
+  if (agentDir && inside(agentDir, canonical)) return
   const previous = entries.get(canonical)
   const origins = [
     ...new Set([...(previous?.origins ?? []), source.origin]),
   ].sort()
 
   const toolkit = source.toolkitName && !entry.error
-  const projectId =
-    source.projectSourceId && !entry.error
-      ? `${entry.name}@project:${source.projectSourceId}`
-      : undefined
+  const projectId = source.projectSourceId && !entry.error
+    ? `${entry.name}@project:${source.projectSourceId}`
+    : undefined
   const skillId = toolkit
     ? `${entry.name}@toolkit:${source.toolkitName}`
     : (previous?.skill_id ?? projectId)
@@ -173,11 +204,15 @@ async function mergeEntry(
     origin: origins.join('; '),
     origins,
   })
-  if (entries.size > 5000)
+  if (entries.size > 5000) {
     throw new Error('Combined skill catalog exceeds 5,000 entries')
+  }
 }
 
-async function canonicalSkillDirectory(file: string) {
-  await assertPlainPath(file)
+async function canonicalSkillDirectory(
+  file: string,
+  plainPaths: PlainPathCache,
+) {
+  await plainPaths.assert(file)
   return realpath(path.dirname(file))
 }

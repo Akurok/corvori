@@ -1,9 +1,4 @@
-import {
-  type CheckedPath,
-  approvalPathSyntaxError,
-  isPathAllowed,
-  isPathForbidden,
-} from '@cv/core/workspace/path-policy'
+import { approvalPathSyntaxError, type CheckedPath, isPathAllowed, isPathForbidden } from '@cv/core/workspace/path-policy'
 import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -13,8 +8,72 @@ export type PathGrant = { absolutePath: string; explicitGit: boolean }
 
 /** Resolve symlinks before interpreting subsequent `..` segments. */
 export async function canonicalPath(candidate: string): Promise<string> {
-  let current = path.parse(candidate).root
-  for (const segment of candidate.slice(current.length).split(path.sep)) {
+  const root = path.parse(candidate).root
+  const segments = candidate.slice(root.length).split(path.sep)
+  if (!root) return canonicalPathSegments(root, segments)
+
+  let current = root
+  const pending: string[] = []
+
+  const flush = async () => {
+    if (!pending.length) return
+    current = await canonicalNoParent(path.join(current, ...pending))
+    pending.length = 0
+  }
+
+  for (const segment of segments) {
+    if (!segment || segment === '.') continue
+    if (segment === '..') {
+      await flush()
+      current = path.dirname(current)
+      continue
+    }
+    pending.push(segment)
+  }
+
+  await flush()
+  return current
+}
+
+/** Resolves a path without `..` segments via direct realpath, walking up only on ENOENT. */
+async function canonicalNoParent(target: string): Promise<string> {
+  try {
+    return await realpath(target)
+  } catch (error) {
+    if (!isMissing(error)) throw error
+  }
+
+  const tail: string[] = []
+  let current = target
+  while (true) {
+    let exists = true
+    try {
+      await lstat(current)
+    } catch (error) {
+      if (!isMissing(error)) throw error
+      exists = false
+    }
+    if (exists) {
+      // A dangling symlink must fail here instead of becoming a new file.
+      const resolved = await realpath(current)
+      return tail.length ? path.join(resolved, ...tail.reverse()) : resolved
+    }
+    const parent = path.dirname(current)
+    if (parent === current) {
+      return tail.length ? path.join(current, ...tail.reverse()) : current
+    }
+    tail.push(path.basename(current))
+    current = parent
+  }
+}
+
+/** Fallback segment-by-segment canonicalization for relative candidates. */
+async function canonicalPathSegments(
+  root: string,
+  segments: string[],
+): Promise<string> {
+  let current = root
+  for (const segment of segments) {
     if (!segment || segment === '.') continue
     if (segment === '..') {
       current = path.dirname(current)
@@ -27,8 +86,6 @@ export async function canonicalPath(candidate: string): Promise<string> {
       if (isMissing(error)) continue
       throw error
     }
-    // Resolve each segment separately. Bun may normalize `link/..` too early.
-    // A dangling symlink must fail here instead of becoming a new file.
     current = await realpath(current)
   }
   return current
@@ -53,10 +110,10 @@ export async function firstSymlink(
 
 function isMissing(error: unknown): boolean {
   return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'ENOENT'
+    typeof error === 'object'
+    && error !== null
+    && 'code' in error
+    && error.code === 'ENOENT'
   )
 }
 
@@ -67,9 +124,9 @@ export function pathCandidate(root: string, input: string): string {
 export function isOutside(root: string, target: string): boolean {
   const relative = path.relative(root, target)
   return (
-    relative === '..' ||
-    relative.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relative)
+    relative === '..'
+    || relative.startsWith(`..${path.sep}`)
+    || path.isAbsolute(relative)
   )
 }
 
@@ -84,17 +141,21 @@ export async function resolvePathGrants(
   root: string,
   entries: string[],
 ): Promise<PathGrant[]> {
-  const grants: PathGrant[] = []
-  for (const entry of entries) {
-    if (approvalPathSyntaxError(entry)) continue
-    try {
-      const absolutePath = await canonicalPath(pathCandidate(root, entry))
-      grants.push({ absolutePath, explicitGit: isPathForbidden(entry) })
-    } catch {
-      // Resolution failures never establish a grant
-    }
-  }
-  return grants
+  const valid = entries.filter((entry) => !approvalPathSyntaxError(entry))
+  if (!valid.length) return []
+
+  const resolved = await Promise.all(
+    valid.map(async (entry): Promise<PathGrant | null> => {
+      try {
+        const absolutePath = await canonicalPath(pathCandidate(root, entry))
+        return { absolutePath, explicitGit: isPathForbidden(entry) }
+      } catch {
+        // Resolution failures never establish a grant
+        return null
+      }
+    }),
+  )
+  return resolved.filter((grant): grant is PathGrant => grant !== null)
 }
 
 export async function inspectPath(
@@ -107,8 +168,8 @@ export async function inspectPath(
   const forbidden = isPathForbidden(input) || isPathForbidden(absolutePath)
   const allowed = grants.some(
     (grant) =>
-      (!forbidden || grant.explicitGit) &&
-      isPathAllowed(absolutePath.split(path.sep).join('/'), [
+      (!forbidden || grant.explicitGit)
+      && isPathAllowed(absolutePath.split(path.sep).join('/'), [
         grant.absolutePath.split(path.sep).join('/'),
       ]),
   )
@@ -133,12 +194,12 @@ export async function resolveToolPath(
 ) {
   const grants = await resolvePathGrants(grantRoot ?? root, allowedPaths)
   const target = await inspectPath(root, input, grants, roots)
-  const requiresPathApproval =
-    target.outside && !target.allowed && !allowOutsideWorkspace
-  if (requiresPathApproval)
+  const requiresPathApproval = target.outside && !target.allowed && !allowOutsideWorkspace
+  if (requiresPathApproval) {
     throw new Error(
       'Path escapes the configured workspace, add an explicit path approval to access it',
     )
+  }
   return {
     allowed: target.allowed,
     forbidden: target.forbidden,
@@ -155,7 +216,8 @@ export async function assertCheckpointTarget(
   external: boolean,
 ) {
   const current = await canonicalPath(target)
-  if (current !== target)
+  if (current !== target) {
     throw new Error('Checkpoint target changed through a symlink')
+  }
   if (!external) assertInside(root, current)
 }

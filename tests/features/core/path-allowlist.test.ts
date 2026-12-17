@@ -1,7 +1,4 @@
-import {
-  canonicalPath,
-  resolveToolPath,
-} from '@cv/sidecar/mcp/workspace/access'
+import { canonicalPath, resolveToolPath } from '@cv/sidecar/mcp/workspace/access'
 import { checkPaths } from '@cv/sidecar/mcp/workspace/check-paths'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
@@ -181,6 +178,12 @@ describe('sidecar path resolution', () => {
     expect(await canonicalPath(`${root}/nested-alias/../file.txt`)).toBe(
       path.join(external, 'file.txt'),
     )
+    expect(await canonicalPath(`${root}/nested-alias/../new/file.txt`)).toBe(
+      path.join(external, 'new/file.txt'),
+    )
+    await expect(canonicalPath(`${root}/dangling/nested/file`)).rejects.toThrow()
+    await expect(canonicalPath(`${root}/dangling/../file.txt`)).rejects.toThrow()
+    await expect(canonicalPath(`${root}/src/file.txt/child`)).rejects.toThrow()
     const result = await checkPaths(root, {
       paths: ['dangling'],
       allowedPaths: ['.'],
@@ -259,9 +262,8 @@ describe('sidecar path resolution', () => {
     expect(result.uncovered).toEqual(['ignored/file.txt'])
     await mkdir(path.join(root, 'many'))
     await Promise.all(
-      Array.from({ length: 257 }, (_, i) =>
-        writeFile(path.join(root, 'many', `${i}.txt`), ''),
-      ),
+      Array.from({ length: 257 },
+        (_, i) => writeFile(path.join(root, 'many', `${i}.txt`), '')),
     )
     expect(
       (await checkPaths(root, { paths: ['many/*'], allowedPaths: ['.'] }))
