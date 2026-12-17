@@ -7,7 +7,7 @@ import {
 import { useMutation } from 'convex/react'
 import { useCallback, useMemo } from 'react'
 
-import { useActiveAgent } from './agent'
+import { useActiveAgentQuery } from './agent'
 import { findOverrideModel, useModels } from './models'
 import { optimisticallyPatchSession, useActiveSession } from './session'
 import { optimisticallyPatchSettings, useSettings, useSettingsUpdate } from './settings'
@@ -20,6 +20,7 @@ export type ActiveModelSettingsState = {
   inference: InferenceParameters
   setInference: (inference: InferenceParameters) => void
   editable: boolean
+  loading: boolean
   modelOverridden: boolean
   reasoningOverridden: boolean
 }
@@ -43,7 +44,7 @@ export function normalizeReasoningEffort(
 
 /** Session model controls, or recent defaults before a session exists. */
 export function useActiveModelSettings(): ActiveModelSettingsState {
-  const agent = useActiveAgent()
+  const agent = useActiveAgentQuery()
   const session = useActiveSession()
   const settings = useSettings()
   const updateSettings = useSettingsUpdate()
@@ -159,6 +160,7 @@ export function useActiveModelSettings(): ActiveModelSettingsState {
     inference: model?.inference ?? {},
     setInference,
     editable,
+    loading: agent === undefined || isLoading,
     modelOverridden,
     reasoningOverridden,
   }

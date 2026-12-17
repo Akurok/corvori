@@ -12,8 +12,10 @@ import { ModelPicker } from '@/components/chat/models/model-picker'
 import { PromptEditor } from '@/components/chat/prompts/prompt-editor'
 import { ChatAgentPicker } from '@/components/chat/sessions/chat-agent-picker'
 import { Input, RippleButton, SettingsList } from '@/components/ui'
+import { Toaster } from '@/components/ui/sonner'
 import '@/globals.css'
 import { useAgentSettingsPersistence } from '@/hooks/chat/agent-settings-save'
+import { ComposerPickerPreload } from '@/hooks/chat/picker-data'
 import { useUserSettingsPersistence } from '@/hooks/chat/user-settings-persistence'
 import { newPrompt } from '@/lib/chat/prompts'
 import { providerForm } from '@/lib/provider-settings'
@@ -76,6 +78,8 @@ function AgentOverrides() {
   })
   return (
     <main className="bg-background text-foreground min-h-screen p-8">
+      <ComposerPickerPreload />
+      <Toaster />
       <ChatAgentPicker />
       {new URLSearchParams(location.search).has('agentProfile') && (
         <form

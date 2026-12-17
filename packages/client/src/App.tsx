@@ -6,6 +6,7 @@ import { NavigationRouter } from '@/components/navigation-router'
 import { LightboxProvider } from '@/components/ui/lightbox'
 import { Toaster } from '@/components/ui/sonner'
 import { AttachmentUrlProvider, AvatarUrlProvider } from '@/hooks/chat'
+import { ComposerPickerPreload } from '@/hooks/chat/picker-data'
 import { FontProvider } from '@/providers/font'
 import { Route, Switch } from 'wouter'
 
@@ -36,6 +37,7 @@ export default function App() {
       <AuthGate>
         {(subject) => (
           <ProfileGate key={subject} subject={subject}>
+            <ComposerPickerPreload />
             <FontProvider>
               <NavigationRouter>
                 <AppRoutes />

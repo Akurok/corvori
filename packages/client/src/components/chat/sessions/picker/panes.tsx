@@ -15,18 +15,18 @@ export function PickerPanes({ compact, showModels, agents, models }: PickerPanes
   const hideModels = compact && !showModels
 
   return (
-    <div className='h-full min-h-0 overflow-clip'>
+    <div className='min-h-0 flex-1 overflow-clip'>
       <motion.div
         className='flex h-full min-w-0'
         initial={false}
         animate={{ x: hideAgents ? '-100%' : '0%' }}
-        transition={{ duration: reduceMotion ? 0 : 0.22, ease: 'easeOut' }}
+        transition={{ duration: reduceMotion || !compact ? 0 : 0.22, ease: 'easeOut' }}
       >
         <section
           aria-label='Agents'
           inert={hideAgents}
           aria-hidden={hideAgents || undefined}
-          className={`${paneClass} ${compact ? 'w-full shrink-0' : 'flex-1'}`}
+          className={`${paneClass} ${compact ? 'w-full shrink-0' : 'basis-[44%]'}`}
         >
           {agents}
         </section>

@@ -1,19 +1,25 @@
+import './picker/picker.css'
+
+import { ChevronDownIcon } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { Sheet } from '@/components/ui/sheet'
 import { useBreakpoint } from '@/hooks/breakpoint'
-import { useActiveModelSettings, useAgentPicker } from '@/hooks/chat'
+import { useActiveModelSettings } from '@/hooks/chat/model-settings'
+import { useAgentPicker } from '@/hooks/chat/participants'
+import { usePickerOrganization } from '@/hooks/chat/picker-data'
+import { useProviderDiscoveryCoordinator } from '@/hooks/chat/provider-discovery'
 import { useActiveSession } from '@/hooks/chat/session'
 import { useKeyboardViewport } from '@/hooks/keyboard-inset'
 import { toastError } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
-import { api } from '@cv/convex/_generated/api'
-import { useQuery } from 'convex/react'
-import { ChevronDownIcon } from '@/components/ui/icons'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { type AgentItem, AgentItemLabel } from './agent-combobox'
+import { PickerFooter } from './picker/footer'
 import type { PickerEntry } from './picker/groups'
+import { PickerHeader, type PickerPane } from './picker/header'
+import { usePickerListState } from './picker/list-position'
 import { PickerPanes } from './picker/panes'
 import { AgentsPickerView, ModelsPickerView } from './picker/views'
 
@@ -23,119 +29,70 @@ type ChatAgentPickerProps = {
 }
 
 export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerProps) {
-  const { inSession, options, linkedIds, selectedId, select } = useAgentPicker()
+  const agentPicker = useAgentPicker()
   const session = useActiveSession()
   const modelSettings = useActiveModelSettings()
-  const compact = useBreakpoint('md')
+  const organization = usePickerOrganization()
+  const mobile = useBreakpoint('md')
   const keyboard = useKeyboardViewport()
-  const [visibility, setVisibility] = useState<'closed' | 'open' | 'closing'>('closed')
+  const [open, setOpen] = useState(false)
+  const [openVersion, setOpenVersion] = useState(0)
+  const [collapsed, setCollapsed] = useState(false)
+  const [pane, setPane] = useState<PickerPane>('agents')
   const [showAll, setShowAll] = useState(false)
-  const [showModels, setShowModels] = useState(false)
-  const [changingModel, setChangingModel] = useState(false)
-  const pendingAgent = useRef<string | null>(null)
+  const [changing, setChanging] = useState<'agent' | 'model'>()
+  const agentList = usePickerListState()
+  const modelList = usePickerListState()
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const browseRef = useRef<HTMLButtonElement>(null)
-  const backRef = useRef<HTMLButtonElement>(null)
-  const returnToBrowse = useRef(false)
-  const open = visibility === 'open'
-  const organization = useQuery(
-    api.settings.getUserCategories,
-    visibility === 'closed' ? 'skip' : {},
-  )
-  const canChangeModel = modelSettings.editable && !modelSettings.modelOverridden
-  const activeModelPane = compact && showModels
+  const modelButtonRef = useRef<HTMLButtonElement>(null)
+  const popupRef = useRef<HTMLDivElement>(null)
 
-  useLayoutEffect(() => {
-    if (activeModelPane) backRef.current?.focus({ preventScroll: true })
-    else if (returnToBrowse.current) {
-      browseRef.current?.focus({ preventScroll: true })
-      returnToBrowse.current = false
-    }
-  }, [activeModelPane])
+  const singlePane = mobile || collapsed
+  const showingModels = singlePane && pane === 'models'
+  const agentsVisible = open && !showingModels
+  const modelsVisible = open && (!singlePane || showingModels)
+  useProviderDiscoveryCoordinator(modelsVisible)
 
-  function navigateBack() {
-    returnToBrowse.current = true
-    setShowModels(false)
-  }
-
-  function close() {
-    setVisibility('closing')
-  }
+  const { selectedId, options, linkedIds, loading: agentsLoading } = agentPicker
+  const selectedAgent = options.find((option) => option.id === selectedId)
+    ?? (fallbackAgent?.id === selectedId ? fallbackAgent : undefined)
+  const modelLoading = agentsLoading || modelSettings.loading
+  const modelPending = Boolean(changing) || modelLoading
+  const modelLocked = modelPending || !modelSettings.editable
+    || modelSettings.modelOverridden
 
   function changeOpen(
     nextOpen: boolean,
     details: { reason: string; cancel: () => void },
   ) {
-    if (!nextOpen && activeModelPane && details.reason === 'escape-key') {
+    if (!nextOpen && showingModels && details.reason === 'escape-key') {
       details.cancel()
-      navigateBack()
+      setPane('agents')
+      modelButtonRef.current?.focus({ preventScroll: true })
       return
     }
     if (nextOpen) {
-      setShowModels(false)
-      setVisibility('open')
-    } else close()
-  }
-
-  function afterOpenChange(nextOpen: boolean) {
-    if (nextOpen) return
-    setVisibility((current) => current === 'closing' ? 'closed' : current)
-    if (pendingAgent.current === null) return
-    const next = pendingAgent.current
-    pendingAgent.current = null
-    void select(next).catch((error) => toastError(error, 'Could not select the agent'))
-  }
-
-  function chooseAgent(entry: PickerEntry) {
-    pendingAgent.current = entry.identity.ref === selectedId ? '' : entry.identity.ref
-    close()
-  }
-
-  async function chooseModel(entry: PickerEntry) {
-    if (changingModel || !canChangeModel) return
-    setChangingModel(true)
-    try {
-      await modelSettings.setModel(entry.identity.ref)
-    } catch (error) {
-      toastError(error, 'Could not select the model')
-    } finally {
-      setChangingModel(false)
+      setPane('agents')
+      setOpenVersion((version) => version + 1)
+      agentList.reset()
+      modelList.reset()
     }
+    setOpen(nextOpen)
   }
 
-  const agents = (
-    <AgentsPickerView
-      options={options}
-      sessionId={session?._id}
-      canFilter={inSession && linkedIds.size > 0}
-      showAll={showAll}
-      onScopeChange={setShowAll}
-      selected={selectedId}
-      organization={organization?.agent}
-      onSelect={chooseAgent}
-      onClose={compact ? close : undefined}
-      browse={compact
-        ? {
-          model: modelSettings.model,
-          ref: browseRef,
-          onClick: () => setShowModels(true),
-        }
-        : undefined}
-    />
-  )
-  const modelPane = (
-    <ModelsPickerView
-      compact={compact}
-      settings={modelSettings}
-      organization={organization?.model}
-      onSelect={(entry) => void chooseModel(entry)}
-      onClose={close}
-      onBack={compact ? navigateBack : undefined}
-      backRef={backRef}
-      discover={open && (!compact || activeModelPane)}
-      pending={changingModel}
-    />
-  )
+  function choose(entry: PickerEntry) {
+    if (changing) return
+    const { kind, ref } = entry.identity
+    if (kind === 'model' && modelLocked) return
+    setChanging(kind)
+    const selection = kind === 'agent'
+      ? agentPicker.select(ref === selectedId ? '' : ref)
+      : modelSettings.setModel(ref)
+    void selection
+      .catch((error) => toastError(error, `Could not select the ${kind}`))
+      .finally(() => setChanging(undefined))
+  }
+
   const trigger = (
     <RippleButton
       aria-label='Select agent'
@@ -143,33 +100,72 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
       ref={triggerRef}
       variant='stealth'
     >
-      <AgentItemLabel
-        agent={options.find((option) => option.id === selectedId) ?? fallbackAgent}
-      />
+      <AgentItemLabel agent={selectedAgent} />
       <ChevronDownIcon />
     </RippleButton>
   )
   const content = (
-    <PickerPanes
-      compact={compact}
-      showModels={activeModelPane}
-      agents={agents}
-      models={modelPane}
-    />
+    <>
+      <PickerHeader
+        agent={selectedAgent}
+        agentLoading={agentsLoading}
+        model={modelLoading ? null : modelSettings.model}
+        modelLoading={modelLoading || changing === 'agent'}
+        modelOverridden={!modelLoading && modelSettings.modelOverridden}
+        activePane={singlePane ? pane : undefined}
+        onNavigate={setPane}
+        modelButtonRef={modelButtonRef}
+      />
+      <PickerPanes
+        key={openVersion}
+        compact={singlePane}
+        showModels={showingModels}
+        agents={
+          <AgentsPickerView
+            options={options}
+            sessionId={session?._id}
+            canFilter={agentPicker.inSession && linkedIds.size > 0}
+            showAll={showAll}
+            onScopeChange={setShowAll}
+            selected={selectedId}
+            organization={organization?.agent}
+            loading={agentsLoading}
+            pending={Boolean(changing)}
+            visible={agentsVisible}
+            state={agentList}
+            onSelect={choose}
+          />
+        }
+        models={
+          <ModelsPickerView
+            organization={organization?.model}
+            selected={modelLoading ? undefined : modelSettings.model?.id}
+            selectionReady={!modelLoading}
+            pending={modelLocked}
+            visible={modelsVisible}
+            state={modelList}
+            onSelect={choose}
+          />
+        }
+      />
+      <PickerFooter
+        settings={modelLoading ? undefined : modelSettings}
+        disabled={modelPending}
+        expanded={!singlePane}
+        mobile={mobile}
+        onToggleLayout={mobile ? undefined : () => setCollapsed((value) => !value)}
+      />
+    </>
   )
 
-  if (compact) {
+  if (mobile) {
     return (
-      <Sheet.Root
-        open={open}
-        onOpenChange={changeOpen}
-        onOpenChangeComplete={afterOpenChange}
-      >
+      <Sheet.Root open={open} onOpenChange={changeOpen}>
         <Sheet.Trigger render={trigger} />
         <Sheet.Content
           side='bottom'
           aria-label='Composer picker'
-          className='gap-0 rounded-t-2xl pb-[env(safe-area-inset-bottom)]'
+          className='composer-picker-surface gap-0 rounded-t-2xl pb-[env(safe-area-inset-bottom)]'
           finalFocus={triggerRef}
           initialFocus={false}
           showCloseButton={false}
@@ -185,14 +181,27 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
   }
 
   return (
-    <Popover open={open} onOpenChange={changeOpen} onOpenChangeComplete={afterOpenChange}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <Popover.Trigger render={trigger} />
       <Popover.Content
+        ref={popupRef}
         align='start'
         side='top'
         aria-label='Composer picker'
+        initialFocus={(type) => {
+          if (type === 'touch') return false
+          const search = popupRef.current?.querySelector<HTMLInputElement>(
+            'section:not([inert]) [type="search"]',
+          )
+          if (!search) return true
+          search.focus({ preventScroll: true })
+          return false
+        }}
         finalFocus={triggerRef}
-        className='h-[min(31rem,var(--available-height,31rem))] w-[680px] gap-0 overflow-hidden rounded-2xl p-0'
+        className={cn(
+          'composer-picker-surface h-[min(31rem,var(--available-height,31rem))] gap-0 overflow-hidden rounded-2xl p-0',
+          collapsed ? 'w-97.5' : 'w-170',
+        )}
       >
         {content}
       </Popover.Content>

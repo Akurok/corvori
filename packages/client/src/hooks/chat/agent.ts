@@ -69,12 +69,17 @@ function useLinkedAgentsQuery(sessionId?: Id<'sessions'>) {
   return useQuery(api.sessionAgents.list, sessionId ? { sessionId } : 'skip')
 }
 
-export function useLinkedAgents(): LinkedAgent[] {
+export function useLinkedAgentsState() {
   const linked = useLinkedAgentsQuery(useActiveSession()?._id)
-  return useMemo(
+  const agents = useMemo(
     () => (linked ?? []).flatMap((agent) => (agent ? [agent] : [])),
     [linked],
   )
+  return { agents, loading: linked === undefined }
+}
+
+export function useLinkedAgents(): LinkedAgent[] {
+  return useLinkedAgentsState().agents
 }
 
 /** Returns undefined while the selected agent's details are still loading. */

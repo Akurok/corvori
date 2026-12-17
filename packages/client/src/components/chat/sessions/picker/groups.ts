@@ -10,7 +10,11 @@ export type PickerEntry = {
   searchId?: string
 }
 
-type OrganizedEntry = { entry: PickerEntry; preference?: PickerItemPreferences }
+type OrganizedEntry = {
+  entry: PickerEntry
+  preference?: PickerItemPreferences
+  subtitle?: string
+}
 
 export type PickerGroup = {
   id: string
@@ -48,7 +52,7 @@ export function pickerGroups(
     if (words.some((word) => !text.includes(word))) continue
 
     if (preference?.pinnedAt !== undefined) {
-      pinned.entries.push({ entry, preference })
+      pinned.entries.push({ entry, preference, subtitle: entry.provider?.label })
       continue
     }
 
@@ -59,7 +63,8 @@ export function pickerGroups(
     const heading = provider ?? category
       ?? { id: 'uncategorized', label: 'Uncategorized' }
     const group = groups.get(heading.id) ?? { ...heading, entries: [] }
-    group.entries.push({ entry, preference })
+    const subtitle = grouping === 'provider' ? categoryName : entry.provider?.label
+    group.entries.push({ entry, preference, subtitle })
     groups.set(heading.id, group)
   }
 

@@ -12,11 +12,17 @@ export function Toggle({
   children,
   className,
   size,
+  restingWidth,
   ...props
-}: React.ComponentProps<typeof TogglePrimitive> & { size?: 'sm' }) {
+}: React.ComponentProps<typeof TogglePrimitive> & {
+  size?: 'sm'
+  restingWidth?: string
+}) {
   const reducedMotion = useReducedMotion()
   const [isActive, setActive] = useState(false)
   const padding = size === 'sm' ? 8 : 16
+  // Size the content so the animated padding can expand the whole button.
+  const minWidth = restingWidth && `calc(${restingWidth} - ${2 * padding}px)`
 
   return (
     <TogglePrimitive
@@ -54,7 +60,11 @@ export function Toggle({
               : { type: 'spring', damping: 30, stiffness: 600 }}
             {...(renderProps as RippleButtonProps)}
           >
-            <span data-toggle-content='' className='inline-flex items-center gap-2'>
+            <span
+              data-toggle-content=''
+              className='inline-flex items-center justify-center gap-2'
+              style={{ minWidth }}
+            >
               {children}
             </span>
           </RippleButton>
