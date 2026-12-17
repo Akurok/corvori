@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
 import { withAgentFiles } from '../agent-files/access'
-import { evaluateInWorker } from './pool'
+import { evaluateInWorker, shutdownEvalWorkers } from './pool'
 import { authoredEvaluationSchema, evaluationOperationSchema } from './schemas'
 import { runEvaluationShell } from './shell'
 
@@ -98,32 +98,32 @@ async function evaluate(
 ) {
   const signal = operation.abort.signal
   try {
-    const result = await withAgentFiles(request.authorizedAgentId,
-      () =>
-        evaluateInWorker(
-          { ...request, authored: true },
-          {
-            signal,
-            shell: shell
-              && (async (args, commandSignal) => {
-                const { allowed, allowedPaths } = await authorizeCall(operation,
-                  commandSignal)
-                if (!allowed) {
-                  return 'Error: not an admin'
-                }
-                return runEvaluationShell(
-                  { ...shell, allowedPaths },
-                  args,
-                  commandSignal,
-                  request.kind,
-                )
-              }),
-          },
-        ))
+    const result = await withAgentFiles(request.authorizedAgentId, () =>
+      evaluateInWorker(
+        { ...request, authored: true },
+        {
+          signal,
+          shell: shell
+            && (async (args, commandSignal) => {
+              const { allowed, allowedPaths } = await authorizeCall(operation,
+                commandSignal)
+              if (!allowed) {
+                return 'Error: not an admin'
+              }
+              return runEvaluationShell(
+                { ...shell, allowedPaths },
+                args,
+                commandSignal,
+                request.kind,
+              )
+            }),
+        },
+      ))
     if (!signal.aborted) operation.result = result
   } catch (error) {
-    operation.error ??=
-      error instanceof Error ? error.message : 'Prompt evaluation failed'
+    operation.error ??= error instanceof Error
+      ? error.message
+      : 'Prompt evaluation failed'
   }
 }
 
@@ -167,4 +167,5 @@ export async function drainEvaluations() {
   const active = [...operations.values()]
   for (const operation of active) cancel(operation)
   await Promise.allSettled(active.map((operation) => operation.settled))
+  await shutdownEvalWorkers()
 }

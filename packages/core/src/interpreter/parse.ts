@@ -66,3 +66,9 @@ function appendLiteral(segments: Segment[], text: string): void {
 export function hasInterpolation(text: string): boolean {
   return text.includes('{{') || DIRECTIVE_PATTERN.test(text)
 }
+
+/** Checks whether text contains any executable directive outside code spans. */
+export function hasDirectives(text: string): boolean {
+  if (!hasInterpolation(text)) return false
+  return parse(text).some((segment) => segment.type !== 'literal')
+}

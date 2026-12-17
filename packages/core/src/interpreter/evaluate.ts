@@ -2,12 +2,7 @@ import { CONSUMED_LINE, formatOutput } from './format'
 import { parse } from './parse'
 import { createSandbox } from './sandbox'
 import { createVariableStore } from './store'
-import type {
-  Condition,
-  EvalContext,
-  ReadFileOptions,
-  VariableStore,
-} from './types'
+import type { Condition, EvalContext, ReadFileOptions, Segment, VariableStore } from './types'
 
 /** Host-provided functions exposed to dynamic blocks (all synchronous). */
 export type EvalHelpers = {
@@ -24,10 +19,13 @@ export function evaluate(
 ): string {
   const segments = parse(text)
   if (segments.length === 0) return ''
+  if (segments.every((segment) => segment.type === 'literal')) {
+    return formatOutput(text)
+  }
 
   const sandbox = createSandbox(context, store, helpers)
   try {
-    return render(text, sandbox.run, sandbox.usedShell)
+    return renderSegments(segments, sandbox.run, sandbox.usedShell)
   } finally {
     sandbox.dispose()
   }
@@ -39,7 +37,14 @@ export function render(
   run: (body: string) => unknown,
   usedShell?: () => boolean,
 ): string {
-  const segments = parse(text)
+  return renderSegments(parse(text), run, usedShell)
+}
+
+function renderSegments(
+  segments: Segment[],
+  run: (body: string) => unknown,
+  usedShell?: () => boolean,
+): string {
   const parts: string[] = []
   const stack: BranchFrame[] = []
   const outputs: string[] = []
@@ -50,8 +55,7 @@ export function render(
     return `${placeholder}${outputs.length - 1}\u0002`
   }
 
-  const currentActive = () =>
-    stack.length === 0 || stack[stack.length - 1].branchActive
+  const currentActive = () => stack.length === 0 || stack[stack.length - 1].branchActive
 
   const truthy = (cond: Condition) => Boolean(run(conditionBody(cond)))
 
@@ -97,8 +101,7 @@ export function render(
           parts.push('')
           continue
         }
-        const body =
-          segment.type === 'inline' ? `return (${segment.expr})` : segment.code
+        const body = segment.type === 'inline' ? `return (${segment.expr})` : segment.code
         const str = stringify(run(body))
         // An eval block that renders nothing takes its own line with it
         const empty = segment.type === 'block' && str === ''

@@ -16,20 +16,29 @@ export function applyEdits(
     }
   }
 
+  let cachedFuzzyContent: string | undefined
+  const getFuzzyContent = () => {
+    cachedFuzzyContent ??= normalizeForFuzzyMatch(content)
+    return cachedFuzzyContent
+  }
+
   const initialMatches = normalizedEdits.map((edit) =>
-    findText(content, edit.oldText),
+    findText(content, edit.oldText, getFuzzyContent)
   )
-  const baseContent = initialMatches.some((match) => match.usedFuzzyMatch)
-    ? normalizeForFuzzyMatch(content)
-    : content
+  const usedFuzzy = initialMatches.some((match) => match.usedFuzzyMatch)
+  const baseContent = usedFuzzy ? getFuzzyContent() : content
+  const getFuzzyBase = usedFuzzy ? () => baseContent : getFuzzyContent
 
   const matchedEdits = normalizedEdits.map((edit, index) => {
-    const match = findText(baseContent, edit.oldText)
+    const initial = initialMatches[index]
+    const match = usedFuzzy && !initial.usedFuzzyMatch
+      ? findText(baseContent, edit.oldText, getFuzzyBase)
+      : initial
     if (!match.found) {
       throw getNotFoundError(filePath, index, normalizedEdits.length)
     }
 
-    const occurrences = countOccurrences(baseContent, edit.oldText)
+    const occurrences = countOccurrences(getFuzzyBase(), edit.oldText)
     if (occurrences > 1) {
       throw getDuplicateError(
         filePath,
@@ -61,7 +70,9 @@ export function applyEdits(
   let output = baseContent
   for (let index = matchedEdits.length - 1; index >= 0; index--) {
     const edit = matchedEdits[index]
-    output = `${output.slice(0, edit.matchIndex)}${edit.newText}${output.slice(edit.matchIndex + edit.matchLength)}`
+    output = `${output.slice(0, edit.matchIndex)}${edit.newText}${
+      output.slice(edit.matchIndex + edit.matchLength)
+    }`
   }
 
   if (output === baseContent) {
@@ -109,23 +120,22 @@ export function createUnifiedDiff(
   const out: string[] = [`--- ${filePath}`, `+++ ${filePath}`]
   for (const hunk of hunks) {
     out.push(
-      `@@ -${hunk.oldCount ? hunk.oldStart : hunk.oldStart - 1},${hunk.oldCount} +${hunk.newCount ? hunk.newStart : hunk.newStart - 1},${hunk.newCount} @@`,
+      `@@ -${hunk.oldCount ? hunk.oldStart : hunk.oldStart - 1},${hunk.oldCount} +${
+        hunk.newCount ? hunk.newStart : hunk.newStart - 1
+      },${hunk.newCount} @@`,
     )
 
     let oldNo = hunk.oldStart
     let newNo = hunk.newStart
     for (const line of hunk.lines) {
-      const prefix =
-        line.type === 'add' ? '+' : line.type === 'remove' ? '-' : ' '
+      const prefix = line.type === 'add' ? '+' : line.type === 'remove' ? '-' : ' '
       out.push(prefix + line.text)
-      const oldEnd =
-        line.type !== 'add' &&
-        oldNo === oldLines.length &&
-        !oldContent.endsWith('\n')
-      const newEnd =
-        line.type !== 'remove' &&
-        newNo === newLines.length &&
-        !newContent.endsWith('\n')
+      const oldEnd = line.type !== 'add'
+        && oldNo === oldLines.length
+        && !oldContent.endsWith('\n')
+      const newEnd = line.type !== 'remove'
+        && newNo === newLines.length
+        && !newContent.endsWith('\n')
       if (oldEnd || newEnd) out.push('\\ No newline at end of file')
       if (line.type !== 'add') oldNo++
       if (line.type !== 'remove') newNo++
@@ -138,8 +148,8 @@ export function createUnifiedDiff(
 /** Whether a full file write would leave the existing content unchanged. */
 export function isUnchangedWrite(previousContent: string, newContent: string) {
   return (
-    normalizeToLf(stripBom(previousContent).text) ===
-    normalizeToLf(stripBom(newContent).text)
+    normalizeToLf(stripBom(previousContent).text)
+    === normalizeToLf(stripBom(newContent).text)
   )
 }
 
@@ -151,7 +161,10 @@ export function normalizeToLf(text: string) {
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
 }
 
+const NEEDS_FUZZY_NORMALIZATION = /[^\x20-\x7e\n\t]|[ \t](?=\n|$)/
+
 export function normalizeForFuzzyMatch(text: string) {
+  if (!NEEDS_FUZZY_NORMALIZATION.test(text)) return text
   return text
     .normalize('NFKC')
     .split('\n')
@@ -173,7 +186,11 @@ export function stripBom(content: string) {
     : { bom: '', text: content }
 }
 
-function findText(content: string, oldText: string) {
+function findText(
+  content: string,
+  oldText: string,
+  getFuzzyContent: () => string,
+) {
   const exactIndex = content.indexOf(oldText)
   if (exactIndex !== -1) {
     return {
@@ -184,7 +201,7 @@ function findText(content: string, oldText: string) {
     }
   }
 
-  const fuzzyContent = normalizeForFuzzyMatch(content)
+  const fuzzyContent = getFuzzyContent()
   const fuzzyOldText = normalizeForFuzzyMatch(oldText)
   const fuzzyIndex = fuzzyContent.indexOf(fuzzyOldText)
 
@@ -201,9 +218,9 @@ type DiffOp = { type: 'equal' | 'add' | 'remove'; text: string }
 function diffOps(oldLines: string[], newLines: string[]): DiffOp[] {
   let prefix = 0
   while (
-    prefix < oldLines.length &&
-    prefix < newLines.length &&
-    oldLines[prefix] === newLines[prefix]
+    prefix < oldLines.length
+    && prefix < newLines.length
+    && oldLines[prefix] === newLines[prefix]
   ) {
     prefix++
   }
@@ -211,89 +228,126 @@ function diffOps(oldLines: string[], newLines: string[]): DiffOp[] {
   let oldEnd = oldLines.length
   let newEnd = newLines.length
   while (
-    oldEnd > prefix &&
-    newEnd > prefix &&
-    oldLines[oldEnd - 1] === newLines[newEnd - 1]
+    oldEnd > prefix
+    && newEnd > prefix
+    && oldLines[oldEnd - 1] === newLines[newEnd - 1]
   ) {
     oldEnd--
     newEnd--
   }
 
   const ops: DiffOp[] = []
-  for (let i = 0; i < prefix; i++)
+  for (let i = 0; i < prefix; i++) {
     ops.push({ type: 'equal', text: oldLines[i] })
+  }
   ops.push(
     ...diffMiddle(
       oldLines.slice(prefix, oldEnd),
       newLines.slice(prefix, newEnd),
     ),
   )
-  for (let i = oldEnd; i < oldLines.length; i++)
+  for (let i = oldEnd; i < oldLines.length; i++) {
     ops.push({ type: 'equal', text: oldLines[i] })
+  }
 
   return ops
 }
 
-function diffMiddle(oldLines: string[], newLines: string[]): DiffOp[] {
-  if (oldLines.length === 0)
-    return newLines.map((text) => ({ type: 'add' as const, text }))
-  if (newLines.length === 0)
-    return oldLines.map((text) => ({ type: 'remove' as const, text }))
+const MAX_MYERS_EDIT_DISTANCE = 2048
 
-  if (oldLines.length * newLines.length > 4_000_000) {
+function diffMiddle(oldLines: string[], newLines: string[]): DiffOp[] {
+  if (oldLines.length === 0) {
+    return newLines.map((text) => ({ type: 'add' as const, text }))
+  }
+  if (newLines.length === 0) {
+    return oldLines.map((text) => ({ type: 'remove' as const, text }))
+  }
+
+  const trace = myersTrace(oldLines, newLines)
+  if (!trace) {
     return [
       ...oldLines.map((text) => ({ type: 'remove' as const, text })),
       ...newLines.map((text) => ({ type: 'add' as const, text })),
     ]
   }
+  return backtrackMyers(oldLines, newLines, trace)
+}
 
-  const columnCount = newLines.length + 1
-  const table = new Uint32Array((oldLines.length + 1) * columnCount)
-  const get = (oldIndex: number, newIndex: number) =>
-    table[oldIndex * columnCount + newIndex]
-  const set = (oldIndex: number, newIndex: number, value: number) => {
-    table[oldIndex * columnCount + newIndex] = value
-  }
+/** Computes a compact Myers shortest-edit trace, or null past the distance cap. */
+function myersTrace(
+  oldLines: string[],
+  newLines: string[],
+): Int32Array[] | null {
+  const oldLen = oldLines.length
+  const newLen = newLines.length
+  const maxD = Math.min(oldLen + newLen, MAX_MYERS_EDIT_DISTANCE)
+  const offset = maxD
+  const v = new Int32Array(2 * maxD + 1)
+  const trace: Int32Array[] = []
 
-  for (let oldIndex = oldLines.length - 1; oldIndex >= 0; oldIndex--) {
-    for (let newIndex = newLines.length - 1; newIndex >= 0; newIndex--) {
-      set(
-        oldIndex,
-        newIndex,
-        oldLines[oldIndex] === newLines[newIndex]
-          ? get(oldIndex + 1, newIndex + 1) + 1
-          : Math.max(get(oldIndex + 1, newIndex), get(oldIndex, newIndex + 1)),
-      )
+  for (let d = 0; d <= maxD; d++) {
+    for (let k = -d; k <= d; k += 2) {
+      const moveDown = k === -d || (k !== d && v[k - 1 + offset] < v[k + 1 + offset])
+      let x = moveDown ? v[k + 1 + offset] : v[k - 1 + offset] + 1
+      let y = x - k
+      while (x < oldLen && y < newLen && oldLines[x] === newLines[y]) {
+        x++
+        y++
+      }
+      v[k + offset] = x
+      if (x === oldLen && y === newLen) return trace
     }
+
+    const snapshot = new Int32Array(d + 1)
+    for (let i = 0; i <= d; i++) {
+      snapshot[i] = v[-d + 2 * i + offset]
+    }
+    trace.push(snapshot)
   }
 
+  return null
+}
+
+/** Reconstructs diff operations in forward order from a Myers trace. */
+function backtrackMyers(
+  oldLines: string[],
+  newLines: string[],
+  trace: Int32Array[],
+): DiffOp[] {
   const ops: DiffOp[] = []
-  let oldIndex = 0
-  let newIndex = 0
+  let x = oldLines.length
+  let y = newLines.length
 
-  while (oldIndex < oldLines.length && newIndex < newLines.length) {
-    if (oldLines[oldIndex] === newLines[newIndex]) {
-      ops.push({ type: 'equal', text: oldLines[oldIndex] })
-      oldIndex++
-      newIndex++
-    } else if (get(oldIndex + 1, newIndex) >= get(oldIndex, newIndex + 1)) {
-      ops.push({ type: 'remove', text: oldLines[oldIndex] })
-      oldIndex++
+  for (let d = trace.length; d > 0; d--) {
+    const prev = trace[d - 1]
+    const k = x - y
+    const moveDown = k === -d || (k !== d && prev[(k + d - 2) >> 1] < prev[(k + d) >> 1])
+    const prevK = moveDown ? k + 1 : k - 1
+    const prevX = prev[(prevK + d - 1) >> 1]
+    const prevY = prevX - prevK
+
+    while (x > prevX && y > prevY) {
+      x--
+      y--
+      ops.push({ type: 'equal', text: oldLines[x] })
+    }
+
+    if (x === prevX) {
+      y--
+      ops.push({ type: 'add', text: newLines[y] })
     } else {
-      ops.push({ type: 'add', text: newLines[newIndex] })
-      newIndex++
+      x--
+      ops.push({ type: 'remove', text: oldLines[x] })
     }
   }
 
-  while (oldIndex < oldLines.length) {
-    ops.push({ type: 'remove', text: oldLines[oldIndex] })
-    oldIndex++
-  }
-  while (newIndex < newLines.length) {
-    ops.push({ type: 'add', text: newLines[newIndex] })
-    newIndex++
+  while (x > 0 && y > 0) {
+    x--
+    y--
+    ops.push({ type: 'equal', text: oldLines[x] })
   }
 
+  ops.reverse()
   return ops
 }
 
@@ -346,9 +400,9 @@ function buildHunks(ops: DiffOp[], context: number): Hunk[] {
   return hunks
 }
 
-function countOccurrences(content: string, oldText: string) {
-  const normalizedContent = normalizeForFuzzyMatch(content)
+function countOccurrences(normalizedContent: string, oldText: string) {
   const normalizedOldText = normalizeForFuzzyMatch(oldText)
+  if (!normalizedOldText) return 0
   let count = 0
   let index = normalizedContent.indexOf(normalizedOldText)
 
@@ -368,8 +422,9 @@ function getEmptyOldTextError(
   editIndex: number,
   totalEdits: number,
 ) {
-  if (totalEdits === 1)
+  if (totalEdits === 1) {
     return new Error(`oldText must not be empty in ${filePath}.`)
+  }
   return new Error(
     `edits[${editIndex}].oldText must not be empty in ${filePath}.`,
   )

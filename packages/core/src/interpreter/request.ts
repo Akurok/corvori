@@ -1,9 +1,7 @@
-import {
-  MAX_MESSAGE_PART_BYTES,
-  MAX_PROMPT_CONTENT_CHARS,
-  MAX_SEGMENT_BYTES,
-} from '../limits'
+import { MAX_MESSAGE_PART_BYTES, MAX_PROMPT_CONTENT_CHARS, MAX_SEGMENT_BYTES } from '../limits'
 import { type EvalHelpers, render } from './evaluate'
+import { formatOutput } from './format'
+import { hasDirectives } from './parse'
 import { createSandbox, initializeEvaluator } from './sandbox'
 import { createVariableStore, environmentCapError } from './store'
 import type { EvalContext, JsonValue } from './types'
@@ -24,14 +22,48 @@ export type EvaluationResult = {
   writes?: Record<string, JsonValue>
 }
 
-export type EvaluationReply =
-  { ok: true; result: EvaluationResult } | { ok: false; error: string }
+export type EvaluationReply = { ok: true; result: EvaluationResult } | {
+  ok: false
+  error: string
+}
+
+/** Checks whether any text in a request requires guest evaluation. */
+export function hasDynamicDirectives(texts: string[]): boolean {
+  return texts.some(hasDirectives)
+}
+
+/** Evaluates plain texts without initializing QuickJS or creating a sandbox. */
+export function evaluateStaticRequest(
+  request: EvaluationRequest,
+): EvaluationResult {
+  const environment = structuredClone(request.environment ?? {})
+  const capError = environmentCapError(environment)
+  if (capError) throw new Error(capError)
+
+  const texts = request.texts.map((text) => {
+    checkText(text, request.kind)
+    const result = formatOutput(text)
+    if (request.authored && exceedsTextLimit(result, request.kind)) {
+      return 'Error: evaluated output exceeds the prompt size limit'
+    }
+    checkText(result, request.kind)
+    return result
+  })
+
+  checkMessageSegment(texts, request.kind)
+  const result: EvaluationResult = { texts, environment, dirty: false }
+  return request.authored ? { ...result, writes: {} } : result
+}
 
 /** Evaluates one atomic batch with shared variables and a fresh guest runtime. */
 export async function evaluateRequest(
   request: EvaluationRequest,
   helpers: EvalHelpers = {},
 ): Promise<EvaluationResult> {
+  if (!hasDynamicDirectives(request.texts)) {
+    return evaluateStaticRequest(request)
+  }
+
   await initializeEvaluator()
 
   const environment = structuredClone(request.environment ?? {})
@@ -50,17 +82,13 @@ export async function evaluateRequest(
     const texts = request.texts.map((text) => {
       checkText(text, request.kind)
       const result = render(text, sandbox.run, sandbox.usedShell)
-      if (request.authored && exceedsTextLimit(result, request.kind))
+      if (request.authored && exceedsTextLimit(result, request.kind)) {
         return 'Error: evaluated output exceeds the prompt size limit'
+      }
       checkText(result, request.kind)
       return result
     })
-    if (
-      request.kind === 'message' &&
-      new TextEncoder().encode(JSON.stringify(texts)).length > MAX_SEGMENT_BYTES
-    ) {
-      throw new Error('Evaluated message exceeds the segment limit')
-    }
+    checkMessageSegment(texts, request.kind)
     const result = {
       texts,
       environment: store.toRecord(),
@@ -78,11 +106,21 @@ export async function evaluateRequest(
   }
 }
 
+function checkMessageSegment(
+  texts: string[],
+  kind: EvaluationRequest['kind'],
+) {
+  if (
+    kind === 'message'
+    && new TextEncoder().encode(JSON.stringify(texts)).length > MAX_SEGMENT_BYTES
+  ) {
+    throw new Error('Evaluated message exceeds the segment limit')
+  }
+}
+
 function exceedsTextLimit(text: string, kind: EvaluationRequest['kind']) {
-  const size =
-    kind === 'prompt' ? text.length : new TextEncoder().encode(text).length
-  const limit =
-    kind === 'prompt' ? MAX_PROMPT_CONTENT_CHARS : MAX_MESSAGE_PART_BYTES
+  const size = kind === 'prompt' ? text.length : new TextEncoder().encode(text).length
+  const limit = kind === 'prompt' ? MAX_PROMPT_CONTENT_CHARS : MAX_MESSAGE_PART_BYTES
   return size > limit
 }
 

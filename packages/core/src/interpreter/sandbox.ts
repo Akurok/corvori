@@ -1,18 +1,15 @@
-import { getQuickJS, getQuickJSSync } from 'quickjs-emscripten'
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten'
+import { getQuickJS, getQuickJSSync } from 'quickjs-emscripten'
 
 import { SESSION_ENV_NAMES } from './env'
 import type { EvalHelpers } from './evaluate'
 import { EVAL_LIMITS } from './limits'
-import type {
-  EvalContext,
-  JsonValue,
-  ReadFileOptions,
-  VariableStore,
-} from './types'
+import type { EvalContext, JsonValue, ReadFileOptions, VariableStore } from './types'
 
 /** Loads the isolated engine before synchronous rendering inside a worker. */
 export const initializeEvaluator = getQuickJS
+
+const ENV_PARAMS = SESSION_ENV_NAMES.join(',')
 
 /** Creates a fresh guest with copied values and explicitly bridged helpers. */
 export function createSandbox(
@@ -27,14 +24,17 @@ export function createSandbox(
   runtime.setInterruptHandler(() => Date.now() >= deadline)
   const vm = runtime.newContext()
   let usedShell = false
+  let jsonParse: QuickJSHandle | undefined
 
   try {
-    bindContext(vm, context)
-    bindHelpers(vm, store, helpers, (elapsed) => {
+    jsonParse = captureJsonParse(vm)
+    bindContext(vm, context, jsonParse)
+    bindHelpers(vm, store, helpers, jsonParse, (elapsed) => {
       usedShell = true
       deadline += elapsed
     })
   } catch (error) {
+    jsonParse?.dispose()
     vm.dispose()
     runtime.dispose()
     throw error
@@ -44,7 +44,7 @@ export function createSandbox(
     usedShell: () => usedShell,
     run(body: string): unknown {
       usedShell = false
-      const source = `(function(${SESSION_ENV_NAMES.join(',')}) {${body}\n})(${SESSION_ENV_NAMES.join(',')})`
+      const source = `(function(${ENV_PARAMS}) {${body}\n})(${ENV_PARAMS})`
       const result = vm.evalCode(source)
       if (result.error) {
         result.error.dispose()
@@ -60,13 +60,27 @@ export function createSandbox(
       }
     },
     dispose() {
+      jsonParse.dispose()
       vm.dispose()
       runtime.dispose()
     },
   }
 }
 
-function bindContext(vm: QuickJSContext, context: EvalContext) {
+function captureJsonParse(vm: QuickJSContext): QuickJSHandle {
+  const jsonGlobal = vm.getProp(vm.global, 'JSON')
+  try {
+    return vm.getProp(jsonGlobal, 'parse')
+  } finally {
+    jsonGlobal.dispose()
+  }
+}
+
+function bindContext(
+  vm: QuickJSContext,
+  context: EvalContext,
+  jsonParse: QuickJSHandle,
+) {
   const values = {
     ...context,
     agent: context.assistant,
@@ -80,7 +94,7 @@ function bindContext(vm: QuickJSContext, context: EvalContext) {
   }
   for (const name of SESSION_ENV_NAMES) {
     const value = values[name as keyof typeof values]
-    const handle = jsonHandle(vm, value)
+    const handle = jsonHandle(vm, value, jsonParse)
     vm.setProp(vm.global, name, handle)
     handle.dispose()
   }
@@ -90,11 +104,12 @@ function bindHelpers(
   vm: QuickJSContext,
   store: VariableStore,
   helpers: EvalHelpers,
+  jsonParse: QuickJSHandle,
   extendDeadline: (elapsed: number) => void,
 ) {
   const functions = {
     getVar: (key: QuickJSHandle) =>
-      jsonHandle(vm, store.get(stringArg(vm, key))),
+      jsonHandle(vm, store.get(stringArg(vm, key)), jsonParse),
     setVar: (key: QuickJSHandle, value: QuickJSHandle) => {
       const data: unknown = vm.dump(value)
       // JSON transfer prevents guest objects or functions crossing into the host.
@@ -106,8 +121,9 @@ function bindHelpers(
     shell: (...args: QuickJSHandle[]) => {
       if (!helpers.shell) return vm.newString('Not an admin')
       const values = args.map((value) => stringArg(vm, value))
-      if (!values[0]?.trim() || values.some((value) => value.includes('\0')))
+      if (!values[0]?.trim() || values.some((value) => value.includes('\0'))) {
         return vm.newString('Expected a shell command and string arguments')
+      }
       const start = Date.now()
       try {
         return vm.newString(helpers.shell(...values))
@@ -135,14 +151,33 @@ function bindHelpers(
 }
 
 function stringArg(vm: QuickJSContext, value: QuickJSHandle): string {
-  if (!value || vm.typeof(value) !== 'string')
+  if (!value || vm.typeof(value) !== 'string') {
     throw new Error('Expected a string argument')
+  }
   return vm.getString(value)
 }
 
-function jsonHandle(vm: QuickJSContext, value: unknown): QuickJSHandle {
+function jsonHandle(
+  vm: QuickJSContext,
+  value: unknown,
+  jsonParse: QuickJSHandle,
+): QuickJSHandle {
   if (value === undefined) return vm.undefined.dup()
-  return vm.unwrapResult(vm.evalCode(`(${JSON.stringify(value)})`))
+  if (value === null) return vm.null.dup()
+  if (typeof value === 'boolean') return (value ? vm.true : vm.false).dup()
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? vm.newNumber(value) : vm.null.dup()
+  }
+  if (typeof value === 'string') return vm.newString(value)
+
+  const encoded = JSON.stringify(value)
+  if (encoded === undefined) return vm.undefined.dup()
+  const raw = vm.newString(encoded)
+  try {
+    return vm.unwrapResult(vm.callFunction(jsonParse, vm.undefined, raw))
+  } finally {
+    raw.dispose()
+  }
 }
 
 /** Copies only validated file options across the guest boundary. */

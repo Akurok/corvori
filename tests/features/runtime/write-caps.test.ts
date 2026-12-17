@@ -1,35 +1,12 @@
 /// <reference types="bun-types" />
-import {
-  assertCustomCssCap,
-  assertPartsCap,
-  assertPlanContentCap,
-  assertSegmentFits,
-  assertTodoItemsCap,
-} from '@cv/convex/model/caps'
+import { assertCustomCssCap, assertPartsCap, assertPlanContentCap, assertSegmentFits, assertTodoItemsCap } from '@cv/convex/model/caps'
 import { insertMessage } from '@cv/convex/model/messageContents'
-import {
-  appendApprovals,
-  rememberExactShellCommand,
-  setApprovalMode,
-} from '@cv/convex/model/session/state'
+import { appendApprovals, rememberExactShellCommand, setApprovalMode } from '@cv/convex/model/session/state'
 import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
 import { createVariableStore } from '@cv/core/interpreter/store'
-import {
-  MAX_APPROVAL_PATTERNS,
-  MAX_CUSTOM_CSS_CHARS,
-  MAX_ENVIRONMENT_BYTES,
-  MAX_ENVIRONMENT_KEYS,
-  MAX_MESSAGE_PART_BYTES,
-  MAX_PLAN_CONTENT_CHARS,
-  MAX_SEGMENT_BYTES,
-  MAX_TODO_CONTENT_CHARS,
-  MAX_TODO_ITEMS,
-} from '@cv/core/limits'
+import { MAX_APPROVAL_PATTERNS, MAX_CUSTOM_CSS_CHARS, MAX_ENVIRONMENT_BYTES, MAX_ENVIRONMENT_KEYS, MAX_MESSAGE_PART_BYTES, MAX_PLAN_CONTENT_CHARS, MAX_SEGMENT_BYTES, MAX_TODO_CONTENT_CHARS, MAX_TODO_ITEMS } from '@cv/core/limits'
 import { splitParts } from '@cv/core/utils/size'
-import {
-  MAX_DIR_ENTRIES,
-  MAX_TEXT_SNAPSHOT_CHARS,
-} from '@cv/core/workspace/files'
+import { MAX_DIR_ENTRIES, MAX_TEXT_SNAPSHOT_CHARS } from '@cv/core/workspace/files'
 import { clampLinkSnapshot } from '@cv/core/workspace/snapshot'
 import { describe, expect, test } from 'bun:test'
 import { fakeSessionState } from '~/tests/setup/session-state'
@@ -145,6 +122,20 @@ describe('environment caps', () => {
     expect(store.toRecord()).toEqual({ a: 1 })
     expect(store.isDirty()).toBe(true)
   })
+
+  test('tracks incremental serialized bytes across overwrites and escapes', () => {
+    const store = createVariableStore({ a: 'x'.repeat(100) })
+    store.set('a', 'short')
+    store.set('quote"key', 'line1\nline2')
+
+    const remaining = MAX_ENVIRONMENT_BYTES - JSON.stringify(store.toRecord()).length
+    // Key `"z":` (4) + comma (1) + quotes (2) = 7 bytes of overhead
+    const exactFit = 'y'.repeat(remaining - 7)
+    store.set('z', exactFit)
+    expect(JSON.stringify(store.toRecord()).length).toBe(MAX_ENVIRONMENT_BYTES)
+    expect(() => store.set('z', `${exactFit}!`)).toThrow(/bytes/)
+    expect(store.get('z')).toBe(exactFit)
+  })
 })
 
 describe('appendApprovals', () => {
@@ -153,10 +144,8 @@ describe('appendApprovals', () => {
       db: {
         get: async () => ({ _id: SESSION }),
         query: () => ({ withIndex: () => state.query() }),
-        insert: async (_table: string, doc: Record<string, unknown>) =>
-          state.insert(doc),
-        patch: async (_id: string, patch: Record<string, unknown>) =>
-          state.patch(patch),
+        insert: async (_table: string, doc: Record<string, unknown>) => state.insert(doc),
+        patch: async (_id: string, patch: Record<string, unknown>) => state.patch(patch),
       },
     } as never
   }
@@ -231,9 +220,9 @@ describe('appendApprovals', () => {
 describe('cap assertions', () => {
   test('custom CSS', () => {
     expect(() => assertCustomCssCap('body{}')).not.toThrow()
-    expect(() =>
-      assertCustomCssCap('x'.repeat(MAX_CUSTOM_CSS_CHARS + 1)),
-    ).toThrow(/Custom CSS/)
+    expect(() => assertCustomCssCap('x'.repeat(MAX_CUSTOM_CSS_CHARS + 1))).toThrow(
+      /Custom CSS/,
+    )
   })
 
   test('todo items', () => {
@@ -246,15 +235,15 @@ describe('cap assertions', () => {
     expect(() =>
       assertTodoItemsCap([
         { content: 'x'.repeat(MAX_TODO_CONTENT_CHARS + 1), status: 'pending' },
-      ]),
+      ])
     ).toThrow(/characters/)
   })
 
   test('plan content', () => {
     expect(() => assertPlanContentCap('# Plan')).not.toThrow()
-    expect(() =>
-      assertPlanContentCap('x'.repeat(MAX_PLAN_CONTENT_CHARS + 1)),
-    ).toThrow(/Plan content limit exceeded/)
+    expect(() => assertPlanContentCap('x'.repeat(MAX_PLAN_CONTENT_CHARS + 1))).toThrow(
+      /Plan content limit exceeded/,
+    )
   })
 
   test('an oversized single part is rejected, not split', () => {
@@ -322,9 +311,7 @@ describe('insertMessage', () => {
 
   test('fans an over-budget send out across segment rows', async () => {
     const { ctx, tables } = makeCtx()
-    const parts = Array.from({ length: 3 }, () =>
-      text(MESSAGE_SPLIT_BUDGET_BYTES),
-    )
+    const parts = Array.from({ length: 3 }, () => text(MESSAGE_SPLIT_BUDGET_BYTES))
 
     const { segments, contentId } = await insertMessage(
       ctx,
@@ -334,7 +321,9 @@ describe('insertMessage', () => {
 
     expect(segments).toHaveLength(3)
     expect(tables.messageContents.map((row) => row.segmentIndex)).toEqual([
-      0, 1, 2,
+      0,
+      1,
+      2,
     ])
     // Streaming continues in the last row
     expect(contentId).toBe(tables.messageContents[2]._id as never)
@@ -344,9 +333,7 @@ describe('insertMessage', () => {
 
   test('keeps turn metadata on the first row only', async () => {
     const { ctx, tables } = makeCtx()
-    const parts = Array.from({ length: 2 }, () =>
-      text(MESSAGE_SPLIT_BUDGET_BYTES),
-    )
+    const parts = Array.from({ length: 2 }, () => text(MESSAGE_SPLIT_BUDGET_BYTES))
 
     await insertMessage(
       ctx,
