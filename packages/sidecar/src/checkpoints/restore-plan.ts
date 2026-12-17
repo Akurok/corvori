@@ -6,6 +6,7 @@ import { assertCheckpointTarget, isOutside, resolveToolPath } from '../mcp/works
 import { selectFileToolScope } from '../mcp/workspace/file-path'
 import { requireWorkspace } from '../mcp/workspace/resolve-workspace'
 import { sessionDirectory } from '../session-files/storage'
+import { mapConcurrent, PlainPathCache } from './concurrency'
 import { isFilePermissionError } from './errors'
 import { captureFile, sameFile } from './snapshot'
 import type { CheckpointStorage } from './storage'
@@ -21,9 +22,10 @@ export async function planRestore(
   const issues: string[] = []
   const original: CheckpointFile[] = []
   const conflicts: string[] = []
+  const plainPaths = new PlainPathCache()
   for (const file of candidates) {
     try {
-      const prepared = await prepareFile(storage, file, input)
+      const prepared = await prepareFile(storage, file, input, plainPaths)
       if (prepared) original.push(prepared)
       else conflicts.push(file.path)
     } catch (error) {
@@ -32,10 +34,12 @@ export async function planRestore(
     }
   }
   // Store failures must abort the operation before any workspace writes.
+  const hashes = new Set<string>()
   for (const file of original) {
-    if (file.before) await storage.bytes(file.before.hash)
-    if (file.after) await storage.bytes(file.after.hash)
+    if (file.before) hashes.add(file.before.hash)
+    if (file.after) hashes.add(file.after.hash)
   }
+  await mapConcurrent([...hashes], 32, (hash) => storage.bytes(hash))
   return { original, conflicts, issues }
 }
 
@@ -53,9 +57,10 @@ async function prepareFile(
   storage: CheckpointStorage,
   file: CheckpointFile,
   input: RestoreInput,
+  plainPaths: PlainPathCache,
 ) {
   await authorizeTarget(file, input)
-  const current = await captureFile(storage, file.target)
+  const current = await captureFile(storage, file.target, { plainPaths })
   const reverting = input.direction === 'revert'
   const before = reverting ? file.after : file.before
   if (!sameFile(current, before)) return undefined
@@ -67,9 +72,8 @@ async function authorizeTarget(file: CheckpointFile, input: RestoreInput) {
     (workspace) =>
       workspace.agentHome && !isOutside(workspace.agentHome.path, file.target),
   )
-  const sessionFile =
-    input.workspace.sessionFiles &&
-    !isOutside(sessionDirectory(input.sessionId), file.target)
+  const sessionFile = input.workspace.sessionFiles
+    && !isOutside(sessionDirectory(input.sessionId), file.target)
   const { workspace: selected } = selectFileToolScope({
     workspace: personal ?? input.workspace,
     filePath: personal ? 'agent://' : sessionFile ? 'session://' : file.target,
@@ -110,7 +114,6 @@ function workspaceForTarget(workspace: FolderWorkspace, target: string) {
     path: source.path,
     sources: [source],
     approvalRoot: workspace.approvalRoot ?? workspace.path,
-    agentHome:
-      workspace.fileScope === 'agent' ? workspace.agentHome : undefined,
+    agentHome: workspace.fileScope === 'agent' ? workspace.agentHome : undefined,
   }
 }

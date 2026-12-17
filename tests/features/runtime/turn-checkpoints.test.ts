@@ -5,7 +5,7 @@ import type { RestoreJournal } from '@cv/sidecar/checkpoints/types'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmod, mkdir, readFile, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readFile, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { checkpointFixture } from '~/tests/helpers/turn-checkpoints'
@@ -492,5 +492,32 @@ describe('turn checkpoints', () => {
     expect((await f.manager.finish(f.finish)).released).toBe(false)
     await f.manager.finishJob('session', process.pid, process.ppid)
     expect((await f.manager.settle('group', 'background')).released).toBe(true)
+  })
+
+  test('reuses stat-cached file hashes until content changes or blobs are collected', async () => {
+    const f = await fixture()
+    const target = path.join(f.root, 'cached.txt')
+    await writeFile(target, 'initial')
+    const first = await captureFile(f.storage, target)
+    const info = await lstat(target)
+    f.storage.rememberFileStat(target, info, first!.hash, info.ctimeMs + 500)
+
+    let blobCalls = 0
+    const originalBlob = f.storage.blob.bind(f.storage)
+    f.storage.blob = (bytes, options) => {
+      blobCalls++
+      return originalBlob(bytes, options)
+    }
+
+    expect((await captureFile(f.storage, target))?.hash).toBe(first!.hash)
+    expect(blobCalls).toBe(0)
+
+    await f.storage.collectBlobs(new Set())
+    expect((await captureFile(f.storage, target))?.hash).toBe(first!.hash)
+    expect(blobCalls).toBe(1)
+
+    await writeFile(target, 'updated content')
+    expect((await captureFile(f.storage, target))?.hash).toBe(digest('updated content'))
+    expect(blobCalls).toBe(2)
   })
 })
