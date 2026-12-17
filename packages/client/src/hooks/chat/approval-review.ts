@@ -6,7 +6,7 @@ import { useMutation } from 'convex/react'
 import { useState } from 'react'
 
 import { COMPOSER_FULLSCREEN_ID } from './composer-editor'
-import { useActiveSession } from './session'
+import { useActiveSession, useActiveSessionId } from './session'
 import { usePendingToolApproval } from './tool-approval'
 
 type ApprovalReviewOptions = {
@@ -27,11 +27,18 @@ export function useApprovalReview({
   composerIdle,
   reviewBlocked,
 }: ApprovalReviewOptions) {
+  const activeSessionId = useActiveSessionId()
   const session = useActiveSession()
   const subagent = Boolean(session?.parent)
   const fullscreen = useFullscreenView(COMPOSER_FULLSCREEN_ID)
+  const [trackedSessionId, setTrackedSessionId] = useState(activeSessionId)
   const [requestedKey, setRequestedKey] = useState<string>()
   const [hiddenKeys, setHiddenKeys] = useState(() => new Set<string>())
+  if (trackedSessionId !== activeSessionId) {
+    setTrackedSessionId(activeSessionId)
+    if (requestedKey !== undefined) setRequestedKey(undefined)
+    if (hiddenKeys.size > 0) setHiddenKeys(new Set())
+  }
 
   const stopSubagent = useMutation(api.subagents.stop)
 

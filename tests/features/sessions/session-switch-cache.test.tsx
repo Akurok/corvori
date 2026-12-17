@@ -1,8 +1,8 @@
 import { AccountScope } from '@/hooks/account-scope'
 import { useMessageWindow } from '@/hooks/chat/message-window'
-import { ChatMessagesProvider } from '@/hooks/chat/messages'
+import { ChatMessagesProvider, useMessageIds, useMessageStore } from '@/hooks/chat/messages'
 import { prewarmSession } from '@/hooks/chat/session-prewarm'
-import { StreamStoreProvider } from '@/hooks/chat/stream'
+import { StreamStoreProvider, useChatStatus } from '@/hooks/chat/stream'
 import { initialLiveWindowArgs } from '@/lib/chat/message-window-pages'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
@@ -11,7 +11,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexProvider, type ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
-import { act, StrictMode, useLayoutEffect } from 'react'
+import { act, StrictMode, useEffect, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { readMessageWindow } from '~/tests/helpers/message-window-client'
 import { setupReactDom } from '~/tests/setup/dom'
@@ -326,4 +326,83 @@ test('prewarmSession warms cold session queries once and deduplicates rapid repe
   const countAfterFirst = source.prewarmed.length
   prewarmSession(source.client, 'viewer', SESSION_A, agentId)
   expect(source.prewarmed.length).toBe(countAfterFirst)
+})
+
+test('mounted providers scope message and stream stores across session switches without leaking state', async () => {
+  window.location.href = `http://localhost/?id=${SESSION_A}`
+  const source = createCachingClient({
+    [SESSION_A]: [makeMessage(SESSION_A, 1), makeMessage(SESSION_A, 2)],
+    [SESSION_B]: [makeMessage(SESSION_B, 1)],
+  })
+
+  let composerMounts = 0
+  let unmountedIds: string[] = []
+  const firstRenderIds: Record<string, string[]> = {}
+  let latestIds: string[] = []
+  let latestStatus = ''
+
+  function PersistentChild() {
+    useEffect(() => {
+      composerMounts++
+    }, [])
+    latestIds = useMessageIds()
+    latestStatus = useChatStatus()
+    return null
+  }
+
+  function KeyedTranscript({ sessionId }: { sessionId: string }) {
+    const store = useMessageStore()
+    const ids = useMessageIds()
+    if (!(sessionId in firstRenderIds)) firstRenderIds[sessionId] = ids
+    useLayoutEffect(() => () => {
+      unmountedIds = store.getIds()
+    }, [store])
+    return null
+  }
+
+  const element = document.createElement('div')
+  document.body.append(element)
+  root = createRoot(element)
+
+  const renderFor = async (sessionId: Id<'sessions'>) => {
+    await act(async () => {
+      window.history.pushState(null, '', `/?id=${sessionId}`)
+      root!.render(
+        <ConvexProvider client={source.client}>
+          <ConvexQueryCacheProvider expiration={60_000}>
+            <AccountScope userId='viewer'>
+              <ChatMessagesProvider>
+                <StreamStoreProvider>
+                  <PersistentChild />
+                  <KeyedTranscript key={sessionId} sessionId={sessionId} />
+                </StreamStoreProvider>
+              </ChatMessagesProvider>
+            </AccountScope>
+          </ConvexQueryCacheProvider>
+        </ConvexProvider>,
+      )
+    })
+  }
+
+  await renderFor(SESSION_A)
+  expect(composerMounts).toBe(1)
+  expect(latestIds).toEqual([`${SESSION_A}:m1`, `${SESSION_A}:m2`])
+  expect(latestStatus).toBe('ready')
+
+  await renderFor(SESSION_B)
+  expect(composerMounts).toBe(1)
+  // Leaving transcript still saw session A's store during layout unmount cleanup.
+  expect(unmountedIds).toEqual([`${SESSION_A}:m1`, `${SESSION_A}:m2`])
+  // New session never saw session A's messages on its first render.
+  expect(firstRenderIds[SESSION_B]).not.toContain(`${SESSION_A}:m1`)
+  expect(latestIds).toEqual([`${SESSION_B}:m1`])
+
+  // Returning to warm session A populates its cached messages on render 1.
+  delete firstRenderIds[SESSION_A]
+  await renderFor(SESSION_A)
+  expect(composerMounts).toBe(1)
+  expect(firstRenderIds[SESSION_A]).toEqual([
+    `${SESSION_A}:m1`,
+    `${SESSION_A}:m2`,
+  ])
 })

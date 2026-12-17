@@ -7,7 +7,7 @@ import { scrollRowAddress } from '@/lib/chat/scroll-address'
 import { getSavedScroll, type SavedScroll, setSavedScroll } from '@/lib/chat/scroll-position-store'
 import { captureWindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { scrollDebug } from '@/lib/scroll-debug'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 
 /** Debounce for capturing the scroll position while the user scrolls. */
 const CAPTURE_DEBOUNCE_MS = 300
@@ -135,8 +135,8 @@ export function useScrollPersistence(
     }
   }, [])
 
-  // Full page reloads do not unmount React before leaving.
-  useEffect(() => {
+  // Capture before unmount removes the leaving session's rows, and on pagehide.
+  useLayoutEffect(() => {
     const captureLeaving = () => captureRef.current()
     window.addEventListener('pagehide', captureLeaving)
     return () => {

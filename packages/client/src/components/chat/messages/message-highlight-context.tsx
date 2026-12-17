@@ -208,12 +208,20 @@ function keyForTarget(target: HighlightTarget): string {
 
 export function MessageHighlightProvider({
   children,
+  sessionId,
 }: {
   children: React.ReactNode
+  sessionId?: string | null
 }) {
+  const [trackedSessionId, setTrackedSessionId] = useState(sessionId)
   const [target, setTarget] = useState<HighlightSelection | null>(null)
   const [registryVersion, setRegistryVersion] = useState(0)
   const elementsRef = useRef<HighlightElements>(new Map())
+
+  if (trackedSessionId !== sessionId) {
+    setTrackedSessionId(sessionId)
+    if (target !== null) setTarget(null)
+  }
 
   const registerElement = useCallback(
     (target: HighlightTarget, element: HTMLElement) => {

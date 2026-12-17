@@ -3,10 +3,7 @@ import { multilinePasteText } from '@/lib/tiptap/paste'
 import { serializeSliceToMarkdown } from '@/lib/tiptap/serialize'
 import { api } from '@cv/convex/_generated/api'
 import { attachmentShare } from '@cv/core/attachments'
-import {
-  markdownHttpLinks,
-  removeMarkdownLinks,
-} from '@cv/core/utils/markdown-links'
+import { markdownHttpLinks, removeMarkdownLinks } from '@cv/core/utils/markdown-links'
 import type { Slice } from '@tiptap/pm/model'
 import { Selection, type Transaction } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/react'
@@ -26,6 +23,11 @@ export function useComposerSharePaste(
   addSharedFiles: (shares: SharedAttachment[]) => void,
 ) {
   const [queue, setQueue] = useState<Paste[]>([])
+  const [activeDraftKey, setActiveDraftKey] = useState(draftKey)
+  if (activeDraftKey !== draftKey) {
+    setActiveDraftKey(draftKey)
+    if (queue.length > 0) setQueue([])
+  }
   const active = useRef(new Set<Paste>())
   const pending = queue[0]
 
@@ -58,8 +60,9 @@ export function useComposerSharePaste(
         setQueue((queue) => queue.slice(1))
         return
       }
-      const shares =
-        result instanceof Error ? [] : result.filter((share) => share !== null)
+      const shares = result instanceof Error
+        ? []
+        : result.filter((share) => share !== null)
       pending.dispose()
       pending.apply(shares)
       addSharedFiles(shares)
@@ -98,16 +101,14 @@ function captureSharePaste(
   const clipboard = event.clipboardData
   let text = clipboard?.getData('text/plain') ?? ''
   if (
-    !text.includes('#attachment=') &&
-    clipboard?.getData('text/html').includes('#attachment=')
+    !text.includes('#attachment=')
+    && clipboard?.getData('text/html').includes('#attachment=')
   ) {
     text = serializeSliceToMarkdown(editor, slice)
   }
   if (!text.includes('#attachment=')) return null
 
-  const links = markdownHttpLinks(text).filter(({ url }) =>
-    attachmentShare(url),
-  )
+  const links = markdownHttpLinks(text).filter(({ url }) => attachmentShare(url))
   if (links.length === 0) return null
 
   const multiline = multilinePasteText(editor, event)

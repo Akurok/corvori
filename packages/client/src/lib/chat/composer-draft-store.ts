@@ -1,8 +1,8 @@
-import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import { useAccountId } from '@/hooks/account-scope'
+import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import { APP_ID } from '@cv/core/const'
 import type { JSONContent } from '@tiptap/core'
-import { useEffect, useMemo } from 'react'
+import { useLayoutEffect, useMemo } from 'react'
 
 import { debounce } from '../utils'
 import { createDraftStore } from './text-draft-store'
@@ -59,7 +59,8 @@ export function useComposerDraft(key: string | undefined): ComposerDraft {
     [key, userId],
   )
 
-  useEffect(() => {
+  // Flush synchronously before a session switch reads the next session's draft.
+  useLayoutEffect(() => {
     window.addEventListener('pagehide', debouncedSave.flush)
     return () => {
       window.removeEventListener('pagehide', debouncedSave.flush)
@@ -79,7 +80,9 @@ export function useComposerDraft(key: string | undefined): ComposerDraft {
         debouncedSave.cancel()
         const draft = key ? store.read(key) : undefined
         const { replyTo, replyQuotes } = draft ?? {}
-        const next = document || replyTo || replyQuotes ? { document, replyTo, replyQuotes } : undefined
+        const next = document || replyTo || replyQuotes
+          ? { document, replyTo, replyQuotes }
+          : undefined
         store.write(destination, next)
         if (key && key !== destination) store.clear(key)
       },

@@ -15,14 +15,30 @@ const [StreamStoreContext, useStreamStore] = createUsableContext<StreamStore>(
 
 export { useStreamStore }
 
+function createSeededStreamStore(stream: ActiveStream | null): StreamStore {
+  const store = createStreamStore()
+  store.sync(stream)
+  return store
+}
+
 export function StreamStoreProvider({ children }: { children: ReactNode }) {
   const activeSessionId = useActiveSessionId()
-  const [store] = useState(createStreamStore)
 
   const stream = useCachedQuery(
     api.chat.getActiveStream,
     activeSessionId ? { sessionId: activeSessionId as Id<'sessions'> } : 'skip',
   ) ?? null
+
+  const [storeState, setStoreState] = useState(() => ({
+    sessionId: activeSessionId,
+    store: createSeededStreamStore(stream),
+  }))
+  const store = storeState.sessionId === activeSessionId
+    ? storeState.store
+    : createSeededStreamStore(stream)
+  if (store !== storeState.store) {
+    setStoreState({ sessionId: activeSessionId, store })
+  }
 
   useLayoutEffect(() => {
     store.sync(stream)

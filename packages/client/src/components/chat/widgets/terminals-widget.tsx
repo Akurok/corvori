@@ -1,4 +1,5 @@
 import { List, RippleButton } from '@/components/ui'
+import { BanIcon, SquareIcon, SquareTerminalIcon } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/popover'
 import { useIsWorkspaceAdmin } from '@/hooks/chat'
 import { useActiveSessionId } from '@/hooks/chat/session'
@@ -9,7 +10,6 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useAction } from 'convex/react'
-import { BanIcon, SquareIcon, SquareTerminalIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { useMessageSeek } from '../messages/message-seek-context'
@@ -24,7 +24,12 @@ export function TerminalsWidget({ className }: { className?: string }) {
   const killAll = useAction(api.actions.terminals.killAll)
 
   const seek = useMessageSeek()
+  const [trackedSessionId, setTrackedSessionId] = useState(sessionId)
   const [open, setOpen] = useState(false)
+  if (trackedSessionId !== sessionId) {
+    setTrackedSessionId(sessionId)
+    if (open) setOpen(false)
+  }
 
   const running = jobs.filter((job) => job.status === 'running')
 
@@ -58,10 +63,10 @@ export function TerminalsWidget({ className }: { className?: string }) {
           running.length === 1 ? '' : 's'
         }`}
       >
-        <SquareTerminalIcon className="size-4" />
-        <span className="text-xs tabular-nums">{running.length}</span>
+        <SquareTerminalIcon className='size-4' />
+        <span className='text-xs tabular-nums'>{running.length}</span>
       </Popover.Trigger>
-      <Popover.Content align="start" side="top" className="w-72">
+      <Popover.Content align='start' side='top' className='w-72'>
         <Popover.Header>
           <Popover.Title>Terminals</Popover.Title>
           <Popover.Description>
@@ -80,15 +85,15 @@ export function TerminalsWidget({ className }: { className?: string }) {
               onOpen={showTerminal}
             />
           )}
-          className="flex flex-col gap-2"
+          className='flex flex-col gap-2'
         />
 
         {running.length > 1 && (
           <RippleButton
-            variant="input"
-            size="sm"
+            variant='input'
+            size='sm'
             onClick={handleKillAll}
-            className="text-muted-foreground self-start text-xs"
+            className='text-muted-foreground self-start text-xs'
           >
             <SquareIcon /> Stop all
           </RippleButton>
@@ -114,31 +119,31 @@ function JobRow({
   function handleKill() {
     onKilled(job.jobId)
     kill({ sessionId, jobId: job.jobId }).catch(() =>
-      toast.error('Failed to stop terminal'),
+      toast.error('Failed to stop terminal')
     )
   }
 
   return (
-    <div className="flex items-center gap-1">
+    <div className='flex items-center gap-1'>
       <RippleButton
-        variant="stealth"
+        variant='stealth'
         disabled={!job.messageId}
         onClick={() => onOpen(job)}
         aria-label={`Show terminal for ${job.command}`}
-        className="h-auto min-w-0 flex-1 flex-col items-stretch gap-0.5 rounded-md px-2 py-1.5 text-left"
+        className='h-auto min-w-0 flex-1 flex-col items-stretch gap-0.5 rounded-md px-2 py-1.5 text-left'
       >
-        <span className="truncate font-mono text-xs">{job.command}</span>
-        <span className="text-muted-foreground truncate text-[10px]">
+        <span className='truncate font-mono text-xs'>{job.command}</span>
+        <span className='text-muted-foreground truncate text-[10px]'>
           {job.jobId}
           {job.background && ' • background'} • {formatElapsed(job.startedAt)}
         </span>
       </RippleButton>
       <RippleButton
-        variant="stealth"
-        size="icon"
+        variant='stealth'
+        size='icon'
         onClick={handleKill}
-        className="text-muted-foreground shrink-0"
-        aria-label="Stop terminal"
+        className='text-muted-foreground shrink-0'
+        aria-label='Stop terminal'
       >
         <BanIcon />
       </RippleButton>

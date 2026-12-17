@@ -19,6 +19,8 @@ type TranscriptWindowProps = {
   rows: readonly MessageRow[]
   editingRowIndex?: number
   showBackgrounds: boolean
+  /** Hints that initial mount will align to the tail, avoiding a top-row mount pass. */
+  initialAlignBottom?: boolean
   transitions: ReadonlyMap<string, RowTransition>
   projection: ReadonlyMap<string, RowTransition>
   shift: boolean
@@ -34,6 +36,7 @@ export function TranscriptWindow({
   rows,
   editingRowIndex = -1,
   showBackgrounds,
+  initialAlignBottom = false,
   transitions,
   projection,
   shift,
@@ -109,8 +112,7 @@ export function TranscriptWindow({
       get viewportSize() {
         return store.$getViewportSize()
       },
-      findItemIndex: (offset) =>
-        layout.$findIndex(offset - store.$getStartSpacerSize()),
+      findItemIndex: (offset) => layout.$findIndex(offset - store.$getStartSpacerSize()),
       getItemOffset: store.$getItemOffset,
       getItemSize: layout.$getItemSize,
       scrollToIndex: driver.$scroll,
@@ -118,12 +120,20 @@ export function TranscriptWindow({
     [driver, layout, store],
   )
 
-  const hasRestoredViewport =
-    restoredViewport?.storeOffset === store.$getScrollOffset()
+  const hasRestoredViewport = restoredViewport?.storeOffset === store.$getScrollOffset()
   if (restoredViewport && !hasRestoredViewport) setRestoredViewport(undefined)
+  const useInitialTail = !hasRestoredViewport
+    && initialAlignBottom
+    && store.$getScrollOffset() === 0
+  const fallbackViewportSize = store.$getViewportSize()
+    || (typeof window !== 'undefined' ? window.innerHeight : 0)
+  const initialStart = useInitialTail
+    ? Math.max(0, totalSize - fallbackViewportSize)
+    : undefined
   const visibleIndices = transcript.visibleIndices(
     entries,
-    hasRestoredViewport ? restoredViewport?.start : undefined,
+    hasRestoredViewport ? restoredViewport?.start : initialStart,
+    useInitialTail ? fallbackViewportSize : undefined,
   )
   const editingRowKey = rows[editingRowIndex]?.key
   const editOutsideRange = editingRowKey !== undefined
@@ -210,9 +220,7 @@ type TranscriptItemProps = {
   index: number
   top: number
   hidden: boolean
-  observe: ReturnType<
-    typeof createTranscriptVirtualizer
-  >['driver']['$observeItem']
+  observe: ReturnType<typeof createTranscriptVirtualizer>['driver']['$observeItem']
   children: ReactElement
 }
 

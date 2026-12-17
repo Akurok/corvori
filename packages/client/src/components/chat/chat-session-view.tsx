@@ -104,9 +104,18 @@ export function ChatSessionView({
   const cooldownUntil = useSendCooldownUntil()
   const cooldownElapsed = useHasElapsed(cooldownUntil)
   const sendDisabled = !!cooldownUntil && !cooldownElapsed
+  const [trackedSessionId, setTrackedSessionId] = useState(sessionId)
   const [isPinned, setPinned] = useState(false)
   const [hasContent, setHasContent] = useState(false)
   const [draftReady, setDraftReady] = useState(false)
+  const [initialPositionSettled, setInitialPositionSettled] = useState(false)
+  if (trackedSessionId !== sessionId) {
+    setTrackedSessionId(sessionId)
+    if (isPinned) setPinned(false)
+    if (hasContent) setHasContent(false)
+    if (draftReady) setDraftReady(false)
+    if (initialPositionSettled) setInitialPositionSettled(false)
+  }
 
   // Prompt evaluation
   const evaluationStartedAt = useCachedQuery(
@@ -156,7 +165,6 @@ export function ChatSessionView({
 
   const messageListRef = useRef<MessageListHandle>(null)
   const composerRef = useRef<ComposerHandle>(null)
-  const [initialPositionSettled, setInitialPositionSettled] = useState(false)
 
   const {
     isAtBottom,
@@ -170,6 +178,7 @@ export function ChatSessionView({
       unstickDistance: DOCK_HIDE_DISTANCE,
       suspended: !initialPositionSettled,
       bottomInset: keyboardInset,
+      resetKey: sessionId,
     },
   )
 
@@ -226,6 +235,7 @@ export function ChatSessionView({
     available: !subagentParent && !isEditing && !searchOpen && !showInteractionPicker,
     dockVisible: showDock,
     revealComposer: revealComposerForFocus,
+    sessionId,
   })
 
   function openReview() {
@@ -239,6 +249,14 @@ export function ChatSessionView({
   }
 
   const pendingFocusRef = useRef(false)
+  const prevSearchSessionRef = useRef(sessionId)
+  useEffect(() => {
+    pendingFocusRef.current = false
+    if (prevSearchSessionRef.current !== sessionId) {
+      prevSearchSessionRef.current = sessionId
+      closeSearch()
+    }
+  }, [sessionId, closeSearch])
   const pinToBottom = useCallback(() => {
     messageListRef.current?.followToBottom()
     if (showDock) composerRef.current?.focus({ preventScroll: true })
@@ -322,7 +340,7 @@ export function ChatSessionView({
       onAbort={handleAbort}
       onOpenSearch={openSearch}
     >
-      <MessageHighlightProvider>
+      <MessageHighlightProvider sessionId={sessionId ?? null}>
         <MessageSeekProvider
           messageListRef={messageListRef}
           sessionId={sessionId ?? null}
@@ -332,7 +350,10 @@ export function ChatSessionView({
             onScrollbarNavigate={clearComposerReveal}
             bottomInset={keyboardInset}
             mainContent={(bottomPadding, dockHeight) => (
-              <DeleteConfirmationProvider onError={onDeleteError}>
+              <DeleteConfirmationProvider
+                key={sessionId ?? 'none'}
+                onError={onDeleteError}
+              >
                 <MessageList
                   ref={messageListRef}
                   className='mx-auto w-full flex-1'
@@ -517,7 +538,11 @@ export function ChatSessionView({
               </ChatDock>
             }
           />
-          <HistorySearchDialog open={searchOpen} onClose={closeSearch} />
+          <HistorySearchDialog
+            key={sessionId ?? 'none'}
+            open={searchOpen}
+            onClose={closeSearch}
+          />
         </MessageSeekProvider>
       </MessageHighlightProvider>
     </ChatShortcutsProvider>

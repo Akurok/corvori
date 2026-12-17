@@ -1,14 +1,7 @@
-import {
-  MessageHighlightProvider,
-  highlightTargetForRow,
-  useMessageHighlightRef,
-} from '@/components/chat/messages/message-highlight-context'
+import { highlightTargetForRow, MessageHighlightProvider, useMessageHighlightRef } from '@/components/chat/messages/message-highlight-context'
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { MessageListContent } from '@/components/chat/messages/message-list/message-list-content'
-import {
-  MessageSeekProvider,
-  type TranscriptHandle,
-} from '@/components/chat/messages/message-seek-context'
+import { MessageSeekProvider, type TranscriptHandle } from '@/components/chat/messages/message-seek-context'
 import { MessageReplyReferences } from '@/components/chat/messages/reply-references'
 import '@/globals.css'
 import { useFollowEdges } from '@/hooks/chat/message-list/follow-edges'
@@ -17,12 +10,9 @@ import { usePageScroll } from '@/hooks/chat/message-list/page-scroll'
 import { useScrollPersistence } from '@/hooks/chat/message-list/scroll-persistence'
 import { useSeek } from '@/hooks/chat/message-list/seek'
 import { useWindowSlide } from '@/hooks/chat/message-list/window-slide'
-import {
-  type MessageWindow,
-  useMessageWindow,
-} from '@/hooks/chat/message-window'
+import { type MessageWindow, useMessageWindow } from '@/hooks/chat/message-window'
 import { useScroller } from '@/hooks/scroller'
-import { type MessageStore, createMessageStore } from '@/lib/chat/message-store'
+import { createMessageStore, type MessageStore } from '@/lib/chat/message-store'
 import { convertMessages } from '@/lib/chat/messages'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { projectWorkRows } from '@/lib/chat/work-rows'
@@ -30,26 +20,11 @@ import { workExpansion } from '@/lib/chat/work-state'
 import { trackHeightSettle } from '@/lib/scroll-settle'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
-import {
-  MESSAGE_PAGE_MAX_ROWS,
-  MESSAGE_SPLIT_BUDGET_BYTES,
-} from '@cv/core/const'
+import { MESSAGE_PAGE_MAX_ROWS, MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
 import { ConvexProvider } from 'convex/react'
-import {
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
-import {
-  messageWindowClient,
-  readMessageWindow,
-} from '~/tests/helpers/message-window-client'
+import { messageWindowClient, readMessageWindow } from '~/tests/helpers/message-window-client'
 
 import { clampedWindow } from './message-pagination-clamp-history'
 
@@ -67,26 +42,24 @@ function message(time: number, segments = 1): WindowMessage {
   const loaded = Array.from({ length: segments }, (_, segmentIndex) => ({
     segmentIndex,
     sizeBytes: unit,
-    parts:
-      time === 0 || time === 13 || (segments > 1 && segmentIndex === 0)
-        ? [
-            {
-              type: 'text',
-              text:
-                time === 13
-                  ? 'Existing visible message'
-                  : 'Older visible message',
-            },
-          ]
-        : [
-            {
-              type: 'tool-read_file',
-              toolCallId: `call${time}:${segmentIndex}`,
-              state: 'output-available',
-              input: { path: 'a.ts' },
-              output: 'contents',
-            },
-          ],
+    parts: time === 0 || time === 13 || (segments > 1 && segmentIndex === 0)
+      ? [
+        {
+          type: 'text',
+          text: time === 13
+            ? 'Existing visible message'
+            : 'Older visible message',
+        },
+      ]
+      : [
+        {
+          type: 'tool-read_file',
+          toolCallId: `call${time}:${segmentIndex}`,
+          state: 'output-available',
+          input: { path: 'a.ts' },
+          output: 'contents',
+        },
+      ],
   }))
   return {
     _id: `m${time}`,
@@ -139,10 +112,9 @@ const groupedHistory = [message(0), message(1)].map((message) => ({
       parts: [
         {
           type: 'text',
-          text:
-            message._creationTime === 0
-              ? 'Older visible message'
-              : 'Original visible text before loading',
+          text: message._creationTime === 0
+            ? 'Older visible message'
+            : 'Original visible text before loading',
         },
       ],
     },
@@ -154,12 +126,12 @@ const source = messageWindowClient((args) =>
     clamped
       ? clampedHistory
       : grouped
-        ? groupedHistory
-        : long
-          ? history
-          : [short],
+      ? groupedHistory
+      : long
+      ? history
+      : [short],
     args,
-  ),
+  )
 )
 
 function Row({ row, store }: { row: MessageRow; store: MessageStore }) {
@@ -170,7 +142,7 @@ function Row({ row, store }: { row: MessageRow; store: MessageStore }) {
   if (row.kind === 'work') {
     return (
       <button
-        className="h-12"
+        className='h-12'
         data-work-anchor={row.work.toolCallIds[0]}
         onClick={() => workExpansion.setOpen(row.work.id, true)}
       >
@@ -178,7 +150,7 @@ function Row({ row, store }: { row: MessageRow; store: MessageStore }) {
       </button>
     )
   }
-  if (row.kind === 'header') return <p className="h-8">Agent {row.messageId}</p>
+  if (row.kind === 'header') return <p className='h-8'>Agent {row.messageId}</p>
   if (row.kind !== 'group') return null
   const group = segmentGroupsFor(
     message,
@@ -195,8 +167,8 @@ function Row({ row, store }: { row: MessageRow; store: MessageStore }) {
             ? 1000
             : 140
           : middle && row.segmentIndex === 45
-            ? 2000
-            : 96,
+          ? 2000
+          : 96,
       }}
     >
       {group.type === 'single' && group.part.type === 'text'
@@ -312,22 +284,20 @@ function Transcript({
   }))
   return (
     <>
-      <nav className="bg-background fixed inset-x-0 top-0 z-30 h-16">
+      <nav className='bg-background fixed inset-x-0 top-0 z-30 h-16'>
         Pagination fixture
       </nav>
       <main
         ref={scrollRef as React.RefObject<HTMLDivElement | null>}
-        className="mx-auto w-full max-w-xl pt-16"
+        className='mx-auto w-full max-w-xl pt-16'
         style={{ paddingBottom: clamped ? 200 : undefined }}
         data-pagination-loading={slide.isLoadingOlder}
         data-newer-loading={slide.isLoadingNewer}
         data-window-positioning={slide.isPositioning}
         data-position-ready={revealed}
-        data-window-requests={
-          source.calls.filter(
-            (args) => !args.range || args.limit === MESSAGE_PAGE_MAX_ROWS,
-          ).length
-        }
+        data-window-requests={source.calls.filter(
+          (args) => !args.range || args.limit === MESSAGE_PAGE_MAX_ROWS,
+        ).length}
         onKeyDown={(event) => {
           if (event.key === 'PageUp' || event.key === 'PageDown') {
             event.preventDefault()
@@ -342,7 +312,6 @@ function Transcript({
         <MessageListContent
           revealed={revealed}
           isEmpty={false}
-          showLoadingIndicator={false}
           overlayInset={{ top: 0, bottom: 0 }}
           messages={{
             rows,
@@ -366,10 +335,10 @@ function Transcript({
         />
       </main>
       {replies && (
-        <aside className="bg-background fixed right-4 bottom-4 z-40 w-72">
+        <aside className='bg-background fixed right-4 bottom-4 z-40 w-72'>
           <MessageSeekProvider
             messageListRef={messageListRef}
-            sessionId="pagination"
+            sessionId='pagination'
           >
             {[1, 4].map((segmentIndex) => (
               <MessageReplyReferences
@@ -436,11 +405,9 @@ function WindowFixture() {
     })
   }, [window, store, converted])
   const transcript = <Transcript window={window} store={store} />
-  return replies ? (
-    <MessageHighlightProvider>{transcript}</MessageHighlightProvider>
-  ) : (
-    transcript
-  )
+  return replies
+    ? <MessageHighlightProvider>{transcript}</MessageHighlightProvider>
+    : transcript
 }
 
 /** Exercises bounded queries, production row projection, pagination, and scroll restoration. */

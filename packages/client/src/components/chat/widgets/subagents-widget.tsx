@@ -1,5 +1,6 @@
 import { List, RippleButton } from '@/components/ui'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { BanIcon, BotIcon, SquareIcon } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/popover'
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { sessionPath } from '@/lib/chat/paths'
@@ -8,7 +9,7 @@ import { abbreviateNumber, cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useMutation, useQuery } from 'convex/react'
-import { BanIcon, BotIcon, SquareIcon } from '@/components/ui/icons'
+import { useState } from 'react'
 import { useLocation } from 'wouter'
 
 type Subagent = NonNullable<
@@ -17,6 +18,12 @@ type Subagent = NonNullable<
 
 export function SubagentsWidget({ className }: { className?: string }) {
   const sessionId = useActiveSessionId() as Id<'sessions'> | null
+  const [trackedSessionId, setTrackedSessionId] = useState(sessionId)
+  const [open, setOpen] = useState(false)
+  if (trackedSessionId !== sessionId) {
+    setTrackedSessionId(sessionId)
+    if (open) setOpen(false)
+  }
   const agents = useQuery(
     api.subagents.list,
     sessionId ? { sessionId } : 'skip',
@@ -33,7 +40,7 @@ export function SubagentsWidget({ className }: { className?: string }) {
   }
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         className={cn(
           'text-muted-foreground hover:text-foreground focus-visible:ring-ring flex h-full cursor-pointer items-center gap-1 rounded-full px-2 outline-0 transition-colors focus-visible:ring-1',
@@ -41,10 +48,10 @@ export function SubagentsWidget({ className }: { className?: string }) {
         )}
         aria-label={`${agents.length} sub-agent${agents.length === 1 ? '' : 's'}`}
       >
-        <BotIcon className="size-4" />
-        <span className="text-xs tabular-nums">{agents.length}</span>
+        <BotIcon className='size-4' />
+        <span className='text-xs tabular-nums'>{agents.length}</span>
       </Popover.Trigger>
-      <Popover.Content align="end" side="top" className="w-72">
+      <Popover.Content align='end' side='top' className='w-72'>
         <Popover.Header>
           <Popover.Title>Sub-agents</Popover.Title>
           <Popover.Description>
@@ -57,24 +64,22 @@ export function SubagentsWidget({ className }: { className?: string }) {
         <List
           items={agents}
           keys={(agent) => agent.sessionId}
-          render={(agent) => (
-            <SubagentRow agent={agent} sessionId={sessionId} />
-          )}
-          className="flex max-h-64 flex-col gap-2 overflow-y-auto"
+          render={(agent) => <SubagentRow agent={agent} sessionId={sessionId} />}
+          className='flex max-h-64 flex-col gap-2 overflow-y-auto'
         />
 
         {runningCount > 1 && (
           <ConfirmDialog
-            variant="destructive"
-            title="Stop all sub-agents?"
+            variant='destructive'
+            title='Stop all sub-agents?'
             description={`This stops ${runningCount} running sub-agents.`}
-            confirmText="Stop all"
+            confirmText='Stop all'
             onConfirm={handleStopAll}
           >
             <RippleButton
-              variant="input"
-              size="sm"
-              className="text-muted-foreground self-start text-xs"
+              variant='input'
+              size='sm'
+              className='text-muted-foreground self-start text-xs'
             >
               <SquareIcon /> Stop all
             </RippleButton>
@@ -98,42 +103,42 @@ function SubagentRow({
 
   function handleStop() {
     stop({ sessionId, childSessionId: agent.sessionId }).catch(() =>
-      toast.error('Failed to stop sub-agent'),
+      toast.error('Failed to stop sub-agent')
     )
   }
 
   return (
-    <div className="flex items-center gap-1">
+    <div className='flex items-center gap-1'>
       <RippleButton
-        variant="stealth"
+        variant='stealth'
         onClick={() => navigate(sessionPath(agent.sessionId))}
         className={cn(
           'h-auto min-w-0 flex-1 flex-col items-stretch gap-0.5 rounded-md px-2 py-1.5 text-left',
           !agent.running && 'opacity-60',
         )}
       >
-        <span className="text-muted-foreground">
-          <span className="text-foreground truncate text-xs font-semibold">
+        <span className='text-muted-foreground'>
+          <span className='text-foreground truncate text-xs font-semibold'>
             {agent.agentName ?? 'Sub-agent'}
           </span>
-          <span className="shrink-0 text-xs tabular-nums">
+          <span className='shrink-0 text-xs tabular-nums'>
             {' • '}
             {agent.running ? formatElapsed(agent.startedAt) : 'Done'}
             {agent.tokens ? ` • ${abbreviateNumber(agent.tokens)} tokens` : ''}
           </span>
         </span>
-        <span className="text-muted-foreground truncate text-xs">
+        <span className='text-muted-foreground truncate text-xs'>
           {agent.title ?? agent.sessionId}
         </span>
       </RippleButton>
       {agent.running && (
         <RippleButton
-          variant="stealth"
-          size="icon"
+          variant='stealth'
+          size='icon'
           onClick={handleStop}
           disabled={stopping}
-          className="text-muted-foreground shrink-0"
-          aria-label="Stop sub-agent"
+          className='text-muted-foreground shrink-0'
+          aria-label='Stop sub-agent'
         >
           <BanIcon />
         </RippleButton>

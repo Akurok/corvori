@@ -17,6 +17,8 @@ type AtBottomStickyOptions = {
   suspended?: boolean
   /** Reserved space below the visible viewport that is not user scrolling. */
   bottomInset?: number
+  /** Resets sticky state to bottom when switching transcripts. */
+  resetKey?: string
 }
 
 type StickyBottomState = {
@@ -128,12 +130,26 @@ export function useAtBottomSticky(
   const unstickDistance = options.unstickDistance ?? NEAR_BOTTOM_THRESHOLD
   const suspended = options.suspended ?? false
   const bottomInset = options.bottomInset ?? 0
+  const resetKey = options.resetKey
+  const [trackedResetKey, setTrackedResetKey] = useState(resetKey)
   const [isStuck, setIsStuck] = useState(true)
   const [distanceFromBottom, setDistanceFromBottom] = useState(
     INITIAL_BOTTOM_DISTANCE,
   )
   const onReachBottomRef = useRef(onReachBottom)
   const releasedRef = useRef(false)
+
+  if (trackedResetKey !== resetKey) {
+    setTrackedResetKey(resetKey)
+    if (!isStuck) setIsStuck(true)
+    if (distanceFromBottom !== INITIAL_BOTTOM_DISTANCE) {
+      setDistanceFromBottom(INITIAL_BOTTOM_DISTANCE)
+    }
+  }
+
+  useEffect(() => {
+    releasedRef.current = false
+  }, [resetKey])
 
   useEffect(() => {
     onReachBottomRef.current = onReachBottom
@@ -289,8 +305,7 @@ function getScrollMetrics(e?: Event) {
   if (target instanceof HTMLElement) {
     return {
       scrollTop: target.scrollTop,
-      distFromBottom:
-        target.scrollHeight - target.scrollTop - target.clientHeight,
+      distFromBottom: target.scrollHeight - target.scrollTop - target.clientHeight,
       contentFits: target.scrollHeight <= target.clientHeight,
     }
   }

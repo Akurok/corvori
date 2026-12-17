@@ -40,6 +40,7 @@ export function useComposerAttachments({
 }: UseComposerAttachmentsOptions) {
   const userId = useAccountId() // dprint-ignore
   const draftKey = resourceKey ? JSON.stringify([userId, resourceKey]) : undefined
+  const [activeDraftKey, setActiveDraftKey] = useState(draftKey)
   const [fileParts, setFileParts] = useState<PendingFilePart[]>([])
   const [originalFiles, setOriginalFiles] = useState<Record<string, File>>({})
   const [pastedText, setPastedText] = useState<PastedText>({})
@@ -49,10 +50,22 @@ export function useComposerAttachments({
   const attachmentQueue = useRef<AttachmentQueue | null>(null)
   const retainedFiles = useRef<Set<string>>(new Set())
   const saveTimeout = useRef<number | undefined>(undefined)
+  const pendingSave = useRef<(() => void) | null>(null)
   const [processingKey, setProcessingKey] = useState<string | null>()
+
+  if (activeDraftKey !== draftKey) {
+    setActiveDraftKey(draftKey)
+    setFileParts([])
+    setOriginalFiles({})
+    setPastedText({})
+    setRestoredDraftKey(null)
+    setProcessingKey(undefined)
+  }
 
   useLayoutEffect(() => {
     const controller = new AbortController()
+    revision.current++
+    filePartsRef.current = []
     attachmentQueue.current = {
       signal: controller.signal,
       nextOrder: 0,
@@ -60,7 +73,13 @@ export function useComposerAttachments({
       pending: 0,
     }
     retainedFiles.current.clear()
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      window.clearTimeout(saveTimeout.current)
+      const flush = pendingSave.current
+      pendingSave.current = null
+      flush?.()
+    }
   }, [draftKey])
 
   useEffect(() => {
@@ -90,16 +109,25 @@ export function useComposerAttachments({
 
   useEffect(() => {
     if (!draftKey || restoredDraftKey !== draftKey) return
-    saveTimeout.current = window.setTimeout(() => {
+    const retained = new Set(retainedFiles.current)
+    const save = () => {
       const attachments = attachmentDraft(
         fileParts,
         originalFiles,
         pastedText,
-        retainedFiles.current,
+        retained,
       )
       void writeComposerAttachmentDraft(draftKey, attachments)
+    }
+    pendingSave.current = save
+    saveTimeout.current = window.setTimeout(() => {
+      if (pendingSave.current === save) pendingSave.current = null
+      save()
     }, 300)
-    return () => window.clearTimeout(saveTimeout.current)
+    return () => {
+      window.clearTimeout(saveTimeout.current)
+      if (pendingSave.current === save) pendingSave.current = null
+    }
   }, [draftKey, fileParts, originalFiles, pastedText, restoredDraftKey])
 
   function prepareAttachmentMove() {
@@ -114,6 +142,7 @@ export function useComposerAttachments({
           { retainOnFailure: true },
         )
       }
+      pendingSave.current = null
       window.clearTimeout(saveTimeout.current)
       if (draftKey) await clearComposerAttachmentDraft(draftKey)
     }
@@ -151,6 +180,8 @@ export function useComposerAttachments({
   }, [])
 
   const clearAttachmentDraft = useCallback(() => {
+    pendingSave.current = null
+    window.clearTimeout(saveTimeout.current)
     if (draftKey) void clearComposerAttachmentDraft(draftKey)
   }, [draftKey])
 

@@ -1,21 +1,17 @@
 import type { PendingMessage } from '@/lib/chat'
-import {
-  composerShellText,
-  setComposerContent,
-} from '@/lib/chat/composer-content'
+import { composerShellText, setComposerContent } from '@/lib/chat/composer-content'
 import { useComposerDraft } from '@/lib/chat/composer-draft-store'
 import { listenForComposerInsertion } from '@/lib/chat/composer-insert'
-import { readMarkdownDocument } from '@/lib/tiptap/serialize'
 import { registerFocusReturn } from '@/lib/focus-return'
+import { readMarkdownDocument } from '@/lib/tiptap/serialize'
+import { collapseSourceDocument } from '@/lib/tiptap/source-normalize'
+import { SHELL_PREFIX } from '@cv/core/shell/command'
+import type { JSONContent } from '@tiptap/core'
+import type { Node } from '@tiptap/pm/model'
+import { EditorState } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/react'
-import {
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-} from 'react'
 import type { MouseEvent, Ref, RefObject } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 
 const INTERACTIVE = 'a,button,img,input,select,textarea,[contenteditable]'
 
@@ -87,7 +83,8 @@ export function useComposerEditor({
   )
 
   const [message, setMessage] = useState('')
-  const [isReady, setIsReady] = useState(false)
+  const [editorReady, setEditorReady] = useState(false)
+  const [restoredKey, setRestoredKey] = useState<string | undefined>(undefined)
   const [caret, setCaret] = useState(0)
   const [isShellMode, setIsShellMode] = useState(false)
   const suppressTypingRef = useRef(false)
@@ -96,7 +93,7 @@ export function useComposerEditor({
   const onRestoreMessageRef = useRef(onRestoreMessage)
   const onTypingRef = useRef(onTyping)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     draftRef.current = draft
   }, [draft])
 
@@ -161,26 +158,41 @@ export function useComposerEditor({
 
   const restoredKeyRef = useRef<string>(undefined)
   const restoreDraft = useCallback(
-    (editor: Editor) => {
-      if (!draftKey || restoredKeyRef.current === draftKey) return
+    (editor: Editor, currentDraft = draftRef.current) => {
+      const previousKey = restoredKeyRef.current
+      if (previousKey === draftKey) return
       restoredKeyRef.current = draftKey
-      const saved = draftRef.current.read()
-      if (!saved || !editor.isEmpty) return
 
-      suppressTypingRef.current = true
-      editor
-        .chain()
-        .setMeta('preventAutolink', true)
-        .setContent(saved)
-        .run()
+      if (!draftKey) {
+        if (previousKey !== undefined) {
+          suppressTypingRef.current = false
+          resetEditorDocument(editor, undefined)
+          syncFromEditor(editor)
+        }
+        setRestoredKey(undefined)
+        return
+      }
+
+      const saved = currentDraft.read()
+      if (previousKey !== undefined) {
+        // Switching sessions replaces the document and clears undo history.
+        suppressTypingRef.current = false
+        resetEditorDocument(editor, saved)
+        syncFromEditor(editor)
+      } else if (saved && editor.isEmpty) {
+        suppressTypingRef.current = false
+        resetEditorDocument(editor, saved)
+        syncFromEditor(editor)
+      }
+      setRestoredKey(draftKey)
     },
-    [draftKey],
+    [draftKey, syncFromEditor],
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const editor = editorRef.current
-    if (editor) restoreDraft(editor)
-  }, [editorRef, restoreDraft])
+    if (editor && !editor.isDestroyed) restoreDraft(editor, draft)
+  }, [draft, editorRef, restoreDraft])
 
   const restorePendingMessage = useCallback(
     (message: PendingMessage) => {
@@ -210,7 +222,7 @@ export function useComposerEditor({
       editor.on('selectionUpdate', () => syncFromEditor(editor))
       restoreDraft(editor)
       syncFromEditor(editor)
-      setIsReady(true)
+      setEditorReady(true)
     },
     [editorRef, restoreDraft, syncFromEditor],
   )
@@ -244,6 +256,8 @@ export function useComposerEditor({
     [editorRef],
   )
 
+  const isReady = editorReady && (!draftKey || restoredKey === draftKey)
+
   return {
     caret,
     clearEditor,
@@ -255,4 +269,37 @@ export function useComposerEditor({
     restorePendingMessage,
     setEditorText,
   }
+}
+
+/** Builds a normalized ProseMirror document from a saved composer draft. */
+function buildEditorDocument(
+  editor: Editor,
+  saved: JSONContent | undefined,
+): Node {
+  if (!saved) return editor.schema.topNodeType.createAndFill()!
+  const doc = editor.schema.nodeFromJSON(saved)
+  if (!editor.markdown) return doc
+  const shellMode = editor.extensionManager.extensions.some(
+    (extension) => extension.name === 'shellHighlight',
+  )
+  const isShell = shellMode && doc.firstChild?.textContent.startsWith(SHELL_PREFIX)
+  return collapseSourceDocument(doc, editor.markdown, !isShell)
+}
+
+/** Replaces the document and resets ProseMirror history and plugin state in place. */
+function resetEditorDocument(editor: Editor, saved: JSONContent | undefined) {
+  const doc = buildEditorDocument(editor, saved)
+  const state = EditorState.create({
+    schema: editor.state.schema,
+    doc,
+    plugins: editor.state.plugins,
+  })
+  editor.view.updateState(state)
+  editor.view.dispatch(
+    editor.state.tr.setMeta('preventUpdate', true).setMeta('resetDocument', true),
+  )
+  const viewport = editor.view.dom.closest<HTMLElement>(
+    '[data-slot="composer-scroll-viewport"]',
+  )
+  if (viewport) viewport.scrollTop = 0
 }

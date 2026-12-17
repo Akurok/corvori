@@ -4,7 +4,7 @@ import { useSettings } from '@/hooks/chat/settings'
 import { useChatStatus, useStreamProcessingMessageId, useStreamStore } from '@/hooks/chat/stream'
 import { createUsableContext } from '@/hooks/context'
 import { ChatError, ChatWarning, RateLimitError } from '@/lib/chat/errors'
-import { createMessageStore, type MessageStore, type MessageWindowMetadata, type WindowControls } from '@/lib/chat/message-store'
+import { createMessageStore, type MessageStore, type MessageStoreInput, type MessageWindowMetadata, type WindowControls } from '@/lib/chat/message-store'
 import { convertMessages, isVisibleMessage, runningShellSender } from '@/lib/chat/messages'
 import { projectNoteRows } from '@/lib/chat/note-rows'
 import { noteExpansion } from '@/lib/chat/note-state'
@@ -30,10 +30,15 @@ const [MessageStoreContext, useMessageStore] = createUsableContext<MessageStore>
 
 export { useMessageStore }
 
+function createSeededMessageStore(input: MessageStoreInput): MessageStore {
+  const store = createMessageStore()
+  store.sync(input)
+  return store
+}
+
 export function ChatMessagesProvider({ children }: { children: ReactNode }) {
   const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const settings = useSettings()
-  const [store] = useState(createMessageStore)
 
   const { messages, meta, controls } = useMessageWindow(activeSessionId)
 
@@ -48,16 +53,32 @@ export function ChatMessagesProvider({ children }: { children: ReactNode }) {
   const groupBySender = settings?.groupBySender
     ?? DEFAULT_SETTINGS.groupBySender
 
-  useLayoutEffect(() => {
-    store.sync({
+  const storeInput = useMemo<MessageStoreInput>(
+    () => ({
       results: converted.messages,
       controls,
       meta,
       messageMetaByMessage: converted.byId,
       partMetaByMessage: converted.partMetaById,
       groupBySender,
-    })
-  }, [store, converted, controls, meta, groupBySender])
+    }),
+    [converted, controls, meta, groupBySender],
+  )
+
+  const [storeState, setStoreState] = useState(() => ({
+    sessionId: activeSessionId,
+    store: createSeededMessageStore(storeInput),
+  }))
+  const store = storeState.sessionId === activeSessionId
+    ? storeState.store
+    : createSeededMessageStore(storeInput)
+  if (store !== storeState.store) {
+    setStoreState({ sessionId: activeSessionId, store })
+  }
+
+  useLayoutEffect(() => {
+    store.sync(storeInput)
+  }, [store, storeInput])
 
   return (
     <MessageStoreContext.Provider value={store}>
@@ -192,12 +213,18 @@ export function useUnseenTailActivity(isAtBottom: boolean): boolean {
   const store = useMessageStore()
   const ids = useSyncExternalStore(store.subscribe, store.getIds)
   const { isAtLiveTail } = useWindowMetadata()
-  const [unseen, setUnseen] = useState(false)
-  const seenRef = useRef<string | undefined>(undefined)
+  const [unseenState, setUnseenState] = useState({ store, unseen: false })
+  const seenRef = useRef<{ store: MessageStore; id: string | undefined }>({
+    store,
+    id: undefined,
+  })
+  const unseen = unseenState.store === store && unseenState.unseen
 
   useEffect(() => {
     const last = ids[ids.length - 1]
-    const seen = seenRef.current
+    const seen = seenRef.current.store === store
+      ? seenRef.current.id
+      : undefined
 
     const caughtUp = isAtBottom
       || !isAtLiveTail
@@ -205,12 +232,21 @@ export function useUnseenTailActivity(isAtBottom: boolean): boolean {
       || !store.getMessage(seen)
 
     if (caughtUp) {
-      seenRef.current = last
-      setUnseen(false)
+      seenRef.current = { store, id: last }
+      setUnseenState((current) =>
+        current.store === store && !current.unseen
+          ? current
+          : { store, unseen: false }
+      )
       return
     }
 
-    setUnseen(last !== undefined && last !== seen)
+    const nextUnseen = last !== undefined && last !== seen
+    setUnseenState((current) =>
+      current.store === store && current.unseen === nextUnseen
+        ? current
+        : { store, unseen: nextUnseen }
+    )
   }, [ids, isAtBottom, isAtLiveTail, store])
 
   return unseen

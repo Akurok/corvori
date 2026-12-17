@@ -1,3 +1,4 @@
+import { MessageSquareWarningIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { useInvertSend } from '@/hooks/chat'
 import { type ComposerFileBatch, useComposerAttachments } from '@/hooks/chat/composer-attachments'
@@ -24,7 +25,6 @@ import { truncate } from '@cv/core/utils/strings'
 import type { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import type { ChatStatus } from 'ai'
-import { MessageSquareWarningIcon } from '@/components/ui/icons'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 
 import type { DropZoneHandle, InputGroupProps } from '../../ui'
@@ -143,8 +143,17 @@ export function ChatComposer({
 
   const { compact, layout, toolbarRef } = useMeasuredComposerLayout()
   const attachments = useComposerAttachments({ draftKey, editorRef })
+  const [activeDraftKey, setActiveDraftKey] = useState(draftKey)
   const [hideAttachmentExit, setHideAttachmentExit] = useState(false)
   const [attachmentChoice, setAttachmentChoice] = useState<AttachmentChoice | null>(null)
+  if (activeDraftKey !== draftKey) {
+    setActiveDraftKey(draftKey)
+    if (hideAttachmentExit) setHideAttachmentExit(false)
+    if (attachmentChoice) setAttachmentChoice(null)
+  }
+  useEffect(() => {
+    recoveredMessage.current = null
+  }, [draftKey])
   const shares = useComposerSharePaste(draftKey, attachments.addSharedFiles)
   if (!allowAttachmentEmbedding && attachmentChoice) setAttachmentChoice(null)
 
@@ -172,7 +181,9 @@ export function ChatComposer({
     inputRef,
     onRestoreMessage: (pending) => {
       attachments.restoreAttachments(pending)
-      if (draftKey && pending.replyQuotes) setReplyTargets(userId, draftKey, pending.replyQuotes)
+      if (draftKey && pending.replyQuotes) {
+        setReplyTargets(userId, draftKey, pending.replyQuotes)
+      }
     },
     onTyping,
     canInsertStarter: attachments.isRestored && attachments.fileParts.length === 0,
@@ -211,7 +222,8 @@ export function ChatComposer({
     if (!isReady || !attachments.isRestored || sending) return
     recoveredMessage.current = failed.message
     const hasReply = Boolean(getReplyTargets(userId, draftKey))
-    const canRestore = !hasContent && !hasReply && !failed.message.role && !failed.message.silent
+    const canRestore = !hasContent && !hasReply && !failed.message.role
+      && !failed.message.silent
     if (canRestore && restorePendingMessage(failed.message)) {
       discardFailed(failed.message)
     }
@@ -260,6 +272,7 @@ export function ChatComposer({
     enabled: Boolean(fileIndex?.enabled) && !isCommandMode,
     fileIndex,
     message,
+    resetKey: draftKey,
   })
 
   function handleSubmit(silent = false) {

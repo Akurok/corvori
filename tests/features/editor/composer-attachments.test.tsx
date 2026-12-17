@@ -7,7 +7,7 @@ import { editorKit } from '@/lib/tiptap/kit'
 import { Editor } from '@tiptap/core'
 import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from 'bun:test'
 import { act, createRef } from 'react'
-import { type Root, createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { setupDom } from '~/tests/setup/dom'
 
 setupDom()
@@ -17,9 +17,7 @@ let attachments: ReturnType<typeof useComposerAttachments>
 let root: Root | null = null
 let editor: Editor | null = null
 let savedDraft: draftStore.ComposerAttachmentDraft[] = []
-let readDraft: ReturnType<
-  typeof spyOn<typeof draftStore, 'readComposerAttachmentDraft'>
->
+let readDraft: ReturnType<typeof spyOn<typeof draftStore, 'readComposerAttachmentDraft'>>
 let writeDraft: ReturnType<
   typeof spyOn<typeof draftStore, 'writeComposerAttachmentDraft'>
 >
@@ -67,10 +65,10 @@ async function mount(initialDraftKey?: string) {
   const renderDraft = async (draftKey?: string) => {
     await act(async () =>
       root?.render(
-        <AccountScope userId="owner">
+        <AccountScope userId='owner'>
           <Harness draftKey={draftKey} />
         </AccountScope>,
-      ),
+      )
     )
     if (!attachments.isRestored) {
       const { happyDOM } = window as unknown as {
@@ -193,6 +191,30 @@ test('pending drops cannot attach to or hold up the next draft', async () => {
   expect(attachments.fileParts.map((part) => part.filename)).toEqual([
     'picked.txt',
   ])
+})
+
+test('switching draftKey flushes and isolates attachments between sessions', async () => {
+  const drafts = new Map<string, draftStore.ComposerAttachmentDraft[]>()
+  readDraft.mockImplementation(async (key) => drafts.get(key) ?? [])
+  writeDraft.mockImplementation(async (key, files) => {
+    drafts.set(key, files)
+  })
+
+  const renderDraft = await mount('session-a')
+  await act(async () => {
+    await attachments.addLargeTextPaste('draft from a', 0)
+  })
+  expect(attachments.fileParts).toHaveLength(1)
+
+  // Switch immediately (before 300ms debounce): session B starts empty, A is flushed.
+  await renderDraft('session-b')
+  expect(attachments.fileParts).toHaveLength(0)
+  expect(attachments.pastedText).toEqual({})
+
+  // Switching back to session A restores its flushed attachment.
+  await renderDraft('session-a')
+  expect(attachments.fileParts).toHaveLength(1)
+  expect(Object.values(attachments.pastedText)[0]?.text).toBe('draft from a')
 })
 
 test('removing one of three identical attachments preserves the other occurrences', async () => {

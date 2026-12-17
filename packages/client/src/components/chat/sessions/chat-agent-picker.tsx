@@ -9,7 +9,7 @@ import { useActiveModelSettings } from '@/hooks/chat/model-settings'
 import { useAgentPicker } from '@/hooks/chat/participants'
 import { usePickerOrganization } from '@/hooks/chat/picker-data'
 import { useProviderDiscoveryCoordinator } from '@/hooks/chat/provider-discovery'
-import { useActiveSession } from '@/hooks/chat/session'
+import { useActiveSession, useActiveSessionId } from '@/hooks/chat/session'
 import { useKeyboardViewport } from '@/hooks/keyboard-inset'
 import { toastError } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
@@ -30,17 +30,26 @@ type ChatAgentPickerProps = {
 
 export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerProps) {
   const agentPicker = useAgentPicker()
+  const activeSessionId = useActiveSessionId()
   const session = useActiveSession()
   const modelSettings = useActiveModelSettings()
   const organization = usePickerOrganization()
   const mobile = useBreakpoint('md')
   const keyboard = useKeyboardViewport()
+  const [trackedSessionId, setTrackedSessionId] = useState(activeSessionId)
   const [open, setOpen] = useState(false)
   const [openVersion, setOpenVersion] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
   const [pane, setPane] = useState<PickerPane>('agents')
   const [showAll, setShowAll] = useState(false)
   const [changing, setChanging] = useState<'agent' | 'model'>()
+  if (trackedSessionId !== activeSessionId) {
+    setTrackedSessionId(activeSessionId)
+    if (open) setOpen(false)
+    if (pane !== 'agents') setPane('agents')
+    if (showAll) setShowAll(false)
+    if (changing !== undefined) setChanging(undefined)
+  }
   const agentList = usePickerListState()
   const modelList = usePickerListState()
   const triggerRef = useRef<HTMLButtonElement>(null)
