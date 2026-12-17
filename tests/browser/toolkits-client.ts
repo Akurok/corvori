@@ -28,7 +28,6 @@ type MutationOptions = {
 const optimisticSaves = new Set<OptimisticSave>()
 const pendingSaves: (() => void)[] = []
 let holdSaves = false
-let runtimeState: 'lost' | 'connecting' | undefined
 let catalogState: 'failed' | 'checking' | 'ready' | undefined
 let nextFailure = ''
 let selected = false
@@ -75,10 +74,6 @@ export function completeConnectionCheck() {
   catalogState = 'ready'
   update()
 }
-export function failToolkitStartup() {
-  runtimeState = 'lost'
-  update()
-}
 export function failNextToolkitOperation() {
   nextFailure = 'Fixture operation failed.'
 }
@@ -106,24 +101,6 @@ function query(name: string, args: Record<string, unknown>) {
         secretEnvNames: [...bindingNames],
       },
     ]
-  if (name === 'mcp:runtimes') {
-    const page =
-      runtimeState && args.serverKey === 'toolkit:engine'
-        ? [
-            {
-              _id: 'runtime',
-              sessionId: 'fixture-chat',
-              state: runtimeState,
-              reason: runtimeState === 'lost' ? 'Connection closed' : undefined,
-              startupStderr:
-                runtimeState === 'lost'
-                  ? 'Fixture startup prerequisite missing'
-                  : undefined,
-            },
-          ]
-        : []
-    return { page, isDone: true, continueCursor: '' }
-  }
   if (name === 'users:getProfile') return { _id: 'owner', role: 'admin' }
   if (name === 'toolkits:list')
     return [...linkedRoots].map(([toolkitId, root]) => ({
@@ -168,13 +145,6 @@ function mutate(name: string, args: Record<string, unknown>) {
       if (value) bindingNames.add(name)
       else bindingNames.delete(name)
     }
-  }
-  if (
-    name === 'mcp:controlRuntime' &&
-    args.runtimeId === 'runtime' &&
-    args.reconnect
-  ) {
-    runtimeState = 'connecting'
   }
   if (name === 'toolkits:select') {
     selected = Boolean(args.enabled)

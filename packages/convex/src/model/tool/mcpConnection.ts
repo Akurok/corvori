@@ -19,6 +19,7 @@ export type RuntimeAuthorization = {
   scope: McpRuntimeScope
   bootId?: string
   generation?: string
+  recoveryReason?: string
   expiresAt: number
 }
 
@@ -102,16 +103,21 @@ export async function connectMcpRuntime(
       signal,
     )
   } catch (error) {
-    await callbacks.failed?.(
-      runtime.runtimeId,
-      runtime.scope.key,
-      error instanceof Error ? error.message : 'MCP connection lost',
-      error instanceof McpStartupError ? error.stderr : undefined,
-    )
-    if (server.toolkitId && !signal?.aborted) {
-      const reason = error instanceof Error ? error.message : 'Connection lost'
+    if (signal?.aborted) throw error
+    const reason = error instanceof Error ? error.message : 'MCP connection unavailable'
+    // A transport failure can leave the existing connection and its work intact.
+    if (error instanceof ToolError) {
+      await callbacks.failed?.(
+        runtime.runtimeId,
+        runtime.scope.key,
+        reason,
+        error instanceof McpStartupError ? error.stderr : undefined,
+      )
+    }
+    if (!runtime.bootId) {
+      const settings = server.toolkitId ? 'Toolkits settings' : 'Tools settings'
       throw new ToolError(
-        `MCP server startup failed. ${reason} Reconnect this session in Toolkits settings after fixing the cause.`,
+        `MCP server startup failed. ${reason} Check the server in ${settings}, then try a new call.`,
       )
     }
     if (error instanceof McpStartupError) throw new ToolError(error.message)
@@ -129,6 +135,12 @@ export async function connectMcpRuntime(
       scope: runtime.scope,
     }).catch(() => {})
     throw new ToolError('MCP execution was revoked during connection')
+  }
+  if (runtime.recoveryReason) {
+    const reason = runtime.recoveryReason.slice(0, 512)
+    throw new ToolError(
+      `MCP opened a fresh connection after losing the previous server state. ${reason} This call was not sent. Rebuild any required server state and verify the outcome of interrupted calls before continuing.`,
+    )
   }
   return status
 }

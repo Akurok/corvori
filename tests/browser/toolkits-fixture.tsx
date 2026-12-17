@@ -6,7 +6,7 @@ import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexProvider } from 'convex/react'
 import { useState } from 'react'
 
-import { changeManifest, completeConnectionCheck, completeNextSkillSave, failConnectionCheck, failNextToolkitOperation, failToolkitStartup, holdSkillSaves, observeManifestChanges, toolkitEvents, toolkitsClient } from './toolkits-client'
+import { changeManifest, completeConnectionCheck, completeNextSkillSave, failConnectionCheck, failNextToolkitOperation, holdSkillSaves, observeManifestChanges, toolkitEvents, toolkitsClient } from './toolkits-client'
 
 /** Exercises production components against a reactive configuration fixture. */
 export function ToolkitsFixture() {
@@ -39,7 +39,6 @@ export function ToolkitsFixture() {
           <button onClick={completeNextSkillSave}>
             Complete next skill save
           </button>
-          <button onClick={failToolkitStartup}>Fail toolkit startup</button>
           <button onClick={failConnectionCheck}>Fail connection check</button>
           <button onClick={completeConnectionCheck}>
             Complete connection check

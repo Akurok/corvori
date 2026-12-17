@@ -1,18 +1,16 @@
 import type { McpRuntimeScope } from '@cv/core/types'
-import type { McpServer } from '@cv/core/types'
-import { MAX_MCP_STDERR_CHARS, mcpConnectionSchema } from '@cv/core/types'
+import { MAX_MCP_STDERR_CHARS } from '@cv/core/types'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
-import type { McpRuntimeArgs, McpRuntimeConnectedArgs, McpRuntimeControlArgs, McpRuntimeListArgs, McpRuntimePageArgs, McpRuntimeRetireArgs, McpRuntimeStatusArgs } from '../../validators/mcp'
+import type { McpRuntimeConnectedArgs, McpRuntimePageArgs, McpRuntimeRetireArgs, McpRuntimeStatusArgs, McpRuntimeUnstartedArgs } from '../../validators/mcp'
 import { getSessionWithWorkspace, workspaceKey } from '../session/folderContext'
 import { getMembership } from '../session/memberships'
-import { cancelForRuntime } from './operations/records'
-import { resolve, resolveByKey } from './servers'
+import { interruptForRuntime } from './operations/records'
+import { resolveByKey } from './servers'
 import { isMcpServerSelected } from './toolPolicy'
 
 type Runtime = Doc<'mcpRuntimes'>
@@ -38,12 +36,17 @@ export function runtimeScope(row: Runtime): McpRuntimeScope {
 
 /** Journals teardown in the same transaction that revokes configuration. */
 export async function retire(ctx: MutationCtx, row: Runtime, reason: string) {
-  await cancelForRuntime(ctx, row._id, reason)
+  const operationState = row.state === 'lost' ? 'lost' : 'cancelled'
+  await interruptForRuntime(ctx, row._id, reason, operationState)
   await ctx.db.patch(row._id, {
     state: 'disconnected',
     reason,
     updatedAt: Date.now(),
   })
+  await scheduleCleanup(ctx, row)
+}
+
+async function scheduleCleanup(ctx: MutationCtx, row: Runtime) {
   const cleanupId = await ctx.db.insert('mcpCleanups', {
     scope: runtimeScope(row),
   })
@@ -103,16 +106,12 @@ export async function authorizeRuntime(ctx: MutationCtx, input: RuntimeInput) {
   }
 
   const row = await ensureRuntime(ctx, input, workspaceKey(session.workspace))
-  if (row.state === 'disconnected' || row.state === 'lost') {
-    const reason = row.reason ? ` Reason: ${row.reason.slice(0, 512)}` : ''
-    error(
-      `MCP session is ${row.state}; reconnect before retrying.${reason}`,
-      409,
-    )
-  }
-
-  if (row.invokedBy !== input.invokedBy) {
-    await ctx.db.patch(row._id, { invokedBy: input.invokedBy })
+  const refreshLease = row.state === 'connecting' || row.invokedBy !== input.invokedBy
+  if (refreshLease) {
+    await ctx.db.patch(row._id, {
+      invokedBy: input.invokedBy,
+      updatedAt: Date.now(),
+    })
   }
 
   return {
@@ -120,6 +119,7 @@ export async function authorizeRuntime(ctx: MutationCtx, input: RuntimeInput) {
     scope: runtimeScope(row),
     bootId: row.bootId,
     generation: row.generation,
+    recoveryReason: row.state === 'connecting' ? row.reason : undefined,
     expiresAt: Date.now() + 30_000,
   }
 }
@@ -140,13 +140,16 @@ async function ensureRuntime(
 
   const sameConfiguration = row?.revision === String(input.revision)
     && row.workspaceKey === authority
-  if (row && sameConfiguration) {
+  if (row && sameConfiguration && !isInactive(row)) {
     return row
   }
 
   const fields = runtimeFields(input, authority, row)
   if (row) {
-    await retire(ctx, row, 'MCP configuration or workspace changed')
+    if (row.state !== 'disconnected') {
+      const reason = row.reason ?? 'MCP configuration or workspace changed'
+      await retire(ctx, row, reason)
+    }
     await ctx.db.replace(row._id, fields)
     return (await ctx.db.get(row._id))!
   }
@@ -162,7 +165,11 @@ function runtimeFields(
   authority: string,
   row: Runtime | null,
 ) {
-  const epoch = (row?.epoch ?? 0) + 1
+  // A new row must supersede any sidecar fence left by a pruned row.
+  const epoch = Math.max(Date.now(), (row?.epoch ?? 0) + 1)
+  const recoveryReason = row?.state === 'lost' && row.bootId
+    ? row.reason ?? 'The MCP connection was lost.'
+    : undefined
   return {
     ...input,
     revision: String(input.revision),
@@ -170,6 +177,7 @@ function runtimeFields(
     epoch,
     key: row ? `${row._id}:${epoch}` : '',
     state: 'connecting',
+    reason: recoveryReason,
     updatedAt: Date.now(),
   }
 }
@@ -179,7 +187,7 @@ export async function connected(
   args: McpRuntimeConnectedArgs,
 ) {
   const row = await ctx.db.get(args.runtimeId)
-  if (!matchesCurrentRuntime(row, args.key)) return false
+  if (!matchesCurrentRuntime(row, args.key) || row.state === 'lost') return false
   if (!(await isAuthorized(ctx, row))) return false
   const initialization = args.initialization ?? row.initialization
   const connectionRecorded = row.state === 'connected'
@@ -273,80 +281,6 @@ export async function catalogRuntime(
   }
 }
 
-export async function owned(ctx: AuthQueryCtx, { runtimeId }: McpRuntimeArgs) {
-  const row = await ctx.db.get(runtimeId)
-  if (!row) error('Not found', 404)
-  if (row.ownerId !== ctx.userId) error('Not found', 404)
-  return row
-}
-
-export async function list(
-  ctx: AuthQueryCtx,
-  { serverKey, paginationOpts }: McpRuntimeListArgs,
-) {
-  return ctx.db
-    .query('mcpRuntimes')
-    .withIndex('by_ownerId_serverKey',
-      (q) => q.eq('ownerId', ctx.userId).eq('serverKey', serverKey))
-    .order('desc')
-    .paginate(paginationOpts)
-}
-
-export async function control(
-  ctx: AuthMutationCtx,
-  args: McpRuntimeControlArgs,
-) {
-  const row = await owned(ctx, args)
-
-  const servers = await resolve(ctx, row.ownerId, {
-    agentId: row.agentId,
-    sessionId: row.sessionId,
-  })
-  const server = servers.find((server) => server.id === row.serverKey)
-  if (server?.transport === 'stdio' && !minRole(ctx.role, 'admin')) {
-    error('Forbidden', 403)
-  }
-
-  await retire(
-    ctx,
-    row,
-    args.reconnect ? 'Reconnecting' : 'Disconnected by owner',
-  )
-
-  if (args.reconnect) await reconnectRuntime(ctx, row, server)
-}
-
-async function reconnectRuntime(
-  ctx: MutationCtx,
-  row: Runtime,
-  server: McpServer | undefined,
-) {
-  if (!server?.enabled) {
-    error('Enable and save the server before reconnecting', 409)
-  }
-  if (!mcpConnectionSchema.safeParse(server).success) {
-    error('Enable and save the server before reconnecting', 409)
-  }
-
-  const session = await getSessionWithWorkspace(ctx, row.sessionId)
-  if (!session) error('Session is unavailable', 409)
-  if (session.contextLock) error('Session is unavailable', 409)
-
-  await ctx.db.patch(row._id, {
-    epoch: (row.epoch ?? 0) + 1,
-    key: `${row._id}:${(row.epoch ?? 0) + 1}`,
-    state: 'connecting',
-    reason: undefined,
-    startupStderr: undefined,
-    bootId: undefined,
-    generation: undefined,
-    initialization: undefined,
-    revision: String(server.revision ?? 0),
-    workspaceKey: workspaceKey(session.workspace),
-    updatedAt: Date.now(),
-  })
-}
-
 /** Applies status only while the authorized runtime identity is still current. */
 export async function updateStatus(
   ctx: MutationCtx,
@@ -354,12 +288,19 @@ export async function updateStatus(
 ) {
   const row = await ctx.db.get(args.runtimeId)
   if (!matchesCurrentRuntime(row, args.key)) return
+  const staleSnapshot = args.expectedUpdatedAt !== undefined
+    && row.updatedAt !== args.expectedUpdatedAt
+  if (staleSnapshot) return
   const startupStderr = args.startupStderr?.slice(-MAX_MCP_STDERR_CHARS)
     ?? row.startupStderr
   const unchanged = row.state === args.state
     && row.reason === args.reason
     && row.startupStderr === startupStderr
   if (unchanged) return
+  if (args.state === 'lost') {
+    const reason = args.reason ?? 'MCP connection lost.'
+    await interruptForRuntime(ctx, row._id, reason, 'lost')
+  }
 
   await ctx.db.patch(row._id, {
     state: args.state,
@@ -375,6 +316,7 @@ export async function retireCurrent(
 ) {
   const row = await ctx.db.get(args.runtimeId)
   if (!matchesCurrentRuntime(row, args.key)) return
+  if (await isAuthorized(ctx, row)) return
   await retire(ctx, row, args.reason)
 }
 
@@ -384,8 +326,47 @@ export function page(
 ) {
   return ctx.db
     .query('mcpRuntimes')
-    .withIndex('by_state', (q) => q.eq('state', state))
+    .withIndex('by_state_updatedAt', (q) => q.eq('state', state))
     .paginate(paginationOpts)
+}
+
+const INACTIVE_RETENTION_MS = 24 * 60 * 60_000
+export const UNSTARTED_RETENTION_MS = 5 * 60_000
+
+function isInactive(row: Runtime) {
+  return row.state === 'lost' || row.state === 'disconnected'
+}
+
+/** Prunes diagnostics and superseded scopes in bounded batches. */
+export async function pruneInactive(ctx: MutationCtx) {
+  const cutoff = Date.now() - INACTIVE_RETENTION_MS
+  for (const state of ['lost', 'disconnected']) {
+    const rows = await ctx.db
+      .query('mcpRuntimes')
+      .withIndex('by_state_updatedAt',
+        (q) => q.eq('state', state).lt('updatedAt', cutoff))
+      .take(64)
+    for (const row of rows) await removeRuntime(ctx, row)
+  }
+}
+
+export async function pruneUnstarted(
+  ctx: MutationCtx,
+  args: McpRuntimeUnstartedArgs,
+) {
+  const row = await ctx.db.get(args.runtimeId)
+  if (!matchesCurrentRuntime(row, args.key) || row.state !== 'connecting') return
+  if (row.bootId || row.updatedAt > Date.now() - UNSTARTED_RETENTION_MS) return
+  await removeRuntime(ctx, row)
+}
+
+async function removeRuntime(ctx: MutationCtx, row: Runtime) {
+  if (row.state !== 'disconnected') {
+    const reason = row.reason ?? 'MCP connection expired.'
+    await interruptForRuntime(ctx, row._id, reason, 'lost')
+    await scheduleCleanup(ctx, row)
+  }
+  await ctx.db.delete(row._id)
 }
 
 /** Fences late acknowledgements and teardown requests against replacement runtimes. */

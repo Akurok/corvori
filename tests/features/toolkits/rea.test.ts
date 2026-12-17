@@ -4,7 +4,7 @@ import {
   settle,
 } from '@cv/convex/model/mcp/operations/actions'
 import { cancelForStream } from '@cv/convex/model/mcp/operations/records'
-import { control, runtimeScope } from '@cv/convex/model/mcp/runtime'
+import { runtimeScope } from '@cv/convex/model/mcp/runtime'
 import { _claim, _handoff } from '@cv/convex/model/stream/lifecycle'
 import { select } from '@cv/convex/model/toolkits/selection'
 import { remove } from '@cv/convex/model/toolkits/settings'
@@ -167,7 +167,7 @@ async function verifyCancellation(f: ReaFixture, turn: Turn) {
 }
 
 conformance(
-  'real REA process failure requires explicit recovery and missing launch prerequisites are diagnosed',
+  'real REA reports process loss without redispatching and diagnoses missing launch prerequisites',
   async () => {
     const f = await fixture()
     const turn = await f.turn()
@@ -317,7 +317,7 @@ async function verifyChild(f: ReaFixture, parentEvidence: string) {
 }
 
 conformance(
-  'real REA loses state only on explicit reconnect, deselection or workspace revocation',
+  'real REA recovers from loss, deselection and workspace changes',
   async () => {
     const f = await fixture()
     const turn = await f.turn()
@@ -330,11 +330,10 @@ conformance(
     const live = f
       .rows('mcpRuntimes')
       .find((row) => row.serverKey === f.serverKey)!
-    const runtimeId = live._id as Id<'mcpRuntimes'>
     const previousScope = runtimeScope(live as never)
-    await control(f.ctx, { runtimeId, reconnect: true })
-    await f.flushCleanup()
-    expect(f.sidecar.registry.list()).toEqual([])
+    await f.sidecar.registry.disconnect(previousScope)
+    await expect(turn.invoke('binary_session')).rejects.toThrow()
+    await expect(turn.invoke('binary_session')).rejects.toThrow('fresh connection')
     const fresh = reaData(
       await turn.invoke('get_evidence_bundle', { detail: 'summary' }),
     )
@@ -352,14 +351,12 @@ conformance(
       agentId: f.agentId,
       enabled: true,
     })
-    await expect(turn.invoke('binary_session')).rejects.toThrow('reconnect')
-    await control(f.ctx, { runtimeId, reconnect: true })
-    await f.flushCleanup()
     await turn.invoke('binary_session')
     await f.sidecar.registry.disconnectSessions([f.sessionId])
     expect(f.sidecar.registry.list()).toEqual([])
     await expect(turn.invoke('binary_session')).rejects.toThrow()
-    await verifyWorkspaceChange(f, turn, runtimeId)
+    await expect(turn.invoke('binary_session')).rejects.toThrow('fresh connection')
+    await verifyWorkspaceChange(f, turn)
   },
   120_000,
 )
@@ -367,10 +364,7 @@ conformance(
 async function verifyWorkspaceChange(
   f: ReaFixture,
   turn: Turn,
-  runtimeId: Id<'mcpRuntimes'>,
 ) {
-  await control(f.ctx, { runtimeId, reconnect: true })
-  await f.flushCleanup()
   await turn.invoke('binary_session')
   const previous = f.sidecar.registry.list()[0]
   const target = await f.target('newworkspace')

@@ -371,37 +371,6 @@ test('feedback stays beside its control and inside the affected toolkit', async 
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
-test('toolkit settings show saved startup diagnostics and prepare a reconnect', async ({ page }) => {
-  await page.goto('/?fixture=toolkits')
-  await page
-    .getByLabel('Toolkit directory', { exact: true })
-    .fill('/fixture/toolkit')
-  await page.getByRole('button', { name: 'Link', exact: true }).click()
-  const card = page.getByRole('article', { name: 'Fixture Toolkit toolkit' })
-  await card
-    .getByRole('button', {
-      name: 'Expand Fixture Toolkit',
-      exact: true,
-    })
-    .click()
-  await expect(card.getByText('Catalog not yet discovered')).toBeVisible()
-  await page.getByRole('button', { name: 'Fail toolkit startup' }).click()
-  await expect(card.getByText('fixture-chat: Startup failed')).toBeVisible()
-  await card.getByRole('button', { name: 'Inspect', exact: true }).click()
-  const diagnostic = card.getByText('Fixture startup prerequisite missing', {
-    exact: false,
-  })
-  await expect(diagnostic).toBeVisible()
-  await card.getByRole('button', { name: 'Reconnect', exact: true }).click()
-  await expect(card.getByText('fixture-chat: connecting')).toBeVisible()
-  await expect(
-    card.getByText('Reconnect prepared for the next tool call.'),
-  ).toBeVisible()
-  await expect(diagnostic).toHaveCount(0)
-  await page.getByRole('button', { name: 'Inspect toolkit events' }).click()
-  await expect(page.getByLabel('Toolkit events')).toContainText('"launches":0')
-})
-
 test('toolkit connection checks surface startup output and can be retried', async ({ page }) => {
   await page.goto('/?fixture=toolkits')
   await page.getByLabel('Toolkit directory', { exact: true }).fill('/fixture/toolkit')
@@ -410,6 +379,7 @@ test('toolkit connection checks surface startup output and can be retried', asyn
   await page.getByRole('button', { name: 'Fail connection check' }).click()
   await expect(card.getByText('Connection check failed', { exact: true })).toBeVisible()
   await card.getByRole('button', { name: 'Expand Fixture Toolkit', exact: true }).click()
+  await expect(card.getByText('Session connections')).toHaveCount(0)
   await expect(card.getByRole('alert')).toContainText('Connection closed')
   await card.getByRole('button', { name: 'Expand Error output', exact: true }).click()
   await expect(card.getByText('Fixture build missing')).toBeVisible()
