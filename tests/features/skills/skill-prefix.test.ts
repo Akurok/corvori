@@ -171,9 +171,8 @@ test('project edits and discovery toggles append context without rewriting the p
     expect(second.messages.slice(0, first.messages.length)).toEqual(
       first.messages,
     )
-    expect(JSON.stringify(second.messages.at(-1))).toContain(
-      'Check changed code',
-    )
+    expect(JSON.stringify(second.messages.slice(first.messages.length)))
+      .toContain('Check changed code')
     expect(
       fixture
         .rows('messageContents')
@@ -182,9 +181,8 @@ test('project edits and discovery toggles append context without rewriting the p
 
     await writeSkill(root, 'Check changed code', 'Edited instructions')
     const third = (await fixture.nextTurn())!
-    expect(JSON.stringify(third.messages.at(-1))).toContain(
-      'Re-read the SKILL.md',
-    )
+    expect(JSON.stringify(third.messages.slice(second.messages.length)))
+      .toContain('Re-read the SKILL.md')
     expect(
       fixture.rows('messages').filter((row) => row.type === 'skills'),
     ).toHaveLength(3)
@@ -201,9 +199,8 @@ test('project edits and discovery toggles append context without rewriting the p
     expect(fourth.messages.slice(0, third.messages.length)).toEqual(
       third.messages,
     )
-    expect(JSON.stringify(fourth.messages.at(-1))).toContain(
-      'No skills are currently available',
-    )
+    expect(JSON.stringify(fourth.messages.slice(third.messages.length)))
+      .toContain('No skills are currently available')
   } finally {
     fixture.restore()
     await rm(root, { recursive: true, force: true })
@@ -296,7 +293,7 @@ test('OpenAI and Anthropic wire requests retain the existing prefix after a skil
   }
 })
 
-test('folder renames, source changes, and personal-folder changes preserve the full provider prefix', async () => {
+test('workspace changes preserve completed provider history', async () => {
   const root = await createTempDirectory('workspace-prefix-')
   const other = await createTempDirectory('workspace-prefix-')
   const fixture = skillRequests(root)
@@ -305,25 +302,32 @@ test('folder renames, source changes, and personal-folder changes preserve the f
     await writeSkill(other, 'Review moved project')
     let previous = (await fixture.nextTurn())!
     const initialCache = structuredClone(fixture.rows('sessionCache'))
-    const originalNote = structuredClone(fixture.rows('messageContents')[2])
-    expect(previous.systemPrompt).toBe('Frozen instructions')
-    expect((previous.messages[1] as { content: string }).content).toContain(
-      'Linked source directories for "Repo"',
+    const workspaceNote = fixture.rows('messages').find((row) =>
+      row.type === 'workspace'
+    )!
+    const content = (id: string) => fixture.rows('messageContents').find((row) =>
+      row.messageId === id
     )
+    const originalNote = structuredClone(content(workspaceNote._id))
+    expect(previous.systemPrompt).toBe('Frozen instructions')
+    expect(previous.messages).toContainEqual(expect.objectContaining({
+      content: expect.stringContaining('Linked source directories for "Repo"'),
+    }))
 
     await rename({ ...fixture.ctx, userId: 'owner' } as never, {
       folderId: 'folder' as never,
       name: 'Renamed repo',
     })
-    // Live configuration changes append notes at the next provider boundary.
+    // A rename during an unfinished turn adds context before its user input.
     const renamed = (await fixture.repeat())!
-    expect(renamed.messages.slice(0, previous.messages.length)).toEqual(
-      previous.messages,
-    )
+    const priorContext = previous.messages.slice(0, -1)
+    expect(renamed.messages.slice(0, priorContext.length)).toEqual(priorContext)
+    expect(renamed.messages.at(-1)).toEqual(previous.messages.at(-1))
+    expect(JSON.stringify(renamed.messages.slice(priorContext.length, -1)))
+      .toContain('Renamed repo')
     previous = renamed
 
     const transitions = [
-      () => {}, // The pending rename is announced on the next logical invocation.
       () => {
         fixture.folder.sources[0]!.path = other
         fixture.folder.revision++
@@ -370,10 +374,10 @@ test('folder renames, source changes, and personal-folder changes preserve the f
     expect(cache.historyPresentation).toEqual(
       initialCache[0]!.historyPresentation,
     )
-    expect(fixture.rows('messageContents')[2]).toEqual(originalNote)
+    expect(content(workspaceNote._id)).toEqual(originalNote)
     expect(JSON.stringify(previous.messages)).toContain('Renamed repo')
     expect(JSON.stringify(previous.messages)).toContain('Re-read files')
-    expect(JSON.stringify(previous.messages.at(-1))).toContain(
+    expect(JSON.stringify(previous.messages)).toContain(
       'No skills are currently available',
     )
     expect(previous.toolRuntime!.current.names).toContain('read_file')

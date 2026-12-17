@@ -55,8 +55,8 @@ test('keyboard edits a heading level and removes an inline delimiter', async ({ 
     current.commands.setTextSelection(2)
   })
   await expect(editor.locator('h2 .md-source-delimiter')).toHaveText('##')
-  await editor.evaluate((element) => {
-    const current = (element as HTMLElement & { editor: import('@tiptap/core').Editor }).editor
+  await page.evaluate(() => {
+    const current = (window as SourceFixtureWindow).sourceFixtureEditor!
     current.commands.setTextSelection(2)
   })
   await page.keyboard.press('Backspace')
@@ -64,8 +64,8 @@ test('keyboard edits a heading level and removes an inline delimiter', async ({ 
 
   await editor.locator('strong').click()
   await expect(editor.locator('.md-source-bold')).toHaveText('word')
-  await editor.evaluate((element) => {
-    const current = (element as HTMLElement & { editor: import('@tiptap/core').Editor }).editor
+  await page.evaluate(() => {
+    const current = (window as SourceFixtureWindow).sourceFixtureEditor!
     const end = current.state.selection.$head.end()
     current.commands.setTextSelection(end - 1)
   })
@@ -82,7 +82,6 @@ test('browser undo does not consume an edit when the caret only revealed source'
 })
 
 test('Mod+Enter keeps a legacy hard break available explicitly', async ({ page }) => {
-  const editor = page.getByRole('textbox', { name: 'Markdown editor' })
   await page.evaluate(() => {
     const current = (window as SourceFixtureWindow).sourceFixtureEditor!
     current.commands.setContent('a')

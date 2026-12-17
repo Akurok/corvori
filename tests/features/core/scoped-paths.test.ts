@@ -525,24 +525,26 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
     if (typeof check !== 'function') {
       throw new Error('Missing shell approval check')
     }
-    expect(await check({ cmd: 'pwd', cwd: 'workspace://sub' }, execution)).toBe(
-      false,
-    )
+    const inWorkspace = { cmd: 'pwd', cwd: 'workspace://sub' }
+    expect(await check(inWorkspace, execution)).toBe(false)
     expect(await check({ cmd: 'pwd', cwd: 'workspace://.git' }, execution))
       .toBe(true)
     const external = { cmd: 'pwd', cwd: outside }
     expect(await check(external, execution)).toBe(true)
 
-    // A failed launch preflight requires approval for the host fallback.
     sandboxReady = false
-    expect(await check(external, execution)).toBe(true)
+    await expect(check(external, execution)).rejects.toThrow(
+      'The sandbox could not validate the requested directory.',
+    )
+    // A covered working directory can still use the host fallback with approval.
+    expect(await check(inWorkspace, execution)).toBe(true)
     approved = true
-    const result = shell.execute!(external, execution) as AsyncIterable<
+    const result = shell.execute!(inWorkspace, execution) as AsyncIterable<
       { text: string }
     >
     let text = ''
     for await (const output of result) text += output.text
-    expect(text).toContain(outside)
+    expect(text).toContain(path.join(project, 'sub'))
   } finally {
     server.stop(true)
     if (url === undefined) delete process.env.SIDECAR_URL

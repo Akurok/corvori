@@ -138,7 +138,7 @@ test('keeps each send keyed through out-of-order confirmation of identical text'
   const keys = (id: string) =>
     store
       .getRows()
-      .filter((row) => row.messageId === id)
+      .filter((row) => row.messageId === id && row.kind !== 'footer')
       .map((row) => row.key)
   const firstKeys = keys(first)
   const secondKeys = keys(second)

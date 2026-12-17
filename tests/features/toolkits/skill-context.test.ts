@@ -225,6 +225,16 @@ test('provider preparation refreshes toolkit notes within a turn and preserves s
     })
     f.folder.sources[0].discoverSkills = false
     const first = (await f.nextTurn())!
+    const expectNote = (
+      before: typeof first.messages,
+      after: typeof first.messages,
+      text: string,
+    ) => {
+      const priorContext = before.slice(0, -1)
+      expect(after.slice(0, priorContext.length)).toEqual(priorContext)
+      expect(after.at(-1)).toEqual(before.at(-1))
+      expect(JSON.stringify(after.slice(priorContext.length, -1))).toContain(text)
+    }
     const initialNotes = structuredClone(f.rows('messageContents'))
     const stream = f.rows('streams')[0]
     const input = {
@@ -235,12 +245,7 @@ test('provider preparation refreshes toolkit notes within a turn and preserves s
     await select(f.ctx, { ...input, enabled: true })
     const second = (await f.repeat())!
     expect(second.systemPrompt).toBe(first.systemPrompt)
-    expect(second.messages.slice(0, first.messages.length - 1)).toEqual(
-      first.messages.slice(0, -1),
-    )
-    expect(JSON.stringify(second.messages.at(-1))).toContain(
-      'review@toolkit:toolkit',
-    )
+    expectNote(first.messages, second.messages, 'review@toolkit:toolkit')
     const notes = structuredClone(f.rows('messageContents'))
     expect(notes.slice(0, initialNotes.length)).toEqual(initialNotes)
     expect((await f.repeat())!.messages).toEqual(second.messages)
@@ -264,20 +269,18 @@ test('provider preparation refreshes toolkit notes within a turn and preserves s
     expect(await toolDefinitions(refreshed.tools)).toEqual(
       await toolDefinitions(second.tools),
     )
-    expect(refreshed.messages.slice(0, second.messages.length - 1)).toEqual(
-      second.messages.slice(0, -1),
-    )
-    expect(JSON.stringify(refreshed.messages.at(-1))).toContain(
+    expectNote(
+      second.messages,
+      refreshed.messages,
       'review@toolkit:updated toolkit',
     )
     expect(f.rows('messageContents').slice(0, notes.length)).toEqual(notes)
     const refreshedNotes = structuredClone(f.rows('messageContents'))
     await select(f.ctx, { ...input, enabled: false })
     const third = (await f.repeat())!
-    expect(third.messages.slice(0, refreshed.messages.length - 1)).toEqual(
-      refreshed.messages.slice(0, -1),
-    )
-    expect(JSON.stringify(third.messages.at(-1))).toContain(
+    expectNote(
+      refreshed.messages,
+      third.messages,
       'No skills are currently available',
     )
     expect(f.rows('messageContents').slice(0, refreshedNotes.length)).toEqual(

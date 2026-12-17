@@ -3,6 +3,10 @@ type BufferLike = {
 }
 
 const nodeBuffer = (globalThis as { Buffer?: BufferLike }).Buffer
+// Bun 1.3.14 counts lone surrogates as two bytes instead of three.
+const bufferByteLength = nodeBuffer?.byteLength?.('\uD800', 'utf8') === 3
+  ? nodeBuffer.byteLength
+  : undefined
 
 /** Counts UTF-8 bytes directly from UTF-16 code units without allocating. */
 export function utf8ByteLengthFallback(text: string): number {
@@ -32,8 +36,8 @@ export function utf8ByteLengthFallback(text: string): number {
 
 /** Computes the UTF-8 byte length of a string without allocating a Uint8Array. */
 export function utf8ByteLength(text: string): number {
-  if (typeof nodeBuffer?.byteLength === 'function') {
-    return nodeBuffer.byteLength(text, 'utf8')
+  if (bufferByteLength) {
+    return bufferByteLength(text, 'utf8')
   }
   return utf8ByteLengthFallback(text)
 }
