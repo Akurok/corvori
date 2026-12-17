@@ -299,7 +299,7 @@ export function activeRuntimesFromRows(
 function catalogDiagnostic(server: McpServer, startupError?: string) {
   const settings = server.toolkitId ? 'Toolkits settings' : 'MCP settings'
   if (startupError) {
-    return `Startup failed. ${startupError} Reconnect in ${settings}.`
+    return `Startup failed. ${startupError} Check the server in ${settings}, then try a new call.`
   }
   if (server.catalogError) return server.catalogError
   if (server.catalogId) return undefined

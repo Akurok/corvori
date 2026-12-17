@@ -27,21 +27,6 @@ export const replaceAll = authMutation({
   handler: Mcp.replaceAll,
 })
 
-export const runtimes = authQuery({
-  args: V.mcpRuntimeListArgsValidator.fields,
-  handler: Runtime.list,
-})
-
-export const runtime = authQuery({
-  args: V.mcpRuntimeArgsValidator.fields,
-  handler: Runtime.owned,
-})
-
-export const controlRuntime = authMutation({
-  args: V.mcpRuntimeControlArgsValidator.fields,
-  handler: Runtime.control,
-})
-
 export const _connected = internalMutation({
   args: V.mcpRuntimeConnectedArgsValidator.fields,
   handler: Runtime.connected,
@@ -90,4 +75,14 @@ export const _retireRuntime = internalMutation({
 export const _catalogRuntime = internalQuery({
   args: { runtimeId: v.id('mcpRuntimes'), key: v.string() },
   handler: Runtime.catalogRuntime,
+})
+
+export const _pruneInactiveRuntimes = internalMutation({
+  args: {},
+  handler: Runtime.pruneInactive,
+})
+
+export const _pruneUnstartedRuntime = internalMutation({
+  args: V.mcpRuntimeUnstartedArgsValidator.fields,
+  handler: Runtime.pruneUnstarted,
 })

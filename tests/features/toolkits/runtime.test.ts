@@ -1,8 +1,6 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import {
   connected,
-  control,
-  owned,
   runtimeScope,
   updateStatus,
 } from '@cv/convex/model/mcp/runtime'
@@ -303,7 +301,7 @@ test('linked toolkit uses 250 tools without per-call approval and rechecks live 
   }
 }, 30_000)
 
-test('toolkit startup diagnostics survive cleanup and reconnect can publish an empty catalog', async () => {
+test('toolkit startup diagnostics survive cleanup and the next call can recover after repair', async () => {
   const f = await mcpBackendFixture()
   const root = await createTempDirectory('cv-toolkit-startup-')
   const original = globalThis.fetch
@@ -430,34 +428,27 @@ test('toolkit startup diagnostics survive cleanup and reconnect can publish an e
     const runtimeId = f
       .rows('mcpRuntimes')
       .find((row) => row.serverKey === serverKey)!._id as Id<'mcpRuntimes'>
-    const failedScope = runtimeScope(await owned(f.ctx, { runtimeId }))
+    const failedScope = runtimeScope((await f.ctx.db.get(runtimeId))!)
     await mcpRegistry.disconnect(failedScope)
-    expect(await owned(f.ctx, { runtimeId })).toMatchObject({
+    expect(await f.ctx.db.get(runtimeId)).toMatchObject({
       state: 'lost',
       startupStderr: 'Missing build: [redacted]\n',
     })
-    const otherOwner = { ...f.ctx, userId: 'other' as Id<'users'> }
-    await expect(owned(otherOwner, { runtimeId })).rejects.toThrow('Not found')
-
     const recovered = new URL(
       '../../fixtures/mcp/protocol.mjs',
       import.meta.url,
     )
     await writeFile(launcher, `import ${JSON.stringify(recovered.href)}`)
-    await control(f.ctx, { runtimeId, reconnect: true })
-    const reconnecting = await owned(f.ctx, { runtimeId })
-    expect(reconnecting).toMatchObject({
-      state: 'connecting',
-      sessionId: f.sessionId,
-    })
-    expect(reconnecting.key).not.toBe(failedScope.key)
-    expect(reconnecting.startupStderr).toBeUndefined()
-    expect((await listToolkitServer()).diagnostic).toContain(
-      'Catalog not yet discovered',
-    )
     await expect(
       broker.call_mcp_tool.execute!(direct, options),
     ).rejects.toThrow('Unknown MCP tool name')
+    const recoveredRuntime = await f.ctx.db.get(runtimeId)
+    expect(recoveredRuntime).toMatchObject({
+      state: 'connected',
+      sessionId: f.sessionId,
+    })
+    expect(recoveredRuntime?.key).not.toBe(failedScope.key)
+    expect(recoveredRuntime?.startupStderr).toBeUndefined()
     expect(await broker.search_mcp_tools.execute!(input, options)).toMatchObject({
       tools: [],
       total: 0,

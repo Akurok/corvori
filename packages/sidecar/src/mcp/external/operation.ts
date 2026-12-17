@@ -165,7 +165,7 @@ export class McpOperations {
     if (this.connectionLost(input)) {
       record.state = 'lost'
       record.error =
-        'MCP session lost before dispatch; outcome may be unknown. Connect again.'
+        'MCP session lost. Outcome may be unknown. Verify the outcome before issuing a new call.'
     } else if (input.deadlineAt <= Date.now()) {
       record.state = 'timedOut'
       record.error = 'MCP absolute operation deadline elapsed before dispatch'
@@ -236,7 +236,10 @@ export class McpOperations {
         const status = this.registry.status(input.scope)
         active.record.updatedAt = Date.now()
         active.record.state = status?.state === 'connected' ? 'failed' : 'lost'
-        active.record.error = operationDiagnostic(error)
+        const diagnostic = operationDiagnostic(error)
+        active.record.error = active.record.state === 'lost'
+          ? `${diagnostic} Outcome may be unknown. Verify the outcome before issuing a new call.`
+          : diagnostic
         await this.store.save(active.record)
       })
     }

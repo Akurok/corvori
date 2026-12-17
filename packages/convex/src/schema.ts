@@ -150,7 +150,7 @@ export default defineSchema({
     .index('by_ownerId_order', ['ownerId', 'order']),
 
   mcpRuntimes: defineTable(V.mcpRuntimeSchema)
-    .index('by_state', ['state'])
+    .index('by_state_updatedAt', ['state', 'updatedAt'])
     .index('by_ownerId_serverKey', ['ownerId', 'serverKey'])
     .index('by_ownerId', ['ownerId'])
     .index('by_sessionId', ['sessionId'])

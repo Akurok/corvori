@@ -12,6 +12,7 @@ import * as Avatars from './avatars'
 import { assertCustomCssCap, assertShellPathCap, normalizeAgentPaths } from './caps'
 import { createDefaultAgent, DEFAULT_CONTEXT_OPTIONS } from './defaults'
 import { deleteDisplayProfile, insertDisplayProfile, syncDisplayProfile } from './displayProfiles'
+import { reconcileAgentSelection } from './mcp/policyRevocation'
 import { revoke as revokeMcp } from './mcp/runtime'
 import * as Prompts from './prompts'
 import * as Reminders from './reminders'
@@ -194,10 +195,10 @@ export async function update(
   const cleared = Object.fromEntries(
     (unset ?? []).map((key) => [key, undefined]),
   )
-  if (patch.tools || unset?.includes('tools')) {
-    await revokeMcp(ctx, { agentId }, 'Agent tool selection changed')
-  }
   await ctx.db.patch(agentId, { ...patch, ...cleared })
+  if (patch.tools || unset?.includes('tools')) {
+    await reconcileAgentSelection(ctx, agentId)
+  }
   if (patch.name && patch.name !== agent.name) {
     await refreshAgentName(ctx, agentId, patch.name)
     await syncDisplayProfile(ctx, {

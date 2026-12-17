@@ -1,4 +1,3 @@
-import { McpRuntimes } from '@/components/chat/entities/user/mcp-runtimes'
 import { Input, Label, RippleButton, SettingsSwitch, TrashButton } from '@/components/ui'
 import { useToolkitBindings } from '@/hooks/chat/toolkit-bindings'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -77,7 +76,6 @@ function ServerBindings({
           disabled={busy || !ready || !server.enabled}
           onTest={() => void test(server._id)}
         />
-        <McpRuntimes serverKey={server.serverKey} />
       </div>
       <div className='space-y-2'>
         <Label>Environment Variables</Label>

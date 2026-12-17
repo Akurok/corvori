@@ -3,12 +3,12 @@
 import type { McpRuntimeStatus } from '@cv/core/types'
 import type { PaginationResult } from 'convex/server'
 
-import { api, internal } from '../../_generated/api'
+import { internal } from '../../_generated/api'
 import type { Doc } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import type { McpCleanupArgs, McpRuntimeArgs } from '../../validators/mcp'
+import type { McpCleanupArgs } from '../../validators/mcp'
 import { getSidecar, postSidecar } from '../sidecar'
-import { runtimeScope } from './runtime'
+import { runtimeScope, UNSTARTED_RETENTION_MS } from './runtime'
 
 type Runtime = Doc<'mcpRuntimes'>
 type Snapshot = { bootId: string; runtimes: McpRuntimeStatus[] }
@@ -28,6 +28,7 @@ export async function cleanup(ctx: ActionCtx, args: McpCleanupArgs) {
 
 /** Reconciles live processes with durable ownership and current configuration. */
 export async function reconcile(ctx: ActionCtx): Promise<void> {
+  await ctx.runMutation(internal.mcp._pruneInactiveRuntimes, {})
   await retryCleanups(ctx)
   const capturedAt = Date.now()
   const snapshot = await getSidecar<Snapshot>('/mcp-ext/runtimes')
@@ -41,7 +42,7 @@ export async function reconcile(ctx: ActionCtx): Promise<void> {
   }
 
   await Promise.all(
-    ['connecting', 'connected'].map((state) =>
+    ['connecting', 'connected', 'closing', 'closed'].map((state) =>
       reconcileState(ctx, state, reconciliation)
     ),
   )
@@ -110,22 +111,18 @@ async function reconcileRuntime(
     })
     return
   }
-  if (snapshotMissedConnection(row, status, reconciliation.capturedAt)) {
+  if (!status && row.updatedAt > reconciliation.capturedAt) return
+  if (!status && row.state === 'connecting' && !row.bootId) {
+    if (row.updatedAt <= reconciliation.capturedAt - UNSTARTED_RETENTION_MS) {
+      await ctx.runMutation(internal.mcp._pruneUnstartedRuntime, {
+        runtimeId: row._id,
+        key: row.key,
+      })
+    }
     return
   }
 
   await recordSnapshotStatus(ctx, row, status, reconciliation.bootId)
-}
-
-/** Defers loss detection for an unstarted connection or a newer backend acknowledgement. */
-function snapshotMissedConnection(
-  row: Runtime,
-  status: McpRuntimeStatus | undefined,
-  capturedAt: number,
-) {
-  if (status) return false
-  if (!row.bootId) return true
-  return row.updatedAt > capturedAt
 }
 
 async function recordSnapshotStatus(
@@ -134,43 +131,18 @@ async function recordSnapshotStatus(
   status: McpRuntimeStatus | undefined,
   bootId: string,
 ) {
-  const sidecarRestarted = Boolean(row.bootId && row.bootId !== bootId)
-  const nextState = sidecarRestarted ? 'lost' : (status?.state ?? 'lost')
-  const nextReason = sidecarRestarted || !status
-    ? 'MCP session lost; connect again'
-    : status.reason
-  if (row.state === nextState && row.reason === nextReason) return
+  const replaced = row.bootId && row.bootId !== bootId
+  const live = status?.state === 'connected' || status?.state === 'connecting'
+  if (live && !replaced) return
 
+  const reason = replaced || !status
+    ? 'MCP connection lost. The previous server state is unavailable.'
+    : (status.reason ?? 'MCP connection lost.')
   await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
     runtimeId: row._id,
     key: row.key,
-    state: nextState,
-    reason: nextReason,
+    state: 'lost',
+    expectedUpdatedAt: row.updatedAt,
+    reason,
   })
-}
-
-export async function runtimeStatus(
-  ctx: ActionCtx,
-  args: McpRuntimeArgs,
-): Promise<McpRuntimeStatus | null> {
-  const row = await ctx.runQuery(api.mcp.runtime, args)
-
-  const status = await postSidecar<McpRuntimeStatus | null>('/mcp-ext/status', {
-    scope: runtimeScope(row),
-  })
-  if (!status && !row.bootId) return null
-
-  const nextState = status?.state ?? 'lost'
-  const nextReason = status?.reason
-    ?? (status ? undefined : 'MCP session lost; connect again')
-  if (row.state !== nextState || row.reason !== nextReason) {
-    await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
-      runtimeId: row._id,
-      key: row.key,
-      state: nextState,
-      reason: nextReason,
-    })
-  }
-
-  return status
 }

@@ -93,7 +93,8 @@ function fixture(
       reference: Reference,
       args: Record<string, unknown>,
     ) => {
-      mutations.push({ name: getFunctionName(reference), args })
+      const name = getFunctionName(reference)
+      if (name !== 'mcp:_pruneInactiveRuntimes') mutations.push({ name, args })
     },
   } as unknown as ActionCtx
   return { ctx, mutations, disconnected, queries }
@@ -101,14 +102,28 @@ function fixture(
 
 test('a missing snapshot entry leaves unstarted and newly acknowledged connections alone', async () => {
   const rows = [
-    runtime('unstarted', { state: 'connecting', bootId: undefined }),
+    runtime('unstarted', {
+      state: 'connecting',
+      bootId: undefined,
+      updatedAt: Date.now(),
+    }),
+    runtime('abandoned', { state: 'connecting', bootId: undefined }),
     runtime('new-ack', { updatedAt: Date.now() + 60_000 }),
     runtime('missing'),
   ]
   const { ctx, mutations } = fixture(rows, [])
   await reconcile(ctx)
-  expect(mutations.map((call) => call.args.key)).toEqual(['missing'])
-  expect(mutations[0].args.state).toBe('lost')
+  expect(mutations).toEqual(expect.arrayContaining([
+    {
+      name: 'mcp:_pruneUnstartedRuntime',
+      args: { runtimeId: 'abandoned', key: 'abandoned' },
+    },
+    {
+      name: 'mcp:_updateRuntimeStatus',
+      args: expect.objectContaining({ key: 'missing', state: 'lost' }),
+    },
+  ]))
+  expect(mutations).toHaveLength(2)
 })
 
 test('authorization revocation takes precedence over a stale snapshot exemption', async () => {

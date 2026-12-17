@@ -1,6 +1,6 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { servers as namedServers } from '@cv/convex/model/mcp/brokerAccess'
-import { connected } from '@cv/convex/model/mcp/runtime'
+import { connected, updateStatus } from '@cv/convex/model/mcp/runtime'
 import { cleanup } from '@cv/convex/model/mcp/runtimeActions'
 import { _getExecution } from '@cv/convex/model/mcp/servers'
 import { createMcpBrokerTools } from '@cv/convex/model/tool/mcpBroker'
@@ -162,6 +162,8 @@ async function createTurn(
       _getExecution(f.ctx, { ...execution, ...actor, serverKey, toolName }),
     connected: (runtimeId, key, bootId, generation, initialization) =>
       connected(f.ctx, { runtimeId, key, bootId, generation, initialization }),
+    failed: (runtimeId, key, reason, startupStderr) =>
+      updateStatus(f.ctx, { runtimeId, key, state: 'lost', reason, startupStderr }),
   })
   return {
     execution,

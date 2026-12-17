@@ -3,6 +3,10 @@ import type { McpProgress } from '@cv/core/types/mcp-operation'
 import type { McpProtocolRequest } from '@cv/core/types/mcp-protocol'
 import { mcpResult } from '@cv/core/types/mcp-result'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { createHash, randomUUID } from 'node:crypto'
 
@@ -35,7 +39,7 @@ export class McpStartupError extends Error {
   }
 }
 
-/** Owns persistent clients; a lost connection requires an explicit new scope key. */
+/** Owns persistent clients; a lost connection requires a new scope key. */
 export class McpRegistry {
   readonly bootId = randomUUID()
   private entries = new Map<string, Entry>()
@@ -85,14 +89,16 @@ export class McpRegistry {
   private assertExpected(entry: Entry | undefined, expected: Expectation) {
     if (expected.bootId && expected.bootId !== this.bootId) {
       throw new Error(
-        'MCP session lost after server restart; connect again. The previous outcome may be unknown.',
+        'MCP session lost after server restart. Previous server state and operation outcomes may be unknown.',
       )
     }
     if (
       expected.generation
       && expected.generation !== entry?.status.generation
     ) {
-      throw new Error('MCP connection generation changed; connect again')
+      throw new Error(
+        'MCP connection generation changed. Previous server state is unavailable.',
+      )
     }
   }
 
@@ -135,7 +141,8 @@ export class McpRegistry {
       await existing.connecting
       if (existing.status.state !== 'connected') {
         throw new Error(
-          existing.status.reason ?? 'MCP session lost; connect again',
+          existing.status.reason
+            ?? 'MCP session lost. Previous server state is unavailable.',
         )
       }
       return this.view(existing)
@@ -146,7 +153,7 @@ export class McpRegistry {
     )
     if (active.length >= this.maxConnections) {
       throw new Error(
-        'MCP connection capacity reached; disconnect an existing session',
+        'MCP connection capacity reached. Try again after an existing connection closes.',
       )
     }
 
@@ -204,20 +211,16 @@ export class McpRegistry {
       }
 
       client.onclose = () => {
-        if (entry.status.state === 'connected') {
-          const detail = entry.diagnostic
-            ? ` Last MCP diagnostic: ${entry.diagnostic}`
-            : ''
-          entry.touchedAt = Date.now()
-          entry.status.state = 'lost'
-          entry.status.reason =
-            'MCP process or connection exited; analysis state was lost. '
-            + `Connect again.${detail}`
-        }
+        markLost(entry, 'MCP process or connection exited. Analysis state was lost.')
       }
 
       client.onerror = (error) => {
         if (entry.status.state !== 'connected') return
+        if (httpSessionExpired(client, error)) {
+          markLost(entry, 'The remote MCP session expired. Previous server state is unavailable.')
+          void client.close().catch(() => {})
+          return
+        }
         // SDK errors include nonfatal late responses and notification failures.
         // Transport closure and operation timeouts own session teardown.
         entry.diagnostic = entry.diagnostics
@@ -465,6 +468,23 @@ export class McpRegistry {
       if (timestamp < cutoff) this.retired.delete(key)
     }
   }
+}
+
+function markLost(entry: Entry, reason: string) {
+  if (entry.status.state !== 'connected') return
+  const detail = entry.diagnostic ? ` Last MCP diagnostic: ${entry.diagnostic}` : ''
+  entry.touchedAt = Date.now()
+  entry.status.state = 'lost'
+  entry.status.reason = reason + detail
+}
+
+/** A session-scoped HTTP 404 ends the old session without retrying its request. */
+function httpSessionExpired(client: Client, error: Error) {
+  const transport = client.transport
+  return transport instanceof StreamableHTTPClientTransport
+    && !!transport.sessionId
+    && error instanceof StreamableHTTPError
+    && error.code === 404
 }
 
 export const mcpRegistry = new McpRegistry()

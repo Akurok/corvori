@@ -107,10 +107,11 @@ export async function cancelForStream(
     if (row.state === 'running') await cancelOne(ctx, row, reason)
 }
 
-export async function cancelForRuntime(
+export async function interruptForRuntime(
   ctx: MutationCtx,
   runtimeId: Id<'mcpRuntimes'>,
   reason: string,
+  state: 'lost' | 'cancelled',
 ) {
   const rows = await ctx.db
     .query('mcpOperations')
@@ -118,18 +119,26 @@ export async function cancelForRuntime(
       q.eq('runtimeId', runtimeId).eq('state', 'running'),
     )
     .collect()
-  for (const row of rows) await cancelOne(ctx, row, reason)
+  for (const row of rows) await interruptOne(ctx, row, reason, state)
 }
 
-export async function cancelOne(
+export function cancelOne(ctx: MutationCtx, row: Operation, reason: string) {
+  return interruptOne(ctx, row, reason, 'cancelled')
+}
+
+async function interruptOne(
   ctx: MutationCtx,
   row: Operation,
   reason: string,
+  state: 'lost' | 'cancelled',
 ) {
   if (row.state !== 'running') return
+  const outcome = state === 'lost'
+    ? 'Outcome may be unknown. Verify the outcome before issuing a new call.'
+    : 'Cancellation does not imply rollback.'
   await ctx.db.patch(row._id, {
-    state: 'cancelled',
-    error: `${reason} Cancellation does not imply rollback.`,
+    state,
+    error: `${reason} ${outcome}`,
     updatedAt: Date.now(),
   })
   await project(ctx, (await ctx.db.get(row._id))!)
