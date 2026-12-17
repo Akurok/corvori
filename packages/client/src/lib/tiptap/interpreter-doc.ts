@@ -6,9 +6,15 @@ import type { Node } from '@tiptap/pm/model'
  */
 export type DocText = { text: string; positions: number[] }
 
-/** Flattens text blocks into a DocText. */
+const docTextCache = new WeakMap<Node, DocText>()
+
+/** Flattens text blocks into a cached DocText keyed by immutable document node. */
 export function collectDocText(doc: Node): DocText {
-  const acc: DocText = { text: '', positions: [] }
+  const cached = docTextCache.get(doc)
+  if (cached) return cached
+
+  const parts: string[] = []
+  const positions: number[] = []
   let first = true
 
   doc.descendants((node, pos) => {
@@ -16,22 +22,30 @@ export function collectDocText(doc: Node): DocText {
     if (!node.isTextblock) return
 
     if (!first) {
-      acc.text += '\n'
-      acc.positions.push(pos)
+      parts.push('\n')
+      positions.push(pos)
     }
     first = false
-    appendInline(acc, node, pos)
+    appendInline(parts, positions, node, pos)
     return false
   })
 
-  return acc
+  const result: DocText = { text: parts.join(''), positions }
+  docTextCache.set(doc, result)
+  return result
 }
 
 /** The global text offset for a ProseMirror position. */
 export function offsetAt(map: DocText, pmPos: number): number {
-  let count = 0
-  for (const p of map.positions) if (p < pmPos) count++
-  return count
+  const { positions } = map
+  let lo = 0
+  let hi = positions.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (positions[mid] < pmPos) lo = mid + 1
+    else hi = mid
+  }
+  return lo
 }
 
 /** Maps a `[from, to)` text range to a ProseMirror `[start, end)` range. */
@@ -46,17 +60,22 @@ export function toPmRange(
 }
 
 /** Appends a text block's inline content, hard breaks becoming newlines. */
-function appendInline(acc: DocText, node: Node, pos: number): void {
+function appendInline(
+  parts: string[],
+  positions: number[],
+  node: Node,
+  pos: number,
+): void {
   node.descendants((child, childPos) => {
     const base = pos + 1 + childPos
     if (child.isText && child.text) {
+      parts.push(child.text)
       for (let i = 0; i < child.text.length; i++) {
-        acc.text += child.text[i]
-        acc.positions.push(base + i)
+        positions.push(base + i)
       }
     } else if (child.type.name === 'hardBreak') {
-      acc.text += '\n'
-      acc.positions.push(base)
+      parts.push('\n')
+      positions.push(base)
     }
   })
 }

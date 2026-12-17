@@ -6,11 +6,26 @@ import type { Fragment, Node, Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 
 /** Renders a hard break as a newline. */
-export const leafText = (node: Node) =>
-  node.type.name === 'hardBreak' ? '\n' : ''
+export const leafText = (node: Node) => node.type.name === 'hardBreak' ? '\n' : ''
 
 const isParagraph = (node: Node) => node.type.name === 'paragraph'
 const isBlank = (node: Node) => isParagraph(node) && node.content.size === 0
+
+const blockMarkdownCache = new WeakMap<MarkdownManager, WeakMap<Node, string>>()
+
+/** Caches single-block Markdown serialization by immutable ProseMirror node. */
+function serializeBlock(manager: MarkdownManager, node: Node): string {
+  let byNode = blockMarkdownCache.get(manager)
+  if (!byNode) {
+    byNode = new WeakMap()
+    blockMarkdownCache.set(manager, byNode)
+  }
+  const cached = byNode.get(node)
+  if (cached !== undefined) return cached
+  const serialized = manager.serialize({ type: 'doc', content: [node.toJSON()] })
+  byNode.set(node, serialized)
+  return serialized
+}
 
 /** Preserves explicit blank lines and separates other blocks as Markdown. */
 function renderDocument(editor: Editor, content: Fragment): string {
@@ -19,7 +34,7 @@ function renderDocument(editor: Editor, content: Fragment): string {
   let previous: Node | undefined
   let proseStart = 0
   content.forEach((node) => {
-    const block = manager.serialize({ type: 'doc', content: [node.toJSON()] })
+    const block = serializeBlock(manager, node)
     if (previous) {
       const afterProse = isParagraph(previous) && !isBlank(previous)
       markdown += afterProse && node.type.name === 'heading'
@@ -84,10 +99,10 @@ export function serializeSliceToMarkdown(
 /** Whether the selection sits inside a single code block. */
 function isWithinCode(slice: Slice): boolean {
   return (
-    slice.content.childCount === 1 &&
-    slice.openStart > 0 &&
-    slice.openEnd > 0 &&
-    !!slice.content.firstChild?.type.spec.code
+    slice.content.childCount === 1
+    && slice.openStart > 0
+    && slice.openEnd > 0
+    && !!slice.content.firstChild?.type.spec.code
   )
 }
 
@@ -96,10 +111,9 @@ function asDocument(editor: Editor, content: Fragment): Node {
   const { schema } = editor
   const paragraph = schema.nodes.paragraph
   // A selection within one text block holds inline content on its own
-  const wrapped =
-    content.firstChild?.isInline && paragraph
-      ? paragraph.create(null, content)
-      : content
+  const wrapped = content.firstChild?.isInline && paragraph
+    ? paragraph.create(null, content)
+    : content
   return schema.topNodeType.create(null, wrapped)
 }
 

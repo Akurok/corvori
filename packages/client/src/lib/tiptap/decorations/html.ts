@@ -95,17 +95,22 @@ export function isHtmlPreviewBlock(state: EditorState, pos: number): boolean {
   ) ?? false
 }
 
+const hasHtmlTrigger = (text: string) => text.includes('<')
+
 /** Walks the doc for every HTML span, independent of the current selection. */
 function collectSpans(doc: Node): Span[] {
-  const multiline = multilinePreviews(doc, findHtmlSpans)
+  const multiline = multilinePreviews(doc, findHtmlSpans, hasHtmlTrigger)
   const spans: Span[] = multiline.map((span) => ({ ...span, block: true }))
-  const rows = new Set(multiline.flatMap((span) => span.rows.map(({ pos }) => pos)))
-  const code = sourceCodeRanges(doc)
+  const rows = multiline.length
+    ? new Set(multiline.flatMap((span) => span.rows.map(({ pos }) => pos)))
+    : null
+  let code: SourceSpan[] | undefined
 
   doc.descendants((node, pos) => {
     // Skip HTML inside code blocks
     if (node.type.spec.code) return false
-    if (!node.isBlock || !node.inlineContent || rows.has(pos)) return
+    if (!node.isBlock || !node.inlineContent || rows?.has(pos)) return
+    if (!hasHtmlTrigger(node.textContent)) return false
 
     // A block that is entirely one element renders as a block preview
     const text = node.textBetween(0, node.content.size, '\n', '\n')
@@ -119,6 +124,7 @@ function collectSpans(doc: Node): Span[] {
       return false
     }
 
+    code ??= sourceCodeRanges(doc)
     for (const segment of inlineSegments(node, pos, code)) {
       for (const span of findHtmlSpans(segment.text)) {
         spans.push({

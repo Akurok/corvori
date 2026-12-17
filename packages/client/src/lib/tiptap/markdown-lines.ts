@@ -12,7 +12,7 @@ const LINE_MARKS = new Set(['em', 'strong', 'del'])
 export function keepMarksOnOneLine(target: MarkdownManager): void {
   const parser = target as unknown as InlineParser
   const parseInlineTokens = parser.parseInlineTokens
-  parser.parseInlineTokens = function (tokens) {
+  parser.parseInlineTokens = function(tokens) {
     const lines = tokens.flatMap((token) => {
       if (!LINE_MARKS.has(token.type ?? '') || !token.raw?.includes('\n')) {
         return [token]
@@ -28,17 +28,30 @@ export function keepMarksOnOneLine(target: MarkdownManager): void {
   }
 }
 
+const normalizedDocs = new WeakSet<JSONContent>()
+
 /** Splits legacy prose breaks without changing marks or the first paragraph ID. */
 export function normalizeParagraphLines(doc: JSONContent): JSONContent
 export function normalizeParagraphLines(doc?: JSONContent): JSONContent | undefined
 export function normalizeParagraphLines(doc?: JSONContent): JSONContent | undefined {
-  return doc && normalizeBlock(doc)[0]
+  if (!doc) return doc
+  if (normalizedDocs.has(doc)) return doc
+  const normalized = normalizeBlock(doc)[0]
+  normalizedDocs.add(normalized)
+  return normalized
 }
 
 function normalizeBlock(node: JSONContent): JSONContent[] {
   if (!node.content) return [node]
   if (node.type !== 'paragraph') {
-    return [{ ...node, content: node.content.flatMap(normalizeBlock) }]
+    let changed = false
+    const content: JSONContent[] = []
+    for (const child of node.content) {
+      const next = normalizeBlock(child)
+      if (next.length !== 1 || next[0] !== child) changed = true
+      content.push(...next)
+    }
+    return changed ? [{ ...node, content }] : [node]
   }
 
   const lines: JSONContent[][] = [[]]

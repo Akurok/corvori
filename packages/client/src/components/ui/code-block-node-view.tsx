@@ -1,7 +1,7 @@
 import { commandFilter } from '@/lib/command-filter'
 import { codeLanguageOptions, findCodeLanguageOption, resolveCodeLanguage } from '@/lib/shiki/core'
 import { NodeViewContent, type NodeViewProps, NodeViewWrapper } from '@tiptap/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type { CodeBlockShikiOptions } from './code-block-shiki'
 import { Combobox } from './combobox'
@@ -32,6 +32,24 @@ function filterLanguages(search: string, customLanguage: string) {
     .map(({ option }) => option)
 }
 
+const AUTO_DETECT_DEBOUNCE_MS = 150
+
+/** Counts newline-delimited lines without allocating split substrings. */
+function countLines(code: string): number {
+  let count = 1
+  for (let i = code.indexOf('\n'); i !== -1; i = code.indexOf('\n', i + 1)) {
+    count++
+  }
+  return count
+}
+
+/** Builds a newline-joined gutter sequence for the given line count. */
+function formatGutter(lineCount: number): string {
+  const lines = new Array<number>(lineCount)
+  for (let i = 0; i < lineCount; i++) lines[i] = i + 1
+  return lines.join('\n')
+}
+
 export function CodeBlockNodeView(props: NodeViewProps) {
   const { node, extension } = props
   const { lineNumbers, showHeader } = extension.options as CodeBlockShikiOptions
@@ -40,7 +58,7 @@ export function CodeBlockNodeView(props: NodeViewProps) {
     <NodeViewWrapper className='tiptap-code-block'>
       {showHeader && <CodeBlockLanguage {...props} />}
       <div className='tiptap-code-body'>
-        {lineNumbers && <CodeGutter code={node.textContent} />}
+        {lineNumbers && <CodeGutter lineCount={countLines(node.textContent)} />}
         <pre className='shiki'>
           <NodeViewContent<'code'>
             as="code"
@@ -53,9 +71,8 @@ export function CodeBlockNodeView(props: NodeViewProps) {
   )
 }
 
-function CodeGutter({ code }: { code: string }) {
-  const numbers = useMemo(() => code.split('\n').map((_, index) => index + 1).join('\n'),
-    [code])
+function CodeGutter({ lineCount }: { lineCount: number }) {
+  const numbers = useMemo(() => formatGutter(lineCount), [lineCount])
   return (
     <div className='tiptap-code-gutter' aria-hidden='true' contentEditable={false}>
       {numbers}
@@ -67,7 +84,20 @@ function CodeBlockLanguage({ node, editor, getPos, updateAttributes }: NodeViewP
   const info: string = node.attrs.language ?? ''
   const [language = ''] = info.trim().split(/\s+/)
   const text = node.textContent
-  const resolved = useMemo(() => language || resolveCodeLanguage(text), [text, language])
+  const [detected, setDetected] = useState(() =>
+    language ? '' : resolveCodeLanguage(text)
+  )
+
+  useEffect(() => {
+    if (language || !text.trim()) return
+    const timer = setTimeout(
+      () => setDetected(resolveCodeLanguage(text)),
+      detected ? AUTO_DETECT_DEBOUNCE_MS : 0,
+    )
+    return () => clearTimeout(timer)
+  }, [detected, language, text])
+
+  const resolved = language || (!text.trim() ? 'text' : detected || 'text')
   const option = findCodeLanguageOption(resolved)
   const label = option?.label ?? resolved
   const selected = language ? option?.value ?? language : autoLanguage.value

@@ -3,7 +3,7 @@ import { bundledLanguagesInfo, createHighlighter, type DecorationItem, type High
 import { hastToHtml } from 'shiki/core'
 import type { GrammarState } from 'shiki/types'
 
-import { type ParsedDiffLine, diffGutters, parseDiffLines } from './diff'
+import { diffGutters, type ParsedDiffLine, parseDiffLines } from './diff'
 import { addLineGutter, gutterTransformer } from './gutter'
 import { theme, themeName } from './theme'
 
@@ -104,14 +104,31 @@ export function findCodeLanguageOption(language: string) {
   return codeLanguageByAlias.get(language.toLowerCase())
 }
 
+const MAX_DETECT_CACHE = 64
+const detectLanguageCache = new Map<string, string | null>()
+
 function detectLanguage(code: string, fallback = 'typescript'): string {
+  const cached = detectLanguageCache.get(code)
+  if (cached !== undefined) {
+    detectLanguageCache.delete(code)
+    detectLanguageCache.set(code, cached)
+    return cached ?? fallback
+  }
+
+  let detected: string | null = null
   try {
     const res = flourite(code, { shiki: true })
-    if (res.language === 'Unknown') return fallback
-    return res.language.toLowerCase()
+    if (res.language !== 'Unknown') detected = res.language.toLowerCase()
   } catch {
     return fallback
   }
+
+  if (detectLanguageCache.size >= MAX_DETECT_CACHE) {
+    const oldest = detectLanguageCache.keys().next().value
+    if (oldest !== undefined) detectLanguageCache.delete(oldest)
+  }
+  detectLanguageCache.set(code, detected)
+  return detected ?? fallback
 }
 
 export async function getHighlighter() {
@@ -188,8 +205,9 @@ export function createTextPreviewHighlighter(language: string) {
         ],
       })
 
-    if (complete !== null)
+    if (complete !== null) {
       grammarState = hl.getLastGrammarState(highlight(complete))
+    }
     if (tail !== null) highlight(tail)
 
     return lines
@@ -230,7 +248,7 @@ export async function runDiffHighlighter(diff: string, lang?: string) {
       start: { line: index, character: range.start },
       end: { line: index, character: range.end },
       properties: { class: 'diff-change' },
-    })),
+    }))
   )
 
   const render = (resolved: string) =>

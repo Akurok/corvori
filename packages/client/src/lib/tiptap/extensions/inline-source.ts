@@ -74,9 +74,14 @@ const SourceMigration = Extension.create({
     registerSourceManager(editor.schema, manager)
     const { content } = editor.options
     if (content && typeof content !== 'string' && !Array.isArray(content)) {
-      const doc = editor.schema.nodeFromJSON(normalizeParagraphLines(content))
-      editor.options.content = collapseSourceDocument(doc, manager,
-        !isShell(doc, hasShellMode(editor))).toJSON()
+      const normalized = normalizeParagraphLines(content)
+      const doc = editor.schema.nodeFromJSON(normalized)
+      const migrated = collapseSourceDocument(
+        doc,
+        manager,
+        !isShell(doc, hasShellMode(editor)),
+      )
+      editor.options.content = migrated === doc ? normalized : migrated.toJSON()
     }
   },
 })

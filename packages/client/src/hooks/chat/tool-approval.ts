@@ -6,6 +6,7 @@ import { createTextDraftStore } from '@/lib/chat/text-draft-store'
 import { type ApprovalAction, buildApprovalActions } from '@/lib/chat/tool-approval-policy'
 import { toastError } from '@/lib/notifications'
 import { serializeDocumentToMarkdown, setEditorMarkdown } from '@/lib/tiptap/serialize'
+import { debounce } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
 import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
@@ -22,7 +23,7 @@ import type { Editor } from '@tiptap/react'
 import type { ToolUIPart } from 'ai'
 import { useMutation } from 'convex/react'
 import type { FunctionArgs } from 'convex/server'
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 import { useOwnedAgent } from './agent'
 import { useChatMessage } from './messages'
@@ -30,6 +31,7 @@ import { useActiveSession, useActiveSessionState } from './session'
 import { useStreamAgentId, useStreamProcessingMessageId } from './stream'
 
 const accountNotes = createTextDraftStore(`${APP_ID}-approval-note-drafts`)
+const NOTE_SAVE_DEBOUNCE_MS = 300
 
 export type PendingToolApproval = {
   key: string
@@ -91,6 +93,21 @@ export function useToolApprovalPicker({
 }: Pick<ToolApprovalPickerProps, 'request' | 'onAbort' | 'childApproval'>) {
   const userId = useAccountId()
   const notes = useMemo(() => accountNotes(userId), [userId])
+  const debouncedWriteNote = useMemo(
+    () =>
+      debounce(
+        (noteKey: string, readNote: () => string) => notes.write(noteKey, readNote()),
+        NOTE_SAVE_DEBOUNCE_MS,
+      ),
+    [notes],
+  )
+  useEffect(() => {
+    window.addEventListener('pagehide', debouncedWriteNote.flush)
+    return () => {
+      window.removeEventListener('pagehide', debouncedWriteNote.flush)
+      debouncedWriteNote.flush()
+    }
+  }, [debouncedWriteNote])
   const session = useActiveSession()
   const state = useActiveSessionState()
   const { part, key } = request
@@ -173,6 +190,7 @@ export function useToolApprovalPicker({
         ...(!approved ? { reason: 'Declined by user.' } : {}),
         ...(note ? { note } : {}),
       })
+      debouncedWriteNote.cancel()
       notes.clear(key)
     } catch (err) {
       toastError(err)
@@ -193,10 +211,11 @@ export function useToolApprovalPicker({
       const saved = notes.read(key)
       if (saved) setEditorMarkdown(editor, saved)
       editor.on('update', () => {
-        notes.write(key, serializeDocumentToMarkdown(editor))
+        const { doc } = editor.state
+        debouncedWriteNote(key, () => serializeDocumentToMarkdown(editor, doc))
       })
     },
-    [key, notes],
+    [debouncedWriteNote, key, notes],
   )
 
   const options: ApprovalMenuOption[] = []

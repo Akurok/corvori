@@ -15,14 +15,17 @@ export type PreviewRows = {
 export function multilinePreviews<T extends SourceMatch>(
   doc: Node,
   scan: (source: string) => T[],
+  hasTrigger?: (line: string) => boolean,
 ): (T & PreviewRows)[] {
   const matches: (T & PreviewRows)[] = []
   let lines: PreviewLine[] = []
-  let source = ''
+  let texts: string[] = []
+  let length = 0
+  let triggered = !hasTrigger
 
   const flush = () => {
-    if (lines.length > 1) {
-      for (const match of scan(source)) {
+    if (lines.length > 1 && triggered) {
+      for (const match of scan(texts.join('\n'))) {
         const first = lines.findIndex(({ offset }) => offset === match.start)
         const last = lines.findIndex(({ end }) => end === match.end)
         if (first < 0 || last <= first) continue
@@ -36,8 +39,10 @@ export function multilinePreviews<T extends SourceMatch>(
         })
       }
     }
-    source = ''
+    texts = []
     lines = []
+    length = 0
+    triggered = !hasTrigger
   }
 
   doc.forEach((node, pos) => {
@@ -48,10 +53,13 @@ export function multilinePreviews<T extends SourceMatch>(
       flush()
       return
     }
-    if (lines.length) source += '\n'
-    const offset = source.length
-    source += node.textContent
-    lines.push({ pos, offset, end: source.length, size: node.nodeSize })
+    const text = node.textContent
+    if (lines.length) length += 1
+    const offset = length
+    length += text.length
+    texts.push(text)
+    if (!triggered && hasTrigger!(text)) triggered = true
+    lines.push({ pos, offset, end: length, size: node.nodeSize })
   })
   flush()
   return matches

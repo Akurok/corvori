@@ -1,5 +1,5 @@
 import { mergeRanges, rangesOverlap } from '@/lib/tiptap/changed-ranges'
-import { isSourceFormat, scanBlockSource, scanInlineSource, SOURCE_DELIMITERS, sourceBlockText, sourceDelimiterRanges } from '@/lib/tiptap/inline-source'
+import { hasInlineSourceTrigger, isSourceFormat, scanBlockSource, scanInlineSource, SOURCE_DELIMITERS, sourceBlockText, sourceDelimiterRanges } from '@/lib/tiptap/inline-source'
 import type { PositionRange } from '@/lib/tiptap/lines'
 import { updateHeadingSource } from '@/lib/tiptap/source-headings'
 import { linkSourceSuffix } from '@/lib/tiptap/source-links'
@@ -306,19 +306,24 @@ export function collapseSourceDocument(
   migrate = false,
 ): Node {
   if (!doc.type.schema.marks[SOURCE_MARK]) return doc
-  if (!migrate) {
-    const revealed: PositionRange[] = []
-    doc.descendants((node, pos) => {
-      if (!node.isTextblock) return
-      if (!node.type.spec.code && hasRevealedSource(node)) {
-        revealed.push({ from: pos, to: pos + node.nodeSize })
-      }
-      return false
-    })
-    if (!revealed.length) return doc
-    const state = EditorState.create({ doc })
-    return reconcileSource(state.tr, { manager, ranges: revealed }).doc
-  }
+  const ranges: PositionRange[] = []
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return
+    if (
+      !node.type.spec.code
+      && (hasRevealedSource(node)
+        || (migrate && hasInlineSourceTrigger(sourceBlockText(node))))
+    ) {
+      ranges.push({ from: pos, to: pos + node.nodeSize })
+    }
+    return false
+  })
+  if (!ranges.length) return doc
   const state = EditorState.create({ doc })
-  return reconcileSource(state.tr, { manager, scanPlainText: true }).doc
+  const tr = reconcileSource(state.tr, {
+    manager,
+    ranges,
+    ...(migrate && { scanRanges: ranges }),
+  })
+  return tr.docChanged ? tr.doc : doc
 }

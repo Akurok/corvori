@@ -72,12 +72,19 @@ const blockSpanCache = new WeakMap<
   WeakMap<Node, readonly SourceSpan[]>
 >()
 
+const INLINE_SOURCE_TRIGGER = /[*_~`[<@]|(?:https?|ftp):\/\/|www\./i
+
+/** Checks whether text can contain any inline Markdown source syntax. */
+export function hasInlineSourceTrigger(text: string): boolean {
+  return Boolean(text) && INLINE_SOURCE_TRIGGER.test(text)
+}
+
 /** Finds supported formatting with offsets into the original source. */
 export function scanInlineSource(
   manager: MarkdownManager,
   text: string,
 ): SourceSpan[] {
-  if (!text) return []
+  if (!hasInlineSourceTrigger(text)) return []
   const spans: SourceSpan[] = []
   walkTokens(manager, inlineTokens(manager, text), 0, spans)
   if (!spans.length) return spans

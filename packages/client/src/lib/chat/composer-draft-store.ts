@@ -36,11 +36,16 @@ export function updateComposerDraft(userId: string, key: string, patch: DraftCon
   })
 }
 
+type DraftDocumentSource =
+  | JSONContent
+  | undefined
+  | (() => JSONContent | undefined)
+
 type ComposerDraft = {
   /** Current persisted editor document. */
   read: () => JSONContent | undefined
-  /** Debounced autosave. */
-  save: (document: JSONContent | undefined) => void
+  /** Debounced autosave (accepts a lazy reader to avoid serializing on every keystroke). */
+  save: (document: DraftDocumentSource) => void
   /** Clear the editor document and cancel any pending autosave. */
   clear: () => void
   /** Persists the latest editor contents under the destination key. */
@@ -53,8 +58,10 @@ export function useComposerDraft(key: string | undefined): ComposerDraft {
   const store = useMemo(() => composerDraftStore(userId), [userId])
   const debouncedSave = useMemo(
     () =>
-      debounce((document: JSONContent | undefined) => {
-        if (key) updateComposerDraft(userId, key, { document })
+      debounce((source: DraftDocumentSource) => {
+        if (!key) return
+        const document = typeof source === 'function' ? source() : source
+        updateComposerDraft(userId, key, { document })
       }, SAVE_DEBOUNCE_MS),
     [key, userId],
   )

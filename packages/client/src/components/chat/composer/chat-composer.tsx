@@ -166,12 +166,13 @@ export function ChatComposer({
   } = useComposerSubmission(draftKey, onSubmit)
 
   const {
-    caret,
+    activeMention,
     clearEditor,
+    commandText,
     handleEditorReady,
     handleSurfaceMouseDown,
+    hasText,
     isShellMode,
-    message,
     isReady,
     restorePendingMessage,
     setEditorText,
@@ -194,7 +195,7 @@ export function ChatComposer({
   })
 
   const isProcessing = status === 'submitted' || status === 'streaming'
-  const hasContent = message.trim().length > 0 || attachments.fileParts.length > 0
+  const hasContent = hasText || attachments.fileParts.length > 0
   useComposerCloseGuard(hasContent)
 
   useEffect(() => {
@@ -248,16 +249,16 @@ export function ChatComposer({
   const canContinue = canContinueAgent && !isStop
 
   const availableCommands = commandRegistry.list(commandAvailability)
-  const isCommandMode = message.startsWith('/')
+  const isCommandMode = commandText !== null
   const commandName = isCommandMode
-    ? (message.slice(1).split(/\s+/)[0] ?? '')
+    ? (commandText.slice(1).split(/\s+/)[0] ?? '')
     : ''
-  const isTypingCommandName = isCommandMode && !/\s/.test(message.slice(1))
+  const isTypingCommandName = isCommandMode && !/\s/.test(commandText.slice(1))
   const matchedCommand = isCommandMode
     ? commandRegistry.get(commandName, commandAvailability)
     : undefined
   const commandArgument = isCommandMode
-    ? message.slice(1).slice(commandName.length).trim()
+    ? commandText.slice(1).slice(commandName.length).trim()
     : ''
 
   // Shell command runs in the workspace instead of being sent as a message
@@ -267,11 +268,10 @@ export function ChatComposer({
     && attachmentChoice.draftKey === draftKey && !props.inert
   const sendBlocked = sendDisabled || shellBlocked || attachments.processing
   const mentions = useComposerMentions({
-    caret,
+    activeMention,
     editorRef,
     enabled: Boolean(fileIndex?.enabled) && !isCommandMode,
     fileIndex,
-    message,
     resetKey: draftKey,
   })
 
@@ -291,7 +291,7 @@ export function ChatComposer({
 
     const editor = editorRef.current
     const pending: PendingMessage = {
-      content: editor ? serializeComposerContent(editor) : message,
+      content: editor ? serializeComposerContent(editor) : '',
       files: attachments.fileParts,
       originalFiles: attachments.originalFiles,
       pastedText: attachments.pastedText,
@@ -455,7 +455,8 @@ export function ChatComposer({
       void attachments.addLargeTextPaste(text, position)
       return true
     }
-    const pastedSlashCommand = !message && text.startsWith('/')
+    const isEmptyDoc = editor ? !editor.state.doc.textContent : !hasText
+    const pastedSlashCommand = isEmptyDoc && text.startsWith('/')
     if (editor && !commandMode && !pastedSlashCommand) {
       if (shares.pasteShareLinks(editor, e, slice)) return true
     }

@@ -5,6 +5,7 @@ import { listenForComposerInsertion } from '@/lib/chat/composer-insert'
 import { registerFocusReturn } from '@/lib/focus-return'
 import { readMarkdownDocument } from '@/lib/tiptap/serialize'
 import { collapseSourceDocument } from '@/lib/tiptap/source-normalize'
+import { type ActiveMention, getActiveMention } from '@cv/core/mentions/parse'
 import { SHELL_PREFIX } from '@cv/core/shell/command'
 import type { JSONContent } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
@@ -16,8 +17,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, u
 const INTERACTIVE = 'a,button,img,input,select,textarea,[contenteditable]'
 
 /** Captures the draft while keeping intentional blank lines. */
-function draftDocument(editor: Editor) {
-  const { doc } = editor.state
+function draftDocument(editor: Editor, doc = editor.state.doc) {
   const first = doc.firstChild
   if (
     doc.childCount === 1 && first?.type.name === 'paragraph'
@@ -26,6 +26,58 @@ function draftDocument(editor: Editor) {
     return undefined
   }
   return readMarkdownDocument(editor, doc).toJSON()
+}
+
+/** Stops at the first non-whitespace character instead of flattening the whole doc. */
+function hasNonWhitespaceText(doc: Node): boolean {
+  let found = false
+  doc.descendants((node) => {
+    if (found) return false
+    if (node.isText && node.text && /\S/.test(node.text)) {
+      found = true
+      return false
+    }
+  })
+  return found
+}
+
+/** Reads slash-command text only when the document starts with `/`. */
+function readCommandText(doc: Node): string | null {
+  const first = doc.firstChild
+  if (!first) return null
+  if (first.isTextblock && !first.textContent.startsWith('/')) return null
+  const text = doc.textBetween(0, doc.content.size, '\n')
+  return text.startsWith('/') ? text : null
+}
+
+/** Checks only the active textblock prefix for an in-progress `@mention`. */
+function readActiveMention(doc: Node, pos: number): ActiveMention | null {
+  const $pos = doc.resolve(pos)
+  if (!$pos.parent.isTextblock) return null
+  const before = $pos.parent.textBetween(0, $pos.parentOffset, '\n', '\n')
+  if (!before.includes('@')) return null
+  const match = getActiveMention(before, before.length)
+  if (!match) return null
+  const offset = $pos.start()
+  return {
+    query: match.query,
+    start: offset + match.start,
+    end: offset + match.end,
+  }
+}
+
+function sameActiveMention(
+  a: ActiveMention | null,
+  b: ActiveMention | null,
+): boolean {
+  return (
+    a === b
+    || (a !== null
+      && b !== null
+      && a.start === b.start
+      && a.end === b.end
+      && a.query === b.query)
+  )
 }
 
 // Only one composer is mounted, so it shares a fixed fullscreen view id.
@@ -82,12 +134,19 @@ export function useComposerEditor({
     [editorRef],
   )
 
-  const [message, setMessage] = useState('')
+  const [hasText, setHasText] = useState(false)
+  const [commandText, setCommandText] = useState<string | null>(null)
   const [editorReady, setEditorReady] = useState(false)
   const [restoredKey, setRestoredKey] = useState<string | undefined>(undefined)
-  const [caret, setCaret] = useState(0)
+  const [activeMention, setActiveMention] = useState<ActiveMention | null>(null)
   const [isShellMode, setIsShellMode] = useState(false)
   const suppressTypingRef = useRef(false)
+  const syncedRef = useRef({
+    hasText: false,
+    commandText: null as string | null,
+    isShellMode: false,
+    activeMention: null as ActiveMention | null,
+  })
 
   const draftRef = useRef(draft)
   const onRestoreMessageRef = useRef(onRestoreMessage)
@@ -149,12 +208,36 @@ export function useComposerEditor({
     [editorRef],
   )
 
-  const syncFromEditor = useCallback((editor: Editor) => {
+  const syncMention = useCallback((editor: Editor) => {
     const { doc, selection } = editor.state
-    setMessage(doc.textBetween(0, doc.content.size, '\n'))
-    setCaret(doc.textBetween(0, selection.from, '\n').length)
-    setIsShellMode(composerShellText(doc) !== null)
+    const next = readActiveMention(doc, selection.from)
+    if (sameActiveMention(syncedRef.current.activeMention, next)) return
+    syncedRef.current.activeMention = next
+    setActiveMention(next)
   }, [])
+
+  const syncFromEditor = useCallback(
+    (editor: Editor) => {
+      const { doc } = editor.state
+      const nextHasText = hasNonWhitespaceText(doc)
+      if (syncedRef.current.hasText !== nextHasText) {
+        syncedRef.current.hasText = nextHasText
+        setHasText(nextHasText)
+      }
+      const nextCommandText = readCommandText(doc)
+      if (syncedRef.current.commandText !== nextCommandText) {
+        syncedRef.current.commandText = nextCommandText
+        setCommandText(nextCommandText)
+      }
+      const nextShellMode = composerShellText(doc) !== null
+      if (syncedRef.current.isShellMode !== nextShellMode) {
+        syncedRef.current.isShellMode = nextShellMode
+        setIsShellMode(nextShellMode)
+      }
+      syncMention(editor)
+    },
+    [syncMention],
+  )
 
   const restoredKeyRef = useRef<string>(undefined)
   const restoreDraft = useCallback(
@@ -209,22 +292,23 @@ export function useComposerEditor({
     (editor: Editor) => {
       editorRef.current = editor
       editor.on('update', () => {
+        const { doc } = editor.state
         syncFromEditor(editor)
-        draftRef.current.save(draftDocument(editor))
+        draftRef.current.save(() => draftDocument(editor, doc))
         if (suppressTypingRef.current) {
           suppressTypingRef.current = false
           return
         }
-        if (editor.state.doc.textContent.trim().length > 0) {
+        if (hasNonWhitespaceText(doc)) {
           onTypingRef.current?.()
         }
       })
-      editor.on('selectionUpdate', () => syncFromEditor(editor))
+      editor.on('selectionUpdate', () => syncMention(editor))
       restoreDraft(editor)
       syncFromEditor(editor)
       setEditorReady(true)
     },
-    [editorRef, restoreDraft, syncFromEditor],
+    [editorRef, restoreDraft, syncFromEditor, syncMention],
   )
 
   const handleSurfaceMouseDown = useCallback(
@@ -243,9 +327,22 @@ export function useComposerEditor({
 
   const clearEditor = useCallback(() => {
     editorRef.current?.commands.clearContent(true)
-    setMessage('')
-    setCaret(0)
-    setIsShellMode(false)
+    if (syncedRef.current.hasText) {
+      syncedRef.current.hasText = false
+      setHasText(false)
+    }
+    if (syncedRef.current.commandText !== null) {
+      syncedRef.current.commandText = null
+      setCommandText(null)
+    }
+    if (syncedRef.current.activeMention !== null) {
+      syncedRef.current.activeMention = null
+      setActiveMention(null)
+    }
+    if (syncedRef.current.isShellMode) {
+      syncedRef.current.isShellMode = false
+      setIsShellMode(false)
+    }
     draftRef.current.clear()
   }, [editorRef])
 
@@ -259,12 +356,13 @@ export function useComposerEditor({
   const isReady = editorReady && (!draftKey || restoredKey === draftKey)
 
   return {
-    caret,
+    activeMention,
     clearEditor,
+    commandText,
     handleEditorReady,
     handleSurfaceMouseDown,
+    hasText,
     isShellMode,
-    message,
     isReady,
     restorePendingMessage,
     setEditorText,

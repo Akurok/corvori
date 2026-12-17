@@ -126,17 +126,29 @@ export function isMathPreviewBlock(state: EditorState, pos: number): boolean {
   ) ?? false
 }
 
+const hasDisplayMathTrigger = (text: string) =>
+  text.includes('$$') || text.includes('\\[')
+
+function hasMathTrigger(text: string, mode: MathMode): boolean {
+  return mode === 'single'
+    ? text.includes('$') || text.includes('\\[') || text.includes('\\(')
+    : hasDisplayMathTrigger(text)
+}
+
 /** Walks the doc for every math span, independent of the current selection. */
 function collectSpans(doc: Node, mathMode: MathMode): Span[] {
   if (mathMode === 'off') return []
 
-  const multiline = multilinePreviews(doc, displayRows)
+  const multiline = multilinePreviews(doc, displayRows, hasDisplayMathTrigger)
   const spans: Span[] = multiline.map((span) => ({ ...span, display: true }))
-  const rows = new Set(multiline.flatMap((span) => span.rows.map(({ pos }) => pos)))
-  const code = sourceCodeRanges(doc)
+  const rows = multiline.length
+    ? new Set(multiline.flatMap((span) => span.rows.map(({ pos }) => pos)))
+    : null
+  let code: ReturnType<typeof sourceCodeRanges> | undefined
   doc.descendants((node, pos) => {
     if (node.type.spec.code) return false
-    if (!node.isBlock || !node.inlineContent || rows.has(pos)) return
+    if (!node.isBlock || !node.inlineContent || rows?.has(pos)) return
+    if (!hasMathTrigger(node.textContent, mathMode)) return false
 
     // A block that is entirely a `$$..$$` renders centered display
     const display = matchDisplayBlock(node)
@@ -153,8 +165,12 @@ function collectSpans(doc: Node, mathMode: MathMode): Span[] {
     node.descendants((child, childPos) => {
       if (!child.isText || !child.text) return
       if (child.marks.some((mark) => mark.type.spec.code)) return
+      if (!hasMathTrigger(child.text, mathMode)) return
+      const found = findMath(child.text, mathMode)
+      if (!found.length) return
+      code ??= sourceCodeRanges(doc)
       const base = pos + 1 + childPos
-      for (const span of findMath(child.text, mathMode)) {
+      for (const span of found) {
         const inCode = code.some(
           (range) => base + span.start < range.to && base + span.end > range.from,
         )

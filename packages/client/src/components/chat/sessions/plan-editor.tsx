@@ -30,7 +30,8 @@ export type PlanEditorHandle = {
 export type PlanEditorProps = {
   /** Markdown the editor opens with, or a document to reopen. */
   initialContent: string | JSONContent
-  onChange: (snapshot: PlanSnapshot) => void
+  /** Receives updated markdown and a lazy reader for the collapsed ProseMirror JSON. */
+  onChange: (markdown: string, readDoc: () => JSONContent) => void
   /**
    * Receives `initialContent` as the editor itself serializes it, always
    * before the first `onChange` (before the initial format happens).
@@ -70,10 +71,11 @@ export function PlanEditor({
       baseline(e)
     },
     onUpdate({ editor: e }) {
-      onChange({
-        markdown: serializeDocumentToMarkdown(e),
-        doc: readMarkdownDocument(e).toJSON(),
-      })
+      const { doc } = e.state
+      onChange(
+        serializeDocumentToMarkdown(e, doc),
+        () => readMarkdownDocument(e, doc).toJSON(),
+      )
     },
     editorProps: markdownEditorProps({
       attributes: {

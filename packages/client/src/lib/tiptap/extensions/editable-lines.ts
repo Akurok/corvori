@@ -34,5 +34,5 @@ function trimTrailingBlankParagraphs(doc: JSONContent): JSONContent {
     if (node.type !== 'paragraph' || node.content?.length) break
     end--
   }
-  return { ...doc, content: content.slice(0, end) }
+  return end === content.length ? doc : { ...doc, content: content.slice(0, end) }
 }

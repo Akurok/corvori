@@ -136,8 +136,7 @@ export function scanInterpreterSyntax(text: string): SyntaxToken[] {
     const exprM = RE_IF_EXPR.exec(line.text)
     if (exprM) {
       pushKeyword(tokens, line, exprM[1], exprM[2] + exprM[3])
-      const exprStart =
-        line.start + exprM[1].length + exprM[2].length + exprM[3].length
+      const exprStart = line.start + exprM[1].length + exprM[2].length + exprM[3].length
       const expr = exprM[4].trimEnd()
       if (expr.length > 0) {
         tokens.push({
@@ -177,6 +176,7 @@ export function interpreterCodeRange(
   text: string,
   offset: number,
 ): CodeRange | undefined {
+  if (!text.includes('#') && !text.includes('{{')) return
   const lines = splitLines(text)
   let block: { from: number; closer: RegExp } | undefined
 
@@ -211,8 +211,7 @@ export function interpreterCodeRange(
 
     const exprM = RE_IF_EXPR.exec(line.text)
     if (exprM && onThisLine) {
-      const exprStart =
-        line.start + exprM[1].length + exprM[2].length + exprM[3].length
+      const exprStart = line.start + exprM[1].length + exprM[2].length + exprM[3].length
       if (offset >= exprStart) return { from: exprStart, to: lineEnd }
       return
     }

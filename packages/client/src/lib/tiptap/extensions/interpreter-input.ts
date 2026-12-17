@@ -1,10 +1,4 @@
-import {
-  type CodeGate,
-  INDENT_UNIT,
-  autoClosePairs,
-  backspaceIndent,
-  deletePair,
-} from '@/lib/tiptap/code-pairs'
+import { autoClosePairs, backspaceIndent, type CodeGate, deletePair, INDENT_UNIT } from '@/lib/tiptap/code-pairs'
 import { opensBlock } from '@/lib/tiptap/extensions/block-openers'
 import { applyIndentRules } from '@/lib/tiptap/extensions/code-edit'
 import { collectDocText, offsetAt } from '@/lib/tiptap/interpreter-doc'
@@ -12,11 +6,7 @@ import { missingInterpreterCloser } from '@/lib/tiptap/interpreter-scaffold'
 import { isInCodeContext } from '@/lib/tiptap/interpreter-syntax'
 import { blockLines, caretLine, insertParagraphLines } from '@/lib/tiptap/lines'
 import { Extension } from '@tiptap/core'
-import {
-  type EditorState,
-  Plugin,
-  PluginKey,
-} from '@tiptap/pm/state'
+import { type EditorState, Plugin, PluginKey } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
 
@@ -47,9 +37,9 @@ export const InterpreterInput = Extension.create({
         key: new PluginKey('interpreterInput'),
         props: {
           handleKeyDown: (view, event) =>
-            handleInterpreterEnter(editor, event) ||
-            deletePair(view, event, inCode) ||
-            backspaceIndent(view, event, inCode),
+            handleInterpreterEnter(editor, event)
+            || deletePair(view, event, inCode)
+            || backspaceIndent(view, event, inCode),
           handleTextInput: (view, from, to, text) => {
             const atCaret = from === to && from === view.state.selection.from
             if (atCaret && text === 'l' && scaffoldBlock(view, text)) {
@@ -179,7 +169,7 @@ function keepOpenerLiteral(
   text: string,
 ): boolean {
   const { state } = view
-  if (!inInterpreterCode(state) || !opensBlock(state, text)) return false
+  if (!opensBlock(state, text) || !inInterpreterCode(state)) return false
   view.dispatch(state.tr.insertText(text, from, to))
   return true
 }
