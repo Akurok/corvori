@@ -46,7 +46,7 @@ function transcript(groupBySender: boolean) {
 }
 
 test.each([false, true])(
-  'includes nearby notes in each sender surface (expanded=%s)',
+  'keeps mid-group notes in the surface and folds trailing notes into footers (expanded=%s)',
   (expanded) => {
     const rows = projectNoteRows(
       transcript(true),
@@ -70,16 +70,15 @@ test.each([false, true])(
         ...(expanded ? ['note1', 'note2'] : []),
         'second',
         'third',
-        'noteBetweenSenders',
       ],
-      ['other', 'noteBeforeSummary'],
-      ['last', 'noteTrailing'],
+      ['other'],
+      ['last'],
     ])
     const selection = new Set(['first', 'note1', 'note2', 'second', 'third'])
     expect(messageBackgroundRanges(rows, selection))
       .toMatchObject([{
         first: ranges[0].first,
-        last: ranges[0].last - 1,
+        last: ranges[0].last,
         paletteMessageId: 'first',
       }])
     expect(
@@ -88,16 +87,23 @@ test.each([false, true])(
       }),
     ).toMatchObject([{
       first: ranges[0].first - 1,
-      last: ranges[0].last - 1,
+      last: ranges[0].last,
       paletteMessageId: 'first',
     }])
     expect(rows[ranges[0].last + 1]).toMatchObject({
       kind: 'footer',
       messageId: 'third',
+      notes: { key: 'notes:noteBetweenSenders', messageIds: ['noteBetweenSenders'] },
+    })
+    expect(rows[ranges[1].last + 1]).toMatchObject({
+      kind: 'footer',
+      messageId: 'other',
+      notes: { key: 'notes:noteBeforeSummary', messageIds: ['noteBeforeSummary'] },
     })
     expect(rows.at(-1)).toMatchObject({
       kind: 'footer',
       messageId: 'last',
+      notes: { key: 'notes:noteTrailing', messageIds: ['noteTrailing'] },
     })
     expect(rows.some((row) => row.key === 'f:summary')).toBe(false)
     expect(rows.some((row) => row.key === 'c:summary')).toBe(false)

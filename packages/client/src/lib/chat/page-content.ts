@@ -58,6 +58,17 @@ export function hasVisiblePageContent(
   openWork: ReadonlySet<string>,
 ): boolean {
   return rows.some((row) => {
+    if (
+      row.kind === 'footer'
+      && row.notes?.messageIds.some((id) => {
+        const noteRecord = reader.getMessageMetadata(id)
+        return Boolean(
+          noteRecord && rowIsBeyondBoundary(row, noteRecord, edge, direction),
+        )
+      })
+    ) {
+      return true
+    }
     const record = reader.getMessageMetadata(row.messageId)
     if (!record || !rowIsBeyondBoundary(row, record, edge, direction)) {
       return false

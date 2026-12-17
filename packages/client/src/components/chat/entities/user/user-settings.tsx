@@ -14,15 +14,13 @@ const ChatSettingsDialog = lazy(() =>
   loadUserSettingsDialog().then((mod) => ({ default: mod.ChatSettingsDialog }))
 )
 
-export type ChatSettingsProps = RippleButtonProps & {
-  collapsed?: boolean
-}
+export type ChatSettingsProps = RippleButtonProps
 
 export function ChatSettingsButton({
-  collapsed = false,
   onClick,
   onPointerEnter,
   onFocus,
+  className,
   ...props
 }: ChatSettingsProps) {
   const view = useView(USER_SETTINGS_VIEW)
@@ -31,7 +29,7 @@ export function ChatSettingsButton({
     <RippleButton
       {...props}
       variant='stealth'
-      size={!collapsed ? 'default' : 'icon'}
+      size='icon'
       aria-label='Settings'
       onPointerEnter={(event) => {
         onPointerEnter?.(event)
@@ -46,13 +44,11 @@ export function ChatSettingsButton({
         if (!event.defaultPrevented) view.open(USER_SETTINGS_DEFAULT_TAB)
       }}
       className={cn(
-        'text-muted-foreground rounded-full',
-        !collapsed
-          && 'focus-visible:border-ring h-11 w-full justify-center font-bold focus-visible:border focus-visible:ring-0',
+        'text-muted-foreground hover:text-foreground rounded-full',
+        className,
       )}
     >
       <SettingsIcon />
-      {!collapsed && <span>Settings</span>}
     </RippleButton>
   )
 }

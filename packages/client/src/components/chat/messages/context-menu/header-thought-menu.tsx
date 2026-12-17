@@ -24,6 +24,10 @@ type HeaderThoughtMenuProps = {
   segmentIndex: number
   groupIndex: number
   canMutate: boolean
+  /** Overrides copied text when the trigger represents multiple thoughts. */
+  copyText?: string
+  /** Disables block deletion on aggregate multi-thought triggers. */
+  allowDelete?: boolean
   contentRef?: RefObject<HTMLDivElement | null>
   children: ReactElement
 }
@@ -63,6 +67,8 @@ export function HeaderThoughtMenu({
   segmentIndex,
   groupIndex,
   canMutate,
+  copyText: copyTextOverride,
+  allowDelete = true,
   contentRef,
   children,
 }: HeaderThoughtMenuProps) {
@@ -144,7 +150,7 @@ export function HeaderThoughtMenu({
   }
 
   const selectedText = selection?.selectedText
-  const copyText = part.text || undefined
+  const copyText = (copyTextOverride ?? part.text) || undefined
 
   return (
     <ContextMenu onOpen={handleOpen} onOpenChange={onOpenChange}>
@@ -159,7 +165,7 @@ export function HeaderThoughtMenu({
               messageText={selectedText}
               hasSelection={selectedText !== undefined}
             />
-            {canMutate && deletion && (
+            {allowDelete && canMutate && deletion && (
               <DeleteMenu
                 deletion={deletion}
                 onDelete={setConfirm}

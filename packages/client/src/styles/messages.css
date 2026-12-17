@@ -91,6 +91,7 @@
       calc(var(--message-block-gap) - var(--message-gutter, 0px))
     );
     --message-footer-gap: var(--message-block-gap);
+    --message-footer-inset: 0px;
   }
 
   .chat-transcript-column[data-message-backgrounds] {
@@ -104,6 +105,7 @@
     --message-note-gap: var(--message-compact-block-gap);
     --message-header-gap: var(--message-compact-block-gap);
     --message-footer-gap: var(--message-compact-block-gap);
+    --message-footer-inset: min(var(--message-surface-outset), --spacing(1.5));
   }
 
   .chat-transcript-full-width {

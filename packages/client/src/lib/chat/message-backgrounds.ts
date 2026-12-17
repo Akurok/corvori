@@ -38,11 +38,12 @@ export function messageBackgroundRanges(
     if (selected && !group && isNoteBoundaryRow(row)) {
       group = row.kind === 'hidden' ? (row.noteGroupId ?? row.key) : row.key
     }
-    // A shared header can display a thought from a later message.
-    const owner = row.kind === 'header'
-      ? (row.reasoning?.messageId ?? row.messageId)
-      : row.messageId
-    if (!group || (selected && !selected.has(owner))) {
+    // A shared header can display thoughts from later messages in the group.
+    const matchesSelection = !selected
+      || (row.kind === 'header' && row.reasoning?.length
+        ? row.reasoning.some((item) => selected.has(item.messageId))
+        : selected.has(row.messageId))
+    if (!group || !matchesSelection) {
       range = undefined
       continue
     }

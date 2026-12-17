@@ -1,51 +1,41 @@
-import {
-  ExternalLink,
-  Popover,
-  RippleButton,
-  type RippleButtonProps,
-} from '@/components/ui'
+import { ExternalLink, Popover, QuickTooltip, RippleButton, type RippleButtonProps } from '@/components/ui'
+import { ArrowUpCircleIcon } from '@/components/ui/icons'
 import { useUpdateCheck } from '@/hooks/chat/update'
 import { cn } from '@/lib/utils'
-import { ArrowUpCircleIcon } from '@/components/ui/icons'
 
 export type UpdateButtonProps = RippleButtonProps & {
-  collapsed?: boolean
+  side?: 'top' | 'right'
 }
 
 /** Notifies the user when an update is available. */
 export function UpdateButton({
-  collapsed = false,
+  side = 'top',
   className,
   ...props
 }: UpdateButtonProps) {
-  const { available, current, latest, notes, publishedAt, url } =
-    useUpdateCheck()
+  const { available, current, latest, notes, publishedAt, url } = useUpdateCheck()
 
   if (!available) return null
 
   return (
     <Popover>
-      <Popover.Trigger
-        render={
-          <RippleButton
-            {...props}
-            variant="stealth"
-            size={!collapsed ? 'default' : 'icon'}
-            aria-label={`Update to version ${latest}`}
-            className={cn(
-              'text-m3-primary rounded-full',
-              !collapsed &&
-                'focus-visible:border-ring h-11 w-full justify-center rounded-md font-bold focus-visible:border focus-visible:ring-0',
-              className,
-            )}
-          />
-        }
-      >
-        <ArrowUpCircleIcon />
-        {!collapsed && <span>Update</span>}
-      </Popover.Trigger>
+      <QuickTooltip text={`Update to ${latest}`} side={side}>
+        <Popover.Trigger
+          render={
+            <RippleButton
+              {...props}
+              variant='stealth'
+              size='icon'
+              aria-label={`Update to version ${latest}`}
+              className={cn('text-m3-primary rounded-full', className)}
+            />
+          }
+        >
+          <ArrowUpCircleIcon />
+        </Popover.Trigger>
+      </QuickTooltip>
 
-      <Popover.Content align="end" side={collapsed ? 'right' : 'top'}>
+      <Popover.Content align='end' side={side}>
         <Popover.Header>
           <Popover.Title>Version {latest} is available</Popover.Title>
           <Popover.Description>
@@ -55,21 +45,21 @@ export function UpdateButton({
         </Popover.Header>
 
         {notes && (
-          <div className="max-h-56 overflow-y-auto text-xs whitespace-pre-wrap">
+          <div className='max-h-56 overflow-y-auto text-xs whitespace-pre-wrap'>
             {notes.trim()}
           </div>
         )}
 
-        <p className="text-muted-foreground text-xs">
+        <p className='text-muted-foreground text-xs'>
           Restart the app to install it.
         </p>
 
         {url && (
           <ExternalLink
             href={url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs"
+            target='_blank'
+            rel='noreferrer'
+            className='text-xs'
           >
             View the full release
           </ExternalLink>
@@ -84,8 +74,8 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime())
     ? value
     : date.toLocaleDateString(undefined, {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      })
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
 }

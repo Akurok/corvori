@@ -25,26 +25,31 @@ export function projectWorkRows(
 
 /** Indexes original detail runs between retained transcript rows. */
 export function indexWorkRows(rows: MessageRow[]) {
-  const headerThinking = new Map(
+  const headerThinking = new Set(
     rows.flatMap((row) =>
       row.kind === 'header' && row.reasoning
-        ? [[row.reasoning.messageId, row.reasoning] as const]
-        : [],
+        ? row.reasoning.map(reasoningKey)
+        : []
     ),
   )
   const entries: (MessageRow | WorkRun)[] = []
   const heightsByWork = new Map<string, number[]>()
   const positions = new Map<string, WorkRowPosition>()
   let run: WorkRun | undefined
+  let carryGrouped = false
 
-  for (const [index, entry] of rows.entries()) {
-    const reasoning = headerThinking.get(entry.messageId)
-    if (isHeaderOnlyThought(entry, reasoning)) continue
+  for (const entry of rows) {
+    if (isHeaderOnlyThought(entry, headerThinking)) {
+      carryGrouped ||= Boolean(entry.grouped)
+      continue
+    }
 
-    const previous = rows[index - 1]
-    const continuesSenderGroup =
-      previous?.grouped && isHeaderOnlyThought(previous, reasoning)
-    const row = continuesSenderGroup ? { ...entry, grouped: true } : entry
+    const canInheritGrouped = carryGrouped
+      && entry.kind !== 'header'
+      && entry.kind !== 'context-reset'
+      && entry.kind !== 'presence'
+    const row = canInheritGrouped ? { ...entry, grouped: true } : entry
+    carryGrouped = false
     if (row.kind !== 'group' || !row.workId) {
       entries.push(row)
       run = undefined
@@ -164,15 +169,17 @@ function retainedWorkRows(
   )
 }
 
+function reasoningKey(address: ReasoningAddress): string {
+  return `${address.messageId}:${address.segmentIndex}:${address.groupIndex}`
+}
+
 function isHeaderOnlyThought(
   row: MessageRow,
-  reasoning: ReasoningAddress | undefined,
+  headerThinking: ReadonlySet<string>,
 ): boolean {
   return (
-    row.kind === 'group' &&
-    !row.workId &&
-    reasoning?.messageId === row.messageId &&
-    reasoning.segmentIndex === row.segmentIndex &&
-    reasoning.groupIndex === row.groupIndex
+    row.kind === 'group'
+    && !row.workId
+    && headerThinking.has(reasoningKey(row))
   )
 }

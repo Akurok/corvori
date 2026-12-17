@@ -63,21 +63,19 @@ function AgentSettingsFallback({ error }: FallbackProps) {
 }
 
 export function ManageAgentsButton({
-  collapsed = false,
   onClick,
   onPointerEnter,
   onFocus,
+  className,
   ...props
-}: RippleButtonProps & {
-  collapsed?: boolean
-}) {
+}: RippleButtonProps) {
   const openAgentEditor = useOpenAgentEditor()
 
   return (
     <RippleButton
       {...props}
       variant='stealth'
-      size={!collapsed ? 'default' : 'icon'}
+      size='icon'
       onPointerEnter={(event) => {
         onPointerEnter?.(event)
         void loadAgentSettingsDialog()
@@ -92,13 +90,11 @@ export function ManageAgentsButton({
       }}
       aria-label='Manage agents'
       className={cn(
-        'text-muted-foreground rounded-full',
-        !collapsed
-          && 'focus-visible:border-ring h-11 w-full justify-center font-bold focus-visible:border focus-visible:ring-0',
+        'text-muted-foreground hover:text-foreground rounded-full',
+        className,
       )}
     >
       <BotIcon />
-      {!collapsed && <span>Agents</span>}
     </RippleButton>
   )
 }

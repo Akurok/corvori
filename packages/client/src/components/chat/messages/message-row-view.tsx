@@ -1,5 +1,5 @@
 import { CodeAppearanceContext } from '@/components/markdown/code-appearance'
-import { useActiveSession, useAttachmentIds, useChatMessage, useIsMessageStreaming, useMessageAppearance, useUserProfile } from '@/hooks/chat'
+import { useActiveSession, useAttachmentIds, useChatMessage, useIsMessageStreaming, useMessageAppearance, useMessageStore, useUserProfile } from '@/hooks/chat'
 import { useAuthorProfile } from '@/hooks/chat/author-profile'
 import type { MessageRecord, PartMetadata } from '@/lib/chat'
 import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStructureSignature, useScopedAppearance } from '@/lib/chat'
@@ -7,11 +7,13 @@ import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
 import { isReasoningUIPart, isTextUIPart } from '@/lib/chat/ui-parts'
+import type { ReasoningAddress } from '@/lib/chat/work-layout'
 import { cn, isTouchDevice } from '@/lib/utils'
+import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { replyQuotesFor } from '@cv/core/reply-quote'
 import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
-import { memo, useContext, useMemo, useRef } from 'react'
+import { memo, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 
 import { ChangesSummary } from './changes/changes-summary'
 import { ContextDivider } from './context-divider'
@@ -26,7 +28,7 @@ import { highlightTargetForRow, useMessageHighlightRef } from './message-highlig
 import { VirtualizedRowsContext } from './message-list/message-list-context'
 import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
-import { ReasoningHeader } from './reasoning-header'
+import { type HeaderThought, ReasoningHeader } from './reasoning-header'
 import { RenderGroup } from './render-group'
 import { MessageReplyReferences } from './reply-references'
 import { WorkBlock } from './work-block'
@@ -38,11 +40,7 @@ export type MessageRowViewProps = {
 export const MessageRowView = memo(function MessageRowView({
   row,
 }: MessageRowViewProps) {
-  const { message, messageMeta, partMeta } = useChatMessage(
-    row.kind === 'header'
-      ? (row.reasoning?.messageId ?? row.messageId)
-      : row.messageId,
-  )
+  const { message, messageMeta, partMeta } = useChatMessage(row.messageId)
 
   if (!message) return null
 
@@ -176,10 +174,13 @@ function RowShell({
         row.promotedToolCallIds?.join() ?? ''
       }`
       break
-    case 'header':
-      growKey =
-        `${messageMeta?.selectedVersion}:${row.reasoning?.messageId}:${row.reasoning?.segmentIndex}:${row.reasoning?.groupIndex}`
+    case 'header': {
+      const latest = row.reasoning?.at(-1)
+      growKey = `${messageMeta?.selectedVersion}:${
+        row.reasoning?.length ?? 0
+      }:${latest?.messageId}:${latest?.segmentIndex}:${latest?.groupIndex}`
       break
+    }
     default:
       growKey = messageMeta?.selectedVersion
   }
@@ -272,20 +273,15 @@ type HeaderRowProps = {
 }
 
 function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
-  const session = useActiveSession()
-  const profile = useUserProfile()
-  const canMutate = canMutateMessage(message, messageMeta, session, profile)
   const { showBackgrounds } = useContext(VirtualizedRowsContext)
   const highlightRef = useMessageHighlightRef(message.id)
   const avatarHighlightRef = useMessageHighlightRef(
     showBackgrounds ? null : message.id,
   )
   const role = messageDisplayRole(message, messageMeta)
+  const timestamp = messageMeta?._creationTime
 
-  const { messageMeta: headerMeta } = useChatMessage(row.messageId)
-  const timestamp = headerMeta?._creationTime ?? messageMeta?._creationTime
-
-  const reasoning = useReasoningHeader(message, messageMeta, row.reasoning)
+  const thoughts = useHeaderThoughts(row.reasoning)
   const authorProfile = useAuthorProfile(
     role === 'system' ? undefined : messageMeta?.sender,
   ) // prettier-ignore
@@ -302,9 +298,12 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
     <div
       ref={highlightRef}
       data-slot='message-highlight-target'
-      className={cn('max-w-full min-w-0', reasoning ? 'w-full' : 'w-fit')}
+      className={cn(
+        'max-w-full min-w-0',
+        thoughts.length > 0 ? 'w-full' : 'w-fit',
+      )}
     >
-      {reasoning
+      {thoughts.length > 0
         ? (
           <ReasoningHeader
             sender={sender}
@@ -315,13 +314,8 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
             openKey={`${row.messageId}:v${
               messageMeta?.selectedVersion ?? 1
             }:header-reasoning`}
-            part={reasoning.part}
-            message={message}
-            record={messageMeta}
             row={row}
-            canMutate={canMutate}
-            segmentIndex={reasoning.segmentIndex}
-            groupIndex={reasoning.groupIndex}
+            thoughts={thoughts}
           />
         )
         : (
@@ -338,28 +332,85 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
   )
 }
 
-function useReasoningHeader(
-  message: UIMessage,
-  messageMeta: MessageRecord | undefined,
-  address: Extract<MessageRow, { kind: 'header' }>['reasoning'],
-) {
-  return useMemo(() => {
-    if (!address) return null
+type HeaderThoughtSource = {
+  part: ReasoningPart
+  message: UIMessage
+  record?: MessageRecord
+  segmentIndex: number
+  groupIndex: number
+}
 
-    const slice = segmentGroupsFor(message, messageMeta).find(
-      (slice) => slice.segmentIndex === address.segmentIndex,
-    )
-    const group = slice?.groups[address.groupIndex]
+function useHeaderThoughts(
+  addresses: readonly ReasoningAddress[] | undefined,
+): HeaderThought[] {
+  const store = useMessageStore()
+  const session = useActiveSession()
+  const profile = useUserProfile()
+  const cacheRef = useRef<{
+    addresses: readonly ReasoningAddress[] | undefined
+    entries: { message?: UIMessage; record?: MessageRecord }[]
+    result: HeaderThoughtSource[]
+  }>({ addresses: undefined, entries: [], result: [] })
 
-    if (group?.type !== 'single' || !isReasoningUIPart(group.part)) {
-      return null
+  const sources = useSyncExternalStore(store.subscribe, () => {
+    const cache = cacheRef.current
+    if (!addresses?.length) {
+      if (cache.result.length === 0) return cache.result
+      cache.addresses = addresses
+      cache.entries = []
+      cache.result = []
+      return cache.result
     }
-    return {
-      part: group.part,
-      segmentIndex: address.segmentIndex,
-      groupIndex: address.groupIndex,
+
+    let unchanged = cache.addresses === addresses
+      && cache.entries.length === addresses.length
+    const nextEntries = addresses.map((address, index) => {
+      const message = store.getMessage(address.messageId) ?? undefined
+      const record = store.getMessageMetadata(address.messageId)
+      if (
+        unchanged
+        && (cache.entries[index]?.message !== message
+          || cache.entries[index]?.record !== record)
+      ) {
+        unchanged = false
+      }
+      return { message, record }
+    })
+
+    if (unchanged) return cache.result
+
+    const result: HeaderThoughtSource[] = []
+    for (const [index, address] of addresses.entries()) {
+      const { message, record } = nextEntries[index]!
+      if (!message) continue
+      const slice = segmentGroupsFor(message, record).find(
+        (candidate) => candidate.segmentIndex === address.segmentIndex,
+      )
+      const group = slice?.groups[address.groupIndex]
+      if (group?.type !== 'single' || !isReasoningUIPart(group.part)) continue
+      result.push({
+        part: group.part,
+        message,
+        record,
+        segmentIndex: address.segmentIndex,
+        groupIndex: address.groupIndex,
+      })
     }
-  }, [message, messageMeta, address])
+
+    cache.addresses = addresses
+    cache.entries = nextEntries
+    cache.result = result
+    return result
+  })
+
+  return useMemo(
+    () =>
+      sources.map((item) => ({
+        ...item,
+        canMutate: canMutateMessage(item.message, item.record, session, profile),
+      })),
+    [sources, session, profile],
+  )
 }
 
 type GroupRowProps = {

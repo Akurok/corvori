@@ -158,7 +158,7 @@ function ContextMenuRoot({
     ? {}
     : {
       onContextMenu(event) {
-        if (event.shiftKey) return
+        if (event.shiftKey || event.defaultPrevented) return
         const { clientX, clientY } = event
         const target = event.target === event.currentTarget ? null : event.target // prettier-ignore
         const fromTouch = hasRecentTouch()

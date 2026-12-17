@@ -305,7 +305,7 @@ test('message headers and avatars do not open a message context menu', async ({ 
   await expect(highlight).toHaveCount(0)
 })
 
-test('leading, intervening and trailing chips share nearby message backgrounds', async ({ page }) => {
+test('leading and intervening chips share surfaces while trailing notes fold into the footer', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 })
   await page.goto('/?fixture=notes&id=notes&groupedReply=notes&backgrounds')
 
@@ -316,52 +316,37 @@ test('leading, intervening and trailing chips share nearby message backgrounds',
   const nextSurface = surface('next')
   const chip = (id: string) =>
     page.locator(`[data-slot="hidden-chip"][data-message-id="${id}"]`)
-  const stack = page.locator('[data-slot="note-group-block"]')
+  const footer = page.locator(
+    '[data-slot="virtualized-item"][data-message-id="next"][data-row-kind="footer"]',
+  )
+  const footerSurface = footer.locator('[data-slot="footer-notes-surface"]')
+  const footerTrigger = footer.locator('[data-slot="footer-notes-trigger"]')
+
   await expect(surfaces).toHaveCount(2)
   await expectInsideSurface(chip('leading-note'), answerSurface)
   await expectInsideSurface(chip('middle-note'), answerSurface)
-  await expectInsideSurface(stack, nextSurface)
+  await expect(footerTrigger).toBeVisible()
+  await expect(footerTrigger).toContainText('2 notes')
+  await expect(footerSurface).toHaveAttribute('data-open', 'false')
 
-  const surfaceSelector = '[data-palette-message-id="next"]'
-  const opening = await sampleNoteGroupPadding(stack, surfaceSelector)
-  expect(opening.length).toBeGreaterThan(1)
-  expect(Math.min(...opening)).toBeGreaterThanOrEqual(opening[0]! - 1)
-  await expectInsideSurface(chip('trailing-note'), nextSurface)
-  await expectInsideSurface(chip('last-note'), nextSurface)
+  const nextBox = (await nextSurface.boundingBox())!
+  const triggerBox = (await footerTrigger.boundingBox())!
+  expect(triggerBox.y).toBeGreaterThanOrEqual(nextBox.y + nextBox.height)
+
+  await footerTrigger.click()
+  await expect(footerSurface).toHaveAttribute('data-open', 'true')
+  await expectInsideSurface(chip('trailing-note'), footerSurface)
+  await expectInsideSurface(chip('last-note'), footerSurface)
   await chip('last-note').getByRole('button').click()
   await expectInsideSurface(
     chip('last-note').getByText('Content for last-note'),
-    nextSurface,
+    footerSurface,
   )
 
-  const closing = await sampleNoteGroupPadding(stack, surfaceSelector)
-  expect(Math.min(...closing)).toBeGreaterThanOrEqual(opening[0]! - 1)
-  expect(closing.at(-1)).toBeCloseTo(opening[0]!, 0)
+  await footerTrigger.click()
+  await expect(footerSurface).toHaveAttribute('data-open', 'false')
   await expect(chip('last-note')).toHaveCount(0)
 })
-
-async function sampleNoteGroupPadding(trigger: Locator, surfaceSelector: string) {
-  return trigger.evaluate(async (element, selector) => {
-    const surface = document.querySelector(selector)!
-    const transcript = element.closest('[data-slot="transcript-window"]')!
-    const gap = () =>
-      surface.getBoundingClientRect().bottom
-      - element.getBoundingClientRect().bottom
-    const samples = [gap()]
-    ;(element as HTMLButtonElement).click()
-    do {
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => setTimeout(resolve, 0))
-      })
-      samples.push(gap())
-    } while (
-      transcript.querySelector(
-        '[data-note-group-id] [data-slot="virtualized-row-transition"][data-state]',
-      )
-    )
-    return samples
-  }, surfaceSelector)
-}
 
 async function expectInsideSurface(content: Locator, surface: Locator) {
   await expect(content).toBeVisible()
@@ -520,23 +505,32 @@ async function bottomOf(locator: Locator) {
 }
 
 for (const mixed of [false, true]) {
-  test(`work sums thinking durations and reveals every thinking block (mixed=${mixed})`, async ({ page }) => {
+  test(`header and mixed work sum thinking durations and reveal every thinking block (mixed=${mixed})`, async ({ page }) => {
     await page.goto(
       `/?fixture=notes&id=notes&thinkingWork${mixed ? '&mixedThinking' : ''}`,
     )
     const work = page.locator('[data-slot="work-block"]')
-    await expect(work).toHaveText(
-      mixed ? 'Read 1 file, thought for 1m12s' : 'Thought for 1m12s',
-      { useInnerText: true },
-    )
-    await expect(
-      page.locator('[data-slot="reasoning-highlight"]'),
-    ).toContainText('Thought for 1m2s')
+    const headerThought = page.locator('[data-slot="reasoning-highlight"]')
+    await expect(headerThought).toContainText('Thought for 1m12s')
     await expect(page.locator('[data-slow="message-footer"]')).toContainText(
       '2m26s',
     )
     const blocks = page.locator('[data-slot="reasoning-block"]')
     await expect(blocks).toHaveCount(0)
+
+    if (!mixed) {
+      await expect(work).toHaveCount(0)
+      await headerThought.click()
+      const contents = page.locator('[data-slot="reasoning-content"]')
+      await expect(contents).toHaveCount(2)
+      await expect(contents.nth(0)).toContainText('First thinking block.')
+      await expect(contents.nth(1)).toContainText('Second thinking block.')
+      return
+    }
+
+    await expect(work).toHaveText('Read 1 file, thought for 1m12s', {
+      useInnerText: true,
+    })
     await work.click()
     await expect(blocks).toHaveCount(2)
     await expect(blocks.nth(0)).toContainText('Thought for 10.0s')

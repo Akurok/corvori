@@ -12,16 +12,22 @@ import type { SenderGroupFooter } from './sender-groups'
 import { isTranscriptDivider, messageSenderKey, senderGroupFooters } from './sender-groups'
 import { groupShellReportRows } from './shell-work-reports'
 import type { MessageRecord, PartMetadata } from './types'
-import { buildWorkLayout, estimateWorkDetailHeight, latestReasoning, type LayoutGroup, type ReasoningAddress, type ResolveWorkId, type WorkGroup } from './work-layout'
+import { buildWorkLayout, collectReasoning, estimateWorkDetailHeight, type LayoutGroup, type ReasoningAddress, type ResolveWorkId, type WorkGroup } from './work-layout'
 
 export type HiddenChipPlacement = 'standalone' | 'inline' | 'grouped'
+
+/** Trailing hidden notes folded into a message's footer row. */
+export type FooterNotes = {
+  key: string
+  messageIds: string[]
+}
 
 type MessageRowKind =
   | {
     kind: 'header'
     key: string
     messageId: string
-    reasoning?: ReasoningAddress
+    reasoning?: ReasoningAddress[]
     grouped?: boolean
   }
   | {
@@ -69,6 +75,7 @@ type MessageRowKind =
   | (SenderGroupFooter & {
     kind: 'footer'
     key: string
+    notes?: FooterNotes
     grouped?: boolean
   })
   | {
@@ -279,7 +286,8 @@ export function buildRows(
     const summary = meta?.type === 'summary' ? { summary: true } : undefined
 
     const slices = segmentGroupsFor(message, meta)
-    const reasoning = !meta?.type ? latestReasoning(id, slices) : undefined
+    const messageReasoning = !meta?.type ? collectReasoning(id, slices) : []
+    const reasoning = messageReasoning.length ? messageReasoning : undefined
     const layout = buildWorkLayout(message, meta, slices, resolveWorkId)
     // The send's text can move to a new segment when other parts are inserted.
     const sentText = clientSendId === undefined || meta?.hasNewerSegments
@@ -287,7 +295,11 @@ export function buildRows(
       : lastTextGroup(layout.groups)
     const summarizedWork = new Map(layout.work.map((work) => [work.id, work]))
     if (!grouped) senderHeader = undefined
-    if (grouped && senderHeader && reasoning) senderHeader.reasoning = reasoning
+    if (grouped && senderHeader && reasoning) {
+      senderHeader.reasoning = senderHeader.reasoning
+        ? [...senderHeader.reasoning, ...reasoning]
+        : reasoning
+    }
     const senderGroup = grouped && senderHeader
       ? { senderGroupId: senderHeader.messageId }
       : undefined

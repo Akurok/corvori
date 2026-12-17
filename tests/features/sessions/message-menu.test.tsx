@@ -313,7 +313,7 @@ test('HeaderThoughtMenu opens only on thought toggle or content and targets head
     key: 'h:m12',
     kind: 'header',
     messageId: 'm12',
-    reasoning: { messageId: 'm12', segmentIndex: 0, groupIndex: 0 },
+    reasoning: [{ messageId: 'm12', segmentIndex: 0, groupIndex: 0 }],
   }
 
   const deletion = resolveDeletionTarget({

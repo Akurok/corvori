@@ -91,12 +91,15 @@ function appendRun(
 ) {
   const [first, ...rest] = sources
   const { work } = first
-  const loneThought = !rest.length
-    && !work.toolCallIds.length
-    && !work.reports?.length
-    && work.groups.length === 1
-  if (loneThought) {
-    result.push(...children.map((child) => inlineThought(child, first.grouped)))
+  const thoughtOnly = sources.every(
+    ({ work: source }) => !source.toolCallIds.length && !source.reports?.length,
+  )
+  if (thoughtOnly) {
+    let applyGrouped = Boolean(first.grouped)
+    for (const child of children) {
+      result.push(inlineThought(child, applyGrouped))
+      if (child.kind === 'group') applyGrouped = false
+    }
     return
   }
 

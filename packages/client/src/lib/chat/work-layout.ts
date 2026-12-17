@@ -130,20 +130,21 @@ export function buildWorkLayout(
   return layout
 }
 
-/** Finds the latest loaded thinking, including an empty part that just started. */
-export function latestReasoning(
+/** Collects all loaded thinking parts in order, including empty streaming ones. */
+export function collectReasoning(
   messageId: string,
   slices: SegmentGroups[],
-): ReasoningAddress | undefined {
-  for (let s = slices.length - 1; s >= 0; s--) {
-    const slice = slices[s]
-    for (let g = slice.groups.length - 1; g >= 0; g--) {
+): ReasoningAddress[] {
+  const result: ReasoningAddress[] = []
+  for (const slice of slices) {
+    for (let g = 0; g < slice.groups.length; g++) {
       const group = slice.groups[g]
       if (group.type === 'single' && isReasoningUIPart(group.part)) {
-        return { messageId, segmentIndex: slice.segmentIndex, groupIndex: g }
+        result.push({ messageId, segmentIndex: slice.segmentIndex, groupIndex: g })
       }
     }
   }
+  return result
 }
 
 function renderableGroups(slices: SegmentGroups[]): LayoutGroup[] {

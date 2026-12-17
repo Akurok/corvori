@@ -3,7 +3,7 @@ import type { useMessageStore } from '@/hooks/chat'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
 import { workForMessage } from '@/lib/chat/adjacent-work'
 import type { MessageWindowMetadata, WindowAnchor } from '@/lib/chat/message-store'
-import { revealNote } from '@/lib/chat/note-state'
+import { noteContentKey, noteExpansion, revealNote } from '@/lib/chat/note-state'
 import type { PartAddress } from '@/lib/chat/parts'
 import { findPartRow, findToolRow, type MessageRow } from '@/lib/chat/rows'
 import { findScrollContentRow, type ScrollRowAddress } from '@/lib/chat/scroll-address'
@@ -54,7 +54,14 @@ export type SeekTargetOptions = {
 type AlignTarget = { index: number; selector: string }
 
 function isReasoningHeaderForMessage(row: MessageRow, id: string): boolean {
-  return row.kind === 'header' && row.reasoning?.messageId === id
+  return (
+    row.kind === 'header'
+    && Boolean(row.reasoning?.some((reasoning) => reasoning.messageId === id))
+  )
+}
+
+function isFooterNoteForMessage(row: MessageRow, id: string): boolean {
+  return row.kind === 'footer' && Boolean(row.notes?.messageIds.includes(id))
 }
 
 function findVisibleMessageRowIndex(rows: MessageRow[], id: string): number {
@@ -66,7 +73,10 @@ function findVisibleMessageRowIndex(rows: MessageRow[], id: string): number {
   if (index >= 0 && rows[index].kind !== 'footer') return index
 
   const header = rows.findIndex((row) => isReasoningHeaderForMessage(row, id))
-  return header >= 0 ? header : index
+  if (header >= 0) return header
+
+  const footerNote = rows.findIndex((row) => isFooterNoteForMessage(row, id))
+  return footerNote >= 0 ? footerNote : index
 }
 
 /** Resolves the row to align to, preferring the exact saved row over the message. */
@@ -359,19 +369,29 @@ export function useSeek(
         if (revealNote(noteRow)) return
       }
 
+      const footerNoteRow = storedRows.find((row) =>
+        isFooterNoteForMessage(row, target.id)
+      )
+      if (footerNoteRow?.kind === 'footer' && footerNoteRow.notes) {
+        noteExpansion.setOpen(footerNoteRow.notes.key, true)
+        if (footerNoteRow.notes.messageIds.length > 1) {
+          noteExpansion.setOpen(noteContentKey(target.id), true)
+        }
+      }
+
       // Now that the message is in the window, narrow the target to the block
       const blockRow = resolveBlockRow(target.id, target)
       const hasVisibleBody = rows.some(
         (row) =>
           (row.messageId === target.id && row.kind !== 'footer')
           || (row.kind === 'work' && Boolean(workForMessage(row, target.id)))
-          || isReasoningHeaderForMessage(row, target.id),
+          || isReasoningHeaderForMessage(row, target.id)
+          || isFooterNoteForMessage(row, target.id),
       )
       const hiddenMessageRow = hasVisibleBody
         ? undefined
         : storedRows.find(
-          (row) =>
-            row.messageId === target.id && row.kind === 'group' && row.workId,
+          (row) => row.messageId === target.id && row.kind === 'group' && row.workId,
         )
       const hiddenRow = blockRow ?? savedRow ?? hiddenMessageRow
       const hiddenWorkId = hiddenRow?.kind === 'group'

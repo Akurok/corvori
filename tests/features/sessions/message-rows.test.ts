@@ -303,7 +303,7 @@ describe('segment rows', () => {
     expect(complete[0]).toMatchObject({
       kind: 'header',
       key: 'h:message-1',
-      reasoning: { messageId: 'message-1', segmentIndex: 0, groupIndex: 0 },
+      reasoning: [{ messageId: 'message-1', segmentIndex: 0, groupIndex: 0 }],
     })
 
     const partial = buildRows(
@@ -315,7 +315,7 @@ describe('segment rows', () => {
     expect(partial[0]).toMatchObject({
       kind: 'header',
       key: 'h:message-1',
-      reasoning: { messageId: 'message-1', segmentIndex: 1, groupIndex: 0 },
+      reasoning: [{ messageId: 'message-1', segmentIndex: 1, groupIndex: 0 }],
     })
     expect(partial.slice(1)).toMatchObject([
       { kind: 'group', segmentIndex: 1, groupIndex: 0 },
@@ -511,7 +511,7 @@ describe('sender grouping', () => {
     ).toEqual([1, 1])
   })
 
-  test('hidden messages render a single chip row', () => {
+  test('trailing hidden note folds into the preceding message footer', () => {
     const hiddenMeta = {
       ...agentMeta,
       hidden: true,
@@ -522,15 +522,14 @@ describe('sender grouping', () => {
       false,
     )
 
-    expect(rows.filter((row) => row.messageId === 'message-2')).toEqual([
-      {
-        kind: 'hidden',
-        key: 'hid:message-2',
-        messageId: 'message-2',
-        placement: 'inline',
-        noteSurfaceId: 'message-1',
+    expect(rows.filter((row) => row.messageId === 'message-2')).toEqual([])
+    expect(rows.find((row) => row.kind === 'footer')).toMatchObject({
+      messageId: 'message-1',
+      notes: {
+        key: 'notes:message-2',
+        messageIds: ['message-2'],
       },
-    ])
+    })
   })
 
   test('grouping stays stable across a hidden chip', () => {

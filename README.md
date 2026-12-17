@@ -5,6 +5,8 @@ agentic work, creative writing and general AI use.
 
 [![Download the latest release](https://img.shields.io/github/v/release/danji6/corvori?style=for-the-badge&label=Download&labelColor=%231f6feb&color=%23238636)](https://github.com/danji6/corvori/releases/latest)
 
+![Corvori workspace screenshot](docs/screenshot.png)
+
 ## Disclaimer
 
 This application is still in early development, lacks some features and may
@@ -31,6 +33,11 @@ every command runs inside a sandbox by default.
 Prompts and messages can contain JavaScript code that evaluates before it is
 sent to the chat. Evaluation runs in an environment bound to the session itself,
 which lets you store data and retrieve it in a later prompt or message.
+
+### Editable content
+
+Messages support in-place editing with a Reword feature and text manipulation scripts,
+making it easier to collaborate on drafts and creative writing.
 
 ### Built-in guides
 

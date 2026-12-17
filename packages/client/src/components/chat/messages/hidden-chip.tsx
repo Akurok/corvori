@@ -1,4 +1,6 @@
 import { ContextMenu } from '@/components/ui'
+import type { IconComponent } from '@/components/ui/icons'
+import { AlarmClockIcon, BookOpenIcon, CircleXIcon, ClipboardListIcon, CopyIcon, EyeOffIcon, FolderSyncIcon, HourglassIcon, ListTodoIcon, MessagesSquareIcon, ShrinkIcon, TerminalIcon, TrashIcon as Trash2Icon, TriangleAlertIcon } from '@/components/ui/icons'
 import { useActiveSession, useUserProfile } from '@/hooks/chat'
 import { useNoteExpansion } from '@/hooks/chat/note-expansion'
 import type { MessageRecord } from '@/lib/chat'
@@ -10,15 +12,13 @@ import { toastError } from '@/lib/notifications'
 import { cn, isTouchDevice } from '@/lib/utils'
 import type { MessageExtra } from '@cv/convex/model/chat/types'
 import type { UIMessage } from 'ai'
-import type { IconComponent } from '@/components/ui/icons'
-import { AlarmClockIcon, BookOpenIcon, CircleXIcon, ClipboardListIcon, CopyIcon, EyeOffIcon, FolderSyncIcon, HourglassIcon, ListTodoIcon, MessagesSquareIcon, ShrinkIcon, TerminalIcon, TrashIcon as Trash2Icon, TriangleAlertIcon } from '@/components/ui/icons'
 
 import { CollapsibleBlock } from './collapsible-block'
 import { useConfirmDeletion } from './context-menu/delete-confirmations'
 import { HiddenNoteContent } from './hidden-note-content'
 import { useMessageHighlightMenu, useMessageHighlightRef } from './message-highlight-context'
 
-type ChipPresentation = {
+export type ChipPresentation = {
   icon: IconComponent
   label: string
   /** What the delete confirmation calls the message. */
@@ -27,7 +27,10 @@ type ChipPresentation = {
   copyText?: string
 }
 
-function chipPresentation(record: MessageRecord | undefined): ChipPresentation {
+/** Returns the icon, label, and action metadata for a hidden note message. */
+export function chipPresentation(
+  record: MessageRecord | undefined,
+): ChipPresentation {
   switch (record?.type) {
     case 'reminder': {
       const name = messageExtra(record, 'reminder')?.name
@@ -128,14 +131,8 @@ export type HiddenChipProps = {
 
 /** Compact row for a hidden message, styled by its type. */
 export function HiddenChip({ message, record, placement }: HiddenChipProps) {
-  const session = useActiveSession()
-  const profile = useUserProfile()
-  const confirm = useConfirmDeletion()
-  const canMutate = canMutateMessage(message, record, session, profile)
   const presentation = chipPresentation(record)
-  const { noun, copyText } = presentation
   const highlightRef = useMessageHighlightRef(message.id)
-  const handleHighlightOpenChange = useMessageHighlightMenu(message.id)
 
   const chip = (
     <div
@@ -157,16 +154,45 @@ export function HiddenChip({ message, record, placement }: HiddenChipProps) {
     </div>
   )
 
-  if (!canMutate) return chip
+  return (
+    <HiddenChipMenu
+      message={message}
+      record={record}
+      presentation={presentation}
+    >
+      {chip}
+    </HiddenChipMenu>
+  )
+}
+
+/** Context menu for copying or deleting a single hidden note message. */
+export function HiddenChipMenu({
+  message,
+  record,
+  presentation,
+  children,
+}: {
+  message: UIMessage
+  record?: MessageRecord
+  presentation: ChipPresentation
+  children: React.ReactElement
+}) {
+  const session = useActiveSession()
+  const profile = useUserProfile()
+  const confirm = useConfirmDeletion()
+  const canMutate = canMutateMessage(message, record, session, profile)
+  const handleHighlightOpenChange = useMessageHighlightMenu(message.id)
+
+  if (!canMutate) return children
 
   return (
     <ContextMenu onOpenChange={handleHighlightOpenChange}>
-      <ContextMenu.Trigger>{chip}</ContextMenu.Trigger>
+      <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
       <ContextMenu.Content>
         <ContextMenu.Item
           onSelect={() => {
             void writeClipboardText(
-              copyText ?? extractTextFromMessage(message),
+              presentation.copyText ?? extractTextFromMessage(message),
             ).catch((error) => toastError(error, 'Failed to copy content'))
           }}
         >
@@ -180,7 +206,7 @@ export function HiddenChip({ message, record, placement }: HiddenChipProps) {
             confirm({
               kind: 'message',
               messageId: message.id,
-              noun,
+              noun: presentation.noun,
               label: 'Delete',
             })}
         >

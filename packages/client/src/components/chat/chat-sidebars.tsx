@@ -1,26 +1,10 @@
-import {
-  BouncyButton,
-  Pill,
-  QuickTooltip,
-  RippleButton,
-  Sidebar,
-  useSidebar,
-} from '@/components/ui'
+import { BouncyButton, Pill, QuickTooltip, RippleButton, type RippleButtonProps, Sidebar, Tooltip, useSidebar } from '@/components/ui'
+import { CalendarClockIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { SessionStoreProvider } from '@/hooks/chat'
 import { useNewSession } from '@/hooks/chat/new-session'
-import {
-  type SidebarSide,
-  getSidebarState,
-  setSidebarState,
-} from '@/lib/ui-settings'
+import { getSidebarState, setSidebarState, type SidebarSide } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
-import {
-  CalendarClockIcon,
-  PanelLeftIcon,
-  PanelRightIcon,
-  SearchIcon,
-} from '@/components/ui/icons'
 import { memo } from 'react'
 import { useLocation } from 'wouter'
 
@@ -29,13 +13,7 @@ import { ManageAgentsButton } from './entities/agent/agent-settings'
 import { ChatSettingsButton } from './entities/user/user-settings'
 import { NotificationInboxButton } from './notifications/notification-inbox'
 import { SearchHistoryButton, useChatSearch } from './search'
-import {
-  AgentsStrip,
-  JoinSessionButton,
-  NewSessionButton,
-  SessionListView,
-  SessionPanel,
-} from './sessions'
+import { AgentsStrip, JoinSessionButton, NewSessionButton, SessionListView, SessionPanel } from './sessions'
 import { UpdateButton } from './update-button'
 
 type ChatSidebarProps = SidebarShellProps
@@ -48,7 +26,7 @@ export function ChatSidebars({
   return (
     <Sidebar.Shell className={className} {...props}>
       <LeftSidebar />
-      <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+      <main className='flex min-w-0 flex-1 flex-col'>{children}</main>
       <RightSidebar />
     </Sidebar.Shell>
   )
@@ -71,9 +49,7 @@ function ChatSidebar({
       defaultPinned={state.pinned}
       onPinnedChange={(pinned) => setSidebarState(userId, side, { pinned })}
       defaultCollapsed={state.collapsed ?? true}
-      onCollapsedChange={(collapsed) =>
-        setSidebarState(userId, side, { collapsed })
-      }
+      onCollapsedChange={(collapsed) => setSidebarState(userId, side, { collapsed })}
     >
       <MobileToggle side={side} />
       {children}
@@ -81,25 +57,30 @@ function ChatSidebar({
   )
 }
 
-function TasksButton({ collapsed = false }: { collapsed?: boolean }) {
+function TasksButton({ onClick, className, ...props }: RippleButtonProps) {
   const { isMobile, close } = useSidebar()
-  const [, navigate] = useLocation()
+  const [path, navigate] = useLocation()
+  const active = path === '/tasks' || path.startsWith('/tasks/')
+
   return (
     <RippleButton
-      aria-label="Tasks"
-      variant="stealth"
-      size={collapsed ? 'icon' : 'default'}
+      {...props}
+      aria-label='Tasks'
+      variant='stealth'
+      size='icon'
       className={cn(
-        'text-muted-foreground rounded-full',
-        !collapsed && 'h-11 w-full font-bold',
+        'text-muted-foreground hover:text-foreground rounded-full',
+        active && 'bg-m3-surface-container-high text-foreground',
+        className,
       )}
-      onClick={() => {
+      onClick={(event) => {
+        onClick?.(event)
+        if (event.defaultPrevented) return
         navigate('/tasks')
         if (isMobile) close()
       }}
     >
       <CalendarClockIcon />
-      {!collapsed && 'Tasks'}
     </RippleButton>
   )
 }
@@ -108,37 +89,39 @@ const LeftSidebar = memo(function LeftSidebar() {
   const newSession = useNewSession()
 
   return (
-    <ChatSidebar side="left">
+    <ChatSidebar side='left'>
       <Sidebar.Panel>
         <Sidebar.Collapsed>
-          <Sidebar.Header className="items-center">
-            <QuickTooltip text="Expand" side="right">
-              <Sidebar.Toggle className="text-muted-foreground" />
+          <Sidebar.Header className='items-center'>
+            <QuickTooltip text='Expand' side='right'>
+              <Sidebar.Toggle className='text-muted-foreground' />
             </QuickTooltip>
-            <QuickTooltip text="New Session" side="right">
+            <QuickTooltip text='New Session' side='right'>
               <NewSessionButton collapsed onClick={newSession} />
             </QuickTooltip>
-            <QuickTooltip text="Join Session" side="right">
+            <QuickTooltip text='Join Session' side='right'>
               <JoinSessionButton collapsed />
             </QuickTooltip>
           </Sidebar.Header>
-          <Sidebar.Footer className="items-center">
-            <UpdateButton collapsed />
-            <QuickTooltip text="Tasks" side="right">
-              <TasksButton collapsed />
-            </QuickTooltip>
-            <QuickTooltip text="Manage Agents" side="right">
-              <ManageAgentsButton collapsed />
-            </QuickTooltip>
-            <QuickTooltip text="Settings" side="right">
-              <ChatSettingsButton collapsed />
-            </QuickTooltip>
+          <Sidebar.Footer className='items-center'>
+            <Tooltip.Provider delay={200}>
+              <UpdateButton side='right' />
+              <QuickTooltip text='Tasks' side='right'>
+                <TasksButton />
+              </QuickTooltip>
+              <QuickTooltip text='Agents' side='right'>
+                <ManageAgentsButton />
+              </QuickTooltip>
+              <QuickTooltip text='Settings' side='right'>
+                <ChatSettingsButton />
+              </QuickTooltip>
+            </Tooltip.Provider>
           </Sidebar.Footer>
         </Sidebar.Collapsed>
         <Sidebar.Expanded>
           <Sidebar.Header>
             <Sidebar.Toggle />
-            <div className="grid grid-cols-[1fr_--spacing(18)] gap-2">
+            <div className='grid grid-cols-[1fr_--spacing(18)] gap-2'>
               <NewSessionButton onClick={newSession} />
               <JoinSessionButton />
             </div>
@@ -146,11 +129,19 @@ const LeftSidebar = memo(function LeftSidebar() {
           <Sidebar.Content scrollable={false}>
             <LeftSidebarSessions />
           </Sidebar.Content>
-          <Sidebar.Footer>
-            <UpdateButton />
-            <TasksButton />
-            <ManageAgentsButton />
-            <ChatSettingsButton />
+          <Sidebar.Footer className='flex-row items-center gap-1'>
+            <Tooltip.Provider delay={200}>
+              <QuickTooltip text='Settings' side='top'>
+                <ChatSettingsButton />
+              </QuickTooltip>
+              <QuickTooltip text='Agents' side='top'>
+                <ManageAgentsButton />
+              </QuickTooltip>
+              <QuickTooltip text='Tasks' side='top'>
+                <TasksButton />
+              </QuickTooltip>
+              <UpdateButton side='top' className='ml-auto' />
+            </Tooltip.Provider>
           </Sidebar.Footer>
         </Sidebar.Expanded>
       </Sidebar.Panel>
@@ -171,20 +162,20 @@ const RightSidebar = memo(function RightSidebar() {
   const { available: canSearch } = useChatSearch()
 
   return (
-    <ChatSidebar side="right">
+    <ChatSidebar side='right'>
       <Sidebar.Panel>
         <Sidebar.Collapsed>
-          <Sidebar.Header className="items-center">
-            <QuickTooltip text="Expand" side="left">
-              <Sidebar.Toggle className="text-muted-foreground" />
+          <Sidebar.Header className='items-center'>
+            <QuickTooltip text='Expand' side='left'>
+              <Sidebar.Toggle className='text-muted-foreground' />
             </QuickTooltip>
           </Sidebar.Header>
-          <Sidebar.Content className="items-center">
+          <Sidebar.Content className='items-center'>
             <AgentsStrip />
           </Sidebar.Content>
-          <Sidebar.Footer className="items-center">
+          <Sidebar.Footer className='items-center'>
             {canSearch && (
-              <QuickTooltip text="Search (Ctrl+Shift+F)" side="left">
+              <QuickTooltip text='Search (Ctrl+Shift+F)' side='left'>
                 <SearchHistoryButton collapsed />
               </QuickTooltip>
             )}
@@ -212,27 +203,25 @@ function MobileToggle({ side = 'left' }: { side?: 'left' | 'right' }) {
 
   return (
     <Pill
-      data-slot="mobile-nav-toggle"
+      data-slot='mobile-nav-toggle'
       className={cn('fixed top-2 z-50', side === 'left' ? 'left-2' : 'right-2')}
     >
       {side === 'right' && canSearch && (
         <BouncyButton
           onClick={openSearch}
-          variant="ghost"
-          size="icon"
-          className="relative h-10 min-w-15"
+          variant='ghost'
+          size='icon'
+          className='relative h-10 min-w-15'
         >
           <SearchIcon />
         </BouncyButton>
       )}
-      {side === 'right' && (
-        <NotificationInboxButton className="h-10 min-w-15" />
-      )}
+      {side === 'right' && <NotificationInboxButton className='h-10 min-w-15' />}
       <BouncyButton
         onClick={open}
-        variant="ghost"
-        size="icon"
-        className="relative h-10 min-w-15"
+        variant='ghost'
+        size='icon'
+        className='relative h-10 min-w-15'
       >
         {side === 'left' ? <PanelLeftIcon /> : <PanelRightIcon />}
       </BouncyButton>

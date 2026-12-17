@@ -17,3 +17,19 @@ export function useReasoningLabel(part: ReasoningPart) {
 
   return { label, isStreaming }
 }
+
+/** Formats a combined header label for one or more thoughts in a turn. */
+export function useReasoningGroupLabel(parts: readonly ReasoningPart[]) {
+  const isStreaming = parts.some((part) => part.state === 'streaming')
+  const elapsedMs = useTimer(isStreaming)
+  const recordedMs = parts.reduce((sum, part) => sum + (part.duration ?? 0), 0)
+  const durationMs = recordedMs > 0 ? recordedMs : elapsedMs
+
+  const label = useMemo(() => {
+    if (isStreaming) return 'Thinking…'
+    if (durationMs > 0) return `Thought for ${formatDuration(durationMs)}`
+    return parts.length > 1 ? `${parts.length} thoughts` : 'Thought'
+  }, [durationMs, isStreaming, parts.length])
+
+  return { label, isStreaming }
+}

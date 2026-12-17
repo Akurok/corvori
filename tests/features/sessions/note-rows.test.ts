@@ -167,4 +167,52 @@ describe('note rows', () => {
     ).toEqual([rows[0]])
     state.setOpen('notes:a', true)
   })
+
+  test('folds trailing notes into a message footer while keeping compaction standalone', () => {
+    const ids = ['user', 'n1', 'n2', 'compaction', 'n3']
+    const rows = buildRows(
+      ids,
+      (id) => ({
+        id,
+        role: id === 'user' ? 'user' : 'system',
+        parts: [{ type: 'text', text: id }],
+      }),
+      (id) =>
+        ({
+          hidden: id !== 'user',
+          type: id === 'user'
+            ? undefined
+            : id === 'compaction'
+            ? 'command'
+            : 'skills',
+          ...(id === 'compaction' && {
+            extra: {
+              name: 'autoCompact',
+              source: 'contextWindow',
+              status: 'ran',
+            },
+          }),
+          sender: { type: 'user', id: 'owner' },
+        }) as MessageRecord,
+      undefined,
+      { groupBySender: true },
+    )
+
+    expect(rows.find((row) => row.kind === 'footer')).toMatchObject({
+      messageId: 'user',
+      notes: { key: 'notes:n1', messageIds: ['n1', 'n2'] },
+    })
+    expect(
+      rows
+        .filter((row) => row.kind === 'hidden' || row.kind === 'note-group')
+        .map((row) => ({
+          kind: row.kind,
+          messageId: row.messageId,
+          placement: row.kind === 'hidden' ? row.placement : undefined,
+        })),
+    ).toEqual([
+      { kind: 'hidden', messageId: 'compaction', placement: 'standalone' },
+      { kind: 'hidden', messageId: 'n3', placement: 'standalone' },
+    ])
+  })
 })

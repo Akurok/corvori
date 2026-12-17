@@ -42,6 +42,19 @@
     transparent 100%
   );
 }
+@utility mask-fade-b {
+  mask-image: linear-gradient(
+    to bottom,
+    black calc(100% - var(--scroll-fade-bottom)),
+    rgb(0 0 0 / 0.95) calc(100% - var(--scroll-fade-bottom) * 0.85),
+    rgb(0 0 0 / 0.82) calc(100% - var(--scroll-fade-bottom) * 0.7),
+    rgb(0 0 0 / 0.62) calc(100% - var(--scroll-fade-bottom) * 0.55),
+    rgb(0 0 0 / 0.38) calc(100% - var(--scroll-fade-bottom) * 0.4),
+    rgb(0 0 0 / 0.18) calc(100% - var(--scroll-fade-bottom) * 0.25),
+    rgb(0 0 0 / 0.05) calc(100% - var(--scroll-fade-bottom) * 0.1),
+    transparent 100%
+  );
+}
 /* ----------------- */
 
 @utility file-preview-focus {

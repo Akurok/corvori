@@ -82,7 +82,10 @@ describe('work stretches', () => {
     ])
     const projected = project(msg)
     expect(projected.map((row) => row.kind)).toEqual([
-      'header', 'work', 'plan', 'work',
+      'header',
+      'work',
+      'plan',
+      'work',
     ])
     expect(projected.find((row) => row.kind === 'plan')).toMatchObject({
       presentationId: presentation.presentationId,
@@ -102,7 +105,8 @@ describe('work stretches', () => {
       tool('shell', 'after'),
     ])
     expect(project(messageWithFailure).map((row) => row.kind)).toEqual([
-      'header', 'work',
+      'header',
+      'work',
     ])
   })
 
@@ -149,21 +153,20 @@ describe('work stretches', () => {
     expect(project(msg).map((row) => row.kind)).toEqual(['header', 'group'])
   })
 
-  test('a lone thought stays inline when a later thought takes the header', () => {
+  test('groups all standalone thoughts into the header without leaving earlier thoughts inline', () => {
     const msg = message([thinking('old'), text(), thinking('latest')])
     const projected = project(msg)
-    expect(projected.map((row) => row.kind)).toEqual([
-      'header',
-      'group',
-      'group',
-    ])
+    expect(projected.map((row) => row.kind)).toEqual(['header', 'group'])
     expect(
       projected
         .filter((row) => row.kind === 'group')
         .map((row) => row.groupIndex),
-    ).toEqual([0, 1])
+    ).toEqual([1])
     expect(projected[0]).toMatchObject({
-      reasoning: { messageId: 'm', segmentIndex: 0, groupIndex: 2 },
+      reasoning: [
+        { messageId: 'm', segmentIndex: 0, groupIndex: 0 },
+        { messageId: 'm', segmentIndex: 0, groupIndex: 2 },
+      ],
     })
   })
 
@@ -173,7 +176,7 @@ describe('work stretches', () => {
       { type: 'reasoning', text: '', state: 'streaming' },
     ])
     expect(project(msg).map((row) => row.kind)).toEqual(['header', 'work'])
-    expect(rows(msg)[0]).toMatchObject({ reasoning: { groupIndex: 1 } })
+    expect(rows(msg)[0]).toMatchObject({ reasoning: [{ groupIndex: 1 }] })
   })
 
   test('joins segments without replacing original child addresses', () => {
@@ -223,7 +226,7 @@ test('impersonated thinking appears only in the header while user tools stay inl
     'group',
     'group',
   ])
-  expect(rows(msg)[0]).toMatchObject({ reasoning: { groupIndex: 0 } })
+  expect(rows(msg)[0]).toMatchObject({ reasoning: [{ groupIndex: 0 }] })
   expect(layout(msg).groups.map((group) => group.groupIndex)).toEqual([1, 2])
   expect(layout(msg).work).toHaveLength(0)
 })
@@ -514,7 +517,7 @@ describe('work visibility and identity', () => {
     expect(project(msg, new Set(), [job])).toHaveLength(2)
   })
 
-  test('shared sender header follows the latest source, without changing its key', () => {
+  test('shared sender header collects thoughts across grouped messages without changing its key', () => {
     const msgs = [
       message([thinking('first')], 'a'),
       message([thinking('second'), text('Reply')], 'b'),
@@ -530,7 +533,10 @@ describe('work visibility and identity', () => {
     expect(grouped[0]).toMatchObject({
       key: 'h:a',
       messageId: 'a',
-      reasoning: { messageId: 'b', segmentIndex: 0, groupIndex: 0 },
+      reasoning: [
+        { messageId: 'a', segmentIndex: 0, groupIndex: 0 },
+        { messageId: 'b', segmentIndex: 0, groupIndex: 0 },
+      ],
     })
     const projected = projectWorkRows(grouped, {
       open: new Set(),
@@ -540,13 +546,12 @@ describe('work visibility and identity', () => {
     })
     expect(projected).toMatchObject([
       { kind: 'header', messageId: 'a' },
-      { kind: 'work', messageId: 'a' },
       { kind: 'group', messageId: 'b', groupIndex: 1 },
       { kind: 'footer', messageId: 'b', actions: true },
     ])
     const address = { kind: 'group', segmentIndex: 0, groupIndex: 0 } as const
     expect(findScrollContentRow(grouped, 'b', address)?.kind).toBe('group')
-    expect(findScrollContentRow(projected, 'b', address)).toBe(projected[1])
+    expect(findScrollContentRow(projected, 'b', address)).toBe(projected[0])
     const changed = message([thinking('first'), text(), thinking('last')])
     expect(rows(changed)[0].key).toBe(
       rows(message([thinking('first'), text()]))[0].key,

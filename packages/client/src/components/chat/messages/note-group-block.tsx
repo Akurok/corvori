@@ -1,9 +1,9 @@
 import { ContextMenu } from '@/components/ui'
+import { NotepadTextIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import { useActiveSession, useMessageStore, useUserProfile } from '@/hooks/chat'
 import { useNoteExpansion } from '@/hooks/chat/note-expansion'
 import { canMutateMessage } from '@/lib/chat'
 import type { MessageRow } from '@/lib/chat/rows'
-import { NotepadTextIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 
 import { CollapsibleTrigger } from './collapsible-block'
@@ -46,7 +46,8 @@ export function NoteGroupBlock({
   )
 }
 
-function NoteGroupMenu({
+/** Context menu for deleting a grouped stack of hidden notes. */
+export function NoteGroupMenu({
   messageIds,
   children,
 }: {

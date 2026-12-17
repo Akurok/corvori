@@ -302,12 +302,13 @@ function messageSelectionSurfaces(
     const header = rows.find(
       (row): row is Extract<MessageRow, { kind: 'header' }> =>
         row.kind === 'header'
-        && Boolean(row.reasoning && selection.has(row.reasoning.messageId)),
+        && Boolean(row.reasoning?.some((item) => selection.has(item.messageId))),
     )
-    if (!header?.reasoning) return { ranges }
+    const primary = header?.reasoning?.at(-1)
+    if (!primary) return { ranges }
     return {
       ranges,
-      detachedHeader: { ...header.reasoning, surface: 'header' as const },
+      detachedHeader: { ...primary, surface: 'header' as const },
     }
   }
 
@@ -315,11 +316,12 @@ function messageSelectionSurfaces(
     ({ first, last }) => first === last && rows[first]?.kind === 'header',
   )
   const header = isolated && rows[isolated.first]
-  if (header?.kind !== 'header' || !header.reasoning) return { ranges }
+  const primary = header?.kind === 'header' ? header.reasoning?.at(-1) : undefined
+  if (!primary) return { ranges }
 
   return {
     ranges: ranges.filter((range) => range !== isolated),
-    detachedHeader: { ...header.reasoning, surface: 'header' as const },
+    detachedHeader: { ...primary, surface: 'header' as const },
   }
 }
 
