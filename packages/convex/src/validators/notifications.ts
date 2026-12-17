@@ -72,6 +72,7 @@ export const notificationSchema = v.object({
   request: v.optional(notificationRequestValidator),
   requestState: v.optional(notificationRequestStateValidator),
   attention: v.optional(v.literal(true)),
+  viewed: v.optional(v.literal(true)),
 })
 
 export const notificationUnreadCountSchema = v.object({

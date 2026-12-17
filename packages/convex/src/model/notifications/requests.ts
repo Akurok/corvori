@@ -1,4 +1,5 @@
 import type { PaginationOptions } from 'convex/server'
+import { MAX_UNREAD_NOTIFICATIONS } from '@cv/core/limits'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -37,18 +38,28 @@ export async function summary(ctx: AuthQueryCtx) {
   const attention = await attentionRows(ctx).collect()
   const pending = attention.filter((row) => row.requestState === 'pending')
 
-  const recent = [...pending]
+  const unviewed = pending.filter((row) => !row.viewed)
+  const recent = [...unviewed]
     .sort(
       (a, b) => b._creationTime - a._creationTime || b._id.localeCompare(a._id),
     )
-    .slice(0, 100)
+    .slice(0, MAX_UNREAD_NOTIFICATIONS)
 
   return {
     attentionCount: attention.length,
     pendingCount: pending.length,
-    pendingIds: pending.map((row) => row._id),
+    unviewedPendingIds: unviewed.map((row) => row._id),
     recent,
   }
+}
+
+/** Suppresses popups for viewed requests while they await a response. */
+export async function markRequestsViewed(
+  ctx: MutationCtx,
+  rows: Doc<'notifications'>[],
+) {
+  const pending = rows.filter((row) => row.requestState === 'pending' && !row.viewed)
+  await Promise.all(pending.map((row) => ctx.db.patch(row._id, { viewed: true })))
 }
 
 function attentionRows(ctx: AuthQueryCtx) {

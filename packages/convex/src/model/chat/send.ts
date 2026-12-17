@@ -13,7 +13,7 @@ import { minRole } from '../../lib/roles'
 import type { SendMessageArgs } from '../../validators/messages'
 import { insertMessage } from '../messageContents'
 import { messagePreview, partsHaveScript, syncActivity } from '../messages'
-import { notifyUserMessage } from '../notifications/records'
+import { notificationPreviewFromParts, notifyUserMessage } from '../notifications/records'
 import { createPlanLinkPart, getBySession as getPlan, type PlanLinkPart } from '../plans'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { resolveAuthor } from '../session/authorProfiles'
@@ -177,7 +177,7 @@ export async function sendMessage(
       sessionTitle,
       actorName: role === 'system' ? 'System' : toDisplayName(profile?.name),
       actorAvatarId: profile?.avatarId,
-      preview: content.trim() || 'Sent an attachment',
+      preview: notificationPreviewFromParts(parts, 'Sent an attachment'),
       sourceMessageId: messageId,
     })
   }

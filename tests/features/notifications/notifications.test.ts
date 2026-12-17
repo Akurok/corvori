@@ -39,11 +39,14 @@ describe('notification previews', () => {
     expect(notificationPreview('x'.repeat(200), 'fallback')).toHaveLength(140)
   })
 
-  test('reads only text parts and uses a textless fallback', () => {
+  test('uses the last nonblank text part and a textless fallback', () => {
     expect(
       notificationPreviewFromParts([
         { type: 'reasoning', text: 'secret' },
+        { type: 'text', text: 'working on it' },
         { type: 'text', text: 'final\nanswer' },
+        { type: 'tool-shell', text: 'tool details' },
+        { type: 'text', text: '   ' },
       ]),
     ).toBe('final\nanswer')
     expect(notificationPreviewFromParts([{ type: 'tool-shell' }])).toBe(

@@ -46,11 +46,11 @@ function useNotificationState() {
   const read = useQuery(api.notifications.list, { status: 'read' }) ?? EMPTY_NOTIFICATIONS
   const summary = useQuery(api.notifications.summary, {})
 
-  const pendingIds = summary?.pendingIds
+  const unviewedPendingIds = summary?.unviewedPendingIds
   const activeIds = useMemo(() => {
-    if (!pendingIds || !unreadResult) return undefined
-    return [...pendingIds, ...unreadResult.map((row) => row._id)]
-  }, [pendingIds, unreadResult])
+    if (!unviewedPendingIds || !unreadResult) return undefined
+    return [...unviewedPendingIds, ...unreadResult.map((row) => row._id)]
+  }, [unviewedPendingIds, unreadResult])
   const unreadCount = summary && unreadResult
     ? summary.attentionCount + unreadResult.length
     : 0

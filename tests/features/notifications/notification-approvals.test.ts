@@ -260,7 +260,6 @@ describe('approval notification content and delivery', () => {
           approvalId: 'approval_first',
           sessionId: child ? 'child' : 'root',
           description: 'Push changes to the main branch',
-          outsideSandbox: false,
         },
       })
       expect(notifications[2].fields).toMatchObject({
@@ -283,12 +282,11 @@ describe('approval notification content and delivery', () => {
       approval: {
         sessionId: 'child',
         description: 'Push changes to the main branch',
-        outsideSandbox: true,
       },
     })
     expect(notices[2].fields).toMatchObject({
       preview: undefined,
-      approval: { description: undefined, outsideSandbox: true },
+      approval: { description: undefined },
     })
   })
 

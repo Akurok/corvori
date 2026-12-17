@@ -15,7 +15,10 @@ function approvalURL(sessionId: string, call = 0) {
 test('Review opens the exact approval and leaves it pending', async ({ page }) => {
   await page.getByRole('button', { name: 'Notify shell', exact: true }).click()
   const toast = page.locator('[data-sonner-toast]')
+  await expect(toast).toContainText('Ada needs your approval')
   await expect(toast).toContainText('Start the local sidecar test server')
+  await expect(toast).not.toContainText('Run outside the sandbox')
+  await expect(toast).not.toContainText('Lifecycle regression tests')
   await expect(toast.getByRole('button', { name: 'Allow once' })).toHaveCount(0)
   await toast.getByRole('button', { name: 'Review', exact: true }).click()
   await expect(page).toHaveURL(approvalURL('approval-chat'))
@@ -73,7 +76,7 @@ test('desktop banners open review and only handle actions for the current accoun
     )
     .toMatchObject([
       {
-        title: 'Corvori · Ada',
+        title: 'Corvori · Ada needs your approval',
         body: 'Start the local sidecar test server',
         requireInteraction: true,
         actions: [],

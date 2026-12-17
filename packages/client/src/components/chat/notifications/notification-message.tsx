@@ -1,6 +1,6 @@
 import { MarkdownSnippet } from '@/components/markdown/renderer'
 import { Popover } from '@/components/ui'
-import { isPendingNotification, notificationBody, type NotificationItem, notificationRequestLabel } from '@/lib/chat/notification-ui'
+import { isPendingNotification, notificationBody, type NotificationItem, notificationRequestLabel, notificationTitle } from '@/lib/chat/notification-ui'
 import { cn, formatRelativeTime } from '@/lib/utils'
 
 type NotificationMessageProps = {
@@ -9,7 +9,7 @@ type NotificationMessageProps = {
   inbox?: boolean
 }
 
-/** Renders a notification's sender, preview and session. */
+/** Renders a notification's title and preview. */
 export function NotificationMessage({
   notification,
   onOpen,
@@ -20,7 +20,6 @@ export function NotificationMessage({
   const approval = notification.kind === 'approval_required'
   const body = notificationBody(notification)
   const review = approval && isPendingNotification(notification)
-  const useBodyAsTitle = review && !notification.approval?.description
   const action = review ? 'Review approval' : 'Open notification'
   return (
     <div className="min-w-0 flex-1 text-left">
@@ -31,7 +30,7 @@ export function NotificationMessage({
           className="truncate font-medium after:absolute after:inset-0 after:z-1 after:rounded-lg"
           onClick={onOpen}
         >
-          {useBodyAsTitle ? body : notification.actorName}
+          {notificationTitle(notification)}
         </Trigger>
         {inbox && (
           <span className="text-muted-foreground ml-auto shrink-0 text-xs">
@@ -44,10 +43,10 @@ export function NotificationMessage({
       {label && (
         <div className="text-m3-primary text-xs font-medium">{label}</div>
       )}
-      {!useBodyAsTitle && (
+      {body && (
         <div
           className={cn(
-            'text-sm wrap-anywhere',
+            'text-muted-foreground text-sm wrap-anywhere',
             (approval || inbox) && 'line-clamp-2',
             !approval && '[&_a]:relative [&_a]:z-2',
           )}
@@ -55,9 +54,6 @@ export function NotificationMessage({
           {approval ? body : <MarkdownSnippet enableBreaks>{body}</MarkdownSnippet>}
         </div>
       )}
-      <div className="text-muted-foreground truncate text-xs">
-        {notification.sessionTitle}
-      </div>
     </div>
   )
 }

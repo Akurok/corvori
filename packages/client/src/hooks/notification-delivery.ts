@@ -12,7 +12,9 @@ import {
 } from '@/lib/notification-desktop'
 import { pageIsFocused } from '@/lib/notification-presence'
 import { toast, toastError } from '@/lib/notifications'
+import { api } from '@cv/convex/_generated/api'
 import { APP_ID } from '@cv/core/const'
+import { useMutation } from 'convex/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useTabPresence } from './notification-presence'
@@ -39,12 +41,19 @@ function readMinimizedIds(key: string): Set<string> {
   }
 }
 
+function belongsToSession(notification: NotificationItem, sessionId: string | null) {
+  return notification.sessionId === sessionId
+    || notification.approval?.sessionId === sessionId
+}
+
 /** Projects the queue into Sonner without treating dismissal as resolution. */
 export function useNotificationDelivery(options: DeliveryOptions) {
+  const { activeIds, activeSessionId, recent, unread } = options
   const userId = useAccountId()
   const storageKey = `${MINIMIZED_KEY}:${userId}`
-  const presence = useTabPresence(userId, options.activeSessionId)
-  const { probe, surfaceFor } = presence
+  const presence = useTabPresence(userId, activeSessionId)
+  const { probe, revision, surfaceFor } = presence
+  const markManyRead = useMutation(api.notifications.markManyRead)
   const [minimizedIds, setMinimizedIds] = useState(() =>
     readMinimizedIds(storageKey),
   )
@@ -52,6 +61,7 @@ export function useNotificationDelivery(options: DeliveryOptions) {
   const startupBoundary = useRef(0)
   const surfaced = useRef(new Map<string, NotificationItem>())
   const ordinaryToasts = useRef(new Map<string, NotificationItem>())
+  const viewed = useRef(new Set<string>())
   const delivery = useRef(Promise.resolve())
 
   const latest = useRef(options)
@@ -88,6 +98,31 @@ export function useNotificationDelivery(options: DeliveryOptions) {
       void closeAllDesktopNotifications(userId).catch(toastError)
   }, [userId, options.desktopEnabled])
 
+  useEffect(() => {
+    if (!activeIds) return
+    if (viewed.current.size > 0) {
+      const active = new Set(activeIds)
+      for (const id of viewed.current) {
+        if (!active.has(id)) viewed.current.delete(id)
+      }
+    }
+    if (!activeSessionId || !pageIsFocused() || !recent) return
+
+    const notificationIds = recent
+      .filter((item) =>
+        !viewed.current.has(item._id)
+        && belongsToSession(item, activeSessionId)
+      )
+      .map((item) => item._id)
+    if (notificationIds.length === 0) return
+    // Hide these immediately while the updated queue reaches this and other tabs.
+    for (const id of notificationIds) viewed.current.add(id)
+    void markManyRead({ notificationIds }).catch((error) => {
+      for (const id of notificationIds) viewed.current.delete(id)
+      toastError(error)
+    })
+  }, [activeIds, activeSessionId, recent, revision, markManyRead])
+
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -97,8 +132,8 @@ export function useNotificationDelivery(options: DeliveryOptions) {
   }, [])
 
   useEffect(() => {
-    if (!options.recent || !options.unread) return
-    const items = [...options.unread, ...options.recent]
+    if (!recent || !unread) return
+    const items = [...unread, ...recent]
 
     const previous = known.current
     if (!previous) {
@@ -124,20 +159,24 @@ export function useNotificationDelivery(options: DeliveryOptions) {
     for (const item of items) {
       previous.add(item._id)
     }
+    const focusedSessionId = pageIsFocused() ? activeSessionId : null
     for (const item of added) {
+      const important = isPendingNotification(item)
+      if (belongsToSession(item, focusedSessionId)) {
+        if (!important && !item.taskRunId) {
+          latest.current.discardSession(item.sessionId)
+        }
+        continue
+      }
       delivery.current = delivery.current
         .then(async () => {
           if (!mounted.current) return
-          const current = latest.current
-          const exists = [
-            ...(current.unread ?? []),
-            ...(current.recent ?? []),
-          ].some((candidate) => candidate._id === item._id)
-          if (!exists) return
-
-          const important = isPendingNotification(item)
           await probe()
-          if (!mounted.current) return
+          if (!mounted.current || viewed.current.has(item._id)) return
+
+          const current = latest.current
+          if (!current.activeIds?.includes(item._id)) return
+
           const surface = surfaceFor(item.sessionId, item.approval?.sessionId)
 
           if (surface === 'discard' && !important && !item.taskRunId) {
@@ -158,28 +197,26 @@ export function useNotificationDelivery(options: DeliveryOptions) {
               () =>
                 mounted.current
                 && latest.current.desktopEnabled
+                && !viewed.current.has(item._id)
                 && surfaceFor(item.sessionId, item.approval?.sessionId) === 'desktop'
-                && [
-                  ...(latest.current.unread ?? []),
-                  ...(latest.current.recent ?? []),
-                ].some((candidate) => candidate._id === item._id),
+                && Boolean(latest.current.activeIds?.includes(item._id)),
             )
           }
         })
         .catch(toastError)
     }
-  }, [userId, options.unread, options.recent, probe, surfaceFor])
+  }, [userId, unread, recent, activeSessionId, probe, surfaceFor])
 
   useEffect(() => {
     let cancelled = false
     const sync = async () => {
-      const current = latest.current
       await probe()
       if (cancelled) return
 
+      const current = latest.current
       const candidates = current.activeIds
         ? (current.recent ?? [])
-          .filter((item) => !minimizedIds.has(item._id))
+          .filter((item) => !minimizedIds.has(item._id) && !viewed.current.has(item._id))
           .filter((item) =>
             surfaceFor(item.sessionId, item.approval?.sessionId) === 'toast'
           )

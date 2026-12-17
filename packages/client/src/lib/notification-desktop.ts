@@ -1,4 +1,4 @@
-import { notificationApprovalTarget, notificationBody, type NotificationItem, notificationTag, OUTSIDE_SANDBOX_LABEL } from '@/lib/chat/notification-ui'
+import { notificationApprovalTarget, notificationBody, type NotificationItem, notificationTag, notificationTitle } from '@/lib/chat/notification-ui'
 import { APP_ID, APP_NAME } from '@cv/core/const'
 import { markdownPlainText } from '@cv/core/utils/markdown-preview'
 
@@ -21,10 +21,7 @@ export async function showDesktopNotification(
   const options: NotificationOptions & {
     actions: Array<{ action: string; title: string }>
   } = {
-    body: approval
-      ? [notification.approval?.outsideSandbox && OUTSIDE_SANDBOX_LABEL, body]
-        .filter(Boolean).join('\n')
-      : markdownPlainText(body),
+    body: body && (approval ? body : markdownPlainText(body)),
     requireInteraction: notification.requestState === 'pending',
     icon: '/favicon.png',
     tag: notificationTag(userId, notification._id),
@@ -38,7 +35,7 @@ export async function showDesktopNotification(
     actions: approval ? [] : [{ action: 'dismiss', title: 'Dismiss' }],
   }
 
-  const title = `${APP_NAME} · ${notification.actorName}`
+  const title = `${APP_NAME} · ${notificationTitle(notification)}`
   await registration.showNotification(title, options)
   return true
 }

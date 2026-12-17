@@ -40,6 +40,7 @@ export function addApproval(file = false, sessionId = 'approval-chat') {
         approvalId: `approval_${items.length}`,
         sessionId: file ? 'approval-child' : sessionId,
         description: file ? undefined : 'Start the local sidecar test server',
+        outsideSandbox: !file,
       },
       requestState: 'pending',
       attention: true,
@@ -113,23 +114,25 @@ const client = {
       const ids = name === 'notifications:markRead'
         ? [args.notificationId]
         : args.notificationIds as string[]
-      items = items.map((item) =>
-        ids.includes(item._id) && !item.attention
-          ? { ...item, status: 'read' }
-          : item,
-      )
+      items = items.map((item) => {
+        if (!ids.includes(item._id)) return item
+        if (name === 'notifications:markManyRead' && item.requestState === 'pending')
+          return { ...item, viewed: true }
+        return item.attention ? item : { ...item, status: 'read' }
+      })
     }
     if (
       name === 'notifications:markAllRead' ||
       name === 'notifications:markSessionRead'
     ) {
-      items = items.map((item) =>
-        item.attention ||
-        (name === 'notifications:markSessionRead' &&
-          item.sessionId !== args.sessionId)
-          ? item
-          : { ...item, status: 'read' },
-      )
+      items = items.map((item) => {
+        if (name === 'notifications:markSessionRead') {
+          if (item.sessionId !== args.sessionId && item.approval?.sessionId !== args.sessionId)
+            return item
+          if (item.requestState === 'pending') return { ...item, viewed: true }
+        }
+        return item.attention ? item : { ...item, status: 'read' }
+      })
     }
     if (name === 'notifications:discardSession') {
       items = items.filter(
@@ -171,11 +174,12 @@ function queryResult(name: string, args: Record<string, unknown>) {
   if (name === 'notifications:summary') {
     const attention = items.filter((item) => item.attention)
     const pending = attention.filter((item) => item.requestState === 'pending')
+    const unviewed = pending.filter((item) => !item.viewed)
     return {
       attentionCount: attention.length,
       pendingCount: pending.length,
-      pendingIds: pending.map((item) => item._id),
-      recent: pending.reverse().slice(0, 100),
+      unviewedPendingIds: unviewed.map((item) => item._id),
+      recent: unviewed.reverse().slice(0, 100),
     }
   }
   if (name === 'notifications:pendingPage') {

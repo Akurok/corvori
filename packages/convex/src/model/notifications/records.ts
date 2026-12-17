@@ -10,8 +10,9 @@ import { error } from '../../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
 import type { NotificationApproval, NotificationKind, NotificationRequest, NotificationStatus } from '../../validators/notifications'
 import { getProcessingSegmentRow } from '../messageContents'
+import { isTextPart } from '../messages'
 import { approvalPreview } from './approvals'
-import { hasRequest } from './requests'
+import { hasRequest, markRequestsViewed } from './requests'
 import { insertUnreadNotification, isOrdinaryUnread, NOTIFICATION_PRUNE_BATCH_SIZE, ordinaryNotifications, pruneReadNotifications, removeNotificationDocs, statusLimit } from './retention'
 
 /** Denormalized activity snapshot persisted once per recipient. */
@@ -32,20 +33,17 @@ export function notificationPreview(value: string, fallback: string): string {
   return (markdown || fallback).slice(0, MAX_NOTIFICATION_PREVIEW_CHARS)
 }
 
-/** Extracts visible text parts into a bounded completion preview. */
+/** Previews the last nonblank text part of the triggering message. */
 export function notificationPreviewFromParts(
   parts: unknown[],
   fallback = 'Turn completed',
 ): string {
-  const text = parts
-    .flatMap((part) => {
-      const typed = part as { type?: unknown; text?: unknown }
-      return typed.type === 'text' && typeof typed.text === 'string'
-        ? [typed.text]
-        : []
-    })
-    .join('\n\n')
-  return notificationPreview(text, fallback)
+  for (let index = parts.length - 1; index >= 0; index--) {
+    const part = parts[index]
+    if (isTextPart(part) && part.text.trim())
+      return notificationPreview(part.text, fallback)
+  }
+  return fallback.slice(0, MAX_NOTIFICATION_PREVIEW_CHARS)
 }
 
 /** Notifies every session member except the human sender. */
@@ -288,7 +286,7 @@ export async function markRead(
   await markNotificationsRead(ctx, [notification])
 }
 
-/** Marks a bounded set of owned notifications as read. */
+/** Marks owned notifications as read and stops popups for pending requests. */
 export async function markManyRead(
   ctx: AuthMutationCtx,
   { notificationIds }: { notificationIds: Id<'notifications'>[] },
@@ -298,14 +296,10 @@ export async function markManyRead(
     notificationIds.slice(0, MAX_UNREAD_NOTIFICATIONS),
   )) {
     const notification = await ctx.db.get(notificationId)
-    if (
-      notification?.recipientId === ctx.userId
-      && isOrdinaryUnread(notification)
-    ) {
-      rows.push(notification)
-    }
+    if (notification?.recipientId === ctx.userId) rows.push(notification)
   }
-  await markNotificationsRead(ctx, rows)
+  await markRequestsViewed(ctx, rows)
+  await markNotificationsRead(ctx, rows.filter(isOrdinaryUnread))
 }
 
 /** Marks every unread notification for the current user as read. */
@@ -325,12 +319,17 @@ export async function markAllRead(ctx: AuthMutationCtx) {
   }
 }
 
-/** Marks the current user's unread notifications for one session as read. */
+/** Marks a viewed session's activity as read and stops its pending popups. */
 export async function markSessionRead(
   ctx: AuthMutationCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  const rows = await forRecipientSession(ctx, ctx.userId, sessionId)
+  const parentId = (await ctx.db.get(sessionId))?.parent?.sessionId
+  const sessionRows = await forRecipientSession(ctx, ctx.userId, parentId ?? sessionId)
+  const rows = parentId
+    ? sessionRows.filter((row) => row.approval?.sessionId === sessionId)
+    : sessionRows
+  await markRequestsViewed(ctx, rows)
   await markNotificationsRead(ctx, rows.filter(isOrdinaryUnread))
 }
 

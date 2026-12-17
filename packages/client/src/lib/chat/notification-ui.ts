@@ -8,14 +8,10 @@ export type NotificationItem = FunctionReturnType<
 >[number]
 
 /** Formats the body shared by toast and desktop surfaces. */
-export function notificationBody(notification: NotificationItem): string {
+export function notificationBody(notification: NotificationItem): string | undefined {
   switch (notification.kind) {
     case 'approval_required':
-      return notification.approval?.description ?? (
-        isPendingNotification(notification)
-          ? `${notification.actorName} needs your approval`
-          : 'Approval request'
-      )
+      return notification.approval?.description
     case 'input_required':
       return (notification.preview || `${notification.actorName} has questions for you`) // prettier-ignore
     case 'task_succeeded':
@@ -33,6 +29,12 @@ export function notificationBody(notification: NotificationItem): string {
     case 'user_message':
       return notification.preview || 'Sent a message'
   }
+}
+
+export function notificationTitle(notification: NotificationItem) {
+  if (notification.kind === 'approval_required' && isPendingNotification(notification))
+    return `${notification.actorName} needs your approval`
+  return notification.actorName
 }
 
 /** Returns the stable Sonner identifier for one notification. */
@@ -60,12 +62,11 @@ export function notificationApprovalTarget(notification: NotificationItem) {
   }
 }
 
-export const OUTSIDE_SANDBOX_LABEL = 'Run outside the sandbox'
-
 export function notificationRequestLabel(notification: NotificationItem) {
   if (notification.requestState === 'expired') return 'Expired'
-  if (!isPendingNotification(notification)) return undefined
-  if (notification.kind !== 'approval_required') return 'Answer needed'
-  if (notification.approval?.outsideSandbox) return OUTSIDE_SANDBOX_LABEL
-  if (notification.approval?.description) return 'Approval needed'
+  if (notification.kind === 'approval_required') {
+    if (!isPendingNotification(notification)) return 'Approval request'
+  } else if (isPendingNotification(notification)) {
+    return 'Answer needed'
+  }
 }

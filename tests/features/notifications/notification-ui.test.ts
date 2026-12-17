@@ -1,5 +1,5 @@
 /// <reference types="bun-types" />
-import { notificationBody, notificationRequestLabel } from '@/lib/chat/notification-ui'
+import { notificationBody, notificationRequestLabel, notificationTitle } from '@/lib/chat/notification-ui'
 import {
   notificationBadgeLabel,
   notificationDocumentTitle,
@@ -34,8 +34,10 @@ describe('notification presentation', () => {
       approval: { description: 'Download **test page**', outsideSandbox: true },
     }
     expect(notificationBody(retry as never)).toBe('Download **test page**')
-    expect(notificationRequestLabel(retry as never)).toBe('Run outside the sandbox')
-    expect(notificationBody(approval as never)).toBe('Ada needs your approval')
+    expect(notificationTitle(retry as never)).toBe('Ada needs your approval')
+    expect(notificationRequestLabel(retry as never)).toBeUndefined()
+    expect(notificationBody(approval as never)).toBeUndefined()
+    expect(notificationTitle(approval as never)).toBe('Ada needs your approval')
     expect(notificationRequestLabel(approval as never)).toBeUndefined()
     expect(notificationBody({ ...item, kind: 'turn_error' } as never)).toBe(
       "Ada's turn ended with an error",
