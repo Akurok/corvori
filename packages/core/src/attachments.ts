@@ -1,4 +1,5 @@
 import { LARGE_PASTE_BYTES } from './const'
+import { utf8ByteLength } from './utils/size'
 
 const ATTACHMENT_SCHEME = 'attachment:'
 
@@ -7,10 +8,7 @@ export type AttachmentReference = { attachmentId: string; filename: string }
 /** Identifies a stored file occurrence, including older files without an ID. */
 export function messageFileKey(part: unknown): string | undefined {
   if (typeof part !== 'object' || part === null) return
-  const { type, url, attachmentId, mediaType, filename } = part as Record<
-    string,
-    unknown
-  >
+  const { type, url, attachmentId, mediaType, filename } = part as Record<string, unknown>
   if (type !== 'file' || typeof url !== 'string') return
   return typeof attachmentId === 'string' && attachmentId
     ? JSON.stringify([attachmentId])
@@ -23,7 +21,7 @@ export function shouldAttachTextPaste(
   commandMode = false,
 ): boolean {
   if (commandMode || /^\s*(?:\/|\$\s)/.test(text)) return false
-  return new TextEncoder().encode(text).byteLength >= LARGE_PASTE_BYTES
+  return utf8ByteLength(text) >= LARGE_PASTE_BYTES
 }
 
 /** Builds a host-independent reference to an attachment in a session. */
@@ -90,8 +88,9 @@ export function readUtf8Range(
   let offset = Math.min(Math.max(0, Math.floor(requestedOffset)), bytes.length)
   const limit = Math.max(1, Math.floor(requestedLimit))
   if (fatal || offset > 0) {
-    while (offset < bytes.length && isUtf8ContinuationByte(bytes[offset]!))
+    while (offset < bytes.length && isUtf8ContinuationByte(bytes[offset]!)) {
       offset += 1
+    }
   }
 
   let endOffset = Math.min(bytes.length, offset + limit)
@@ -101,8 +100,8 @@ export function readUtf8Range(
   if (endOffset === offset && offset < bytes.length) {
     endOffset += 1
     while (
-      endOffset < bytes.length &&
-      isUtf8ContinuationByte(bytes[endOffset]!)
+      endOffset < bytes.length
+      && isUtf8ContinuationByte(bytes[endOffset]!)
     ) {
       endOffset += 1
     }

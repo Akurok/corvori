@@ -93,6 +93,27 @@ describe('createAnsiScanner', () => {
     const { current } = scanner.push('plain')
     expect(current[0]?.style.fg).toBeUndefined()
   })
+
+  test('keeps prior current snapshots immutable across chunked appends and handles CSI K modes', () => {
+    const scanner = createAnsiScanner()
+    const first = scanner.push('\u001b[31mhello')
+    const second = scanner.push(' world')
+    expect(first.current).toEqual([
+      { text: 'hello', style: { fg: 'var(--shiki-red)' } },
+    ])
+    expect(second.current).toEqual([
+      { text: 'hello world', style: { fg: 'var(--shiki-red)' } },
+    ])
+
+    const [padded] = lines(createAnsiScanner(), ['ab\u001b[3Ccd\u001b[1K'])
+    expect(text(padded ?? [])).toBe('       ')
+
+    const [cleared] = lines(createAnsiScanner(), ['abcdef\u001b[3D\u001b[K!'])
+    expect(text(cleared ?? [])).toBe('abc!')
+
+    const [wiped] = lines(createAnsiScanner(), ['abcdef\u001b[2K\rhi'])
+    expect(text(wiped ?? [])).toBe('hi')
+  })
 })
 
 describe('needsEmulator', () => {

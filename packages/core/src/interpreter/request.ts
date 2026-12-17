@@ -1,4 +1,5 @@
 import { MAX_MESSAGE_PART_BYTES, MAX_PROMPT_CONTENT_CHARS, MAX_SEGMENT_BYTES } from '../limits'
+import { utf8ByteLength } from '../utils/size'
 import { type EvalHelpers, render } from './evaluate'
 import { formatOutput } from './format'
 import { hasDirectives } from './parse'
@@ -112,14 +113,14 @@ function checkMessageSegment(
 ) {
   if (
     kind === 'message'
-    && new TextEncoder().encode(JSON.stringify(texts)).length > MAX_SEGMENT_BYTES
+    && utf8ByteLength(JSON.stringify(texts)) > MAX_SEGMENT_BYTES
   ) {
     throw new Error('Evaluated message exceeds the segment limit')
   }
 }
 
 function exceedsTextLimit(text: string, kind: EvaluationRequest['kind']) {
-  const size = kind === 'prompt' ? text.length : new TextEncoder().encode(text).length
+  const size = kind === 'prompt' ? text.length : utf8ByteLength(text)
   const limit = kind === 'prompt' ? MAX_PROMPT_CONTENT_CHARS : MAX_MESSAGE_PART_BYTES
   return size > limit
 }

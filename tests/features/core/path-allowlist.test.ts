@@ -1,3 +1,6 @@
+import { MAX_APPROVAL_PATH_BYTES } from '@cv/core/limits'
+import { utf8ByteLength, utf8ByteLengthFallback } from '@cv/core/utils/size'
+import { approvalPathsBytes, capApprovalPaths, foldPaths } from '@cv/core/workspace/path-policy'
 import { canonicalPath, resolveToolPath } from '@cv/sidecar/mcp/workspace/access'
 import { checkPaths } from '@cv/sidecar/mcp/workspace/check-paths'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
@@ -269,5 +272,49 @@ describe('sidecar path resolution', () => {
       (await checkPaths(root, { paths: ['many/*'], allowedPaths: ['.'] }))
         .complete,
     ).toBe(false)
+  })
+})
+
+describe('core UTF-8 sizing and approval path budgeting', () => {
+  test('utf8ByteLength matches TextEncoder across ASCII, multibyte, and surrogates', () => {
+    const encoder = new TextEncoder()
+    const samples = [
+      '',
+      'plain ascii 123',
+      'café naïve résumé',
+      '日本語と한글',
+      '🚀🎉👨‍👩‍👧‍👦',
+      '\uD800', // lone high surrogate
+      '\uDC00', // lone low surrogate
+      '\uD800\uD800\uDC00', // lone high followed by valid pair
+      'a"b\\c\n\t\u007f\u0080\u07ff\u0800\uffff',
+    ]
+    for (const sample of samples) {
+      const expected = encoder.encode(sample).byteLength
+      expect(utf8ByteLength(sample)).toBe(expected)
+      expect(utf8ByteLengthFallback(sample)).toBe(expected)
+    }
+  })
+
+  test('capApprovalPaths tracks exact JSON UTF-8 budget and foldPaths preserves .git grants', () => {
+    const first = '/tmp/"quoted"/café'
+    const firstBytes = approvalPathsBytes([first])
+    const remainingForItem = MAX_APPROVAL_PATH_BYTES - firstBytes - 3 // comma + two quotes
+    const exactFit = 'a'.repeat(remainingForItem)
+    const tooLarge = 'a'.repeat(remainingForItem + 1)
+
+    const capped = capApprovalPaths([first, first, tooLarge, exactFit, 'ignored'])
+    expect(capped).toEqual([first, exactFit])
+    expect(approvalPathsBytes(capped)).toBe(MAX_APPROVAL_PATH_BYTES)
+
+    expect(
+      foldPaths([
+        '/repo/sub',
+        '/repo',
+        '/repo/.git/hooks',
+        '/repo/.git',
+        '/repo/.git/nested/.git',
+      ]),
+    ).toEqual(['/repo', '/repo/.git', '/repo/.git/nested/.git'])
   })
 })

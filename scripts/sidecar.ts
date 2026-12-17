@@ -1,12 +1,7 @@
 import { chmodSync, existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-import {
-  dataDir,
-  defaultNodeBinary,
-  projectRoot,
-  sidecarDataDir,
-} from './runner/config'
+import { dataDir, defaultNodeBinary, projectRoot, sidecarDataDir } from './runner/config'
 
 const OUT_DIR = resolve(dataDir, 'build/sidecar')
 const SIDECAR_ENTRY = resolve(projectRoot, 'packages/sidecar/src/main.ts')
@@ -51,6 +46,7 @@ export async function buildSidecar(): Promise<string> {
         projectRoot,
         'packages/sidecar/src/shell/sandbox/linux-preview.ts',
       ),
+      resolve(projectRoot, 'packages/sidecar/src/embedding-worker.ts'),
       resolve(projectRoot, 'packages/sidecar/src/eval/worker.ts'),
       resolve(projectRoot, 'packages/sidecar/src/exec/script-worker.ts'),
       resolve(

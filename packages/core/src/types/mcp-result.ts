@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { utf8ByteLength } from '../utils/size'
+
 export const MAX_MCP_RESULT_BYTES = 32 * 1024 * 1024
 
 export const mcpResultDisplaySchema = z.object({
@@ -58,7 +60,7 @@ export function mcpResult(
     result,
     origin: { ...origin, untrusted: true },
   })
-  const bytes = new TextEncoder().encode(JSON.stringify(envelope)).byteLength
+  const bytes = utf8ByteLength(JSON.stringify(envelope))
   if (bytes > MAX_MCP_RESULT_BYTES) {
     throw new Error(
       'Full MCP result exceeds the 32 MiB capacity; output was not truncated',

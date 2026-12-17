@@ -8,95 +8,33 @@ import { resolveDestination } from './agent-files/destination'
 import { homePath, inspectHome } from './agent-files/home-state'
 import { importPage } from './agent-files/import-discovery'
 import { homeInfo, runFileOperation } from './agent-files/operations'
-import {
-  projectSkillReadSchema,
-  readProjectSkill,
-} from './agent-files/read-project-skill'
-import {
-  assignedSkillReadSchema,
-  readAssignedSkill,
-} from './agent-files/read-skill'
-import {
-  agentLockSchema,
-  catalogSchema,
-  homeSchema,
-  importPageSchema,
-  operationSchema,
-  uploadProofSchema,
-  verifyLibrarySchema,
-} from './agent-files/schemas'
+import { projectSkillReadSchema, readProjectSkill } from './agent-files/read-project-skill'
+import { assignedSkillReadSchema, readAssignedSkill } from './agent-files/read-skill'
+import { agentLockSchema, catalogSchema, homeSchema, importPageSchema, operationSchema, uploadProofSchema, verifyLibrarySchema } from './agent-files/schemas'
 import { verifySkillUpload } from './agent-files/upload'
 import { verifyLibrary } from './agent-files/verify-library'
 import { sidecarAuthentication } from './auth'
 import { checkpointRoutes } from './checkpoints/routes'
 import { installInput, installStatus, stopEmbedding, stopInput } from './embeddingInstall'
-import { embed, embeddingInput } from './embeddings'
+import { embed, embeddingInput, shutdownEmbeddings } from './embeddings'
 import { drainEvaluations, evaluationRoutes } from './eval/operations'
 import { messageSchema, promptsSchema } from './eval/schemas'
 import { evaluateMessage, evaluatePrompts } from './eval/service'
 import { drainCells } from './exec/operations'
 import { execRoutes } from './exec/routes'
 import { ioError, sidecarError } from './http-errors'
-import {
-  exportAgent,
-  exportAgentSchema,
-  importAgentImage,
-  importAgentSchema,
-} from './io/agent'
-import {
-  pngImage,
-  pngImageSchema,
-  thumbnailImage,
-  thumbnailImageSchema,
-} from './io/image'
+import { exportAgent, exportAgentSchema, importAgentImage, importAgentSchema } from './io/agent'
+import { pngImage, pngImageSchema, thumbnailImage, thumbnailImageSchema } from './io/image'
 import { handleMcpRequest } from './mcp'
 import { externalMcpRoutes } from './mcp/external/handlers'
 import { drainMcpOperations } from './mcp/external/operation-routes'
 import { mcpRegistry } from './mcp/external/registry'
-import {
-  listDirectories,
-  listDirectoriesSchema,
-  listWorkspaceFiles,
-  listWorkspaceFilesByRoot,
-  listWorkspaceFilesByRootSchema,
-  listWorkspaceFilesSchema,
-  previewDiffSchema,
-  previewWorkspaceDiff,
-  readWorkspaceFileLink,
-  readWorkspaceFileLinkSchema,
-} from './mcp/workspace'
-import {
-  lockSchema,
-  lockWorkspaces,
-  unlockWorkspaces,
-  validateSources,
-  validateSourcesSchema,
-} from './mcp/workspace/context'
+import { listDirectories, listDirectoriesSchema, listWorkspaceFiles, listWorkspaceFilesByRoot, listWorkspaceFilesByRootSchema, listWorkspaceFilesSchema, previewDiffSchema, previewWorkspaceDiff, readWorkspaceFileLink, readWorkspaceFileLinkSchema } from './mcp/workspace'
+import { lockSchema, lockWorkspaces, unlockWorkspaces, validateSources, validateSourcesSchema } from './mcp/workspace/context'
 import { resolveAliases, resolveAliasesSchema } from './mcp/workspace/resolve-aliases'
-import {
-  cancelChatGPTSignIn,
-  chatGPTModels,
-  chatGPTResponses,
-  chatGPTStatus,
-  disconnectChatGPT,
-  startChatGPTSignIn,
-} from './providers/openai/handlers'
+import { cancelChatGPTSignIn, chatGPTModels, chatGPTResponses, chatGPTStatus, disconnectChatGPT, startChatGPTSignIn } from './providers/openai/handlers'
 import { sessionFileRoutes } from './session-files/routes'
-import {
-  backgroundShell,
-  checkSandboxLaunch,
-  inspectShellRetry,
-  killSessionShell,
-  killShell,
-  listShell,
-  pollShell,
-  resizeShell,
-  shellInfo,
-  shellStdin,
-  startSandboxShell,
-  startShell,
-  streamShell,
-} from './shell/handlers'
+import { backgroundShell, checkSandboxLaunch, inspectShellRetry, killSessionShell, killShell, listShell, pollShell, resizeShell, shellInfo, shellStdin, startSandboxShell, startShell, streamShell } from './shell/handlers'
 import { killAllShellJobs } from './shell/registry'
 import { toolkitRoutes } from './toolkits/routes'
 import { updateStatus } from './update/status'
@@ -108,15 +46,13 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.get('/health', (c) => c.json({ ready: true }))
   app.use('*', authenticate)
 
-  app.post('/embeddings', async (c) =>
-    c.json(await embed(embeddingInput.parse(await c.req.json()), c.req.raw.signal)),
-  )
-  app.post('/embeddings/install', async (c) =>
-    c.json(installStatus(installInput.parse(await c.req.json()))),
-  )
-  app.post('/embeddings/stop', async (c) =>
-    c.json(await stopEmbedding(stopInput.parse(await c.req.json()))),
-  )
+  app.post('/embeddings',
+    async (c) =>
+      c.json(await embed(embeddingInput.parse(await c.req.json()), c.req.raw.signal)))
+  app.post('/embeddings/install',
+    async (c) => c.json(installStatus(installInput.parse(await c.req.json()))))
+  app.post('/embeddings/stop',
+    async (c) => c.json(await stopEmbedding(stopInput.parse(await c.req.json()))))
 
   app.route('/session-files', sessionFileRoutes())
   app.route('/toolkits', toolkitRoutes())
@@ -149,43 +85,35 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.post('/shell/list', listShell)
   app.post('/shell/kill_session', killSessionShell)
 
-  app.post('/eval/prompts', async (c) =>
-    c.json(await evaluatePrompts(promptsSchema.parse(await c.req.json()))),
-  )
+  app.post('/eval/prompts',
+    async (c) => c.json(await evaluatePrompts(promptsSchema.parse(await c.req.json()))))
 
-  app.post('/eval/message', async (c) =>
-    c.json(await evaluateMessage(messageSchema.parse(await c.req.json()))),
-  )
+  app.post('/eval/message',
+    async (c) => c.json(await evaluateMessage(messageSchema.parse(await c.req.json()))))
 
-  app.post('/agent-files/home', async (c) =>
-    c.json(await homeInfo(homeSchema.parse(await c.req.json()))),
-  )
+  app.post('/agent-files/home',
+    async (c) => c.json(await homeInfo(homeSchema.parse(await c.req.json()))))
 
-  app.post('/agent-files/status', async (c) =>
-    c.json(await inspectHome(homeSchema.parse(await c.req.json()))),
-  )
+  app.post('/agent-files/status',
+    async (c) => c.json(await inspectHome(homeSchema.parse(await c.req.json()))))
 
-  app.post('/agent-files/path', async (c) =>
-    c.json({ path: homePath(homeSchema.parse(await c.req.json())) }),
-  )
+  app.post('/agent-files/path',
+    async (c) => c.json({ path: homePath(homeSchema.parse(await c.req.json())) }))
 
-  app.post('/agent-files/destination', async (c) =>
-    c.json(await resolveDestination(homeSchema.parse(await c.req.json()))),
-  )
+  app.post('/agent-files/destination',
+    async (c) => c.json(await resolveDestination(homeSchema.parse(await c.req.json()))))
 
   app.get('/agent-files/desktop', (c) => c.json(desktopCapability()))
 
-  app.post('/agent-files/open', async (c) =>
-    c.json(await openHomeFolder(homeSchema.parse(await c.req.json()))),
-  )
+  app.post('/agent-files/open',
+    async (c) => c.json(await openHomeFolder(homeSchema.parse(await c.req.json()))))
 
-  app.post('/agent-files/operation', async (c) =>
-    c.json(await runFileOperation(operationSchema.parse(await c.req.json()))),
-  )
+  app.post('/agent-files/operation',
+    async (c) =>
+      c.json(await runFileOperation(operationSchema.parse(await c.req.json()))))
 
-  app.post('/agent-files/metadata', async (c) =>
-    c.json(await skillMetadata(catalogSchema.parse(await c.req.json()))),
-  )
+  app.post('/agent-files/metadata',
+    async (c) => c.json(await skillMetadata(catalogSchema.parse(await c.req.json()))))
 
   app.post('/agent-files/read-skill', async (c) => {
     const input = assignedSkillReadSchema.parse(await c.req.json())
@@ -197,9 +125,9 @@ export function createApp(authenticate: MiddlewareHandler) {
     return c.json(await readProjectSkill(input))
   })
 
-  app.post('/agent-files/verify-library', async (c) =>
-    c.json(await verifyLibrary(verifyLibrarySchema.parse(await c.req.json()))),
-  )
+  app.post('/agent-files/verify-library',
+    async (c) =>
+      c.json(await verifyLibrary(verifyLibrarySchema.parse(await c.req.json()))))
 
   app.post('/agent-files/lock', async (c) => {
     const input = agentLockSchema.parse(await c.req.json())
@@ -358,9 +286,10 @@ export function createApp(authenticate: MiddlewareHandler) {
 
 if (import.meta.main) {
   const app = createApp(sidecarAuthentication(process.env.SIDECAR_SECRET))
-  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, ({ port }) => {
-    console.log(`Local server running on http://localhost:${port}`)
-  })
+  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT },
+    ({ port }) => {
+      console.log(`Local server running on http://localhost:${port}`)
+    })
   let shuttingDown = false
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
@@ -370,7 +299,12 @@ if (import.meta.main) {
       void mcpRegistry
         .close()
         .then(() =>
-          Promise.all([drainMcpOperations(), drainEvaluations(), drainCells()])
+          Promise.all([
+            drainMcpOperations(),
+            drainEvaluations(),
+            drainCells(),
+            shutdownEmbeddings(),
+          ])
         )
         .then(
           () => server.close(() => process.exit(0)),

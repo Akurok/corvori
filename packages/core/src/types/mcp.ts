@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { utf8ByteLength } from '../utils/size'
 import { MAX_MCP_CATALOG_TOOLS } from './mcp-catalog'
 
 export const MCP_TRANSPORTS = ['auto', 'http', 'sse', 'ws', 'stdio'] as const
@@ -150,11 +151,10 @@ export function validateMcpTools(tools: McpToolMeta[]): McpToolMeta[] {
   if (tools.length > MAX_MCP_CATALOG_TOOLS) {
     throw new Error('MCP catalog capacity exceeded; no tools were saved')
   }
-  const bytes = (value: unknown) =>
-    new TextEncoder().encode(JSON.stringify(value)).byteLength
+  const bytes = (value: unknown) => utf8ByteLength(JSON.stringify(value))
   if (
-    bytes(tools) > 4 * 1024 * 1024 ||
-    tools.some((tool) => bytes(tool) > 768 * 1024)
+    bytes(tools) > 4 * 1024 * 1024
+    || tools.some((tool) => bytes(tool) > 768 * 1024)
   ) {
     throw new Error(
       'MCP settings are too large; save the server and refresh its catalog',
