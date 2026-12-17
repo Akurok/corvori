@@ -1,6 +1,7 @@
 import { md } from '@/components/markdown'
 import { ThemeColorSetting } from '@/components/theme'
-import { CodeEditor, SettingsList } from '@/components/ui'
+import { SettingsList } from '@/components/ui'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { FONT_NAMES, MONO_FONT_NAMES } from '@/fonts'
 import type { ResolvedFonts } from '@/hooks/font'
 import { AVATAR_MAX, AVATAR_MIN } from '@/lib/chat/message-geometry'
@@ -46,19 +47,19 @@ export function AppearanceSettings({
       else setValue('uiFont', patch.uiFont, opts)
     }
     if (patch.monoFont !== undefined) {
-      if (overrideFonts)
+      if (overrideFonts) {
         setValue('override.fonts.monoFont', patch.monoFont, opts)
-      else setValue('monoFont', patch.monoFont, opts)
+      } else setValue('monoFont', patch.monoFont, opts)
     }
     if (patch.chatFont !== undefined) {
-      if (overrideFonts)
+      if (overrideFonts) {
         setValue('override.fonts.chatFont', patch.chatFont, opts)
-      else setValue('chatFont', patch.chatFont, opts)
+      } else setValue('chatFont', patch.chatFont, opts)
     }
     if (patch.chatFontSize !== undefined) {
-      if (overrideFonts)
+      if (overrideFonts) {
         setValue('override.fonts.chatFontSize', patch.chatFontSize, opts)
-      else setValue('chatFontSize', patch.chatFontSize, opts)
+      } else setValue('chatFontSize', patch.chatFontSize, opts)
     }
   }
 
@@ -73,21 +74,21 @@ export function AppearanceSettings({
   }
 
   return (
-    <SettingsList className="pb-4">
+    <SettingsList className='pb-4'>
       <SettingsList.Switch
-        label="Local font settings"
-        description="Save font settings to this device only."
+        label='Local font settings'
+        description='Save font settings to this device only.'
         checked={overrideFonts}
         onCheckedChange={toggleOverride}
       />
       <FontFields values={activeFonts} onChange={applyFonts} />
       <Controller
         control={control}
-        name="groupBySender"
+        name='groupBySender'
         render={({ field }) => (
           <SettingsList.Switch
-            label="Group consecutive messages by sender"
-            description="Skip repeated headers when the same sender posts several messages in a row."
+            label='Group consecutive messages by sender'
+            description='Skip repeated headers when the same sender posts several messages in a row.'
             checked={field.value}
             onCheckedChange={field.onChange}
           />
@@ -95,11 +96,11 @@ export function AppearanceSettings({
       />
       <Controller
         control={control}
-        name="messageBackgrounds"
+        name='messageBackgrounds'
         render={({ field }) => (
           <SettingsList.Switch
-            label="Message backgrounds"
-            description="Show a theme-colored background behind messages."
+            label='Message backgrounds'
+            description='Show a theme-colored background behind messages.'
             checked={field.value}
             onCheckedChange={field.onChange}
           />
@@ -107,10 +108,10 @@ export function AppearanceSettings({
       />
       <Controller
         control={control}
-        name="chatWidth"
+        name='chatWidth'
         render={({ field }) => (
           <SettingsList.Slider
-            label="Chat width"
+            label='Chat width'
             value={field.value}
             defaultValue={DEFAULT_SETTINGS.chatWidth}
             minValue={600}
@@ -122,10 +123,10 @@ export function AppearanceSettings({
       />
       <Controller
         control={control}
-        name="avatarSize"
+        name='avatarSize'
         render={({ field }) => (
           <SettingsList.Slider
-            label="Avatar size"
+            label='Avatar size'
             value={field.value}
             defaultValue={DEFAULT_SETTINGS.avatarSize}
             minValue={AVATAR_MIN}
@@ -136,8 +137,8 @@ export function AppearanceSettings({
         )}
       />
       <SettingsList.Item
-        label="Preview"
-        orientation="vertical"
+        label='Preview'
+        orientation='vertical'
         unclickable
         unhoverable
       >
@@ -145,14 +146,14 @@ export function AppearanceSettings({
       </SettingsList.Item>
       <Controller
         control={control}
-        name="customCss"
+        name='customCss'
         render={({ field }) => (
           <SettingsList.Item
             unclickable
             unhoverable
-            orientation="vertical"
-            label="Custom CSS"
-            description="CSS rules to apply to messages."
+            orientation='vertical'
+            label='Custom CSS'
+            description='CSS rules to apply to messages.'
             help={md`
               CSS rules to apply to messages.
 
@@ -175,11 +176,11 @@ export function AppearanceSettings({
             <CodeEditor
               value={field.value}
               onChange={field.onChange}
-              fullscreenId="user-css"
-              language="css"
-              placeholder="p { font-style: italic; }"
-              className="max-h-60 min-h-36"
-              editorClassName="text-sm"
+              fullscreenId='user-css'
+              language='css'
+              placeholder='p { font-style: italic; }'
+              className='max-h-60 min-h-36'
+              editorClassName='text-sm'
             />
           </SettingsList.Item>
         )}
@@ -200,25 +201,24 @@ export function AppearanceSettings({
       ))}
       <Controller
         control={control}
-        name="themeMode"
+        name='themeMode'
         render={({ field }) => (
           <SettingsList.Select
-            label="Theme mode"
-            description="Change the theme mode."
+            label='Theme mode'
+            description='Change the theme mode.'
             value={field.value}
             onValueChange={(v) =>
               field.onChange(
                 (v as typeof field.value) || DEFAULT_SETTINGS.themeMode,
-              )
-            }
+              )}
           >
-            <SettingsList.Select.Item value="system">
+            <SettingsList.Select.Item value='system'>
               System
             </SettingsList.Select.Item>
-            <SettingsList.Select.Item value="light">
+            <SettingsList.Select.Item value='light'>
               Light
             </SettingsList.Select.Item>
-            <SettingsList.Select.Item value="dark">
+            <SettingsList.Select.Item value='dark'>
               Dark
             </SettingsList.Select.Item>
           </SettingsList.Select>
@@ -226,11 +226,11 @@ export function AppearanceSettings({
       />
       <Controller
         control={control}
-        name="themeColor"
+        name='themeColor'
         render={({ field }) => (
           <SettingsList.Item
-            label="Theme color"
-            description="Change the theme color."
+            label='Theme color'
+            description='Change the theme color.'
             unclickable
             unhoverable
           >
@@ -244,11 +244,11 @@ export function AppearanceSettings({
       />
       <Controller
         control={control}
-        name="followAgentThemeColor"
+        name='followAgentThemeColor'
         render={({ field }) => (
           <SettingsList.Switch
-            label="Follow agent’s theme color"
-            description="Use the active agent’s theme color for your messages."
+            label='Follow agent’s theme color'
+            description='Use the active agent’s theme color for your messages.'
             checked={field.value}
             onCheckedChange={field.onChange}
           />
@@ -270,31 +270,31 @@ function FontFields({ values, onChange }: FontFieldsProps) {
   return (
     <>
       <SettingsList.Combobox
-        label="UI font"
-        description="Change the font used to render the UI."
+        label='UI font'
+        description='Change the font used to render the UI.'
         value={values.uiFont}
         onValueChange={(v) => onChange({ uiFont: v || 'system' })}
         noDeselect
         allowCustom
-        placeholder="Select font…"
+        placeholder='Select font…'
         renderValue={(val) => capitalize(val || 'system')}
       >
         {fontItems}
       </SettingsList.Combobox>
       <SettingsList.Combobox
-        label="Mono font"
-        description="Font used for code blocks and other monospaced text."
+        label='Mono font'
+        description='Font used for code blocks and other monospaced text.'
         value={values.monoFont}
         onValueChange={(v) => onChange({ monoFont: v || 'system' })}
         noDeselect
         allowCustom
-        placeholder="Select font…"
+        placeholder='Select font…'
         renderValue={(val) => capitalize(val || 'system')}
       >
         {monoFontItems}
       </SettingsList.Combobox>
       <SettingsList.Combobox
-        label="Chat font"
+        label='Chat font'
         help={md`
           This will affect messages, reasoning blocks,
           summary blocks, and other text parts in the chat messages.
@@ -302,18 +302,18 @@ function FontFields({ values, onChange }: FontFieldsProps) {
           Tip: You can type in a custom font name that matches
           one installed on your system.
         `}
-        description="Change the font used to render messages."
+        description='Change the font used to render messages.'
         value={values.chatFont}
         onValueChange={(v) => onChange({ chatFont: v || 'system' })}
         noDeselect
         allowCustom
-        placeholder="Select font…"
+        placeholder='Select font…'
         renderValue={(val) => capitalize(val || 'system')}
       >
         {fontItems}
       </SettingsList.Combobox>
       <SettingsList.Slider
-        label="Chat font size"
+        label='Chat font size'
         value={values.chatFontSize}
         defaultValue={DEFAULT_SETTINGS.chatFontSize}
         minValue={8}
@@ -356,7 +356,7 @@ function FontPreview({
 function renderFontItems(names: string[]) {
   return (
     <>
-      <SettingsList.Combobox.Item value="system">
+      <SettingsList.Combobox.Item value='system'>
         System
       </SettingsList.Combobox.Item>
       {names.map((name) => (

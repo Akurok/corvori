@@ -1,4 +1,6 @@
-import { codeEditorVariants, EditorScrollArea, FullscreenEditor, fullscreenFill } from '@/components/ui'
+import { FullscreenEditor, fullscreenFill } from '@/components/ui'
+import { codeEditorVariants } from '@/components/ui/code-editor'
+import { EditorScrollArea } from '@/components/ui/editor-scroll-area'
 import { useMathMode } from '@/hooks/chat'
 import { useEditorBaseline } from '@/hooks/editor-baseline'
 import type { MathMode } from '@/lib/chat'

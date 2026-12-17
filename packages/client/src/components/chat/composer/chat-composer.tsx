@@ -17,7 +17,6 @@ import { pasteComposerShellText, serializeComposerContent } from '@/lib/chat/com
 import { getReplyTargets, setReplyTargets } from '@/lib/chat/reply-target-store'
 import { isCovered } from '@/lib/focus-return'
 import { toast } from '@/lib/notifications'
-import { handleInterpreterEnter } from '@/lib/tiptap/extensions/interpreter-input'
 import { cn } from '@/lib/utils'
 import { ATTACHMENT_CLIP_MAX_BYTES, isAttachmentClip } from '@cv/core/attachment-embedding'
 import { shouldAttachTextPaste } from '@cv/core/attachments'
@@ -375,8 +374,10 @@ export function ChatComposer({
     setEditorText(`/${command.name} `)
   }
 
-  function handleEditorKeyDown(e: KeyboardEvent): boolean {
-    const editor = editorRef.current
+  function handleEditorKeyDown(
+    e: KeyboardEvent,
+    onInterpreterEnter: () => boolean,
+  ): boolean {
     if (mentions.handleKey(e)) return true
 
     // Escape stops an in-flight or debouncing agent turn if not fullscreen
@@ -400,7 +401,7 @@ export function ChatComposer({
 
     if (e.key !== 'Enter') return false
 
-    if (editor && !isShellMode && handleInterpreterEnter(editor, e)) return true
+    if (!isShellMode && onInterpreterEnter()) return true
 
     const modifier = e.ctrlKey || e.metaKey
 
@@ -588,7 +589,8 @@ export function ChatComposer({
                   autoFocus={focusOnMount}
                   editorClassName='pt-2 pr-6! group-data-[fullscreen]/fullscreen:pr-0!'
                   onReady={handleEditorReady}
-                  handleKeyDown={(_view, event) => handleEditorKeyDown(event)}
+                  handleKeyDown={(_view, event, onInterpreterEnter) =>
+                    handleEditorKeyDown(event, onInterpreterEnter)}
                   handlePaste={(_view, event, slice) => handleEditorPaste(event, slice)}
                 />
               </Suspense>

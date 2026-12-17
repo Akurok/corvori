@@ -1,7 +1,7 @@
 import type { ReplySelection } from '@cv/convex/validators/messages'
 import { attachmentReplyCount, attachmentReplyLabel, clipReplyQuote, MAX_REPLY_REFERENCES, quotableText, replySelectionText } from '@cv/core/reply-quote'
 import type { UIMessage } from 'ai'
-import { isTextUIPart } from 'ai'
+import { isTextUIPart } from './ui-parts'
 
 import { composerDraftStore, updateComposerDraft } from './composer-draft-store'
 import { isOptimisticMessageId } from './message-uploads'
@@ -24,7 +24,11 @@ export function getReplyTargets(userId: string, sessionId: string | undefined) {
   return targets
 }
 
-export function setReplyTargets(userId: string, sessionId: string, next?: readonly ReplyTarget[]) {
+export function setReplyTargets(
+  userId: string,
+  sessionId: string,
+  next?: readonly ReplyTarget[],
+) {
   updateComposerDraft(userId, sessionId, {
     replyQuotes: next?.length ? next : undefined,
     replyTo: undefined,
@@ -40,7 +44,8 @@ export function addReplyTarget(userId: string, sessionId: string, target: ReplyT
   const key = referenceKey(target)
   const index = current.findIndex((entry) => referenceKey(entry) === key)
   if (index >= 0) {
-    setReplyTargets(userId, sessionId, current.map((entry, i) => i === index ? target : entry))
+    setReplyTargets(userId, sessionId,
+      current.map((entry, i) => i === index ? target : entry))
     return true
   }
   if (current.length >= MAX_REPLY_REFERENCES) return false
@@ -48,8 +53,13 @@ export function addReplyTarget(userId: string, sessionId: string, target: ReplyT
   return true
 }
 
-export function removeReplyTarget(userId: string, sessionId: string, target: ReplyTarget) {
-  setReplyTargets(userId, sessionId, getReplyTargets(userId, sessionId)?.filter((entry) => entry !== target))
+export function removeReplyTarget(
+  userId: string,
+  sessionId: string,
+  target: ReplyTarget,
+) {
+  setReplyTargets(userId, sessionId,
+    getReplyTargets(userId, sessionId)?.filter((entry) => entry !== target))
 }
 
 /** Whether a transcript message is a settled part of the conversation. */

@@ -1,8 +1,9 @@
 import type { PartMetadata, UIMessageType } from '@/lib/chat'
 import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SubagentReportPart } from '@/lib/chat/parts'
 import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSubagentReportPart } from '@/lib/chat/parts'
+import { isReasoningUIPart, isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
-import { isReasoningUIPart, isTextUIPart, isToolUIPart, type UIMessage } from 'ai'
+import type { UIMessage } from 'ai'
 import { memo } from 'react'
 
 import { SubagentReportBlock } from '../subagents/subagent-report-block'

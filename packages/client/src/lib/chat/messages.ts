@@ -7,7 +7,7 @@ import type { MessageExtra } from '@cv/convex/model/chat/types'
 import * as ToolNames from '@cv/core/tool-names'
 import { settleUnansweredToolPart } from '@cv/core/utils/tool-parts'
 import type { FileUIPart, TextUIPart, UIMessage } from 'ai'
-import { isReasoningUIPart, isTextUIPart, isToolUIPart } from 'ai'
+import { isReasoningUIPart, isTextUIPart, isToolUIPart } from './ui-parts'
 
 import type { MessageStore } from './message-store'
 import { isOptimisticMessageId } from './message-uploads'

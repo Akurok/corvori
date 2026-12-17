@@ -1,5 +1,5 @@
 import type { MathMode } from '@/lib/chat'
-import { renderMathHtml } from '@/lib/katex/render'
+import { isKatexLoaded, loadKatex, renderMathHtml } from '@/lib/katex/render'
 import { containsPreviewRow, hidePreviewRows, mapPreviewSpans, multilinePreviews, type PreviewRows } from '@/lib/tiptap/decorations/preview-lines'
 import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import { sourceCodeRanges } from '@/lib/tiptap/source-context'
@@ -235,6 +235,13 @@ function renderWidget(from: number, to: number, math: MathRender): Decoration {
       dom.className = 'math-preview'
       dom.contentEditable = 'false'
       dom.innerHTML = renderMathHtml(math.latex, math.display)
+      if (!isKatexLoaded()) {
+        void loadKatex().then(() => {
+          if (dom.isConnected) {
+            dom.innerHTML = renderMathHtml(math.latex, math.display)
+          }
+        })
+      }
       // Clicking the preview drops the caret into the span to edit its source
       dom.addEventListener('mousedown', (event) => {
         event.preventDefault()

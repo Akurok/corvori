@@ -1,8 +1,9 @@
 import { useCountdown } from '@/hooks/countdown'
+import { changePassword, signOut } from '@/lib/auth/client'
 import { retryAfterSeconds } from '@/lib/auth/retry-after'
 import { extractErrorMessage } from '@/lib/errors'
-import { useEffect, useId, useRef, useState } from 'react'
 import type { BaseSyntheticEvent } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -65,7 +66,6 @@ export function useAccountSecurity({
     setOperation('password')
     form.clearErrors()
     try {
-      const { changePassword } = await import('@/lib/auth/client')
       const result = await changePassword({
         currentPassword: values.oldPassword,
         newPassword: values.newPassword,
@@ -106,7 +106,6 @@ export function useAccountSecurity({
     setConfirmLogout(false)
     setLogoutError(null)
     try {
-      const { signOut } = await import('@/lib/auth/client')
       const result = await signOut()
       if (result.error) {
         setLogoutError(result.error.message ?? 'Could not log out.')

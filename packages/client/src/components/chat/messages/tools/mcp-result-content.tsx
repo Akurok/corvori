@@ -2,7 +2,7 @@ import { RippleButton } from '@/components/ui'
 import { isJsonContainer, parseResultJson, sameResultJson } from '@/lib/chat/result-json'
 import { downloadJson } from '@/lib/utils'
 import type { McpContent, McpResult } from '@cv/core/types/mcp-result'
-import { mcpResultBlocks } from '@cv/core/types/mcp-result'
+import { mcpResultBlocks } from '@cv/core/types/mcp-result-decode'
 import { useState } from 'react'
 
 import { ErrorBlock } from '../error-block'

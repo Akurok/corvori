@@ -1,7 +1,8 @@
 import { MessagePreview } from '@/components/chat/message-preview'
 import { md } from '@/components/markdown'
 import { ThemeColorSetting } from '@/components/theme'
-import { CodeEditor, SettingsList } from '@/components/ui'
+import { SettingsList } from '@/components/ui'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { useSettings } from '@/hooks/chat'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type { Control } from 'react-hook-form'
@@ -35,7 +36,7 @@ export function AppearanceSettings({
     <SettingsList>
       <Controller
         control={control}
-        name="chatWidth"
+        name='chatWidth'
         render={({ field }) => (
           <SettingsList.Slider
             label={<OverrideLabel>Chat width</OverrideLabel>}
@@ -50,31 +51,27 @@ export function AppearanceSettings({
         )}
       />
       <SettingsList.Item
-        label="Preview"
-        orientation="vertical"
+        label='Preview'
+        orientation='vertical'
         unclickable
         unhoverable
       >
         <MessagePreview
           baseCss={settings?.customCss}
           customCss={customCss}
-          codeBlockHighlighting={
-            codeBlockHighlighting ?? settings?.codeBlockHighlighting
-          }
-          codeBlockLineNumbers={
-            codeBlockLineNumbers ?? settings?.codeBlockLineNumbers
-          }
+          codeBlockHighlighting={codeBlockHighlighting ?? settings?.codeBlockHighlighting}
+          codeBlockLineNumbers={codeBlockLineNumbers ?? settings?.codeBlockLineNumbers}
         />
       </SettingsList.Item>
       <Controller
         control={control}
-        name="customCss"
+        name='customCss'
         render={({ field }) => (
           <SettingsList.Item
             unclickable
             unhoverable
-            orientation="vertical"
-            label="Custom CSS"
+            orientation='vertical'
+            label='Custom CSS'
             help={md`
               These rules override the global CSS rules for every message in the
               conversation:
@@ -87,11 +84,11 @@ export function AppearanceSettings({
             <CodeEditor
               value={field.value ?? ''}
               onChange={field.onChange}
-              fullscreenId="agent-css"
-              language="css"
-              placeholder="p { font-style: italic; }"
-              className="max-h-60 min-h-36"
-              editorClassName="text-sm"
+              fullscreenId='agent-css'
+              language='css'
+              placeholder='p { font-style: italic; }'
+              className='max-h-60 min-h-36'
+              editorClassName='text-sm'
             />
           </SettingsList.Item>
         )}
@@ -113,7 +110,7 @@ export function AppearanceSettings({
       ))}
       <Controller
         control={control}
-        name="themeColor"
+        name='themeColor'
         render={({ field }) => (
           <SettingsList.Item
             unclickable

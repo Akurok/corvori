@@ -1,4 +1,5 @@
-import { renderMathHtml } from '@/lib/katex/render'
+import { isKatexLoaded, loadKatex, renderMathHtml } from '@/lib/katex/render'
+import { useEffect, useState } from 'react'
 
 /** Whether a `code` element's className marks it as math */
 export function matchMathClass(className?: string): boolean | null {
@@ -8,7 +9,7 @@ export function matchMathClass(className?: string): boolean | null {
   return null
 }
 
-/** Renders LaTeX via the shared KaTeX cache. */
+/** Renders LaTeX via the shared lazily-loaded KaTeX cache. */
 export function KatexMath({
   latex,
   display,
@@ -16,6 +17,19 @@ export function KatexMath({
   latex: string
   display: boolean
 }) {
+  const [ready, setReady] = useState(isKatexLoaded)
+
+  useEffect(() => {
+    if (ready) return
+    let active = true
+    void loadKatex().then(() => {
+      if (active) setReady(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [ready])
+
   return (
     <span
       className={display ? 'katex-display-wrap' : 'katex-inline-wrap'}

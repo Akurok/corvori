@@ -2,7 +2,8 @@ import type { MessageRecord } from '@/lib/chat'
 import { extractTextFromMessage, isEditableMessage } from '@/lib/chat'
 import { isRenderablePartGroup, type PartAddress } from '@/lib/chat/parts'
 import type { SegmentGroups } from '@/lib/chat/rows'
-import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart, type UIMessage } from 'ai'
+import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
+import type { UIMessage } from 'ai'
 
 import type { HighlightTarget } from '../message-highlight-context'
 

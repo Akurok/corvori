@@ -3,7 +3,7 @@ import { parseOutputValue } from '@/lib/chat/tool-output'
 import { toolDisplayName } from '@cv/core/approval-presentation'
 import { MCP_PROTOCOL_TOOL_NAME } from '@cv/core/tool-names'
 import type { McpProgress as Progress } from '@cv/core/types/mcp-operation'
-import { isMcpResult, isMcpResultPreview } from '@cv/core/types/mcp-result'
+import { isMcpResult, isMcpResultPreview } from '@cv/core/types/mcp-result-decode'
 import type { ToolUIPart } from 'ai'
 import { memo, type ReactNode, useState } from 'react'
 

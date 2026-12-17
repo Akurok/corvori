@@ -1,5 +1,6 @@
 import * as ToolNames from '@cv/core/tool-names'
-import { isReasoningUIPart, isToolUIPart, type ToolUIPart, type UIMessage } from 'ai'
+import type { ToolUIPart, UIMessage } from 'ai'
+import { isReasoningUIPart, isToolUIPart } from './ui-parts'
 
 import { isRenderablePartGroup, type PartGroup, type ShellReportPart } from './parts'
 import type { SegmentGroups } from './rows'

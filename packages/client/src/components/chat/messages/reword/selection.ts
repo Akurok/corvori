@@ -1,9 +1,9 @@
 import type { MessageRecord } from '@/lib/chat'
 import type { SegmentGroups } from '@/lib/chat/rows'
+import { isTextUIPart } from '@/lib/chat/ui-parts'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { PartAddress } from '@cv/convex/validators/messages'
 import { MAX_REWORD_SELECTION_CHARS } from '@cv/core/reword'
-import { isTextUIPart } from 'ai'
 
 import { normalizeSelectionText } from '../message-edit-selection'
 

@@ -6,10 +6,11 @@ import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStr
 import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
+import { isReasoningUIPart, isTextUIPart } from '@/lib/chat/ui-parts'
 import { cn, isTouchDevice } from '@/lib/utils'
 import { replyQuotesFor } from '@cv/core/reply-quote'
 import { toDisplayName } from '@cv/core/utils/names'
-import { isReasoningUIPart, isTextUIPart, type UIMessage } from 'ai'
+import type { UIMessage } from 'ai'
 import { memo, useContext, useMemo, useRef } from 'react'
 
 import { ChangesSummary } from './changes/changes-summary'
@@ -118,9 +119,7 @@ export const MessageRowView = memo(function MessageRowView({
         : row.kind === 'changes'
         ? <ChangesRow message={message} messageMeta={messageMeta} />
         : row.kind === 'footer' && !row.summary
-        ? (
-          <MessageFooter row={row} message={message} messageMeta={messageMeta} />
-        )
+        ? <MessageFooter row={row} message={message} messageMeta={messageMeta} />
         : null}
     </RowShell>
   )

@@ -6,7 +6,7 @@ import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { collapseToolError } from '@cv/core/utils/tool-errors'
 import type { FileUIPart, ToolUIPart, UIMessage } from 'ai'
-import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from 'ai'
+import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from './ui-parts'
 
 export type PartGroup =
   | { type: 'single'; part: UIMessage['parts'][number]; index: number }

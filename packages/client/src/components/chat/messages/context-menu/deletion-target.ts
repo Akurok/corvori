@@ -1,9 +1,10 @@
 import type { MessageRecord } from '@/lib/chat'
 import { groupPartAddresses, isRenderablePartGroup } from '@/lib/chat/parts'
 import type { MessageRow, SegmentGroups } from '@/lib/chat/rows'
+import { isReasoningUIPart } from '@/lib/chat/ui-parts'
 import type { DeleteMessageAttachmentArgs, DeleteMessagePartsArgs, DeleteMessagesFromArgs, DeleteWorkGroupArgs } from '@cv/convex/validators/messages'
 import { isMessageContent, transcriptPartKey } from '@cv/core/transcript-parts'
-import { isReasoningUIPart, type UIMessage } from 'ai'
+import type { UIMessage } from 'ai'
 
 import { highlightTargetForRow, type MessageHighlightValue } from '../message-highlight-context'
 import { selectAttachmentDeletion } from './attachment-deletion'

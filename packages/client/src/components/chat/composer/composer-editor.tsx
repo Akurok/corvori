@@ -5,7 +5,7 @@ import { isCovered } from '@/lib/focus-return'
 import { InterpreterHighlight } from '@/lib/tiptap/decorations/interpreter'
 import { MentionDecoration } from '@/lib/tiptap/decorations/mention'
 import { ShellHighlight } from '@/lib/tiptap/decorations/shell'
-import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
+import { handleInterpreterEnter, InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
 import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
 import { cn } from '@/lib/utils'
@@ -25,7 +25,11 @@ export type ComposerEditorProps = {
   editorClassName?: string
   onReady?: (editor: Editor) => void
   /** ProseMirror keydown hook. Return true to stop default handling. */
-  handleKeyDown?: (view: EditorView, event: KeyboardEvent) => boolean
+  handleKeyDown?: (
+    view: EditorView,
+    event: KeyboardEvent,
+    handleInterpreterEnter: () => boolean,
+  ) => boolean
   /** ProseMirror paste hook. Return true to suppress default paste. */
   handlePaste?: (
     view: EditorView,
@@ -73,7 +77,15 @@ export function ComposerEditor({
         ),
       },
       handleKeyDown: (view, event) => {
-        if (handleKeyDown?.(view, event)) return true
+        if (
+          handleKeyDown?.(
+            view,
+            event,
+            () => Boolean(editor && handleInterpreterEnter(editor, event)),
+          )
+        ) {
+          return true
+        }
         // Home can leave the selection unchanged after manual scrolling.
         if (event.key !== 'Home') return false
         if (

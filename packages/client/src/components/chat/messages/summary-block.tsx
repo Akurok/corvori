@@ -1,7 +1,7 @@
 import { NotepadTextIcon } from '@/components/ui/icons'
 import { isMessageStreaming } from '@/lib/chat'
+import { isTextUIPart } from '@/lib/chat/ui-parts'
 import type { UIMessage } from 'ai'
-import { isTextUIPart } from 'ai'
 
 import { ContextDivider } from './context-divider'
 import { EditableText } from './editor/editable-text'

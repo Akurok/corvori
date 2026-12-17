@@ -3,7 +3,8 @@ import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { getDescription } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
-import { isReasoningUIPart, type ToolUIPart } from 'ai'
+import type { ToolUIPart } from 'ai'
+import { isReasoningUIPart } from './ui-parts'
 
 import { getToolStatus, type PartGroup } from './parts'
 import type { SegmentGroups } from './rows'
@@ -122,7 +123,7 @@ function thinkingLabel(groups: PartGroup[]): string {
   const parts = groups.flatMap((group) =>
     group.type === 'single' && isReasoningUIPart(group.part)
       ? [group.part as ReasoningPart]
-      : [],
+      : []
   )
   if (!parts.length) return ''
   if (parts.some((part) => part.state === 'streaming')) return 'thinking…'
@@ -135,9 +136,9 @@ function thinkingLabel(groups: PartGroup[]): string {
 
 function isThinking(group: PartGroup): boolean {
   return (
-    group.type === 'single' &&
-    isReasoningUIPart(group.part) &&
-    group.part.state === 'streaming'
+    group.type === 'single'
+    && isReasoningUIPart(group.part)
+    && group.part.state === 'streaming'
   )
 }
 
@@ -161,9 +162,9 @@ function activityLabel(tools: ToolUIPart[], reportCommands: number): string {
     } else if (part.type === ToolNames.READ_ATTACHMENT_TOOL_PART_TYPE) {
       attachmentCalls++
     } else if (
-      (part.type === ToolNames.WRITE_FILE_TOOL_PART_TYPE ||
-        part.type === ToolNames.EDIT_FILE_TOOL_PART_TYPE) &&
-      path
+      (part.type === ToolNames.WRITE_FILE_TOOL_PART_TYPE
+        || part.type === ToolNames.EDIT_FILE_TOOL_PART_TYPE)
+      && path
     ) {
       changes.add(path)
     } else if (part.type === ToolNames.SHELL_TOOL_PART_TYPE) {
