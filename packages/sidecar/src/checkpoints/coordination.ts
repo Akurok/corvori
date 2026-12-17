@@ -10,6 +10,11 @@ type Request = {
   claim: () => Claim
   start: () => Promise<void>
   ready: boolean
+  waited: boolean
+}
+
+export type OperationRunState = {
+  waited: boolean
 }
 
 type OperationOptions = {
@@ -33,7 +38,7 @@ export class CheckpointOperations {
 
   run<T>(
     claim: () => Claim,
-    operation: () => Promise<T>,
+    operation: (state: OperationRunState) => Promise<T>,
     { prepare, signal }: OperationOptions = {},
   ): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -41,11 +46,12 @@ export class CheckpointOperations {
       const request: Request = {
         claim,
         ready: !prepare,
+        waited: false,
         start: async () => {
           signal?.removeEventListener('abort', cancel)
           try {
             signal?.throwIfAborted()
-            resolve(await operation())
+            resolve(await operation({ waited: request.waited }))
           } catch (error) {
             reject(error)
           }
@@ -73,6 +79,7 @@ export class CheckpointOperations {
         )
       }
       this.dispatch()
+      if (this.pending.includes(request)) request.waited = true
     })
   }
 

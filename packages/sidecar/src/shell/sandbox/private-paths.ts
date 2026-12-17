@@ -61,18 +61,22 @@ export async function privateShellPaths(
         ? join(process.env.APPDATA, 'GitHub CLI')
         : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gh')
     )),
-    ...['.ssh', '.aws', '.git-credentials'].map((name) =>
-      join(homedir(), name)
-    ),
+    ...['.ssh', '.aws', '.git-credentials'].map((name) => join(homedir(), name)),
   ]
 
-  for (const path of [...storage, ...credentials]) {
-    const canonical = await realpath(path).catch(
-      (error: NodeJS.ErrnoException) => {
+  const candidates = [...storage, ...credentials]
+  const resolved = await Promise.all(
+    candidates.map((path) =>
+      realpath(path).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error
-      },
-    )
+      })
+    ),
+  )
+
+  for (let i = 0; i < candidates.length; i++) {
+    const canonical = resolved[i]
     if (!canonical) continue
+    const path = candidates[i]!
     for (const root of roots) {
       if (isOutside(canonical, root)) continue
       const ownDirectory = personal.some((dir) => dir && !isOutside(dir, root))

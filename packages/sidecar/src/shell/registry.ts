@@ -320,12 +320,11 @@ export function subscribeShellJob(
   offset: number,
 ): ShellJobStream {
   const job = requireJob(jobId, sessionId)
-  const sub = new ShellJobSubscriber(job.ring.read(offset).end)
+  const sub = new ShellJobSubscriber(job.ring.endOffset)
   const registered = job.status === 'running'
-  const { initial, unsubscribe: unsubRing } = job.ring.subscribe(
-    offset,
-    sub.onChunk,
-  )
+  const { initial, unsubscribe: unsubRing } = registered
+    ? job.ring.subscribe(offset, sub.onChunk)
+    : { initial: job.ring.read(offset), unsubscribe: () => {} }
   if (registered) job.subscribers.add(sub)
 
   return {

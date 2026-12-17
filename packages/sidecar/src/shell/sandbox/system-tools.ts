@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process'
-import { realpath, stat } from 'node:fs/promises'
+import { rmSync } from 'node:fs'
+import { access, mkdtemp, realpath, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -101,4 +103,49 @@ export async function sandboxGit(cwd: string, args: string[]) {
     timeout: 10000,
   })
   return stdout
+}
+
+let sharedEmptyRepo: Promise<string> | undefined
+let cleanupRegistered = false
+let sharedEmptyRepoPath: string | undefined
+
+/** Lazily create and reuse a read-only bare Git repository for non-Git ignore scans. */
+export async function sharedEmptyGitRepo(): Promise<string> {
+  if (sharedEmptyRepo) {
+    try {
+      const repo = await sharedEmptyRepo
+      await access(join(repo, 'HEAD'))
+      return repo
+    } catch {
+      sharedEmptyRepo = undefined
+    }
+  }
+
+  const pending = createEmptyGitRepo()
+  sharedEmptyRepo = pending
+  try {
+    return await pending
+  } catch (error) {
+    if (sharedEmptyRepo === pending) sharedEmptyRepo = undefined
+    throw error
+  }
+}
+
+async function createEmptyGitRepo(): Promise<string> {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'corvori-empty-git-')))
+  const repo = join(dir, 'empty.git')
+  await sandboxGit(dir, ['init', '--bare', '--template=', '--quiet', repo])
+  sharedEmptyRepoPath = dir
+  if (!cleanupRegistered) {
+    cleanupRegistered = true
+    process.once('exit', () => {
+      if (!sharedEmptyRepoPath) return
+      try {
+        rmSync(sharedEmptyRepoPath, { recursive: true, force: true })
+      } catch {
+        // Best-effort temp cleanup on exit.
+      }
+    })
+  }
+  return repo
 }

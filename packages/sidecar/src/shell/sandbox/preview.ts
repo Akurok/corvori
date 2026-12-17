@@ -14,7 +14,7 @@ import { snapshotGitPaths } from './ignore-snapshot'
 import { previewAvailable, runtimeReadPaths, wrapPreview } from './preview-platform'
 import { ensureSystemScratchRoot, privateShellPaths, shellJobDirectory } from './private-paths'
 import { sandboxRoots } from './roots'
-import { sandboxGit, systemTools } from './system-tools'
+import { sharedEmptyGitRepo, systemTools } from './system-tools'
 import { stageWindowsGitStatus } from './windows-plan-git'
 import { windowsRequest } from './windows-request'
 import { linkedWorktrees, linuxWorktreeReads } from './worktrees'
@@ -32,7 +32,7 @@ type FilesystemPolicyInput = Awaited<ReturnType<typeof sandboxRoots>> & {
 async function snapshotsFor(
   roots: string[],
   isolatedRoots: string[],
-  emptyRepo: string,
+  emptyRepo: () => Promise<string>,
 ) {
   const directories = await Promise.all(
     roots.map(async (root) => (await stat(root)).isDirectory() ? root : undefined),
@@ -52,20 +52,12 @@ async function filesystemPolicy(input: FilesystemPolicyInput) {
     privatePaths,
     grants,
   } = input
-  const emptyRepo = join(input.temporary, 'empty.git')
-  await sandboxGit(input.temporary, [
-    'init',
-    '--bare',
-    '--template=',
-    '--quiet',
-    emptyRepo,
-  ])
   const workspaceRoots = [...new Set([...roots, ...personal])]
   const isolatedRoots = [...personal, ...input.projectRoots]
   const workspaceSnapshots = await snapshotsFor(
     workspaceRoots,
     isolatedRoots,
-    emptyRepo,
+    sharedEmptyGitRepo,
   )
   const workspaceHidden = workspaceSnapshots.flatMap((snapshot) => snapshot.hidden)
   const worktrees = await linkedWorktrees(
@@ -79,7 +71,7 @@ async function filesystemPolicy(input: FilesystemPolicyInput) {
   const metadata = [...new Set(worktrees.map(({ commonDir }) => commonDir))]
   const snapshots = [
     ...workspaceSnapshots,
-    ...await snapshotsFor(linkedRoots, [], emptyRepo),
+    ...await snapshotsFor(linkedRoots, [], sharedEmptyGitRepo),
   ]
 
   const granted = (path: string) => grants.some((grant) => !isOutside(grant, path))

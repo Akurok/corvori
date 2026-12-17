@@ -1,4 +1,5 @@
 import { snapshotGitPaths } from '@cv/sidecar/shell/sandbox/ignore-snapshot'
+import { sharedEmptyGitRepo } from '@cv/sidecar/shell/sandbox/system-tools'
 import { linkedWorktrees } from '@cv/sidecar/shell/sandbox/worktrees'
 import { expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
@@ -116,8 +117,7 @@ test('discovers registered worktrees from assigned Git roots and skips stale ent
     await mkdir(repo)
     git('init', '--quiet')
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c',
-      'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '-m',
-      'Fixture')
+      'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '-m', 'Fixture')
     git('worktree', 'add', '--quiet', '--detach', linked)
     git('worktree', 'add', '--quiet', '--detach', stale)
     await rm(stale, { recursive: true })
@@ -126,11 +126,45 @@ test('discovers registered worktrees from assigned Git roots and skips stale ent
     expect(await linkedWorktrees([], [])).toEqual([])
     expect(await linkedWorktrees([subfolder], [])).toEqual([])
     for (const source of [repo, linked]) {
-      const roots = (await linkedWorktrees([source], [])).map(({ root }) =>
-        root
-      )
+      const roots = (await linkedWorktrees([source], [])).map(({ root }) => root)
       expect(roots.sort()).toEqual([linked, repo].sort())
     }
+  } finally {
+    await rm(base, { recursive: true, force: true })
+  }
+})
+
+test('resolves emptyRepo lazily and supports concurrent non-Git snapshots with sharedEmptyGitRepo', async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'cv-lazy-empty-')))
+  const gitRoot = join(base, 'repo')
+  const plainA = join(base, 'plain-a')
+  const plainB = join(base, 'plain-b')
+  try {
+    await mkdir(gitRoot)
+    await mkdir(plainA)
+    await mkdir(plainB)
+    execFileSync('git', ['init', '--quiet'], { cwd: gitRoot })
+    await writeFile(join(plainA, '.gitignore'), '*.secret\n')
+    await writeFile(join(plainA, 'a.secret'), 'x')
+    await writeFile(join(plainB, '.gitignore'), '*.secret\n')
+    await writeFile(join(plainB, 'b.secret'), 'y')
+
+    let emptyRepoCalls = 0
+    const lazyEmptyRepo = async () => {
+      emptyRepoCalls++
+      return sharedEmptyGitRepo()
+    }
+
+    await snapshotGitPaths(gitRoot, lazyEmptyRepo, [gitRoot])
+    expect(emptyRepoCalls).toBe(0)
+
+    const [snapA, snapB] = await Promise.all([
+      snapshotGitPaths(plainA, lazyEmptyRepo, [plainA]),
+      snapshotGitPaths(plainB, lazyEmptyRepo, [plainB]),
+    ])
+    expect(emptyRepoCalls).toBe(2)
+    expect(snapA.hidden).toContain(join(plainA, 'a.secret'))
+    expect(snapB.hidden).toContain(join(plainB, 'b.secret'))
   } finally {
     await rm(base, { recursive: true, force: true })
   }

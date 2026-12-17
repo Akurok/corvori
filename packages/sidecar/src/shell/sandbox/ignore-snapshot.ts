@@ -7,11 +7,18 @@ import { systemTools } from './system-tools'
 
 const execute = promisify(execFile)
 const dependencies = new Set(['node_modules', '.venv'])
+const WALK_CONCURRENCY = 24
+
+type EmptyRepoSource = string | (() => Promise<string>)
+
+function resolveEmptyRepo(source: EmptyRepoSource): Promise<string> | string {
+  return typeof source === 'function' ? source() : source
+}
 
 /** Resolve Git's effective exclusions immediately before preparing a job. */
 export async function snapshotGitPaths(
   directory: string,
-  emptyRepo?: string,
+  emptyRepo?: EmptyRepoSource,
   isolatedRoots: readonly string[] = [],
 ) {
   const root = await realpath(directory)
@@ -30,13 +37,13 @@ export async function snapshotGitPaths(
       const repositoryRoot = resolve(stdout.replace(/\r?\n$/, ''))
       if (isolatedRoots.includes(root) && repositoryRoot !== root) {
         // Use the selected root's ignore rules instead of its parent's Git index.
-        gitArgs = ['--git-dir', emptyRepo, '--work-tree', root]
+        gitArgs = ['--git-dir', await resolveEmptyRepo(emptyRepo), '--work-tree', root]
       }
     } catch (error) { // dprint-ignore
       if (!(error as { stderr?: string }).stderr?.includes('not a git repository')) {
         throw error
       }
-      gitArgs = ['--git-dir', emptyRepo, '--work-tree', root]
+      gitArgs = ['--git-dir', await resolveEmptyRepo(emptyRepo), '--work-tree', root]
     }
   }
 
@@ -86,9 +93,11 @@ async function addIgnoredPaths(
     ignoreBOM: true,
   }).decode(stdout)
 
-  for (const name of names.split('\0').filter(Boolean)) {
+  const rootPrefix = root.endsWith(sep) ? root : root + sep
+  for (const name of names.split('\0')) {
+    if (!name) continue
     const entry = resolve(root, name)
-    if (!entry.startsWith(root.endsWith(sep) ? root : root + sep)) {
+    if (!entry.startsWith(rootPrefix)) {
       throw new Error('Git returned an ignored path outside the workspace')
     }
     if (name.endsWith('/') && dependencies.has(basename(entry))) {
@@ -125,27 +134,67 @@ async function collectProtectedEntries(
   hidden: Set<string>,
   readOnly: Set<string>,
 ) {
-  const pending = [root]
-  while (pending.length) {
-    const directory = pending.pop()!
-    const entries = await readdir(directory, { withFileTypes: true })
-    const metadata = entries.find((entry) => entry.name === '.git')
-    if (metadata && directory !== root) {
-      await addIgnoredPaths(directory, hidden, readOnly)
+  const queue = [root]
+  let active = 0
+  let failed = false
+
+  await new Promise<void>((resolveWalk, rejectWalk) => {
+    const fail = (error: unknown) => {
+      if (failed) return
+      failed = true
+      rejectWalk(error)
     }
-    if (metadata && !metadata.isDirectory()) {
-      await addLinkedMetadata(directory, readOnly)
-    }
-    for (const entry of entries) {
-      const path = join(directory, entry.name)
-      if (entry.name === '.git') {
-        readOnly.add(path)
-        continue
+
+    const schedule = () => {
+      if (failed) return
+      while (active < WALK_CONCURRENCY && queue.length > 0) {
+        const directory = queue.pop()!
+        active++
+        void visitProtectedDirectory(directory, root, hidden, readOnly, queue)
+          .then(
+            () => {
+              active--
+              if (failed) return
+              if (queue.length > 0) schedule()
+              else if (active === 0) resolveWalk()
+            },
+            fail,
+          )
       }
-      if (entry.name === '.gitignore') readOnly.add(path)
-      if (!entry.isDirectory() || hidden.has(path)) continue
-      if (dependencies.has(entry.name)) readOnly.add(path)
-      else pending.push(path)
     }
+
+    schedule()
+  })
+}
+
+async function visitProtectedDirectory(
+  directory: string,
+  root: string,
+  hidden: Set<string>,
+  readOnly: Set<string>,
+  queue: string[],
+) {
+  const entries = await readdir(directory, { withFileTypes: true })
+  const metadata = entries.find((entry) => entry.name === '.git')
+  if (metadata) {
+    const gitTasks: Promise<void>[] = []
+    if (directory !== root) {
+      gitTasks.push(addIgnoredPaths(directory, hidden, readOnly))
+    }
+    if (!metadata.isDirectory()) {
+      gitTasks.push(addLinkedMetadata(directory, readOnly))
+    }
+    if (gitTasks.length) await Promise.all(gitTasks)
+  }
+  for (const entry of entries) {
+    const path = join(directory, entry.name)
+    if (entry.name === '.git') {
+      readOnly.add(path)
+      continue
+    }
+    if (entry.name === '.gitignore') readOnly.add(path)
+    if (!entry.isDirectory() || hidden.has(path)) continue
+    if (dependencies.has(entry.name)) readOnly.add(path)
+    else queue.push(path)
   }
 }

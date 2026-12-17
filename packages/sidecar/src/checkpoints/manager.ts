@@ -18,6 +18,7 @@ import type { BeginCapture, CaptureGroup, Checkpoint, FileState, FinishCapture, 
 
 export type CheckpointWriter = {
   groupId: string | null
+  waited: boolean
   reserveDirectory: (path: string) => Promise<void>
   trackFile: (target: string, workspace?: FolderWorkspace) => Promise<void>
   trackJob: (...pids: (number | undefined)[]) => Promise<void>
@@ -34,6 +35,7 @@ export class CheckpointManager {
   private groups = new Map<string, CaptureGroup>()
   private pendingCaptures = new Map<symbol, BeginCapture>()
   private initialized?: Promise<void>
+  private readyDone = false
   private operations = new CheckpointOperations()
   private scans: CheckpointScans
   private jobs = new CaptureJobs()
@@ -110,20 +112,23 @@ export class CheckpointManager {
     const scopes = targets.map((target) =>
       typeof target === 'string' ? { path: target } : target
     )
+    const waitedForReady = !this.readyDone
     await this.ready()
     return this.operations.run(
       () => ({
         scopes,
         keys: [sessionKey(sessionId), ...this.sessionGroupKeys(sessionId)],
       }),
-      async () => {
+      async ({ waited }) => {
         const group = this.writeGroup(sessionId, options?.captureGroupId)
         if (group?.interrupted) {
           throw new Error('Workspace capture was interrupted; wait for reconciliation')
         }
         const tracked = new Map<string, FileState | undefined>()
         try {
-          return await fn(this.writer(group, scopes, tracked))
+          return await fn(
+            this.writer(group, scopes, tracked, waitedForReady || waited),
+          )
         } finally {
           await this.forwardTracked(group?.id ?? null, tracked)
         }
@@ -136,9 +141,11 @@ export class CheckpointManager {
     group: CaptureGroup | undefined,
     scopes: CheckpointScope[],
     tracked: Map<string, FileState | undefined>,
+    waited: boolean,
   ): CheckpointWriter {
     return {
       groupId: group?.id ?? null,
+      waited,
       reserveDirectory: (path) => this.reserveDirectory(group, scopes, path),
       trackFile: async (target, workspace) => {
         const result = await trackFile(this.storage, scopes, group, target, workspace)
@@ -438,6 +445,7 @@ export class CheckpointManager {
   private async initialize() {
     const recovered = await recoverCaptures(this.storage)
     this.groups = recovered.groups
+    this.readyDone = true
   }
 
   private async seal(group: CaptureGroup, id: string) {

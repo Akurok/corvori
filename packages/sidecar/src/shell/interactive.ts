@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs'
+import { readdir, readFile, readlink, stat } from 'node:fs/promises'
 
 /** read(2) syscall numbers on x86_64 and aarch64. */
 const READ_SYSCALL_NUMBERS = new Set(['0', '63'])
@@ -6,97 +6,127 @@ const READ_SYSCALL_NUMBERS = new Set(['0', '63'])
 const MAX_TREE_PIDS = 64
 const MAX_FD = 65_536
 
+type ProcessTasks = {
+  tids: string[]
+  children: number[]
+}
+
 /**
  * True when any process in the job's tree is blocked in read(2) on a pty.
  * Linux only. Returns false elsewhere or whenever /proc is unreadable.
  */
-export function probeStdinWait(rootPid: number): boolean {
+export async function probeStdinWait(rootPid: number): Promise<boolean> {
   if (process.platform !== 'linux') return false
-  const jobPtys = jobPtyDevices(rootPid)
+  const rootInfo = await inspectProcess(rootPid)
+  const jobPtys = await jobPtyDevices(rootPid, rootInfo.children)
   if (jobPtys.size === 0) return false
-  return descendantPids(rootPid).some((pid) =>
-    isBlockedReadingPty(pid, jobPtys),
-  )
+
+  const visited = new Set<number>([rootPid])
+  const queue: number[] = [rootPid]
+
+  for (let i = 0; i < queue.length; i++) {
+    const pid = queue[i]!
+    const info = i === 0 ? rootInfo : await inspectProcess(pid)
+    if (await isBlockedReadingPty(pid, info.tids, jobPtys)) return true
+
+    for (const child of info.children) {
+      if (visited.size >= MAX_TREE_PIDS) break
+      if (visited.has(child)) continue
+      visited.add(child)
+      queue.push(child)
+    }
+  }
+  return false
 }
 
 /** The root owns the pty directly in node-pty mode; `script` gives it to its child. */
-function jobPtyDevices(rootPid: number): Set<number> {
+async function jobPtyDevices(
+  rootPid: number,
+  rootChildren: readonly number[],
+): Promise<Set<number>> {
   const devices = new Set<number>()
-  for (const pid of [rootPid, ...childPids(rootPid)]) {
-    const device = ptyDevice(pid, 0)
+  const pids = [rootPid, ...rootChildren]
+  const resolved = await Promise.all(pids.map((pid) => ptyDevice(pid, 0)))
+  for (const device of resolved) {
     if (device !== undefined) devices.add(device)
   }
   return devices
 }
 
-function descendantPids(rootPid: number): number[] {
-  const pids = [rootPid]
-  for (let i = 0; i < pids.length && pids.length <= MAX_TREE_PIDS; i++) {
-    pids.push(...childPids(pids[i]))
-  }
-  return pids
-}
-
-function childPids(pid: number): number[] {
-  const children: number[] = []
+/** Reads a process's thread IDs and child PIDs in a single /proc/<pid>/task scan. */
+async function inspectProcess(pid: number): Promise<ProcessTasks> {
   try {
-    for (const tid of readdirSync(`/proc/${pid}/task`)) {
-      const listed = readFileSync(`/proc/${pid}/task/${tid}/children`, 'ascii')
-      for (const child of listed.trim().split(/\s+/)) {
-        if (child) children.push(Number(child))
+    const tids = await readdir(`/proc/${pid}/task`)
+    const lists = await Promise.all(
+      tids.map((tid) =>
+        readFile(`/proc/${pid}/task/${tid}/children`, 'ascii').catch(() => '')
+      ),
+    )
+    const children: number[] = []
+    for (const listed of lists) {
+      const trimmed = listed.trim()
+      if (!trimmed) continue
+      for (const child of trimmed.split(/\s+/)) {
+        const parsed = Number(child)
+        if (Number.isInteger(parsed)) children.push(parsed)
       }
     }
+    return { tids, children }
   } catch {
     // Process exited mid-walk
-  }
-  return children
-}
-
-function isBlockedReadingPty(pid: number, jobPtys: Set<number>): boolean {
-  try {
-    return readdirSync(`/proc/${pid}/task`).some((tid) =>
-      threadBlockedReadingPty(pid, tid, jobPtys),
-    )
-  } catch {
-    return false
+    return { tids: [], children: [] }
   }
 }
 
-function threadBlockedReadingPty(
+async function isBlockedReadingPty(
+  pid: number,
+  tids: readonly string[],
+  jobPtys: Set<number>,
+): Promise<boolean> {
+  if (tids.length === 0) return false
+  const results = await Promise.all(
+    tids.map((tid) => threadBlockedReadingPty(pid, tid, jobPtys)),
+  )
+  return results.some(Boolean)
+}
+
+async function threadBlockedReadingPty(
   pid: number,
   tid: string,
   jobPtys: Set<number>,
-): boolean {
+): Promise<boolean> {
   try {
-    const syscall = readFileSync(`/proc/${pid}/task/${tid}/syscall`, 'ascii')
+    const syscall = await readFile(`/proc/${pid}/task/${tid}/syscall`, 'ascii')
     const [nr, fdHex] = syscall.trim().split(' ')
     if (!nr || !READ_SYSCALL_NUMBERS.has(nr)) return false
     const fd = Number.parseInt(fdHex, 16)
     if (!Number.isInteger(fd) || fd < 0 || fd > MAX_FD) return false
-    const device = ptyDevice(pid, fd)
+    const device = await ptyDevice(pid, fd)
     return device !== undefined && jobPtys.has(device)
   } catch {
     return false
   }
 }
 
-function ptyDevice(pid: number, fd: number): number | undefined {
+async function ptyDevice(pid: number, fd: number): Promise<number | undefined> {
   const path = `/proc/${pid}/fd/${fd}`
   try {
-    const target = readlinkSync(path)
+    const target = await readlink(path)
     if (target === '/dev/tty') return controllingTerminalDevice(pid)
     if (!target.startsWith('/dev/pts/')) return undefined
-    return statSync(path).rdev
+    return (await stat(path)).rdev
   } catch {
     return undefined
   }
 }
 
 /** Resolves the /dev/tty alias through field 7 (tty_nr) of /proc/<pid>/stat. */
-function controllingTerminalDevice(pid: number): number | undefined {
-  const stat = readFileSync(`/proc/${pid}/stat`, 'ascii')
-  const fields = stat
-    .slice(stat.lastIndexOf(')') + 1)
+async function controllingTerminalDevice(
+  pid: number,
+): Promise<number | undefined> {
+  const procStat = await readFile(`/proc/${pid}/stat`, 'ascii')
+  const fields = procStat
+    .slice(procStat.lastIndexOf(')') + 1)
     .trim()
     .split(/\s+/)
   const device = Number(fields[4])
@@ -120,9 +150,11 @@ export function scanAltScreen(
   text: string,
   active: boolean,
 ): { active: boolean; carry: string } {
+  const carry = text.slice(-ALT_CARRY_CHARS)
+  if (!text.includes('\u001b[?')) return { active, carry }
   const last = text.match(ALT_SCREEN_TOGGLE)?.at(-1)
   return {
     active: last ? last.endsWith('h') : active,
-    carry: text.slice(-ALT_CARRY_CHARS),
+    carry,
   }
 }

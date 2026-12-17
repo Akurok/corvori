@@ -259,16 +259,24 @@ async function queueShellLaunch(
   const writes = staged ? [] : scopes
   const manager = checkpoints()
   return manager.write(input.sessionId, writes, async (writer) => {
-    const current = await resolveLaunch(input, sandbox)
-    const resolved = current.launch
-    const currentScopes = shellWriteScopes(current.roots, resolved.environment,
-      resolved.grantedPaths)
-    if (
-      resolved.authority !== launch.authority || resolved.cwd !== launch.cwd
-      || resolved.command !== launch.command || !sameScopes(scopes, currentScopes)
-    ) {
-      throw new Error('Shell workspace changed while waiting to launch')
+    let current = initial
+    if (writer.waited) {
+      current = await resolveLaunch(input, sandbox)
+      const currentScopes = shellWriteScopes(
+        current.roots,
+        current.launch.environment,
+        current.launch.grantedPaths,
+      )
+      if (
+        current.launch.authority !== launch.authority
+        || current.launch.cwd !== launch.cwd
+        || current.launch.command !== launch.command
+        || !sameScopes(scopes, currentScopes)
+      ) {
+        throw new Error('Shell workspace changed while waiting to launch')
+      }
     }
+    const resolved = current.launch
     if (!staged && resolved.environment.AGENT_DIR) {
       await writer.reserveDirectory(resolved.environment.AGENT_DIR)
     }
