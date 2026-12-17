@@ -1,58 +1,33 @@
 import { useElementHeight, useKeyboardViewport } from '@/hooks'
-import {
-  useActiveSession,
-  useAgentPrompts,
-  useAvatarSize,
-  useChatWidth,
-  useIsAdmin,
-  useLinkedAgents,
-  useSendCooldownUntil,
-  useSessionApprovalMode,
-  useSessionMode,
-  useSettings,
-  useStreamAwaitingAnswer,
-  useStreamAwaitingApproval,
-  useStreamRawStatus,
-  useTypingIndicator,
-  useUnseenTailActivity,
-} from '@/hooks/chat'
 import type { useChatStatus, useWorkspaceFileIndex } from '@/hooks/chat'
+import { useActiveSession, useActiveSessionId, useAgentPrompts, useAvatarSize, useChatWidth, useIsAdmin, useLinkedAgents, useSendCooldownUntil, useSessionApprovalMode, useSessionMode, useSettings, useStreamAwaitingAnswer, useStreamAwaitingApproval, useStreamRawStatus, useTypingIndicator, useUnseenTailActivity } from '@/hooks/chat'
 import { useApprovalReview } from '@/hooks/chat/approval-review'
 import { useComposerReveal } from '@/hooks/chat/composer-reveal'
 import { useComposerReply } from '@/hooks/chat/reply-target'
 import { useRestoreShellFocus } from '@/hooks/chat/shell-focus'
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { useHasElapsed } from '@/hooks/expiry'
 import { useAtBottomSticky } from '@/hooks/scroll'
 import type { PendingMessage } from '@/lib/chat'
 import { ChatWarning } from '@/lib/chat/errors'
-import {
-  avatarVars,
-  columnMargin,
-  columnWidth,
-} from '@/lib/chat/message-geometry'
+import { avatarVars, columnMargin, columnWidth } from '@/lib/chat/message-geometry'
 import { isOngoingStream } from '@/lib/chat/stream'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import { useQuery } from 'convex/react'
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { ChatAlert } from './chat-alert'
 import { SlowModeLabel } from './chat-countdowns'
 import { ChatDock } from './chat-dock'
 import { ChatLayout } from './chat-layout'
 import { ChatPrompts } from './chat-prompts'
-import { ChatDockHeader, ChatToolbar } from './chat-toolbar'
 import type { ChatToolbarProps } from './chat-toolbar'
+import { ChatDockHeader, ChatToolbar } from './chat-toolbar'
 import { ActivityIndicator } from './composer/activity-indicator'
-import { ChatComposer } from './composer/chat-composer'
 import type { ComposerHandle } from './composer/chat-composer'
+import { ChatComposer } from './composer/chat-composer'
 import { ComposerReply } from './composer/composer-reply'
 import { ComposerToolbar } from './composer/composer-toolbar'
 import { DeleteConfirmationProvider } from './messages/context-menu/delete-confirmations'
@@ -114,13 +89,15 @@ export function ChatSessionView({
   onDismissError,
   fileIndex,
 }: ChatSessionViewProps) {
+  const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const session = useActiveSession()
+  const sessionId = session?._id ?? activeSessionId ?? undefined
   const linkedAgents = useLinkedAgents()
   // Sub-agent sessions expose approvals and navigation instead of a composer.
   const subagentParent = session?.parent
 
   // Composer
-  const { typingUsers, notify, clearTyping, stopTyping } = useTypingIndicator(session?._id) // prettier-ignore
+  const { typingUsers, notify, clearTyping, stopTyping } = useTypingIndicator(sessionId) // prettier-ignore
   const passiveSend = session?.settings?.passiveSend ?? false
   const streamStatus = useStreamRawStatus()
   const isStopping = streamStatus === 'stopping'
@@ -132,9 +109,9 @@ export function ChatSessionView({
   const [draftReady, setDraftReady] = useState(false)
 
   // Prompt evaluation
-  const evaluationStartedAt = useQuery(
+  const evaluationStartedAt = useCachedQuery(
     api.promptEvaluations.active,
-    session ? { sessionId: session._id } : 'skip',
+    sessionId ? { sessionId } : 'skip',
   )
   const evaluating = evaluationStartedAt != null
   const evaluationWarningElapsed = useHasElapsed(
@@ -153,7 +130,7 @@ export function ChatSessionView({
   const awaitingApproval = useStreamAwaitingApproval()
   const awaitingAnswer = useStreamAwaitingAnswer()
   const canApproveTools = useIsAdmin()
-  const { mode, setMode } = useSessionMode(session)
+  const { mode, setMode } = useSessionMode(session, activeSessionId)
   const approval = useSessionApprovalMode()
 
   // Search
@@ -167,8 +144,8 @@ export function ChatSessionView({
   const keyboardInset = keyboardViewport.bottomInset
   const chatWidth = useChatWidth()
   const avatarSize = useAvatarSize()
-  const showBackgrounds =
-    useSettings()?.messageBackgrounds ?? DEFAULT_SETTINGS.messageBackgrounds
+  const showBackgrounds = useSettings()?.messageBackgrounds
+    ?? DEFAULT_SETTINGS.messageBackgrounds
   const messageStyle = {
     width: columnWidth(chatWidth, '%'),
     '--message-column-margin': columnMargin(chatWidth),
@@ -213,21 +190,19 @@ export function ChatSessionView({
     visible: keepComposerVisible,
     clear: clearComposerReveal,
     keepVisible: revealComposerForFocus,
-  } = useComposerReveal(session?._id, isAtBottom)
+  } = useComposerReveal(sessionId, isAtBottom)
 
-  const reply = useComposerReply(session?._id, composerRef)
+  const reply = useComposerReply(sessionId, composerRef)
   const hasReply = reply.targets !== undefined
 
   const unseenActivity = useUnseenTailActivity(isAtBottom)
   const hasActivity = isOngoingStream(status) || unseenActivity
-  const agentActivity =
-    streamStatus === 'awaiting_attachments'
-      ? 'waiting for attachments'
-      : awaitingApproval || awaitingAnswer || streamStatus === 'awaiting_sleep'
-        ? 'waiting'
-        : 'working'
-  const composerDocked =
-    !isEditing && (isPinned || isAtBottom || hasContent || hasReply)
+  const agentActivity = streamStatus === 'awaiting_attachments'
+    ? 'waiting for attachments'
+    : awaitingApproval || awaitingAnswer || streamStatus === 'awaiting_sleep'
+    ? 'waiting'
+    : 'working'
+  const composerDocked = !isEditing && (isPinned || isAtBottom || hasContent || hasReply)
 
   const review = useApprovalReview({
     awaitingApproval,
@@ -238,10 +213,9 @@ export function ChatSessionView({
     reviewBlocked: isEditing || searchOpen,
   })
 
-  const showDock =
-    composerDocked ||
-    review.showApproval ||
-    (!isEditing && (keepComposerVisible || evaluating || revealError))
+  const showDock = composerDocked
+    || review.showApproval
+    || (!isEditing && (keepComposerVisible || evaluating || revealError))
   const showInteractionPicker = review.showApproval || awaitingAnswer
   const showToolbar = !isAtBottom || isEditing
   const showReviewAction = review.showReviewButton && !review.fullscreen && !isEditing // prettier-ignore
@@ -249,8 +223,7 @@ export function ChatSessionView({
 
   const restoreComposerFocus = useRestoreShellFocus({
     composerRef,
-    available:
-      !subagentParent && !isEditing && !searchOpen && !showInteractionPicker,
+    available: !subagentParent && !isEditing && !searchOpen && !showInteractionPicker,
     dockVisible: showDock,
     revealComposer: revealComposerForFocus,
   })
@@ -262,9 +235,7 @@ export function ChatSessionView({
 
   function hideReview() {
     review.hide()
-    requestAnimationFrame(() =>
-      composerRef.current?.focus({ preventScroll: true }),
-    )
+    requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
   }
 
   const pendingFocusRef = useRef(false)
@@ -289,7 +260,7 @@ export function ChatSessionView({
     if (!showDock || showInteractionPicker) return
 
     const frame = requestAnimationFrame(() =>
-      composerRef.current?.focus({ preventScroll: true }),
+      composerRef.current?.focus({ preventScroll: true })
     )
     return () => cancelAnimationFrame(frame)
   }, [completedEditRevision, showDock, showInteractionPicker])
@@ -318,9 +289,7 @@ export function ChatSessionView({
     onStop()
     if (showInteractionPicker) return
     if (showDock) {
-      requestAnimationFrame(() =>
-        composerRef.current?.focus({ preventScroll: true }),
-      )
+      requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
     } else {
       pendingFocusRef.current = true
     }
@@ -342,7 +311,7 @@ export function ChatSessionView({
     <ReviewApprovalButton
       compact
       onClick={openReview}
-      className="pointer-events-auto"
+      className='pointer-events-auto'
     />
   )
 
@@ -356,7 +325,7 @@ export function ChatSessionView({
       <MessageHighlightProvider>
         <MessageSeekProvider
           messageListRef={messageListRef}
-          sessionId={session?._id ?? null}
+          sessionId={sessionId ?? null}
         >
           <ChatLayout
             scrollbar
@@ -366,23 +335,22 @@ export function ChatSessionView({
               <DeleteConfirmationProvider onError={onDeleteError}>
                 <MessageList
                   ref={messageListRef}
-                  className="mx-auto w-full flex-1"
+                  className='mx-auto w-full flex-1'
                   innerStyle={messageStyle}
                   showBackgrounds={showBackgrounds}
                   topPadding={topPadding}
                   bottomPadding={bottomPadding}
                   // The approval and composer reserve different amounts of space.
                   extraBottomInset={review.request ? dockHeight : 0}
-                  header={hasPrompts && <ChatPrompts className="h-fit" />}
+                  header={hasPrompts && <ChatPrompts className='h-fit' />}
                   isAtBottom={isAtBottom}
                   onScrollChange={onMessageListScroll}
                   onScrollSettle={releaseSticky}
                   onInitialPositionSettled={handleInitialPositionSettled}
                   onTranscriptNavigate={clearComposerReveal}
                   restoreComposerFocus={restoreComposerFocus}
-                  shellFocusBlocked={
-                    isEditing || searchOpen || showInteractionPicker || hasContent
-                  }
+                  shellFocusBlocked={isEditing || searchOpen || showInteractionPicker
+                    || hasContent}
                 />
               </DeleteConfirmationProvider>
             )}
@@ -398,23 +366,20 @@ export function ChatSessionView({
                   toolbar={showToolbar ? toolbar : undefined}
                   review={!showDock && reviewAction}
                 />
-              )
-            }
+              )}
             dockFooter={
-              <div className="flex h-4 w-full min-w-0 items-center">
+              <div className='flex h-4 w-full min-w-0 items-center'>
                 <ActivityIndicator
-                  className="pl-2"
+                  className='pl-2'
                   names={typingUsers.map((user) => user.name)}
-                  agent={
-                    isOngoingStream(status)
-                      ? {
-                          name: activeAgentName ?? 'Agent',
-                          state: agentActivity,
-                        }
-                      : undefined
-                  }
+                  agent={isOngoingStream(status)
+                    ? {
+                      name: activeAgentName ?? 'Agent',
+                      state: agentActivity,
+                    }
+                    : undefined}
                 />
-                <SlowModeLabel className="ml-auto shrink-0" />
+                <SlowModeLabel className='ml-auto shrink-0' />
               </div>
             }
             dockFooterWidth={dockWidth}
@@ -426,17 +391,15 @@ export function ChatSessionView({
                 onAlertHeightChange={setAlertHeight}
                 alert={
                   <ChatAlert
-                    error={
-                      showEvaluationWarning
-                        ? new ChatWarning(
-                            'Prompt evaluation is taking too long...',
-                            'prompt-evaluation',
-                          )
-                        : error
-                    }
+                    error={showEvaluationWarning
+                      ? new ChatWarning(
+                        'Prompt evaluation is taking too long...',
+                        'prompt-evaluation',
+                      )
+                      : error}
                     dismissible={!showEvaluationWarning}
                     onDismiss={onDismissError}
-                    className="mb-1.5 w-[calc(100%-var(--spacing)*8)]"
+                    className='mb-1.5 w-[calc(100%-var(--spacing)*8)]'
                   />
                 }
               >
@@ -446,9 +409,7 @@ export function ChatSessionView({
                     title={session?.title}
                     status={status}
                     onStop={onStop}
-                    onScrollToBottom={() =>
-                      messageListRef.current?.followToBottom()
-                    }
+                    onScrollToBottom={() => messageListRef.current?.followToBottom()}
                   />
                 )}
                 {review.showApproval && review.request && (
@@ -458,12 +419,10 @@ export function ChatSessionView({
                     childApproval={review.childApproval}
                     focusOnOpen={review.focusOnOpen}
                     restoreFocusRef={composerRef}
-                    onAbort={
-                      review.childApproval ? review.abortChild : handleAbort
-                    }
+                    onAbort={review.childApproval ? review.abortChild : handleAbort}
                     onHide={subagentParent ? undefined : hideReview}
                     viewportHeight={keyboardViewport.height}
-                    className="pointer-events-auto w-full"
+                    className='pointer-events-auto w-full'
                   />
                 )}
                 {!subagentParent && awaitingAnswer && (
@@ -471,7 +430,7 @@ export function ChatSessionView({
                     restoreFocusRef={composerRef}
                     onAbort={handleAbort}
                     viewportHeight={keyboardViewport.height}
-                    className="pointer-events-auto w-full"
+                    className='pointer-events-auto w-full'
                   />
                 )}
                 {!subagentParent && (
@@ -480,15 +439,13 @@ export function ChatSessionView({
                       ref={widgetsRef}
                       className={cn(showInteractionPicker && 'hidden')}
                       review={reviewInDock && reviewAction}
-                      toolbar={
-                        reviewInDock &&
-                        showToolbar && (
-                          <ChatToolbar
-                            {...toolbar}
-                            className="pointer-events-auto ml-auto shrink-0"
-                          />
-                        )
-                      }
+                      toolbar={reviewInDock
+                        && showToolbar && (
+                        <ChatToolbar
+                          {...toolbar}
+                          className='pointer-events-auto ml-auto shrink-0'
+                        />
+                      )}
                     />
                     <ChatComposer
                       onSubmit={handleSubmit}
@@ -529,7 +486,7 @@ export function ChatSessionView({
                           {review.showReviewButton && review.fullscreen && (
                             <ReviewApprovalButton
                               onClick={openReview}
-                              className="order-first w-full px-4 pt-1"
+                              className='order-first w-full px-4 pt-1'
                             />
                           )}
                           {reply.targets && (
@@ -548,7 +505,7 @@ export function ChatSessionView({
                       sendDisabled={sendDisabled}
                       fileDropDisabled={isEditing || showInteractionPicker}
                       shellAvailable={canApproveTools}
-                      draftKey={session?._id}
+                      draftKey={sessionId}
                       className={cn(
                         'w-full',
                         showInteractionPicker && 'hidden',

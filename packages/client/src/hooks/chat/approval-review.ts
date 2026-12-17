@@ -1,7 +1,8 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { useFullscreenView } from '@/hooks/fullscreen'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import { useState } from 'react'
 
 import { COMPOSER_FULLSCREEN_ID } from './composer-editor'
@@ -34,14 +35,15 @@ export function useApprovalReview({
 
   const stopSubagent = useMutation(api.subagents.stop)
 
-  const childApprovals = useQuery(
+  const childApprovals = useCachedQuery(
     api.subagents.pendingApprovals,
     session && !subagent && canApproveTools
       ? { sessionId: session._id }
       : 'skip',
   )
-  const childApproval =
-    !awaitingApproval && !awaitingAnswer ? childApprovals?.[0] : undefined
+  const childApproval = !awaitingApproval && !awaitingAnswer
+    ? childApprovals?.[0]
+    : undefined
   const request = usePendingToolApproval({
     childApproval,
     awaitingApproval,
@@ -52,8 +54,8 @@ export function useApprovalReview({
   // A rolled-back decision should go through the idle check again.
   if (requestedKey && !manualReview) setRequestedKey(undefined)
 
-  const autoReview =
-    request && composerDocked && composerIdle && !hiddenKeys.has(request.key)
+  const autoReview = request && composerDocked && composerIdle
+    && !hiddenKeys.has(request.key)
   const canOpenReview = !reviewBlocked && !awaitingAnswer && !fullscreen.active
   const showApproval = Boolean(
     request && (subagent || (canOpenReview && (manualReview || autoReview))),

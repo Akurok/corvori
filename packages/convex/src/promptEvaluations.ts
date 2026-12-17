@@ -5,7 +5,7 @@ import { authQuery } from './functions'
 import { listPending } from './model/promptEvaluation/records'
 import { reserveLiveEvaluation, reserveStreamEvaluation } from './model/promptEvaluation/reserve'
 import * as State from './model/promptEvaluation/state'
-import { requireAccess } from './model/session/memberships'
+import { getAccess } from './model/session/memberships'
 import { promptItemValidator } from './validators/prompts'
 import { streamExecutionArgsValidator } from './validators/streams'
 
@@ -14,7 +14,7 @@ const evaluationId = { id: v.id('promptEvaluations') }
 export const active = authQuery({
   args: { sessionId: v.id('sessions') },
   handler: async (ctx, { sessionId }) => {
-    await requireAccess(ctx, sessionId, ctx.userId)
+    if (!(await getAccess(ctx, sessionId, ctx.userId))) return null
     const pending = await listPending(ctx, sessionId)
     return pending.length
       ? Math.min(...pending.map((row) => row.startedAt))

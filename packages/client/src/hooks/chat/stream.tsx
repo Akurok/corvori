@@ -1,12 +1,12 @@
-import { useActiveSession } from '@/hooks/chat/session'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { createUsableContext } from '@/hooks/context'
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { hasInFlightTool, hasVisibleMessageContent, messageActivitySignature } from '@/lib/chat/messages'
 import type { ActiveStream } from '@/lib/chat/stream'
 import { createStreamStore, type StreamStore } from '@/lib/chat/stream-store'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ChatStatus, UIMessage } from 'ai'
-import { useQuery } from 'convex/react'
 import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 
 const [StreamStoreContext, useStreamStore] = createUsableContext<StreamStore>(
@@ -16,12 +16,12 @@ const [StreamStoreContext, useStreamStore] = createUsableContext<StreamStore>(
 export { useStreamStore }
 
 export function StreamStoreProvider({ children }: { children: ReactNode }) {
-  const session = useActiveSession()
+  const activeSessionId = useActiveSessionId()
   const [store] = useState(createStreamStore)
 
-  const stream = useQuery(
+  const stream = useCachedQuery(
     api.chat.getActiveStream,
-    session ? { sessionId: session._id } : 'skip',
+    activeSessionId ? { sessionId: activeSessionId as Id<'sessions'> } : 'skip',
   ) ?? null
 
   useLayoutEffect(() => {

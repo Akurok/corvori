@@ -1,12 +1,12 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { api } from '@cv/convex/_generated/api'
 import { minRole } from '@cv/convex/lib/roles'
 import * as ToolNames from '@cv/core/tool-names'
-import { useQuery } from 'convex/react'
 
 import { useUserProfile } from './profile'
 
 export function useTools() {
-  const tools = useQuery(api.tools.list)
+  const tools = useCachedQuery(api.tools.list)
   return {
     tools: tools ?? [],
     isLoading: tools === undefined,

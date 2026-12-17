@@ -1,5 +1,5 @@
 import { useMessageWindow } from '@/hooks/chat/message-window'
-import { useActiveSession } from '@/hooks/chat/session'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { useSettings } from '@/hooks/chat/settings'
 import { useChatStatus, useStreamProcessingMessageId, useStreamStore } from '@/hooks/chat/stream'
 import { createUsableContext } from '@/hooks/context'
@@ -16,6 +16,7 @@ import type { UIMetadata } from '@/lib/chat/types'
 import { indexWorkRows } from '@/lib/chat/work-rows'
 import { isWaitingForegroundShell, type ShellRowSource, waitingShellsByRow } from '@/lib/chat/work-shells'
 import { workExpansion } from '@/lib/chat/work-state'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type { UIMessage } from 'ai'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -23,18 +24,18 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { useSessionJobs } from './terminals'
 import { useIsWorkspaceAdmin } from './tools'
 
-const [MessageStoreContext, useMessageStore] = createUsableContext<
-  MessageStore
->('MessageStore')
+const [MessageStoreContext, useMessageStore] = createUsableContext<MessageStore>(
+  'MessageStore',
+)
 
 export { useMessageStore }
 
 export function ChatMessagesProvider({ children }: { children: ReactNode }) {
-  const session = useActiveSession()
+  const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const settings = useSettings()
   const [store] = useState(createMessageStore)
 
-  const { messages, meta, controls } = useMessageWindow(session?._id ?? null)
+  const { messages, meta, controls } = useMessageWindow(activeSessionId)
 
   const converted = useMemo(() => {
     const conversion = convertMessages(messages)
@@ -91,7 +92,7 @@ export function useMessageRows(): MessageRow[] {
   )
   const waiting = useWaitingShells(rows, store)
   const index = useMemo(() => indexWorkRows(rows), [rows])
-  const sessionId = useActiveSession()?._id
+  const sessionId = useActiveSessionId() ?? undefined
   const previousIndex = useRef(index)
 
   useLayoutEffect(() => {
@@ -125,9 +126,9 @@ function finishStagedWork(shouldFinish: (id: string) => boolean) {
 }
 
 function useWaitingShells(rows: MessageRow[], store: MessageStore) {
-  const session = useActiveSession()
+  const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const isAdmin = useIsWorkspaceAdmin()
-  const { jobs } = useSessionJobs(session?._id ?? null, isAdmin)
+  const { jobs } = useSessionJobs(activeSessionId, isAdmin)
 
   const source = useMemo(
     () => ({
@@ -145,7 +146,7 @@ function useWaitingShells(rows: MessageRow[], store: MessageStore) {
     () => waitingShellsByRow(messages ? rows : [], source),
     [messages, rows, source],
   )
-  useRevealShellPrompts(session?._id, source.jobs, waiting)
+  useRevealShellPrompts(activeSessionId ?? undefined, source.jobs, waiting)
   return waiting
 }
 
@@ -224,12 +225,9 @@ export function useAllMessages(): UIMessage[] {
 /** Granular single message hook. */
 export function useChatMessage(messageId: string) {
   const store = useMessageStore()
-  const message = useSyncExternalStore(store.subscribe,
-    () => store.getMessage(messageId))
-  const isLast = useSyncExternalStore(store.subscribe,
-    () => store.getIsLast(messageId))
-  const agentId = useSyncExternalStore(store.subscribe,
-    () => store.getagentId(messageId))
+  const message = useSyncExternalStore(store.subscribe, () => store.getMessage(messageId))
+  const isLast = useSyncExternalStore(store.subscribe, () => store.getIsLast(messageId))
+  const agentId = useSyncExternalStore(store.subscribe, () => store.getagentId(messageId))
   const messageMeta = useSyncExternalStore(store.subscribe,
     () => store.getMessageMetadata(messageId))
   const partMeta = useSyncExternalStore(store.subscribe,
@@ -247,8 +245,7 @@ export function useRunningShellSender(): string | null {
 /** Whether the session has messages newer than the given one. */
 export function useHasNewerMessages(messageId: string): boolean {
   const store = useMessageStore()
-  const isLast = useSyncExternalStore(store.subscribe,
-    () => store.getIsLast(messageId))
+  const isLast = useSyncExternalStore(store.subscribe, () => store.getIsLast(messageId))
   const { canLoadNewer } = useWindowMetadata()
   return !isLast || canLoadNewer
 }

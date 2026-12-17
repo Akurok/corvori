@@ -1,4 +1,4 @@
-import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useWorkspaceFileIndex } from '@/hooks/chat'
+import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useActiveSessionId, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useWorkspaceFileIndex } from '@/hooks/chat'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
 import { useNavPadding } from '@/hooks/nav-padding'
 import type { PendingMessage } from '@/lib/chat'
@@ -68,8 +68,9 @@ function ChatSessionContent({
   width,
   onError,
 }: ChatSessionContentProps) {
-  const session = useActiveSession()
-  const fileIndex = useWorkspaceFileIndex(session?._id, true)
+  const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
+  const session = useActiveSession() // dprint-ignore
+  const fileIndex = useWorkspaceFileIndex(session?._id ?? activeSessionId ?? undefined, true)
   const status = useChatStatus()
   const sendMessage = useSendMessage()
   const abort = useAbortStream()
@@ -77,7 +78,7 @@ function ChatSessionContent({
   const editMessagePart = useEditMessagePart()
   const messageStore = useMessageStore()
   const compact = useCompact()
-  const { toggleMode } = useSessionMode(session)
+  const { toggleMode } = useSessionMode(session, activeSessionId)
   const invokeAgent = useMutation(api.chat.invokeAgent)
   const resumeAgentMessage = useMutation(api.chat.resumeAgentMessage)
   const impersonate = useMutation(api.chat.impersonate)

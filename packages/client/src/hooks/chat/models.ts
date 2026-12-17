@@ -1,6 +1,6 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import type { UIModel, UIModelConfig } from '@/lib/chat'
 import { api } from '@cv/convex/_generated/api'
-import { useQuery } from 'convex/react'
 import { useMemo } from 'react'
 
 import type { ActiveAgent } from './agent'
@@ -14,7 +14,9 @@ export type ModelsConfig = {
 
 export function useModels(): ModelsConfig {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data = useQuery((api as any).models.list) as UIModelConfig | undefined
+  const data = useCachedQuery((api as any).models.list) as
+    | UIModelConfig
+    | undefined
   return {
     models: data?.models ?? [],
     isLoading: data === undefined,
@@ -41,8 +43,7 @@ export function useActiveModel(agent: ActiveAgent | null): UIModel | null {
 
   return useMemo(() => {
     if (agent?.modelOverride) {
-      const projection =
-        'overrideModel' in agent ? agent.overrideModel : undefined
+      const projection = 'overrideModel' in agent ? agent.overrideModel : undefined
       return findOverrideModel(models, agent.modelOverride.modelId, projection)
     }
     if (session?.model) return session.model

@@ -1,15 +1,12 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import type { SessionMode } from '@/lib/chat/modes'
-import {
-  nextSessionMode,
-  resolveSessionMode,
-  toggledSessionMode,
-} from '@/lib/chat/modes'
+import { nextSessionMode, resolveSessionMode, toggledSessionMode } from '@/lib/chat/modes'
 import { taskPath } from '@/lib/chat/paths'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { ApprovalMode } from '@cv/convex/validators/approvals'
 import type { OptimisticLocalStore } from 'convex/browser'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import { useCallback, useEffect } from 'react'
 import { useLocation } from 'wouter'
 import { useLocationProperty } from 'wouter/use-browser-location'
@@ -47,7 +44,7 @@ export function useActiveSessionId(): string | null {
 
 export function useActiveSessionQuery() {
   const activeSessionId = useActiveSessionId()
-  return useQuery(
+  return useCachedQuery(
     api.sessions.get,
     activeSessionId ? { sessionId: activeSessionId as Id<'sessions'> } : 'skip',
   )
@@ -61,7 +58,7 @@ export function useActiveSession() {
 export function useActiveSessionState() {
   const activeSessionId = useActiveSessionId()
   return (
-    useQuery(
+    useCachedQuery(
       api.sessions.getState,
       activeSessionId
         ? { sessionId: activeSessionId as Id<'sessions'> }
@@ -85,10 +82,9 @@ export function useSessionApprovalMode() {
       const { mode: _mode, ...remembered } = current.toolApprovals ?? {}
       store.setQuery(api.sessions.getState, queryArgs, {
         ...current,
-        toolApprovals:
-          args.mode === 'unrestricted'
-            ? { ...remembered, mode: args.mode }
-            : remembered,
+        toolApprovals: args.mode === 'unrestricted'
+          ? { ...remembered, mode: args.mode }
+          : remembered,
       })
     },
   )
@@ -111,9 +107,10 @@ export function useSessionApprovalMode() {
 /** Updates composer mode without optimistically replacing the session. */
 export function useSessionMode(
   session: Pick<Doc<'sessions'>, '_id' | 'mode'> | null,
+  fallbackSessionId?: Id<'sessions'> | null,
 ) {
-  const sessionId = session?._id
-  const sessionMode = useQuery(
+  const sessionId = session?._id ?? fallbackSessionId ?? undefined
+  const sessionMode = useCachedQuery(
     api.sessions.getMode,
     sessionId ? { sessionId } : 'skip',
   )
@@ -148,7 +145,7 @@ export function useValidatedSessionId(): string | null {
   const activeSessionId = useActiveSessionId()
   const [, navigate] = useLocation()
 
-  const session = useQuery(
+  const session = useCachedQuery(
     api.sessions.get,
     activeSessionId ? { sessionId: activeSessionId as Id<'sessions'> } : 'skip',
   )
@@ -169,7 +166,7 @@ export type ActiveSessionStatus = 'loading' | 'loaded' | 'none'
 
 export function useActiveSessionStatus(): ActiveSessionStatus {
   const activeSessionId = useActiveSessionId()
-  const session = useQuery(
+  const session = useCachedQuery(
     api.sessions.get,
     activeSessionId ? { sessionId: activeSessionId as Id<'sessions'> } : 'skip',
   )
@@ -179,10 +176,10 @@ export function useActiveSessionStatus(): ActiveSessionStatus {
 
 /** The current user's own membership row for the active session. */
 export function useMyMembership() {
-  const session = useActiveSession()
-  return useQuery(
+  const activeSessionId = useActiveSessionId()
+  return useCachedQuery(
     api.userSessions.mine,
-    session ? { sessionId: session._id } : 'skip',
+    activeSessionId ? { sessionId: activeSessionId as Id<'sessions'> } : 'skip',
   )
 }
 
@@ -218,7 +215,7 @@ export function optimisticallyPatchSession(
     store.setQuery(api.sessions.list, args, {
       ...value,
       page: value.page.map((item) =>
-        item._id === sessionId ? { ...item, ...listPatch } : item,
+        item._id === sessionId ? { ...item, ...listPatch } : item
       ),
     })
   }

@@ -1,5 +1,6 @@
 import type { ToolApprovalPickerProps } from '@/components/chat/workspace/tool-approval-picker'
 import { useAccountId } from '@/hooks/account-scope'
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { optimisticallyRespondApproval } from '@/lib/chat/approval-optimistic'
 import { createTextDraftStore } from '@/lib/chat/text-draft-store'
 import { type ApprovalAction, buildApprovalActions } from '@/lib/chat/tool-approval-policy'
@@ -19,7 +20,7 @@ import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 import { aliasSessionPath } from '@cv/core/workspace/scoped-path'
 import type { Editor } from '@tiptap/react'
 import type { ToolUIPart } from 'ai'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import type { FunctionArgs } from 'convex/server'
 import { useCallback, useMemo, useRef } from 'react'
 
@@ -106,7 +107,10 @@ export function useToolApprovalPicker({
   const streamAgentId = useStreamAgentId()
   const agent = useOwnedAgent(childApproval ? childApproval.agentId : streamAgentId)
   const parentId = session?.parent?.sessionId
-  const parent = useQuery(api.sessions.get, parentId ? { sessionId: parentId } : 'skip')
+  const parent = useCachedQuery(
+    api.sessions.get,
+    parentId ? { sessionId: parentId } : 'skip',
+  )
   const description = getDescription(
     part.input,
     toolName === ToolNames.SHELL_TOOL_NAME ? 'desc' : 'description',
@@ -230,7 +234,8 @@ export function useToolApprovalPicker({
     options,
     selectAction,
     selectOption: (option: ApprovalMenuOption | undefined, selected: string[]) =>
-      void respond(true, option?.memory, prefixes.filter(prefix => selected.includes(prefix))),
+      void respond(true, option?.memory,
+        prefixes.filter(prefix => selected.includes(prefix))),
     handleNoteReady,
   }
 }
