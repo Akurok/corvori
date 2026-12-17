@@ -1,4 +1,5 @@
-import { isSourceFormat, scanInlineSource, SOURCE_DELIMITERS, sourceBlockText, sourceDelimiterRanges } from '@/lib/tiptap/inline-source'
+import { mergeRanges, rangesOverlap } from '@/lib/tiptap/changed-ranges'
+import { isSourceFormat, scanBlockSource, scanInlineSource, SOURCE_DELIMITERS, sourceBlockText, sourceDelimiterRanges } from '@/lib/tiptap/inline-source'
 import type { PositionRange } from '@/lib/tiptap/lines'
 import { updateHeadingSource } from '@/lib/tiptap/source-headings'
 import { linkSourceSuffix } from '@/lib/tiptap/source-links'
@@ -144,37 +145,97 @@ type SourcePolicy = {
   reveal?: boolean
   scanPlainText?: boolean
   revealRanges?: boolean
+  ranges?: readonly PositionRange[]
+  scanRanges?: readonly PositionRange[]
+}
+
+/** Checks whether a text block carries revealed source marks or heading state. */
+export function hasRevealedSource(node: Node): boolean {
+  if (node.type.name === 'heading' && node.attrs.sourceLevel) return true
+  let found = false
+  node.forEach((child) => {
+    if (found || !child.isText) return
+    if (child.marks.some((mark) => mark.type.name === SOURCE_MARK)) found = true
+  })
+  return found
+}
+
+/** Collects editable text blocks across the whole doc or within `ranges`. */
+function collectBlocks(
+  doc: Node,
+  ranges?: readonly PositionRange[],
+): { node: Node; pos: number }[] {
+  const blocks: { node: Node; pos: number }[] = []
+  const visit = (node: Node, pos: number) => {
+    if (!node.isTextblock) return
+    if (!node.type.spec.code && blocks.at(-1)?.pos !== pos) {
+      blocks.push({ node, pos })
+    }
+    return false
+  }
+  if (!ranges) {
+    doc.descendants(visit)
+    return blocks
+  }
+  for (const range of mergeRanges(ranges, doc.content.size, 1)) {
+    doc.nodesBetween(range.from, range.to, visit)
+  }
+  return blocks
 }
 
 /** Collapses source outside the caret and reveals the nearby native marks. */
 export function reconcileSource(tr: Transaction, policy: SourcePolicy): Transaction {
-  const blocks: { node: Node; pos: number }[] = []
-  tr.doc.descendants((node, pos) => {
-    if (!node.isTextblock) return
-    if (!node.type.spec.code) blocks.push({ node, pos })
-    return false
-  })
-  for (const { node, pos } of blocks.reverse()) normalizeBlock(tr, node, pos, policy)
+  const blocks = collectBlocks(tr.doc, policy.ranges)
+  const scanRanges = policy.scanPlainText && policy.scanRanges
+    ? mergeRanges(policy.scanRanges, tr.doc.content.size, 1)
+    : undefined
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const { node, pos } = blocks[i]
+    const shouldScan = Boolean(policy.scanPlainText)
+      && (!scanRanges || rangesOverlap(pos, pos + node.nodeSize, scanRanges))
+    normalizeBlock(tr, node, pos, policy, shouldScan)
+  }
   return tr
 }
 
-function normalizeBlock(tr: Transaction, node: Node, pos: number, policy: SourcePolicy) {
+function normalizeBlock(
+  tr: Transaction,
+  node: Node,
+  pos: number,
+  policy: SourcePolicy,
+  scanPlainText: boolean,
+) {
+  let current = node
   const start = pos + 1
-  const end = start + node.content.size
-  const { reveal, manager, scanPlainText } = policy
+  const end = start + current.content.size
+  const { reveal, manager } = policy
   const { selection } = tr
   const inside = reveal && selection instanceof TextSelection
     && (selection.empty
       ? start <= selection.from && selection.from <= end
       : policy.revealRanges && touches(selection, start, end))
-  for (const range of sourceRuns(node, start).reverse()) {
+
+  let stepsBefore = tr.steps.length
+  for (const range of sourceRuns(current, start).reverse()) {
     if (inside && touches(selection, range.from, range.to)) continue
     collapseRun(tr, range, manager)
     if (selection.empty && selection.from === range.to) tr.setStoredMarks([])
   }
-  if (scanPlainText) activateTypedSource(tr, pos, policy, Boolean(inside))
+  if (tr.steps.length !== stepsBefore) {
+    current = tr.doc.nodeAt(pos)!
+    stepsBefore = tr.steps.length
+  }
+
+  if (scanPlainText) {
+    activateTypedSource(tr, current, pos, policy, Boolean(inside))
+    if (tr.steps.length !== stepsBefore) {
+      current = tr.doc.nodeAt(pos)!
+      stepsBefore = tr.steps.length
+    }
+  }
+
   if (inside) {
-    const groups = styledGroups(tr.doc.nodeAt(pos)!, start)
+    const groups = styledGroups(current, start)
     for (const group of groups.reverse()) {
       if (
         touches(tr.selection, group[0].from, Math.max(...group.map((range) => range.to)))
@@ -182,23 +243,29 @@ function normalizeBlock(tr: Transaction, node: Node, pos: number, policy: Source
         insertMarkedSource(tr, group)
       }
     }
+    if (tr.steps.length !== stepsBefore) current = tr.doc.nodeAt(pos)!
   }
-  if (node.type.name === 'heading') normalizeHeading(tr, pos, Boolean(inside))
+
+  if (current.type.name === 'heading') {
+    normalizeHeading(tr, current, pos, Boolean(inside))
+  }
 }
 
 function activateTypedSource(
   tr: Transaction,
+  node: Node,
   pos: number,
   policy: SourcePolicy,
   inside: boolean,
 ) {
-  const node = tr.doc.nodeAt(pos)!
+  const spans = scanBlockSource(policy.manager, node)
+  if (!spans.length) return
   const type = tr.doc.type.schema.marks[SOURCE_MARK]
   const start = pos + 1
   const text = sourceBlockText(node)
-  const spans = scanInlineSource(policy.manager, text)
   const occupied = [...sourceRuns(node, start), ...styledGroups(node, start).flat()]
-  for (const span of spans.reverse()) {
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const span = spans[i]
     if (
       spans.some((outer) =>
         outer !== span && outer.from <= span.from && outer.to >= span.to
@@ -220,10 +287,9 @@ function activateTypedSource(
   }
 }
 
-function normalizeHeading(tr: Transaction, pos: number, inside: boolean) {
-  const node = tr.doc.nodeAt(pos)!
+function normalizeHeading(tr: Transaction, node: Node, pos: number, inside: boolean) {
   if (node.attrs.sourceLevel) {
-    updateHeadingSource(tr, pos, !inside)
+    updateHeadingSource(tr, pos, !inside, node)
     return
   }
   if (!inside) return
@@ -240,6 +306,19 @@ export function collapseSourceDocument(
   migrate = false,
 ): Node {
   if (!doc.type.schema.marks[SOURCE_MARK]) return doc
+  if (!migrate) {
+    const revealed: PositionRange[] = []
+    doc.descendants((node, pos) => {
+      if (!node.isTextblock) return
+      if (!node.type.spec.code && hasRevealedSource(node)) {
+        revealed.push({ from: pos, to: pos + node.nodeSize })
+      }
+      return false
+    })
+    if (!revealed.length) return doc
+    const state = EditorState.create({ doc })
+    return reconcileSource(state.tr, { manager, ranges: revealed }).doc
+  }
   const state = EditorState.create({ doc })
-  return reconcileSource(state.tr, { manager, scanPlainText: migrate }).doc
+  return reconcileSource(state.tr, { manager, scanPlainText: true }).doc
 }

@@ -1,4 +1,5 @@
 import { resolveCodeLanguage } from '@/lib/shiki/core'
+import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -8,20 +9,29 @@ import type { CodeBlockShikiOptions } from './code-block-shiki'
 
 type Token = { from: number; to: number; style: string }
 type Options = Pick<CodeBlockShikiOptions, 'highlighter' | 'themes' | 'debounce'>
-const key = new PluginKey<DecorationSet>('codeBlockShiki')
+type CodeBlockHighlightState = { decorations: DecorationSet; version: number }
+const key = new PluginKey<CodeBlockHighlightState>('codeBlockShiki')
 const MAX_CODE_LENGTH = 20_000
 
 /** Caches token offsets by immutable code node so moving it only shifts positions. */
-export function codeBlockHighlight(options: Options): Plugin<DecorationSet> {
+export function codeBlockHighlight(options: Options): Plugin<CodeBlockHighlightState> {
   const cache = new WeakMap<Node, Token[]>()
 
   return new Plugin({
     key,
     state: {
-      init: () => DecorationSet.empty,
-      apply: (tr, old) => tr.getMeta(key) ?? old.map(tr.mapping, tr.doc),
+      init: () => ({ decorations: DecorationSet.empty, version: 0 }),
+      apply: (tr, prev) => {
+        const next = tr.getMeta(key) as DecorationSet | undefined
+        if (next) return { decorations: next, version: prev.version }
+        if (!tr.docChanged) return prev
+        return {
+          decorations: prev.decorations.map(tr.mapping, tr.doc),
+          version: tr.getMeta(sourcePresentation) ? prev.version : prev.version + 1,
+        }
+      },
     },
-    props: { decorations: (state) => key.getState(state) },
+    props: { decorations: (state) => key.getState(state)?.decorations },
     view(view) {
       let highlighter: Highlighter | null = null
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -45,7 +55,9 @@ export function codeBlockHighlight(options: Options): Plugin<DecorationSet> {
 
       return {
         update(view, prev) {
-          if (prev.doc !== view.state.doc) schedule(options.debounce)
+          if (key.getState(view.state)?.version !== key.getState(prev)?.version) {
+            schedule(options.debounce)
+          }
         },
         destroy() {
           destroyed = true
@@ -70,7 +82,9 @@ function highlightDocument(
     let tokens = cache.get(node)
     if (!tokens) {
       const language = resolveCodeLanguage(node.textContent, node.attrs.language)
-      const lang = hl.getLoadedLanguages().find((name) => name === language) as BundledLanguage | undefined
+      const lang = hl.getLoadedLanguages().find((name) => name === language) as
+        | BundledLanguage
+        | undefined
       tokens = tokenize(hl, node.textContent, lang ?? 'text', options.themes)
       cache.set(node, tokens)
     }
@@ -112,5 +126,7 @@ function tokenize(
 
 function tokenStyle(token: { htmlStyle?: Record<string, string>; color?: string }) {
   if (!token.htmlStyle) return token.color && `color:${token.color}`
-  return Object.entries(token.htmlStyle).map(([key, value]) => `${key}:${value}`).join(';')
+  return Object.entries(token.htmlStyle).map(([key, value]) => `${key}:${value}`).join(
+    ';',
+  )
 }

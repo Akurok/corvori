@@ -1,16 +1,15 @@
 import { Extension } from '@tiptap/core'
 import { closeHistory, history, redo, redoDepth, undo, undoDepth } from '@tiptap/pm/history'
-import type { Node } from '@tiptap/pm/model'
+import { type Node, Slice } from '@tiptap/pm/model'
 import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
-import { type Step, StepMap } from '@tiptap/pm/transform'
+import { StepMap } from '@tiptap/pm/transform'
 
 export const sourcePresentation = 'markdownSourcePresentation'
 
 type HistoryDirection = 'undo' | 'redo'
 type Replay = { edit: Transaction } | { direction: HistoryDirection }
-type Presentation = { base: Node; inverse: readonly Step[] }
 const historyRequest = 'markdownSourceHistoryRequest'
-const replayKey = new PluginKey<Presentation | null>('markdownSourceReplay')
+const replayKey = new PluginKey<Node | null>('markdownSourceReplay')
 const restoreKey = new PluginKey('markdownSourceRestore')
 
 function invert(tr: Transaction) {
@@ -64,13 +63,15 @@ export const SourceHistory = Extension.create({
     const plugin = history()
     const field = plugin.spec.state!
     const apply = field.apply
-    field.apply = function (tr, value, old, state) {
-      return tr.getMeta(sourcePresentation) ? value : apply.call(this, tr, value, old, state)
+    field.apply = function(tr, value, old, state) {
+      return tr.getMeta(sourcePresentation)
+        ? value
+        : apply.call(this, tr, value, old, state)
     }
 
     return [
       plugin,
-      new Plugin<Presentation | null>({
+      new Plugin<Node | null>({
         key: replayKey,
         state: {
           init: () => null,
@@ -78,21 +79,23 @@ export const SourceHistory = Extension.create({
             if (tr.getMeta(restoreKey)) return null
             if (!tr.docChanged) return previous
             if (!tr.getMeta(sourcePresentation)) return null
-            const base = previous?.base ?? tr.before
-            if (tr.doc.eq(base)) return null
-            return { base, inverse: [...invert(tr), ...previous?.inverse ?? []] }
+            const base = previous ?? tr.before
+            return tr.doc.eq(base) ? null : base
           },
         },
         appendTransaction([root], _, state) {
           if (!root?.getMeta(replayKey)) return null
           const tr = state.tr
-          for (const step of replayKey.getState(state)?.inverse ?? []) tr.step(step)
+          const base = replayKey.getState(state)
+          if (base) applyDocDiff(tr, base)
           return tr.setMeta(restoreKey, true).setMeta(sourcePresentation, true)
         },
         props: {
           handleDOMEvents: {
             beforeinput: (_, event) => {
-              if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return false
+              if (
+                event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo'
+              ) return false
               const command = event.inputType === 'historyUndo' ? 'undo' : 'redo'
               event.preventDefault()
               this.editor.commands[command]()
@@ -110,7 +113,9 @@ export const SourceHistory = Extension.create({
           if ('edit' in request) return replayEdit(state, restore, request.edit)
           let result: Transaction | null = null
           const command = request.direction === 'undo' ? undo : redo
-          command(state, (tr) => { result = tr })
+          command(state, (tr) => {
+            result = tr
+          })
           return result
         },
       }),
@@ -130,4 +135,64 @@ function replayEdit(state: EditorState, restore: Transaction, edit: Transaction)
   type WithMeta = { meta: Record<string, unknown> }
   Object.assign((tr as unknown as WithMeta).meta, (edit as unknown as WithMeta).meta)
   return closeHistory(tr)
+}
+
+/** Transforms `tr.doc` into `target` with minimal per-block replace steps. */
+function applyDocDiff(tr: Transaction, target: Node): void {
+  const current = tr.doc
+  if (current === target || current.eq(target)) return
+  if (current.childCount === target.childCount) {
+    applyChildDiffs(tr, 0, current, target)
+    return
+  }
+  const start = current.content.findDiffStart(target.content)
+  const end = current.content.findDiffEnd(target.content)
+  if (start == null || end == null) return
+  const adjust = Math.max(0, start - Math.min(end.a, end.b))
+  tr.replace(start - adjust, end.a + adjust, target.slice(start - adjust, end.b + adjust))
+}
+
+function applyChildDiffs(
+  tr: Transaction,
+  startPos: number,
+  current: Node,
+  target: Node,
+): void {
+  const offsets: number[] = []
+  let offset = startPos
+  for (let i = 0; i < current.childCount; i++) {
+    offsets.push(offset)
+    offset += current.child(i).nodeSize
+  }
+  // Walk in reverse so earlier offsets stay valid without remapping.
+  for (let i = current.childCount - 1; i >= 0; i--) {
+    applyNodeDiff(tr, offsets[i], current.child(i), target.child(i))
+  }
+}
+
+function applyNodeDiff(tr: Transaction, pos: number, current: Node, target: Node): void {
+  if (current === target || current.eq(target)) return
+  if (!current.sameMarkup(target)) {
+    tr.replaceWith(pos, pos + current.nodeSize, target)
+    return
+  }
+  if (current.isTextblock) {
+    const start = current.content.findDiffStart(target.content)
+    const end = current.content.findDiffEnd(target.content)
+    if (start == null || end == null) return
+    const adjust = Math.max(0, start - Math.min(end.a, end.b))
+    const from = start - adjust
+    const inner = pos + 1
+    tr.replace(
+      inner + from,
+      inner + end.a + adjust,
+      new Slice(target.content.cut(from, end.b + adjust), 0, 0),
+    )
+    return
+  }
+  if (current.childCount === target.childCount) {
+    applyChildDiffs(tr, pos + 1, current, target)
+    return
+  }
+  tr.replaceWith(pos, pos + current.nodeSize, target)
 }

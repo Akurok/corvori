@@ -1,12 +1,8 @@
 import { renderSanitizedHtml } from '@/lib/markdown/html'
 import { findHtmlSpans, isWholeHtml } from '@/lib/markdown/html-scan'
+import { containsPreviewRow, hidePreviewRows, mapPreviewSpans, multilinePreviews, type PreviewRows } from '@/lib/tiptap/decorations/preview-lines'
+import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import type { SourceSpan } from '@/lib/tiptap/inline-source'
-import {
-  containsPreviewRow,
-  hidePreviewRows,
-  multilinePreviews,
-  type PreviewRows,
-} from '@/lib/tiptap/decorations/preview-lines'
 import { sourceCodeRanges } from '@/lib/tiptap/source-context'
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
@@ -42,6 +38,26 @@ export const HtmlDecoration = Extension.create({
           apply: (tr, prev, _old, state) => {
             if (!tr.docChanged && !tr.selectionSet) return prev
 
+            if (tr.docChanged && tr.getMeta(sourcePresentation)) {
+              const { spans, boundaryInserted } = mapPreviewSpans(
+                prev.spans,
+                tr.mapping,
+              )
+              const revealSig = revealSignature(spans, state.selection)
+              if (revealSig === prev.revealSig && !boundaryInserted) {
+                return {
+                  spans,
+                  revealSig,
+                  decorations: prev.decorations.map(tr.mapping, tr.doc),
+                }
+              }
+              return {
+                spans,
+                revealSig,
+                decorations: buildDecorations(state.doc, spans, state.selection),
+              }
+            }
+
             // Re-walk the doc only when its content changed
             const spans = tr.docChanged ? collectSpans(state.doc) : prev.spans
             const revealSig = revealSignature(spans, state.selection)
@@ -62,7 +78,13 @@ export const HtmlDecoration = Extension.create({
   },
 })
 
-type Span = { from: number; to: number; html: string; block: boolean; rows?: PreviewRows['rows'] }
+type Span = {
+  from: number
+  to: number
+  html: string
+  block: boolean
+  rows?: PreviewRows['rows']
+}
 
 /** Whether vertical navigation should enter this preview's source. */
 export function isHtmlPreviewBlock(state: EditorState, pos: number): boolean {
@@ -176,8 +198,8 @@ function isRevealed(span: Span, selection: Selection): boolean {
 
 function revealSignature(spans: Span[], selection: Selection): string {
   let sig = ''
-  for (const span of spans) {
-    if (isRevealed(span, selection)) sig += `${span.from}:${span.to},`
+  for (let i = 0; i < spans.length; i++) {
+    if (isRevealed(spans[i], selection)) sig += `${i},`
   }
   return sig
 }
@@ -208,9 +230,10 @@ function hideSource(from: number, to: number): Decoration {
 }
 
 function renderWidget(span: Span, html: string): Decoration {
+  const length = span.to - span.from
   return Decoration.widget(
     span.from,
-    (view) => {
+    (view, getPos) => {
       const dom = document.createElement('span')
       dom.className = span.block
         ? 'html-preview html-preview-block'
@@ -220,15 +243,19 @@ function renderWidget(span: Span, html: string): Decoration {
       // Clicking the preview drops the caret into the span to edit its source
       dom.addEventListener('mousedown', (event) => {
         event.preventDefault()
+        const pos = getPos()
+        if (pos == null) return
+        const live = htmlKey.getState(view.state)?.spans.find((item) => item.from === pos)
+        const target = live?.to ?? Math.min(pos + length, view.state.doc.content.size)
         view.dispatch(
           view.state.tr.setSelection(
-            TextSelection.create(view.state.doc, span.to),
+            TextSelection.create(view.state.doc, target),
           ),
         )
         view.focus()
       })
       return dom
     },
-    { side: -1, key: `${span.from}:${span.html}`, ignoreSelection: true },
+    { side: -1, key: `${span.block ? 'b' : 'i'}:${span.html}`, ignoreSelection: true },
   )
 }

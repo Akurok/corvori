@@ -1,5 +1,6 @@
 import { getHighlighter } from '@/lib/shiki/core'
 import { themeName } from '@/lib/shiki/theme'
+import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import { toPmRange } from '@/lib/tiptap/interpreter-doc'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
@@ -17,6 +18,7 @@ export type HighlightState = {
   syntax: DecorationSet
   colors: DecorationSet
   combined: DecorationSet
+  version: number
 }
 
 export type HighlightLayers = {
@@ -54,15 +56,27 @@ export function highlightPlugin(
     state: {
       init: (_, editorState) => {
         const syntax = layers.syntax(editorState.doc)
-        return { syntax, colors: DecorationSet.empty, combined: syntax }
+        return { syntax, colors: DecorationSet.empty, combined: syntax, version: 0 }
       },
       apply: (tr, prev) => {
         const meta = tr.getMeta(key) as { colors: DecorationSet } | undefined
+        if (!meta && !tr.docChanged) return prev
+        if (!meta && tr.getMeta(sourcePresentation)) {
+          return {
+            syntax: prev.syntax.map(tr.mapping, tr.doc),
+            colors: prev.colors.map(tr.mapping, tr.doc),
+            combined: prev.combined.map(tr.mapping, tr.doc),
+            version: prev.version,
+          }
+        }
         const colors = meta ? meta.colors : prev.colors.map(tr.mapping, tr.doc)
         const syntax = tr.docChanged
           ? layers.syntax(tr.doc)
           : prev.syntax.map(tr.mapping, tr.doc)
-        return { syntax, colors, combined: combine(tr.doc, syntax, colors) }
+        const version = tr.docChanged && !tr.getMeta(sourcePresentation)
+          ? prev.version + 1
+          : prev.version
+        return { syntax, colors, combined: combine(tr.doc, syntax, colors), version }
       },
     },
     view: (view) => {
@@ -87,7 +101,9 @@ export function highlightPlugin(
 
       return {
         update: (v, prev) => {
-          if (v.state.doc !== prev.doc) schedule(DEBOUNCE_MS)
+          if (key.getState(v.state)?.version !== key.getState(prev)?.version) {
+            schedule(DEBOUNCE_MS)
+          }
         },
         destroy: () => {
           destroyed = true

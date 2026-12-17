@@ -27,8 +27,13 @@ export function headingPrefixSize(node: Node): number {
 }
 
 /** Synchronizes the rendered level or removes the temporary heading source. */
-export function updateHeadingSource(tr: Transaction, pos: number, collapse: boolean) {
-  const node = tr.doc.nodeAt(pos)!
+export function updateHeadingSource(
+  tr: Transaction,
+  pos: number,
+  collapse: boolean,
+  current?: Node,
+) {
+  const node = current ?? tr.doc.nodeAt(pos)!
   const size = headingPrefixSize(node)
   if (!size) {
     tr.setNodeMarkup(pos, tr.doc.type.schema.nodes.paragraph)

@@ -1,3 +1,4 @@
+import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
@@ -49,7 +50,7 @@ export const RevealInsert = Extension.create({
  * when it inserted nothing there (a plain edit at the caret, or a deletion).
  */
 export function insertedBelowCaret(tr: Transaction): number | null {
-  if (!tr.docChanged) return null
+  if (!tr.docChanged || tr.getMeta(sourcePresentation)) return null
 
   let end = -1
   tr.steps.forEach((step, index) => {
@@ -88,8 +89,8 @@ function scrollParent(from: HTMLElement): HTMLElement | null {
   while (node && node !== document.body) {
     const overflow = getComputedStyle(node).overflowY
     if (
-      node.scrollHeight > node.clientHeight &&
-      (overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay')
+      node.scrollHeight > node.clientHeight
+      && (overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay')
     ) {
       return node
     }

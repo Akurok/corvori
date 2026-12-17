@@ -3,9 +3,7 @@ import { scanInterpreterSyntax } from '@/lib/tiptap/interpreter-syntax'
 import type { PositionRange } from '@/lib/tiptap/lines'
 import { headingPrefixSize } from '@/lib/tiptap/source-headings'
 import { linkLabelRange } from '@/lib/tiptap/source-links'
-import type {
-  MarkdownToken,
-} from '@tiptap/core'
+import type { MarkdownToken } from '@tiptap/core'
 import type { MarkdownManager } from '@tiptap/markdown'
 import type { Node, ResolvedPos } from '@tiptap/pm/model'
 
@@ -69,23 +67,60 @@ function delimiterSize(token: MarkdownToken): number {
   return 1
 }
 
+const blockSpanCache = new WeakMap<
+  MarkdownManager,
+  WeakMap<Node, readonly SourceSpan[]>
+>()
+
 /** Finds supported formatting with offsets into the original source. */
 export function scanInlineSource(
   manager: MarkdownManager,
   text: string,
 ): SourceSpan[] {
+  if (!text) return []
   const spans: SourceSpan[] = []
   walkTokens(manager, inlineTokens(manager, text), 0, spans)
-  const protectedRanges = [
-    ...findHtmlSpans(text).map((span) => ({ from: span.start, to: span.end })),
-    ...scanInterpreterSyntax(text).filter((token) => token.kind === 'code'),
-  ]
+  if (!spans.length) return spans
+
+  const protectedRanges: PositionRange[] = []
+  if (text.includes('<')) {
+    for (const span of findHtmlSpans(text)) {
+      protectedRanges.push({ from: span.start, to: span.end })
+    }
+  }
+  if (text.includes('#') || text.includes('{{')) {
+    for (const token of scanInterpreterSyntax(text)) {
+      if (token.kind === 'code') {
+        protectedRanges.push({ from: token.from, to: token.to })
+      }
+    }
+  }
+  if (!protectedRanges.length) return spans
+
   return spans.filter(
     (span) =>
       !protectedRanges.some(
         (range) => span.from >= range.from && span.to <= range.to,
       ),
   )
+}
+
+/** Caches inline source spans per immutable block node and MarkdownManager. */
+export function scanBlockSource(
+  manager: MarkdownManager,
+  node: Node,
+): readonly SourceSpan[] {
+  let byNode = blockSpanCache.get(manager)
+  if (!byNode) {
+    byNode = new WeakMap()
+    blockSpanCache.set(manager, byNode)
+  }
+  let spans = byNode.get(node)
+  if (!spans) {
+    spans = scanInlineSource(manager, sourceBlockText(node))
+    byNode.set(node, spans)
+  }
+  return spans
 }
 
 function walkTokens(
@@ -107,11 +142,10 @@ function walkTokens(
     } else if (format) {
       const size = delimiterSize(token)
       const body = raw.slice(size, -size)
-      const paddedCode =
-        format === 'code' &&
-        body.startsWith(' ') &&
-        body.endsWith(' ') &&
-        body.trim().length > 0
+      const paddedCode = format === 'code'
+        && body.startsWith(' ')
+        && body.endsWith(' ')
+        && body.trim().length > 0
       const padding = paddedCode ? 1 : 0
       spans.push({
         format,
@@ -138,7 +172,8 @@ function walkLink(
 ): void {
   const raw = token.raw ?? ''
   const linkStyle = raw.startsWith('<') ? 'angle' : raw.startsWith('[') ? null : 'bare'
-  const label = linkLabelRange(token) ?? (linkStyle === 'bare' ? { from: 0, to: raw.length } : null)
+  const label = linkLabelRange(token)
+    ?? (linkStyle === 'bare' ? { from: 0, to: raw.length } : null)
   if (!label || (linkStyle === 'angle' && !isMarkdownAutolink(raw))) return
   spans.push({
     format: 'link',
@@ -153,10 +188,9 @@ function walkLink(
 
   if (!raw.startsWith('[')) return
   const labelSource = raw.slice(label.from, label.to)
-  const tokens =
-    labelSource === token.text
-      ? (token.tokens ?? [])
-      : inlineTokens(manager, labelSource)
+  const tokens = labelSource === token.text
+    ? (token.tokens ?? [])
+    : inlineTokens(manager, labelSource)
   walkTokens(manager, tokens, offset + label.from, spans)
 }
 
@@ -179,11 +213,11 @@ export function inSourceCode(
   if (!manager || !$pos.parent.isTextblock || $pos.parent.type.spec.code) {
     return false
   }
-  return scanInlineSource(manager, sourceBlockText($pos.parent)).some(
+  return scanBlockSource(manager, $pos.parent).some(
     (span) =>
-      span.format === 'code' &&
-      $pos.parentOffset >= span.contentFrom &&
-      $pos.parentOffset <= span.contentTo,
+      span.format === 'code'
+      && $pos.parentOffset >= span.contentFrom
+      && $pos.parentOffset <= span.contentTo,
   )
 }
 
@@ -199,17 +233,20 @@ export function collectSourceSpans(
     if (!node.isTextblock) return
     let local = cache.get(node)
     if (!local) {
-      local = scanInlineSource(manager, sourceBlockText(node))
+      const scanned = scanBlockSource(manager, node)
       const prefix = headingPrefixSize(node)
-      if (prefix) {
-        local.unshift({
-          format: 'heading',
-          from: 0,
-          contentFrom: prefix,
-          contentTo: node.content.size,
-          to: node.content.size,
-        })
-      }
+      local = prefix
+        ? [
+          {
+            format: 'heading',
+            from: 0,
+            contentFrom: prefix,
+            contentTo: node.content.size,
+            to: node.content.size,
+          },
+          ...scanned,
+        ]
+        : [...scanned]
       cache.set(node, local)
     }
     for (const span of local) {
