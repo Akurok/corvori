@@ -84,8 +84,7 @@ export function autoCloseMarkdown(
 ): string {
   let result = text
 
-  const inCodeBlockFromPreceding =
-    precedingText != null && isInCodeBlock(precedingText)
+  const inCodeBlockFromPreceding = precedingText != null && isInCodeBlock(precedingText)
 
   if (inCodeBlockFromPreceding || isInCodeBlock(result)) {
     if (!result.endsWith('\n')) {
@@ -124,21 +123,47 @@ export function autoCloseMarkdown(
 }
 
 export function isInCodeBlock(text: string): boolean {
-  const matches = text.match(/```/g)
-  return matches ? matches.length % 2 !== 0 : false
+  let inCode = false
+  let index = text.indexOf('```')
+  while (index !== -1) {
+    inCode = !inCode
+    index = text.indexOf('```', index + 3)
+  }
+  return inCode
 }
 
+/** Splits markdown at the last paragraph break outside any fenced code block. */
 export function splitAtLastBlock(
   text: string,
 ): [preceding: string, tail: string] {
-  let searchFrom = text.length
-  while (searchFrom > 0) {
-    const pos = text.lastIndexOf('\n\n', searchFrom - 1)
-    if (pos === -1) break
-    if (!isInCodeBlock(text.slice(0, pos))) {
+  const lastBreak = text.lastIndexOf('\n\n')
+  if (lastBreak === -1) return ['', text]
+
+  const fences: number[] = []
+  let index = text.indexOf('```')
+  while (index !== -1 && index < lastBreak) {
+    fences.push(index)
+    index = text.indexOf('```', index + 3)
+  }
+
+  if (fences.length % 2 === 0) {
+    return [text.slice(0, lastBreak + 2), text.slice(lastBreak + 2)]
+  }
+
+  // lastBreak lies inside the unclosed fence opened at fences[2 * k].
+  let k = (fences.length - 1) >> 1
+  let searchFrom = fences[2 * k]! - 2
+  while (k >= 0 && searchFrom >= 0) {
+    const pos = text.lastIndexOf('\n\n', searchFrom)
+    if (pos === -1) return ['', text]
+
+    while (k > 0 && pos < fences[2 * k - 1]! + 3) {
+      k--
+    }
+    if (pos < fences[2 * k]!) {
       return [text.slice(0, pos + 2), text.slice(pos + 2)]
     }
-    searchFrom = pos
+    searchFrom = fences[2 * k]! - 2
   }
   return ['', text]
 }

@@ -1,12 +1,15 @@
 import type { UIMessage } from 'ai'
 import { dequal } from 'dequal'
 
-import { type MessageRow, buildRows, omitReplyRow, rowKeysEqual } from './rows'
-import type { MessageRecord, PartMetadata } from './types'
+import { buildRows, type MessageRow, omitReplyRow, rowKeysEqual } from './rows'
+import type { MessageRecord, PartMetadata, UIMetadata } from './types'
 import { createWorkIdentity } from './work-layout'
 
 export type PaginationStatus =
-  'LoadingFirstPage' | 'CanLoadMore' | 'LoadingMore' | 'Exhausted'
+  | 'LoadingFirstPage'
+  | 'CanLoadMore'
+  | 'LoadingMore'
+  | 'Exhausted'
 
 export type PaginationMetadata = {
   status: PaginationStatus
@@ -72,6 +75,22 @@ export type MessageStoreInput = {
   groupBySender: boolean
 }
 
+export type MessageWarningEntry = {
+  messageId: string
+  index: number
+  warning: string
+}
+
+export type MessageIssues = {
+  tailError: { messageId: string; error: string } | null
+  warnings: readonly MessageWarningEntry[]
+}
+
+const EMPTY_MESSAGE_ISSUES: MessageIssues = {
+  tailError: null,
+  warnings: [],
+}
+
 export type MessageStore = ReturnType<typeof createMessageStore>
 
 export function createMessageStore() {
@@ -81,6 +100,8 @@ export function createMessageStore() {
   let messageMetaByMessage = new Map<string, MessageRecord>()
   let partMetaByMessage = new Map<string, PartMetadata>()
   let rows: MessageRow[] = []
+  let messageIssues: MessageIssues = EMPTY_MESSAGE_ISSUES
+  let latestMetadata: UIMetadata | undefined
   let windowMeta: MessageWindowMetadata = INITIAL_WINDOW_META
   let controls: WindowControls = NOOP_CONTROLS
   let groupBySender = false
@@ -92,6 +113,23 @@ export function createMessageStore() {
   const subscribe = (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
+  }
+
+  const recomputeDerived = (): boolean => {
+    const nextIssues = computeMessageIssues(
+      ids,
+      messageMetaByMessage,
+      messageIssues,
+    )
+    const nextMetadata = computeLatestMetadata(
+      ids,
+      messageMetaByMessage,
+      latestMetadata,
+    )
+    const changed = nextIssues !== messageIssues || nextMetadata !== latestMetadata
+    messageIssues = nextIssues
+    latestMetadata = nextMetadata
+    return changed
   }
 
   const rebuildRows = (): boolean => {
@@ -118,6 +156,7 @@ export function createMessageStore() {
     results = results.filter((message) => message.id !== messageId)
     messageMetaByMessage = mapWithout(messageMetaByMessage, messageId)
     partMetaByMessage = mapWithout(partMetaByMessage, messageId)
+    recomputeDerived()
     rebuildRows()
     listeners.forEach((listener) => listener())
   }
@@ -133,7 +172,11 @@ export function createMessageStore() {
       const reconciled = saved && record && (record.replyTo || record.replyQuotes?.length)
       if (reconciled) {
         messageMetaByMessage = new Map(messageMetaByMessage)
-        messageMetaByMessage.set(messageId, { ...record, replyTo: undefined, replyQuotes: undefined })
+        messageMetaByMessage.set(messageId, {
+          ...record,
+          replyTo: undefined,
+          replyQuotes: undefined,
+        })
       }
       if (rebuildRows() || reconciled) {
         listeners.forEach((listener) => listener())
@@ -142,53 +185,44 @@ export function createMessageStore() {
   }
 
   const sync = (input: MessageStoreInput) => {
-    let changed = false
-
-    const nextMap = new Map<string, UIMessage>()
-    const nextIds: string[] = []
-
-    for (const message of input.results) {
-      const previous = messagesById.get(message.id)
-      const kept =
-        previous && messagesEqual(previous, message) ? previous : message
-      if (kept !== previous) changed = true
-      nextMap.set(message.id, kept)
-      nextIds.push(message.id)
+    const reconciled = reconcileMessages(ids, messagesById, input.results)
+    if (reconciled.changed) {
+      ids = reconciled.ids
+      messagesById = reconciled.byId
+      results = reconciled.results
     }
-
-    if (!arrayEqual(ids, nextIds)) {
-      ids = nextIds
-      changed = true
-    }
-
-    messagesById = nextMap
-    results = ids.map((id) => nextMap.get(id)!)
 
     const nextMessageMeta = stableMap(
       messageMetaByMessage,
       input.messageMetaByMessage,
     )
-    if (nextMessageMeta !== messageMetaByMessage) {
-      messageMetaByMessage = nextMessageMeta
-      changed = true
-    }
+    const messageMetaChanged = nextMessageMeta !== messageMetaByMessage
+    if (messageMetaChanged) messageMetaByMessage = nextMessageMeta
+
     const nextPartMeta = stableMap(partMetaByMessage, input.partMetaByMessage)
-    if (nextPartMeta !== partMetaByMessage) {
-      partMetaByMessage = nextPartMeta
-      changed = true
-    }
+    const partMetaChanged = nextPartMeta !== partMetaByMessage
+    if (partMetaChanged) partMetaByMessage = nextPartMeta
+
+    const derivedChanged = recomputeDerived()
 
     groupBySender = input.groupBySender
-    if (rebuildRows()) changed = true
+    const rowsChanged = rebuildRows()
 
-    if (!dequal(windowMeta, input.meta)) {
-      windowMeta = input.meta
-      changed = true
-    }
+    const windowMetaChanged = windowMeta !== input.meta && !dequal(windowMeta, input.meta)
+    if (windowMetaChanged) windowMeta = input.meta
 
     controls = input.controls
 
-    if (changed) listeners.forEach((listener) => listener())
+    if (
+      reconciled.changed
+      || messageMetaChanged
+      || partMetaChanged
+      || derivedChanged
+      || rowsChanged
+      || windowMetaChanged
+    ) {
+      listeners.forEach((listener) => listener())
+    }
   }
 
   return {
@@ -198,20 +232,128 @@ export function createMessageStore() {
     beginReplyQuoteRemoval,
     getIds: () => ids,
     getRows: () => rows,
+    getMessageIssues: (): MessageIssues => messageIssues,
+    getLatestMetadata: (): UIMetadata | undefined => latestMetadata,
     getWindowMetadata: () => windowMeta,
     getControls: () => controls,
     getResults: () => results,
     getMessage: (id: string): UIMessage | null => messagesById.get(id) ?? null,
-    getIsLast: (id: string): boolean =>
-      ids.length > 0 && ids[ids.length - 1] === id,
+    getIsLast: (id: string): boolean => ids.length > 0 && ids[ids.length - 1] === id,
     getagentId: (id: string): string | undefined =>
       agentIdFromMetadata(messageMetaByMessage.get(id)),
     getMessageMetadata: (id: string): MessageRecord | undefined =>
       messageMetaByMessage.get(id),
     getMessageMetaMap: (): Map<string, MessageRecord> => messageMetaByMessage,
-    getPartMetadata: (id: string): PartMetadata | undefined =>
-      partMetaByMessage.get(id),
+    getPartMetadata: (id: string): PartMetadata | undefined => partMetaByMessage.get(id),
   }
+}
+
+/** Reconciles incoming messages against cached references, preserving stability. */
+function reconcileMessages(
+  previousIds: string[],
+  previousById: Map<string, UIMessage>,
+  incoming: UIMessage[],
+) {
+  const nextById = new Map<string, UIMessage>()
+  const nextIds: string[] = []
+  const nextResults: UIMessage[] = []
+  let messagesChanged = false
+  let idsChanged = previousIds.length !== incoming.length
+
+  for (let i = 0; i < incoming.length; i++) {
+    const message = incoming[i]!
+    const previous = previousById.get(message.id)
+    const kept = previous && messagesEqual(previous, message) ? previous : message
+    if (kept !== previous) messagesChanged = true
+    if (!idsChanged && previousIds[i] !== message.id) idsChanged = true
+    nextById.set(message.id, kept)
+    nextIds.push(message.id)
+    nextResults.push(kept)
+  }
+
+  const changed = messagesChanged || idsChanged
+  return {
+    changed,
+    idsChanged,
+    ids: idsChanged ? nextIds : previousIds,
+    byId: nextById,
+    results: nextResults,
+  }
+}
+
+/** Extracts the active tail error and ordered warnings, reusing prior snapshot when equal. */
+function computeMessageIssues(
+  ids: string[],
+  metaByMessage: Map<string, MessageRecord>,
+  previous: MessageIssues,
+): MessageIssues {
+  const lastId = ids[ids.length - 1]
+  const error = lastId
+    ? metaByMessage.get(lastId)?.metadata?.error
+    : undefined
+  const tailError = error ? { messageId: lastId!, error } : null
+
+  let warnings: MessageWarningEntry[] | null = null
+  for (let index = ids.length - 1; index >= 0; index--) {
+    const id = ids[index]!
+    const entries = metaByMessage.get(id)?.metadata?.warnings
+    if (!entries?.length) continue
+    warnings ??= []
+    for (let warningIndex = 0; warningIndex < entries.length; warningIndex++) {
+      warnings.push({
+        messageId: id,
+        index: warningIndex,
+        warning: entries[warningIndex]!,
+      })
+    }
+  }
+
+  if (!tailError && !warnings) return EMPTY_MESSAGE_ISSUES
+  const next: MessageIssues = { tailError, warnings: warnings ?? [] }
+  return messageIssuesEqual(previous, next) ? previous : next
+}
+
+function messageIssuesEqual(a: MessageIssues, b: MessageIssues): boolean {
+  if (a === b) return true
+  if (a.tailError?.messageId !== b.tailError?.messageId) return false
+  if (a.tailError?.error !== b.tailError?.error) return false
+  if (a.warnings.length !== b.warnings.length) return false
+  for (let i = 0; i < a.warnings.length; i++) {
+    const left = a.warnings[i]!
+    const right = b.warnings[i]!
+    if (
+      left.messageId !== right.messageId
+      || left.index !== right.index
+      || left.warning !== right.warning
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+/** Finds the latest message usage, preserving the prior wrapper reference when equal. */
+function computeLatestMetadata(
+  ids: string[],
+  metaByMessage: Map<string, MessageRecord>,
+  previous: UIMetadata | undefined,
+): UIMetadata | undefined {
+  let usage: UIMetadata['usage'] | undefined
+  for (let index = ids.length - 1; index >= 0; index--) {
+    const candidate = metaByMessage.get(ids[index]!)?.metadata?.usage
+    if (candidate) {
+      usage = candidate
+      break
+    }
+  }
+  if (!usage) return undefined
+  if (
+    previous
+    && (previous.usage === usage || dequal(previous.usage, usage))
+  ) {
+    return previous
+  }
+  return { usage }
 }
 
 function agentIdFromMetadata(
@@ -227,41 +369,51 @@ function mapWithout<K, V>(map: Map<K, V>, key: K): Map<K, V> {
   return next
 }
 
-/** Performs deep comparison so that consumers don't re-render on unrelated changes. */
+/** Performs reference-first deep comparison so consumers don't re-render on unrelated changes. */
 function stableMap<T>(
   previous: Map<string, T>,
   next: Map<string, T>,
 ): Map<string, T> {
-  const result = new Map<string, T>()
-  let changed = previous.size !== next.size
+  if (previous === next) return previous
+  let result: Map<string, T> | null = previous.size !== next.size
+    ? new Map()
+    : null
+  let index = 0
 
   for (const [id, value] of next) {
     const prior = previous.get(id)
-    const kept = prior !== undefined && dequal(prior, value) ? prior : value
-    if (kept !== prior) changed = true
-    result.set(id, kept)
+    const equal = prior === value || (prior !== undefined && dequal(prior, value))
+    if (!equal && !result) {
+      result = new Map()
+      let copyIndex = 0
+      for (const [prevId] of next) {
+        if (copyIndex++ === index) break
+        result.set(prevId, previous.get(prevId)!)
+      }
+    }
+    if (result) result.set(id, equal ? prior! : value)
+    index++
   }
 
-  return changed ? result : previous
+  return result ?? previous
 }
 
 function messagesEqual(a: UIMessage, b: UIMessage): boolean {
   if (a === b) return true
   if (a.id !== b.id || a.role !== b.role) return false
   if (messageStatus(a) !== messageStatus(b)) return false
+  if (a.parts === b.parts) return true
   if (a.parts.length !== b.parts.length) return false
-  if (a.parts.some((a, i) => !dequal(a, b.parts[i]))) return false
+  // Check from the tail first since streaming deltas mutate the last part.
+  for (let i = a.parts.length - 1; i >= 0; i--) {
+    const prev = a.parts[i]
+    const next = b.parts[i]
+    if (prev === next) continue
+    if (!dequal(prev, next)) return false
+  }
   return true
 }
 
 function messageStatus(message: UIMessage): string | undefined {
   return (message as { status?: string }).status
-}
-
-function arrayEqual(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
-  }
-  return true
 }

@@ -1,6 +1,7 @@
 import { FadingText } from '@/components/ui/fading-text'
 import { useSmoothedText } from '@/hooks/chat/smoothed-text'
-import { expect, spyOn, test } from 'bun:test'
+import { isInCodeBlock, splitAtLastBlock } from '@/lib/markdown/helpers'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { setupReactDom } from '~/tests/setup/dom'
@@ -59,4 +60,35 @@ test('animates each batch and fully reveals a short update during silence', () =
     request.mockRestore()
     cancel.mockRestore()
   }
+})
+
+describe('splitAtLastBlock and isInCodeBlock', () => {
+  test('tracks fence parity without regex allocations', () => {
+    expect(isInCodeBlock('')).toBe(false)
+    expect(isInCodeBlock('```ts\nconst x = 1')).toBe(true)
+    expect(isInCodeBlock('```ts\nconst x = 1\n```')).toBe(false)
+    expect(isInCodeBlock('````')).toBe(true)
+    expect(isInCodeBlock('``````')).toBe(false)
+  })
+
+  test('splits at the last paragraph break outside fenced code blocks', () => {
+    expect(splitAtLastBlock('single paragraph')).toEqual(['', 'single paragraph'])
+    expect(splitAtLastBlock('first\n\nsecond')).toEqual(['first\n\n', 'second'])
+    expect(splitAtLastBlock('intro\n\n```ts\na\n\nb\n\nc')).toEqual([
+      'intro\n\n',
+      '```ts\na\n\nb\n\nc',
+    ])
+    expect(splitAtLastBlock('```ts\na\n\nb')).toEqual(['', '```ts\na\n\nb'])
+    expect(splitAtLastBlock('a\n\n```ts\n1\n\n2\n```\n```js\n3\n\n4')).toEqual([
+      'a\n\n',
+      '```ts\n1\n\n2\n```\n```js\n3\n\n4',
+    ])
+    expect(
+      splitAtLastBlock('a\n\n```ts\n1\n\n2\n```\n\nmiddle\n\n```js\n3\n\n4'),
+    ).toEqual(['a\n\n```ts\n1\n\n2\n```\n\nmiddle\n\n', '```js\n3\n\n4'])
+    expect(splitAtLastBlock('```ts\n1\n```\n\nafter')).toEqual([
+      '```ts\n1\n```\n\n',
+      'after',
+    ])
+  })
 })

@@ -3,22 +3,12 @@ import { attachmentUrlTransform } from '@/lib/markdown/attachment-link'
 import { rehypeBlockSpacing } from '@/lib/markdown/block-spacing'
 import { separateQuoteLines } from '@/lib/markdown/blockquote'
 import { normalizeMathDelimiters } from '@/lib/markdown/helpers'
-import {
-  type MarkdownComponents,
-  remarkCodeMeta,
-  remarkGroup,
-  remarkHighlightQuotes,
-  remarkLiteralHtml,
-  remarkMention,
-  remarkMeta,
-  remarkPreserveIndent,
-  remarkPromoteDisplayMath,
-  remarkSplitImages,
-} from '@/lib/markdown/remark'
+import { type MarkdownComponents, remarkCodeMeta, remarkGroup, remarkHighlightQuotes, remarkLiteralHtml, remarkMention, remarkMeta, remarkPreserveIndent, remarkPromoteDisplayMath, remarkSplitImages } from '@/lib/markdown/remark'
 import { sanitizeSchema } from '@/lib/markdown/sanitize'
 import { cn } from '@/lib/utils'
 import { dedent } from '@cv/core/utils/strings'
 import type React from 'react'
+import { useMemo } from 'react'
 import Markdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize from 'rehype-sanitize'
@@ -35,6 +25,26 @@ import { H2AnchorHash, MarkdownVariants } from './variants'
 
 type MarkdownProps = Parameters<typeof Markdown>[0]
 type RemarkPlugin = NonNullable<MarkdownProps['remarkPlugins']>[number]
+type RehypePlugin = NonNullable<MarkdownProps['rehypePlugins']>[number]
+
+const REMARK_PRESERVE_INDENT_SOFT: RemarkPlugin = [
+  remarkPreserveIndent,
+  { softBreaks: true },
+]
+const REMARK_PRESERVE_INDENT_HARD: RemarkPlugin = [
+  remarkPreserveIndent,
+  { softBreaks: false },
+]
+const REMARK_MATH_DOUBLE: RemarkPlugin = [
+  remarkMath,
+  { singleDollarTextMath: false },
+]
+const BASE_REHYPE_PLUGINS: RehypePlugin[] = [
+  rehypeRaw,
+  [rehypeSanitize, sanitizeSchema],
+  rehypeSlug,
+  rehypeBlockSpacing,
+]
 
 export type MarkdownRendererProps = MarkdownProps & {
   components?: MarkdownComponents
@@ -47,82 +57,90 @@ export type MarkdownRendererProps = MarkdownProps & {
   rehypePlugins?: MarkdownProps['rehypePlugins']
 }
 
-export type MarkdownSurfaceProps = Omit<MarkdownRendererProps, 'children'> &
-  Pick<
-    React.ComponentProps<typeof Surface>,
-    'ref' | 'children' | 'className'
-  > & {
+export type MarkdownSurfaceProps =
+  & Omit<MarkdownRendererProps, 'children'>
+  & Pick<React.ComponentProps<typeof Surface>, 'ref' | 'children' | 'className'>
+  & {
     content?: string
   }
 
 export function MarkdownRenderer({
-  components = {},
+  components,
   enableBreaks,
   enableGroups,
   enableMeta,
   mathMode,
   enableAnchorHashes,
-  remarkPlugins: extraRemarkPlugins = [],
-  rehypePlugins: extraRehypePlugins = [],
+  remarkPlugins: extraRemarkPlugins,
+  rehypePlugins: extraRehypePlugins,
   urlTransform = attachmentUrlTransform,
   children,
   ...props
 }: MarkdownRendererProps) {
   const mathEnabled = !!mathMode && mathMode !== 'off'
-  const markdown = mathEnabled && children
-    ? normalizeMathDelimiters(children)
-    : children
-  const content = markdown ? separateQuoteLines(markdown) : markdown
-  const mathPlugin: RemarkPlugin =
-    mathMode === 'double'
-      ? [remarkMath, { singleDollarTextMath: false }]
+  const content = useMemo(() => {
+    const markdown = mathEnabled && children
+      ? normalizeMathDelimiters(children)
+      : children
+    return markdown ? separateQuoteLines(markdown) : markdown
+  }, [children, mathEnabled])
+
+  const remarkPlugins = useMemo(() => {
+    const mathPlugin: RemarkPlugin = mathMode === 'double'
+      ? REMARK_MATH_DOUBLE
       : remarkMath
-  const remarkPlugins = [
-    [remarkPreserveIndent, { softBreaks: !!enableBreaks }] as RemarkPlugin, // runs first
-    remarkLiteralHtml as RemarkPlugin,
-    remarkToc,
-    remarkSplitImages,
-    remarkCodeMeta,
-    remarkMention, // order matters
-    remarkHighlightQuotes,
-    ...(mathEnabled ? [mathPlugin, remarkPromoteDisplayMath] : []),
-    ...(enableBreaks ? [remarkBreaks] : []),
-    remarkGfm,
-  ]
+    const plugins: RemarkPlugin[] = [
+      enableBreaks ? REMARK_PRESERVE_INDENT_SOFT : REMARK_PRESERVE_INDENT_HARD, // runs first
+      remarkLiteralHtml as RemarkPlugin,
+      remarkToc,
+      remarkSplitImages,
+      remarkCodeMeta,
+      remarkMention, // order matters
+      remarkHighlightQuotes,
+      ...(mathEnabled ? [mathPlugin, remarkPromoteDisplayMath] : []),
+      ...(enableBreaks ? [remarkBreaks] : []),
+      remarkGfm,
+    ]
+    if (enableGroups) plugins.push(remarkGroup)
+    if (enableMeta) plugins.push(remarkMeta)
+    // Extra plugins appended last so they see the fully-processed AST
+    if (extraRemarkPlugins?.length) {
+      plugins.push(...extraRemarkPlugins)
+    }
+    return plugins
+  }, [
+    enableBreaks,
+    enableGroups,
+    enableMeta,
+    mathEnabled,
+    mathMode,
+    extraRemarkPlugins,
+  ])
 
-  const defaultComponents = Object.assign({}, MarkdownVariants.default)
+  const rehypePlugins = useMemo(
+    () =>
+      extraRehypePlugins?.length
+        ? [...BASE_REHYPE_PLUGINS, ...extraRehypePlugins]
+        : BASE_REHYPE_PLUGINS,
+    [extraRehypePlugins],
+  )
 
-  if (enableGroups) {
-    remarkPlugins.push(remarkGroup)
-    defaultComponents['md-group'] = MarkdownGroup
-  }
-
-  if (enableMeta) {
-    remarkPlugins.push(remarkMeta)
-    defaultComponents['md-meta'] = MarkdownMeta
-  }
-
-  if (enableAnchorHashes) {
-    defaultComponents.h2 = (props) => <H2AnchorHash {...props} />
-  }
-
-  // Extra plugins appended last so they see the fully-processed AST
-  remarkPlugins.push(...(extraRemarkPlugins as typeof remarkPlugins))
+  const mergedComponents = useMemo(() => {
+    if (!enableGroups && !enableMeta && !enableAnchorHashes && !components) {
+      return MarkdownVariants.default
+    }
+    const resolved: MarkdownComponents = { ...MarkdownVariants.default }
+    if (enableGroups) resolved['md-group'] = MarkdownGroup
+    if (enableMeta) resolved['md-meta'] = MarkdownMeta
+    if (enableAnchorHashes) resolved.h2 = H2AnchorHash
+    return components ? { ...resolved, ...components } : resolved
+  }, [enableGroups, enableMeta, enableAnchorHashes, components])
 
   return (
     <Markdown
-      components={{
-        ...defaultComponents,
-        ...components,
-      }}
+      components={mergedComponents}
       remarkPlugins={remarkPlugins}
-      rehypePlugins={[
-        rehypeRaw,
-        [rehypeSanitize, sanitizeSchema],
-        rehypeSlug,
-        rehypeBlockSpacing,
-        ...(extraRehypePlugins as []),
-      ]}
+      rehypePlugins={rehypePlugins}
       urlTransform={urlTransform}
       {...props}
     >

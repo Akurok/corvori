@@ -333,76 +333,57 @@ export function useChatError(
     streamStore.getStreamId,
   )
   const store = useMessageStore()
-  const ids = useSyncExternalStore(store.subscribe, store.getIds)
+  const issues = useSyncExternalStore(store.subscribe, store.getMessageIssues)
 
-  // For error propagation
-  const metaByMessage = useSyncExternalStore(
-    store.subscribe,
-    store.getMessageMetaMap,
+  return useMemo(
+    () =>
+      resolveChatError(
+        rawStatus,
+        retryAt,
+        retryError,
+        attempt,
+        streamId,
+        issues,
+        dismissedKeys,
+      ),
+    [rawStatus, retryAt, retryError, attempt, streamId, issues, dismissedKeys],
   )
+}
 
-  return useMemo(() => {
-    if (rawStatus === 'retrying' && retryAt !== undefined) {
-      return new RateLimitError(0, attempt ?? 0, 0, retryAt)
+function resolveChatError(
+  rawStatus: ReturnType<ReturnType<typeof useStreamStore>['getRawStatus']>,
+  retryAt: number | undefined,
+  retryError: string | undefined,
+  attempt: number | undefined,
+  streamId: string | undefined,
+  issues: ReturnType<MessageStore['getMessageIssues']>,
+  dismissedKeys?: ReadonlySet<string>,
+): Error | null {
+  if (rawStatus === 'retrying' && retryAt !== undefined) {
+    return new RateLimitError(0, attempt ?? 0, 0, retryAt)
+  }
+  if (retryError) {
+    const key = `retry:${streamId}:${retryError}`
+    if (!dismissedKeys?.has(key)) {
+      return new ChatError(retryError, 500, key)
     }
-    if (retryError) {
-      const key = `retry:${streamId}:${retryError}`
-      if (!dismissedKeys?.has(key)) {
-        return new ChatError(retryError, 500, key)
-      }
-    }
+  }
 
-    const lastId = ids[ids.length - 1]
-    const error = lastId
-      ? metaByMessage.get(lastId)?.metadata?.error
-      : undefined
+  if (issues.tailError) {
+    const { messageId, error } = issues.tailError
+    const key = `error:${messageId}:${error}`
+    if (!dismissedKeys?.has(key)) return new ChatError(error, 500, key)
+  }
 
-    if (error) {
-      const key = `error:${lastId}:${error}`
-      if (!dismissedKeys?.has(key)) return new ChatError(error, 500, key)
-    }
+  for (const { messageId, index, warning } of issues.warnings) {
+    const key = `${messageId}:${index}:${warning}`
+    if (!dismissedKeys?.has(key)) return new ChatWarning(warning, key)
+  }
 
-    for (let index = ids.length - 1; index >= 0; index--) {
-      const id = ids[index]
-      const warnings = metaByMessage.get(id)?.metadata?.warnings ?? []
-
-      for (const [warningIndex, warning] of warnings.entries()) {
-        const key = `${id}:${warningIndex}:${warning}`
-        if (!dismissedKeys?.has(key)) return new ChatWarning(warning, key)
-      }
-    }
-
-    return null
-  }, [
-    rawStatus,
-    retryAt,
-    retryError,
-    attempt,
-    streamId,
-    ids,
-    metaByMessage,
-    dismissedKeys,
-  ])
+  return null
 }
 
 export function useChatMetadata(): UIMetadata | undefined {
   const store = useMessageStore()
-  const ids = useSyncExternalStore(store.subscribe, store.getIds)
-  const metaByMessage = useSyncExternalStore(
-    store.subscribe,
-    store.getMessageMetaMap,
-  )
-  const usage = findLatestUsage(ids, metaByMessage)
-
-  return usage ? { usage } : undefined
-}
-
-function findLatestUsage(
-  ids: string[],
-  metaByMessage: Map<string, { metadata?: { usage?: UIMetadata['usage'] } }>,
-): UIMetadata['usage'] | undefined {
-  for (let index = ids.length - 1; index >= 0; index--) {
-    const usage = metaByMessage.get(ids[index])?.metadata?.usage
-    if (usage) return usage
-  }
+  return useSyncExternalStore(store.subscribe, store.getLatestMetadata)
 }
