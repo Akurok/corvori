@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { shouldSuppressLogLine } from '~/scripts/runner/logs'
-import { ProcessManager, bun } from '~/scripts/runner/processes'
+import { bun, ProcessManager } from '~/scripts/runner/processes'
 
 let root: string
 let manager: ProcessManager
@@ -46,7 +46,11 @@ test.skipIf(process.platform === 'win32')(
         '--no-env-file',
         '-e',
         `process.on('SIGTERM', () => {})
-         const worker = Bun.spawn(${JSON.stringify(bun('--no-env-file', '-e', service('frontend worker', 'SIGTERM')))}, { stdout: 'inherit' })
+         const worker = Bun.spawn(${
+           JSON.stringify(
+             bun('--no-env-file', '-e', service('frontend worker', 'SIGTERM')),
+           )
+         }, { stdout: 'inherit' })
          await worker.exited`,
       ),
     )
@@ -75,7 +79,9 @@ test.skipIf(process.platform === 'win32')(
       'sidecar',
     ])
     expect(await Promise.all(children.map((child) => child.exited))).toEqual([
-      0, 0, 0,
+      0,
+      0,
+      0,
     ])
   },
 )
@@ -131,6 +137,81 @@ test.skipIf(process.platform === 'win32')(
   15_000,
 )
 
+test.skipIf(process.platform === 'win32')(
+  'stops parallel processes alongside ordered phases without blocking backend drain',
+  async () => {
+    const slowUi = await manager.spawn(
+      'convex-dashboard',
+      bun(
+        '--no-env-file',
+        '-e',
+        `import { appendFileSync } from 'node:fs'
+         process.on('SIGTERM', () => {
+           setTimeout(() => {
+             appendFileSync('shutdown-order', 'dashboard\\n')
+             process.exit(0)
+           }, 300)
+         })
+         setInterval(() => {}, 1000)
+         console.log('ready')`,
+      ),
+      { shutdown: { parallel: true } },
+    )
+    const frontend = await manager.spawn(
+      'vite-dev',
+      bun('--no-env-file', '-e', service('frontend', 'SIGTERM')),
+    )
+    const backend = await manager.spawn(
+      'convex-backend',
+      bun('--no-env-file', '-e', service('backend', 'SIGINT')),
+      { shutdown: { order: 1, signal: 'SIGINT', leaderOnly: true } },
+    )
+    const sidecar = await manager.spawn(
+      'sidecar',
+      bun('--no-env-file', '-e', service('sidecar', 'SIGTERM')),
+      { shutdown: { order: 2, leaderOnly: true } },
+    )
+    const children = [slowUi, frontend, backend, sidecar]
+    await Promise.all(children.map((child) => child.waitForLine('ready', 3000)))
+
+    await manager.stopAll()
+
+    const order = (await readFile(join(root, 'shutdown-order'), 'utf8'))
+      .trim()
+      .split('\n')
+    expect(order).toEqual(['frontend', 'backend', 'sidecar', 'dashboard'])
+  },
+)
+
+test.skipIf(process.platform === 'win32')(
+  'reaps a lingering descendant holding stdout open after a leaderOnly process exits',
+  async () => {
+    const holder = bun(
+      '--no-env-file',
+      '-e',
+      `setInterval(() => {}, 1000)
+       console.log('holder-ready')`,
+    )
+    const backend = await manager.spawn(
+      'convex-backend',
+      bun(
+        '--no-env-file',
+        '-e',
+        `Bun.spawn(${JSON.stringify(holder)}, { stdout: 'inherit' })
+         process.on('SIGINT', () => process.exit(0))
+         setInterval(() => {}, 1000)`,
+      ),
+      { shutdown: { order: 1, signal: 'SIGINT', leaderOnly: true } },
+    )
+    await backend.waitForLine('holder-ready', 3000)
+
+    const started = performance.now()
+    await manager.stopAll()
+    expect(performance.now() - started).toBeLessThan(3000)
+    expect(await backend.exited).toBe(0)
+  },
+)
+
 test('filters only expected Convex drain messages during shutdown', () => {
   const options = {
     filterLogs: true,
@@ -160,5 +241,33 @@ test('filters only expected Convex drain messages during shutdown', () => {
   ).toBe(false)
   expect(
     shouldSuppressLogLine("thread 'isolate' panicked at runtime", options),
+  ).toBe(false)
+})
+
+test('filters skipped past cron runs only during Convex startup', () => {
+  const options = {
+    filterLogs: true,
+    mode: 'dev',
+    name: 'convex-backend',
+    startingUp: true,
+  } as const
+  const skipped =
+    "2026-12-17T15:48:33.326864Z ERROR application::cron_jobs: Skipping 16 run(s) of cron job 'reconcile MCP runtimes' because multiple scheduled runs are in the past"
+
+  expect(shouldSuppressLogLine(skipped, options)).toBe(true)
+  expect(
+    shouldSuppressLogLine(skipped, { ...options, startingUp: false }),
+  ).toBe(false)
+  expect(
+    shouldSuppressLogLine(skipped, { ...options, filterLogs: false }),
+  ).toBe(false)
+  expect(shouldSuppressLogLine(skipped, { ...options, name: 'sidecar' })).toBe(
+    false,
+  )
+  expect(
+    shouldSuppressLogLine(
+      "2026-12-17T15:48:33.326864Z ERROR application::cron_jobs: Cron job 'reconcile MCP runtimes' failed",
+      options,
+    ),
   ).toBe(false)
 })

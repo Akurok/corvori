@@ -4,6 +4,7 @@ import { error } from '../errors'
 import { sidecarRequest } from './sidecarTransport'
 
 const DEFAULT_SIDECAR_URL = 'http://localhost:3212'
+const DEFAULT_SIDECAR_GET_TIMEOUT_MS = 10_000
 
 export function sidecarUrl(): string {
   return process.env.SIDECAR_URL || DEFAULT_SIDECAR_URL
@@ -29,8 +30,14 @@ export async function postSidecar<T>(
   return (await response.json()) as T
 }
 
-export async function getSidecar<T>(path: string): Promise<T> {
-  const response = await fetch(`${sidecarUrl()}${path}`, sidecarRequest())
+export async function getSidecar<T>(
+  path: string,
+  signal: AbortSignal = AbortSignal.timeout(DEFAULT_SIDECAR_GET_TIMEOUT_MS),
+): Promise<T> {
+  const response = await fetch(
+    `${sidecarUrl()}${path}`,
+    sidecarRequest({ signal }),
+  )
 
   if (!response.ok) await sidecarError(response)
 
@@ -44,7 +51,12 @@ export async function sidecarDefaultShell(): Promise<string | undefined> {
   if (defaultShell) return defaultShell
 
   try {
-    const response = await fetch(`${sidecarUrl()}/shell/info`, sidecarRequest())
+    const response = await fetch(
+      `${sidecarUrl()}/shell/info`,
+      sidecarRequest({
+        signal: AbortSignal.timeout(DEFAULT_SIDECAR_GET_TIMEOUT_MS),
+      }),
+    )
     if (!response.ok) return undefined
     const { shell } = (await response.json()) as { shell?: string }
     defaultShell = shell
@@ -101,8 +113,9 @@ function parseSseFrame(raw: string): ShellStreamEvent | null {
   for (const line of raw.split('\n')) {
     if (line.startsWith(':')) continue
     if (line.startsWith('event:')) event = line.slice(6).trim()
-    else if (line.startsWith('data:'))
+    else if (line.startsWith('data:')) {
       data.push(line.slice(5).replace(/^ /, ''))
+    }
   }
   return data.length ? { event, data: data.join('\n') } : null
 }

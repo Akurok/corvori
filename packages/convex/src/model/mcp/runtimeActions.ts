@@ -18,11 +18,17 @@ type Reconciliation = {
   remaining: Map<string, McpRuntimeStatus>
 }
 
+const DISCONNECT_TIMEOUT_MS = 10_000
+
 /** Retries journaled revocation independently of the settings request. */
 export async function cleanup(ctx: ActionCtx, args: McpCleanupArgs) {
   const row = await ctx.runQuery(internal.mcp._cleanup, args)
   if (!row) return
-  await postSidecar('/mcp-ext/disconnect', { scope: row.scope })
+  await postSidecar(
+    '/mcp-ext/disconnect',
+    { scope: row.scope },
+    AbortSignal.timeout(DISCONNECT_TIMEOUT_MS),
+  )
   await ctx.runMutation(internal.mcp._cleanupDone, args)
 }
 
@@ -48,7 +54,11 @@ export async function reconcile(ctx: ActionCtx): Promise<void> {
   )
   await Promise.all(
     [...reconciliation.remaining.values()].map((status) =>
-      postSidecar('/mcp-ext/disconnect', { scope: status.scope })
+      postSidecar(
+        '/mcp-ext/disconnect',
+        { scope: status.scope },
+        AbortSignal.timeout(DISCONNECT_TIMEOUT_MS),
+      )
     ),
   )
 }

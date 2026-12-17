@@ -3,11 +3,12 @@ import { constants } from 'node:os'
 import type { Readable } from 'node:stream'
 
 import type { RunnerMode } from './config'
-import { type LogSink, createLogSink } from './logs'
+import { createLogSink, type LogSink } from './logs'
 
 export type ManagedProcess = {
   exit: Promise<number>
   exited: Promise<number>
+  finishStartup(): void
   kill(signal?: NodeJS.Signals): void
   name: string
   pid: number | undefined
@@ -18,6 +19,7 @@ type ShutdownOptions = {
   order?: number
   signal?: NodeJS.Signals
   leaderOnly?: boolean
+  parallel?: boolean
 }
 
 type SpawnOptions = {
@@ -55,8 +57,8 @@ export class ProcessManager {
 
     const shutdown = options.shutdown ?? {}
     const env = withColorEnvironment({ ...this.options.env, ...options.env })
-    const detached =
-      Boolean(this.options.isolateProcessGroups) && process.platform !== 'win32'
+    const detached = Boolean(this.options.isolateProcessGroups)
+      && process.platform !== 'win32'
     const child = spawn(cmd[0]!, cmd.slice(1), {
       cwd: options.cwd ?? this.options.cwd,
       detached,
@@ -64,6 +66,10 @@ export class ProcessManager {
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const exit = waitForExit(child)
+    let leaderExited = false
+    void exit.finally(() => {
+      leaderExited = true
+    })
 
     const outputDone = Promise.allSettled([
       routeOutput(child.stdout, process.stdout, sink, 'stdout'),
@@ -73,14 +79,24 @@ export class ProcessManager {
     const managed: ManagedProcess = {
       exit,
       exited: exit.finally(async () => {
-        await outputDone
+        if (this.shutdown && detached && shutdown.leaderOnly) {
+          await reapLingeringOutputGroup(child, outputDone)
+        } else {
+          await outputDone
+        }
         await sink.close().finally(() => this.processes.delete(managed))
       }),
+      finishStartup() {
+        sink.finishStartup()
+      },
       kill(signal = shutdown.signal ?? 'SIGTERM') {
         sink.startShutdown()
-        const signalGroup =
-          detached && (!shutdown.leaderOnly || signal === 'SIGKILL')
-        signalChild(child, signal, signalGroup)
+        const signalGroup = detached
+          && (!shutdown.leaderOnly || leaderExited || signal === 'SIGKILL')
+        const targetSignal = leaderExited && shutdown.leaderOnly && signal !== 'SIGKILL'
+          ? 'SIGTERM'
+          : signal
+        signalChild(child, targetSignal, signalGroup)
       },
       name,
       pid: child.pid,
@@ -121,6 +137,22 @@ export class ProcessManager {
 
   private async stopInOrder(consoleInterrupted: boolean) {
     const children = [...this.processes]
+    const parallel = children.filter(([, options]) => options.parallel)
+    const ordered = children.filter(([, options]) => !options.parallel)
+
+    const [parallelResults] = await Promise.all([
+      Promise.allSettled(
+        parallel.map(([child]) => stopProcess(child, consoleInterrupted)),
+      ),
+      this.stopOrdered(ordered, consoleInterrupted),
+    ])
+    warnRejected(parallelResults)
+  }
+
+  private async stopOrdered(
+    children: [ManagedProcess, ShutdownOptions][],
+    consoleInterrupted: boolean,
+  ) {
     const orders = new Set(children.map(([, options]) => options.order ?? 0))
     for (const order of [...orders].sort((a, b) => a - b)) {
       const group = children.filter(
@@ -129,9 +161,7 @@ export class ProcessManager {
       const results = await Promise.allSettled(
         group.map(([child]) => stopProcess(child, consoleInterrupted)),
       )
-      for (const result of results) {
-        if (result.status === 'rejected') console.warn(result.reason)
-      }
+      warnRejected(results)
     }
   }
 
@@ -139,8 +169,9 @@ export class ProcessManager {
     await Promise.race(
       processes.map(async (child) => {
         const code = await child.exit
-        if (!this.shutdown)
+        if (!this.shutdown) {
           throw new Error(`${child.name} exited with code ${code}`)
+        }
       }),
     )
   }
@@ -180,13 +211,31 @@ function signalChild(
     try {
       process.kill(-child.pid, signal)
     } catch (error) {
-      const groupExited =
-        error instanceof Error && 'code' in error && error.code === 'ESRCH'
+      const groupExited = error instanceof Error && 'code' in error
+        && error.code === 'ESRCH'
       if (!groupExited) throw error
     }
   } else {
     child.kill(signal)
   }
+}
+
+function warnRejected(results: PromiseSettledResult<unknown>[]) {
+  for (const result of results) {
+    if (result.status === 'rejected') console.warn(result.reason)
+  }
+}
+
+/** Terminates surviving descendants holding stdio pipes open after a leaderOnly process exits. */
+async function reapLingeringOutputGroup(
+  child: ChildProcess,
+  outputDone: Promise<unknown>,
+) {
+  if (await finishesWithin(outputDone, 250)) return
+  signalChild(child, 'SIGTERM', true)
+  if (await finishesWithin(outputDone, 500)) return
+  signalChild(child, 'SIGKILL', true)
+  await outputDone
 }
 
 async function stopProcess(child: ManagedProcess, consoleInterrupted: boolean) {
@@ -310,10 +359,12 @@ async function waitForLine(
       finishesWithin(promise, timeoutMs).then((matched) => ({ matched })),
       child.exit.then((code) => ({ code })),
     ])
-    if ('code' in result)
+    if ('code' in result) {
       throw new Error(`${child.name} exited with code ${result.code}`)
-    if (!result.matched)
+    }
+    if (!result.matched) {
       throw new Error(`Timed out waiting for log line: ${text}`)
+    }
   } finally {
     unsubscribe()
     resolve()

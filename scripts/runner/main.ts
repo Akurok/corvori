@@ -150,6 +150,7 @@ async function start(
   await buildFrontendIfNeeded(manager, config, { force: options.forceBuild })
 
   const preview = await startFrontend(config, manager)
+  backend.finishStartup()
   await manager.waitForAnyExit([sidecar, backend, preview])
 }
 
@@ -181,6 +182,7 @@ async function dev(
   await deployWithMigrations(manager, config)
   const convexDev = await startConvexDev(manager, config)
   const vite = await startFrontend(config, manager)
+  backend.finishStartup()
 
   await manager.waitForAnyExit([sidecar, backend, convexDev, vite])
 }
@@ -271,18 +273,23 @@ async function restartDashboard(manager: ProcessManager, config: RunnerConfig) {
 }
 
 async function startDashboard(manager: ProcessManager, config: RunnerConfig) {
-  const dashboard = await manager.spawn('convex-dashboard', [
-    'docker',
-    'run',
-    '--rm',
-    '--name',
-    config.convexDashboardContainer,
-    '-p',
-    `127.0.0.1:${config.convexDashboardPort}:6791`,
-    '-e',
-    `NEXT_PUBLIC_DEPLOYMENT_URL=${browserOrigins(config).convexUrl}`,
-    config.convexDashboardImage,
-  ])
+  const dashboard = await manager.spawn(
+    'convex-dashboard',
+    [
+      'docker',
+      'run',
+      '--rm',
+      '--name',
+      config.convexDashboardContainer,
+      '-p',
+      `127.0.0.1:${config.convexDashboardPort}:6791`,
+      '-e',
+      `NEXT_PUBLIC_DEPLOYMENT_URL=${browserOrigins(config).convexUrl}`,
+      config.convexDashboardImage,
+    ],
+    // Tear down the dev UI container alongside backend/sidecar instead of gating them.
+    { shutdown: { parallel: true } },
+  )
   console.log(`Started Convex dashboard (pid ${dashboard.pid})`)
 
   try {

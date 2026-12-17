@@ -1,17 +1,10 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
-import {
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getConfig, projectRoot } from '~/scripts/runner/config'
-import { ProcessManager, bun, output } from '~/scripts/runner/processes'
+import { bun, output, ProcessManager } from '~/scripts/runner/processes'
 import { startSidecar } from '~/scripts/runner/sidecar'
 import { resolveNodeBinary, sidecarBuildEntry } from '~/scripts/sidecar'
 
@@ -48,6 +41,7 @@ async function createFixture() {
   }
 
   const workers = [
+    'embedding-worker.ts',
     'eval/worker.ts',
     'exec/script-worker.ts',
     'mcp/external/stdio-supervisor.ts',
@@ -136,7 +130,9 @@ test('rejects a failed build without starting an existing stale bundle', async (
   await mkdir(join(staleEntry, '..'), { recursive: true })
   await writeFile(
     staleEntry,
-    `require('node:fs').writeFileSync(${JSON.stringify(join(root, 'started.json'))}, '{}')`,
+    `require('node:fs').writeFileSync(${
+      JSON.stringify(join(root, 'started.json'))
+    }, '{}')`,
   )
 
   await expect(startSidecar(manager, config())).rejects.toThrow(

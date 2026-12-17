@@ -36,6 +36,7 @@ import { cancelChatGPTSignIn, chatGPTModels, chatGPTResponses, chatGPTStatus, di
 import { sessionFileRoutes } from './session-files/routes'
 import { backgroundShell, checkSandboxLaunch, inspectShellRetry, killSessionShell, killShell, listShell, pollShell, resizeShell, shellInfo, shellStdin, startSandboxShell, startShell, streamShell } from './shell/handlers'
 import { killAllShellJobs } from './shell/registry'
+import { shutdownSidecar } from './shutdown'
 import { toolkitRoutes } from './toolkits/routes'
 import { updateStatus } from './update/status'
 
@@ -295,24 +296,15 @@ if (import.meta.main) {
     process.on(signal, () => {
       if (shuttingDown) return
       shuttingDown = true
-      killAllShellJobs()
-      void mcpRegistry
-        .close()
-        .then(() =>
-          Promise.all([
-            drainMcpOperations(),
-            drainEvaluations(),
-            drainCells(),
-            shutdownEmbeddings(),
-          ])
-        )
-        .then(
-          () => server.close(() => process.exit(0)),
-          () => {
-            console.error('Sidecar shutdown cleanup failed')
-            server.close(() => process.exit(1))
-          },
-        )
+      void shutdownSidecar({
+        server,
+        killShellJobs: killAllShellJobs,
+        closeMcpRegistry: () => mcpRegistry.close(),
+        drainMcpOperations,
+        drainEvaluations,
+        drainCells,
+        shutdownEmbeddings,
+      }).then((exitCode) => process.exit(exitCode))
     })
   }
 }

@@ -3,10 +3,7 @@ import type { McpProgress } from '@cv/core/types/mcp-operation'
 import type { McpProtocolRequest } from '@cv/core/types/mcp-protocol'
 import { mcpResult } from '@cv/core/types/mcp-result'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import {
-  StreamableHTTPClientTransport,
-  StreamableHTTPError,
-} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { createHash, randomUUID } from 'node:crypto'
 
@@ -223,7 +220,8 @@ export class McpRegistry {
       client.onerror = (error) => {
         if (entry.status.state !== 'connected') return
         if (httpSessionExpired(client, error)) {
-          markLost(entry, 'The remote MCP session expired. Previous server state is unavailable.')
+          markLost(entry,
+            'The remote MCP session expired. Previous server state is unavailable.')
           void client.close().catch(() => {})
           return
         }
@@ -413,6 +411,7 @@ export class McpRegistry {
   async disconnect(
     scope: McpRuntimeScope,
     reason = 'MCP connection disconnected',
+    closeTimeoutMs?: number,
   ) {
     this.retired.set(scope.key, Date.now())
     const entry = this.entries.get(scope.key)
@@ -422,7 +421,7 @@ export class McpRegistry {
     entry.status.reason = reason
     entry.startup.abort(new Error(reason))
     await entry.connecting.catch(() => {})
-    await entry.client?.close()
+    if (entry.client) await closeClient(entry.client, closeTimeoutMs)
     entry.status.state = 'closed'
     this.entries.delete(scope.key)
   }
@@ -449,13 +448,13 @@ export class McpRegistry {
     return false
   }
 
-  async close() {
+  async close(timeoutMs = 2_000) {
     this.shuttingDown = true
     const scopes = [...this.entries.values()].map(
       (entry) => entry.status.scope,
     )
     const results = await Promise.allSettled(
-      scopes.map((scope) => this.disconnect(scope, 'Server shutting down')),
+      scopes.map((scope) => this.disconnect(scope, 'Server shutting down', timeoutMs)),
     )
     const failures = results.filter((result) => result.status === 'rejected')
     if (failures.length) {
@@ -503,6 +502,28 @@ function httpSessionExpired(client: Client, error: Error) {
     && !!transport.sessionId
     && error instanceof StreamableHTTPError
     && error.code === 404
+}
+
+/** Closes an MCP client within an optional shutdown budget so slow remotes cannot stall exit. */
+async function closeClient(client: Client, timeoutMs?: number) {
+  const closing = client.close()
+  if (timeoutMs === undefined) {
+    await closing
+    return
+  }
+  void closing.catch(() => {})
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      closing,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+        timer.unref?.()
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export const mcpRegistry = new McpRegistry()
