@@ -16,6 +16,8 @@ import {
   notificationsClient,
 } from './notifications-client'
 
+const markdownPreview = '# A draft\n\n*An introduction…*\n\n---\n\n## Prologue'
+
 /** Exercises notification delivery and request state changes. */
 export function NotificationsFixture() {
   const [path, navigate] = useLocation()
@@ -29,6 +31,11 @@ export function NotificationsFixture() {
             Notify other session
           </button>
           <button onClick={() => addActivity()}>Notify activity</button>
+          <button
+            onClick={() => addActivity(undefined, markdownPreview)}
+          >
+            Notify Markdown
+          </button>
           <button
             onClick={() =>
               addActivity('removed-run' as Id<'scheduledTaskRuns'>)

@@ -13,7 +13,7 @@ import { useActiveSession, useActiveSessionId } from '@/hooks/chat/session'
 import { useKeyboardViewport } from '@/hooks/keyboard-inset'
 import { toastError } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
-import { useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import { type AgentItem, AgentItemLabel } from './agent-combobox'
 import { PickerFooter } from './picker/footer'
@@ -38,7 +38,6 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
   const keyboard = useKeyboardViewport()
   const [trackedSessionId, setTrackedSessionId] = useState(activeSessionId)
   const [open, setOpen] = useState(false)
-  const [openVersion, setOpenVersion] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
   const [pane, setPane] = useState<PickerPane>('agents')
   const [showAll, setShowAll] = useState(false)
@@ -82,25 +81,42 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
     }
     if (nextOpen) {
       setPane('agents')
-      setOpenVersion((version) => version + 1)
       agentList.reset()
       modelList.reset()
     }
     setOpen(nextOpen)
   }
 
-  function choose(entry: PickerEntry) {
-    if (changing) return
+  const chooseStateRef = useRef({
+    changing,
+    modelLocked,
+    selectedId,
+    selectAgent: agentPicker.select,
+    setModel: modelSettings.setModel,
+  })
+  useLayoutEffect(() => {
+    chooseStateRef.current = {
+      changing,
+      modelLocked,
+      selectedId,
+      selectAgent: agentPicker.select,
+      setModel: modelSettings.setModel,
+    }
+  })
+
+  const choose = useCallback((entry: PickerEntry) => {
+    const current = chooseStateRef.current
+    if (current.changing) return
     const { kind, ref } = entry.identity
-    if (kind === 'model' && modelLocked) return
+    if (kind === 'model' && current.modelLocked) return
     setChanging(kind)
     const selection = kind === 'agent'
-      ? agentPicker.select(ref === selectedId ? '' : ref)
-      : modelSettings.setModel(ref)
+      ? current.selectAgent(ref === current.selectedId ? '' : ref)
+      : current.setModel(ref)
     void selection
       .catch((error) => toastError(error, `Could not select the ${kind}`))
       .finally(() => setChanging(undefined))
-  }
+  }, [])
 
   const trigger = (
     <RippleButton
@@ -126,7 +142,6 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
         modelButtonRef={modelButtonRef}
       />
       <PickerPanes
-        key={openVersion}
         compact={singlePane}
         showModels={showingModels}
         agents={
@@ -174,7 +189,7 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
         <Sheet.Content
           side='bottom'
           aria-label='Composer picker'
-          className='composer-picker-surface gap-0 rounded-t-2xl pb-[env(safe-area-inset-bottom)]'
+          className='gap-0 rounded-t-2xl pb-[env(safe-area-inset-bottom)]'
           finalFocus={triggerRef}
           initialFocus={false}
           showCloseButton={false}
@@ -208,7 +223,7 @@ export function ChatAgentPicker({ className, fallbackAgent }: ChatAgentPickerPro
         }}
         finalFocus={triggerRef}
         className={cn(
-          'composer-picker-surface h-[min(31rem,var(--available-height,31rem))] gap-0 overflow-hidden rounded-2xl p-0',
+          'h-[min(31rem,var(--available-height,31rem))] gap-0 overflow-hidden rounded-2xl p-0',
           collapsed ? 'w-97.5' : 'w-170',
         )}
       >

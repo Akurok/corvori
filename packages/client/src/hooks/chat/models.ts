@@ -12,13 +12,15 @@ export type ModelsConfig = {
   isLoading: boolean
 }
 
+const EMPTY_MODELS: UIModel[] = []
+
 export function useModels(): ModelsConfig {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const data = useCachedQuery((api as any).models.list) as
     | UIModelConfig
     | undefined
   return {
-    models: data?.models ?? [],
+    models: data?.models ?? EMPTY_MODELS,
     isLoading: data === undefined,
   }
 }

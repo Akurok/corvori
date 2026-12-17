@@ -51,17 +51,19 @@ export function OverlayScrollbar({
   const scrollable = maxScroll > 1 && geo.trackHeight > 0
   const thumbHeight = scrollable
     ? Math.min(
-        geo.trackHeight,
-        Math.max(
-          MIN_THUMB,
-          geo.trackHeight * (geo.viewport / geo.scrollHeight),
-        ),
-      )
+      geo.trackHeight,
+      Math.max(
+        MIN_THUMB,
+        geo.trackHeight * (geo.viewport / geo.scrollHeight),
+      ),
+    )
     : 0
   const travel = geo.trackHeight - thumbHeight
   const thumbTop = maxScroll > 0 ? (geo.scrollY / maxScroll) * travel : 0
 
-  useEffect(() => () => { dragCleanupRef.current?.() }, []) // prettier-ignore
+  useEffect(() => () => {
+    dragCleanupRef.current?.()
+  }, []) // prettier-ignore
 
   useEffect(() => {
     if (viewportRef) {
@@ -171,11 +173,11 @@ export function OverlayScrollbar({
   const viewportHeight = viewportRef ? `${geo.viewport}px` : '100dvh'
 
   return (
-    <div className="pointer-events-none sticky top-0 z-20 h-0 shrink-0">
+    <div className='pointer-events-none sticky top-0 z-20 h-0 shrink-0'>
       <div
         ref={trackRef}
-        data-slot="overlay-scrollbar"
-        aria-hidden="true"
+        data-slot='overlay-scrollbar'
+        aria-hidden='true'
         onPointerDown={onTrackPointerDown}
         onPointerEnter={poke}
         className={cn(
@@ -185,7 +187,7 @@ export function OverlayScrollbar({
         style={{ height: `max(0px, ${viewportHeight} - var(--spacing) * 2)` }}
       >
         <div
-          data-slot="overlay-scrollbar-thumb"
+          data-slot='overlay-scrollbar-thumb'
           onPointerDown={onThumbPointerDown}
           className={cn(
             'bg-primary absolute right-0 w-1 touch-none rounded-full transition-[opacity,width] duration-150 group-hover:w-2',
@@ -226,13 +228,20 @@ function useScrollGeometry(
     let raf = 0
     const measure = () => {
       raf = 0
-      setGeo({
+      const next: Geometry = {
         scrollY: readScrollTop(scroller),
-        scrollHeight:
-          viewport?.scrollHeight ?? document.documentElement.scrollHeight,
+        scrollHeight: viewport?.scrollHeight ?? document.documentElement.scrollHeight,
         viewport: viewport?.clientHeight ?? window.innerHeight,
         trackHeight: trackRef.current?.clientHeight ?? 0,
-      })
+      }
+      setGeo((prev) =>
+        prev.scrollY === next.scrollY
+          && prev.scrollHeight === next.scrollHeight
+          && prev.viewport === next.viewport
+          && prev.trackHeight === next.trackHeight
+          ? prev
+          : next
+      )
     }
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(measure)

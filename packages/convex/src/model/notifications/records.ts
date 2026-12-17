@@ -1,6 +1,7 @@
 import { MAX_NOTIFICATION_PREVIEW_CHARS, MAX_READ_NOTIFICATIONS, MAX_UNREAD_NOTIFICATIONS } from '@cv/core/limits'
 import type { AskToolInput } from '@cv/core/types'
 import { isPendingAskPart } from '@cv/core/utils/ask'
+import { limitMarkdownPreview } from '@cv/core/utils/markdown-preview'
 import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 
 import { internal } from '../../_generated/api'
@@ -27,10 +28,14 @@ type NotificationEvent = {
   request?: NotificationRequest
 }
 
-/** Bounds Markdown previews while preserving line breaks and indentation. */
-export function notificationPreview(value: string, fallback: string): string {
+/** Bounds Markdown previews while preserving formatting. */
+export function notificationPreview(
+  value: string,
+  fallback: string,
+  length = MAX_NOTIFICATION_PREVIEW_CHARS,
+): string {
   const markdown = value.replace(/^\s*\n/, '').trimEnd()
-  return (markdown || fallback).slice(0, MAX_NOTIFICATION_PREVIEW_CHARS)
+  return limitMarkdownPreview(markdown || fallback, length) || fallback
 }
 
 /** Previews the last nonblank text part of the triggering message. */
@@ -40,10 +45,11 @@ export function notificationPreviewFromParts(
 ): string {
   for (let index = parts.length - 1; index >= 0; index--) {
     const part = parts[index]
-    if (isTextPart(part) && part.text.trim())
+    if (isTextPart(part) && part.text.trim()) {
       return notificationPreview(part.text, fallback)
+    }
   }
-  return fallback.slice(0, MAX_NOTIFICATION_PREVIEW_CHARS)
+  return notificationPreview('', fallback)
 }
 
 /** Notifies every session member except the human sender. */
@@ -181,14 +187,14 @@ export async function notifyQuestions(
 function questionPreview(input: AskToolInput) {
   const questions = Array.isArray(input?.questions) ? input.questions : []
   const first = questions[0]?.question
+  const suffix = questions.length > 1 ? ` (${questions.length} questions)` : ''
   const preview = notificationPreview(
     typeof first === 'string' ? first : '',
     'Answer needed',
+    MAX_NOTIFICATION_PREVIEW_CHARS - suffix.length,
   )
-  const suffix = questions.length > 1 ? ` (${questions.length} questions)` : ''
-  return (
-    preview.slice(0, MAX_NOTIFICATION_PREVIEW_CHARS - suffix.length) + suffix
-  )
+  if (suffix && preview.includes('\n')) return `${preview}\n\n${suffix.trimStart()}`
+  return preview + suffix
 }
 
 /** Persists one notification snapshot for each eligible session member. */

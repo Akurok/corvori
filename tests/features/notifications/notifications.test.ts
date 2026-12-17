@@ -39,6 +39,16 @@ describe('notification previews', () => {
     expect(notificationPreview('x'.repeat(200), 'fallback')).toHaveLength(140)
   })
 
+  test('shortens text inside emphasis and links without losing their delimiters', () => {
+    expect(notificationPreview('**Title**\n\n*A long subtitle*', '', 17)).toBe(
+      '**Title**\n\n*A long subt…*',
+    )
+    const reference = 'Read [this long title][doc]\n\n[doc]: https://example.com'
+    expect(notificationPreview(reference, '', 16)).toBe(
+      'Read [this long…][doc]\n\n[doc]: https://example.com',
+    )
+  })
+
   test('uses the last nonblank text part and a textless fallback', () => {
     expect(
       notificationPreviewFromParts([

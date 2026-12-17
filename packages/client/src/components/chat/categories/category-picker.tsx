@@ -10,13 +10,21 @@ import type { CategoryEditorState } from './category-editor'
 const UNCATEGORIZED = 'uncategorized'
 const searchLabel = 'Search or create categories'
 
+type ComboboxProps = React.ComponentProps<typeof Combobox>
+type ComboboxContentProps = React.ComponentProps<typeof Combobox.Content>
+
 type CategoryPickerProps = {
   categories: (PickerOrganization['categories'][number] & { draft?: boolean })[]
   value?: string
   onChange: (categoryId: string | null) => void
   onCreate: (name: string) => Promise<void>
   onEdit: (state: CategoryEditorState) => void
-  trigger: React.ReactNode
+  trigger?: React.ReactNode
+  open?: boolean
+  onOpenChange?: ComboboxProps['onOpenChange']
+  onOpenChangeComplete?: ComboboxProps['onOpenChangeComplete']
+  anchor?: ComboboxContentProps['anchor']
+  finalFocus?: ComboboxContentProps['finalFocus']
 }
 
 type CategorySnapshot = Pick<CategoryPickerProps, 'categories' | 'value'>
@@ -28,16 +36,22 @@ export function CategoryPicker({
   onCreate,
   onEdit,
   trigger,
+  open: openProp,
+  onOpenChange,
+  onOpenChangeComplete,
+  anchor,
+  finalFocus,
 }: CategoryPickerProps) {
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const create = useRef<HTMLButtonElement>(null)
   const empty = useRef<HTMLDivElement>(null)
   const openVersion = useRef(0)
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
   const [snapshot, setSnapshot] = useState<CategorySnapshot>()
+  const open = openProp ?? uncontrolledOpen
   const visibleCategories = snapshot?.categories ?? categories
   const term = query.trim()
   const nameKey = term.toLowerCase()
@@ -45,12 +59,22 @@ export function CategoryPicker({
     || visibleCategories.some(({ name }) => name.toLowerCase() === nameKey)
   const canCreate = Boolean(term && !exactMatch)
 
-  function changeOpen(next: boolean) {
-    setOpen(next)
+  const handleOpenChange: NonNullable<ComboboxProps['onOpenChange']> = (
+    next,
+    details,
+  ) => {
+    if (openProp === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next, details)
     if (next) {
       setQuery('')
       setSnapshot(undefined)
     } else openVersion.current++
+  }
+
+  function closePicker() {
+    if (openProp === undefined) setUncontrolledOpen(false)
+    ;(onOpenChange as ((open: boolean) => void) | undefined)?.(false)
+    openVersion.current++
   }
 
   function select(next: string) {
@@ -59,7 +83,7 @@ export function CategoryPicker({
   }
 
   function edit(state: CategoryEditorState) {
-    changeOpen(false)
+    closePicker()
     onEdit(state)
   }
 
@@ -71,7 +95,7 @@ export function CategoryPicker({
     setCreating(true)
     try {
       await onCreate(term)
-      if (version === openVersion.current) changeOpen(false)
+      if (version === openVersion.current) closePicker()
     } catch (error) {
       if (version === openVersion.current) setSnapshot(undefined)
       toastError(error, 'Could not create the category')
@@ -85,10 +109,13 @@ export function CategoryPicker({
       value={(snapshot ? snapshot.value : value) ?? UNCATEGORIZED}
       onValueChange={select}
       open={open}
-      onOpenChange={changeOpen}
+      onOpenChange={handleOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
     >
       {trigger}
       <Combobox.Content
+        anchor={anchor}
+        finalFocus={finalFocus}
         className='max-h-(--available-height) min-w-[min(17rem,calc(100dvw-2rem))] gap-0 *:data-[slot=command]:min-h-0'
         label={searchLabel}
         initialFocus={(type) => {

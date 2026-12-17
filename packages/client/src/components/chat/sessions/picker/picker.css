@@ -1,15 +1,5 @@
-/* Keep buttons stationary while the surface fades in and becomes interactive. */
-.composer-picker-surface:is([data-starting-style], [data-ending-style]) {
-  scale: 1;
-  translate: none;
-}
-
-.composer-picker-surface {
-  transition-property: opacity;
-}
-
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  .composer-picker-row:not(:hover, :focus-within, :has([data-popup-open]))
+  .composer-picker-row:not(:hover, :focus-within, [data-menu-open])
     .composer-picker-row-actions {
     opacity: 0;
   }

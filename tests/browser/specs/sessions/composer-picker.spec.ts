@@ -347,6 +347,7 @@ test('preserves both lists across desktop layouts and the mobile breakpoint', as
 
   const claude = models.getByRole('button', { name: 'Claude Sonnet 4', exact: true })
   await expect(claude).toBeInViewport()
+  expect(await results.locator('[data-picker-choice]').count()).toBeLessThan(30)
   await expect(claude.locator('svg[data-model-brand="anthropic"]')).toHaveCount(1)
   await expect(selection.locator('svg[data-model-brand="anthropic"]')).toHaveCount(1)
   await expect(selection).toContainText('OpenRouter')

@@ -105,6 +105,7 @@ export function useToolApprovalPicker({
 }: Pick<ToolApprovalPickerProps, 'request' | 'onAbort' | 'childApproval'>) {
   const userId = useAccountId()
   const notes = useMemo(() => accountNotes(userId), [userId])
+
   const debouncedWriteNote = useMemo(
     () =>
       debounce(
@@ -113,6 +114,7 @@ export function useToolApprovalPicker({
       ),
     [notes],
   )
+
   useEffect(() => {
     window.addEventListener('pagehide', debouncedWriteNote.flush)
     return () => {
@@ -120,6 +122,7 @@ export function useToolApprovalPicker({
       debouncedWriteNote.flush()
     }
   }, [debouncedWriteNote])
+
   const session = useActiveSession()
   const state = useActiveSessionState()
   const { part, key } = request

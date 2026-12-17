@@ -1,13 +1,8 @@
-import type { CategoryEditorState } from '@/components/chat/categories/category-editor'
-import { CategoryPicker } from '@/components/chat/categories/category-picker'
 import { CheckIcon, FolderCogIcon, PinIcon } from '@/components/ui/icons'
-import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
-import { toastError } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
-import type { api } from '@cv/convex/_generated/api'
-import type { ItemEdit, PickerItemPreferences, PickerOrganization } from '@cv/convex/validators/userCategories'
-import type { ReactMutation } from 'convex/react'
+import type { PickerItemPreferences } from '@cv/convex/validators/userCategories'
+import { memo } from 'react'
 
 import { AgentItemLabel } from '../agent-combobox'
 import type { PickerEntry } from './groups'
@@ -18,26 +13,35 @@ type ChoiceProps = {
   selected: boolean
   subtitle?: string
   pending: boolean
-  onSelect: () => void
+  onSelect: (entry: PickerEntry) => void
 }
 
 type RowActionsProps = {
   entry: PickerEntry
-  preference?: PickerItemPreferences
-  categories: PickerOrganization['categories']
-  onEdit: (editor: CategoryEditorState) => void
-  editItem: ReactMutation<typeof api.settings.editUserCategoryItem>
+  isPinned: boolean
+  categoryOpen: boolean
+  onTogglePin: (entry: PickerEntry, pinned: boolean) => void
+  onOpenCategory: (entry: PickerEntry, anchor: HTMLButtonElement) => void
 }
 
-export function PickerRow({
-  categories,
+type PickerRowProps = ChoiceProps & {
+  preference?: PickerItemPreferences
+  categoryOpen: boolean
+  onTogglePin: (entry: PickerEntry, pinned: boolean) => void
+  onOpenCategory: (entry: PickerEntry, anchor: HTMLButtonElement) => void
+}
+
+export const PickerRow = memo(function PickerRow({
   preference,
-  onEdit,
-  editItem,
+  categoryOpen,
+  onTogglePin,
+  onOpenCategory,
   ...choice
-}: ChoiceProps & RowActionsProps) {
+}: PickerRowProps) {
+  const isPinned = preference?.pinnedAt !== undefined
   return (
     <div
+      data-menu-open={categoryOpen ? '' : undefined}
       className={cn(
         'composer-picker-row flex rounded-lg transition-colors',
         choice.selected
@@ -48,60 +52,43 @@ export function PickerRow({
       <PickerChoice {...choice} />
       <RowActions
         entry={choice.entry}
-        categories={categories}
-        preference={preference}
-        onEdit={onEdit}
-        editItem={editItem}
+        isPinned={isPinned}
+        categoryOpen={categoryOpen}
+        onTogglePin={onTogglePin}
+        onOpenCategory={onOpenCategory}
       />
     </div>
   )
-}
+})
 
-function RowActions(
-  { entry, categories, preference, onEdit, editItem }: RowActionsProps,
-) {
-  const isPinned = preference?.pinnedAt !== undefined
-
-  async function save(edit: ItemEdit) {
-    await editItem({ item: entry.identity, edit })
-  }
-
-  function runEdit(edit: ItemEdit) {
-    void save(edit).catch((error) =>
-      toastError(error, 'Could not update picker preferences')
-    )
-  }
-
+function RowActions({
+  entry,
+  isPinned,
+  categoryOpen,
+  onTogglePin,
+  onOpenCategory,
+}: RowActionsProps) {
   const actionClass =
     'hover:bg-m3-surface-container-highest data-popup-open:bg-m3-surface-container-highest'
   return (
     <div className='composer-picker-row-actions *:text-muted-foreground flex shrink-0 items-center gap-1 pr-1'>
-      <CategoryPicker
-        categories={categories}
-        value={preference?.categoryId}
-        onChange={(categoryId) => runEdit({ action: 'assign', categoryId })}
-        onCreate={(name) => save({ action: 'createCategory', name })}
-        onEdit={onEdit}
-        trigger={
-          <Popover.Trigger
-            render={
-              <RippleButton
-                aria-label={`Change category for ${entry.label}`}
-                className={actionClass}
-                size='icon-sm'
-                variant='stealth'
-              >
-                <FolderCogIcon />
-              </RippleButton>
-            }
-          />
-        }
-      />
+      <RippleButton
+        aria-label={`Change category for ${entry.label}`}
+        aria-haspopup='dialog'
+        aria-expanded={categoryOpen}
+        data-popup-open={categoryOpen ? '' : undefined}
+        className={actionClass}
+        onClick={(event) => onOpenCategory(entry, event.currentTarget)}
+        size='icon-sm'
+        variant='stealth'
+      >
+        <FolderCogIcon />
+      </RippleButton>
       <RippleButton
         aria-label={`${isPinned ? 'Unpin' : 'Pin'} ${entry.label}`}
         aria-pressed={isPinned}
         className={actionClass}
-        onClick={() => runEdit({ action: 'pin', pinned: !isPinned })}
+        onClick={() => onTogglePin(entry, !isPinned)}
         size='icon-sm'
         variant='stealth'
       >
@@ -123,7 +110,7 @@ function PickerChoice({ entry, selected, subtitle, pending, onSelect }: ChoicePr
       disabled={unavailable}
       size={null}
       variant='plain'
-      onClick={pending ? undefined : onSelect}
+      onClick={pending ? undefined : () => onSelect(entry)}
     >
       {identity.kind === 'agent'
         ? <AgentItemLabel agent={{ id: identity.ref, name: label, avatarId }} />

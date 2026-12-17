@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, FolderIcon, type IconComponent, InfinityIcon, LockKeyholeIcon, MessageSquareIcon, PlusIcon, TerminalIcon, WrenchIcon } from '@/components/ui/icons'
+import { BookmarkIcon, CheckIcon, ChevronDownIcon, FolderIcon, type IconComponent, LockKeyholeIcon, MessageSquareIcon, PlusIcon, TerminalIcon, WrenchIcon } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
 import type { ApprovalMenuOption } from '@/hooks/chat/tool-approval'
@@ -239,7 +239,7 @@ function PermissionAction({ option, onSelect }: PermissionActionProps) {
   const Icon = !option
     ? CheckIcon
     : option.memory.rememberAgent
-    ? InfinityIcon
+    ? BookmarkIcon
     : MessageSquareIcon
   return (
     <Popover.Close

@@ -235,7 +235,10 @@ export function expireRequests() {
   update()
 }
 
-export function addActivity(taskRunId?: NotificationItem['taskRunId']) {
+export function addActivity(
+  taskRunId?: NotificationItem['taskRunId'],
+  preview = 'Finished the regression tests',
+) {
   addApproval()
   items = items.map((item, index) =>
     index === items.length - 1
@@ -243,7 +246,7 @@ export function addActivity(taskRunId?: NotificationItem['taskRunId']) {
           ...item,
           kind: 'turn_completed',
           taskRunId,
-          preview: 'Finished the regression tests',
+          preview,
           approval: undefined,
           request: undefined,
           requestState: undefined,

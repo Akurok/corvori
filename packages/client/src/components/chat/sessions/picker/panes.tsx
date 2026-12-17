@@ -1,4 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion'
+import { useState } from 'react'
 
 type PickerPanesProps = {
   compact: boolean
@@ -13,6 +14,8 @@ export function PickerPanes({ compact, showModels, agents, models }: PickerPanes
   const reduceMotion = useReducedMotion()
   const hideAgents = compact && showModels
   const hideModels = compact && !showModels
+  const [modelsMounted, setModelsMounted] = useState(!hideModels)
+  if (!hideModels && !modelsMounted) setModelsMounted(true)
 
   return (
     <div className='min-h-0 flex-1 overflow-clip'>
@@ -38,7 +41,7 @@ export function PickerPanes({ compact, showModels, agents, models }: PickerPanes
             compact ? 'w-full shrink-0' : 'border-border flex-1 border-l'
           }`}
         >
-          {models}
+          {modelsMounted ? models : null}
         </section>
       </motion.div>
     </div>

@@ -35,20 +35,20 @@ function NotificationToast({
         <div className="relative">
           <NotificationMessage notification={notification} onOpen={onShow} />
         </div>
-        <div className="mt-2 flex flex-wrap gap-1">
+        <div className="mt-2 flex flex-wrap justify-end gap-1">
           {!pending && (
             <RippleButton variant="stealth" size="sm" onClick={onRead}>
               Dismiss
             </RippleButton>
           )}
-          <RippleButton variant="primary" size="sm" onClick={onShow}>
-            {action}
-          </RippleButton>
           {onMinimize && (
             <RippleButton variant="stealth" size="sm" onClick={onMinimize}>
               Minimize
             </RippleButton>
           )}
+          <RippleButton variant="primary" size="sm" onClick={onShow}>
+            {action}
+          </RippleButton>
         </div>
       </div>
     </div>
