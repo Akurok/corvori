@@ -149,7 +149,13 @@ function finishStagedWork(shouldFinish: (id: string) => boolean) {
 function useWaitingShells(rows: MessageRow[], store: MessageStore) {
   const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const isAdmin = useIsWorkspaceAdmin()
-  const { jobs } = useSessionJobs(activeSessionId, isAdmin)
+  const chatStatus = useChatStatus()
+  const runningShell = useSyncExternalStore(
+    store.subscribe,
+    () => runningShellSender(store) !== null,
+  )
+  const pollActive = isOngoingStream(chatStatus) || runningShell
+  const { jobs } = useSessionJobs(activeSessionId, isAdmin, pollActive)
 
   const source = useMemo(
     () => ({

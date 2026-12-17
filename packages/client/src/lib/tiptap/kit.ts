@@ -1,7 +1,6 @@
 import { CodeBlockShiki } from '@/components/ui/code-block-shiki'
-import { handleSelectAllDelete } from '@/lib/editor-clear'
 import type { MathMode } from '@/lib/chat'
-import { getHighlighter } from '@/lib/shiki/core'
+import { handleSelectAllDelete } from '@/lib/editor-clear'
 import { themeName } from '@/lib/shiki/theme'
 import { HtmlDecoration } from '@/lib/tiptap/decorations/html'
 import { MathDecoration } from '@/lib/tiptap/decorations/math'
@@ -22,13 +21,13 @@ import { ImageSource, SourceMarkdown } from '@/lib/tiptap/extensions/source-mark
 import { TabIndent } from '@/lib/tiptap/extensions/tab-indent'
 import { XmlTags } from '@/lib/tiptap/extensions/xml-tags'
 import { pasteMarkdownText } from '@/lib/tiptap/paste'
-import { Extension, type Editor, type Extensions } from '@tiptap/core'
-import type { EditorProps } from '@tiptap/pm/view'
+import { type Editor, Extension, type Extensions } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extension-placeholder'
 import { Table } from '@tiptap/extension-table'
 import { TableCell } from '@tiptap/extension-table-cell'
 import { TableHeader } from '@tiptap/extension-table-header'
 import { TableRow } from '@tiptap/extension-table-row'
+import type { EditorProps } from '@tiptap/pm/view'
 
 /** Require a URL prefix or email address before linking a Linkify match. */
 function shouldAutoLink(text: string): boolean {
@@ -81,7 +80,7 @@ export function editorKit({
     }),
     CodeBlockShiki.configure({
       themes: { light: themeName, dark: themeName },
-      highlighter: getHighlighter(),
+      highlighter: () => import('@/lib/shiki/core').then((mod) => mod.getHighlighter()),
       lineNumbers: true,
       showHeader: true,
       exitOnArrowUp: false,
@@ -99,11 +98,11 @@ export function editorKit({
       : []),
     ...(tables
       ? [
-          Table.configure({ resizable: false }),
-          TableRow,
-          TableCell,
-          TableHeader,
-        ]
+        Table.configure({ resizable: false }),
+        TableRow,
+        TableCell,
+        TableHeader,
+      ]
       : [LiteralMarkdownTable]),
     HtmlDecoration,
     MarkdownClipboard,

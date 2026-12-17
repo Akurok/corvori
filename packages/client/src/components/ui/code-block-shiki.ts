@@ -1,12 +1,17 @@
 import { CodeBlock, type CodeBlockOptions } from '@tiptap/extension-code-block'
 import { ReactNodeViewRenderer } from '@tiptap/react'
-import type { Highlighter } from 'shiki'
+import type { HighlighterCore } from 'shiki/core'
 
 import { codeBlockHighlight } from './code-block-highlight'
 import { CodeBlockNodeView } from './code-block-node-view'
 
+export type CodeBlockHighlighter =
+  | HighlighterCore
+  | Promise<HighlighterCore>
+  | (() => Promise<HighlighterCore>)
+
 export type CodeBlockShikiOptions = CodeBlockOptions & {
-  highlighter: Highlighter | Promise<Highlighter> | null
+  highlighter: CodeBlockHighlighter | null
   themes: { light: string; dark: string } | null
   debounce: number
   lineNumbers: boolean

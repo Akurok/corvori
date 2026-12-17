@@ -1,9 +1,9 @@
-import { resolveCodeLanguage } from '@/lib/shiki/core'
+import { hasLanguageLoader, normalizeCodeLanguage, resolveCodeLanguage } from '@/lib/shiki/languages'
 import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { BundledLanguage, Highlighter, SpecialLanguage } from 'shiki'
+import type { HighlighterCore } from 'shiki/core'
 
 import type { CodeBlockShikiOptions } from './code-block-shiki'
 
@@ -14,7 +14,9 @@ const key = new PluginKey<CodeBlockHighlightState>('codeBlockShiki')
 const MAX_CODE_LENGTH = 20_000
 
 /** Caches token offsets by immutable code node so moving it only shifts positions. */
-export function codeBlockHighlight(options: Options): Plugin<CodeBlockHighlightState> {
+export function codeBlockHighlight(
+  options: Options,
+): Plugin<CodeBlockHighlightState> {
   const cache = new WeakMap<Node, Token[]>()
 
   return new Plugin({
@@ -27,35 +29,91 @@ export function codeBlockHighlight(options: Options): Plugin<CodeBlockHighlightS
         if (!tr.docChanged) return prev
         return {
           decorations: prev.decorations.map(tr.mapping, tr.doc),
-          version: tr.getMeta(sourcePresentation) ? prev.version : prev.version + 1,
+          version: tr.getMeta(sourcePresentation)
+            ? prev.version
+            : prev.version + 1,
         }
       },
     },
     props: { decorations: (state) => key.getState(state)?.decorations },
     view(view) {
-      let highlighter: Highlighter | null = null
+      let highlighter: HighlighterCore | null = null
+      let highlighterLoading: Promise<void> | null = null
       let timer: ReturnType<typeof setTimeout> | undefined
       let destroyed = false
+      const pendingLangs = new Set<string>()
+
+      function ensureHighlighter() {
+        if (highlighter || highlighterLoading || !options.highlighter) return
+        const source = typeof options.highlighter === 'function'
+          ? options.highlighter()
+          : options.highlighter
+        highlighterLoading = Promise.resolve(source)
+          .then((hl) => {
+            highlighter = hl
+            if (!destroyed) schedule(0)
+          })
+          .catch(() => {
+            highlighterLoading = null
+          })
+      }
+
+      function loadMissingLanguages(
+        hl: HighlighterCore,
+        missing: Set<string>,
+      ) {
+        const toLoad = [...missing].filter((lang) => !pendingLangs.has(lang))
+        if (toLoad.length === 0) return
+        for (const lang of toLoad) pendingLangs.add(lang)
+
+        void import('@/lib/shiki/core')
+          .then(({ ensureLanguage }) =>
+            Promise.all(toLoad.map((lang) => ensureLanguage(hl, lang)))
+          )
+          .then(() => {
+            for (const lang of toLoad) pendingLangs.delete(lang)
+            if (!destroyed) schedule(0)
+          })
+      }
 
       function schedule(delay: number) {
         clearTimeout(timer)
-        if (!highlighter || destroyed) return
+        if (destroyed) return
+        if (!docHasCodeBlock(view.state.doc)) {
+          const current = key.getState(view.state)?.decorations
+          if (current && current !== DecorationSet.empty) {
+            view.dispatch(view.state.tr.setMeta(key, DecorationSet.empty))
+          }
+          return
+        }
+        if (!highlighter) {
+          ensureHighlighter()
+          return
+        }
         const hl = highlighter
         timer = setTimeout(() => {
+          if (destroyed) return
           const { doc, tr } = view.state
-          const decorations = highlightDocument(doc, hl, options, cache)
+          const { decorations, missing } = highlightDocument(
+            doc,
+            hl,
+            options,
+            cache,
+          )
           view.dispatch(tr.setMeta(key, decorations))
+          if (missing.size > 0) loadMissingLanguages(hl, missing)
         }, delay)
       }
 
-      void Promise.resolve(options.highlighter).then((hl) => {
-        highlighter = hl
-        schedule(0)
-      }).catch(() => undefined)
+      if (docHasCodeBlock(view.state.doc)) {
+        ensureHighlighter()
+      }
 
       return {
         update(view, prev) {
-          if (key.getState(view.state)?.version !== key.getState(prev)?.version) {
+          if (
+            key.getState(view.state)?.version !== key.getState(prev)?.version
+          ) {
             schedule(options.debounce)
           }
         },
@@ -68,44 +126,67 @@ export function codeBlockHighlight(options: Options): Plugin<CodeBlockHighlightS
   })
 }
 
+function docHasCodeBlock(doc: Node): boolean {
+  let found = false
+  doc.descendants((node) => {
+    if (found) return false
+    if (node.type.name === 'codeBlock') {
+      found = true
+      return false
+    }
+    return undefined
+  })
+  return found
+}
+
 function highlightDocument(
   doc: Node,
-  hl: Highlighter,
+  hl: HighlighterCore,
   options: Options,
   cache: WeakMap<Node, Token[]>,
-): DecorationSet {
+): { decorations: DecorationSet; missing: Set<string> } {
   const decorations: Decoration[] = []
+  const missing = new Set<string>()
+  const loaded = new Set(hl.getLoadedLanguages())
+
   doc.descendants((node, pos) => {
     if (node.type.name !== 'codeBlock') return
     if (node.content.size > MAX_CODE_LENGTH) return false
 
     let tokens = cache.get(node)
     if (!tokens) {
-      const language = resolveCodeLanguage(node.textContent, node.attrs.language)
-      const lang = hl.getLoadedLanguages().find((name) => name === language) as
-        | BundledLanguage
-        | undefined
-      tokens = tokenize(hl, node.textContent, lang ?? 'text', options.themes)
+      const language = normalizeCodeLanguage(
+        resolveCodeLanguage(node.textContent, node.attrs.language),
+      )
+      if (!loaded.has(language) && hasLanguageLoader(language)) {
+        missing.add(language)
+        return false
+      }
+      const lang = loaded.has(language) ? language : 'text'
+      tokens = tokenize(hl, node.textContent, lang, options.themes)
       cache.set(node, tokens)
     }
     for (const { from, to, style } of tokens) {
-      decorations.push(Decoration.inline(pos + 1 + from, pos + 1 + to, { style }))
+      decorations.push(
+        Decoration.inline(pos + 1 + from, pos + 1 + to, { style }),
+      )
     }
     return false
   })
-  return DecorationSet.create(doc, decorations)
+  return { decorations: DecorationSet.create(doc, decorations), missing }
 }
 
 function tokenize(
-  hl: Highlighter,
+  hl: HighlighterCore,
   code: string,
-  lang: BundledLanguage | SpecialLanguage,
+  lang: string,
   themes: Options['themes'],
 ): Token[] {
   try {
-    const { tokens } = hl.codeToTokens(code, themes
-      ? { lang, themes }
-      : { lang, theme: hl.getLoadedThemes()[0] })
+    const { tokens } = hl.codeToTokens(
+      code,
+      themes ? { lang, themes } : { lang, theme: hl.getLoadedThemes()[0] },
+    )
     const spans: Token[] = []
     let offset = 0
 
@@ -124,9 +205,12 @@ function tokenize(
   }
 }
 
-function tokenStyle(token: { htmlStyle?: Record<string, string>; color?: string }) {
+function tokenStyle(token: {
+  htmlStyle?: Record<string, string>
+  color?: string
+}) {
   if (!token.htmlStyle) return token.color && `color:${token.color}`
-  return Object.entries(token.htmlStyle).map(([key, value]) => `${key}:${value}`).join(
-    ';',
-  )
+  return Object.entries(token.htmlStyle)
+    .map(([key, value]) => `${key}:${value}`)
+    .join(';')
 }

@@ -1,11 +1,10 @@
-import { getHighlighter } from '@/lib/shiki/core'
 import { themeName } from '@/lib/shiki/theme'
 import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import { toPmRange } from '@/lib/tiptap/interpreter-doc'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { BundledLanguage, Highlighter } from 'shiki'
+import type { HighlighterCore } from 'shiki/core'
 
 /**
  * A highlighting plugin tracks two decoration layers:
@@ -22,10 +21,12 @@ export type HighlightState = {
 }
 
 export type HighlightLayers = {
+  /** Shiki grammar loaded on demand once syntax targets appear. */
+  lang: string
   /** Synchronous layer, so typing never lags behind the monospace font. */
   syntax: (doc: Node) => DecorationSet
   /** Debounced layer, built once the async highlighter has loaded. */
-  colors: (doc: Node, highlighter: Highlighter) => DecorationSet
+  colors: (doc: Node, highlighter: HighlighterCore) => DecorationSet
 }
 
 const DEBOUNCE_MS = 80
@@ -46,17 +47,35 @@ export function highlightPlugin(
 ): Plugin<HighlightState> {
   const key = new PluginKey<HighlightState>(name)
 
-  let hl: Highlighter | null = null
-  const ready = getHighlighter().then((resolved) => {
-    hl = resolved
-  })
+  let hl: HighlighterCore | null = null
+  let ready: Promise<HighlighterCore> | null = null
+
+  function loadHighlighter(): Promise<HighlighterCore> {
+    if (hl) return Promise.resolve(hl)
+    if (!ready) {
+      ready = import('@/lib/shiki/core').then(
+        async ({ ensureLanguage, getHighlighter }) => {
+          const resolved = await getHighlighter()
+          await ensureLanguage(resolved, layers.lang)
+          hl = resolved
+          return resolved
+        },
+      )
+    }
+    return ready
+  }
 
   return new Plugin<HighlightState>({
     key,
     state: {
       init: (_, editorState) => {
         const syntax = layers.syntax(editorState.doc)
-        return { syntax, colors: DecorationSet.empty, combined: syntax, version: 0 }
+        return {
+          syntax,
+          colors: DecorationSet.empty,
+          combined: syntax,
+          version: 0,
+        }
       },
       apply: (tr, prev) => {
         const meta = tr.getMeta(key) as { colors: DecorationSet } | undefined
@@ -69,14 +88,23 @@ export function highlightPlugin(
             version: prev.version,
           }
         }
-        const colors = meta ? meta.colors : prev.colors.map(tr.mapping, tr.doc)
         const syntax = tr.docChanged
           ? layers.syntax(tr.doc)
           : prev.syntax.map(tr.mapping, tr.doc)
+        const colors = meta
+          ? meta.colors
+          : syntax === DecorationSet.empty
+          ? DecorationSet.empty
+          : prev.colors.map(tr.mapping, tr.doc)
         const version = tr.docChanged && !tr.getMeta(sourcePresentation)
           ? prev.version + 1
           : prev.version
-        return { syntax, colors, combined: combine(tr.doc, syntax, colors), version }
+        return {
+          syntax,
+          colors,
+          combined: combine(tr.doc, syntax, colors),
+          version,
+        }
       },
     },
     view: (view) => {
@@ -85,6 +113,8 @@ export function highlightPlugin(
 
       const rebuildColors = () => {
         if (destroyed || !hl) return
+        const state = key.getState(view.state)
+        if (!state || state.syntax === DecorationSet.empty) return
         const colors = layers.colors(view.state.doc, hl)
         view.dispatch(view.state.tr.setMeta(key, { colors }))
       }
@@ -97,12 +127,24 @@ export function highlightPlugin(
         }, delay)
       }
 
-      ready.then(() => schedule(0))
+      const trigger = (delay: number) => {
+        const state = key.getState(view.state)
+        if (!state || state.syntax === DecorationSet.empty) return
+        if (hl) {
+          schedule(delay)
+          return
+        }
+        void loadHighlighter().then(() => {
+          if (!destroyed) schedule(0)
+        })
+      }
+
+      trigger(0)
 
       return {
         update: (v, prev) => {
           if (key.getState(v.state)?.version !== key.getState(prev)?.version) {
-            schedule(DEBOUNCE_MS)
+            trigger(DEBOUNCE_MS)
           }
         },
         destroy: () => {
@@ -122,8 +164,8 @@ export function tokenColorDecorations(
   code: string,
   from: number,
   positions: number[],
-  hl: Highlighter,
-  lang: BundledLanguage,
+  hl: HighlighterCore,
+  lang: string,
 ): Decoration[] {
   let lines
   try {

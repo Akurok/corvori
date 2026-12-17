@@ -20,6 +20,7 @@ export function TerminalsWidget({ className }: { className?: string }) {
   const { jobs, dropJob } = useSessionJobs(
     sessionId,
     isAdmin && sessionId !== null,
+    false,
   )
   const killAll = useAction(api.actions.terminals.killAll)
 

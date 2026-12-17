@@ -1,5 +1,5 @@
 import { commandFilter } from '@/lib/command-filter'
-import { codeLanguageOptions, findCodeLanguageOption, resolveCodeLanguage } from '@/lib/shiki/core'
+import { codeLanguageOptions, findCodeLanguageOption, resolveCodeLanguage } from '@/lib/shiki/languages'
 import { NodeViewContent, type NodeViewProps, NodeViewWrapper } from '@tiptap/react'
 import { useEffect, useMemo, useState } from 'react'
 

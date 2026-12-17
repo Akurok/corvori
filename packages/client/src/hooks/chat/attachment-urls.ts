@@ -1,7 +1,7 @@
 import { normalizeBrowserUrl } from '@/lib/auth/site-url'
 import { api } from '@cv/convex/_generated/api'
 import type { AttachmentImageDimensions } from '@cv/convex/validators/attachments'
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 
 import { createMediaUrlStore } from './media-urls'
 
@@ -23,15 +23,12 @@ export type AttachmentUrls = {
 export function useAttachmentUrls(
   ids: string[],
 ): Record<string, AttachmentUrls> {
-  useEffect(() => store.register(ids), [ids])
-
-  const map = store.useMediaUrls()
+  const map = store.useMediaUrlMap(ids)
 
   return useMemo(() => {
     const out: Record<string, AttachmentUrls> = {}
 
-    for (const id of ids) {
-      const entry = map[id]
+    for (const [id, entry] of Object.entries(map)) {
       out[id] = {
         url: entry ? normalizeBrowserUrl(entry.url) : null,
         previewUrl: entry
@@ -45,5 +42,5 @@ export function useAttachmentUrls(
     }
 
     return out
-  }, [ids, map])
+  }, [map])
 }

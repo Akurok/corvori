@@ -4,7 +4,7 @@ import { SHELL_PREFIX, shellCommandRange } from '@cv/core/shell/command'
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { Highlighter } from 'shiki'
+import type { HighlighterCore } from 'shiki/core'
 
 /** Bash highlighting for a `$ <command>` message. */
 export const ShellHighlight = Extension.create({
@@ -13,6 +13,7 @@ export const ShellHighlight = Extension.create({
   addProseMirrorPlugins() {
     return [
       highlightPlugin('shellHighlight', {
+        lang: 'bash',
         syntax: buildSyntax,
         colors: buildColors,
       }),
@@ -61,7 +62,7 @@ function buildSyntax(doc: Node): DecorationSet {
 }
 
 /** Shiki bash token colors overlaid on the command. */
-function buildColors(doc: Node, hl: Highlighter): DecorationSet {
+function buildColors(doc: Node, hl: HighlighterCore): DecorationSet {
   const scan = scanShellCommand(doc)
   if (!scan) return DecorationSet.empty
 

@@ -2,43 +2,34 @@ import { useActiveSessionId } from '@/hooks/chat/session'
 import { createUsableContext } from '@/hooks/context'
 import type { SessionListItem } from '@/lib/chat'
 import type { PaginationMetadata } from '@/lib/chat/message-store'
-import { type SessionStore, createSessionStore } from '@/lib/chat/session-store'
+import { createSessionStore, type SessionStore } from '@/lib/chat/session-store'
 import { api } from '@cv/convex/_generated/api'
 import type { FolderView } from '@cv/convex/model/session/types'
 import { parseSessionSearch } from '@cv/core/session-search/parse'
 import { usePaginatedQuery } from 'convex-helpers/react/cache/hooks'
-import {
-  type ReactNode,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import { useFolderPage } from './folder-page'
-import {
-  FOLDER_PAGE_SIZE,
-  PAGE_STEP,
-  RECENTS_PAGE_SIZE,
-  usePaginationWindow,
-} from './pagination-window'
+import { FOLDER_PAGE_SIZE, PAGE_STEP, RECENTS_PAGE_SIZE, usePaginationWindow } from './pagination-window'
 import { useSessionDrops } from './session-drops'
 import { useSessionSearchPage } from './session-search-page'
 
-const [SessionStoreContext, useSessionStore] =
-  createUsableContext<SessionStore>('SessionStore')
+const [SessionStoreContext, useSessionStore] = createUsableContext<SessionStore>(
+  'SessionStore',
+)
 
-const [SessionSearchContext, useSessionSearch] =
-  createUsableContext<(query: string) => void>('SessionSearch')
+const [SessionSearchContext, useSessionSearch] = createUsableContext<
+  (query: string) => void
+>('SessionSearch')
 
 interface ShowHiddenControls {
   showHidden: boolean
   setShowHidden: (value: boolean) => void
 }
 
-const [SessionShowHiddenContext, useSessionShowHidden] =
-  createUsableContext<ShowHiddenControls>('SessionShowHidden')
+const [SessionShowHiddenContext, useSessionShowHidden] = createUsableContext<
+  ShowHiddenControls
+>('SessionShowHidden')
 
 export { useSessionSearch, useSessionShowHidden }
 
@@ -64,8 +55,9 @@ export { useSessionGroups }
 
 type PublishPage = (key: string, page: SessionGroupPage | null) => void
 
-const [SessionPagesContext, usePublishSessionPage] =
-  createUsableContext<PublishPage>('SessionPages')
+const [SessionPagesContext, usePublishSessionPage] = createUsableContext<PublishPage>(
+  'SessionPages',
+)
 
 /** Retains metadata identity when only a group's session rows change. */
 function useLoadedFolders(pages: Record<string, SessionGroupPage>) {
@@ -77,9 +69,8 @@ function useLoadedFolders(pages: Record<string, SessionGroupPage>) {
         .map((folder) => [folder._id, folder]),
     ).values(),
   ]
-  const changed =
-    folders.length !== previous.length ||
-    folders.some((folder, index) => folder !== previous[index])
+  const changed = folders.length !== previous.length
+    || folders.some((folder, index) => folder !== previous[index])
   if (!changed) return previous
   setPrevious(folders)
   return folders
@@ -120,15 +111,20 @@ export function SessionStoreProvider({ children }: { children: ReactNode }) {
     })
   }, [store, pages, activeId])
 
+  const showHiddenValue = useMemo(
+    () => ({ showHidden, setShowHidden }),
+    [showHidden],
+  )
+  const groupsValue = useMemo(
+    () => ({ pages, search, folders, pendingSessionIds, dropSession }),
+    [pages, search, folders, pendingSessionIds, dropSession],
+  )
+
   return (
     <SessionStoreContext.Provider value={store}>
       <SessionSearchContext.Provider value={setSearch}>
-        <SessionShowHiddenContext.Provider
-          value={{ showHidden, setShowHidden }}
-        >
-          <SessionGroupsContext.Provider
-            value={{ pages, search, folders, pendingSessionIds, dropSession }}
-          >
+        <SessionShowHiddenContext.Provider value={showHiddenValue}>
+          <SessionGroupsContext.Provider value={groupsValue}>
             <SessionPagesContext.Provider value={publish}>
               {children}
             </SessionPagesContext.Provider>
@@ -201,12 +197,11 @@ function SessionGroupLoader({
   const candidates = useFolderPage({ groupKey, search, showHidden })
   const hasFilters = parseSessionSearch(search).clauses.length > 0
   const matches = useSessionSearchPage(candidates, hasFilters)
-  const initialSize =
-    groupKey === 'search'
-      ? PAGE_STEP
-      : groupKey === 'recents'
-        ? RECENTS_PAGE_SIZE
-        : FOLDER_PAGE_SIZE
+  const initialSize = groupKey === 'search'
+    ? PAGE_STEP
+    : groupKey === 'recents'
+    ? RECENTS_PAGE_SIZE
+    : FOLDER_PAGE_SIZE
   const page = useSessionPageWindow(
     {
       ...matches,
@@ -252,8 +247,8 @@ function useSessionPageWindow(page: SessionGroupPage, initialSize: number) {
     loadMore: showMore,
     showLess,
     shrinkCount,
-    sessionsDeferred:
-      page.sessionsDeferred || (visible <= folderCount && folderCount > 0),
+    sessionsDeferred: page.sessionsDeferred
+      || (visible <= folderCount && folderCount > 0),
   }
 }
 
