@@ -193,6 +193,50 @@ export const patchStreamMessageArgsValidator = v.object({
 
 export type PatchStreamMessageArgs = Infer<typeof patchStreamMessageArgsValidator>
 
+const deltaPartStateValidator = v.union(
+  v.literal('streaming'),
+  v.literal('done'),
+)
+
+/** One append-only mutation against an actively streaming segment row. */
+export const streamDeltaOpValidator = v.union(
+  v.object({
+    kind: v.literal('append_text'),
+    partIndex: v.number(),
+    delta: v.string(),
+    state: v.optional(deltaPartStateValidator),
+  }),
+  v.object({
+    kind: v.literal('append_reasoning'),
+    partIndex: v.number(),
+    delta: v.string(),
+    state: v.optional(deltaPartStateValidator),
+    duration: v.optional(v.number()),
+  }),
+  v.object({
+    kind: v.literal('push_part'),
+    part: v.any(),
+  }),
+)
+
+export type StreamDeltaOp = Infer<typeof streamDeltaOpValidator>
+
+/** Persisted append-only text/reasoning delta folded on read and compacted on seal. */
+export const streamDeltaSchema = v.object({
+  contentId: v.id('messageContents'),
+  streamId: v.id('streams'),
+  seq: v.number(),
+  ops: v.array(streamDeltaOpValidator),
+})
+
+export const appendStreamDeltaArgsValidator = v.object({
+  ...streamExecutionArgsValidator.fields,
+  baseLength: v.number(),
+  ops: v.array(streamDeltaOpValidator),
+})
+
+export type AppendStreamDeltaArgs = Infer<typeof appendStreamDeltaArgsValidator>
+
 export const recordStreamStepArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   interruptible: v.boolean(),

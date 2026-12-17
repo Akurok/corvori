@@ -108,6 +108,11 @@ export const _patchMessage = internalMutation({
   handler: StreamLifecycle._patchMessage,
 })
 
+export const _appendDelta = internalMutation({
+  args: V.appendStreamDeltaArgsValidator.fields,
+  handler: StreamLifecycle._appendDelta,
+})
+
 export const _continue = internalMutation({
   args: V.streamExecutionArgsValidator.fields,
   handler: StreamLifecycle._continue,

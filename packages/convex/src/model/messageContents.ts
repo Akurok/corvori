@@ -19,6 +19,7 @@ import { resolveAuthor } from './session/authorProfiles'
 import { advanceCompletedHistoryRevision } from './session/state'
 import { removeDeliveriesForMessage } from './shell/outputDeliveries'
 import { removeShellReferences } from './shell/references'
+import { clearStreamDeltas, hydrateSegmentDeltas } from './stream/deltas'
 import { collectToolOutputStorageIds, retainedMemorySnapshots } from './stream/toolOutput'
 import { removeExecResultsForMessage } from './workspaceExec/resultRecords'
 import { preserveStoredExecResults } from './workspaceExec/resultRefs'
@@ -91,8 +92,16 @@ export function queryMessageSegments(
       (q) => q.eq('messageId', messageId).eq('version', version))
 }
 
-export function listSelectedSegments(ctx: QueryCtx, message: Doc<'messages'>) {
-  return listSegments(ctx, message._id, message.selectedVersion)
+export async function listSelectedSegments(
+  ctx: QueryCtx,
+  message: Doc<'messages'>,
+) {
+  const segments = await listSegments(ctx, message._id, message.selectedVersion)
+  if (message.status !== 'processing' || segments.length === 0) return segments
+  const tail = segments[segments.length - 1]
+  const hydrated = await hydrateSegmentDeltas(ctx, tail)
+  if (!hydrated || hydrated === tail) return segments
+  return [...segments.slice(0, -1), hydrated]
 }
 
 /** Stable rows before a processing message's mutable tail. */
@@ -145,8 +154,8 @@ export async function listVersionHeads(
   return heads.filter((row) => row !== null)
 }
 
-/** The segment row a stream is writing to (falls back to the active one). */
-export async function getProcessingSegmentRow(
+/** The raw segment row a stream writes to without folding pending deltas. */
+export async function getRawProcessingSegmentRow(
   ctx: QueryCtx,
   stream: Doc<'streams'>,
 ) {
@@ -156,6 +165,14 @@ export async function getProcessingSegmentRow(
   if (!stream.state.processingMessageId) return null
   const message = await ctx.db.get(stream.state.processingMessageId)
   return message ? getActiveSegmentRow(ctx, message) : null
+}
+
+/** The segment row a stream is writing to, with pending deltas folded in. */
+export async function getProcessingSegmentRow(
+  ctx: QueryCtx,
+  stream: Doc<'streams'>,
+) {
+  return hydrateSegmentDeltas(ctx, await getRawProcessingSegmentRow(ctx, stream))
 }
 
 export async function withParts(
@@ -344,7 +361,10 @@ export async function patchSegmentParts(
 ) {
   parts = preserveStoredExecResults(row.parts, parts)
   parts = preservePlanPresentationParts(row.parts, parts)
-  await ctx.db.patch(row._id, { parts, transcriptSizeBytes: undefined })
+  await Promise.all([
+    ctx.db.patch(row._id, { parts, transcriptSizeBytes: undefined }),
+    clearStreamDeltas(ctx, row._id),
+  ])
   const contextEligible = row.segmentIndex > 0 || isContextEligible(parts)
   const message = await ctx.db.get(messageId)
   if (!message) return
@@ -384,13 +404,16 @@ export async function sealSegment(
   parts = preserveStoredExecResults(row.parts, parts)
   parts = preservePlanPresentationParts(row.parts, parts)
   const memorySnapshots = retainedMemorySnapshots(row.memorySnapshots, parts)
-  await ctx.db.patch(row._id, {
-    parts,
-    transcriptSizeBytes: transcriptSegmentSize({ parts, memorySnapshots }),
-    memorySnapshots,
-    searchText: searchTextFromParts(parts),
-    metadata,
-  })
+  await Promise.all([
+    ctx.db.patch(row._id, {
+      parts,
+      transcriptSizeBytes: transcriptSegmentSize({ parts, memorySnapshots }),
+      memorySnapshots,
+      searchText: searchTextFromParts(parts),
+      metadata,
+    }),
+    clearStreamDeltas(ctx, row._id),
+  ])
 }
 
 type FinalizeTurnArgs = {
@@ -476,14 +499,17 @@ export async function replaceSelectedContent(
   await removeDeliveriesForMessage(ctx, message._id, message.selectedVersion)
 
   await releaseEvaluation(ctx, head.promptEvaluationId)
-  await ctx.db.patch(head._id, {
-    promptEvaluationId: undefined,
-    memorySnapshots: undefined,
-    segmentIndex: 0,
-    parts,
-    transcriptSizeBytes: transcriptSegmentSize({ parts }),
-    searchText: searchTextFromParts(parts),
-  })
+  await Promise.all([
+    ctx.db.patch(head._id, {
+      promptEvaluationId: undefined,
+      memorySnapshots: undefined,
+      segmentIndex: 0,
+      parts,
+      transcriptSizeBytes: transcriptSegmentSize({ parts }),
+      searchText: searchTextFromParts(parts),
+    }),
+    clearStreamDeltas(ctx, head._id),
+  ])
   const collapsed = segments.slice(1)
   const generatePreviews = canGenerateLinkPreviews(message)
 
@@ -493,6 +519,7 @@ export async function replaceSelectedContent(
   for (const row of collapsed) {
     await releaseEvaluation(ctx, row.promptEvaluationId)
     if (!generatePreviews) await deleteLinkPreviewImages(ctx, row)
+    await clearStreamDeltas(ctx, row._id)
     await ctx.db.delete(row._id)
   }
 
@@ -519,13 +546,16 @@ export async function setSegmentParts(
   }
 
   const memorySnapshots = retainedMemorySnapshots(row.memorySnapshots, parts)
-  await ctx.db.patch(row._id, {
-    parts,
-    transcriptSizeBytes: transcriptSegmentSize({ parts, memorySnapshots }),
-    memorySnapshots,
-    searchText: message.hidden ? undefined : searchTextFromParts(parts),
-    promptEvaluationId: evaluationId,
-  })
+  await Promise.all([
+    ctx.db.patch(row._id, {
+      parts,
+      transcriptSizeBytes: transcriptSegmentSize({ parts, memorySnapshots }),
+      memorySnapshots,
+      searchText: message.hidden ? undefined : searchTextFromParts(parts),
+      promptEvaluationId: evaluationId,
+    }),
+    clearStreamDeltas(ctx, row._id),
+  ])
 
   const status = row.version === message.selectedVersion ? message.status : 'done'
 
@@ -578,6 +608,7 @@ export async function deleteVersions(
     for (const storageId of collectToolOutputStorageIds(row.parts)) {
       await ctx.storage.delete(storageId).catch(() => {})
     }
+    await clearStreamDeltas(ctx, row._id)
     await ctx.db.delete(row._id)
   }
 }

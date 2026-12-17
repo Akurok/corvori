@@ -16,6 +16,7 @@ import { getActiveSegmentRow, getSegmentRow, listSegmentsBefore, listSelectedSeg
 import { notATranscriptMarker, textFromParts } from '../messages'
 import { authorResolver } from '../session/authorProfiles'
 import * as Memberships from '../session/memberships'
+import { hydrateSegmentDeltas } from '../stream/deltas'
 import { hasOutputRef } from '../stream/toolOutput'
 import { activeStreamView } from '../stream/view'
 import { EMPTY_TRANSCRIPT_PARTS_SIZE, transcriptParts } from './transcriptParts'
@@ -80,7 +81,7 @@ export async function processingMessageSegments(
 
   const segments = await Promise.all(
     messages.map(async (message) => {
-      const row = message.activeSegmentIndex === undefined
+      const rawRow = message.activeSegmentIndex === undefined
         ? await getActiveSegmentRow(ctx, message)
         : await getSegmentRow(
           ctx,
@@ -88,6 +89,7 @@ export async function processingMessageSegments(
           message.selectedVersion,
           message.activeSegmentIndex,
         )
+      const row = await hydrateSegmentDeltas(ctx, rawRow)
       if (!row) return null
       const parts = transcriptParts(row)
       return {

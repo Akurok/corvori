@@ -238,6 +238,10 @@ export default defineSchema({
     .index('by_messageId_version_segment', ['messageId', 'version', 'segmentIndex'])
     .searchIndex('search_contents', { searchField: 'searchText', filterFields: ['sessionId'] }),
 
+  streamDeltas: defineTable(V.streamDeltaSchema)
+    .index('by_contentId_seq', ['contentId', 'seq'])
+    .index('by_streamId', ['streamId']),
+
   displayProfiles: defineTable(V.displayProfileSchema)
     .index('by_target', ['kind', 'targetId']),
 

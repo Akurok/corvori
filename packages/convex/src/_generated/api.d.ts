@@ -328,6 +328,7 @@ import type * as model_skills_verificationAction from "../model/skills/verificat
 import type * as model_stream_attachmentHistory from "../model/stream/attachmentHistory.js";
 import type * as model_stream_capabilities from "../model/stream/capabilities.js";
 import type * as model_stream_contextNotes from "../model/stream/contextNotes.js";
+import type * as model_stream_deltas from "../model/stream/deltas.js";
 import type * as model_stream_engine from "../model/stream/engine.js";
 import type * as model_stream_engineApproval from "../model/stream/engineApproval.js";
 import type * as model_stream_engineCompaction from "../model/stream/engineCompaction.js";
@@ -907,6 +908,7 @@ declare const fullApi: ApiFromModules<{
   "model/stream/attachmentHistory": typeof model_stream_attachmentHistory;
   "model/stream/capabilities": typeof model_stream_capabilities;
   "model/stream/contextNotes": typeof model_stream_contextNotes;
+  "model/stream/deltas": typeof model_stream_deltas;
   "model/stream/engine": typeof model_stream_engine;
   "model/stream/engineApproval": typeof model_stream_engineApproval;
   "model/stream/engineCompaction": typeof model_stream_engineCompaction;

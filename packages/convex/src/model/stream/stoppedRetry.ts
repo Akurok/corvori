@@ -1,6 +1,7 @@
 import type { Doc } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { setSelectedVersion } from '../messageContents'
+import { clearStreamDeltas } from './deltas'
 
 /** Restores the prior version when a retry is cancelled before producing output. */
 export async function restoreEmptyRetry(
@@ -14,6 +15,7 @@ export async function restoreEmptyRetry(
   if (row.parts.some(hasOutput)) return false
 
   await setSelectedVersion(ctx, message, stream.command.previousVersion)
+  await clearStreamDeltas(ctx, row._id)
   await ctx.db.delete(row._id)
   await ctx.db.patch(message._id, {
     status: 'done',

@@ -7,18 +7,19 @@ import { mergeScriptDecisions, publishReview, publishScriptQuestions } from '../
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
-import type { PatchStreamMessageArgs, RecordStreamStepArgs, StreamExecutionArgs } from '../../validators/streams'
+import type { AppendStreamDeltaArgs, PatchStreamMessageArgs, RecordStreamStepArgs, StreamExecutionArgs } from '../../validators/streams'
 import { mergePublishedAttachments } from '../attachments/transfers'
 import { latestAttachmentSend } from '../chat/attachmentSendRecords'
 import { injectDueReminders } from '../chat/reminders'
 import { mergeOperationParts } from '../mcp/operations/parts'
-import { appendSegment, finalizeTurn, getProcessingSegmentRow, insertMessage, patchSegmentParts, sealSegment } from '../messageContents'
+import { appendSegment, finalizeTurn, getProcessingSegmentRow, getRawProcessingSegmentRow, insertMessage, patchSegmentParts, sealSegment } from '../messageContents'
 import { notAContextNote, notATranscriptMarker, notAUserKilledReport } from '../messages'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { advanceStepCount } from '../session/state'
 import { newShellReadResults, recordToolDeliveries } from '../shell/outputDeliveries'
 import { hasPendingShellWait } from '../shell/waits'
 import { interruptRun } from '../tasks/outcomes'
+import { type AppendStreamDeltaResult, applyStreamDeltas, canApplyStreamDeltas, listStreamDeltas, STREAM_DELTA_COMPACT_THRESHOLD } from './deltas'
 import { ownsExecution } from './execution'
 import { isHistoricalTurn } from './historyBoundary'
 import { renewStreamLease, STREAM_LEASE_MS } from './lease'
@@ -37,8 +38,7 @@ export async function _patchMessage(
 
   const operations = await mergeOperationParts(ctx, row._id, parts)
   const merged = reserveDirectSleeps(row.parts,
-    mergeScriptDecisions(row.parts,
-      mergePublishedAttachments(row.parts, operations)))
+    mergeScriptDecisions(row.parts, mergePublishedAttachments(row.parts, operations)))
   const reads = newShellReadResults(row.parts, merged)
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, merged)
   await publishReview(ctx, stream, row, merged)
@@ -47,6 +47,57 @@ export async function _patchMessage(
   await renewStreamLease(ctx, stream)
 
   return true
+}
+
+/** Appends a text/reasoning delta row, compacting periodically into messageContents. */
+export async function _appendDelta(
+  ctx: MutationCtx,
+  { streamId, generation, baseLength, ops }: AppendStreamDeltaArgs,
+): Promise<AppendStreamDeltaResult> {
+  const stream = await ctx.db.get(streamId)
+  if (!ownsExecution(stream, { streamId, generation })) return 'rejected'
+
+  const row = await getRawProcessingSegmentRow(ctx, stream)
+  if (!row) return 'rejected'
+  if (ops.length === 0) {
+    await renewStreamLease(ctx, stream)
+    return 'applied'
+  }
+
+  const existing = await listStreamDeltas(ctx, row._id)
+  if (!canApplyStreamDeltas(row.parts, existing, baseLength, ops)) {
+    return 'resync'
+  }
+
+  if (existing.length + 1 >= STREAM_DELTA_COMPACT_THRESHOLD) {
+    const compacted = applyStreamDeltas(row.parts, [...existing, { ops }])
+    await Promise.all([
+      ctx.db.patch(row._id, { parts: compacted, transcriptSizeBytes: undefined }),
+      ...existing.map((delta) => ctx.db.delete(delta._id)),
+    ])
+  } else {
+    const seq = existing.length > 0 ? existing[existing.length - 1].seq + 1 : 1
+    await ctx.db.insert('streamDeltas', {
+      contentId: row._id,
+      streamId,
+      seq,
+      ops,
+    })
+  }
+
+  const firstPushToEmptySegment = row.segmentIndex === 0
+    && row.parts.length === 0
+    && existing.length === 0
+    && ops.some((op) => op.kind === 'push_part')
+  if (firstPushToEmptySegment) {
+    const message = await ctx.db.get(stream.state.processingMessageId)
+    if (message && !message.contextEligible) {
+      await ctx.db.patch(message._id, { contextEligible: true })
+    }
+  }
+
+  await renewStreamLease(ctx, stream)
+  return 'applied'
 }
 
 /**

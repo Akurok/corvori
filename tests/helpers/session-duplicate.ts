@@ -23,6 +23,7 @@ export function makeCtx() {
     sessionState: [],
     messages: [],
     messageContents: [],
+    streamDeltas: [],
     attachments: [],
     attachmentFiles: [],
     streams: [],

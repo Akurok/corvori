@@ -10,9 +10,10 @@ import type { UIMessage } from 'ai'
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { hasPendingTaskParts } from '../../lib/subagent'
-import type { StreamExecutionArgs } from '../../validators/streams'
+import type { StreamDeltaOp, StreamExecutionArgs } from '../../validators/streams'
 import { hasMessageScript } from '../messages'
 import { dispatchLanguageModel, replayLanguageModel, restoreRejectedCalls } from '../tool/dispatchTransport'
+import { type AppendStreamDeltaResult, computeStreamDelta, snapshotSyncedParts } from './deltas'
 import { hasAwaitingApproval } from './engineApproval'
 import { attachApprovalPreviews } from './engineApproval'
 import { saveSessionLog } from './engineLog'
@@ -148,12 +149,28 @@ export async function consumeProviderStep(
 
   let streamError: unknown
   let latestParts = initialMessage.parts
+  let syncedParts = snapshotSyncedParts(initialMessage.parts)
   let lastToolStates = toolStateSignature(latestParts)
   let hasPatchedText = false
   const patches = createStreamPatcher(
     async (parts) => {
-      const applied = await patchMessage(ctx, execution, await prepareParts(parts))
-      if (applied) stopWatcher.noteActivity()
+      const prepared = await prepareParts(parts)
+      const ops = computeStreamDelta(syncedParts, prepared)
+      if (ops && ops.length === 0) return true
+      if (ops) {
+        const result = await appendDelta(ctx, execution, syncedParts.length, ops)
+        if (result === 'applied') {
+          syncedParts = snapshotSyncedParts(prepared)
+          stopWatcher.noteActivity()
+          return true
+        }
+        if (result === 'rejected') return false
+      }
+      const applied = await patchMessage(ctx, execution, prepared)
+      if (applied) {
+        syncedParts = snapshotSyncedParts(prepared)
+        stopWatcher.noteActivity()
+      }
       return applied
     },
     abortController,
@@ -378,6 +395,19 @@ export async function consumeProviderStep(
   } finally {
     stopWatcher.dispose()
   }
+}
+
+export async function appendDelta(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  baseLength: number,
+  ops: StreamDeltaOp[],
+): Promise<AppendStreamDeltaResult> {
+  return ctx.runMutation(internal.streams._appendDelta, {
+    ...execution,
+    baseLength,
+    ops,
+  })
 }
 
 export async function patchMessage(

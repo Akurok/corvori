@@ -22,6 +22,7 @@ import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { removeForSession as removeSessionCache } from '../session/cache'
 import { settleRun, settleStoppedRun } from '../tasks/outcomes'
 import { releaseCells } from '../workspaceExec/lifecycle'
+import { clearStreamDeltasForStream } from './deltas'
 import { ownsExecution } from './execution'
 import { cleanUpOffloadedOutputs } from './lifecycleCleanup'
 import { killSessionJobs } from './lifecycleControl'
@@ -399,5 +400,6 @@ export async function discardStream(ctx: MutationCtx, streamId: Id<'streams'>) {
   if (stream) await releaseCells(ctx, stream)
   await cancelStreamEvaluations(ctx, streamId)
   await releaseEvaluation(ctx, stream?.promptEvaluationId)
+  await clearStreamDeltasForStream(ctx, streamId)
   await ctx.db.delete(streamId)
 }
