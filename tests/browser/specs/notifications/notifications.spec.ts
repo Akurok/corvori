@@ -4,40 +4,27 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/?fixture=notifications&id=other-chat')
 })
 
-test('toast shows the agent description and applies a session approval without navigation', async ({
-  page,
-}) => {
+function approvalURL(sessionId: string, call = 0) {
+  const params = new URLSearchParams({
+    id: sessionId,
+    approval: JSON.stringify([`call_${call}`, `approval_${call}`]),
+  })
+  return '/?' + params
+}
+
+test('Review opens the exact approval and leaves it pending', async ({ page }) => {
   await page.getByRole('button', { name: 'Notify shell', exact: true }).click()
-  const toast = page
-    .locator('[data-sonner-toast]')
-    .filter({ hasText: 'Start the local sidecar test server' })
-  await expect(toast).toBeVisible()
-  const link = toast.getByRole('link', { name: 'local sidecar' })
-  await expect(link).toHaveAttribute('href', 'https://example.test/sidecar')
-  await link.click({ trial: true })
-  await expect(
-    toast.getByRole('button', { name: 'Decline', exact: true }),
-  ).toBeVisible()
-  await expect(toast.getByText('bun run', { exact: true })).not.toBeVisible()
-  await toast.getByRole('button', { name: 'Session approval details' }).click()
-  await expect(toast.getByText('bun run', { exact: true })).toBeVisible()
-  await toast
-    .getByRole('button', { name: 'Allow for session', exact: true })
-    .click()
-  await expect(
-    toast.getByRole('button', { name: 'Allow once', exact: true }),
-  ).toBeDisabled()
-  await expect(
-    page.getByRole('status', { name: 'Approval mutations' }),
-  ).toContainText('allow-session')
-  await page.getByRole('button', { name: 'Complete response' }).click()
-  await expect(toast).not.toBeVisible()
-  await expect(page).toHaveURL(/id=other-chat/)
+  const toast = page.locator('[data-sonner-toast]')
+  await expect(toast).toContainText('Start the local sidecar test server')
+  await expect(toast.getByRole('button', { name: 'Allow once' })).toHaveCount(0)
+  await toast.getByRole('button', { name: 'Review', exact: true }).click()
+  await expect(page).toHaveURL(approvalURL('approval-chat'))
+  await expect(toast).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Notifications, 1 unread' }))
+    .toBeVisible()
 })
 
-test('desktop notifications show the app and sender and support background approval', async ({
-  page,
-}) => {
+test('desktop banners open review and only handle actions for the current account', async ({ page }) => {
   await page.addInitScript(() => {
     const captures: Array<{
       title: string
@@ -89,64 +76,32 @@ test('desktop notifications show the app and sender and support background appro
         title: 'Corvori · Ada',
         body: 'Start the local sidecar test server',
         requireInteraction: true,
-        actions: [
-          { action: 'allow', title: 'Allow once' },
-          { action: 'allow-session', title: 'Allow for session' },
-        ],
+        actions: [],
       },
     ])
   await page.evaluate(() => {
     const captures = Reflect.get(window, 'desktopNotifications')
     const foreign = {
       ...captures[0],
-      data: { ...captures[0].data, userId: 'other' },
+      data: {
+        ...captures[0].data,
+        userId: 'other',
+        sessionId: 'foreign-chat',
+        approvalTarget: undefined,
+      },
     }
     captures.push(foreign)
     navigator.serviceWorker.dispatchEvent(
       new MessageEvent('message', {
         data: {
           type: 'corvori:notification-action',
-          action: 'deny',
+          action: 'show',
           ...foreign.data,
           requestId: 'other-account-click',
         },
       }),
     )
   })
-  await page.evaluate(() => {
-    const captures = Reflect.get(window, 'desktopNotifications')
-    navigator.serviceWorker.dispatchEvent(
-      new MessageEvent('message', {
-        data: {
-          type: 'corvori:notification-action',
-          action: 'allow-session',
-          ...captures[0].data,
-          requestId: 'desktop-click',
-        },
-      }),
-    )
-  })
-  await expect(
-    page.getByRole('status', { name: 'Approval mutations' }),
-  ).toContainText('allow-session')
-  await page.getByRole('button', { name: 'Complete response' }).click()
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => Reflect.get(window, 'desktopNotifications')[0]?.closed,
-      ),
-    )
-    .toBe(true)
-  expect(
-    await page.evaluate(
-      () => Reflect.get(window, 'desktopNotifications')[1]?.closed,
-    ),
-  ).toBeUndefined()
-  await expect(
-    page.getByRole('status', { name: 'Approval mutations' }),
-  ).not.toContainText('deny')
-  await expect(page).toHaveURL(/id=other-chat/)
-
   await page.evaluate(() => {
     const captures = Reflect.get(window, 'desktopNotifications')
     navigator.serviceWorker.dispatchEvent(
@@ -160,54 +115,35 @@ test('desktop notifications show the app and sender and support background appro
       }),
     )
   })
-  await expect(page).toHaveURL('/?id=approval-chat')
+  await expect(page).toHaveURL(approvalURL('approval-chat'))
   await page.goBack()
   await expect(page).toHaveURL('/?fixture=notifications&id=other-chat')
   await page.goForward()
-  await expect(page).toHaveURL('/?id=approval-chat')
+  await expect(page).toHaveURL(approvalURL('approval-chat'))
+  await expect(page.getByRole('button', { name: 'Notifications, 1 unread' }))
+    .toBeVisible()
+  await page.getByRole('button', { name: 'Resolve elsewhere' }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(() => Reflect.get(window, 'desktopNotifications')[0]?.closed)
+    )
+    .toBe(true)
+  expect(
+    await page.evaluate(() => Reflect.get(window, 'desktopNotifications')[1]?.closed),
+  ).toBeUndefined()
 })
 
-test('inbox file requests use the existing path summary and support Decline', async ({
-  page,
-}) => {
+test('inbox falls back to the agent name and opens the sub-agent approval', async ({ page }) => {
   await page.getByRole('button', { name: 'Notify file', exact: true }).click()
   await page.getByRole('button', { name: /Notifications/ }).click()
   const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
-  await expect(inbox.locator('code')).toHaveText('../shared/server.ts')
-  await inbox.getByRole('button', { name: 'Decline', exact: true }).click()
-  await expect(
-    page.getByRole('status', { name: 'Approval mutations' }),
-  ).toContainText('deny')
-  // Complete the mocked mutation through the fixture while the popover stays open.
-  await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Complete response' }).click()
-  await page.getByRole('button', { name: /Notifications/ }).click()
-  await page.getByRole('tab', { name: 'Read', exact: true }).click()
-  const read = page.getByRole('tabpanel', { name: 'Read', exact: true })
-  await expect(
-    read.getByText('write_file: ../shared/server.ts', { exact: true }),
-  ).toBeVisible()
-  await expect(
-    read.getByRole('button', { name: 'Allow once', exact: true }),
-  ).toHaveCount(0)
-})
-
-test('failed approval stays actionable and can be retried', async ({
-  page,
-}) => {
-  await page.getByRole('button', { name: 'Fail next approval' }).click()
-  await page.getByRole('button', { name: 'Notify shell', exact: true }).click()
-  const toast = page
-    .locator('[data-sonner-toast]')
-    .filter({ hasText: 'Start the local sidecar test server' })
-  await toast.getByRole('button', { name: 'Allow once', exact: true }).click()
-  await page.getByRole('button', { name: 'Complete response' }).click()
-  await expect(
-    toast.getByRole('button', { name: 'Allow once', exact: true }),
-  ).toBeEnabled()
-  await toast.getByRole('button', { name: 'Allow once', exact: true }).click()
-  await page.getByRole('button', { name: 'Complete response' }).click()
-  await expect(toast).not.toBeVisible()
+  await expect(inbox.getByText('Ada needs your approval')).toBeVisible()
+  await expect(inbox.getByText('../shared/server.ts')).toHaveCount(0)
+  await inbox.getByRole('button', { name: /Review approval from Ada/ }).click()
+  await expect(page).toHaveURL(approvalURL('approval-child'))
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Notifications, 1 unread' }))
+    .toBeVisible()
 })
 
 test('an approval resolved elsewhere closes its toast', async ({ page }) => {
@@ -243,29 +179,10 @@ test('persistent stack preserves all approvals in the inbox after minimizing', a
     .click()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
 
-  for (let remaining = 4; remaining > 0; remaining--) {
-    await page.getByRole('button', { name: /Notifications/ }).click()
-    const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
-    const allow = inbox.getByRole('button', { name: 'Allow once', exact: true })
-    await expect(allow).toHaveCount(remaining)
-    await allow.first().click()
-    await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'Complete response' }).click()
-  }
-
-  const log = page.getByRole('status', { name: 'Approval mutations' })
-  const responses: { notificationId: string }[] = JSON.parse(
-    (await log.textContent())!,
-  )
-  expect(responses.map((response) => response.notificationId)).toEqual([
-    'notification_0',
-    'notification_1',
-    'notification_2',
-    'notification_3',
-  ])
-  await expect(
-    page.getByRole('button', { name: 'Notifications', exact: true }),
-  ).toBeVisible()
+  await page.getByRole('button', { name: 'Notifications, 4 unread' }).click()
+  const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
+  await expect(inbox.getByRole('button', { name: /Review approval from Ada/ }))
+    .toHaveCount(4)
   await expect(page).toHaveURL(/id=other-chat/)
 })
 
@@ -287,10 +204,12 @@ test('new requests surface while minimized requests stay in the inbox across rel
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
   await expect(
     page.locator('[data-sonner-toast][data-front=true]'),
-  ).toContainText('write_file: ../shared/server.ts')
+  ).toContainText('Ada needs your approval')
   await page.reload()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
-  await expect(page.locator('[data-sonner-toast]')).toContainText('write_file')
+  await expect(page.locator('[data-sonner-toast]')).toContainText(
+    'Ada needs your approval',
+  )
   await page
     .getByRole('button', { name: 'Notify question', exact: true })
     .click()
@@ -308,7 +227,7 @@ test('new requests surface while minimized requests stay in the inbox across rel
   await expect(entries.nth(0)).toContainText(
     'Start the local sidecar test server',
   )
-  await expect(entries.nth(1)).toContainText('write_file: ../shared/server.ts')
+  await expect(entries.nth(1)).toContainText('Ada needs your approval')
   await expect(entries.nth(2)).toContainText('Which deployment target?')
 })
 
@@ -510,15 +429,15 @@ test('an inbox destination adds one entry and Back returns to the start page', a
   await page
     .getByRole('tabpanel', { name: 'Unread' })
     .getByRole('button', {
-      name: /Open notification from Ada in Lifecycle/,
+      name: /Review approval from Ada in Lifecycle/,
     })
     .click()
-  await expect(page).toHaveURL('/?id=approval-chat')
+  await expect(page).toHaveURL(approvalURL('approval-chat'))
   await expect(page.getByRole('tabpanel', { name: 'Unread' })).not.toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL('/?fixture=notifications')
   await page.goForward()
-  await expect(page).toHaveURL('/?id=approval-chat')
+  await expect(page).toHaveURL(approvalURL('approval-chat'))
 })
 
 test('a removed task run resolves in place and preserves the exact source', async ({
@@ -539,10 +458,10 @@ test('a removed task run resolves in place and preserves the exact source', asyn
   await page
     .getByRole('tabpanel', { name: 'Unread' })
     .getByRole('button', {
-      name: /Open notification from Ada in Lifecycle/,
+      name: /Review approval from Ada in Lifecycle/,
     })
     .click()
-  await expect(page).toHaveURL('/?id=approval-chat')
+  await expect(page).toHaveURL(approvalURL('approval-chat', 1))
   await page.goBack()
   await expect(page).toHaveURL('/tasks/navigation-task')
   await page.goBack()

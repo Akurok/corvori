@@ -6,15 +6,7 @@ import { authMutation, authQuery } from './functions'
 import * as Notifications from './model/notifications/records'
 import * as Requests from './model/notifications/requests'
 import * as Retention from './model/notifications/retention'
-import { notificationApprovalActionValidator, notificationStatusValidator } from './validators/notifications'
-
-export const respondApproval = authMutation({
-  args: {
-    notificationId: v.id('notifications'),
-    action: notificationApprovalActionValidator,
-  },
-  handler: Notifications.respondApproval,
-})
+import { notificationStatusValidator } from './validators/notifications'
 
 export const list = authQuery({
   args: { status: notificationStatusValidator },

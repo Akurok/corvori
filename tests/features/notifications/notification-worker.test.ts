@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm'
 
 type WorkerEvent = {
   action: string
-  notification: { close: () => void; data: Record<string, string> }
+  notification: { close: () => void; data: Record<string, unknown> }
   waitUntil: (promise: Promise<unknown>) => void
 }
 
@@ -48,60 +48,38 @@ async function loadWorker(windows: object[]) {
 }
 
 describe('notification service worker', () => {
-  test.each(['allow', 'allow-session', 'deny'])(
-    'delivers %s to one tab without focusing it and keeps the action until acknowledged',
-    async (action) => {
-      const postMessage = mock(() => undefined)
-      const otherPost = mock(() => undefined)
-      const focus = mock(async () => undefined)
-      const { listeners, stored } = await loadWorker([
-        { focused: true, postMessage, focus },
-        { focused: false, postMessage: otherPost, focus },
-      ])
-      let pending: Promise<unknown> | undefined
-      const waitUntil = (promise: Promise<unknown>) => {
-        pending = promise
-      }
-      listeners.get('notificationclick')?.({
-        action,
-        notification: {
-          close: mock(() => undefined),
-          data: { userId: 'owner', notificationId: 'n', sessionId: 's' },
-        },
-        waitUntil,
-      })
-      await pending
-      expect(postMessage).toHaveBeenCalledTimes(1)
-      expect(otherPost).not.toHaveBeenCalled()
-      expect(focus).not.toHaveBeenCalled()
-      expect(postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ action, notificationId: 'n' }),
-      )
-      expect(stored.size).toBe(1)
-      expect(await [...stored.values()][0].clone().json()).toMatchObject({
-        action,
-      })
-      listeners.get('message')?.({
-        data: {
-          type: 'corvori:notification-action-ack',
-          requestId: `n:${action}`,
-          userId: 'owner',
-        },
-        waitUntil,
-      })
-      await pending
-      expect(stored.size).toBe(0)
-    },
-  )
-
-  test('opens a page and preserves the selected session action when no tab exists', async () => {
-    const { listeners, stored, openWindow } = await loadWorker([])
-    let pending: Promise<unknown> | undefined
+  test('ignores a direct approval action', async () => {
+    const postMessage = mock(() => undefined)
+    const { listeners, stored, openWindow } = await loadWorker([{ postMessage }])
+    const waitUntil = mock(() => undefined)
     listeners.get('notificationclick')?.({
       action: 'allow-session',
       notification: {
         close: mock(() => undefined),
         data: { userId: 'owner', notificationId: 'n', sessionId: 's' },
+      },
+      waitUntil,
+    })
+    expect(waitUntil).not.toHaveBeenCalled()
+    expect(postMessage).not.toHaveBeenCalled()
+    expect(openWindow).not.toHaveBeenCalled()
+    expect(stored.size).toBe(0)
+  })
+
+  test('opens a page and queues approval review when no tab exists', async () => {
+    const { listeners, stored, openWindow } = await loadWorker([])
+    const approvalTarget = { sessionId: 'child', key: 'target' }
+    let pending: Promise<unknown> | undefined
+    listeners.get('notificationclick')?.({
+      action: '',
+      notification: {
+        close: mock(() => undefined),
+        data: {
+          userId: 'owner',
+          notificationId: 'n',
+          sessionId: 's',
+          approvalTarget,
+        },
       },
       waitUntil: (promise) => {
         pending = promise
@@ -110,8 +88,9 @@ describe('notification service worker', () => {
     await pending
     expect(openWindow).toHaveBeenCalledWith('https://example.test/')
     expect(await [...stored.values()][0].json()).toMatchObject({
-      action: 'allow-session',
+      action: 'show',
       notificationId: 'n',
+      approvalTarget,
     })
   })
 
@@ -139,14 +118,16 @@ describe('notification service worker', () => {
     const postMessage = mock(() => undefined)
     const focus = mock(async () => undefined)
     const navigate = mock(async () => undefined)
-    const { listeners, openWindow } = await loadWorker([
+    const otherPost = mock(() => undefined)
+    const { listeners, openWindow, stored } = await loadWorker([
       {
         focused: false,
-        visibilityState: 'hidden',
+        visibilityState: 'visible',
         postMessage,
         focus,
         navigate,
       },
+      { visibilityState: 'hidden', postMessage: otherPost },
     ])
     let pending: Promise<unknown> | undefined
 
@@ -158,6 +139,7 @@ describe('notification service worker', () => {
           userId: 'owner',
           notificationId: 'notification_1',
           sessionId: 'session_1',
+          approvalTarget: { sessionId: 'child', key: 'target' },
         },
       },
       waitUntil: (promise) => {
@@ -173,7 +155,10 @@ describe('notification service worker', () => {
       notificationId: 'notification_1',
       sessionId: 'session_1',
       requestId: 'notification_1:show',
+      approvalTarget: { sessionId: 'child', key: 'target' },
     })
+    expect(otherPost).not.toHaveBeenCalled()
+    expect(stored.size).toBe(1)
     expect(focus).not.toHaveBeenCalled()
     listeners.get('message')?.({
       data: {
@@ -188,6 +173,7 @@ describe('notification service worker', () => {
       },
     })
     await pending
+    expect(stored.size).toBe(0)
     expect(focus).toHaveBeenCalledTimes(1)
     expect(navigate).not.toHaveBeenCalled()
     expect(openWindow).not.toHaveBeenCalled()

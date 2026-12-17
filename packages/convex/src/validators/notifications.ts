@@ -6,19 +6,12 @@ export const notificationApprovalValidator = v.object({
   contentId: v.id('messageContents'),
   toolCallId: v.string(),
   approvalId: v.string(),
+  sessionId: v.optional(v.id('sessions')),
+  description: v.optional(v.string()),
+  outsideSandbox: v.optional(v.boolean()),
 })
 
 export type NotificationApproval = Infer<typeof notificationApprovalValidator>
-
-export const notificationApprovalActionValidator = v.union(
-  v.literal('allow'),
-  v.literal('allow-session'),
-  v.literal('deny'),
-)
-
-export type NotificationApprovalAction = Infer<
-  typeof notificationApprovalActionValidator
->
 
 /** Activity kinds that can produce durable notifications. */
 export const notificationKindValidator = v.union(

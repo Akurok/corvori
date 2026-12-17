@@ -4,49 +4,41 @@ import { acknowledgeWorkerAction, drainPendingWorkerActions, isWorkerAction } fr
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import type { NotificationWorkerAction } from '@cv/core/notification-actions'
+import type { NotificationApprovalTarget, NotificationWorkerAction } from '@cv/core/notification-actions'
 import { useMutation } from 'convex/react'
 import { ConvexError } from 'convex/values'
 import { useCallback, useEffect } from 'react'
 
 /** Replays durable desktop clicks for the authenticated account. */
 export function useNotificationWorker(
-  openDestination: (sessionId: string, taskRunId?: string) => void,
+  openDestination: (
+    sessionId: string,
+    taskRunId?: string,
+    approval?: NotificationApprovalTarget,
+  ) => void,
 ) {
   const userId = useAccountId()
   const markManyRead = useMutation(api.notifications.markManyRead)
-  const respond = useMutation(api.notifications.respondApproval)
 
   const apply = useCallback(
     async (action: NotificationWorkerAction, signal: AbortSignal) => {
       if (signal.aborted || action.userId !== userId) return
       try {
-        if (action.action === 'read' || action.action === 'show') {
-          await markManyRead({
-            notificationIds: [action.notificationId as Id<'notifications'>],
-          })
-        } else {
-          await respond({
-            notificationId: action.notificationId as Id<'notifications'>,
-            action: action.action,
-          })
-        }
-        if (
-          !signal.aborted
-          && (action.action === 'show' || action.openSession === true)
-          && action.sessionId
-        ) {
-          openDestination(action.sessionId, action.taskRunId)
+        await markManyRead({
+          notificationIds: [action.notificationId as Id<'notifications'>],
+        })
+        if (!signal.aborted && action.action === 'show' && action.sessionId) {
+          openDestination(action.sessionId, action.taskRunId, action.approvalTarget)
           window.focus()
         }
       } catch (error) {
         const code = error instanceof ConvexError ? error.data?.code : undefined
-        if (![403, 404, 409].includes(code)) throw error
+        if (code !== 403 && code !== 404) throw error
         if (!signal.aborted) toastError(error)
       }
       if (!signal.aborted) acknowledgeWorkerAction(action)
     },
-    [markManyRead, openDestination, respond, userId],
+    [markManyRead, openDestination, userId],
   )
 
   useEffect(() => {

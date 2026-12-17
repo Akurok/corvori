@@ -1,4 +1,3 @@
-import { approvalSummary } from '@cv/core/approval-presentation'
 import { MAX_NOTIFICATION_PREVIEW_CHARS, MAX_READ_NOTIFICATIONS, MAX_UNREAD_NOTIFICATIONS } from '@cv/core/limits'
 import type { AskToolInput } from '@cv/core/types'
 import { isPendingAskPart } from '@cv/core/utils/ask'
@@ -9,11 +8,10 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
-import type { ShellRetryReview } from '../../lib/tool/shellRetryApproval'
-import type { NotificationApproval, NotificationApprovalAction, NotificationKind, NotificationRequest, NotificationStatus } from '../../validators/notifications'
+import type { NotificationApproval, NotificationKind, NotificationRequest, NotificationStatus } from '../../validators/notifications'
 import { getProcessingSegmentRow } from '../messageContents'
-import * as ApprovalNotifications from './approvals'
-import { hasRequest, settleRequest } from './requests'
+import { approvalPreview } from './approvals'
+import { hasRequest } from './requests'
 import { insertUnreadNotification, isOrdinaryUnread, NOTIFICATION_PRUNE_BATCH_SIZE, ordinaryNotifications, pruneReadNotifications, removeNotificationDocs, statusLimit } from './retention'
 
 /** Denormalized activity snapshot persisted once per recipient. */
@@ -129,7 +127,6 @@ export async function notifyToolApprovals(
       toolCallId?: string
       input?: unknown
       approval?: { id?: string }
-      approvalRetryReview?: ShellRetryReview
     }
     if (!call.toolCallId || !call.approval?.id) continue
     await notifyAgentEvent(ctx, {
@@ -137,10 +134,6 @@ export async function notifyToolApprovals(
       agentId: stream.agentId,
       kind: 'approval_required',
       sourceMessageId: messageId,
-      preview: notificationPreview(
-        approvalSummary(call.type.slice(5), call.input, call.approvalRetryReview?.stage),
-        'Approval required',
-      ),
       request: {
         streamId: stream._id,
         messageId,
@@ -153,6 +146,7 @@ export async function notifyToolApprovals(
         contentId: row._id,
         toolCallId: call.toolCallId,
         approvalId: call.approval.id,
+        ...approvalPreview(stream.sessionId, call),
       },
     })
   }
@@ -275,47 +269,13 @@ export async function notifyTaskOutcome(ctx: MutationCtx, event: TaskNotice) {
 }
 
 /** Lists the current user's newest notifications for one inbox status. */
-export async function list(
+export function list(
   ctx: AuthQueryCtx,
   { status }: { status: NotificationStatus },
 ) {
-  const ordinary = await ordinaryNotifications(ctx, ctx.userId, status).take(
+  return ordinaryNotifications(ctx, ctx.userId, status).take(
     statusLimit(status),
   )
-  return Promise.all(
-    ordinary.map((row) => ApprovalNotifications.withApprovalActions(ctx, row)),
-  )
-}
-
-/** Responds to the owned notification and records read state in one transaction. */
-export async function respondApproval(
-  ctx: AuthMutationCtx,
-  {
-    notificationId,
-    action,
-  }: {
-    notificationId: Id<'notifications'>
-    action: NotificationApprovalAction
-  },
-) {
-  const notification = await requireOwned(ctx, notificationId)
-  const status = await ApprovalNotifications.respondApproval(
-    ctx,
-    notification,
-    action,
-  )
-  if (status === 'stale' && notification.request) {
-    const stream = await ctx.db.get(notification.request.streamId)
-    const expired = stream && stream.leaseExpiresAt < Date.now()
-    await settleRequest(
-      ctx,
-      notification.request,
-      expired ? 'expired' : 'unavailable',
-    )
-  }
-  // Settlement moves protected requests to history and may evict the row.
-  if (!notification.attention) await markRead(ctx, { notificationId })
-  return status
 }
 
 /** Marks one owned notification as read and enforces read retention. */

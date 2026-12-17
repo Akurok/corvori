@@ -1,10 +1,6 @@
 import { MarkdownSnippet } from '@/components/markdown/renderer'
 import { Popover } from '@/components/ui'
-import {
-  type NotificationItem,
-  notificationBody,
-  notificationRequestLabel,
-} from '@/lib/chat/notification-ui'
+import { isPendingNotification, notificationBody, type NotificationItem, notificationRequestLabel } from '@/lib/chat/notification-ui'
 import { cn, formatRelativeTime } from '@/lib/utils'
 
 type NotificationMessageProps = {
@@ -13,7 +9,7 @@ type NotificationMessageProps = {
   inbox?: boolean
 }
 
-/** Renders the sender, Markdown preview and session for a notification. */
+/** Renders a notification's sender, preview and session. */
 export function NotificationMessage({
   notification,
   onOpen,
@@ -21,16 +17,21 @@ export function NotificationMessage({
 }: NotificationMessageProps) {
   const Trigger = inbox ? Popover.Close : 'button'
   const label = notificationRequestLabel(notification)
+  const approval = notification.kind === 'approval_required'
+  const body = notificationBody(notification)
+  const review = approval && isPendingNotification(notification)
+  const useBodyAsTitle = review && !notification.approval?.description
+  const action = review ? 'Review approval' : 'Open notification'
   return (
     <div className="min-w-0 flex-1 text-left">
       <div className="flex items-baseline gap-1">
         <Trigger
           data-row-trigger=""
-          aria-label={`Open notification from ${notification.actorName} in ${notification.sessionTitle}`}
+          aria-label={`${action} from ${notification.actorName} in ${notification.sessionTitle}`}
           className="truncate font-medium after:absolute after:inset-0 after:z-1 after:rounded-lg"
           onClick={onOpen}
         >
-          {notification.actorName}
+          {useBodyAsTitle ? body : notification.actorName}
         </Trigger>
         {inbox && (
           <span className="text-muted-foreground ml-auto shrink-0 text-xs">
@@ -43,16 +44,17 @@ export function NotificationMessage({
       {label && (
         <div className="text-m3-primary text-xs font-medium">{label}</div>
       )}
-      <div
-        className={cn(
-          'text-sm wrap-anywhere [&_a]:relative [&_a]:z-2',
-          inbox && 'line-clamp-2',
-        )}
-      >
-        <MarkdownSnippet enableBreaks>
-          {notificationBody(notification)}
-        </MarkdownSnippet>
-      </div>
+      {!useBodyAsTitle && (
+        <div
+          className={cn(
+            'text-sm wrap-anywhere',
+            (approval || inbox) && 'line-clamp-2',
+            !approval && '[&_a]:relative [&_a]:z-2',
+          )}
+        >
+          {approval ? body : <MarkdownSnippet enableBreaks>{body}</MarkdownSnippet>}
+        </div>
+      )}
       <div className="text-muted-foreground truncate text-xs">
         {notification.sessionTitle}
       </div>

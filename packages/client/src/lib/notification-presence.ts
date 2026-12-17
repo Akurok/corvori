@@ -13,9 +13,13 @@ export function chooseNotificationSurface(
   peers: NotificationPeer[],
   ownTabId: string,
   notificationSessionId: string,
+  approvalSessionId?: string,
 ): NotificationSurface {
   const focused = peers.filter((peer) => peer.focused)
-  if (focused.some((peer) => peer.sessionId === notificationSessionId)) {
+  const viewing = focused.some(({ sessionId }) =>
+    sessionId === notificationSessionId || sessionId === approvalSessionId
+  )
+  if (viewing) {
     return 'discard'
   }
   if (focused.length > 0) {

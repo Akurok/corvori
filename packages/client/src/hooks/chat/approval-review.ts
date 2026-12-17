@@ -2,12 +2,14 @@ import { useCachedQuery } from '@/hooks/convex-cache'
 import { useFullscreenView } from '@/hooks/fullscreen'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
+import { APPROVAL_REVIEW_PARAM } from '@cv/core/notification-actions'
 import { useMutation } from 'convex/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation, useSearch } from 'wouter'
 
 import { COMPOSER_FULLSCREEN_ID } from './composer-editor'
 import { useActiveSession, useActiveSessionId } from './session'
-import { usePendingToolApproval } from './tool-approval'
+import { approvalPartKey, usePendingToolApproval } from './tool-approval'
 
 type ApprovalReviewOptions = {
   awaitingApproval: boolean
@@ -18,7 +20,7 @@ type ApprovalReviewOptions = {
   reviewBlocked: boolean
 }
 
-/** Controls when the first pending request takes over the chat dock. */
+/** Opens the requested approval or offers the first pending request. */
 export function useApprovalReview({
   awaitingApproval,
   awaitingAnswer,
@@ -30,6 +32,8 @@ export function useApprovalReview({
   const activeSessionId = useActiveSessionId()
   const session = useActiveSession()
   const subagent = Boolean(session?.parent)
+  const [, navigate] = useLocation()
+  const target = new URLSearchParams(useSearch()).get(APPROVAL_REVIEW_PARAM)
   const fullscreen = useFullscreenView(COMPOSER_FULLSCREEN_ID)
   const [trackedSessionId, setTrackedSessionId] = useState(activeSessionId)
   const [requestedKey, setRequestedKey] = useState<string>()
@@ -55,15 +59,26 @@ export function useApprovalReview({
     childApproval,
     awaitingApproval,
     canApproveTools,
+    target,
   })
 
-  const manualReview = Boolean(request && request.key === requestedKey)
+  const reviewFromLink = Boolean(
+    target && request && approvalPartKey(request.part) === target,
+  )
+  const requestedReview = Boolean(request && request.key === requestedKey)
+  const manualReview = requestedReview || reviewFromLink
   // A rolled-back decision should go through the idle check again.
-  if (requestedKey && !manualReview) setRequestedKey(undefined)
+  if (requestedKey && !requestedReview) setRequestedKey(undefined)
+
+  const { active, exit } = fullscreen
+  useEffect(() => {
+    if (reviewFromLink && active) exit()
+  }, [reviewFromLink, active, exit])
 
   const autoReview = request && composerDocked && composerIdle
     && !hiddenKeys.has(request.key)
-  const canOpenReview = !reviewBlocked && !awaitingAnswer && !fullscreen.active
+  const showWhileAnswering = !awaitingAnswer || reviewFromLink
+  const canOpenReview = !reviewBlocked && showWhileAnswering && !fullscreen.active
   const showApproval = Boolean(
     request && (subagent || (canOpenReview && (manualReview || autoReview))),
   )
@@ -83,6 +98,11 @@ export function useApprovalReview({
     if (!request) return
     setHiddenKeys((keys) => new Set(keys).add(request.key))
     setRequestedKey(undefined)
+    if (reviewFromLink) {
+      const url = new URL(window.location.href)
+      url.searchParams.delete(APPROVAL_REVIEW_PARAM)
+      navigate(url.pathname + url.search + url.hash, { replace: true })
+    }
   }
 
   function abortChild() {

@@ -108,6 +108,35 @@ test('approves locally with a note and keeps the parent queue synchronized', asy
   })
 })
 
+test('a review link selects a later sub-agent approval', async ({ page }) => {
+  const params = new URLSearchParams({
+    fixture: 'subagent-approvals',
+    id: 'child',
+    approval: JSON.stringify(['second', 'second']),
+  })
+  await page.goto('/?' + params)
+  await expect(picker(page)).toContainText('git push origin second')
+  await expect(moreOptions(page)).toBeVisible()
+  await expect(picker(page)).not.toContainText('git push origin first')
+  await expect(await mutations(page)).toEqual([])
+})
+
+test('a review link opens the picker over an active composer draft', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=parent&localApproval&delayedApprovals')
+  await composer(page).fill('Keep this draft')
+  await releaseApprovals(page)
+  await expect(review(page)).toBeVisible()
+  await page.evaluate(() => {
+    const url = new URL(location.href)
+    url.searchParams.set('approval', JSON.stringify(['local', 'local']))
+    history.pushState(null, '', url)
+  })
+  await expect(picker(page)).toContainText('git push origin local')
+  await expect(actions(page)).toBeFocused()
+  await picker(page).getByRole('button', { name: 'Hide', exact: true }).click()
+  await expect(composer(page)).toHaveText('Keep this draft')
+})
+
 test('displays the shared session alias in shell approvals', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child&sessionApprovalPaths')
   await expect(picker(page).getByText('cwd: session://', { exact: true }))

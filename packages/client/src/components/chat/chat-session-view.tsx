@@ -495,7 +495,7 @@ export function ChatSessionView({
                     className='pointer-events-auto w-full'
                   />
                 )}
-                {!subagentParent && awaitingAnswer && (
+                {!subagentParent && awaitingAnswer && !review.showApproval && (
                   <AnswerPicker
                     restoreFocusRef={composerRef}
                     onAbort={handleAbort}

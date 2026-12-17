@@ -14,6 +14,7 @@ import type { ShellPathReview } from '@cv/convex/lib/tool/shellPathApproval'
 import type { ShellRetryReview } from '@cv/convex/lib/tool/shellRetryApproval'
 import { APPROVAL_ACTION_LABELS, type ApprovalGrantDetails, getDescription } from '@cv/core/approval-presentation'
 import { APP_ID } from '@cv/core/const'
+import { approvalReviewKey } from '@cv/core/notification-actions'
 import { type ShellDenial, shellRetry } from '@cv/core/shell/retry'
 import * as ToolNames from '@cv/core/tool-names'
 import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
@@ -62,12 +63,14 @@ type PendingApprovalOptions = {
   childApproval?: ToolApprovalPickerProps['childApproval']
   awaitingApproval: boolean
   canApproveTools: boolean
+  target?: string | null
 }
 
 export function usePendingToolApproval({
   childApproval,
   awaitingApproval,
   canApproveTools,
+  target,
 }: PendingApprovalOptions): PendingToolApproval | undefined {
   const session = useActiveSession()
   const processingMessageId = useStreamProcessingMessageId()
@@ -77,12 +80,21 @@ export function usePendingToolApproval({
 
   if (!canApproveTools || !session) return
 
-  const part = (childApproval?.parts ?? message?.parts)
-    ?.find(isReviewableToolApproval) as PendingToolApproval['part'] | undefined
+  const parts = (childApproval?.parts ?? message?.parts)
+    ?.filter(isReviewableToolApproval) as PendingToolApproval['part'][] | undefined
+  const matched = target
+    ? parts?.find(part => approvalPartKey(part) === target)
+    : undefined
+  const part = matched ?? parts?.[0]
   if (!part) return
 
   const sessionId = childApproval?.sessionId ?? session._id
   return { key: JSON.stringify([sessionId, part.toolCallId]), part }
+}
+
+/** Identifies the pending approval even if the tool call is later replaced. */
+export function approvalPartKey(part: PendingToolApproval['part']) {
+  return part.approval && approvalReviewKey(part.toolCallId, part.approval.id)
 }
 
 /** Owns the decision and note for the request currently under review. */

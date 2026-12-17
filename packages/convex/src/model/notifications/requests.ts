@@ -8,7 +8,6 @@ import type {
   NotificationRequest,
   NotificationRequestState,
 } from '../../validators/notifications'
-import { withApprovalActions } from './approvals'
 import { pruneReadNotifications } from './retention'
 
 type PendingPageArgs = {
@@ -17,11 +16,11 @@ type PendingPageArgs = {
 }
 
 /** Lists protected requests without applying ordinary inbox retention limits. */
-export async function pendingPage(
+export function pendingPage(
   ctx: AuthQueryCtx,
   { paginationOpts, state }: PendingPageArgs,
 ) {
-  const result = await ctx.db
+  return ctx.db
     .query('notifications')
     .withIndex('by_recipientId_attention', (q) =>
       q
@@ -31,12 +30,6 @@ export async function pendingPage(
     )
     .order('asc')
     .paginate(paginationOpts)
-  return {
-    ...result,
-    page: await Promise.all(
-      result.page.map((row) => withApprovalActions(ctx, row)),
-    ),
-  }
 }
 
 /** Summarizes protected requests independently of the loaded inbox pages. */
@@ -54,9 +47,7 @@ export async function summary(ctx: AuthQueryCtx) {
     attentionCount: attention.length,
     pendingCount: pending.length,
     pendingIds: pending.map((row) => row._id),
-    recent: await Promise.all(
-      recent.map((row) => withApprovalActions(ctx, row)),
-    ),
+    recent,
   }
 }
 

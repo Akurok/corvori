@@ -13,7 +13,6 @@ import {
 import { pageIsFocused } from '@/lib/notification-presence'
 import { toast, toastError } from '@/lib/notifications'
 import { APP_ID } from '@cv/core/const'
-import type { NotificationApprovalAction } from '@cv/core/notification-actions'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useTabPresence } from './notification-presence'
@@ -26,10 +25,6 @@ type DeliveryOptions = {
   desktopEnabled: boolean
   show: (notification: NotificationItem) => void
   markRead: (notification: NotificationItem) => void
-  respond: (
-    notification: NotificationItem,
-    action: NotificationApprovalAction,
-  ) => Promise<void>
   discardSession: (sessionId: string) => void
 }
 
@@ -143,7 +138,7 @@ export function useNotificationDelivery(options: DeliveryOptions) {
           const important = isPendingNotification(item)
           await probe()
           if (!mounted.current) return
-          const surface = surfaceFor(item.sessionId)
+          const surface = surfaceFor(item.sessionId, item.approval?.sessionId)
 
           if (surface === 'discard' && !important && !item.taskRunId) {
             current.discardSession(item.sessionId)
@@ -154,7 +149,6 @@ export function useNotificationDelivery(options: DeliveryOptions) {
               item,
               current.show,
               current.markRead,
-              current.respond,
             )
           }
           if (surface === 'desktop' && current.desktopEnabled) {
@@ -162,10 +156,10 @@ export function useNotificationDelivery(options: DeliveryOptions) {
               userId,
               item,
               () =>
-                mounted.current &&
-                latest.current.desktopEnabled &&
-                surfaceFor(item.sessionId) === 'desktop' &&
-                [
+                mounted.current
+                && latest.current.desktopEnabled
+                && surfaceFor(item.sessionId, item.approval?.sessionId) === 'desktop'
+                && [
                   ...(latest.current.unread ?? []),
                   ...(latest.current.recent ?? []),
                 ].some((candidate) => candidate._id === item._id),
@@ -185,9 +179,11 @@ export function useNotificationDelivery(options: DeliveryOptions) {
 
       const candidates = current.activeIds
         ? (current.recent ?? [])
-            .filter((item) => !minimizedIds.has(item._id))
-            .filter((item) => surfaceFor(item.sessionId) === 'toast')
-            .slice(0, 3)
+          .filter((item) => !minimizedIds.has(item._id))
+          .filter((item) =>
+            surfaceFor(item.sessionId, item.approval?.sessionId) === 'toast'
+          )
+          .slice(0, 3)
         : []
 
       for (const [id, item] of ordinaryToasts.current) {
@@ -216,7 +212,6 @@ export function useNotificationDelivery(options: DeliveryOptions) {
           item,
           current.show,
           current.markRead,
-          current.respond,
           minimize,
         )
       }

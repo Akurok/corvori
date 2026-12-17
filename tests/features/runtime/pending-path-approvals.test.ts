@@ -4,8 +4,7 @@ import { approveTool } from '@cv/convex/model/chat/approvals'
 import { finishPathRecheck, pathRecheckSnapshot } from '@cv/convex/model/chat/pathRecheck'
 import { recheckPaths } from '@cv/convex/model/chat/pathRecheckAction'
 import { pendingPathCall } from '@cv/convex/model/chat/pendingPathApprovals'
-import { withApprovalActions } from '@cv/convex/model/notifications/approvals'
-import { notifyToolApprovals, respondApproval } from '@cv/convex/model/notifications/records'
+import { notifyToolApprovals } from '@cv/convex/model/notifications/records'
 import { setApprovals } from '@cv/convex/model/session/state'
 import { _patchMessage } from '@cv/convex/model/stream/lifecycleProgress'
 import { resumeIfSettled } from '@cv/convex/model/stream/subagents'
@@ -158,6 +157,7 @@ function fixture(origin = 'root') {
       ...(origin !== 'root' && { childSessionId: sessionId(origin) }),
       approved: true,
       toolCallId: 'shell',
+      approvalId: 'shell',
       remember: 'paths',
     })
   return { ...store, grant, jobs, action, remember, contents, streams }
@@ -172,19 +172,12 @@ test.each(['root', 'child'])('a path remembered by %s settles the family once',
     const notices = [...f.byId.values()].filter((row) =>
       row.kind === 'approval_required'
     ) as Doc<'notifications'>[]
-    const shellNotice = notices.find((n) => n.approval?.toolCallId === 'shell')!
-    if (origin === 'child') {
-      await respondApproval(f.ctx, {
-        notificationId: shellNotice._id,
-        action: 'allow-session',
-      })
-    } else await f.remember()
+    await f.remember()
     expect(f.jobs()).toHaveLength(3)
     const readNotice = notices.find((n) =>
       n.approval?.toolCallId === 'read_file'
     )!
-    expect((await withApprovalActions(f.ctx, readNotice)).approvalActions)
-      .toEqual([])
+    expect(readNotice.requestState).toBe('pending')
     for (const job of f.jobs()) {
       await recheckPaths(f.action, job)
       await recheckPaths(f.action, job)

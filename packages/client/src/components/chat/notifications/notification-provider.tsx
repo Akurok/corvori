@@ -3,13 +3,13 @@ import { createUsableContext } from '@/hooks/context'
 import { useNotificationDelivery } from '@/hooks/notification-delivery'
 import { useNotificationPreferences } from '@/hooks/notification-preferences'
 import { useNotificationWorker } from '@/hooks/notification-worker'
-import { isPendingNotification, type NotificationItem } from '@/lib/chat/notification-ui'
+import { isPendingNotification, notificationApprovalTarget, type NotificationItem } from '@/lib/chat/notification-ui'
 import { updateNotificationFavicon } from '@/lib/notification-favicon'
 import { pageIsFocused } from '@/lib/notification-presence'
-import { toast, toastError } from '@/lib/notifications'
+import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { type NotificationApprovalAction, notificationPath } from '@cv/core/notification-actions'
+import { type NotificationApprovalTarget, notificationPath } from '@cv/core/notification-actions'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'wouter'
@@ -85,20 +85,20 @@ function useNotificationState() {
 
   const markReadMutation = useMutation(api.notifications.markRead)
   const acknowledgeMutation = useMutation(api.notifications.acknowledge)
-  const respondMutation = useMutation(api.notifications.respondApproval)
   const markAllReadMutation = useMutation(api.notifications.markAllRead)
   const markSessionRead = useMutation(api.notifications.markSessionRead)
   const discard = useMutation(api.notifications.discardSession)
   const clearReadMutation = useMutation(api.notifications.clearRead)
 
   const openDestination = useCallback(
-    (sessionId: string, taskRunId?: string) => {
+    (sessionId: string, taskRunId?: string, approval?: NotificationApprovalTarget) => {
       setInboxOpen(false)
       const currentId = new URLSearchParams(location.search).get('id')
       navigate(
         notificationPath(
           sessionId,
           currentId === sessionId ? undefined : taskRunId,
+          approval,
         ),
       )
     },
@@ -119,7 +119,11 @@ function useNotificationState() {
 
   const openSession = useCallback(
     (notification: NotificationItem) => {
-      openDestination(notification.sessionId, notification.taskRunId)
+      openDestination(
+        notification.sessionId,
+        notification.taskRunId,
+        notificationApprovalTarget(notification),
+      )
       if (!notification.attention) markRead(notification)
     },
     [markRead, openDestination],
@@ -140,27 +144,6 @@ function useNotificationState() {
     [discard],
   )
 
-  const respondApproval = useCallback(
-    async (
-      notification: NotificationItem,
-      action: NotificationApprovalAction,
-    ) => {
-      try {
-        const status = await respondMutation({
-          notificationId: notification._id,
-          action,
-        })
-        if (status === 'stale') {
-          toast.info('This approval is no longer pending.')
-        }
-      } catch (error) {
-        toastError(error)
-        throw error
-      }
-    },
-    [respondMutation],
-  )
-
   useNotificationDelivery({
     unread: unreadResult,
     recent: summary?.recent,
@@ -169,7 +152,6 @@ function useNotificationState() {
     desktopEnabled: preferences.desktopEnabled,
     show,
     markRead,
-    respond: respondApproval,
     discardSession,
   })
 
@@ -232,7 +214,6 @@ function useNotificationState() {
       openSession,
       show,
       markRead,
-      respondApproval,
       markAllRead,
       clearRead,
       canLoadMore,
@@ -250,7 +231,6 @@ function useNotificationState() {
       openSession,
       show,
       markRead,
-      respondApproval,
       markAllRead,
       clearRead,
       canLoadMore,
