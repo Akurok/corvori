@@ -193,3 +193,4 @@ export const FoldHorizontalIcon = /* @__PURE__ */ createIcon(glyphs.FoldHorizont
 export const UnfoldHorizontalIcon = /* @__PURE__ */ createIcon(
   glyphs.UnfoldHorizontalIcon,
 )
+export const StopWatchIcon = /* @__PURE__ */ createIcon(glyphs.StopWatchIcon)

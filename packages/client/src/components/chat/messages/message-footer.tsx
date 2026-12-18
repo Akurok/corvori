@@ -7,6 +7,7 @@ import { cn, formatDuration } from '@/lib/utils'
 import type { UIMessage } from 'ai'
 import { useCallback, useId } from 'react'
 
+import { StopWatchIcon } from '@/components/ui/icons'
 import { CollapsibleContent } from './collapsible-block'
 import { ErrorBlock } from './error-block'
 import { FooterNotesContent, FooterNotesTrigger } from './footer-notes'
@@ -91,8 +92,8 @@ export function MessageFooter({ row, message, messageMeta }: MessageFooterProps)
               />
             )}
             {showDuration && (
-              <span className='text-muted-foreground/80 text-sm tabular-nums'>
-                Worked for {formatDuration(duration)}
+              <span className='text-muted-foreground/60 flex gap-1 text-xs tabular-nums'>
+                <StopWatchIcon className='size-3.5' /> {formatDuration(duration)}
               </span>
             )}
             {notes && (
