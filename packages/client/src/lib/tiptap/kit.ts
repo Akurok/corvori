@@ -20,13 +20,14 @@ import { RevealInsert } from '@/lib/tiptap/extensions/reveal-insert'
 import { ImageSource, SourceMarkdown } from '@/lib/tiptap/extensions/source-markdown'
 import { TabIndent } from '@/lib/tiptap/extensions/tab-indent'
 import { XmlTags } from '@/lib/tiptap/extensions/xml-tags'
-import { pasteMarkdownText } from '@/lib/tiptap/paste'
+import { pasteMarkdownText, pastePlainText } from '@/lib/tiptap/paste'
 import { type Editor, Extension, type Extensions } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extension-placeholder'
 import { Table } from '@tiptap/extension-table'
 import { TableCell } from '@tiptap/extension-table-cell'
 import { TableHeader } from '@tiptap/extension-table-header'
 import { TableRow } from '@tiptap/extension-table-row'
+import type { Slice } from '@tiptap/pm/model'
 import type { EditorProps } from '@tiptap/pm/view'
 
 /** Require a URL prefix or email address before linking a Linkify match. */
@@ -143,6 +144,7 @@ export function markdownEditorProps({
   handleKeyDown,
   handlePaste,
 }: MarkdownEditorProps = {}): EditorProps {
+  const plainTextPastes = new WeakSet<Slice>()
   return {
     attributes: {
       ...attributes,
@@ -151,7 +153,15 @@ export function markdownEditorProps({
     },
     handleKeyDown: (view, event) =>
       handleKeyDown?.(view, event) || handleSelectAllDelete(view, event),
+    transformPasted: (slice, view, plain) => {
+      // ProseMirror also sets plain for ordinary pastes inside code blocks.
+      if (plain && !view.state.selection.$from.parent.type.spec.code) {
+        plainTextPastes.add(slice)
+      }
+      return slice
+    },
     handlePaste: (view, event, slice) => {
+      if (plainTextPastes.delete(slice)) return pastePlainText(view, event, slice)
       if (handlePaste?.(view, event, slice)) return true
       const { editor } = view.dom as HTMLElement & { editor?: Editor }
       return editor ? pasteMarkdownText(editor, event) : false

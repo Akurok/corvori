@@ -1,5 +1,32 @@
+import { literalLines } from '@/lib/tiptap/lines'
 import { Slice } from '@tiptap/pm/model'
+import type { EditorView } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
+
+/** Inserts the clipboard text without parsing Markdown or applying paste rules. */
+export function pastePlainText(
+  view: EditorView,
+  event: ClipboardEvent,
+  slice: Slice,
+): true {
+  const clipboard = event.clipboardData
+  const text = clipboard?.getData('text/plain')
+  if (!text && clipboard?.getData('text/html')) return true
+
+  // Use the clipboard text directly to preserve consecutive line breaks.
+  const { state } = view
+  const content = text ? new Slice(literalLines(state.schema, text), 1, 1) : slice
+  if (content.size) {
+    view.dispatch(
+      state.tr.replaceSelection(content)
+        .setMeta('preventAutolink', true)
+        .setMeta('literalSource', true)
+        .setMeta('paste', true)
+        .scrollIntoView(),
+    )
+  }
+  return true
+}
 
 /** Whether the clipboard contains a slice written by an editor. */
 function hasEditorSlice(event: ClipboardEvent): boolean {

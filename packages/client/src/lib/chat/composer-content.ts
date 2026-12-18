@@ -1,10 +1,11 @@
+import { literalLines } from '@/lib/tiptap/lines'
 import {
   leafText,
   serializeDocumentToMarkdown,
   setEditorMarkdown,
 } from '@/lib/tiptap/serialize'
 import { SHELL_PREFIX, parseShellCommand } from '@cv/core/shell/command'
-import { Fragment, type Node, type Schema, Slice } from '@tiptap/pm/model'
+import { type Node, Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 
 /** Reads a shell invocation, including its prefix, from a leading paragraph. */
@@ -54,11 +55,4 @@ export function pasteComposerShellText(editor: Editor, text: string): boolean {
 
   editor.view.dispatch(tr.setMeta('preventAutolink', true).setMeta('literalSource', true).scrollIntoView())
   return true
-}
-
-/** Creates editable paragraphs without applying Markdown syntax. */
-function literalLines(schema: Schema, text: string): Fragment {
-  return Fragment.fromArray(text.split(/\r\n?|\n/).map((line) =>
-    schema.nodes.paragraph.create(null, line ? schema.text(line) : null)
-  ))
 }

@@ -1,4 +1,4 @@
-import type { Node, ResolvedPos } from '@tiptap/pm/model'
+import { Fragment, type Node, type ResolvedPos, type Schema } from '@tiptap/pm/model'
 import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { canSplit } from '@tiptap/pm/transform'
 
@@ -79,6 +79,15 @@ export function caretLine(state: EditorState): CaretLine | null {
 /** Whether the position sits in a paragraph the document holds directly. */
 export function inTopLevelParagraph($pos: ResolvedPos): boolean {
   return $pos.depth === 1 && $pos.parent.type.name === 'paragraph'
+}
+
+/** Creates editable paragraphs without applying Markdown syntax. */
+export function literalLines(schema: Schema, text: string): Fragment {
+  return Fragment.fromArray(
+    text.split(/\r\n?|\n/).map((line) =>
+      schema.nodes.paragraph.create(null, line ? schema.text(line) : null)
+    ),
+  )
 }
 
 /** Splits prose at the caret and puts each inserted line in its own paragraph. */

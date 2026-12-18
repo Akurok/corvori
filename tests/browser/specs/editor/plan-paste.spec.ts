@@ -24,6 +24,28 @@ test('the session plan keeps pasted blank lines after saving and reopening', asy
 
 const markdownTable = '| Name | Value |\n| --- | --- |\n| Alpha | 12 |'
 
+test('the plain-text paste shortcut keeps clipboard text literal', async ({ browserName, context, page }) => {
+  test.skip(browserName !== 'chromium', 'Uses Chromium clipboard permissions')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const editor = await openMarkdownEditor(page, 'composer')
+  await editor.focus()
+
+  const lines = ['**literal**', '', '```js', '  run()', '```', 'https://example.test']
+  await page.evaluate(async (text) => {
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/plain': new Blob([text], { type: 'text/plain' }),
+      'text/html': new Blob(['<strong>Rich clipboard text</strong>'], {
+        type: 'text/html',
+      }),
+    })])
+  }, lines.join('\n'))
+
+  await editor.press('ControlOrMeta+Shift+V')
+
+  await expect.poll(() => editor.locator('p').allTextContents()).toEqual(lines)
+  await expect(editor.locator('strong, pre, a')).toHaveCount(0)
+})
+
 test('pasting an external Markdown table preserves it through saving and reopening', async ({ page }) => {
   const editor = await openMarkdownEditor(page, 'plan')
   await editor.click()
