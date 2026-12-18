@@ -1,8 +1,8 @@
 import { Accordion } from '@/components/ui/accordion'
 import { CopyButton } from '@/components/ui/copy-button'
+import { AlertCircleIcon } from '@/components/ui/icons'
 import { useCollapsible } from '@/hooks/chat/collapsible'
 import { cn } from '@/lib/utils'
-import { AlertCircleIcon } from '@/components/ui/icons'
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
 
 import { useGrowOnly } from './grow-only'
@@ -114,7 +114,7 @@ export function ErrorBlock({
           variant='plain'
           tooltip='Copy error'
           aria-label='Copy error'
-          className='text-destructive/70 hover:bg-destructive/20 hover:text-destructive focus-visible:ring-destructive/50 my-1.5 mr-2 size-6 shrink-0 cursor-pointer [&_svg]:size-3.5!'
+          className='text-destructive/70 hover:bg-destructive/20 hover:text-destructive after:border-destructive/50 my-1.5 mr-2 size-6 shrink-0 cursor-pointer [&_svg]:size-3.5!'
         />
       </div>
     </div>

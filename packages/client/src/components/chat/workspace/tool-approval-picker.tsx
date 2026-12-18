@@ -118,7 +118,6 @@ export function ToolApprovalPicker({
                 size='sm'
                 variant='stealth'
                 tabIndex={-1}
-                className='focus-visible:ring-inset'
                 onClick={onHide}
               >
                 Hide
@@ -274,7 +273,7 @@ export function ToolApprovalPicker({
             <ComposerEditor
               placeholder='Add a note (optional)…'
               autoFocus={false}
-              editorClassName='min-h-8! [&_p]:mt-0!'
+              editorClassName='min-h-8! content-center [&_p]:mt-0!'
               onReady={handleNoteReady}
             />
           </Suspense>

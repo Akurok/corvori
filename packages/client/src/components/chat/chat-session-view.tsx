@@ -1,6 +1,7 @@
 import { useElementHeight, useKeyboardViewport } from '@/hooks'
 import type { useChatStatus, useWorkspaceFileIndex } from '@/hooks/chat'
 import { useActiveSession, useActiveSessionId, useAgentPrompts, useAvatarSize, useChatWidth, useIsAdmin, useLinkedAgents, useSendCooldownUntil, useSessionApprovalMode, useSessionMode, useSettings, useStreamAwaitingAnswer, useStreamAwaitingApproval, useStreamRawStatus, useTypingIndicator, useUnseenTailActivity } from '@/hooks/chat'
+import { useAnswerReview } from '@/hooks/chat/answer-review'
 import { useApprovalReview } from '@/hooks/chat/approval-review'
 import { useComposerReveal } from '@/hooks/chat/composer-reveal'
 import { useComposerReply } from '@/hooks/chat/reply-target'
@@ -41,7 +42,7 @@ import { ChatShortcutsProvider } from './shortcuts'
 import { SubagentBanner } from './subagents/subagent-banner'
 import { DockWidgets } from './widgets/dock-widgets'
 import { AnswerPicker } from './workspace/answer-picker'
-import { ReviewApprovalButton } from './workspace/review-approval-button'
+import { PickerReviewButton } from './workspace/picker-review-button'
 import { ToolApprovalPicker } from './workspace/tool-approval-picker'
 
 const DOCK_HIDE_DISTANCE = 160
@@ -226,13 +227,19 @@ export function ChatSessionView({
     reviewBlocked: isEditing || searchOpen,
   })
 
+  const answer = useAnswerReview(session?._id, !subagentParent && awaitingAnswer)
+  const canShowAnswer = !answer.hidden && !review.showApproval && !isEditing && !searchOpen
+  const answerRequest = canShowAnswer ? answer.request : undefined
+  const showInteractionPicker = review.showApproval || Boolean(answerRequest)
   const showDock = composerDocked
-    || review.showApproval
+    || showInteractionPicker
     || (!isEditing && (keepComposerVisible || evaluating || revealError))
-  const showInteractionPicker = review.showApproval || awaitingAnswer
   const showToolbar = !isAtBottom || isEditing
-  const showReviewAction = review.showReviewButton && !review.fullscreen && !isEditing // prettier-ignore
-  const reviewInDock = showReviewAction && showDock && !showInteractionPicker
+  const reviewKind = answer.hidden
+    ? 'answer'
+    : review.showReviewButton ? 'approval' : undefined
+  const inlineReview = !review.fullscreen && !isEditing ? reviewKind : undefined
+  const reviewInDock = inlineReview && showDock && !showInteractionPicker
 
   const restoreComposerFocus = useRestoreShellFocus({
     composerRef,
@@ -244,12 +251,18 @@ export function ChatSessionView({
 
   function openReview() {
     if (!showDock) messageListRef.current?.followToBottom()
-    review.review()
+    if (reviewKind === 'answer') answer.reopen()
+    else review.review()
   }
 
   function hideReview() {
     review.hide()
     requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
+  }
+
+  function hideAnswer() {
+    if (!isAtBottom) revealComposerForFocus()
+    answer.hide()
   }
 
   const pendingFocusRef = useRef(false)
@@ -374,8 +387,9 @@ export function ChatSessionView({
     [typingUsers],
   )
 
-  const reviewAction = showReviewAction && (
-    <ReviewApprovalButton
+  const reviewAction = inlineReview && (
+    <PickerReviewButton
+      kind={inlineReview}
       compact
       onClick={openReview}
       className='pointer-events-auto'
@@ -495,10 +509,13 @@ export function ChatSessionView({
                     className='pointer-events-auto w-full'
                   />
                 )}
-                {!subagentParent && awaitingAnswer && !review.showApproval && (
+                {answerRequest && (
                   <AnswerPicker
+                    key={answerRequest.draftKey}
+                    request={answerRequest}
                     restoreFocusRef={composerRef}
                     onAbort={handleAbort}
+                    onHide={hideAnswer}
                     viewportHeight={keyboardViewport.height}
                     className='pointer-events-auto w-full'
                   />
@@ -540,8 +557,9 @@ export function ChatSessionView({
                       onContentChange={handleContentChange}
                       notice={
                         <>
-                          {review.showReviewButton && review.fullscreen && (
-                            <ReviewApprovalButton
+                          {reviewKind && review.fullscreen && (
+                            <PickerReviewButton
+                              kind={reviewKind}
                               onClick={openReview}
                               className='order-first w-full px-4 pt-1'
                             />

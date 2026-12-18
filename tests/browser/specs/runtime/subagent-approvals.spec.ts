@@ -317,21 +317,150 @@ test('navigates question choices and context with the keyboard', async ({
 }) => {
   await page.goto('/?fixture=subagent-approvals&id=parent&question')
   const options = page.getByRole('radiogroup', { name: 'Which option?' })
-  await expect(options).toBeFocused()
-
-  await page.keyboard.press('ArrowDown')
-  await expect(options.getByRole('radio', { name: '1 A' })).toBeChecked()
-
-  await page.keyboard.press('Tab')
-  await expect(page.getByRole('textbox', { name: 'Additional context' })).toBeFocused() // prettier-ignore
+  const recommended = options.getByRole('radio', { name: '1 B Recommended' })
+  const other = options.getByRole('radio', { name: '2 A' })
+  const skip = page.getByRole('button', { name: 'Skip', exact: true })
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await expect(recommended).toBeFocused()
+  await expect(recommended).not.toBeChecked()
+  await expect(options.getByRole('radio').first()).toHaveAccessibleName(
+    '1 B Recommended',
+  )
+  await expect(next).toBeDisabled()
   await page.keyboard.press('Shift+Tab')
-  await expect(options).toBeFocused()
+  await expect(skip).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(recommended).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(other).toBeFocused()
+  await expect(other).not.toBeChecked()
+  await page.keyboard.press('Space')
+  await expect(other).toBeChecked()
+  await page.keyboard.press('ArrowUp')
+  await expect(recommended).toBeFocused()
+  await expect(other).toBeChecked()
+  await page.keyboard.press('1')
+  await expect(recommended).toBeChecked()
+
+  const context = page.getByRole('textbox', { name: 'Additional context' })
+  await page.keyboard.press('Tab')
+  await expect(context).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(next).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(skip).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(recommended).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(skip).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(next).toBeFocused()
+
+  await page.keyboard.press('ArrowRight')
+  const multiple = page.getByRole('group', { name: 'Which options?' })
+  const first = multiple.getByRole('checkbox', { name: '1 C Recommended' })
+  const middle = multiple.getByRole('checkbox', { name: '2 A' })
+  const last = multiple.getByRole('checkbox', { name: '3 B' })
+  await expect(first).toBeFocused()
+  await expect(first).not.toBeChecked()
+
+  for (const choice of [middle, last, first]) {
+    await page.keyboard.press('ArrowDown')
+    await expect(choice).toBeFocused()
+    await expect(choice).not.toBeChecked()
+  }
+  await page.keyboard.press('ArrowUp')
+  await expect(last).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(last).toBeChecked()
+  await page.keyboard.press('ArrowUp')
+  await expect(middle).toBeFocused()
+  await expect(middle).not.toBeChecked()
+  await page.keyboard.press('Space')
+  await expect(middle).toBeChecked()
+  await expect(last).toBeChecked()
+})
+
+test('skips to the next question and submits when skipping the last one', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=parent&question')
+  const answerPicker = page.locator('[data-slot="answer-picker"]')
+  const skip = answerPicker.getByRole('button', { name: 'Skip', exact: true })
+  const firstChoice = answerPicker.getByRole('checkbox', {
+    name: '1 C Recommended',
+  })
+
+  await skip.click()
+  await expect(firstChoice).toBeFocused()
+  await expect(answerPicker.getByText('1/2 complete')).toBeVisible()
+  expect(await mutations(page)).toEqual([])
+
+  await skip.click()
+  await expect(answerPicker).toHaveCount(0)
+  expect(await mutations(page)).toEqual([
+    {
+      name: 'chat:answerQuestions',
+      args: {
+        sessionId: 'parent',
+        toolCallId: 'question',
+        answers: [
+          { questionIndex: 0, skipped: true },
+          { questionIndex: 1, skipped: true },
+        ],
+      },
+    },
+  ])
+})
+
+test('returns to an unanswered question when skipping out of order', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=parent&question')
+  const answerPicker = page.locator('[data-slot="answer-picker"]')
+  await answerPicker.getByRole('button', { name: 'Next question' }).click()
+  await answerPicker.getByRole('button', { name: 'Skip', exact: true }).click()
+
+  await expect(answerPicker.getByRole('radio', { name: '1 B Recommended' })).toBeFocused()
+  await expect(answerPicker.getByText('1/2 complete')).toBeVisible()
+  expect(await mutations(page)).toEqual([])
+})
+
+test('hides questions without resolving them and reopens the saved answer', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=parent&question')
+  const answerPicker = page.locator('[data-slot="answer-picker"]')
+  const option = answerPicker.getByRole('radio', { name: '2 A' })
+  const reviewQuestions = page.getByRole('button', { name: 'Review questions' })
+  const context = answerPicker.getByRole('textbox', { name: 'Additional context' })
+  await option.click()
+  await context.fill('Keep this context')
+
+  const hide = answerPicker.getByRole('button', { name: 'Hide', exact: true })
+  await hide.click()
+  await expect(answerPicker).toHaveCount(0)
+  await expect(composer(page)).toBeFocused()
+  await expect(reviewQuestions).toBeInViewport()
+  expect(await mutations(page)).toEqual([])
+
+  await reviewQuestions.click()
+  await expect(answerPicker.getByRole('radio', { name: '1 B Recommended' })).toBeFocused()
+  await expect(option).toBeChecked()
+  await expect(context).toHaveValue('Keep this context')
+  await expect(reviewQuestions).toHaveCount(0)
+
+  const close = answerPicker.getByRole('button', { name: 'Abort agent turn' })
+  await close.click()
+  await expect(answerPicker).toHaveCount(0)
+  await expect(reviewQuestions).toHaveCount(0)
+  expect(await mutations(page)).toEqual([
+    {
+      name: 'chat:stopStream',
+      args: { sessionId: 'parent', execution: { streamId: 'parent_stream' } },
+    },
+  ])
 })
 
 test('keeps an automatic approval stable while work expands and collapses', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1000, height: 700 })
+  // Keep room above the docked approval so upward expansion leaves the header mounted.
+  await page.setViewportSize({ width: 1000, height: 1050 })
   await page.goto(
     '/?fixture=subagent-approvals&id=parent&localApproval&history',
   )

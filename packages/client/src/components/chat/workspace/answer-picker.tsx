@@ -1,17 +1,11 @@
 import { useAccountId } from '@/hooks/account-scope'
-import {
-  useActiveSession,
-  useChatMessage,
-  useSettings,
-  useStreamAwaitingAnswer,
-  useStreamProcessingMessageId,
-} from '@/hooks/chat'
+import { useSettings } from '@/hooks/chat'
+import type { PendingAnswer } from '@/hooks/chat/answer-review'
 import {
   type AskPart,
   clampQuestionIndex,
   initialAnswers,
   isAnswerComplete,
-  isPendingQuestion,
   optimisticallyAnswer,
   toAnswerDrafts,
   toggleAnswerOption,
@@ -21,7 +15,7 @@ import {
   type AnswerDraft,
   clearQuestionDraft,
   getQuestionDraft,
-  questionDraftKey,
+  type QuestionDraft,
   setQuestionDraft,
 } from '@/lib/chat/question-draft-store'
 import { toastError } from '@/lib/notifications'
@@ -44,104 +38,82 @@ import {
   AnswerPickerBody,
   AnswerPickerFooter,
   AnswerPickerHeader,
+  focusFirstAnswerOption,
 } from './answer-picker-content'
 
 export type AnswerPickerProps = {
+  request: PendingAnswer
   className?: string
   /** Current visual viewport height, used to stay above mobile keyboards. */
   viewportHeight?: number
   restoreFocusRef?: RefObject<{ focus(options?: FocusOptions): void } | null>
   onAbort?: () => void
-}
-
-/** Locates the first pending Q&A call and mounts its persisted picker. */
-export function AnswerPicker({
-  className,
-  viewportHeight,
-  restoreFocusRef,
-  onAbort,
-}: AnswerPickerProps) {
-  const session = useActiveSession()
-  const processingMessageId = useStreamProcessingMessageId()
-  const awaitingAnswer = useStreamAwaitingAnswer()
-  const { message } = useChatMessage(processingMessageId ?? '')
-  const part = message?.parts.find(isPendingQuestion) as AskPart | undefined // prettier-ignore
-  const draftKey = session && part ? questionDraftKey(session._id, part.toolCallId) : null // prettier-ignore
-
-  useSettledDraftCleanup(session?._id, draftKey, awaitingAnswer)
-  if (!awaitingAnswer || !session || !part || !draftKey) return null
-
-  return (
-    <AnswerForm
-      key={part.toolCallId}
-      sessionId={session._id}
-      part={part}
-      draftKey={draftKey}
-      restoreFocusRef={restoreFocusRef}
-      onAbort={onAbort}
-      viewportHeight={viewportHeight}
-      className={className}
-    />
-  )
-}
-
-type AnswerFormProps = {
-  sessionId: Id<'sessions'>
-  part: AskPart
-  draftKey: string
-  restoreFocusRef?: RefObject<{ focus(options?: FocusOptions): void } | null>
-  onAbort?: () => void
-  viewportHeight?: number
-  className?: string
+  onHide: () => void
 }
 
 /** Composes picker state, submission, keybinds, and the three UI regions. */
-function AnswerForm({
-  sessionId,
-  part,
-  draftKey,
+export function AnswerPicker({
+  request: { sessionId, part, draftKey },
+  className,
+  viewportHeight,
   restoreFocusRef,
   onAbort,
-  viewportHeight,
-  className,
-}: AnswerFormProps) {
+  onHide,
+}: AnswerPickerProps) {
   const userId = useAccountId()
   const rootRef = useRef<HTMLDivElement>(null)
   const choicesRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
-  const picker = usePickerState(part.input.questions, draftKey, choicesRef)
+  const skipRef = useRef<HTMLButtonElement>(null)
+  const advanceRef = useRef<HTMLButtonElement>(null)
+  const picker = usePickerState(part.input.questions, draftKey)
 
   const submission = useAnswerSubmission({
     sessionId,
     part,
     draftKey,
-    answers: picker.answers,
   })
 
   const question = part.input.questions[picker.questionIndex]!
+  const optionOrder = useMemo(
+    () => getOptionOrder(question.options),
+    [question.options],
+  )
   const answer = picker.answers[picker.questionIndex]!
   const completeCount = picker.answers.filter(isAnswerComplete).length
   const lastQuestion = picker.questionIndex === part.input.questions.length - 1
 
-  const advance = useCallback(() => {
-    if (!isAnswerComplete(answer)) return
-    if (lastQuestion) void submission.submit()
-    else picker.goTo(picker.questionIndex + 1)
-  }, [lastQuestion, picker, answer, submission])
+  function advance(answers: AnswerDraft[]) {
+    const { questionIndex, goTo } = picker
+    if (!isAnswerComplete(answers[questionIndex]!)) return
 
-  usePickerFocus(choicesRef, restoreFocusRef)
+    const next = lastQuestion
+      ? answers.findIndex((draft) => !isAnswerComplete(draft))
+      : questionIndex + 1
+    if (next === -1) void submission.submit({ questionIndex, answers })
+    else goTo(next)
+  }
+
+  const advanceCurrent = () => advance(picker.answers)
+  const toggleSkip = () => {
+    const answers = picker.toggleSkip()
+    if (!answer.skipped) advance(answers)
+  }
+
+  usePickerFocus(choicesRef, picker.questionIndex, restoreFocusRef)
 
   useAnswerPickerKeybinds({
     rootRef,
     choicesRef,
     textRef,
-    question,
-    answer,
+    skipRef,
+    advanceRef,
+    optionOrder,
     questionIndex: picker.questionIndex,
     questionCount: part.input.questions.length,
     onNavigate: picker.goTo,
     onSelectOption: picker.selectOption,
-    onAdvance: advance,
+    onAdvance: advanceCurrent,
   })
 
   const abort = () => {
@@ -171,9 +143,11 @@ function AnswerForm({
         questionCount={part.input.questions.length}
         onNavigate={picker.goTo}
         onAbort={abort}
+        onHide={onHide}
       />
       <AnswerPickerBody
         question={question}
+        optionOrder={optionOrder}
         answer={answer}
         choicesRef={choicesRef}
         textRef={textRef}
@@ -188,18 +162,30 @@ function AnswerForm({
         lastQuestion={lastQuestion}
         allComplete={completeCount === part.input.questions.length}
         submitting={submission.submitting}
-        onToggleSkip={picker.toggleSkip}
-        onAdvance={advance}
+        skipRef={skipRef}
+        advanceRef={advanceRef}
+        onToggleSkip={toggleSkip}
+        onAdvance={advanceCurrent}
       />
     </div>
   )
+}
+
+/** Puts recommended choices first while keeping the original answer indices. */
+function getOptionOrder(options: AgentQuestion['options']) {
+  const recommended: number[] = []
+  const other: number[] = []
+  options.forEach((option, index) => {
+    const group = option.recommended ? recommended : other
+    group.push(index)
+  })
+  return [...recommended, ...other]
 }
 
 /** Owns draft hydration, persistence, and edits for the current question. */
 function usePickerState(
   questions: AgentQuestion[],
   draftKey: string,
-  choicesRef: RefObject<HTMLDivElement | null>,
 ) {
   const userId = useAccountId()
   const saved = useMemo(
@@ -220,12 +206,8 @@ function usePickerState(
   const goTo = useCallback(
     (index: number) => {
       setQuestionIndex(clampQuestionIndex(index, questions.length))
-      // Navigation buttons should hand keyboard shortcuts back to the picker.
-      requestAnimationFrame(() =>
-        choicesRef.current?.focus({ preventScroll: true }),
-      )
     },
-    [choicesRef, questions.length],
+    [questions.length],
   )
 
   const updateCurrent = useCallback(
@@ -254,9 +236,14 @@ function usePickerState(
     [updateCurrent],
   )
 
-  const toggleSkip = useCallback(() => {
-    updateCurrent((value) => ({ ...value, skipped: !value.skipped }))
-  }, [updateCurrent])
+  function toggleSkip() {
+    const updated = updateAnswer(answers, questionIndex, (value) => ({
+      ...value,
+      skipped: !value.skipped,
+    }))
+    setAnswers(updated)
+    return updated
+  }
 
   return {
     questionIndex,
@@ -272,7 +259,6 @@ type SubmissionArgs = {
   sessionId: Id<'sessions'>
   part: AskPart
   draftKey: string
-  answers: AnswerDraft[]
 }
 
 /** Submits one complete batch and clears only the accepted local draft. */
@@ -280,7 +266,6 @@ function useAnswerSubmission({
   sessionId,
   part,
   draftKey,
-  answers,
 }: SubmissionArgs) {
   const userId = useAccountId()
   const [submitting, setSubmitting] = useState(false)
@@ -293,14 +278,16 @@ function useAnswerSubmission({
     optimisticallyAnswer(store, args, answeredBy),
   )
 
-  const submit = useCallback(async () => {
-    if (!answers.every(isAnswerComplete) || submitting) return
+  async function submit(draft: QuestionDraft) {
+    if (!draft.answers.every(isAnswerComplete) || submitting) return
     setSubmitting(true)
+    // Keep the latest skip if the optimistic update unmounts the picker.
+    setQuestionDraft(userId, draftKey, draft)
     try {
       await answerQuestions({
         sessionId,
         toolCallId: part.toolCallId,
-        answers: toAnswerDrafts(answers),
+        answers: toAnswerDrafts(draft.answers),
       })
       clearQuestionDraft(userId, draftKey)
     } catch (err) {
@@ -308,29 +295,34 @@ function useAnswerSubmission({
       toastError(err)
       setSubmitting(false)
     }
-  }, [answerQuestions, draftKey, part.toolCallId, answers, sessionId, submitting, userId]) // prettier-ignore
+  }
 
   return { submit, submitting }
 }
 
-/** Restores focus to the composer host after the picker disappears. */
+/** Focuses the current question and hands focus back to the composer on close. */
 function usePickerFocus(
-  rootRef: RefObject<HTMLDivElement | null>,
+  choicesRef: RefObject<HTMLDivElement | null>,
+  questionIndex: number,
   restoreFocusRef?: RefObject<{ focus(options?: FocusOptions): void } | null>,
 ) {
   useEffect(() => {
+    focusFirstAnswerOption(choicesRef.current)
+  }, [choicesRef, questionIndex])
+
+  useEffect(() => {
     const restoreFocusTarget = restoreFocusRef?.current
-    rootRef.current?.focus({ preventScroll: true })
     return () => restoreFocusTarget?.focus({ preventScroll: true })
-  }, [restoreFocusRef, rootRef])
+  }, [restoreFocusRef])
 }
 
 type KeybindArgs = {
   rootRef: RefObject<HTMLDivElement | null>
   choicesRef: RefObject<HTMLDivElement | null>
   textRef: RefObject<HTMLTextAreaElement | null>
-  question: AgentQuestion
-  answer: AnswerDraft
+  skipRef: RefObject<HTMLButtonElement | null>
+  advanceRef: RefObject<HTMLButtonElement | null>
+  optionOrder: number[]
   questionIndex: number
   questionCount: number
   onNavigate: (index: number) => void
@@ -343,8 +335,9 @@ function useAnswerPickerKeybinds({
   rootRef,
   choicesRef,
   textRef,
-  question,
-  answer,
+  skipRef,
+  advanceRef,
+  optionOrder,
   questionIndex,
   questionCount,
   onNavigate,
@@ -368,27 +361,19 @@ function useAnswerPickerKeybinds({
         return
       }
       if (event.key === 'Tab') {
-        event.preventDefault()
-        event.stopPropagation()
-        if (typing) choicesRef.current?.focus({ preventScroll: true })
-        else textRef.current?.focus({ preventScroll: true })
+        movePickerFocus(event, active, choicesRef.current, [
+          textRef.current,
+          advanceRef.current,
+          skipRef.current,
+        ])
         return
       }
       if (typing) return
 
-      const optionIndex = Number(event.key) - 1
-      if (isOptionShortcut(event, optionIndex, question.options.length)) {
+      const position = Number(event.key) - 1
+      if (isOptionShortcut(event, position, optionOrder.length)) {
         event.preventDefault()
-        onSelectOption(optionIndex)
-      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-        event.preventDefault()
-        onSelectOption(
-          adjacentOptionIndex(
-            answer.skipped ? undefined : answer.selectedOptionIndices.at(-1),
-            question.options.length,
-            event.key === 'ArrowDown' ? 1 : -1,
-          ),
-        )
+        onSelectOption(optionOrder[position]!)
       } else if (event.key === 'ArrowLeft' && questionIndex > 0) {
         event.preventDefault()
         onNavigate(questionIndex - 1)
@@ -410,60 +395,53 @@ function useAnswerPickerKeybinds({
     onAdvance,
     onNavigate,
     onSelectOption,
-    question,
+    optionOrder,
     questionCount,
     questionIndex,
-    answer,
     choicesRef,
     rootRef,
     textRef,
+    skipRef,
+    advanceRef,
   ])
+}
+
+/** Cycles keyboard focus through the picker controls. */
+function movePickerFocus(
+  event: KeyboardEvent,
+  active: HTMLElement | null,
+  choices: HTMLDivElement | null,
+  controls: (HTMLElement | null)[],
+) {
+  const targets = [choices, ...controls].filter(
+    (control): control is HTMLElement => control !== null && !control.matches(':disabled'),
+  )
+  if (!targets.length) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  const index = targets.findIndex((target) => target.contains(active))
+  const direction = event.shiftKey ? -1 : 1
+  const next = index < 0
+    ? (event.shiftKey ? targets.length - 1 : 0)
+    : (index + direction + targets.length) % targets.length
+  const target = targets[next]
+  if (target === choices) focusFirstAnswerOption(choices)
+  else target?.focus({ preventScroll: true })
 }
 
 /** Whether a bare number key maps to an available option. */
 function isOptionShortcut(
   event: KeyboardEvent,
-  optionIndex: number,
+  position: number,
   optionCount: number,
 ) {
   return (
     !event.metaKey &&
     !event.ctrlKey &&
     !event.altKey &&
-    Number.isInteger(optionIndex) &&
-    optionIndex >= 0 &&
-    optionIndex < optionCount
+    Number.isInteger(position) &&
+    position >= 0 &&
+    position < optionCount
   )
-}
-
-/** Wraps arrow key selection around the available option cards. */
-function adjacentOptionIndex(
-  selected: number | undefined,
-  optionCount: number,
-  direction: 1 | -1,
-) {
-  if (selected === undefined) return direction === 1 ? 0 : optionCount - 1
-  return (selected + direction + optionCount) % optionCount
-}
-
-/** Clears the prior call's draft after settlement, abort, or responder races. */
-function useSettledDraftCleanup(
-  sessionId: string | undefined,
-  draftKey: string | null,
-  awaitingAnswer: boolean,
-) {
-  const userId = useAccountId()
-  const previous = useRef<{ sessionId: string; draftKey: string } | null>(null)
-
-  useEffect(() => {
-    const last = previous.current
-    if (
-      last &&
-      sessionId === last.sessionId &&
-      (!awaitingAnswer || (draftKey !== null && draftKey !== last.draftKey))
-    ) {
-      clearQuestionDraft(userId, last.draftKey)
-    }
-    if (sessionId && draftKey) previous.current = { sessionId, draftKey }
-  }, [awaitingAnswer, draftKey, sessionId, userId])
 }

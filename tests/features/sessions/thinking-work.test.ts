@@ -84,6 +84,12 @@ test('sums thinking time and retains streaming and unknown-duration labels', () 
       { type: 'reasoning', text: 'In progress', state: 'streaming' },
     ]),
   ).toMatchObject({ label: 'Read 1 file, thinking…', running: true })
+  expect(
+    label([
+      tool('shell_output', 'poll', { jobId: '111' }),
+      { type: 'reasoning', text: 'In progress', state: 'streaming' },
+    ]),
+  ).toMatchObject({ label: 'Ran 1 tool, thinking…', running: true })
 })
 
 test('thinking work keeps its expansion when tool calls arrive', () => {

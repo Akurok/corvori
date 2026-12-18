@@ -1,39 +1,17 @@
-import {
-  AnimatedToolbar,
-  ConfirmDialog,
-  RippleButton,
-  Tooltip,
-} from '@/components/ui'
+import { AnimatedToolbar, ConfirmDialog, RippleButton, Tooltip } from '@/components/ui'
+import { ChevronsDownUpIcon, FolderPlusIcon } from '@/components/ui/icons'
 import { useSession, useSessionGroups } from '@/hooks/chat'
 import { useFolderControls } from '@/hooks/chat/folder-controls'
 import { PAGE_STEP } from '@/hooks/chat/pagination-window'
-import {
-  type FolderDropPlacement,
-  folderDropIntent,
-} from '@/lib/chat/folder-moves'
+import { folderDropIntent, type FolderDropPlacement } from '@/lib/chat/folder-moves'
 import { isFolderCollapsed } from '@/lib/chat/session-folder-state'
-import {
-  type GroupRow,
-  flattenSessionGroups,
-  flattenSessionTree,
-} from '@/lib/chat/session-groups'
+import { flattenSessionGroups, flattenSessionTree, type GroupRow } from '@/lib/chat/session-groups'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { FolderView } from '@cv/convex/model/session/types'
-import {
-  DndContext,
-  type DragEndEvent,
-  DragOverlay,
-  KeyboardSensor,
-  MouseSensor,
-  closestCenter,
-  pointerWithin,
-  useSensor,
-  useSensors,
-} from '@dnd-kit/core'
+import { closestCenter, DndContext, type DragEndEvent, DragOverlay, KeyboardSensor, MouseSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core'
 import { useAction, useMutation } from 'convex/react'
-import { ChevronsDownUpIcon, FolderPlusIcon } from '@/components/ui/icons'
 import { memo, useMemo, useRef, useState } from 'react'
 
 import { useUnreadNotificationSessionIds } from '../notifications/notification-provider'
@@ -104,9 +82,9 @@ export const SessionListView = memo(function SessionListView({
       search.trim()
         ? flattenSessionGroups(['search'], pages, {})
         : [
-            ...flattenSessionTree(folders, pages, {}),
-            ...flattenSessionGroups(['recents'], pages, {}),
-          ],
+          ...flattenSessionTree(folders, pages, {}),
+          ...flattenSessionGroups(['recents'], pages, {}),
+        ],
     [search, pages, folders],
   )
   const rows = frozenRows ?? liveRows
@@ -154,8 +132,9 @@ export const SessionListView = memo(function SessionListView({
       const target = String(over.data.current?.groupKey ?? over.id)
       if (source?.groupKey === 'recents' && target === 'recents') return
       const item = findDragSession(sessionId)
-      if (item)
+      if (item) {
         await dropSession(item, target === 'recents' ? 'ungrouped' : target)
+      }
     } catch (err) {
       toastError(err, 'Could not organize session')
     }
@@ -165,10 +144,10 @@ export const SessionListView = memo(function SessionListView({
     if (!id) return undefined
     const matches = (session: { _id: string }) => session._id === id
     return (
-      pages.recents?.results.find(matches) ??
-      Object.values(pages)
-        .flatMap((page) => page.results)
-        .find(matches)
+      pages.recents?.results.find(matches)
+        ?? Object.values(pages)
+          .flatMap((page) => page.results)
+          .find(matches)
     )
   }
 
@@ -218,12 +197,12 @@ export const SessionListView = memo(function SessionListView({
     if (!page || page.status === 'LoadingFirstPage') return null
 
     if (
-      row.key === 'search' &&
-      page.status === 'Exhausted' &&
-      !page.results.length
+      row.key === 'search'
+      && page.status === 'Exhausted'
+      && !page.results.length
     ) {
       return (
-        <div className="text-muted-foreground px-2 py-1 text-xs">
+        <div className='text-muted-foreground px-2 py-1 text-xs'>
           No matching sessions
         </div>
       )
@@ -232,11 +211,9 @@ export const SessionListView = memo(function SessionListView({
     return (
       <PaginationButtons
         onShowLess={controls?.showLess ?? page.showLess}
-        onShowMore={
-          page.status !== 'Exhausted'
-            ? (controls?.loadMore ?? (() => page.loadMore(PAGE_STEP)))
-            : undefined
-        }
+        onShowMore={page.status !== 'Exhausted'
+          ? (controls?.loadMore ?? (() => page.loadMore(PAGE_STEP)))
+          : undefined}
         disabled={page.status === 'LoadingMore' || controls?.revealing}
       />
     )
@@ -250,18 +227,19 @@ export const SessionListView = memo(function SessionListView({
         const pointer = args.pointerCoordinates
         if (!pointer) return closestCenter(args)
         const bounds = scrollArea.current?.getBoundingClientRect()
-        if (bounds && (pointer.y < bounds.top || pointer.y > bounds.bottom))
+        if (bounds && (pointer.y < bounds.top || pointer.y > bounds.bottom)) {
           return []
+        }
         return pointerWithin(args)
       }}
       onDragStart={({ active }) => {
         setFrozenRows(liveRows)
         const session = findDragSession(active.data.current?.sessionId)
         setDragTitle(
-          session?.title ||
-            session?.firstMessagePreview ||
-            folders.find((folder) => folder._id === active.id)?.name ||
-            'New chat',
+          session?.title
+            || session?.firstMessagePreview
+            || folders.find((folder) => folder._id === active.id)?.name
+            || 'New chat',
         )
       }}
       onDragCancel={() => {
@@ -270,15 +248,15 @@ export const SessionListView = memo(function SessionListView({
       }}
       onDragEnd={(event) => void drop(event)}
     >
-      <div className="flex h-full min-h-0 flex-col gap-2">
-        <header className="flex flex-col gap-2 px-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="ml-2 font-bold">Sessions</span>
+      <div className='flex h-full min-h-0 flex-col gap-2'>
+        <header className='flex flex-col gap-2 px-3'>
+          <div className='flex items-center justify-between gap-2'>
+            <span className='ml-2 font-bold'>Sessions</span>
             <AnimatedToolbar>
               <RippleButton
-                variant="stealth"
-                size="icon"
-                aria-label="New folder"
+                variant='stealth'
+                size='icon'
+                aria-label='New folder'
                 disabled={organizationPending}
                 onClick={createFolder}
               >
@@ -289,10 +267,9 @@ export const SessionListView = memo(function SessionListView({
                   <Tooltip.Trigger
                     render={
                       <RippleButton
-                        variant="stealth"
-                        size="icon"
-                        className="focus-visible:ring-inset"
-                        aria-label="Collapse all folders"
+                        variant='stealth'
+                        size='icon'
+                        aria-label='Collapse all folders'
                         onClick={() => {
                           collapseAll()
                           menuTrigger.current?.focus()
@@ -336,34 +313,42 @@ export const SessionListView = memo(function SessionListView({
             onClose={() => setEditing(null)}
           />
         )}
-        {organizing.intent &&
-          folders.find(
+        {organizing.intent
+          && folders.find(
             (folder) => folder._id === organizing.intent?.folderId,
           ) && (
-            <FolderMoveDialog
-              key={organizing.intent.folderId}
-              folder={folders.find(
-                (folder) => folder._id === organizing.intent?.folderId,
-              )!}
-              intent={organizing.intent}
-              chooseParent={organizing.chooseParent}
-              onMove={organizing.apply}
-              onClose={organizing.cancel}
-            />
-          )}
+          <FolderMoveDialog
+            key={organizing.intent.folderId}
+            folder={folders.find(
+              (folder) => folder._id === organizing.intent?.folderId,
+            )!}
+            intent={organizing.intent}
+            chooseParent={organizing.chooseParent}
+            onMove={organizing.apply}
+            onClose={organizing.cancel}
+          />
+        )}
         <ConfirmDialog
           open={Boolean(deleting)}
           onOpenChange={(open) => !open && setDeleting(null)}
-          title="Delete folder?"
-          description={`This folder and all its subfolders will be deleted. Sessions will move to ${folders.find((folder) => folder._id === deleting?.parentId)?.folderPath ?? 'no folder'}.${deleting?.parentId ? '' : ' Folder-provided filesystem access will be removed.'} Chats and session pins will be kept.`}
-          confirmText="Delete folder"
-          variant="destructive"
+          title='Delete folder?'
+          description={`This folder and all its subfolders will be deleted. Sessions will move to ${
+            folders.find((folder) => folder._id === deleting?.parentId)?.folderPath
+              ?? 'no folder'
+          }.${
+            deleting?.parentId
+              ? ''
+              : ' Folder-provided filesystem access will be removed.'
+          } Chats and session pins will be kept.`}
+          confirmText='Delete folder'
+          variant='destructive'
           onConfirm={async () => {
             try {
-              if (deleting)
+              if (deleting) {
                 await change({
                   command: { kind: 'delete-folder', folderId: deleting._id },
                 })
+              }
               setDeleting(null)
             } catch (err) {
               toastError(err, 'Could not delete folder')
@@ -373,7 +358,7 @@ export const SessionListView = memo(function SessionListView({
       </div>
       <DragOverlay dropAnimation={null}>
         {dragTitle && (
-          <div className="bg-popover max-w-64 truncate rounded-md border px-3 py-2 text-sm shadow-lg">
+          <div className='bg-popover max-w-64 truncate rounded-md border px-3 py-2 text-sm shadow-lg'>
             {dragTitle}
           </div>
         )}

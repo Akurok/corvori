@@ -109,11 +109,9 @@ function fallbackLabel(
   groups: PartGroup[],
   reportCommands: number,
 ) {
-  const activity = tools.length || reportCommands
-    ? activityLabel(tools, reportCommands)
-    : ''
+  const activity = activityLabel(tools, reportCommands)
   const label = [activity, thinkingLabel(groups)].filter(Boolean).join(', ')
-    || 'Tool activity'
+    || 'Work'
 
   return label[0].toUpperCase() + label.slice(1)
 }
@@ -153,7 +151,7 @@ function activityLabel(tools: ToolUIPart[], reportCommands: number): string {
   let attachmentCalls = 0
   let commands = reportCommands
   let listedSkills = false
-  let other = 0
+  let otherTools = 0
 
   for (const part of tools) {
     const path = toolPath(part)
@@ -171,24 +169,20 @@ function activityLabel(tools: ToolUIPart[], reportCommands: number): string {
       commands++
     } else if (part.type === ToolNames.LIST_SKILLS_TOOL_PART_TYPE) {
       listedSkills = true
-    } else if (part.type !== ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE) {
-      other++
+    } else {
+      otherTools++
     }
   }
 
-  return (
-    [
-      countLabel(reads.size, 'Read', 'file'),
-      attachmentCalls === 1 ? 'read attachment' : '',
-      attachmentCalls > 1 ? `read attachment ×${attachmentCalls}` : '',
-      countLabel(changes.size, 'edited', 'file'),
-      countLabel(commands, 'ran', 'command'),
-      listedSkills ? 'listed skills' : '',
-      other ? `${other} other tool ${other === 1 ? 'call' : 'calls'}` : '',
-    ]
-      .filter(Boolean)
-      .join(', ') || 'Tool activity'
-  )
+  return [
+    countLabel(reads.size, 'Read', 'file'),
+    attachmentCalls === 1 ? 'read attachment' : '',
+    attachmentCalls > 1 ? `read attachment ×${attachmentCalls}` : '',
+    countLabel(changes.size, 'edited', 'file'),
+    countLabel(commands, 'ran', 'command'),
+    listedSkills ? 'listed skills' : '',
+    countLabel(otherTools, 'ran', 'tool'),
+  ].filter(Boolean).join(', ')
 }
 
 function countLabel(count: number, verb: string, noun: string): string {

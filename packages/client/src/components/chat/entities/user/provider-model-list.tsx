@@ -48,48 +48,24 @@ export function ProviderModelList({
       )}
       {models.length > 0 && (
         <div className="flex flex-col gap-1">
-          {models.map((model, idx) => (
-            <div key={model._clientId ?? `${model.id}:${idx}`}>
-              {model.available === false && (
-                <div className="flex items-center gap-2 text-sm">
-                  <span>Not listed by provider</span>
-                  {!catalogOnly && (
-                    <RippleButton
-                      size="sm"
-                      onClick={() =>
-                        onUpdate(idx, {
-                          source: 'manual',
-                          available: undefined,
-                        })
-                      }
-                    >
-                      Keep as manual
-                    </RippleButton>
-                  )}
-                </div>
-              )}
+          {models.map((model, idx) => {
+            const modelId = model._clientId ?? `${model.id}:${idx}`
+            return (
               <ModelRow
                 catalogOnly={catalogOnly}
                 connectionId={connectionId}
-                key={model._clientId ?? `${model.id}:${idx}`}
+                key={modelId}
                 model={model}
                 editorId={`${editorId}-${idx}`}
                 defaultReasoning={defaultReasoning}
                 binaryReasoningParameter={binaryReasoningParameter}
-                open={expandedModelIds.has(
-                  model._clientId ?? `${model.id}:${idx}`,
-                )}
-                onOpenChange={(expanded) =>
-                  onExpandedChange(
-                    model._clientId ?? `${model.id}:${idx}`,
-                    expanded,
-                  )
-                }
+                open={expandedModelIds.has(modelId)}
+                onOpenChange={(expanded) => onExpandedChange(modelId, expanded)}
                 onChange={(patch) => onUpdate(idx, patch)}
                 onRemove={() => onRemove(idx)}
               />
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

@@ -73,14 +73,70 @@
   }
 }
 
+@utility focus-ring-none {
+  outline: none;
+
+  &::after {
+    content: none;
+  }
+}
+
 @layer components {
+  .focus-ring {
+    outline: none;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 1px;
+      border-radius: inherit;
+      border: 1px solid var(--color-ring);
+      opacity: 0;
+      pointer-events: none;
+      transition-property: opacity;
+      transition-duration: var(
+        --button-transition-duration,
+        var(--tw-duration, var(--default-transition-duration))
+      );
+      transition-timing-function: var(
+        --tw-ease,
+        var(--default-transition-timing-function)
+      );
+    }
+
+    &:focus-visible::after {
+      opacity: 1;
+    }
+  }
+
+  .focus-ring-offset {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+
+    &::after {
+      content: none;
+    }
+
+    &:focus-visible {
+      outline-color: var(--color-ring);
+    }
+
+    @media (forced-colors: active) {
+      outline-style: none;
+
+      &:focus-visible {
+        outline-style: solid;
+      }
+    }
+  }
+
   .button-transition {
     --button-hover-duration: 0ms;
     --button-transition-duration: var(
       --tw-duration,
       var(--default-transition-duration)
     );
-    transition-property: border-color, box-shadow, opacity;
+    transition-property: border-color, box-shadow, opacity, outline-color;
     transition-duration: var(--button-transition-duration);
     transition-timing-function: var(
       --tw-ease,
@@ -90,11 +146,12 @@
     @media (hover: hover) and (prefers-reduced-motion: no-preference) {
       --button-hover-duration: 150ms;
       transition-property:
-        border-color, box-shadow, opacity, background-color, color;
+        border-color, box-shadow, opacity, outline-color, background-color,
+        color;
       transition-duration:
         var(--button-transition-duration), var(--button-transition-duration),
-        var(--button-transition-duration), var(--button-hover-duration),
-        var(--button-hover-duration);
+        var(--button-transition-duration), var(--button-transition-duration),
+        var(--button-hover-duration), var(--button-hover-duration);
     }
   }
 }

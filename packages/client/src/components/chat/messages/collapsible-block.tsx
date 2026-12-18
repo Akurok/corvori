@@ -260,7 +260,7 @@ export function CollapsibleTrigger({
       size='sm'
       aria-expanded={showChevron ? isOpen : undefined}
       className={cn(
-        'w-full min-w-0 shrink grow justify-start gap-2 rounded-lg text-left focus-visible:ring-inset has-[>svg]:px-(--work-body-padding)',
+        'w-full min-w-0 shrink grow justify-start gap-2 rounded-lg text-left has-[>svg]:px-(--work-body-padding)',
         className,
       )}
       {...props}

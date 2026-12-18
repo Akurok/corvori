@@ -401,14 +401,7 @@
 
 /* --- Streaming caret --- */
 .streaming-cursor::after,
-.streaming-cursor-code
-  [data-slot='code-surface']
-  .shiki
-  .line:last-child::after,
-.streaming-cursor-code
-  [data-slot='code-surface']
-  pre:not(.shiki)
-  > code::after {
+.streaming-cursor-code .line:last-child > .code-content::after {
   content: '▍';
   display: inline;
   color: var(--base-muted-foreground);
@@ -417,14 +410,8 @@
 .streaming-cursor-idle .streaming-cursor::after,
 .streaming-cursor-idle
   .streaming-cursor-code
-  [data-slot='code-surface']
-  .shiki
-  .line:last-child::after,
-.streaming-cursor-idle
-  .streaming-cursor-code
-  [data-slot='code-surface']
-  pre:not(.shiki)
-  > code::after {
+  .line:last-child
+  > .code-content::after {
   animation: blink 1s step-end infinite;
 }
 

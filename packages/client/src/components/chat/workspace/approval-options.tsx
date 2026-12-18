@@ -55,7 +55,7 @@ export function ApprovalOptions(
           <RippleButton
             variant='plain'
             size={null}
-            className='h-10 rounded-lg rounded-l-none px-3 focus-visible:ring-inset'
+            className='h-10 rounded-lg rounded-l-none px-3'
           />
         }
       >
@@ -65,7 +65,7 @@ export function ApprovalOptions(
       <Popover.Content
         align='end'
         sideOffset={8}
-        className='max-h-(--available-height) w-88 gap-3 overflow-y-auto rounded-xl p-3 [&_button:focus-visible]:ring-inset'
+        className='max-h-(--available-height) w-88 gap-3 overflow-y-auto rounded-xl p-3'
         onKeyDown={handlePermissionKeyDown}
       >
         <PermissionChoices

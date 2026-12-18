@@ -1,13 +1,10 @@
-import { RippleButton, useOptionalSidebar } from '@/components/ui'
 import type { RippleButtonProps } from '@/components/ui'
-import { cn } from '@/lib/utils'
+import { RippleButton, useOptionalSidebar } from '@/components/ui'
 import { SquarePenIcon } from '@/components/ui/icons'
+import { cn } from '@/lib/utils'
 import type { MouseEvent } from 'react'
 
-export type SessionOptionsProps = Omit<
-  RippleButtonProps,
-  'variant' | 'size'
-> & {
+export type SessionOptionsProps = Omit<RippleButtonProps, 'variant' | 'size'> & {
   collapsed?: boolean
 }
 
@@ -32,7 +29,7 @@ export function NewSessionButton({
       className={cn(
         collapsed
           ? 'text-muted-foreground'
-          : 'focus-visible:border-ring h-11 w-full justify-center font-bold focus-visible:border focus-visible:ring-0',
+          : 'h-11 w-full justify-center font-bold',
         className,
       )}
       {...props}

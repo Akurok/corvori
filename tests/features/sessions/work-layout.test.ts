@@ -316,10 +316,10 @@ describe('work summaries', () => {
     expect(
       summarizeWork(mixed.id, layout(mixed).work[0], segmentGroupsFor(mixed, undefined))
         .label,
-    ).toBe('Read 1 file, listed skills, 1 other tool call')
+    ).toBe('Read 1 file, listed skills, ran 1 tool')
   })
 
-  test('deduplicates file paths per category, combines writes/edits, and excludes output polls', () => {
+  test('deduplicates file paths per category and counts output polls as tools', () => {
     const msg = message([
       tool('read_file', 'r1', { path: 'a' }),
       tool('read_file', 'r2', { path: 'a', offset: 10 }),
@@ -336,7 +336,7 @@ describe('work summaries', () => {
       segmentGroupsFor(msg, undefined),
     )
     expect(result).toMatchObject({
-      label: 'Read 1 file, edited 2 files, ran 1 command, 1 other tool call',
+      label: 'Read 1 file, edited 2 files, ran 1 command, ran 2 tools',
       running: true,
     })
   })
@@ -361,11 +361,11 @@ describe('work summaries', () => {
     const groups = segmentGroupsFor(pending, undefined)
 
     expect(summarizeWork(pending.id, work, groups)).toMatchObject({
-      label: '1 other tool call',
+      label: 'Ran 1 tool',
       running: true,
     })
     expect(summarizeWork(pending.id, work, groups, ['e'])).toMatchObject({
-      label: '1 other tool call',
+      label: 'Ran 1 tool',
       running: false,
     })
   })

@@ -1,6 +1,6 @@
 import { RippleButton, type RippleButtonProps } from '@/components/ui'
-import { cn } from '@/lib/utils'
 import { SearchIcon } from '@/components/ui/icons'
+import { cn } from '@/lib/utils'
 
 import { useChatSearch } from './chat-search-context'
 
@@ -18,12 +18,11 @@ export function SearchHistoryButton({
     <RippleButton
       {...props}
       onClick={open}
-      variant="stealth"
+      variant='stealth'
       size={!collapsed ? 'default' : 'icon'}
       className={cn(
         'text-muted-foreground rounded-full',
-        !collapsed &&
-          'focus-visible:border-ring h-11 w-full justify-center rounded-md font-bold focus-visible:border focus-visible:ring-0',
+        !collapsed && 'h-11 w-full justify-center rounded-md font-bold',
       )}
     >
       <SearchIcon />

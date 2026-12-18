@@ -2,22 +2,27 @@ import { cn } from '@/lib/utils'
 
 import { RippleButton } from '../../ui'
 
-type ReviewApprovalButtonProps = {
+type PickerReviewButtonProps = {
+  kind: 'approval' | 'answer'
   onClick: () => void
   compact?: boolean
   className?: string
 }
 
-export function ReviewApprovalButton({
+export function PickerReviewButton({
+  kind,
   onClick,
   compact = false,
   className,
-}: ReviewApprovalButtonProps) {
-  const notice = 'Agent is waiting for a decision'
+}: PickerReviewButtonProps) {
+  const approval = kind === 'approval'
+  const notice = approval
+    ? 'Agent is waiting for a decision'
+    : 'Agent is waiting for an answer'
 
   return (
     <div
-      data-slot='review-approval'
+      data-slot={approval ? 'review-approval' : 'review-questions'}
       className={cn('flex items-center justify-between gap-2', className)}
     >
       <span
@@ -33,7 +38,7 @@ export function ReviewApprovalButton({
         onMouseDown={(event) => event.preventDefault()}
         onClick={onClick}
       >
-        Review approval
+        {approval ? 'Review approval' : 'Review questions'}
       </RippleButton>
     </div>
   )

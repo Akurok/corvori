@@ -39,6 +39,11 @@ which lets you store data and retrieve it in a later prompt or message.
 Messages support in-place editing with a Reword feature and text manipulation scripts,
 making it easier to collaborate on drafts and creative writing.
 
+### Material feel
+
+Heavily inspired by Material Design 3, Corvori offers a pleasant UI that you can
+customize to your liking.
+
 ### Built-in guides
 
 Since Corvori has a lot of features, we try our best to document everything in-place.

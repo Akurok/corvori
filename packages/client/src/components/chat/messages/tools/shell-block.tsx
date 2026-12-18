@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui'
+import { ArrowDownFromLineIcon, BanIcon } from '@/components/ui/icons'
 import { useIsWorkspaceAdmin } from '@/hooks/chat'
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { useJobTail, useLiveShellJob } from '@/hooks/chat/terminals'
@@ -15,7 +16,6 @@ import { stripTerminalCodes } from '@cv/core/shell/ansi'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart } from 'ai'
 import { useAction, useQuery } from 'convex/react'
-import { ArrowDownFromLineIcon, BanIcon } from '@/components/ui/icons'
 import { memo, useMemo, useRef, useState } from 'react'
 
 import { useMessageList } from '../message-list/message-list-context'
@@ -251,7 +251,7 @@ function ShellCommandBlock({
         )
         : terminalView}
       {hasActions && (
-        <div className='flex w-full items-center gap-2 [&_button:focus-visible]:ring-inset'>
+        <div className='flex w-full items-center gap-2'>
           {actionSessionId && (
             <>
               <KillButton

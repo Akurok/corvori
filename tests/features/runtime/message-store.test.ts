@@ -178,9 +178,21 @@ describe('context note display order', () => {
     store.sync(streaming)
     expect(store.getIds()).toEqual(['U', 'W', 'S', 'A'])
     expect(store.getResults().map((item) => item.id)).toEqual(store.getIds())
-    expect([...new Set(store.getRows().map((row) => row.messageId))]).toEqual(
-      store.getIds(),
-    )
+    const rows = store.getRows()
+    expect(
+      rows.find((row) => row.kind === 'footer' && row.messageId === 'U'),
+    ).toMatchObject({
+      notes: { key: 'notes:W', messageIds: ['W', 'S'] },
+    })
+    expect([
+      ...new Set(
+        rows.flatMap((row) =>
+          row.kind === 'footer' && row.notes
+            ? [row.messageId, ...row.notes.messageIds]
+            : [row.messageId]
+        ),
+      ),
+    ]).toEqual(store.getIds())
     expect(store.getIsLast('A')).toBe(true)
 
     store.sync(contextInput(['U', 'W', 'S', 'A']))

@@ -25,18 +25,15 @@ function ChatPillRoot({ className, bottom = 0, ...props }: ChatPillProps) {
 function ChatPillButton({ className, ...props }: RippleButtonProps) {
   return (
     <RippleButton
-      variant="stealth"
-      className={cn(
-        'h-full w-16 flex-1 rounded-none focus-visible:ring-inset',
-        className,
-      )}
+      variant='stealth'
+      className={cn('h-full w-16 flex-1 rounded-none', className)}
       {...props}
     />
   )
 }
 
 function ChatPillSeparator() {
-  return <div className="bg-border h-full w-px" />
+  return <div className='bg-border h-full w-px' />
 }
 
 export const ChatPill = Object.assign(ChatPillRoot, {

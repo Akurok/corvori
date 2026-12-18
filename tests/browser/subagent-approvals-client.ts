@@ -3,6 +3,8 @@ import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type { ShellDenial } from '@cv/core/shell/retry'
+import type { AskToolOutput, UserAnswerDraft } from '@cv/core/types'
+import { deriveAskToolOutput } from '@cv/core/utils/ask'
 import { transcriptExecPart } from '@cv/core/workspace/exec'
 import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
@@ -97,10 +99,20 @@ const questionPart = {
   state: 'input-available',
   input: {
     questions: [
-      { question: 'Which option?', options: [{ label: 'A' }, { label: 'B' }] },
+      {
+        question: 'Which option?',
+        options: [{ label: 'A' }, { label: 'B', recommended: true }],
+      },
+      {
+        question: 'Which options?',
+        options: [{ label: 'A' }, { label: 'B' }, { label: 'C', recommended: true }],
+        multiple: true,
+      },
     ],
   },
 }
+
+let questionOutput: AskToolOutput | undefined
 
 let requests = [
   ...(hasParentRequest
@@ -209,7 +221,7 @@ function pendingParts(sessionId: string) {
 }
 
 function stream(sessionId: string) {
-  const awaitingQuestion = sessionId === 'parent' && hasQuestion
+  const awaitingQuestion = sessionId === 'parent' && hasQuestion && !questionOutput
   if (sessionId === 'parent' && (!hasParentRequest || !approvalsReady)) return null // prettier-ignore
   if (stopped.includes(sessionId)) return null
   const status = pendingParts(sessionId).length
@@ -344,8 +356,11 @@ function query(name: string, args: Record<string, unknown>) {
   }
   if (name === 'chat:processingMessageSegments') {
     const request = requests.find((request) => request.sessionId === sessionId)
+    const askPart = questionOutput
+      ? { ...questionPart, state: 'output-available', output: questionOutput }
+      : questionPart
     let parts: unknown[] | undefined = sessionId === 'parent' && hasQuestion
-      ? [questionPart]
+      ? [askPart]
       : request?.parts
     if (workspaceExec && sessionId === 'parent' && parts) {
       parts = [
@@ -596,6 +611,12 @@ export const approvalFixtureClient = {
       return
     } else if (name === 'attachments:remove') {
       return
+    } else if (name === 'chat:answerQuestions') {
+      questionOutput = deriveAskToolOutput(
+        questionPart.input,
+        args.answers as UserAnswerDraft[],
+        'Owner',
+      )
     } else if (name === 'chat:stopStream' || name === 'subagents:stop') {
       stopped = [...stopped, String(args.childSessionId ?? args.sessionId)]
     } else if (name === 'sessions:setApprovalMode') {

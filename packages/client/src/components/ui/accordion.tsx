@@ -52,7 +52,7 @@ function AccordionTrigger({
         }}
         data-slot='accordion-trigger'
         className={cn(
-          'focus-visible:ring-ring **:data-[slot=accordion-trigger-icon]:text-muted-foreground group/accordion-trigger relative isolate flex flex-1 items-center justify-between overflow-hidden px-5 py-4 text-lg font-bold outline-none focus-visible:ring-1 disabled:pointer-events-none disabled:opacity-50',
+          '**:data-[slot=accordion-trigger-icon]:text-muted-foreground group/accordion-trigger relative isolate flex flex-1 items-center justify-between overflow-hidden px-5 py-4 text-lg font-bold outline-none disabled:pointer-events-none disabled:opacity-50',
           'rounded-none border group-first/accordion-item:rounded-t-xl group-last/accordion-item:rounded-b-xl group-data-open/accordion-item:rounded-b-none! group-[:not(:first-child)]/accordion-item:border-t-0',
           className,
         )}
