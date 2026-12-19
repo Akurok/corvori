@@ -1,9 +1,67 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 
 const row = (id: string, kind: string) =>
   `[data-slot="virtualized-item"][data-message-id="${id}"][data-row-kind="${kind}"]`
 const transcriptURL = '/?fixture=notes&id=notes&tailWork&footerScroll'
 const copy = { name: 'Copy message' }
+
+function waitForLayoutFrames(page: Page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve))
+  }))
+}
+
+function trackMessageMovement(message: Locator) {
+  return message.evaluateHandle((element) => {
+    const top = element.getBoundingClientRect().top
+    let movement = 0
+    let frame = requestAnimationFrame(sample)
+
+    function sample() {
+      movement = Math.max(movement, Math.abs(element.getBoundingClientRect().top - top))
+      frame = requestAnimationFrame(sample)
+    }
+
+    return () => {
+      cancelAnimationFrame(frame)
+      return movement
+    }
+  })
+}
+
+for (const mode of ['follow', 'into-view']) {
+  test(`keeps a sent message steady when its footer actions appear (${mode})`, async ({ page }) => {
+    const scrollMode = mode === 'into-view' ? '&intoView' : ''
+    await page.goto(
+      '/?fixture=subagent-approvals&id=parent&deferSend&history&userOnly' + scrollMode,
+    )
+    const text = 'Message awaiting confirmation'
+    const message = page.locator(
+      '[data-row-kind="group"][data-message-id^="optimistic:"]',
+    )
+      .filter({ hasText: text })
+    const editor = page.locator('[data-slot="chat-box"]').getByRole('textbox')
+    await editor.fill(text)
+    await editor.press('Enter')
+    const pending = page.locator(
+      '[data-row-kind="footer"][data-message-id^="optimistic:"]',
+    )
+    const confirmed = page.locator(row('sent-0', 'footer'))
+    await expect(pending).toBeAttached()
+    await expect(message).toBeInViewport()
+    await expect(pending.getByRole('button', copy)).toHaveCount(0)
+    await waitForLayoutFrames(page)
+    const movement = await trackMessageMovement(message)
+
+    await page.evaluate(() =>
+      window.dispatchEvent(new CustomEvent('complete-send', { detail: true }))
+    )
+    await expect(confirmed.getByRole('button', copy)).toBeVisible()
+    await expect(confirmed.getByRole('button', { name: 'Branch session' })).toBeVisible()
+    await waitForLayoutFrames(page)
+    expect(await movement.evaluate((stop) => stop())).toBeLessThanOrEqual(1)
+  })
+}
 
 test('keeps the transcript steady as a grouped continuation starts', async ({ page }) => {
   await page.goto(transcriptURL)

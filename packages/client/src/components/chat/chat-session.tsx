@@ -1,5 +1,6 @@
 import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useActiveSessionId, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useWorkspaceFileIndex } from '@/hooks/chat'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
+import type { SubmitChatMessage } from '@/hooks/chat/send'
 import { useNavPadding } from '@/hooks/nav-padding'
 import type { PendingMessage } from '@/lib/chat'
 import { ChatError, ChatWarning, RateLimitError } from '@/lib/chat/errors'
@@ -133,11 +134,11 @@ function ChatSessionContent({
     )
   }, [])
 
-  const handleSubmit = useCallback(
-    async (msg: PendingMessage) => {
+  const handleSubmit = useCallback<SubmitChatMessage>(
+    async (msg, onOptimisticSend) => {
       setLocalError(null)
       try {
-        return await sendMessage(msg)
+        return await sendMessage(msg, onOptimisticSend)
       } catch (error) {
         handleError(error)
         throw error
@@ -224,8 +225,12 @@ function ChatSessionContent({
         case 'assistant':
           if (argument) {
             await sendMessage(
-              { content: argument, files: [], ...(silent && { silent: true }) },
-              name,
+              {
+                content: argument,
+                files: [],
+                role: name,
+                ...(silent && { silent: true }),
+              },
             ).catch(handleError)
           }
           break

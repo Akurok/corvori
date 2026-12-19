@@ -311,7 +311,11 @@ function query(name: string, args: Record<string, unknown>) {
         ? 'user'
         : 'admin',
     }
-  if (name === 'settings:get') return DEFAULT_SETTINGS
+  if (name === 'settings:get') {
+    return new URLSearchParams(location.search).has('intoView')
+      ? { ...DEFAULT_SETTINGS, scrollMode: 'into-view' }
+      : DEFAULT_SETTINGS
+  }
   if (name === 'agents:get') {
     return {
       _id: args.agentId,
@@ -459,16 +463,14 @@ async function sendMessage(
   notify()
 
   const success = await waitForSendResult('complete-send')
-  if (success && pending) {
-    sent.push({
-      ...pending,
-      _id: `sent-${sent.length}` as WindowMessage['_id'],
-    })
-  }
+  const confirmed = success && pending
+    ? { ...pending, _id: `sent-${sent.length}` as WindowMessage['_id'] }
+    : undefined
+  if (confirmed) sent.push(confirmed)
   cache.clear()
   notify()
   if (!success) throw new Error('Fixture send failure')
-  return 'sent-message'
+  return confirmed?._id ?? 'sent-message'
 }
 
 async function respond(

@@ -292,7 +292,7 @@ export function MessageList({
     setFollowOverride,
   })
 
-  const { revealSentMessage } = useMessageReveal(deps, {
+  const { revealSentMessage, trackPendingSend } = useMessageReveal(deps, {
     returnToLatest,
     messageIds,
     messageStore,
@@ -300,15 +300,8 @@ export function MessageList({
     isLoading,
     isAtBottom,
     isAtLiveTail,
+    followToBottom: autoScroll ? followToBottom : undefined,
   })
-
-  const handleSentMessage = useCallback<MessageListHandle['revealSentMessage']>(
-    (id) => {
-      if (autoScroll) followToBottom()
-      else revealSentMessage(id)
-    },
-    [autoScroll, followToBottom, revealSentMessage],
-  )
 
   const { scrollByPage } = usePageScroll(deps, slide)
 
@@ -352,7 +345,8 @@ export function MessageList({
     {
       followToBottom,
       followToTop,
-      revealSentMessage: handleSentMessage,
+      revealSentMessage,
+      trackPendingSend,
       lockScroll,
       scrollByPage,
       revealCollapsedNote,

@@ -5,6 +5,7 @@ import { useAnswerReview } from '@/hooks/chat/answer-review'
 import { useApprovalReview } from '@/hooks/chat/approval-review'
 import { useComposerReveal } from '@/hooks/chat/composer-reveal'
 import { useComposerReply } from '@/hooks/chat/reply-target'
+import type { SubmitChatMessage } from '@/hooks/chat/send'
 import { useRestoreShellFocus } from '@/hooks/chat/shell-focus'
 import { useCachedQuery } from '@/hooks/convex-cache'
 import { useHasElapsed } from '@/hooks/expiry'
@@ -53,7 +54,7 @@ type ChatSessionViewProps = {
   status: ReturnType<typeof useChatStatus>
   error: Error | null
   revealError?: boolean
-  onSubmit: (msg: PendingMessage) => Promise<string>
+  onSubmit: SubmitChatMessage
   onStop: () => void
   onRunCommand: (
     name: string,
@@ -302,9 +303,15 @@ export function ChatSessionView({
 
   const handleSubmit = useCallback(
     async (msg: PendingMessage) => {
-      const messageId = await onSubmit(msg)
+      let finishPendingReveal: (() => boolean) | undefined
+      let revealed = false
+      const messageId = await onSubmit(msg, (optimisticId) => {
+        finishPendingReveal = messageListRef.current?.trackPendingSend(optimisticId)
+      }).finally(() => {
+        revealed = finishPendingReveal?.() ?? false
+      })
       clearTyping()
-      messageListRef.current?.revealSentMessage(messageId)
+      if (!revealed) messageListRef.current?.revealSentMessage(messageId)
     },
     [onSubmit, clearTyping],
   )

@@ -112,7 +112,7 @@ function SelectionLabel(
       title={title}
       aria-label={label}
       aria-pressed={active}
-      className={cn(className, active && 'bg-primary/10 text-primary')}
+      className={cn(className, 'rounded-lg', active && 'bg-primary/10 text-primary')}
       onClick={(event) => {
         event.currentTarget.focus({ preventScroll: true })
         onClick()

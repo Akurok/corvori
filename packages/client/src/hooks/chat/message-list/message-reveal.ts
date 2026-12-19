@@ -1,12 +1,8 @@
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
-import {
-  appendedMessageIds,
-  firstMessageRowIndex,
-  latestRemoteUserMessageId,
-} from '@/components/chat/messages/message-list/helpers'
+import { appendedMessageIds, firstMessageRowIndex, latestRemoteUserMessageId } from '@/components/chat/messages/message-list/helpers'
 import type { useMessageStore } from '@/hooks/chat'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 
 type RevealOptions = {
   returnToLatest: () => void
@@ -16,7 +12,10 @@ type RevealOptions = {
   isLoading: boolean
   isAtBottom?: boolean
   isAtLiveTail: boolean
+  followToBottom?: () => void
 }
+
+type PendingSend = { id: string; revealed: boolean }
 
 /** Brings a resolved message to the top of the viewport once it mounts. */
 export function useMessageReveal(
@@ -29,11 +28,13 @@ export function useMessageReveal(
     isLoading,
     isAtBottom,
     isAtLiveTail,
+    followToBottom,
   }: RevealOptions,
 ) {
   const { virtuaRef, rowsRef, metaRef, topPadding } = deps
   const { coordinator, holdPosition } = deps.scroller
   const revealFrame = useRef(0)
+  const pendingSend = useRef<PendingSend | undefined>(undefined)
   useEffect(() => () => cancelAnimationFrame(revealFrame.current), [])
 
   const revealMessage = useCallback(
@@ -44,11 +45,17 @@ export function useMessageReveal(
       if (kind === 'navigate') holdPosition()
       operation.onCancel(() => cancelAnimationFrame(revealFrame.current))
       const topPaddingPx = getNavPaddingPx(topPadding)
+      const clientSendId = messageStore.getMessageMetadata(messageId)?.clientSendId
       let attempts = 0
 
       const tryReveal = () => {
         if (!operation.isCurrent()) return
-        const index = firstMessageRowIndex(rowsRef.current, messageId)
+        let index = firstMessageRowIndex(rowsRef.current, messageId)
+        if (index < 0 && clientSendId !== undefined) {
+          index = rowsRef.current.findIndex((row) =>
+            messageStore.getMessageMetadata(row.messageId)?.clientSendId === clientSendId
+          )
+        }
         const virtualizer = virtuaRef.current
 
         if (index >= 0 && virtualizer) {
@@ -67,16 +74,37 @@ export function useMessageReveal(
 
       revealFrame.current = requestAnimationFrame(tryReveal)
     },
-    [topPadding, rowsRef, virtuaRef, coordinator, holdPosition],
+    [topPadding, rowsRef, virtuaRef, coordinator, holdPosition, messageStore],
   )
 
   const revealSentMessage = useCallback(
     (messageId: string) => {
+      if (followToBottom) {
+        followToBottom()
+        return
+      }
       if (!metaRef.current.isAtLiveTail) returnToLatest()
       revealMessage(messageId, 'navigate')
     },
-    [returnToLatest, revealMessage, metaRef],
+    [followToBottom, returnToLatest, revealMessage, metaRef],
   )
+
+  const trackPendingSend = useCallback((id: string) => {
+    const request = { id, revealed: false }
+    pendingSend.current = request
+    return () => {
+      if (pendingSend.current === request) pendingSend.current = undefined
+      return request.revealed
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const request = pendingSend.current
+    if (!request || request.revealed || !isAtLiveTail) return
+    if (!messageIds.includes(request.id)) return
+    request.revealed = true
+    revealSentMessage(request.id)
+  }, [isAtLiveTail, messageIds, revealSentMessage])
 
   const remoteRevealReadyRef = useRef(false)
   const previousRemoteRevealIdsRef = useRef(messageIds)
@@ -116,5 +144,5 @@ export function useMessageReveal(
     revealMessage,
   ])
 
-  return { revealSentMessage }
+  return { revealSentMessage, trackPendingSend }
 }

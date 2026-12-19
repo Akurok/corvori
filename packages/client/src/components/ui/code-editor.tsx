@@ -101,7 +101,6 @@ export function CodeEditor({
       SnippetStops,
       // CodeEdit already handles Tab, this guards odd selection states
       TabIndent,
-      // Mutually exclusive with the gutter (shared pre::before pseudo-element)
       ...(placeholder && !lineNumbers
         ? [Placeholder.configure({ placeholder })]
         : []),

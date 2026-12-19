@@ -205,7 +205,8 @@
 }
 
 [data-slot='code-editor'] .node-codeBlock.is-editor-empty::before {
-  @apply text-muted-foreground pointer-events-none absolute inset-x-4 top-4 whitespace-pre-wrap;
+  /* Paint the placeholder above the nested code block's background. */
+  @apply text-muted-foreground pointer-events-none absolute inset-x-4 top-4 z-1 font-mono text-sm/4.5 whitespace-pre-wrap;
   content: attr(data-placeholder);
 }
 

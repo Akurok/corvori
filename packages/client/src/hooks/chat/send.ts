@@ -47,6 +47,11 @@ type ResolveFileLinks = (args: {
   paths: string[]
 }) => Promise<ResolvedFileLink[]>
 
+export type SubmitChatMessage = (
+  message: PendingMessage,
+  onOptimisticSend?: (id: string) => void,
+) => Promise<Id<'messages'>>
+
 export function useSendMessage() {
   const account = useAccountId()
   const session = useActiveSession()
@@ -62,14 +67,13 @@ export function useSendMessage() {
   const renew = useMutation(api.chat.renewAttachmentSend)
   const discard = useMutation(api.chat.discardAttachmentSend)
 
-  return useCallback(
-    async (pending: PendingMessage, role?: MessageRole) => {
+  return useCallback<SubmitChatMessage>(
+    async (pending, onOptimisticSend) => {
       if (!session) throw new Error('Chat session is unavailable')
 
       const prepared = await prepareSend({
         pending,
         sessionId: session._id,
-        role,
         profile,
         agent,
         user,
@@ -95,7 +99,10 @@ export function useSendMessage() {
           fileLinks: await links.read(),
         })
 
-      if (!files.length) return deliver([])
+      if (!files.length) {
+        onOptimisticSend?.(createOptimisticMessageId(args.clientSendId))
+        return deliver([])
+      }
       return startAttachmentSend({
         account,
         optimistic: optimisticUpload(prepared),
@@ -142,7 +149,6 @@ export function useSendMessage() {
 type SendSnapshotOptions = {
   pending: PendingMessage
   sessionId: Id<'sessions'>
-  role?: MessageRole
   profile: Doc<'users'> | null
   agent: ActiveAgent | null
   user?: string | null
@@ -152,7 +158,7 @@ type SendSnapshotOptions = {
 async function prepareSend(options: SendSnapshotOptions) {
   const { pending, sessionId, profile, agent, user, assistant } = options
   const clientSendId = generateId()
-  const role = options.role ?? pending.role ?? 'user'
+  const role = pending.role ?? 'user'
   const { replyQuotes } = pending
   const args: SendArgs = {
     sessionId,
