@@ -67,19 +67,15 @@ export function useActiveModelSettings(): ActiveModelSettingsState {
   ) as ReasoningEffort | undefined
   const sessionModel = session?.model
 
-  const model = useMemo(() => {
-    if (override)
+  const model = useMemo<UIModel | null>(() => {
+    if (override) {
       return findOverrideModel(models, override.modelId, projectedModel)
-    if (isLoading || !modelId) return null
-    const configured = models.find((candidate) => candidate.id === modelId)
-    if (sessionModel?.id !== modelId) return configured ?? { id: modelId }
-    return {
-      ...configured,
-      ...sessionModel,
-      subscription: configured?.subscription,
-      inference: configured?.inference,
     }
-  }, [isLoading, modelId, models, override, projectedModel, sessionModel])
+    if (isLoading || !modelId) return null
+    if (!editable && sessionModel) return sessionModel
+    const configured = models.find((candidate) => candidate.id === modelId)
+    return configured ?? sessionModel ?? { id: modelId }
+  }, [editable, isLoading, modelId, models, override, projectedModel, sessionModel])
   const modelOverridden = Boolean(override)
   const reasoningOverridden = override?.reasoningEffort !== undefined
   const reasoningEffort = override

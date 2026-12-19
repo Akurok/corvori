@@ -14,6 +14,7 @@ import { assignments } from '@cv/convex/model/skills/endpoints'
 import { prepareCapabilities } from '@cv/convex/model/stream/capabilities'
 import { prepareMcpContext, prepareWorkspaceContext } from '@cv/convex/model/stream/contextNotes'
 import { prepare } from '@cv/convex/model/stream/engineSetup'
+import { _getStepModel } from '@cv/convex/model/stream/modelSettings'
 import { _getProviderHistorySnapshot } from '@cv/convex/model/stream/providerHistory'
 import { _getContext, _getProviderHistory } from '@cv/convex/model/stream/reads'
 import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
@@ -70,6 +71,20 @@ export function skillRequests(root: string) {
   }
   rows('agents').push(agent)
   rows('sessions').push(session)
+  rows('modelProviders').push({
+    _id: 'provider',
+    ownerId: agent.ownerId,
+    key: 'openai',
+    enabled: true,
+    models: [{ id: session.model.id }],
+  })
+  rows('credentials').push({
+    _id: 'fixture-credential',
+    ownerId: agent.ownerId,
+    ref: 'provider',
+    scope: 'provider',
+    apiKey: 'fixture',
+  })
   rows('userSessions').push({
     _id: 'membership',
     sessionId: session._id,
@@ -126,21 +141,12 @@ export function skillRequests(root: string) {
             fixture.ctx,
             args as StreamExecutionArgs,
           )
-          return (
-            data
-            && convexRoundTrip({
-              ...data,
-              modelProviders: [
-                {
-                  id: 'openai',
-                  enabled: true,
-                  apiKey: 'fixture',
-                  models: [{ id: 'fixture-model' }],
-                },
-              ],
-            })
-          )
+          return convexRoundTrip(data)
         }
+        case 'streams:_getStepModel':
+          return convexRoundTrip(
+            await _getStepModel(fixture.ctx, args as StreamExecutionArgs),
+          )
         case 'streams:_assertToolAccess':
           return assertToolAccess(fixture.ctx, args as never)
         case 'sessions:_getMode':

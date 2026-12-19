@@ -118,20 +118,21 @@ export async function validateCatalogModels(
   const ids = new Set(rows.map((row) => row.model.id))
 
   return models.map((model) => {
-    const alreadyConfigured = provider.models.some(
+    const saved = provider.models.find(
       (current) => current.id === model.id && current.source === 'discovered',
     )
     const requiresDiscovery =
-      model.source === 'discovered' && !ids.has(model.id) && !alreadyConfigured
+      model.source === 'discovered' && !ids.has(model.id) && !saved
     if (requiresDiscovery) {
       error('Refresh discovery before enabling this model', 400)
     }
 
     const discovered = rows.find((row) => row.model.id === model.id)?.model
+    const available = generation ? ids.has(model.id) : saved?.available
 
     return {
       ...model,
-      available: model.source === 'discovered' ? ids.has(model.id) : undefined,
+      available: model.source === 'discovered' ? available : undefined,
       ...(discovered ? { discovered: modelMetadata(discovered) } : {}),
     }
   })

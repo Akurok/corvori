@@ -213,11 +213,12 @@ export async function update(
   }
 }
 
+/** Marks model availability as unknown until the new endpoint is queried. */
 function invalidateConnectionCatalog(models: ModelEntry[]) {
   return {
     discovery: undefined,
     models: models.map((model) =>
-      model.source === 'discovered' ? { ...model, available: false } : model,
+      model.source === 'discovered' ? { ...model, available: undefined } : model,
     ),
   }
 }

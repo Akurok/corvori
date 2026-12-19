@@ -1,5 +1,4 @@
 import type { McpServer } from '@cv/core/types/mcp'
-import type { ModelProviderConfig } from '@cv/core/types/providers'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { Infer } from 'convex/values'
 
@@ -45,8 +44,7 @@ export type StreamContext = {
   prompts: PromptSets
   /** Enabled and disabled servers alike, joined with their credentials. */
   mcpServers: McpServer[]
-  /** Providers joined with their credentials, for building the model client. */
-  modelProviders: ModelProviderConfig[]
+  overrideModel?: { label?: string; available: boolean }
   plan: Doc<'plans'> | null
   sessionCache: Doc<'sessionCache'> | null
   /** Frozen evaluated prompt items for a complete cached prompt snapshot. */

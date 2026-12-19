@@ -10,6 +10,7 @@ import { prepareMcpContext, prepareWorkspaceContext } from './model/stream/conte
 import * as StreamLifecycle from './model/stream/lifecycle'
 import * as StreamMeta from './model/stream/lifecycleMeta'
 import { _startManualCompaction as startManualCompaction } from './model/stream/manualCompaction'
+import { _getStepModel as getStepModel } from './model/stream/modelSettings'
 import * as ProviderHistory from './model/stream/providerHistory'
 import * as ProviderRequests from './model/stream/providerRequests'
 import * as StreamReads from './model/stream/reads'
@@ -76,6 +77,11 @@ export const _getContext = internalQuery({
 export const _getStepPreflight = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: StreamReads._getStepPreflight,
+})
+
+export const _getStepModel = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: getStepModel,
 })
 
 export const _getProviderHistory = internalQuery({

@@ -22,7 +22,7 @@ import { withModelParts } from '../promptEvaluation/messageParts'
 import { listItems as listPromptEvaluationItems } from '../promptEvaluation/records'
 import { evaluateHistoryStatus, readHistoryEvaluationInputs } from '../promptEvaluation/state'
 import { resolveSets as resolvePromptSets } from '../prompts'
-import { resolve as resolveProviders } from '../provider/connections'
+import { getSavedModel } from '../provider/providers'
 import { getBySessionAgent as getSessionCache } from '../session/cache'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { countParticipants, getAccess } from '../session/memberships'
@@ -152,7 +152,7 @@ async function loadStreamContext(
     plan,
     prompts,
     mcpServers,
-    modelProviders,
+    overrideModel,
     spawnableAgents,
     sessionCache,
     state,
@@ -177,7 +177,9 @@ async function loadStreamContext(
       agentId: agent._id,
       sessionId: stream.sessionId,
     }),
-    resolveProviders(ctx, agent.ownerId),
+    agent.modelOverride
+      ? getSavedModel(ctx, agent.ownerId, agent.modelOverride.modelId)
+      : undefined,
     canSpawn ? resolveSpawnableAgents(ctx, agent) : [],
     getSessionCache(
       ctx,
@@ -262,7 +264,12 @@ async function loadStreamContext(
     toolkitCount: toolkits.length,
     hasStoredMcpOutput: storedMcpOutput,
     mcpServers,
-    modelProviders,
+    overrideModel: agent.modelOverride
+      ? {
+        label: overrideModel?.model.label,
+        available: Boolean(overrideModel && overrideModel.model.available !== false),
+      }
+      : undefined,
     plan,
     ...participants,
   }

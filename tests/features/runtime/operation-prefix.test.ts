@@ -141,17 +141,17 @@ function operationFixture(
     },
     sessionCache: cache as typeof cache | null,
     mcpServers: [],
-    modelProviders: [
-      {
-        id: providerId,
-        auth: provider === 'chatgpt' ? 'chatgpt' : undefined,
-        enabled: true,
-        apiKey: 'fixture',
-        baseURL: provider === 'ollama' ? 'http://ollama.fixture' : undefined,
-        connectionId: 'provider',
-        models: [model],
-      },
-    ],
+  }
+  const stepModel = {
+    modelId: data.session.model.id,
+    credentials: {
+      providerId,
+      auth: provider === 'chatgpt' ? 'chatgpt' : undefined,
+      apiKey: 'fixture',
+      baseURL: provider === 'ollama' ? 'http://ollama.fixture' : undefined,
+      connectionId: 'provider',
+      model,
+    },
   }
   const evaluations: EvalInput[] = []
   const runs = new Map<
@@ -173,6 +173,12 @@ function operationFixture(
       switch (getFunctionName(ref)) {
         case 'streams:_getContext':
           return data
+        case 'streams:_getStepModel':
+          return {
+            ...stepModel,
+            contextWindow: model.contextWindow,
+            trimContext: model.trimContext === true,
+          }
         case 'streams:_getProviderHistory':
           return rows
         case 'streams:_getProviderHistorySnapshot':

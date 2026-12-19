@@ -22,7 +22,6 @@ type EvaluationOptions = {
 export async function prepareStepPrompts(
   step: StepContext,
   tools: PreparedStepTools,
-  modelLabel?: string,
 ) {
   const { data, windowDeadline } = step
   const plan = createOperationPlan(data, tools.manifest)
@@ -33,7 +32,7 @@ export async function prepareStepPrompts(
   const options: EvaluationOptions = {
     toolNames: tools.names,
     model: data.agent.modelOverride
-      ? { id: data.agent.modelOverride.modelId, label: modelLabel }
+      ? { id: data.agent.modelOverride.modelId, label: data.overrideModel?.label }
       : undefined,
     deadline: windowDeadline ?? Date.now() + 60_000,
     workspaceResolved: tools.personalWorkspaceResolved,

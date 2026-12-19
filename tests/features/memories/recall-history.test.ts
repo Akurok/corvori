@@ -44,11 +44,19 @@ function fixture() {
 
   let matches: MemoryExcerpt[] = []
   let searchCount = 0
+  let contextWindow: number | undefined
   const action = {
     runQuery: async (ref: never, args: never) => {
       switch (getFunctionName(ref)) {
         case 'streams:_getProviderHistorySnapshot':
           return _getProviderHistorySnapshot(f.ctx, args)
+        case 'streams:_getStepModel':
+          return {
+            modelId: 'gpt-5',
+            credentials: { providerId: 'openai', apiKey: 'fixture' },
+            contextWindow,
+            trimContext: contextWindow !== undefined,
+          }
         case 'memories:_searchIndex':
           return index
         case 'memories:_candidates':
@@ -109,7 +117,8 @@ function fixture() {
     })
   }
 
-  async function request(contextWindow?: number) {
+  async function request(window?: number) {
+    contextWindow = window
     data.stream = stream
     const reply = (await f.ctx.db.get(stream.state.processingMessageId!))!
     data.output = { ...reply, parts: [] }
@@ -117,12 +126,6 @@ function fixture() {
       () =>
         prepareProviderRequest(
           { ctx: action, data, execution } as never,
-          {
-            modelId: 'gpt-5',
-            credentials: { providerId: 'openai', apiKey: 'fixture' },
-            contextWindow,
-            trimContext: contextWindow !== undefined,
-          } as never,
           {
             names: [],
             manifest: { names: [] },

@@ -4,8 +4,10 @@ import { isAttachmentClip } from '@cv/core/attachment-embedding'
 import { hasFilesystemTools, hasSessionFileTools } from '@cv/core/tool-capabilities'
 
 import type { ActionCtx } from '../../_generated/server'
+import { error } from '../../errors'
 import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import { unavailableModelOverride } from '../agent/modelOverride'
 import { startSpeculativeRecall } from '../memory/recall'
 import { hasSavedTitle } from '../messages'
 import type { CacheableRequest } from '../provider/cache'
@@ -16,7 +18,7 @@ import { filesystemWorkspace } from '../tool/sessionFilesystem'
 import type { SessionTools, ToolReplay } from '../tool/sessionTools'
 import type { SessionRequestLog } from './engineLog'
 import { prepareOperationMessages, prepareStepPrompts } from './enginePrompts'
-import { type PreparedProviderRequest, prepareProviderRequest, resolveStepModel, type StepModel } from './engineRequest'
+import { type PreparedProviderRequest, prepareProviderRequest } from './engineRequest'
 import { type ChangesTracker, type PreparedStepTools, prepareStepTools, publishStepToolContext, readStepContext, type StepContext } from './engineTools'
 import type { ProviderHistorySnapshot } from './historySnapshot'
 import type { StreamContext } from './types'
@@ -67,24 +69,23 @@ export async function prepare(
     mcpDefinitions,
   )
   if (!step) return null
+  const { modelOverride } = step.data.agent
+  if (modelOverride && step.data.overrideModel?.available === false) {
+    error(unavailableModelOverride(modelOverride.modelId), 409)
+  }
 
-  const model = resolveStepModel(step.data)
   const prefetchedRecall = startSpeculativeRecall(ctx, step.data)
   const tools = await prepareStepTools(step)
   if (!tools) return null
 
-  const prompts = await prepareStepPrompts(
-    step,
-    tools,
-    model.credentials?.model?.label,
-  )
+  const prompts = await prepareStepPrompts(step, tools)
   if (!prompts) return null
   if (!(await publishStepToolContext(step, tools))) return null
 
   const operationMessages = await prepareOperationMessages(step, prompts)
   if (operationMessages === null) return null
 
-  const request = await prepareProviderRequest(step, model, tools, {
+  const request = await prepareProviderRequest(step, tools, {
     promptItems: prompts.items,
     operationMessages,
     historySnapshot,
@@ -92,17 +93,17 @@ export async function prepare(
   })
   if (!request) return null
 
-  return buildPreparedStep(step, model, tools, request)
+  return buildPreparedStep(step, tools, request)
 }
 
 function buildPreparedStep(
   { data, invokesTools, ensureChangesPrepared, hasChangeSet }: StepContext,
-  { modelId, contextWindow, trimContext, credentials }: StepModel,
   { names, runtime, replay, capturesFiles }: PreparedStepTools,
   request: PreparedProviderRequest,
 ): PreparedStreamStep {
   const planMode = data.session.mode === 'plan'
-  const { snapshotPlanMode, ...providerRequest } = request
+  const { snapshotPlanMode, model, ...providerRequest } = request
+  const { modelId, contextWindow, trimContext, credentials } = model
   return {
     ...providerRequest,
     stream: data.stream,

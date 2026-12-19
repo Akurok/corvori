@@ -2,46 +2,19 @@
 
 import type { ModelMessage } from '@ai-sdk/provider-utils'
 import { ATTACHMENT_CLIPS_TOTAL_BYTES } from '@cv/core/attachment-embedding'
-import { usableContextWindow } from '@cv/core/discovered-model'
 
 import { internal } from '../../_generated/api'
-import { error } from '../../errors'
-import { effectiveAgentSelection, unavailableModelOverride } from '../agent/modelOverride'
 import type { PrefetchedRecall } from '../memory/recall'
 import type { PromptItem } from '../prompt/prompts'
 import { appendOperationMessages, applyPromptCaching } from '../provider/cache'
 import { getProviderOptions, supportsAttachmentClips } from '../provider/options'
-import { findCredentialsForModel } from '../provider/providers'
 import type { ClipEmbedding } from './attachmentHistory'
 import type { SessionRequestLog } from './engineLog'
 import type { PreparedStepTools, StepContext } from './engineTools'
 import { type ProviderHistorySnapshot, readHistorySnapshot } from './historySnapshot'
+import type { StepModel } from './modelSettings'
 import { buildProviderPrefix } from './operations'
 import type { resolveStreamCacheId } from './providerCacheId'
-import type { StreamContext } from './types'
-
-export function resolveStepModel(data: StreamContext) {
-  const { modelOverride } = data.agent
-  const { modelId, reasoningEffort } = effectiveAgentSelection(
-    data.session,
-    modelOverride,
-  )
-  const credentials = findCredentialsForModel(data.modelProviders, modelId)
-  const model = credentials?.model
-  if (modelOverride && (!model || model.available === false)) {
-    error(unavailableModelOverride(modelOverride.modelId), 409)
-  }
-
-  return {
-    modelId,
-    reasoningEffort,
-    credentials,
-    contextWindow: usableContextWindow(model?.contextWindow),
-    trimContext: model?.trimContext === true,
-  }
-}
-
-export type StepModel = ReturnType<typeof resolveStepModel>
 
 type RequestInput = {
   promptItems: PromptItem[]
@@ -52,9 +25,36 @@ type RequestInput = {
 
 export async function prepareProviderRequest(
   step: StepContext,
-  model: StepModel,
   tools: PreparedStepTools,
   input: RequestInput,
+) {
+  const { ctx, execution } = step
+  const snapshot = input.historySnapshot ?? {}
+  const historyRows = await readHistorySnapshot(
+    ctx,
+    execution,
+    snapshot,
+    () => ctx.runMutation(internal.streams._handoff, execution),
+  )
+  if (!historyRows) return null
+
+  const model = await ctx.runQuery(internal.streams._getStepModel, execution)
+  if (!model) return null
+
+  return buildProviderRequest(step, tools, input, { model, snapshot, historyRows })
+}
+
+type RequestContext = {
+  model: StepModel
+  snapshot: ProviderHistorySnapshot
+  historyRows: NonNullable<Awaited<ReturnType<typeof readHistorySnapshot>>>
+}
+
+async function buildProviderRequest(
+  step: StepContext,
+  tools: PreparedStepTools,
+  input: RequestInput,
+  { model, snapshot, historyRows }: RequestContext,
 ) {
   const providerId = model.credentials?.providerId
   const clips: ClipEmbedding = {
@@ -62,10 +62,22 @@ export async function prepareProviderRequest(
     remainingBytes: ATTACHMENT_CLIPS_TOTAL_BYTES,
     warnings: [],
   }
-  const built = await prepareRequestPrefix(step, model, tools, { ...input, clips })
-  if (!built) return null
-
-  const { remainingPrompts, snapshotPlanMode, ...prefix } = built
+  const { remainingPrompts, ...prefix } = await buildProviderPrefix(
+    step.ctx,
+    step.data,
+    input.promptItems,
+    {
+      clips,
+      manifest: tools.manifest,
+      toolNames: tools.names,
+      replay: tools.replay,
+      trimWindow: model.trimContext ? model.contextWindow : undefined,
+      operationMessages: input.operationMessages,
+      historyRows,
+      recallExecution: step.execution,
+      prefetchedRecall: input.prefetchedRecall,
+    },
+  )
   const transport = await configureProviderRequest(step, model, {
     sessionId: step.data.stream.sessionId,
     systemPrompt: prefix.systemPrompt,
@@ -81,7 +93,8 @@ export async function prepareProviderRequest(
   return {
     ...request,
     ...transport,
-    snapshotPlanMode,
+    model,
+    snapshotPlanMode: snapshot.sessionMode === 'plan',
     clipWarnings: clips.warnings,
   }
 }
@@ -89,39 +102,6 @@ export async function prepareProviderRequest(
 export type PreparedProviderRequest = NonNullable<
   Awaited<ReturnType<typeof prepareProviderRequest>>
 >
-
-async function prepareRequestPrefix(
-  { ctx, execution, data }: StepContext,
-  { contextWindow, trimContext }: StepModel,
-  { names, manifest, replay }: PreparedStepTools,
-  { promptItems, operationMessages, historySnapshot, prefetchedRecall, clips }:
-    & RequestInput
-    & {
-      clips: ClipEmbedding
-    },
-) {
-  const snapshot = historySnapshot ?? {}
-  const historyRows = await readHistorySnapshot(
-    ctx,
-    execution,
-    snapshot,
-    () => ctx.runMutation(internal.streams._handoff, execution),
-  )
-  if (!historyRows) return null
-
-  const prefix = await buildProviderPrefix(ctx, data, promptItems, {
-    clips,
-    manifest,
-    toolNames: names,
-    replay,
-    trimWindow: trimContext ? contextWindow : undefined,
-    operationMessages,
-    historyRows,
-    recallExecution: execution,
-    prefetchedRecall,
-  })
-  return { ...prefix, snapshotPlanMode: snapshot.sessionMode === 'plan' }
-}
 
 async function configureProviderRequest(
   step: StepContext,

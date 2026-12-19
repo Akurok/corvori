@@ -48,8 +48,10 @@ export function useActiveModel(agent: ActiveAgent | null): UIModel | null {
       const projection = 'overrideModel' in agent ? agent.overrideModel : undefined
       return findOverrideModel(models, agent.modelOverride.modelId, projection)
     }
-    if (session?.model) return session.model
+    if (session?.model && (!agent || !('ownerId' in agent))) return session.model
+    const configured = models.find((model) => model.id === modelId)
+    if (session?.model) return configured ?? session.model
     if (isLoading || !modelId) return null
-    return models.find((m) => m.id === modelId) ?? { id: modelId }
+    return configured ?? { id: modelId }
   }, [agent, session, modelId, models, isLoading])
 }
