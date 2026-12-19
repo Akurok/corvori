@@ -471,6 +471,29 @@ test('built-in activity shows files, inspected descriptions and search page coun
   )
 })
 
+test('switching a generic tool result back to Tree releases the taller Raw height', async ({ page }) => {
+  await page.goto('/?fixture=mcp-protocol&view=tool&scenario=builtins')
+  const row = page.getByTestId('grow-list')
+  const header = row.getByRole('button', { name: 'Listed tools', exact: true })
+  const tree = row.getByRole('tab', { name: 'Tree', exact: true })
+  const raw = row.getByRole('tab', { name: 'Raw', exact: true })
+
+  await header.click()
+  await waitForExpanded(header)
+  await expect(row.getByRole('table')).toBeVisible()
+  const treeHeight = (await row.boundingBox())!.height
+
+  await raw.click()
+  await expect(raw).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => row.evaluate((el) => parseFloat(el.style.minHeight)))
+    .toBeGreaterThan(treeHeight + 1)
+
+  await tree.click()
+  await expect(row.getByRole('table')).toBeVisible()
+  await expect.poll(async () => (await row.boundingBox())!.height)
+    .toBeLessThanOrEqual(treeHeight + 1)
+})
+
 test('explicit protocol output displays server instructions', async ({ page }) => {
   await page.goto('/?fixture=mcp-protocol&view=tool&tool=mcp_protocol&inline=1')
   await page.getByRole('button', { name: 'mcp_protocol', exact: true }).click()

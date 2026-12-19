@@ -64,7 +64,7 @@ export function McpToolFixture() {
   return (
     <ConvexProvider client={client}>
       <StreamStoreProvider>
-        <main className='mx-auto max-w-xl p-4'>
+        <main className='mx-auto w-full max-w-xl p-4'>
           {parts.map((entry) => (
             <GrowOnly key={entry.toolCallId} data-testid={`grow-${entry.toolCallId}`}>
               <ToolPartBlock part={entry} messageId='fixture' />
@@ -113,6 +113,10 @@ function builtInParts(): ToolUIPart[] {
     })),
     completedPart('info', 'no-description', { name: 'list' }, {}),
     completedPart('info', 'stored-info', { name: 'read_file' }, '[truncated]', 'ref'),
+    completedPart('list', 'list', {}, [
+      { name: 'read_file', description: 'Reads a workspace file.' },
+      { name: 'shell', description: 'Runs a workspace command.' },
+    ]),
     completedPart('search_mcp_tools', 'empty', { query: 'missing' }, { tools: [] }),
     completedPart('search_mcp_tools', 'page', { query: 'read' }, {
       tools: [{ name: 'first' }, { name: 'second' }],

@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { type ReactNode, useMemo, useState } from 'react'
 
 import { CollapsibleBlock } from '../collapsible-block'
+import { useGrowOnly } from '../grow-only'
 
 const PAGE_SIZE = 10
 const COLLAPSE_TEXT_LENGTH = 2_000
@@ -35,11 +36,16 @@ export function ResultViewSwitch({
   onChange: (value: ResultViewMode) => void
   className?: string
 }) {
+  const releaseHeight = useGrowOnly()?.release
+
   return (
     <SegmentedSwitch
       value={value}
       options={resultViewOptions}
-      onChange={onChange}
+      onChange={(next) => {
+        releaseHeight?.()
+        onChange(next)
+      }}
       aria-label='Output format'
       data-slot='result-view-switch'
       className={className}
