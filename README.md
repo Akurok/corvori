@@ -18,11 +18,11 @@ files if you're giving AI access to them.
 Corvori aims to give you full control over your models. Some features:
 
 - Create agents with their own behavior, prompts, tools and appearance
-- Work with files like you would in a coding harness
+- Work with files using the built-in harness tools
 - Schedule tasks that can run at any time and interval
 - Invite anyone to participate in your sessions, be it agents or other humans
 
-### From coding harness to a simple chatbot
+### From coding agent to simple chatbot
 
 Every tool can be switched off, allowing you to choose what your agents can see
 and do. Filesystem access is only given if the required tools are enabled, and

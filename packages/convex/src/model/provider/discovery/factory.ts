@@ -1,8 +1,9 @@
 import type { DiscoveryConnection } from '@cv/core/model-discovery'
+import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 
 import { anthropicAdapter } from './anthropic'
 import { ollamaAdapter } from './ollama'
-import { chatGPTAdapter, openAIAdapter } from './openai'
+import { chatGPTAdapter, openAIAdapter, openAICompatibleAdapter } from './openai'
 import { openRouterAdapter } from './openrouter'
 import type { DiscoveryAdapter } from './types'
 
@@ -11,6 +12,7 @@ const adapters: Record<string, DiscoveryAdapter> = {
   anthropic: anthropicAdapter,
   openrouter: openRouterAdapter,
   ollama: ollamaAdapter,
+  [OPENAI_COMPATIBLE_PROVIDER_KEY]: openAICompatibleAdapter,
 }
 
 export function discoveryAdapter(connection: DiscoveryConnection) {

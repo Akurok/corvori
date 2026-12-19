@@ -54,6 +54,7 @@ export async function list(ctx: AuthQueryCtx): Promise<ModelProviderView[]> {
     auth: provider.auth ?? 'apiKey',
     configRevision: provider.configRevision ?? 0,
     baseURL: provider.baseURL,
+    modelDiscoveryURL: provider.modelDiscoveryURL,
     extraHeaders: provider.extraHeaders,
     enabled: provider.enabled,
     models: normalizeProviderModels(provider.key, provider.models),
@@ -89,6 +90,7 @@ export async function resolve(
     configRevision: provider.configRevision ?? 0,
     apiKey: keys.get(provider._id),
     baseURL: provider.baseURL,
+    modelDiscoveryURL: provider.modelDiscoveryURL,
     extraHeaders: provider.extraHeaders,
     enabled: provider.enabled,
     models: normalizeProviderModels(provider.key, provider.models).map(
@@ -130,6 +132,7 @@ export async function create(
   const fields = {
     ...rawFields,
     baseURL: rawFields.baseURL || undefined,
+    modelDiscoveryURL: rawFields.modelDiscoveryURL?.trim() || undefined,
     extraHeaders: rawFields.extraHeaders || undefined,
   }
   validateConnection(fields)
@@ -164,6 +167,9 @@ export async function update(
   if ('baseURL' in patch) {
     patch.baseURL = patch.baseURL || undefined
   }
+  if ('modelDiscoveryURL' in patch) {
+    patch.modelDiscoveryURL = patch.modelDiscoveryURL?.trim() || undefined
+  }
   if ('extraHeaders' in patch) {
     patch.extraHeaders = patch.extraHeaders || undefined
   }
@@ -190,8 +196,12 @@ export async function update(
       )
     : provider.models
 
+  const discoveryURLChanged =
+    'modelDiscoveryURL' in patch &&
+    patch.modelDiscoveryURL !== provider.modelDiscoveryURL
   const networkChanged =
     apiKey !== undefined ||
+    discoveryURLChanged ||
     ('baseURL' in patch && patch.baseURL !== provider.baseURL) ||
     ('extraHeaders' in patch && patch.extraHeaders !== provider.extraHeaders)
 
@@ -308,6 +318,7 @@ export async function seed(
       auth: provider.auth ?? 'apiKey',
       configRevision: 0,
       baseURL: provider.baseURL,
+      modelDiscoveryURL: provider.modelDiscoveryURL,
       extraHeaders: provider.extraHeaders,
       enabled: provider.enabled,
       models: normalizeProviderModels(provider.id, provider.models),

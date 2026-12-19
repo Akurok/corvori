@@ -1,36 +1,15 @@
-import {
-  ConfirmDialog,
-  Input,
-  Label,
-  SettingsCollapsible,
-  Switch,
-  TrashButton,
-} from '@/components/ui'
+import { ConfirmDialog, Input, Label, SettingsCollapsible, Switch, TrashButton } from '@/components/ui'
 import { generateId } from '@/lib/utils'
 import { initialContextWindow } from '@cv/core/discovered-model'
-import {
-  OPENAI_COMPATIBLE_PROVIDER_KEY,
-  type ProviderAuth,
-  openAICompatibleName,
-  providerDefinition,
-  providerFeatures,
-} from '@cv/core/provider-registry'
+import { OPENAI_COMPATIBLE_PROVIDER_KEY, openAICompatibleName, type ProviderAuth, providerDefinition, providerFeatures } from '@cv/core/provider-registry'
 import type { ReasoningTier } from '@cv/core/types'
 import { useId, useState } from 'react'
 
 import { ProviderExtraHeaders } from './provider-extra-headers'
-import {
-  ProviderApiKeyField,
-  ProviderAuthField,
-  ProviderBaseURLField,
-  ProviderTypeField,
-} from './provider-fields'
+import { ProviderApiKeyField, ProviderAuthField, ProviderBaseURLField, ProviderDiscoveryURLField, ProviderTypeField } from './provider-fields'
 import { ProviderModelList } from './provider-model-list'
 import type { ProviderOption } from './provider-types'
-import type {
-  ModelEntryFormValues,
-  ProviderFormValues,
-} from './settings-schema'
+import type { ModelEntryFormValues, ProviderFormValues } from './settings-schema'
 
 type ProviderCardProps = {
   provider: ProviderFormValues
@@ -38,6 +17,7 @@ type ProviderCardProps = {
   providers?: ProviderOption[]
   typeError?: string
   baseURLError?: string
+  modelDiscoveryURLError?: string
   onChange: (patch: Partial<ProviderFormValues>) => void
   onRemove: () => void
   saved?: boolean
@@ -50,6 +30,7 @@ export function ProviderCard({
   providers,
   typeError,
   baseURLError,
+  modelDiscoveryURLError,
   onChange,
   onRemove,
   saved,
@@ -71,7 +52,7 @@ export function ProviderCard({
   const requiresBaseURL = knownProvider?.requiresBaseURL ?? true
 
   function handleProviderChange(value: string) {
-    onChange({ id: value, auth: 'apiKey' })
+    onChange({ id: value, auth: 'apiKey', modelDiscoveryURL: undefined })
   }
 
   function addModel() {
@@ -98,9 +79,7 @@ export function ProviderCard({
 
   function updateModel(idx: number, patch: Partial<ModelEntryFormValues>) {
     onChange({
-      models: provider.models.map((m, i) =>
-        i === idx ? { ...m, ...patch } : m,
-      ),
+      models: provider.models.map((m, i) => i === idx ? { ...m, ...patch } : m),
     })
   }
 
@@ -139,10 +118,10 @@ export function ProviderCard({
           onRemove={onRemove}
         />
       }
-      contentClassName="gap-3.5"
+      contentClassName='gap-3.5'
       unmountOnClose
     >
-      <Label htmlFor={nameId} className="text-sm">
+      <Label htmlFor={nameId} className='text-sm'>
         Provider name
       </Label>
       <Input
@@ -151,7 +130,7 @@ export function ProviderCard({
         placeholder={isOpenAICompatible ? defaultName : 'e.g. OpenAI'}
         onChange={(e) => onChange({ name: e.target.value })}
       />
-      <fieldset disabled={saved} className="flex flex-col gap-2">
+      <fieldset disabled={saved} className='flex flex-col gap-2'>
         <ProviderTypeField
           providers={providers}
           value={provider.id}
@@ -170,8 +149,7 @@ export function ProviderCard({
                 baseURL: undefined,
                 extraHeaders: undefined,
                 apiKey: undefined,
-              })
-            }
+              })}
           />
         )}
       </fieldset>
@@ -194,6 +172,14 @@ export function ProviderCard({
             onChange={(baseURL) => onChange({ baseURL })}
           />
 
+          {isOpenAICompatible && (
+            <ProviderDiscoveryURLField
+              value={provider.modelDiscoveryURL}
+              error={modelDiscoveryURLError}
+              onChange={(modelDiscoveryURL) => onChange({ modelDiscoveryURL })}
+            />
+          )}
+
           <ProviderExtraHeaders
             editorId={provider._clientId ?? provider.id}
             value={provider.extraHeaders ?? ''}
@@ -208,10 +194,8 @@ export function ProviderCard({
         models={provider.models}
         editorId={provider._clientId ?? provider.id}
         defaultReasoning={knownProvider?.defaultReasoning}
-        binaryReasoningParameter={
-          knownProvider?.binaryReasoningParameter ??
-          providerFormBinaryParameter(provider.id)
-        }
+        binaryReasoningParameter={knownProvider?.binaryReasoningParameter
+          ?? providerFormBinaryParameter(provider.id)}
         expandedModelIds={expandedModelIds}
         onAdd={addModel}
         onUpdate={updateModel}
@@ -239,24 +223,24 @@ function ProviderCardActions({
 }: ProviderCardActionsProps) {
   return (
     <>
-      <span className="text-muted-foreground text-sm">
+      <span className='text-muted-foreground text-sm'>
         {modelCount} model{modelCount !== 1 ? 's' : ''}
       </span>
       <Switch
-        size="sm"
+        size='sm'
         checked={enabled}
         onCheckedChange={onToggleEnabled}
-        aria-label="Enable provider"
+        aria-label='Enable provider'
       />
       <ConfirmDialog
-        variant="destructive"
-        title="Remove provider?"
-        description="This will remove the provider and all its models."
-        confirmText="Remove"
-        cancelText="Cancel"
+        variant='destructive'
+        title='Remove provider?'
+        description='This will remove the provider and all its models.'
+        confirmText='Remove'
+        cancelText='Cancel'
         onConfirm={onRemove}
       >
-        <TrashButton aria-label="Remove provider" />
+        <TrashButton aria-label='Remove provider' />
       </ConfirmDialog>
     </>
   )

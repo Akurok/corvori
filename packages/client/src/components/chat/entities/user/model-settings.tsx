@@ -98,6 +98,10 @@ export function ModelSettings({ providers, form }: Props) {
               saved={!!value.connectionId}
               defaultOpen={!value.connectionId}
               providers={providers}
+              modelDiscoveryURLError={
+                form.formState.errors.providers?.[index]?.modelDiscoveryURL
+                  ?.message
+              }
               onChange={(update) => patch(index, update)}
               onRemove={() => remove(index)}
             >

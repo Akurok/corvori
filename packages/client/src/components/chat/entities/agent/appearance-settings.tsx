@@ -1,5 +1,4 @@
 import { MessagePreview } from '@/components/chat/message-preview'
-import { md } from '@/components/markdown'
 import { ThemeColorSetting } from '@/components/theme'
 import { SettingsList } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/code-editor'
@@ -9,6 +8,7 @@ import type { Control } from 'react-hook-form'
 import { Controller, useWatch } from 'react-hook-form'
 
 import { CODE_BLOCK_SETTINGS, CodeBlockSetting } from '../code-block-setting'
+import { CUSTOM_CSS_HELP } from '../custom-css-help'
 import type { AgentFormValues } from './agent-form'
 import { OverrideLabel } from './override-section'
 
@@ -72,14 +72,8 @@ export function AppearanceSettings({
             unhoverable
             orientation='vertical'
             label='Custom CSS'
-            help={md`
-              These rules override the global CSS rules for every message in the
-              conversation:
-
-              - AI messages: \`.ai\`
-              - User messages: \`.user\`
-              - System messages: \`.sys\`
-            `}
+            description='These rules override the global CSS rules for every message in the conversation.'
+            help={CUSTOM_CSS_HELP}
           >
             <CodeEditor
               value={field.value ?? ''}

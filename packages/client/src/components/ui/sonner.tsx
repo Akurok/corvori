@@ -15,6 +15,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       toastOptions={{
+        classNames: { description: '!text-muted-foreground' },
         style: {
           borderRadius: 'var(--radius-2xl)',
         },

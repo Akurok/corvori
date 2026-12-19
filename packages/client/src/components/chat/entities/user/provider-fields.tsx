@@ -170,6 +170,47 @@ export function ProviderBaseURLField({
   )
 }
 
+type ProviderDiscoveryURLFieldProps = {
+  value?: string
+  error?: string
+  onChange: (value: string | undefined) => void
+}
+
+export function ProviderDiscoveryURLField({
+  value,
+  error,
+  onChange,
+}: ProviderDiscoveryURLFieldProps) {
+  const id = useId()
+  const errorId = `${id}-error`
+  return (
+    <div className="flex flex-col gap-1">
+      <HelpPopoverLabel
+        htmlFor={id}
+        className="text-muted-foreground text-sm"
+        help={md`
+          By default, discovery uses \`<Base URL>/models\`. To use a different
+          endpoint, enter the full URL on the same origin as the Base URL.
+        `}
+      >
+        Model Discovery URL <span className="opacity-60">(optional)</span>
+      </HelpPopoverLabel>
+      <Input
+        id={id}
+        value={value ?? ''}
+        className="font-mono text-sm"
+        placeholder="https://api.example.com/catalog"
+        onChange={(event) => onChange(event.target.value || undefined)}
+        aria-invalid={!!error}
+        aria-describedby={error ? errorId : undefined}
+      />
+      {error && (
+        <p id={errorId} className="text-destructive text-sm">{error}</p>
+      )}
+    </div>
+  )
+}
+
 type ProviderAuthFieldProps = {
   methods: ProviderAuth[]
   value: ProviderAuth

@@ -469,7 +469,7 @@ test('global cancel discards new providers and unsaved edits', async ({
   await expect(page.getByText('Personal API', { exact: true })).toBeVisible()
 })
 
-test('Other connections save and reopen with one editable provider name', async ({
+test('Other connections refresh and save with a custom discovery URL', async ({
   page,
 }) => {
   await page.goto('/?fixture=provider-connections')
@@ -480,8 +480,23 @@ test('Other connections save and reopen with one editable provider name', async 
   const name = page.getByRole('textbox', { name: 'Provider name' })
   await expect(name).toHaveAttribute('placeholder', 'OpenAI-compatible')
   const baseURL = page.getByPlaceholder('https://api.example.com/v1')
+  const refresh = page.getByRole('button', { name: 'Refresh models' })
+  await expect(refresh).toBeDisabled()
   const endpoint = 'https://opencode.ai/inference/openai/v1/chat/completions'
   await baseURL.fill(endpoint)
+  const catalogURL = page.getByRole('textbox', { name: 'Model Discovery URL' })
+  const catalog = 'https://opencode.ai/catalog'
+  await catalogURL.fill(catalog)
+  await refresh.click()
+  const discovered = page.getByRole('button', {
+    name: 'Enable New discovered model',
+  })
+  await expect(discovered).toBeVisible()
+  const updatedCatalog = `${catalog}?scope=work`
+  await catalogURL.fill(updatedCatalog)
+  await expect(discovered).toBeHidden()
+  await refresh.click()
+  await discovered.click()
   await expect(name).toHaveAttribute('placeholder', 'opencode.ai')
   await name.fill('OpenCode Work')
   await page.getByRole('button', { name: 'Save global settings' }).click()
@@ -498,6 +513,7 @@ test('Other connections save and reopen with one editable provider name', async 
   await expect(type).toHaveText('Other…')
   await expect(type).toBeDisabled()
   await expect(baseURL).toHaveValue(endpoint)
+  await expect(catalogURL).toHaveValue(updatedCatalog)
   await page
     .locator('[data-slot="help-label"]')
     .filter({ hasText: 'Base URL' })
@@ -531,6 +547,33 @@ test('new ChatGPT connections expose sign-in before saving and stay expanded', a
   await page.getByRole('button', { name: 'Cancel settings' }).click()
   await expect(page.getByLabel('Saved connection count')).toHaveText('2')
   await expect(page.getByText('OpenAI', { exact: true }).first()).toBeVisible()
+})
+
+test('discovery search matches typos and ranks models by name or ID', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=provider-connections&discoverySearch')
+  await page.getByText('Personal API', { exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Search discovered models' })
+  const results = page.getByRole('button', { name: /^Enable / })
+  await expect(results).toHaveText([
+    'New discovered model',
+    'Claude Sonnet 4.5',
+    'Claude Sonnet 4.6',
+  ])
+
+  await search.fill('dscovered')
+  await expect(results).toHaveText(['New discovered model'])
+  await search.fill('claude sonnet 4.6')
+  await expect(results).toHaveText(['Claude Sonnet 4.6', 'Claude Sonnet 4.5'])
+  await search.fill('  ANTHROPIC/CLAUDE-SONNET-4-5  ')
+  await expect(results.first()).toHaveText('Claude Sonnet 4.5')
+
+  await search.fill('zzqq')
+  await expect(results).toHaveCount(0)
+  await expect(page.getByText('No matching models.')).toBeVisible()
+  await search.clear()
+  await expect(results.first()).toHaveText('New discovered model')
 })
 
 test('discovered rows show model IDs and display names are editable', async ({

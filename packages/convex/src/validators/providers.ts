@@ -38,6 +38,7 @@ export const providerAuthValidator = v.union(
 const connectionFields = {
   name: v.optional(v.string()),
   auth: v.optional(providerAuthValidator),
+  modelDiscoveryURL: v.optional(v.string()),
 }
 
 const modelSelectionFields = {
@@ -136,6 +137,7 @@ export const updateModelProviderArgsValidator = v.object({
   configRevision: v.optional(v.number()),
   apiKey: v.optional(v.string()),
   baseURL: v.optional(v.string()),
+  modelDiscoveryURL: connectionFields.modelDiscoveryURL,
   extraHeaders: v.optional(v.string()),
   enabled: v.optional(v.boolean()),
   models: v.optional(v.array(modelEntryValidator)),

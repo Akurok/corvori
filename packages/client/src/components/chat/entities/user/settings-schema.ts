@@ -3,8 +3,10 @@ import {
   isProviderKey,
   providerRequiresBaseURL,
 } from '@cv/convex/model/provider/known'
+import { compatibleModelsURL } from '@cv/core/compatible-endpoint'
 import { parseModelExtraParameters } from '@cv/core/model-parameters'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
+import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import type { ModelReasoning } from '@cv/core/types'
 import { REASONING_TIERS } from '@cv/core/types'
 import { MCP_TRANSPORTS, SEARCH_ENGINE_IDS } from '@cv/core/types'
@@ -167,6 +169,7 @@ export const providerSchema = z
     apiKey: z.string().optional(),
     hasKey: z.boolean().default(false),
     baseURL: z.string().optional(),
+    modelDiscoveryURL: z.string().trim().optional(),
     extraHeaders: z.string().optional(),
     enabled: z.boolean(),
     models: z.array(modelEntrySchema),
@@ -190,6 +193,22 @@ export const providerSchema = z
         path: ['baseURL'],
         message: 'Base URL is required for this provider',
       })
+    }
+
+    const hasDiscoveryOverride =
+      provider.id === OPENAI_COMPATIBLE_PROVIDER_KEY &&
+      !!provider.modelDiscoveryURL
+    if (hasDiscoveryOverride) {
+      try {
+        compatibleModelsURL(provider)
+      } catch (error) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['modelDiscoveryURL'],
+          message:
+            error instanceof Error ? error.message : 'Invalid discovery URL',
+        })
+      }
     }
 
     try {

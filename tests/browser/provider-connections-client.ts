@@ -137,6 +137,12 @@ const models = [
   { id: 'same', label: 'Same model' },
   { id: 'new', label: 'New discovered model', contextWindow: 100000 },
 ]
+if (params.has('discoverySearch')) {
+  models.push(
+    { id: 'anthropic/claude-sonnet-4-5', label: 'Claude Sonnet 4.5' },
+    { id: 'anthropic/claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
+  )
+}
 function update() {
   cache.clear()
   for (const apply of optimisticEffortSaves) apply()

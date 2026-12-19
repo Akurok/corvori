@@ -686,3 +686,24 @@ test('welcome and expanded agent cards fit narrow and short viewports', async ({
     ),
   ).toBe(true)
 })
+
+test('short mobile welcome keeps its content within the scrollable area', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/?fixture=empty-chat')
+  const chooseAgent = page.getByRole('button', { name: 'Choose another agent' })
+  const lastStarter = page.getByRole('button', { name: 'Make a plan' })
+  await expect(chooseAgent).toBeVisible()
+  const scroller = page.locator('[data-slot="chat-layout"] .overflow-y-auto').first()
+  expect((await scroller.boundingBox())!.y).toBeGreaterThanOrEqual(72)
+
+  const initialTop = (await chooseAgent.boundingBox())!.y
+  await scroller.evaluate((element, offset) => {
+    element.scrollTop += offset
+  }, initialTop - 30)
+  await chooseAgent.scrollIntoViewIfNeeded()
+  const top = await chooseAgent.boundingBox()
+  expect(top!.y).toBeGreaterThanOrEqual(72)
+
+  await lastStarter.scrollIntoViewIfNeeded()
+  await expect(lastStarter).toBeInViewport()
+})

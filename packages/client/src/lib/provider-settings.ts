@@ -2,6 +2,7 @@ import type { ProviderFormValues } from '@/components/chat/entities/user/setting
 import { providerSchema } from '@/components/chat/entities/user/settings-schema'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ModelProviderView } from '@cv/convex/model/provider/connections'
+import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 
 export function providerForm(
   connection: ModelProviderView,
@@ -29,6 +30,10 @@ export function providerInput(value: ProviderFormValues) {
     auth: parsed.auth,
     name: parsed.name,
     baseURL: parsed.baseURL ?? '',
+    modelDiscoveryURL:
+      parsed.id === OPENAI_COMPATIBLE_PROVIDER_KEY
+        ? parsed.modelDiscoveryURL ?? ''
+        : undefined,
     extraHeaders: parsed.extraHeaders ?? '',
     enabled: parsed.enabled,
     apiKey: parsed.apiKey,
@@ -60,7 +65,14 @@ export function networkChanged(
   before: ProviderFormValues,
   patch: Partial<ProviderFormValues>,
 ) {
-  const fields = ['id', 'auth', 'apiKey', 'baseURL', 'extraHeaders'] as const
+  const fields = [
+    'id',
+    'auth',
+    'apiKey',
+    'baseURL',
+    'modelDiscoveryURL',
+    'extraHeaders',
+  ] as const
   return fields.some(
     (field) => field in patch && (before[field] ?? '') !== (patch[field] ?? ''),
   )

@@ -193,9 +193,9 @@ export function EmptyChat({
       scrollbar
       bottomInset={keyboardInset}
       mainContent={(bottomPadding) => (
-        <ChatScrollArea className='mx-auto w-full flex-1'>
+        <ChatScrollArea className='mx-auto w-full flex-1 pt-18 lg:pt-0'>
           <div
-            className='mx-auto flex min-h-full w-full shrink-0 flex-col pt-18 lg:pt-2'
+            className='mx-auto flex min-h-full w-full shrink-0 flex-col lg:pt-2'
             style={{
               width: chatBoxWidth,
               maxWidth: '100%',
