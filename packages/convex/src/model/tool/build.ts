@@ -13,6 +13,7 @@ import { error } from '../../errors'
 import { sharedSessionId } from '../../lib/subagent'
 import { mergeToolApprovals } from '../../lib/tool/approval'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import { DEFAULT_SETTINGS } from '../defaults'
 import type { Session } from '../session/types'
 import { createAskTool } from './ask'
 import { createReadAttachmentTool } from './attachments'
@@ -109,6 +110,8 @@ export async function getEnabledTools(
       shell: manifest.shell,
       allowInteractiveShells: resources?.settings?.allowInteractiveShells
         ?? false,
+      allowSandboxNetworkAccess: resources?.settings?.allowSandboxNetworkAccess
+        ?? DEFAULT_SETTINGS.allowSandboxNetworkAccess,
       approvals,
       taskApprovals,
       pathApprovedCalls: options?.pathApprovedCalls,

@@ -29,6 +29,7 @@ type WindowsLaunch = {
   shell?: string
   argv?: string[]
   interactive?: boolean
+  allowNetwork: boolean
   env: NodeJS.ProcessEnv
   runtime: string
   temporary: string
@@ -164,7 +165,7 @@ export async function windowsRequest(
       deniedPaths: [...denied, ...input.hidden],
     },
     network: {
-      egress: { default: 'deny' },
+      egress: { default: input.allowNetwork ? 'allow' : 'deny' },
       ingress: {
         default: 'deny',
         hostLoopback: 'deny',

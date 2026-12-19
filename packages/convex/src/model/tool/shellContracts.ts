@@ -13,6 +13,7 @@ export type ShellJobContext = {
   workspace?: FolderWorkspace
   shell?: string
   allowInteractiveShells?: boolean
+  allowSandboxNetworkAccess?: boolean
   /** Tool call the job's terminal belongs to. */
   messageId?: string
   messageCreatedAt?: number

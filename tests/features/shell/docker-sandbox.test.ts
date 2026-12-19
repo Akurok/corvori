@@ -3,7 +3,7 @@ import { type DockerEngine, prepareDockerPreview } from '@cv/sidecar/shell/sandb
 import { projectDockerWorkspace } from '@cv/sidecar/shell/sandbox/docker-projection'
 import { expect, test } from 'bun:test'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -85,8 +85,8 @@ const dockerEnabled = !!process.env.CORVORI_DOCKER_TEST_IMAGE
 const windows = process.platform === 'win32'
 const execute = promisify(execFile)
 
-function initializeGit(cwd: string) {
-  return execute('git', ['init', '--quiet'], {
+async function initializeDockerWorkspace(cwd: string) {
+  await execute('git', ['init', '--quiet'], {
     cwd,
     env: {
       ...process.env,
@@ -94,17 +94,28 @@ function initializeGit(cwd: string) {
       GIT_CONFIG_GLOBAL: windows ? 'NUL' : '/dev/null',
     },
   })
+  await copyFile(
+    new URL('./native-sandbox/registry.mjs', import.meta.url),
+    join(cwd, 'registry.mjs'),
+  )
 }
 
-function dockerCommand(readOnly: boolean) {
+function dockerCommand(readOnly: boolean, allowNetwork: boolean) {
   return (
     'set -e; test ! -e private.txt; test ! -e PRIVATE.TXT; test ! -e ../sibling.txt; '
+    + `node registry.mjs ${allowNetwork ? 'online' : 'offline'} private.txt; `
     + (readOnly
       ? 'git --no-optional-locks status --short --untracked-files=no; if (echo changed > file.txt) 2>/dev/null; then exit 1; fi; '
       : 'printf updated > file.txt; ')
     + 'cat file.txt'
   )
 }
+
+const launchModes = [
+  { readOnly: false, allowNetwork: true },
+  { readOnly: true, allowNetwork: true },
+  { readOnly: true, allowNetwork: false },
+]
 
 test.skipIf(!dockerEnabled || windows)(
   'the Docker launcher streams output, hides host files, and enforces Plan mode',
@@ -117,17 +128,17 @@ test.skipIf(!dockerEnabled || windows)(
         image: process.env.CORVORI_DOCKER_TEST_IMAGE!,
         env: { PATH: process.env.PATH },
       }
-      await initializeGit(root)
+      await initializeDockerWorkspace(root)
       policy.readonly.push(join(root, '.git'))
-      for (const readOnly of [false, true]) {
-        const jobDir = join(temporary, readOnly ? 'read-only' : 'writable')
-        await mkdir(jobDir)
+      for (const { readOnly, allowNetwork } of launchModes) {
+        const jobDir = await mkdtemp(join(temporary, 'launch-'))
         const job = await prepareDockerPreview(engine, {
           temporary: jobDir,
           cwd: root,
           policy,
           readOnly,
-          command: dockerCommand(readOnly),
+          allowNetwork,
+          command: dockerCommand(readOnly, allowNetwork),
         })
         try {
           const { file, args, cwd, env } = job.prepared
@@ -167,7 +178,11 @@ async function sidecarRequest<T>(url: string, endpoint: string, body?: object) {
   return (await response.json()) as T
 }
 
-async function runDockerShellJob(url: string, root: string, readOnly: boolean) {
+async function runDockerShellJob(
+  url: string,
+  root: string,
+  { readOnly, allowNetwork }: (typeof launchModes)[number],
+) {
   const sessionId = 'windows-docker-test'
   const workspaceId = 'workspace'
   const start = await sidecarRequest<{ jobId: string }>(
@@ -184,8 +199,9 @@ async function runDockerShellJob(url: string, root: string, readOnly: boolean) {
         sources: [{ id: 'source', path: root, label: 'fixture' }],
       },
       cwd: root,
-      command: dockerCommand(readOnly),
+      command: dockerCommand(readOnly, allowNetwork),
       readOnlyWorkspace: readOnly || undefined,
+      allowSandboxNetworkAccess: allowNetwork || undefined,
     },
   )
   const deadline = Date.now() + 15000
@@ -207,7 +223,7 @@ test.skipIf(!windows || !dockerEnabled)(
     const { directory, root, source } = await fixture()
     let sidecar: Awaited<ReturnType<typeof nativeShellSidecar>> | undefined
     try {
-      await initializeGit(root)
+      await initializeDockerWorkspace(root)
       sidecar = await nativeShellSidecar(
         join(directory, 'sidecar'),
         'pipe',
@@ -222,8 +238,8 @@ test.skipIf(!windows || !dockerEnabled)(
       }>(sidecar.url, '/shell/info')
       expect(sandbox.automaticShellExecution, sandbox.detail).toBe(true)
       expect(sandbox.backend).toBe('docker')
-      for (const readOnly of [false, true]) {
-        const job = await runDockerShellJob(sidecar.url, root, readOnly)
+      for (const mode of launchModes) {
+        const job = await runDockerShellJob(sidecar.url, root, mode)
         expect({ exitCode: job.exitCode, text: job.chunk.trim() }).toEqual({
           exitCode: 0,
           text: 'updated',

@@ -188,6 +188,39 @@ nativeSuite('native shell retry approval', () => {
     return (await Array.fromAsync(output)).at(-1)!
   }
 
+  test('allows package downloads only when sandbox networking is enabled', async () => {
+    await copyFile(
+      new URL('./native-sandbox/registry.mjs', import.meta.url),
+      join(sandbox, 'registry.mjs'),
+    )
+    const offlineInput = { cmd: 'node registry.mjs offline protected.private' }
+    const offline = await execute(offlineInput, 'offline')
+    expect(offline.exitCode, offline.text).toBe(0)
+    expect(offline.sandboxed).toBe(true)
+
+    context.allowSandboxNetworkAccess = true
+    try {
+      const onlineInput = { cmd: 'node registry.mjs online protected.private' }
+      expect(await approveRequest(onlineInput, 'online')).toBe('not-applicable')
+      const online = await execute(onlineInput, 'online')
+      expect(online.exitCode, online.text).toBe(0)
+      expect(online.sandboxed).toBe(true)
+
+      context.isPlanMode = async () => true
+      const planOnline = await execute(onlineInput, 'plan-online')
+      expect(planOnline.exitCode, planOnline.text).toBe(0)
+      expect(planOnline.sandboxed).toBe(true)
+
+      context.allowSandboxNetworkAccess = false
+      const plan = await execute(offlineInput, 'plan-offline')
+      expect(plan.exitCode, plan.text).toBe(0)
+      expect(plan.sandboxed).toBe(true)
+    } finally {
+      delete context.allowSandboxNetworkAccess
+      delete context.isPlanMode
+    }
+  }, 30000)
+
   async function readFinishedJob(first: ShellToolOutput, toolCallId: string) {
     const reader = await createShellOutputTool(context)
     const pages = reader.execute!(

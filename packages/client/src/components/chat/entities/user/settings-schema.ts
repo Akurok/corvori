@@ -1,8 +1,6 @@
+import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import { PROMPT_MARKERS } from '@cv/convex/model/prompt/markers'
-import {
-  isProviderKey,
-  providerRequiresBaseURL,
-} from '@cv/convex/model/provider/known'
+import { isProviderKey, providerRequiresBaseURL } from '@cv/convex/model/provider/known'
 import { compatibleModelsURL } from '@cv/core/compatible-endpoint'
 import { parseModelExtraParameters } from '@cv/core/model-parameters'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
@@ -64,30 +62,31 @@ export const mcpServerSchema = z
   })
   .superRefine((server, ctx) => {
     if (server.transport === 'stdio') {
-      if (!server.command?.trim())
+      if (!server.command?.trim()) {
         ctx.addIssue({
           code: 'custom',
           path: ['command'],
           message: 'A local command is required',
         })
+      }
       try {
         parseMcpLaunch(server)
       } catch (error) {
         ctx.addIssue({
           code: 'custom',
           path: ['argsJson'],
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Invalid launch configuration',
+          message: error instanceof Error
+            ? error.message
+            : 'Invalid launch configuration',
         })
       }
-    } else if (!isMcpUrl(server.url, server.transport))
+    } else if (!isMcpUrl(server.url, server.transport)) {
       ctx.addIssue({
         code: 'custom',
         path: ['url'],
         message: 'URL scheme does not match transport',
       })
+    }
   })
 
 export const modelEntrySchema = z
@@ -185,8 +184,8 @@ export const providerSchema = z
           : 'Provider is required',
       })
     } else if (
-      providerRequiresBaseURL(provider.id) &&
-      !provider.baseURL?.trim()
+      providerRequiresBaseURL(provider.id)
+      && !provider.baseURL?.trim()
     ) {
       ctx.addIssue({
         code: 'custom',
@@ -195,9 +194,8 @@ export const providerSchema = z
       })
     }
 
-    const hasDiscoveryOverride =
-      provider.id === OPENAI_COMPATIBLE_PROVIDER_KEY &&
-      !!provider.modelDiscoveryURL
+    const hasDiscoveryOverride = provider.id === OPENAI_COMPATIBLE_PROVIDER_KEY
+      && !!provider.modelDiscoveryURL
     if (hasDiscoveryOverride) {
       try {
         compatibleModelsURL(provider)
@@ -205,8 +203,7 @@ export const providerSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['modelDiscoveryURL'],
-          message:
-            error instanceof Error ? error.message : 'Invalid discovery URL',
+          message: error instanceof Error ? error.message : 'Invalid discovery URL',
         })
       }
     }
@@ -281,7 +278,8 @@ export const settingsFormSchema = z.object({
   codeBlockHighlighting: z.boolean(),
   codeBlockLineNumbers: z.boolean(),
   shell: z.string(),
-  allowInteractiveShells: z.boolean().default(false),
+  allowInteractiveShells: z.boolean().default(false), // dprint-ignore
+  allowSandboxNetworkAccess: z.boolean().default(DEFAULT_SETTINGS.allowSandboxNetworkAccess),
   themeColor: z.string(),
   themeMode: z.enum(['system', 'light', 'dark']),
   libraryPrompts: z.array(promptSchema),
@@ -298,6 +296,6 @@ export type SettingsFormValues = z.infer<typeof settingsFormSchema>
 export type ProviderFormValues = z.infer<typeof providerSchema>
 export type ModelEntryFormValues = z.infer<typeof modelEntrySchema>
 export type LibraryPrompt = z.infer<typeof promptSchema>
-export type WebSearchInstanceFormValues = z.infer<typeof webSearchInstanceSchema> // prettier-ignore
+export type WebSearchInstanceFormValues = z.infer<typeof webSearchInstanceSchema>
 export type McpServerFormValues = z.infer<typeof mcpServerSchema>
 export type McpToolMetaFormValues = z.infer<typeof mcpToolMetaSchema>

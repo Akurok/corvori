@@ -44,6 +44,9 @@ export function shellLaunchRequest(
     allowedPaths: context.allowedPaths,
     background: shellWaitSeconds(input.wait) === 0,
     ...(options.readOnlyWorkspace && { readOnlyWorkspace: true }),
+    ...(options.sandbox && context.allowSandboxNetworkAccess && {
+      allowSandboxNetworkAccess: true as const,
+    }),
     ...(options.mixedPipelinePrefixes && {
       mixedPipelinePrefixes: options.mixedPipelinePrefixes,
     }),

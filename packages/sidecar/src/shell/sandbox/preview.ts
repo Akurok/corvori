@@ -227,6 +227,7 @@ export async function preparePreview(
   const scope = await sandboxRoots(authorizedRoots, input.environment)
   const { roots: workspaceRoots } = scope
   const windows = process.platform === 'win32'
+  const allowNetwork = !!input.allowSandboxNetworkAccess
   const shell = input.shell || '/bin/bash'
 
   const engine = !windows
@@ -308,7 +309,7 @@ export async function preparePreview(
           roots.some((allowed) => !isOutside(allowed, root))
         ),
         systemReads: [
-          ...runtimeReadPaths(runtime, shellRead),
+          ...runtimeReadPaths(runtime, shellRead, allowNetwork),
           ...tools.reads,
           tools.git,
         ],
@@ -325,6 +326,7 @@ export async function preparePreview(
         environment: input.environment,
         temporary,
         readOnly: !!input.readOnlyWorkspace,
+        allowNetwork,
         policy: {
           roots: checkoutReads,
           readExceptions: scope.personal,
@@ -367,6 +369,7 @@ export async function preparePreview(
         command: original,
         argv: status?.argv ?? git?.argv ?? directArgv,
         interactive: !!input.allowInteractiveShells,
+        allowNetwork,
         hidden: permissions.readConfig.literalDenyOnly,
         exceptions: permissions.readConfig.literalAllowWithinDeny,
         readonly: [
@@ -394,7 +397,7 @@ export async function preparePreview(
       command: 'export TMPDIR="$HOME"\n' + command,
       commandId: randomUUID(),
       binShell,
-      needsNetworkRestriction: true,
+      needsNetworkRestriction: !allowNetwork,
       ...permissions,
       readConfig: {
         ...permissions.readConfig,

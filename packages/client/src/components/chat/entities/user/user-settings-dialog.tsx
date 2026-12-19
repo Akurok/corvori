@@ -332,6 +332,21 @@ export function ChatSettingsDialog() {
                       />
                     )}
                   />
+                  <Controller
+                    control={form.control}
+                    name='allowSandboxNetworkAccess'
+                    render={({ field }) => (
+                      <SettingsList.Switch
+                        label='Allow sandbox network access'
+                        description={md`
+                          Let shell commands reach the internet even when run
+                          inside the sandbox.
+                        `}
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    )}
+                  />
                 </SettingsList>
                 <Controller
                   control={form.control}

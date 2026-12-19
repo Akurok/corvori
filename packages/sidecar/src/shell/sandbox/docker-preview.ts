@@ -22,6 +22,7 @@ export type DockerLaunch = {
   environment?: ShellEnvironment
   policy: ProjectionPolicy
   readOnly?: boolean
+  allowNetwork?: boolean
 }
 
 let fallback: DockerEngine | undefined
@@ -161,7 +162,7 @@ export async function prepareDockerPreview(
       '--name',
       name,
       '--interactive',
-      '--network=none',
+      launch.allowNetwork ? '--network=bridge' : '--network=none',
       '--read-only',
       '--cap-drop=ALL',
       '--security-opt=no-new-privileges',

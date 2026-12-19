@@ -18,6 +18,7 @@ function identity(job: StartShellJobInput, resolvedShell = shellPath(job.shell))
     job.authority,
     [...(job.grantedPaths ?? [])].filter((path) => path !== job.cwd).sort(),
     job.readOnlyWorkspace,
+    job.allowSandboxNetworkAccess,
   ])
 }
 

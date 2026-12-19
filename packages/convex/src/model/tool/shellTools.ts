@@ -210,6 +210,7 @@ export async function createShellTool(
         : []
     const job = {
       ...workspaceArgs(context),
+      allowSandboxNetworkAccess: context.allowSandboxNetworkAccess,
       ...(exactApproved && { shell: effectiveShell }),
       ...jobRef(context, toolCallId),
       allowedPaths: [...(approvals?.paths ?? []), ...cwdGrant],

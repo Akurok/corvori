@@ -56,7 +56,11 @@ export function previewAvailable() {
 }
 
 /** Expose the installed shell and runtime without opening host user directories. */
-export function runtimeReadPaths(runtime: string, shell: string) {
+export function runtimeReadPaths(
+  runtime: string,
+  shell: string,
+  allowNetwork: boolean,
+) {
   if (process.platform === 'win32') return [runtime]
   const linux = linuxPaths()
   const common = [
@@ -74,6 +78,7 @@ export function runtimeReadPaths(runtime: string, shell: string) {
       '/private/etc/ssl/openssl.cnf',
       '/private/etc/ssl/cert.pem',
       '/private/var/select/sh',
+      ...(allowNetwork ? ['/private/etc/hosts', '/private/etc/resolv.conf'] : []),
       ...['/opt/homebrew', '/usr/local'].flatMap((base) =>
         ['bin', 'lib', 'Cellar', 'opt', 'share/terminfo'].map((dir) =>
           join(base, dir)
@@ -94,6 +99,9 @@ export function runtimeReadPaths(runtime: string, shell: string) {
     '/usr/sbin',
     '/etc/ld.so.cache',
     '/etc/ssl/certs',
+    ...(allowNetwork
+      ? ['/etc/hosts', '/etc/nsswitch.conf', '/etc/resolv.conf']
+      : []),
     '/usr/share/terminfo',
     ...(linux ? [linux.seccomp] : []),
   ]

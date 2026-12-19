@@ -97,6 +97,7 @@ export const DEFAULT_SETTINGS = {
   codeBlockLineNumbers: true,
   shell: '',
   allowInteractiveShells: false,
+  allowSandboxNetworkAccess: true,
   themeMode: 'system' as 'light' | 'dark' | 'system',
 } satisfies Partial<Doc<'settings'>>
 

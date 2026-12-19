@@ -20,6 +20,7 @@ export type WorkspaceToolContext = {
   /** Shell used to execute commands (system's default when absent). */
   shell?: string
   allowInteractiveShells?: boolean
+  allowSandboxNetworkAccess?: boolean
   /** Tool approvals, resolved on every call since they update often. */
   approvals?: () => Promise<ToolApprovals | undefined>
   manuallyApproved?: (call: FilesystemCall) => Promise<boolean>

@@ -1,6 +1,7 @@
 import { sha256 } from '@cv/core/sha256'
 import { stableStringify } from '@cv/core/stable-json'
 
+import { DEFAULT_SETTINGS } from '../defaults'
 import type { StreamContext } from '../stream/types'
 
 /** Captures configuration identity without copying credentials into cached state. */
@@ -18,6 +19,8 @@ export async function capabilitySource(data: StreamContext): Promise<string> {
       shell: data.agent.shell || data.settings?.shell,
       search: data.settings?.webSearchInstances,
       interactive: data.settings?.allowInteractiveShells,
+      sandboxNetwork: data.settings?.allowSandboxNetworkAccess
+        ?? DEFAULT_SETTINGS.allowSandboxNetworkAccess,
       roster: data.spawnableAgents,
       toolkits: data.toolkitContext,
       servers: data.mcpServers.map((server) => ({

@@ -157,6 +157,46 @@ describe('frozen tool manifest', () => {
     }
   })
 
+  test.each([
+    { name: 'no saved settings', settings: null, allowed: true },
+    { name: 'missing preference', settings: {}, allowed: true },
+    {
+      name: 'explicit opt-out',
+      settings: { allowSandboxNetworkAccess: false },
+      allowed: undefined,
+    },
+  ])('passes the sandbox network preference in plan mode with $name',
+    async ({ settings, allowed }) => {
+      const fetch = spyOn(globalThis, 'fetch')
+        .mockRejectedValue(new Error('Unexpected sidecar request'))
+        .mockResolvedValueOnce(Response.json({
+          sandbox: { platform: 'linux', automaticShellExecution: true },
+        }))
+        .mockResolvedValueOnce(Response.json({ jobId: 'job', mode: 'pipe' }))
+      try {
+        const tools = await getEnabledTools(
+          manifestFor(),
+          session,
+          { settings, mcpServers: [] },
+          { ctx: planCtx },
+        )
+        const execution = {
+          toolCallId: 'shell',
+          messages: [],
+          context: undefined as never,
+        }
+        const output = tools.shell.execute!({ cmd: 'pwd', wait: 0 }, execution)
+        await Array.fromAsync(output as AsyncIterable<unknown>)
+        const [url, request] = fetch.mock.calls.at(-1)!
+        expect(new URL(String(url)).pathname).toBe('/shell/sandbox/start')
+        const body = JSON.parse(String(request?.body))
+        expect(body.readOnlyWorkspace).toBe(true)
+        expect(body.allowSandboxNetworkAccess).toBe(allowed)
+      } finally {
+        fetch.mockRestore()
+      }
+    })
+
   test('the real shell execute stays synchronously iterable', async () => {
     const tools = await getEnabledTools(manifestFor(), session, null, {
       ctx: planCtx,

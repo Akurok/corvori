@@ -35,6 +35,7 @@ export type StartShellJobInput = {
   projectRoots?: string[]
   readOnlyWorkspace?: true
   sandbox?: true
+  allowSandboxNetworkAccess?: true
   mixedPipelinePrefixes?: string[]
   trackShellStages?: true
   retry?: ShellRetry

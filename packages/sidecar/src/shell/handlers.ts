@@ -51,6 +51,7 @@ const startSchema = z.strictObject({
 
 const sandboxStartSchema = startSchema.extend({
   readOnlyWorkspace: z.literal(true).optional(),
+  allowSandboxNetworkAccess: z.literal(true).optional(),
   mixedPipelinePrefixes: z.array(z.string()).max(MAX_APPROVAL_PATTERNS)
     .optional(),
   trackShellStages: z.literal(true).optional(),

@@ -112,6 +112,7 @@ export function useUserSettingsPersistence({
         codeBlockLineNumbers: values.codeBlockLineNumbers,
         shell: values.shell.trim(),
         allowInteractiveShells: values.allowInteractiveShells,
+        allowSandboxNetworkAccess: values.allowSandboxNetworkAccess,
         theme:
           themeColor && themeColor !== SOURCE_COLOR
             ? await snapshotTheme(themeColor)
