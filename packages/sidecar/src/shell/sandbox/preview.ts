@@ -190,7 +190,6 @@ function runtimeEnvironment(runtime: string, path: string, scratch: string) {
 
 export type SandboxPreview = {
   prepared: PreparedShell
-  backend?: 'docker'
   tag?: string
   cleanup: () => Promise<void>
   publish?: DockerPublisher
@@ -341,7 +340,6 @@ export async function preparePreview(
 
       return {
         ...job,
-        backend: 'docker',
         cleanup: async () => {
           await job.cleanup()
           await cleanup()

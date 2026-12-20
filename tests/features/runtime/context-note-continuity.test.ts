@@ -1,10 +1,8 @@
 import { insertAnchoredNote, prepareContextNote } from '@cv/convex/model/stream/contextNotes'
 import { _claim, _continue, _handoff } from '@cv/convex/model/stream/lifecycle'
-import {
-  prepareProviderRequest,
-  saveProviderContinuity,
-} from '@cv/convex/model/stream/providerRequests'
+import { prepareProviderRequest, saveProviderContinuity } from '@cv/convex/model/stream/providerRequests'
 import { _getProviderHistory } from '@cv/convex/model/stream/reads'
+import { trimProviderHistory } from '@cv/convex/model/stream/trimHistory'
 import type { ProviderContinuityScope } from '@cv/convex/validators/providerRequests'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import { expect, test } from 'bun:test'
@@ -25,8 +23,7 @@ async function fixture() {
   const f = skillsDatabase()
   let clock = 30
   const insert = f.db.insert
-  f.db.insert = (table, fields) =>
-    insert(table, { ...fields, _creationTime: ++clock })
+  f.db.insert = (table, fields) => insert(table, { ...fields, _creationTime: ++clock })
   f.rows('users').push({ _id: 'owner' })
   f.rows('agents').push({ _id: 'agent', name: 'Agent' })
   f.rows('messages').push({
@@ -73,7 +70,7 @@ async function fixture() {
   return f
 }
 
-test.each(['skills', 'workspace', 'mcp'] as const)(
+test.each(['skills', 'workspace', 'mcp', 'sandbox'] as const)(
   '%s context is already consumed without rolling over the turn or clearing routing state',
   async (type) => {
     const f = await fixture()
@@ -132,7 +129,7 @@ test.each(['skills', 'workspace', 'mcp'] as const)(
     expect(parts[0].text).toStartWith(
       '<system-note>\nUpdated context\n</system-note>',
     )
-    if (type !== 'mcp') {
+    if (type === 'workspace' || type === 'skills') {
       expect(parts[0].text).toContain('<system-reminder>')
     }
   },
@@ -187,3 +184,46 @@ test.each([undefined, 'reminder'] as const)(
     ).toMatchObject({ value: undefined, resetReason: 'new-turn' })
   },
 )
+
+test('a replaced version does not suppress the current sandbox policy note', async () => {
+  const f = await fixture()
+  const args = {
+    ...execution,
+    contextId: 'catalog',
+    fingerprint: 'policy',
+    content: 'Workspace sandbox',
+  }
+  await prepareContextNote(f.ctx, args, 'sandbox')
+  const original = (await _getProviderHistory(f.ctx, execution)).find(row =>
+    row.type === 'sandbox'
+  )!
+  await f.db.patch('output', { selectedVersion: 2 })
+  await prepareContextNote(f.ctx, args, 'sandbox')
+  const visible = (await _getProviderHistory(f.ctx, execution)).filter(row =>
+    row.type === 'sandbox'
+  )
+  expect(visible).toHaveLength(1)
+  expect(visible[0]?._id).not.toBe(original._id)
+})
+
+test('provider history trimming retains the current policy if its first turn is dropped', async () => {
+  const policy = {
+    role: 'system',
+    content: '<system-note>Current shell policy</system-note>',
+  } as const
+  const olderPolicy = {
+    role: 'system',
+    content: '<system-note>Old shell policy</system-note>',
+  } as const
+  const latest = { role: 'user', content: 'Use the shell' } as const
+  const result = await trimProviderHistory([
+    olderPolicy,
+    { role: 'user', content: 'A prior question' },
+    { role: 'assistant', content: 'Long prior reply '.repeat(200) },
+    policy,
+    { role: 'user', content: 'Another prior question' },
+    { role: 'assistant', content: 'Another long reply '.repeat(200) },
+    latest,
+  ], { tools: {}, messages: [], contextWindow: 180 }, undefined, undefined, policy)
+  expect(result.messages).toEqual([policy, latest])
+})

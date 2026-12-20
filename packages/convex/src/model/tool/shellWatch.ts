@@ -1,9 +1,9 @@
+import type { ShellDiagnostics } from '@cv/core/shell/diagnostics'
 import type { ShellJobStatus } from '@cv/core/shell/job-protocol'
-import type { ShellRetryDetails } from '@cv/core/shell/retry'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 
 import { extractErrorMessage } from '../../errors'
-import { type ShellStreamEvent, openShellStream } from '../sidecar'
+import { openShellStream, type ShellStreamEvent } from '../sidecar'
 import { type ShellJobContext } from './shellContracts'
 import { type PostSidecar } from './shellContracts'
 import { type ShellJobOptions } from './shellContracts'
@@ -61,15 +61,16 @@ export async function* watchJob(
       return
     }
     if (options.abortSignal?.aborted) {
-      if (options.killOnAbort !== false)
+      if (options.killOnAbort !== false) {
         await killQuietly(context, jobId, options.post)
+      }
       yield finalOutput(jobId, 'killed', null, state.output)
       return
     }
 
     if (
-      options.waitDeadline !== undefined &&
-      Date.now() >= options.waitDeadline
+      options.waitDeadline !== undefined
+      && Date.now() >= options.waitDeadline
     ) {
       yield stillRunningOutput(jobId, state.output)
       return
@@ -82,8 +83,9 @@ export async function* watchJob(
       await sleep(interval)
     } catch (error) {
       if (options.abortSignal?.aborted) {
-        if (options.killOnAbort !== false)
+        if (options.killOnAbort !== false) {
           await killQuietly(context, jobId, options.post)
+        }
         yield finalOutput(jobId, 'killed', null, state.output)
         return
       }
@@ -194,8 +196,9 @@ export function handleStreamEvent(
       nextOffset?: number
     }
     state.output.append(text)
-    state.offset =
-      typeof nextOffset === 'number' ? nextOffset : state.offset + text.length
+    state.offset = typeof nextOffset === 'number'
+      ? nextOffset
+      : state.offset + text.length
     state.lastYield = Date.now()
     return { part: runningPart(jobId, state) }
   }
@@ -214,17 +217,23 @@ export function handleStreamEvent(
     return { part: runningPart(jobId, state) }
   }
   if (event.event === 'end') {
-    const { status, exitCode, retryCwd, retryStage, sandboxDenials } = JSON.parse(
+    const {
+      status,
+      exitCode,
+      sandboxed,
+      sandboxDenials,
+      failedSandboxStages,
+    } = JSON.parse(
       event.data,
     ) as {
       status: ShellJobStatus
       exitCode: number | null
-    } & ShellRetryDetails
+      sandboxed?: true
+    } & ShellDiagnostics
     return {
       part: {
-        ...finalOutput(jobId, status, exitCode, state.output),
-        ...(retryCwd && { retryCwd, sandboxed: true }),
-        ...(retryStage && { retryStage }),
+        ...finalOutput(jobId, status, exitCode, state.output, sandboxed),
+        ...(failedSandboxStages && { failedSandboxStages }),
         ...(sandboxDenials && { sandboxDenials }),
       },
       done: true,

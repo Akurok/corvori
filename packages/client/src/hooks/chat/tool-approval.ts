@@ -10,12 +10,12 @@ import { debounce } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
 import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
+import type { ShellHostReview } from '@cv/convex/lib/tool/shellHostApproval'
 import type { ShellPathReview } from '@cv/convex/lib/tool/shellPathApproval'
-import type { ShellRetryReview } from '@cv/convex/lib/tool/shellRetryApproval'
 import { APPROVAL_ACTION_LABELS, type ApprovalGrantDetails, getDescription } from '@cv/core/approval-presentation'
 import { APP_ID } from '@cv/core/const'
 import { approvalReviewKey } from '@cv/core/notification-actions'
-import { type ShellDenial, shellRetry } from '@cv/core/shell/retry'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
 import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
@@ -42,9 +42,8 @@ export type PendingToolApproval = {
     approvalAgentPaths?: string[]
     approvalPathStatus?: PathApprovalStatus
     approvalSessionRoot?: string
-    approvalRetryReview?: ShellRetryReview
+    approvalHostReview?: ShellHostReview
     approvalShellReview?: ShellPathReview
-    sandboxDenials?: ShellDenial[]
   }
 }
 
@@ -133,9 +132,8 @@ export function useToolApprovalPicker({
   const responding = useRef(false)
 
   const toolName = part.type.replace('tool-', '')
-  const retry = toolName === ToolNames.SHELL_TOOL_NAME
-    ? shellRetry(part.input)
-    : undefined
+  const hostRequest = toolName === ToolNames.SHELL_TOOL_NAME
+    && requestsHostShell(part.input)
   const streamAgentId = useStreamAgentId()
   const agent = useOwnedAgent(childApproval ? childApproval.agentId : streamAgentId)
   const parentId = session?.parent?.sessionId
@@ -159,17 +157,18 @@ export function useToolApprovalPicker({
   const prefixes = hold === 'paths' && mode !== 'plan' && (!parentId || parent)
     ? part.approvalShellReview?.prefixes ?? []
     : []
-  const remembered = session && (!retry || !parentId || parent) && toolRememberOption({
-    toolName,
-    input: part.input,
-    approvals,
-    hold,
-    mode,
-    paths: part.approvalPaths?.map(path =>
-      aliasSessionPath(path, part.approvalSessionRoot)
-    ),
-    retryReview: part.approvalRetryReview,
-  })
+  const remembered = session && (!hostRequest || !parentId || parent)
+    && toolRememberOption({
+      toolName,
+      input: part.input,
+      approvals,
+      hold,
+      mode,
+      paths: part.approvalPaths?.map(path =>
+        aliasSessionPath(path, part.approvalSessionRoot)
+      ),
+      hostReview: part.approvalHostReview,
+    })
   const permanent = agent && part.approval?.id && session && (!parentId || parent)
     ? agentApprovalGrant({
       toolName,
@@ -178,7 +177,6 @@ export function useToolApprovalPicker({
       mode,
       paths: part.approvalAgentPaths,
       sessionRoot: part.approvalSessionRoot,
-      retryReview: part.approvalRetryReview,
     }, agent.autoApprove)
     : undefined
 
@@ -259,7 +257,7 @@ export function useToolApprovalPicker({
   }
 
   return {
-    retry,
+    hostRequest,
     prefixes,
     toolName,
     description,

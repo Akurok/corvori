@@ -130,6 +130,7 @@ export async function notifyToolApprovals(
     const call = part as typeof part & {
       toolCallId?: string
       input?: unknown
+      approvalHostReview?: { cwd: string }
       approval?: { id?: string }
     }
     if (!call.toolCallId || !call.approval?.id) continue

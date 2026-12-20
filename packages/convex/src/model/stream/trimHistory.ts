@@ -23,6 +23,7 @@ export async function trimProviderHistory(
   fixed: TrimHistoryOptions,
   approvalNotes = new Map<string, string>(),
   recall?: RecallTrim,
+  currentPolicy?: ModelMessage,
 ) {
   const turns = groupTurns(history, recall).map((turn) =>
     insertApprovalNoteMessages(turn, approvalNotes)
@@ -44,7 +45,13 @@ export async function trimProviderHistory(
   const threshold = contextThreshold(fixed.contextWindow)
   let start = 0
 
+  let retainPolicy = false
+  const policyCost = currentPolicy ? await estimateMessageTokens(currentPolicy) : 0
   while (total > threshold && start < turns.length - 1) {
+    if (currentPolicy && turns[start].includes(currentPolicy)) {
+      retainPolicy = true
+      total += policyCost
+    }
     total -= costs[start++]
   }
 
@@ -54,7 +61,10 @@ export async function trimProviderHistory(
   }
 
   return {
-    messages: turns.slice(start).flat(),
+    messages: [
+      ...(retainPolicy && currentPolicy ? [currentPolicy] : []),
+      ...turns.slice(start).flat(),
+    ],
     remainingTokens: Math.max(0, threshold - total),
   }
 }

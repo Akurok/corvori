@@ -1,6 +1,7 @@
 import { type ApprovalHold, getCommand } from '@cv/core/approval-presentation'
 import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
 import { mcpExecutionSelectionKey } from '@cv/core/mcp-tool-selection'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
 import { mcpApprovalKey } from '@cv/core/types/mcp-catalog'
@@ -15,8 +16,8 @@ import { sharedSessionId } from '../../lib/subagent'
 import { agentApprovalGrant } from '../../lib/tool/agentApproval'
 import { analyzeShellCommand, isFileMutationTool, isFileTool } from '../../lib/tool/approval'
 import { approvalHold } from '../../lib/tool/approvalPolicy'
+import { exactShellKey, hostSessionGrant, type ShellHostReview } from '../../lib/tool/shellHostApproval'
 import type { ShellPathAccess } from '../../lib/tool/shellPathApproval'
-import { exactShellKey, retrySessionGrant, type ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { approvalTarget, findName } from '../mcp/brokerNames'
 import { allowToolPaths } from '../session/sessionWorkspace'
@@ -33,7 +34,7 @@ export type ApprovedTool = {
   pathStatus?: PathApprovalStatus
   recheckHold?: ApprovalHold
   sessionRoot?: string
-  retryReview?: ShellRetryReview
+  hostReview?: ShellHostReview
   shellAccess?: ShellPathAccess
 }
 
@@ -81,20 +82,17 @@ export async function rememberAgentApproval(
   })
 }
 
-export function isShellRetryDecision({ toolName, input }: ApprovedTool) {
-  return toolName === ToolNames.SHELL_TOOL_NAME
-    && (input as { retry?: unknown } | null)?.retry !== undefined
-}
-
 export async function rememberApproval(
   ctx: AuthMutationCtx,
   session: Session,
   matched: ApprovedTool,
   scope: RememberScope,
 ) {
-  if (isShellRetryDecision(matched)) {
+  if (
+    matched.toolName === ToolNames.SHELL_TOOL_NAME && requestsHostShell(matched.input)
+  ) {
     if (scope !== 'patterns') error('This approval option is no longer available', 409)
-    return rememberRetry(ctx, session, matched)
+    return rememberHostRequest(ctx, session, matched)
   }
   if (scope === 'paths') {
     return rememberPaths(ctx, session, matched)
@@ -130,27 +128,27 @@ export async function rememberApproval(
   await appendApprovals(ctx, session._id, 'tools', [name])
 }
 
-async function rememberRetry(
+async function rememberHostRequest(
   ctx: AuthMutationCtx,
   session: Session,
-  { input, retryReview }: ApprovedTool,
+  { input, hostReview }: ApprovedTool,
 ) {
   const sessionId = sharedSessionId(session)
   const [approvals, root] = await Promise.all([
     getApprovals(ctx, sessionId),
     ctx.db.get(sessionId),
   ])
-  if (!root || !retryReview) error('This approval option is no longer available', 409)
-  const grant = retrySessionGrant(input, retryReview, approvals, root.mode)
+  if (!root || !hostReview) error('This approval option is no longer available', 409)
+  const grant = hostSessionGrant(input, hostReview, approvals, root.mode)
   if (!grant) error('This approval option is no longer available', 409)
   if (grant.list === 'shellExact') {
-    const key = await exactShellKey(grant.command, retryReview.shell)
-    if (key !== retryReview.exactKey) {
+    const key = await exactShellKey(grant.command, hostReview.shell)
+    if (key !== hostReview.exactKey) {
       error('This approval option is no longer available', 409)
     }
     return rememberExactShellCommand(ctx, sessionId, key, {
       command: grant.command,
-      shell: retryReview.shell,
+      shell: hostReview.shell,
     })
   }
   if (grant.additions.length) {

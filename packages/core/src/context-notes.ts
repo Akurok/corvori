@@ -11,6 +11,7 @@ export const CONTEXT_NOTE_TYPES = [
   'workspace',
   'mcp',
   'capabilities',
+  'sandbox',
   'mode',
 ] as const
 

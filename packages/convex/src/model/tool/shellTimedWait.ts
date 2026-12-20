@@ -1,17 +1,9 @@
 import type { ShellOutputSnapshot } from '@cv/core/shell/job-protocol'
-import {
-  SHELL_PAGE_CHARS,
-  SHELL_TERM_TAIL_CHARS,
-  plainOutputPage,
-} from '@cv/core/shell/output-page'
+import { plainOutputPage, SHELL_PAGE_CHARS, SHELL_TERM_TAIL_CHARS } from '@cv/core/shell/output-page'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 
 import { postSidecar } from '../sidecar'
-import type {
-  ShellJobContext,
-  ShellJobOptions,
-  ShellReadPosition,
-} from './shellContracts'
+import type { ShellJobContext, ShellJobOptions, ShellReadPosition } from './shellContracts'
 import { watchJob } from './shellWatch'
 
 export const DEFAULT_SHELL_WAIT_SECONDS = 60
@@ -116,22 +108,21 @@ function timedResult(
     prefix,
     termOffset === position?.offset ? position.ansiState : 'text',
   ).state
-  const page =
-    end > start
-      ? plainOutputPage(
-          term.slice(start - termOffset, end - termOffset),
-          initial,
-        )
-      : { text: '', state: initial }
+  const page = end > start
+    ? plainOutputPage(
+      term.slice(start - termOffset, end - termOffset),
+      initial,
+    )
+    : { text: '', state: initial }
 
   return {
     jobId,
     status: snapshot.status === 'running' ? 'background' : snapshot.status,
     exitCode: snapshot.exitCode,
     ...(snapshot.sandboxed && { sandboxed: snapshot.sandboxed }),
+    ...(snapshot.failedSandboxStages
+      && { failedSandboxStages: snapshot.failedSandboxStages }),
     ...(snapshot.sandboxDenials && { sandboxDenials: snapshot.sandboxDenials }),
-    ...(snapshot.retryCwd && { retryCwd: snapshot.retryCwd }),
-    ...(snapshot.retryStage && { retryStage: snapshot.retryStage }),
     text: page.text,
     term,
     termOffset,

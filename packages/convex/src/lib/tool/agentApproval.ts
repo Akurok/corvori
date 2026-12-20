@@ -6,7 +6,6 @@ import { approvalPathsError, isPathForbidden } from '@cv/core/workspace/path-pol
 import { aliasSessionPath } from '@cv/core/workspace/scoped-path'
 
 import { analyzeShellCommand, isFileTool } from './approval'
-import { retrySessionGrant, type ShellRetryReview } from './shellRetryApproval'
 
 type AgentApprovalInput = {
   toolName: string
@@ -15,7 +14,6 @@ type AgentApprovalInput = {
   mode?: string
   paths?: string[]
   sessionRoot?: string
-  retryReview?: ShellRetryReview
 }
 
 /** Reuse the agent allowlist only for grants it can represent in full. */
@@ -23,22 +21,13 @@ export function agentApprovalGrant(
   request: AgentApprovalInput,
   approvals: AgentAutoApprove = {},
 ) {
-  const { toolName, input, hold, mode, retryReview, paths, sessionRoot } = request
+  const { toolName, input, hold, mode, paths, sessionRoot } = request
   if (mode === 'plan') return
   if (hold === 'paths' && (toolName === SHELL_TOOL_NAME || isFileTool(toolName))) {
     return agentPathGrant(paths, sessionRoot, approvals.paths)
   }
   if (toolName !== SHELL_TOOL_NAME) return
 
-  if (hold === 'retry') {
-    const grant = retrySessionGrant(input, retryReview, approvals, mode)
-    if (grant?.list !== 'shell' || !grant.additions.length) return
-    return {
-      list: 'shell' as const,
-      values: grant.patterns,
-      allowlist: [...(approvals.shell ?? []), ...grant.additions],
-    }
-  }
   if (hold !== null) return
 
   const command = getCommand(input)

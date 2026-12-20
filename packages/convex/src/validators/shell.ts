@@ -1,5 +1,12 @@
 import { type Infer, v } from 'convex/values'
 
+const shellFailedStage = v.object({
+  command: v.string(),
+  index: v.number(),
+  operator: v.union(v.literal('|'), v.literal('&&')),
+  exitCode: v.number(),
+})
+
 /** Mirrors `ShellJobStatus` from `@cv/core/types/tools`. */
 export const shellJobStatusValidator = v.union(
   v.literal('running'),
@@ -84,13 +91,7 @@ export const shellToolOutputValidator = v.object({
       }),
     ),
   ),
-  retryCwd: v.optional(v.string()),
-  retryStage: v.optional(v.object({
-    command: v.string(),
-    index: v.number(),
-    operator: v.union(v.literal('|'), v.literal('&&')),
-    exitCode: v.number(),
-  })),
+  failedSandboxStages: v.optional(v.array(shellFailedStage)),
   jobId: v.string(),
   jobNumber: v.optional(v.number()),
   waitUntil: v.optional(v.number()),
@@ -110,9 +111,7 @@ export const shellDeliveryPositionArgsValidator = v.object({
   offset: v.optional(v.number()),
 })
 
-export type ShellDeliveryPositionArgs = Infer<
-  typeof shellDeliveryPositionArgsValidator
->
+export type ShellDeliveryPositionArgs = Infer<typeof shellDeliveryPositionArgsValidator>
 
 export const shellOutputDeliverySchema = v.object({
   sessionId: v.id('sessions'),

@@ -177,6 +177,14 @@ export async function buildProviderHistory(
   const converted = await convertRecallHistory(attributed, recall,
     rows => convertToModelMessages(rows, { ignoreIncompleteToolCalls: true, tools }))
   let modelMessages = removeOrphanToolCalls(converted.messages)
+  const sandboxNote = history.map(message => message.type).lastIndexOf('sandbox')
+  const policyParts = sandboxNote >= 0 ? attributed[sandboxNote]?.parts : undefined
+  const policy = policyParts?.find(part => part.type === 'text')?.text
+  const currentPolicy = policy
+    ? [...modelMessages].reverse().find(message =>
+      message.role === 'system' && message.content === policy
+    )
+    : undefined
 
   const mediaNote = data.stream.omitActiveMedia
     ? ({
@@ -204,6 +212,7 @@ export async function buildProviderHistory(
       },
       approvalNotes,
       converted,
+      currentPolicy,
     )
     modelMessages = trimmed.messages
     remainingTokens = trimmed.remainingTokens

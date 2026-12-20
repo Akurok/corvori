@@ -1,4 +1,5 @@
 import { normalizeToolDescription } from '@cv/core/approval-presentation'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import { hasShellPrefixGrant, literalPowerShellCandidate, literalShellStages, mixedShellStages } from '@cv/core/shell/direct-command'
 import { scopedShellOperands } from '@cv/core/shell/scoped-operands'
 import { stableStringify } from '@cv/core/stable-json'
@@ -8,18 +9,19 @@ import type { ShellToolOutput, ToolApprovals } from '@cv/core/types/tools'
 import { isScopedPath, parseScopedPath } from '@cv/core/workspace/scoped-path'
 
 import { ToolError } from '../../errors'
-import { analyzeShellPathCandidates, isUnrestrictedAccess } from '../../lib/tool/approval'
+import { isUnrestrictedAccess } from '../../lib/tool/approval'
+import { exactShellKey } from '../../lib/tool/shellHostApproval'
 import { projectKey, type ShellPathAccess, shellPathPrefixes } from '../../lib/tool/shellPathApproval'
-import { exactShellKey } from '../../lib/tool/shellRetryApproval'
-import { postSidecar } from '../sidecar'
 import { type WatchedJobRef, workspaceArgs, type WorkspaceToolContext } from './context'
 import { approvalsForFilesystemCall } from './filesystemApprovals'
 import { bindPathArguments } from './mcpArguments'
 import type { McpOperationContext } from './mcpOperation'
 import { resolveScopedArguments } from './scopedArguments'
-import { executeShellJob, executeShellOutput, killShell, type ShellJobInput, shellLaunchRequest, type ShellOutputInput, shellToModelOutput } from './shell'
-import { killShellFields, shellFields, shellOutputFields, shellRetryField } from './shellFields'
+import { executeShellJob, executeShellOutput, killShell, type ShellJobInput, type ShellOutputInput, shellToModelOutput } from './shell'
+import { killShellFields, shellFields, shellOutputFields, shellSandboxField } from './shellFields'
+import { createHostShellLaunch } from './shellHostLaunch'
 import { applyShellPathAccess, shellLaunchPolicy, shellNeedsApproval, ShellSandboxScopeError, workspaceSandbox } from './shellLaunchPolicy'
+import { shouldBindSessionDir } from './shellSessionDir'
 import { shellWaitSeconds, waitForShell } from './shellTimedWait'
 
 const dockerDescription =
@@ -39,9 +41,10 @@ export async function createShellTool(
     available: sandboxAvailable,
     docker,
     mixedPipeline,
-    stageRetry,
-    retryCwdGrant,
+    trackStages,
+    oneTimeCwdGrant,
     qualified,
+    backend,
     shell: hostShell,
     effectiveShell,
   } = workspaceShell
@@ -50,12 +53,26 @@ export async function createShellTool(
       available: false,
       docker: false,
       mixedPipeline: false,
-      stageRetry: false,
-      retryCwdGrant: false,
+      trackStages: false,
+      oneTimeCwdGrant: false,
       qualified: false,
+      backend: undefined,
       shell: context.shell,
       effectiveShell: undefined,
     }
+
+  const hostLaunch = createHostShellLaunch({
+    context,
+    shell: sandboxAvailable && !docker ? effectiveShell : undefined,
+    qualified,
+  })
+  context.shellPolicy?.({
+    available: sandboxAvailable,
+    docker,
+    backend,
+    network: !!context.allowSandboxNetworkAccess,
+    hostRequests: hostLaunch.supported,
+  })
 
   async function checkAliases(input: ShellJobInput, toolCallId: string) {
     const operands = scopedShellOperands(input.cmd, docker ? 'sh' : hostShell)
@@ -89,12 +106,12 @@ export async function createShellTool(
       && input.cmd.includes('|')
       && literalPowerShellCandidate(input.cmd)
     ) return false
-    return workspaceShell && !input.retry
+    return workspaceShell
       && hasShellPrefixGrant(input.cmd, approvals?.shell, hostShell)
   }
 
   async function hasExactGrant(input: ShellJobInput, approvals?: ToolApprovals) {
-    if (!workspaceShell || docker || input.retry || !effectiveShell) return false
+    if (!workspaceShell || docker || !effectiveShell) return false
     const keys = approvals?.shellExact
     if (!keys?.length) return false
     return keys.includes(await exactShellKey(input.cmd, effectiveShell))
@@ -107,7 +124,6 @@ export async function createShellTool(
   ) {
     fallbackRequests.delete(toolCallId)
     current.shellPathReviews?.delete(toolCallId)
-    if (input.retry) return true
 
     const approvals = await current.approvals?.()
     if (isUnrestrictedAccess(approvals)) return false
@@ -196,10 +212,6 @@ export async function createShellTool(
     const sandbox = sandboxAvailable && requestedFallback === undefined
       && !hostApproved
 
-    if (input.retry && (!sandbox || planMode || docker)) {
-      throw new ToolError('Sandbox retry is unavailable in this mode')
-    }
-
     if (!sandbox && pathApproved) {
       throw new ToolError('A remembered path requires a sandboxed command')
     }
@@ -211,27 +223,18 @@ export async function createShellTool(
       ...workspaceArgs(context),
       allowSandboxNetworkAccess: context.allowSandboxNetworkAccess,
       ...(exactApproved && { shell: effectiveShell }),
-      ...jobRef(context, toolCallId),
       allowedPaths: [...(approvals?.paths ?? []), ...cwdGrant],
     }
 
-    const retryRequest = shellRetryField.safeParse(input.retry)
-    if (!retryRequest.success) {
-      throw new ToolError('Invalid shell retry request')
-    }
-
-    const ref = retryRequest.data
-      && (await requireShellReference(context, retryRequest.data.jobId))
-    const retry = ref && { jobId: ref.jobId }
-    const canSplit = mixedPipeline && sandbox && !planMode && !retry
+    const canSplit = mixedPipeline && sandbox && !planMode
       && !pathApproved && !context.allowInteractiveShells
-    const staged = stageRetry && hostShell && (canSplit || retry)
+    const staged = trackStages && hostShell && canSplit
       ? literalShellStages(input.cmd, approvals?.shell ?? [], hostShell)
       : undefined
-    const legacy = canSplit && !staged
+    const mixed = canSplit && !staged
       ? mixedShellStages(input.cmd, approvals?.shell, hostShell)
       : undefined
-    const prefixes = staged?.matchingPrefixes ?? legacy?.matchingPrefixes
+    const prefixes = staged?.matchingPrefixes ?? mixed?.matchingPrefixes
 
     return {
       job,
@@ -243,76 +246,67 @@ export async function createShellTool(
           : prefixes?.length
           ? prefixes
           : undefined,
-        trackShellStages: staged && !retry ? (true as const) : undefined,
-        oneTimeCwd: sandbox && retryCwdGrant && access?.once ? access.cwd : undefined,
-        retry,
+        trackShellStages: staged ? (true as const) : undefined,
+        oneTimeCwd: sandbox && oneTimeCwdGrant && access?.once ? access.cwd : undefined,
         bindSessionDir: shouldBindSessionDir(input.cmd, context),
       },
     }
   }
 
   const description = shellToolDescription(docker ? '/bin/bash' : context.shell)
-  const fields = sandboxAvailable && !docker
-    ? { ...shellFields, retry: shellRetryField }
-    : shellFields
+  const sandbox = hostLaunch.supported ? shellSandboxField : shellSandboxField.describe(
+    'Use normal shell policy. Requests to run outside the sandbox are unavailable here.',
+  )
+  const fields = { ...shellFields, sandbox }
 
   return tool<ShellJobInput, ShellToolOutput, never>({
     description: docker ? description + dockerDescription : description,
     inputSchema: z.preprocess(normalizeToolDescription, z.strictObject(fields)),
     needsApproval: async (input, execution) => {
-      const aliases = await checkAliases(input, execution?.toolCallId ?? '')
-      if (!input.retry) {
-        const needsApproval = workspaceShell
-          ? await needsLaunchApproval(input, context, execution.toolCallId)
-          : await shellNeedsApproval(input.cmd, context, input.cwd)
-        await aliases?.bind(needsApproval)
-        return needsApproval
+      const id = execution?.toolCallId ?? ''
+      const aliases = await checkAliases(input, id)
+      if (requestsHostShell(input)) {
+        await hostLaunch.review(input, id, aliases?.targets)
+        await aliases?.bind(true)
+        return true
       }
-
-      const { job, options } = await launch(
-        input,
-        execution.toolCallId,
-        await context.approvals?.(),
-      )
-
-      requireRetryFields(input)
-
-      await postSidecar(
-        '/shell/retry/check',
-        shellLaunchRequest(job, input, {
-          ...options,
-          scopedPaths: aliases?.targets,
-        }),
-      )
-
-      await aliases?.bind(true)
-
-      return true
+      const needed = workspaceShell
+        ? await needsLaunchApproval(input, context, id)
+        : await shellNeedsApproval(input.cmd, context, input.cwd)
+      await aliases?.bind(needed)
+      return needed
     },
     toModelOutput: shellToModelOutput,
     execute: async function*(input, { abortSignal, toolCallId }) {
       const aliases = await checkAliases(input, toolCallId)
       await aliases?.bind(false)
       const call = { id: toolCallId, name: ToolNames.SHELL_TOOL_NAME, input }
-      const checkDirectory = input.cwd && !input.retry
+      const hostRequest = requestsHostShell(input)
+      const checkDirectory = (input.cwd || hostRequest)
         && !context.pathApprovedCalls?.has(toolCallId)
       const policy = checkDirectory ? await context.pathPolicy?.(call) : undefined
-      const approvals = policy && (policy.manuallyApproved || !context.taskApprovals)
-        ? policy.approvals
-        : await approvalsForFilesystemCall(
-          context,
-          call,
-          (current) => needsLaunchApproval(input, current, toolCallId),
-        )
       const access = policy?.shellAccess
-      const { job, options } = await launch(input, toolCallId, approvals, access)
+      const ordinaryLaunch = async () => {
+        const approvals = policy && (policy.manuallyApproved || !context.taskApprovals)
+          ? policy.approvals
+          : await approvalsForFilesystemCall(
+            context,
+            call,
+            (current) => needsLaunchApproval(input, current, toolCallId),
+          )
+        return launch(input, toolCallId, approvals, access)
+      }
+      const invocation = hostRequest
+        ? await hostLaunch.approved(input, toolCallId, policy)
+        : await ordinaryLaunch()
+      const { job, options } = invocation
       const scopedPaths = access && input.cwd
         ? [{ alias: input.cwd, target: access.cwd }, ...(aliases?.targets ?? [])]
         : aliases?.targets
 
       yield* trackJob(
         executeShellJob(
-          job,
+          { ...job, ...jobRef(context, toolCallId) },
           {
             ...input,
             wait: shellWaitSeconds(input.wait),
@@ -331,37 +325,6 @@ export async function createShellTool(
       )
     },
   })
-}
-
-function requireRetryFields(input: ShellJobInput) {
-  const missingCwd = !input.cwd
-  const missingDesc = !input.desc?.trim()
-  if (missingCwd && missingDesc) {
-    throw new ToolError(
-      'A retry requires cwd (the original working directory) and desc (why it needs to run outside the sandbox)',
-    )
-  }
-  if (missingCwd) {
-    throw new ToolError(
-      'A retry requires cwd set to the absolute working directory of the failed job',
-    )
-  }
-  if (missingDesc) {
-    throw new ToolError(
-      'A retry requires desc explaining why the command needs to run outside the sandbox',
-    )
-  }
-}
-
-function shouldBindSessionDir(
-  command: string,
-  context: WorkspaceToolContext,
-): true | undefined {
-  if (!context.workspace?.sessionFiles || !command.includes('SESSION_DIR')) {
-    return undefined
-  }
-  const { complete, sessionPaths } = analyzeShellPathCandidates(command)
-  return complete && sessionPaths ? true : undefined
 }
 
 export async function createShellOutputTool(context: WorkspaceToolContext) {

@@ -1,3 +1,4 @@
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import { canonicalApprovalPaths, isCanonicalPathAllowed, pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
@@ -39,7 +40,7 @@ export async function rememberedPathDecision(
   const approvals = await context.approvals?.()
   if (call.name === ToolNames.SHELL_TOOL_NAME) {
     const input = call.input as ShellJobInput | null
-    if (typeof input?.cmd !== 'string' || input.retry) return unverifiable
+    if (typeof input?.cmd !== 'string' || requestsHostShell(input)) return unverifiable
     return reviewShell(context, input, paths, approvals)
   }
 
@@ -61,8 +62,8 @@ async function reviewShell(
   paths: string[],
   approvals?: ToolApprovals,
 ): Promise<Decision> {
-  const result = await checkShellToolPaths(input.cmd, context,
-    approvals?.paths, input.cwd)
+  const result = await checkShellToolPaths(input.cmd, context, approvals?.paths,
+    input.cwd)
   const decision = pathDecision(result, paths)
   const review = { ...decision, approved: false }
   if (await context.isPlanMode?.() && !isReadOnlyShellCommand(input.cmd)) {

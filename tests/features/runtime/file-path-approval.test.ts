@@ -10,35 +10,20 @@ import { buildProviderHistory } from '@cv/convex/model/stream/history'
 import { OFFLOAD_THRESHOLD } from '@cv/convex/model/stream/toolOutput'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { replayLanguageModel } from '@cv/convex/model/tool/dispatchTransport'
-import {
-  createEditFileTool,
-  createReadFileTool,
-  createWriteFileTool,
-} from '@cv/convex/model/tool/files'
+import { createEditFileTool, createReadFileTool, createWriteFileTool } from '@cv/convex/model/tool/files'
 import { callMcpTool } from '@cv/convex/model/tool/mcp'
 import type { ToolApprovals } from '@cv/core/types'
 import { withAgentHome } from '@cv/core/workspace/personal'
-import {
-  FILE_IMAGE_MAX_BYTES,
-  type FileImageOutput,
-  isFileImageOutput,
-} from '@cv/core/workspace/read-image'
-import { type UIMessage, streamText } from 'ai'
+import { FILE_IMAGE_MAX_BYTES, type FileImageOutput, isFileImageOutput } from '@cv/core/workspace/read-image'
+import { streamText, type UIMessage } from 'ai'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { Hono } from 'hono'
 import { createHash } from 'node:crypto'
-import {
-  mkdir,
-  readFile,
-  rm,
-  symlink,
-  truncate,
-  writeFile,
-} from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
 import type { ZodType } from 'zod'
-import { SELF, providerData, stored } from '~/tests/helpers/provider-history'
+import { providerData, SELF, stored } from '~/tests/helpers/provider-history'
 import { captureStreamFetch } from '~/tests/helpers/provider-middleware'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
@@ -114,11 +99,13 @@ test('once-approved file calls read, write and edit outside without remembering 
     edits: [{ oldText: 'first', newText: 'second' }],
   }
 
-  for (const [tool, input] of [
-    [read, readInput],
-    [write, writeInput],
-    [edit, editInput],
-  ] as const) {
+  for (
+    const [tool, input] of [
+      [read, readInput],
+      [write, writeInput],
+      [edit, editInput],
+    ] as const
+  ) {
     const schema = tool.inputSchema as ZodType
     expect(schema.safeParse(input).success).toBe(true)
     expect(
@@ -431,11 +418,13 @@ test('read_file applies JPEG orientation and reads WebP and animated GIF', async
     .toBuffer()
 
   const read = await createReadFileTool(context)
-  for (const [name, bytes, width, height] of [
-    ['rotated.jpg', jpeg, 2, 4],
-    ['photo.webp', webp, 4, 2],
-    ['animated.gif', gif, 2, 1],
-  ] as const) {
+  for (
+    const [name, bytes, width, height] of [
+      ['rotated.jpg', jpeg, 2, 4],
+      ['photo.webp', webp, 4, 2],
+      ['animated.gif', gif, 2, 1],
+    ] as const
+  ) {
     await writeFile(path.join(project, name), bytes)
     const output = await read.execute!({ path: name }, options)
     expect(output).toMatchObject({
@@ -491,11 +480,11 @@ async function sessionApprovalFixture(scope: 'project' | 'personal') {
   const workspace = hasProject
     ? context.workspace!
     : withAgentHome(undefined, {
-        agentId: 'agent',
-        ownerId: 'owner',
-        path: project,
-        revision: 0,
-      })
+      agentId: 'agent',
+      ownerId: 'owner',
+      path: project,
+      revision: 0,
+    })
   return {
     ...database,
     session: session!,
@@ -509,11 +498,11 @@ async function sessionApprovalFixture(scope: 'project' | 'personal') {
   }
 }
 
-test('an invalid retry request cannot grant shell or path approval', async () => {
+test('a host request without a review cannot grant shell or path access', async () => {
   const fixture = await sessionApprovalFixture('project')
   const matched = {
     toolName: 'shell',
-    input: { cmd: 'touch report', retry: { jobId: '1', unexpected: true } },
+    input: { cmd: 'touch report', desc: 'Write the report', sandbox: false },
     paths: [outside],
   }
   for (const scope of ['patterns', 'paths'] as const) {
@@ -534,10 +523,9 @@ test.each([
   async (toolName, scope) => {
     const fixture = await sessionApprovalFixture(scope)
     const folderApproval = toolName === 'shell'
-    const filePath =
-      scope === 'personal'
-        ? path.join(project, 'external/note')
-        : 'external/note'
+    const filePath = scope === 'personal'
+      ? path.join(project, 'external/note')
+      : 'external/note'
     const input = folderApproval
       ? { cmd: 'ls', cwd: outside }
       : { path: filePath }
@@ -585,11 +573,13 @@ test.each([
     expect(await fixture.liveApprovals()).toEqual({
       paths: [grant],
     })
-    for (const tool of await Promise.all([
-      createReadFileTool(fixture.toolContext),
-      createWriteFileTool(fixture.toolContext),
-      createEditFileTool(fixture.toolContext),
-    ])) {
+    for (
+      const tool of await Promise.all([
+        createReadFileTool(fixture.toolContext),
+        createWriteFileTool(fixture.toolContext),
+        createEditFileTool(fixture.toolContext),
+      ])
+    ) {
       expect(await needsApproval(tool, { path: filePath })).toBe(false)
       expect(await needsApproval(tool, { path: unapprovedPath })).toBe(true)
       if (folderApproval) {

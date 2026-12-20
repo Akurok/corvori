@@ -1,7 +1,6 @@
-import { type Page, expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
-const picker = (page: Page) =>
-  page.locator('[data-slot="tool-approval-picker"]')
+const picker = (page: Page) => page.locator('[data-slot="tool-approval-picker"]')
 const note = (page: Page) => picker(page).locator('[contenteditable="true"]')
 const composer = (page: Page) =>
   page.locator('[data-slot="chat-box"] [contenteditable="true"]')
@@ -36,9 +35,7 @@ async function resolveApproval(page: Page) {
     .click()
 }
 
-test('updates unrestricted access in an existing chat without a workspace', async ({
-  page,
-}) => {
+test('updates unrestricted access in an existing chat without a workspace', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=parent&delayedApprovals')
   const ask = page.getByRole('button', { name: /allow unrestricted access/ })
   const unrestricted = page.getByRole('button', { name: /require approvals/ })
@@ -61,9 +58,7 @@ test('updates unrestricted access in an existing chat without a workspace', asyn
   await expect(ask).toHaveCount(0)
 })
 
-test('approves locally with a note and keeps the parent queue synchronized', async ({
-  page,
-}) => {
+test('approves locally with a note and keeps the parent queue synchronized', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child')
   await expect(picker(page)).toBeVisible()
   await expect(picker(page)).toContainText('git push origin first')
@@ -155,8 +150,11 @@ test('displays the shared session alias in shell approvals', async ({ page }) =>
 
 test('can remember a directory and an explicitly selected shell prefix together', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child&combinedApproval')
-  await expect(picker(page)).toContainText('This command requests access to /work/outside.')
-  await expect(picker(page).getByRole('button', { name: /outside the sandbox/ })).toHaveCount(0)
+  await expect(picker(page)).toContainText(
+    'This command requests access to /work/outside.',
+  )
+  await expect(picker(page).getByRole('button', { name: /outside the sandbox/ }))
+    .toHaveCount(0)
   await moreOptions(page).click()
   const menu = permissionsMenu(page)
   await expect(menu.getByText('/work/outside', { exact: true })).toBeVisible()
@@ -218,7 +216,8 @@ test('can allow an explicitly selected command once from More', async ({ page })
   await page.keyboard.press('ArrowUp')
   await expect(command).toBeFocused()
   await page.keyboard.press('ArrowUp')
-  await expect(menu.getByRole('button', { name: 'Always allow this agent' })).toBeFocused()
+  await expect(menu.getByRole('button', { name: 'Always allow this agent' }))
+    .toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(command).toBeFocused()
   await expect(command).toHaveAttribute('aria-pressed', 'true')
@@ -237,30 +236,25 @@ test('can allow an explicitly selected command once from More', async ({ page })
   await resolveApproval(page)
 })
 
-test('previews network denials and scrolls the complete list without moving the actions off-screen', async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 480 })
-  await page.goto('/?fixture=subagent-approvals&id=child&retryDenials')
-  const prompt = picker(page)
-  await expect(prompt.getByText('remote:*:443', { exact: true })).toBeVisible()
-  await expect(prompt.getByText('+16 file operations', { exact: true })).toBeVisible()
-  await expect(prompt.getByText('/System/Library/dyld', { exact: true })).toHaveCount(0)
-  await prompt.getByRole('button', { name: /Show all.*Sandbox blocked/ }).click()
-  const expanded = prompt.locator('[data-slot="collapsible-content"]')
-  await expect(expanded.getByText('Network', { exact: true })).toBeVisible()
-  await expect(expanded.getByText('File writes', { exact: true })).toBeVisible()
-  await expect(expanded.getByText('File reads', { exact: true })).toBeVisible()
-  await expect(expanded.getByText('/System/Library/dyld', { exact: true })).toBeAttached()
-  await expect(actions(page)).toBeInViewport({ ratio: 1 })
-  await expect(note(page)).toBeInViewport({ ratio: 1 })
-  await moreOptions(page).click()
-  const menu = permissionsMenu(page)
-  await expect(menu.getByText('Run outside the sandbox', { exact: true })).toBeVisible()
-  await expect(menu.getByText('Required', { exact: true })).toBeVisible()
-  await expect(menu.getByRole('button', { name: /outside the sandbox/ })).toHaveCount(0)
-  await menu.getByRole('button', { name: 'Allow once', exact: true }).press('Escape')
-  await actions(page).press('2')
-  expect((await mutations(page))[0].args.approved).toBe(false)
-  await resolveApproval(page)
+test('reviews the exact host command, directory and reason for direct and exec calls', async ({ page }) => {
+  for (const exec of [false, true]) {
+    await page.goto(
+      '/?fixture=subagent-approvals&id=child&hostRequest'
+        + (exec ? '&workspaceExec' : ''),
+    )
+    const prompt = picker(page)
+    await expect(prompt.getByText('Run outside the sandbox', { exact: true }))
+      .toBeVisible()
+    await expect(prompt).toContainText('npm install electron --no-audit --no-fund')
+    await expect(prompt).toContainText('/work/repo/.test-elec')
+    await expect(prompt).toContainText('Download Electron')
+    await expect(actions(page)).toBeInViewport({ ratio: 1 })
+    await actions(page).press('2')
+    expect((await mutations(page))[0].args).toMatchObject({
+      toolCallId: exec ? 'cell/workspace/first' : 'first',
+      approved: false,
+    })
+  }
 })
 
 test('discloses the full path list and can save the verified paths permanently', async ({ page }) => {
@@ -277,7 +271,11 @@ test('discloses the full path list and can save the verified paths permanently',
   expect((await mutations(page))[0].args).toMatchObject({
     toolCallId: 'first',
     approved: true,
-    rememberAgent: { agentId: 'explore-agent', list: 'paths', values: expect.arrayContaining([last]) },
+    rememberAgent: {
+      agentId: 'explore-agent',
+      list: 'paths',
+      values: expect.arrayContaining([last]),
+    },
   })
   await resolveApproval(page)
   await expect(prompt).toContainText('git push origin second')
@@ -312,9 +310,7 @@ test('opens approval when the empty composer is focused', async ({ page }) => {
   await expect(review(page)).toHaveCount(0)
 })
 
-test('navigates question choices and context with the keyboard', async ({
-  page,
-}) => {
+test('navigates question choices and context with the keyboard', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=parent&question')
   const options = page.getByRole('radiogroup', { name: 'Which option?' })
   const recommended = options.getByRole('radio', { name: '1 B Recommended' })
@@ -456,9 +452,7 @@ test('hides questions without resolving them and reopens the saved answer', asyn
   ])
 })
 
-test('keeps an automatic approval stable while work expands and collapses', async ({
-  page,
-}) => {
+test('keeps an automatic approval stable while work expands and collapses', async ({ page }) => {
   // Keep room above the docked approval so upward expansion leaves the header mounted.
   await page.setViewportSize({ width: 1000, height: 1050 })
   await page.goto(
@@ -493,9 +487,7 @@ test('keeps an automatic approval stable while work expands and collapses', asyn
   )
 })
 
-test('restores note drafts and approval navigation when moving between views', async ({
-  page,
-}) => {
+test('restores note drafts and approval navigation when moving between views', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child')
   await note(page).fill('Shared child note')
   await page.getByRole('button', { name: 'View parent', exact: true }).click()
@@ -543,7 +535,8 @@ test('remembers a local approval through the shared parent policy', async ({ pag
   await expect(menu.getByText('git push', { exact: true })).toBeVisible()
   await expect(menu.getByText('Run shell command', { exact: true })).toBeVisible()
   await expect(menu.getByText('Required', { exact: true })).toBeVisible()
-  await expect(menu.getByRole('button', { name: 'Allow once', exact: true })).toBeFocused()
+  await expect(menu.getByRole('button', { name: 'Allow once', exact: true }))
+    .toBeFocused()
   expect(await mutations(page)).toEqual([])
   await page.keyboard.press('ArrowDown')
   await expect(menu.getByRole('button', { name: 'Allow for session' })).toBeFocused()
@@ -574,9 +567,7 @@ test('aborts only the viewed child', async ({ page }) => {
   await expect(picker(page)).toContainText('git push origin sibling')
 })
 
-test('combines busy typing activity with agent status in the same indicator', async ({
-  page,
-}) => {
+test('combines busy typing activity with agent status in the same indicator', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?fixture=subagent-approvals&id=child&typing=5')
   const activity = page.locator('[data-slot="activity-indicator"]')
@@ -590,9 +581,7 @@ test('combines busy typing activity with agent status in the same indicator', as
   await expect(page.locator('[data-slot="waiting-indicator"]')).toHaveCount(0)
 })
 
-test('restores the request and note after an approval fails', async ({
-  page,
-}) => {
+test('restores the request and note after an approval fails', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child')
   await page
     .getByRole('button', { name: 'Fail next approval', exact: true })
@@ -605,9 +594,7 @@ test('restores the request and note after an approval fails', async ({
   await expect(note(page)).toHaveText('Retain this note')
 })
 
-test('a failed decision stays deferred when the composer is active again', async ({
-  page,
-}) => {
+test('a failed decision stays deferred when the composer is active again', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=parent&delayedApprovals')
   const editor = composer(page)
   await editor.fill('Keep drafting')
@@ -635,9 +622,7 @@ test('keeps approval controls unavailable to non-admins', async ({ page }) => {
   await expect(picker(page)).toHaveCount(0)
 })
 
-test('keeps typing and sends chat messages independently of the current approval', async ({
-  page,
-}) => {
+test('keeps typing and sends chat messages independently of the current approval', async ({ page }) => {
   await page.goto(
     '/?fixture=subagent-approvals&id=parent&localApproval&delayedApprovals',
   )
@@ -715,9 +700,7 @@ test('keeps typing and sends chat messages independently of the current approval
   await resolveApproval(page)
 })
 
-test('keeps the fullscreen draft open until the user chooses to review', async ({
-  page,
-}) => {
+test('keeps the fullscreen draft open until the user chooses to review', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
       'corvori-composer-drafts:owner',
@@ -772,12 +755,16 @@ test('remembering a path skips the overlapping pending prompt', async ({ page })
 
 test('scrolls long session permission lists inside their dialogs', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 480 })
-  await page.goto('/?fixture=subagent-approvals&id=parent&sessionPermissions&delayedApprovals')
+  await page.goto(
+    '/?fixture=subagent-approvals&id=parent&sessionPermissions&delayedApprovals',
+  )
 
-  for (const [title, last] of [
-    ['Allowed Commands', 'command-13'],
-    ['Allowed Paths', '/work/outside/path-13.txt'],
-  ] as const) {
+  for (
+    const [title, last] of [
+      ['Allowed Commands', 'command-13'],
+      ['Allowed Paths', '/work/outside/path-13.txt'],
+    ] as const
+  ) {
     await page.getByRole('button', { name: title }).click()
     const dialog = page.getByRole('dialog', { name: title })
     const entry = dialog.getByRole('button', { name: `Remove approval for ${last}` })
@@ -785,7 +772,9 @@ test('scrolls long session permission lists inside their dialogs', async ({ page
     await entry.scrollIntoViewIfNeeded()
     await expect(entry).toBeInViewport({ ratio: 1 })
     await expect(dialog).toBeInViewport({ ratio: 1 })
-    await expect(dialog.getByRole('heading', { name: title })).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('heading', { name: title })).toBeInViewport({
+      ratio: 1,
+    })
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   }
 })

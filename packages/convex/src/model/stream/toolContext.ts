@@ -8,10 +8,13 @@ import * as ToolNames from '@cv/core/tool-names'
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { minRole } from '../../lib/roles'
+import { sharedSessionId } from '../../lib/subagent'
+import { isUnrestrictedAccess, mergeToolApprovals } from '../../lib/tool/approval'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { prepareMcpCatalogContext } from '../mcp/catalogs/context'
 import { catalogNote, resolvePersonalWorkspace } from '../skills/runtime'
 import type { PreparedAvailability } from '../tool/availability'
+import { shellPolicyNote, type ShellSandboxPolicy } from '../tool/shellPolicyNote'
 import { contextNoteUnchanged } from './contextNotes'
 import type { StreamContext } from './types'
 import { buildWorkspaceNoteContent, workspacePathTools } from './workspaceContext'
@@ -25,8 +28,15 @@ export async function prepareToolContext(
   contextId?: string,
   availability?: PreparedAvailability,
   personalWorkspaceResolved = false,
+  sandboxPolicy?: ShellSandboxPolicy,
 ) {
   if (!['invoke', 'retry'].includes(data.stream.command.kind)) return true
+
+  if (sandboxPolicy && names.includes(ToolNames.SHELL_TOOL_NAME)) {
+    const prepared = await prepareSandboxPolicy(ctx, execution, data, sandboxPolicy,
+      contextId)
+    if (!prepared) return false
+  }
 
   const previous = data.sessionCache?.effectiveTools?.names
     ?? data.sessionCache?.tools?.names
@@ -88,6 +98,42 @@ export async function prepareToolContext(
   }
 
   return true
+}
+
+async function prepareSandboxPolicy(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  data: StreamContext,
+  policy: ShellSandboxPolicy,
+  contextId?: string,
+) {
+  const { session, agent, toolApprovals } = data
+  const mode = session.parent
+    ? await ctx.runQuery(internal.sessions._getMode, {
+      sessionId: sharedSessionId(session),
+    })
+    : session.mode
+  const content = shellPolicyNote({
+    ...policy,
+    readOnly: mode === 'plan',
+    unrestricted: isUnrestrictedAccess(
+      mergeToolApprovals(toolApprovals, agent.autoApprove),
+    ),
+  })
+  const fingerprint = await sha256(content)
+  if (
+    contextNoteUnchanged(data.stream, data.contextNoteFingerprints, 'sandbox',
+      fingerprint, contextId)
+  ) {
+    return true
+  }
+  return ctx.runMutation(internal.streams._prepareSandboxContext, {
+    ...execution,
+    contextId,
+    capabilities: [ToolNames.SHELL_TOOL_NAME],
+    fingerprint,
+    content,
+  })
 }
 
 async function prepareWorkspace(

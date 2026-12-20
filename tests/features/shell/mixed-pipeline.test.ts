@@ -1,7 +1,7 @@
 import { mixedShellStages } from '@cv/core/shell/direct-command'
 import type { ShellLaunch } from '@cv/sidecar/shell/launch'
 import { spawnPipeline, spawnSequence } from '@cv/sidecar/shell/pipeline-process'
-import { failedSandboxStages, replayStagePlan, selectStageRetry, type StageResults } from '@cv/sidecar/shell/stage-retry'
+import { failedSandboxStages, type StageResults } from '@cv/sidecar/shell/stage-diagnostics'
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 
@@ -95,36 +95,26 @@ test('commands that need shared shell state stay together', () => {
   }
 })
 
-test('only native evidence for a failed sandboxed stage can resolve an ambiguous pipeline', () => {
+test('reports all sandboxed stage failures and ignores a closed pipe and host failures', () => {
   const results: StageResults = {
     plan: {
-      shell: '/bin/bash',
       operator: '|',
-      start: 0,
       stages: [
-        { command: 'host-utility', host: true },
-        { command: 'curl https://example.com', host: false },
-        { command: 'head', host: false },
+        { host: false, command: 'producer' },
+        { host: true, command: 'host-stage' },
+        { host: false, command: 'filter' },
+        { host: false, command: 'closed' },
+        { host: false, command: 'consumer' },
       ],
     },
-    exits: new Map([[0, 1], [1, 6], [2, 1]]),
-    closedPipes: new Set(),
-    tags: new Map([[1, 'producer'], [2, 'filter']]),
-    denials: [],
+    exits: new Map([[0, 42], [1, 41], [2, 9], [3, 141], [4, 0]]),
+    closedPipes: new Set([3]),
+    tags: new Map(),
   }
-  const failed = failedSandboxStages(results)
-  expect(failed.map(stage => stage.index)).toEqual([1, 2])
-  expect(selectStageRetry(results, failed).scoped).toBeUndefined()
-
-  const denial = { access: 'network' as const, operation: 'network-outbound' }
-  results.denials = [{ tag: 'producer', denial }, { tag: 'unrelated', denial }]
-  const { scoped, denials } = selectStageRetry(results, failed)
-  expect(scoped?.stage.index).toBe(1)
-  expect(denials).toEqual([denial])
-  expect(replayStagePlan(scoped!, ['host-utility']).stages.map(stage => stage.host))
-    .toEqual([true, true, false])
-  expect(replayStagePlan(scoped!, ['head']).stages.map(stage => stage.host))
-    .toEqual([false, true, false])
+  expect(failedSandboxStages(results)).toMatchObject([
+    { index: 0, exitCode: 42, operator: '|' },
+    { index: 2, exitCode: 9, operator: '|' },
+  ])
 })
 
 function stage(script: string): ShellLaunch {

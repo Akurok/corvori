@@ -1,4 +1,3 @@
-import { retrySessionGrant, type ShellRetryReview } from '@cv/convex/lib/tool/shellRetryApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import type { ShellJobInput } from '@cv/convex/model/tool/shell'
 import { createKillShellTool } from '@cv/convex/model/tool/shellTools'
@@ -19,7 +18,7 @@ type MixedPipelineFixture = {
   url: string
   requestCount: () => number
   approveRequest: (input: ShellJobInput, id: string) => Promise<unknown>
-  previewRetry: (input: ShellJobInput, id: string) => Promise<ShellRetryReview | undefined>
+  authorizeHost: (input: ShellJobInput, id: string) => void
   execute: (input: ShellJobInput, id: string) => Promise<ShellToolOutput>
   readFinishedJob: (
     first: ShellToolOutput,
@@ -31,8 +30,7 @@ export function registerMixedPipelineTests(
   fixture: () => MixedPipelineFixture,
 ) {
   test('a saved prefix gives the producer host access and keeps the filter sandboxed', async () => {
-    const { context, sandbox, url, requestCount, approveRequest, execute } =
-      fixture()
+    const { context, sandbox, url, requestCount, approveRequest, execute } = fixture()
     await writeFile(join(sandbox, 'verify.cjs'), [
       "const fs = require('node:fs')",
       'const [repo, url, merge] = process.argv.slice(2)',
@@ -159,7 +157,8 @@ export function registerMixedPipelineTests(
         const failure = await execute({ cmd: `${host} fail && ${tail}` }, 'chain-failure')
         expect(failure.exitCode).toBe(42)
         expect(failure.text.trim()).toBe('')
-        expect(failure.retryCwd).toBeUndefined()
+        expect(failure.failedSandboxStages).toBeUndefined()
+        expect(failure.sandboxed).toBeUndefined()
         expect(requestCount()).toBe(before + 1)
       } finally {
         delete context.approvals
@@ -167,9 +166,9 @@ export function registerMixedPipelineTests(
     })
 
   test.skipIf(windows)(
-    'a successful filter preserves an upstream retry without widening it',
+    'a successful filter preserves evidence of an upstream failure',
     async () => {
-      const { context, sandbox, url, approveRequest, previewRetry, execute } = fixture()
+      const { sandbox, url, execute } = fixture()
       await writeFile(join(sandbox, 'scoped-fetch.cjs'), [
         'fetch(process.argv[2]).then(r => r.text()).then(console.log, () => process.exit(42))',
       ].join('\n'))
@@ -184,78 +183,26 @@ export function registerMixedPipelineTests(
 
       const first = await execute({ cmd }, 'scoped-pipe-first')
       expect(first.exitCode, first.text).toBe(0)
-      expect(first.retryCwd).toBe(sandbox)
-      expect(first.retryStage).toMatchObject({
+      expect(first.failedSandboxStages?.[0]).toMatchObject({
         command: producer + ' ',
         index: 0,
         operator: '|',
         exitCode: 42,
       })
 
-      const retry = retryInput(cmd, first)
-      const call = 'scoped-pipe-approved'
-      expect(await approveRequest(retry, call)).toBe('user-approval')
-      const review = await previewRetry(retry, call)
-      expect(review?.stage).toEqual(first.retryStage!)
-      expect(retrySessionGrant(retry, review, {}, 'normal'))
-        .toMatchObject({ list: 'shell', patterns: ['node scoped-fetch.cjs'] })
-      // Saving a prefix during approval must not broaden the immediate replay.
-      context.approvals = async () => ({ shell: ['node'] })
-      try {
-        const replay = await execute(retry, call)
-        expect(replay.exitCode, replay.text).toBe(0)
-        expect(replay.text.trim().split(/\r?\n/)).toEqual(['ok', 'sandbox'])
-        expect(replay.retryCwd).toBeUndefined()
-      } finally {
-        delete context.approvals
-      }
+      expect(first.sandboxed).toBe(true)
+      expect(first.text.trim()).toBe('sandbox')
     },
   )
 
-  test.skipIf(windows)('successive chain retries resume at the failed stage',
+  test.skipIf(windows)('closing a sandboxed producer early reports no failure',
     async () => {
-      const { sandbox, url, requestCount, approveRequest, execute } = fixture()
-      await writeFile(join(sandbox, 'scoped-chain.cjs'), [
-        'const [step, url] = process.argv.slice(2)',
-        "if (!url) require('node:fs').appendFileSync('scoped-starts', 'x')",
-        'else fetch(url).then(() => console.log(step), () => process.exit(42))',
-      ].join('\n'))
-      const producer = 'node scoped-chain.cjs'
-      const cmd = [
-        `${producer} prepare`,
-        `${producer} first ${url}`,
-        `${producer} second ${url}`,
-        'echo finished',
-      ].join(' && ')
-      const before = requestCount()
-      const first = await execute({ cmd }, 'scoped-chain-first')
-      expect(first.exitCode).toBe(42)
-      expect(first.retryStage).toMatchObject({ index: 1, operator: '&&' })
-
-      const retry = retryInput(cmd, first)
-      expect(await approveRequest(retry, 'scoped-chain-retry')).toBe('user-approval')
-      const second = await execute(retry, 'scoped-chain-retry')
-      expect(second.exitCode).toBe(42)
-      expect(second.text.trim()).toBe('first')
-      expect(second.retryStage).toMatchObject({ index: 2, operator: '&&' })
-      expect(requestCount()).toBe(before + 1)
-
-      const again = retryInput(cmd, second)
-      expect(await approveRequest(again, 'scoped-chain-again')).toBe('user-approval')
-      const done = await execute(again, 'scoped-chain-again')
-      expect(done.exitCode, done.text).toBe(0)
-      expect(done.text.trim().split(/\r?\n/)).toEqual(['second', 'finished'])
-      expect(requestCount()).toBe(before + 2)
-      expect(await readFile(join(sandbox, 'scoped-starts'), 'utf8')).toBe('x')
+      const { execute } = fixture()
+      const result = await execute({ cmd: 'yes hello | head -1' }, 'scoped-early-pipe')
+      expect(result.exitCode, result.text).toBe(0)
+      expect(result.text.trim().split(/\r?\n/)).toContain('hello')
+      expect(result.failedSandboxStages).toBeUndefined()
     })
-
-  test.skipIf(windows)('closing a sandboxed producer early offers no retry', async () => {
-    const { execute } = fixture()
-    const result = await execute({ cmd: 'yes hello | head -1' }, 'scoped-early-pipe')
-    expect(result.exitCode, result.text).toBe(0)
-    expect(result.text.trim().split(/\r?\n/)).toContain('hello')
-    expect(result.retryCwd).toBeUndefined()
-  })
 
   test('an early host consumer closes a sandboxed producer', async () => {
     const { context, sandbox, execute } = fixture()
@@ -284,33 +231,31 @@ export function registerMixedPipelineTests(
     }
   })
 
-  test('a failed mixed pipeline replays the original stages once after approval', async () => {
-    const { context, sandbox, approveRequest, execute } = fixture()
-    const marker = join(sandbox, 'mixed-retry-starts')
-    await writeFile(join(sandbox, 'mixed-retry-producer.cjs'), [
-      "require('node:fs').appendFileSync('mixed-retry-starts', 'x')",
+  test('a fresh host request can run only the operation that failed in a mixed pipeline', async () => {
+    const { context, sandbox, approveRequest, authorizeHost, execute } = fixture()
+    const marker = join(sandbox, 'mixed-producer-starts')
+    await writeFile(join(sandbox, 'mixed-producer.cjs'), [
+      "require('node:fs').appendFileSync('mixed-producer-starts', 'x')",
       "console.log('piped output')",
     ].join('\n'))
-    await writeFile(join(sandbox, 'mixed-retry-filter.cjs'), [
+    await writeFile(join(sandbox, 'mixed-filter.cjs'), [
       "const fs = require('node:fs')",
       "process.stdout.write(fs.readFileSync(0, 'utf8'))",
       "try { console.log(fs.readFileSync('protected.private', 'utf8')) }",
       'catch { process.exitCode = 42 }',
     ].join('\n'))
 
-    const command =
-      'node mixed-retry-producer.cjs | node mixed-retry-filter.cjs'
+    const command = 'node mixed-producer.cjs | node mixed-filter.cjs'
     context.approvals = async () => ({
-      shell: ['node mixed-retry-producer.cjs'],
+      shell: ['node mixed-producer.cjs'],
     })
 
     try {
-      const first = await execute({ cmd: command }, 'mixed-retry-first')
+      const first = await execute({ cmd: command }, 'mixed-sandbox-first')
       expect(first.text.trim()).toBe('piped output')
       expect(first.exitCode).toBe(42)
-      expect(first.retryCwd).toBe(sandbox)
       if (!windows) {
-        expect(first.retryStage).toMatchObject({ index: 1, operator: '|' })
+        expect(first.failedSandboxStages?.[0]).toMatchObject({ index: 1, operator: '|' })
       }
       if (process.platform === 'darwin') {
         expect(first.sandboxDenials).toContainEqual({
@@ -320,27 +265,27 @@ export function registerMixedPipelineTests(
         })
       }
 
-      const retry = {
-        cmd: command,
-        cwd: first.retryCwd,
+      const hostRequest = {
+        cmd: 'node mixed-filter.cjs < input.txt',
+        cwd: sandbox,
         desc: 'Read the protected fixture',
-        retry: { jobId: String(first.jobNumber) },
+        sandbox: false,
       }
-      const call = 'mixed-retry-approved'
-      expect(await approveRequest(retry, call)).toBe('user-approval')
+      await writeFile(join(sandbox, 'input.txt'), 'saved input\n')
+      const call = 'mixed-host-approved'
+      expect(await approveRequest(hostRequest, call)).toBe('user-approval')
       expect(await readFile(marker, 'utf8')).toBe('x')
 
+      authorizeHost(hostRequest, call)
       const attempts = await Promise.allSettled([
-        execute(retry, call),
-        execute(retry, call),
+        execute(hostRequest, call),
+        execute(hostRequest, call),
       ])
-      const results = attempts.flatMap((r) =>
-        r.status === 'fulfilled' ? [r.value] : []
-      )
+      const results = attempts.flatMap((r) => r.status === 'fulfilled' ? [r.value] : [])
       expect(results).toHaveLength(1)
       expect(results[0]?.exitCode).toBe(0)
       expect(results[0]?.text).toContain('fixture')
-      expect(await readFile(marker, 'utf8')).toBe('xx')
+      expect(await readFile(marker, 'utf8')).toBe('x')
     } finally {
       delete context.approvals
     }
@@ -363,16 +308,12 @@ export function registerMixedPipelineTests(
     context.approvals = async () => ({ shell: [producer] })
 
     try {
-      const first = await execute({ cmd: command, wait: 0 },
-        'mixed-background')
+      const first = await execute({ cmd: command, wait: 0 }, 'mixed-background')
       expect(first.status).toBe('background')
 
-      const markers = ['host-pid', 'sandbox-pid'].map((name) =>
-        join(sandbox, name)
-      )
+      const markers = ['host-pid', 'sandbox-pid'].map((name) => join(sandbox, name))
       await waitFor('both stages to start',
-        () =>
-          markers.every(path => existsSync(path) && statSync(path).size > 0))
+        () => markers.every(path => existsSync(path) && statSync(path).size > 0))
       const pids = await Promise.all(
         markers.map(async (path) => Number(await readFile(path, 'utf8'))),
       )
@@ -397,13 +338,4 @@ export function registerMixedPipelineTests(
       delete context.approvals
     }
   })
-}
-
-function retryInput(cmd: string, result: ShellToolOutput): ShellJobInput {
-  return {
-    cmd,
-    cwd: result.retryCwd,
-    desc: 'Retry the failed fixture request',
-    retry: { jobId: String(result.jobNumber) },
-  }
 }

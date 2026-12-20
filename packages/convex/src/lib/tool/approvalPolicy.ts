@@ -1,12 +1,12 @@
 import { type ApprovalHold, type ApprovalRememberOption, getCommand, toolDisplayName } from '@cv/core/approval-presentation'
-import { shellRetry } from '@cv/core/shell/retry'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
 import { mcpProtocolBrokerSchema } from '@cv/core/types/mcp-protocol'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
 import { analyzeShellCommand, isFileMutationTool, isFileTool, isPathForbidden, isReadOnlyShellCommand } from './approval'
-import { retrySessionGrant, type ShellRetryReview } from './shellRetryApproval'
+import { hostSessionGrant, type ShellHostReview } from './shellHostApproval'
 
 type RememberOptions = {
   toolName: string
@@ -15,7 +15,7 @@ type RememberOptions = {
   hold: ApprovalHold
   mode?: string
   paths?: string[]
-  retryReview?: ShellRetryReview
+  hostReview?: ShellHostReview
 }
 
 export function toolRememberOption({
@@ -25,7 +25,7 @@ export function toolRememberOption({
   hold,
   mode,
   paths,
-  retryReview,
+  hostReview,
 }: RememberOptions): ApprovalRememberOption | undefined {
   if (hold === 'paths') {
     return {
@@ -37,19 +37,19 @@ export function toolRememberOption({
     }
   }
 
-  if (hold === 'retry') {
-    const grant = retrySessionGrant(input, retryReview, approvals, mode)
+  if (hold === 'host') {
+    const grant = hostSessionGrant(input, hostReview, approvals, mode)
     if (!grant) return
     return {
       remember: 'patterns',
-      details: retryGrantDetails(grant),
+      details: hostGrantDetails(grant),
     }
   }
   if (hold !== null || isFileMutationTool(toolName)) return
   return ordinaryRememberOption(toolName, input, approvals)
 }
 
-function retryGrantDetails(grant: NonNullable<ReturnType<typeof retrySessionGrant>>) {
+function hostGrantDetails(grant: NonNullable<ReturnType<typeof hostSessionGrant>>) {
   return grant.list === 'shell'
     ? {
       description: 'Allow these command prefixes to run outside the sandbox.',
@@ -68,7 +68,7 @@ function ordinaryRememberOption(
 ): ApprovalRememberOption | undefined {
   if (toolName === ToolNames.SHELL_TOOL_NAME) {
     const command = getCommand(input)
-    if (!command || shellRetry(input)) return
+    if (!command || requestsHostShell(input)) return
     const { unapproved } = analyzeShellCommand(command, approvals?.shell ?? [])
     if (!unapproved.length) return
     return {
@@ -121,7 +121,7 @@ export function approvalHold(
 
   const command = getCommand(input)
   if (command === null) return null
-  if (shellRetry(input)) return 'retry'
+  if (requestsHostShell(input)) return mode === 'plan' ? 'plan' : 'host'
   if (pathStatus === 'forbidden') return 'forbidden'
   if (mode === 'plan' && !isReadOnlyShellCommand(command)) return 'plan'
   return pathStatus ?? null

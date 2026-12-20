@@ -1,8 +1,8 @@
 import type * as V from '@cv/convex/validators'
 import type { Infer } from 'convex/values'
 
+import type { ShellDiagnostics } from '../shell/diagnostics'
 import type { ShellJobSummary as SidecarShellJobSummary } from '../shell/job-protocol'
-import type { ShellRetryDetails } from '../shell/retry'
 
 export type RememberScope = Infer<typeof V.rememberScopeValidator>
 
@@ -29,7 +29,7 @@ export type ShellJobStatus =
   | 'background'
   | 'lost'
 
-export type ShellToolOutput = ShellRetryDetails & {
+export type ShellToolOutput = ShellDiagnostics & {
   sandboxed?: true
   jobId: string
   /** Public handle within the shared chat. */
@@ -53,8 +53,7 @@ export type ShellToolOutput = ShellRetryDetails & {
   range?: ShellOutputRange
 }
 
-export type ShellAnsiState =
-  'text' | 'escape' | 'charset' | 'csi' | 'osc' | 'oscEscape'
+export type ShellAnsiState = 'text' | 'escape' | 'charset' | 'csi' | 'osc' | 'oscEscape'
 
 export type ShellOutputSpan = { start: number; end: number }
 

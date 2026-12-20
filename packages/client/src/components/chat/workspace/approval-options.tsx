@@ -5,7 +5,7 @@ import type { ApprovalMenuOption } from '@/hooks/chat/tool-approval'
 import { APPROVAL_ACTION_LABELS } from '@cv/core/approval-presentation'
 import { type KeyboardEvent, useState } from 'react'
 
-type ShellPermission = 'command' | 'retry'
+type ShellPermission = 'command' | 'host'
 
 type ApprovalOptionsProps = {
   options: ApprovalMenuOption[]
@@ -299,7 +299,7 @@ function GrantGroup({ label, details, paths, shellPermission }: GrantGroupProps)
       ? <p className='text-muted-foreground px-2.5 py-1 text-xs'>{details.description}</p>
       : null
   }
-  const description = shellPermission === 'retry'
+  const description = shellPermission === 'host'
     ? outsideSandbox
     : shellPermission === 'command'
     ? 'Run shell command'

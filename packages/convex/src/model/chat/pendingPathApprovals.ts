@@ -1,3 +1,4 @@
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
 import { acceptsExecApproval, pendingExecScript } from '@cv/core/workspace/exec'
@@ -31,7 +32,7 @@ export function pendingPathCall(part: unknown): part is PendingPart {
   if (!call.toolCallId || !call.approval?.id) return false
   const name = call.type.slice(5)
   return isFileTool(name)
-    || (name === ToolNames.SHELL_TOOL_NAME && !(call.input as { retry?: unknown })?.retry)
+    || (name === ToolNames.SHELL_TOOL_NAME && !requestsHostShell(call.input))
 }
 
 function overlaps(part: PendingPart, paths: string[]) {
@@ -84,8 +85,7 @@ export async function queuePathRecheck(
   await patchSegmentParts(ctx, messageId, row, parts)
   await ctx.scheduler.runAfter(0, internal.actions.streams._recheckPaths, args)
   // Actions are at-most-once. A terminated worker must release its prompts too.
-  await ctx.scheduler.runAfter(60_000, internal.streams._finishPathRecheck,
-    args)
+  await ctx.scheduler.runAfter(60_000, internal.streams._finishPathRecheck, args)
 }
 
 function isWaitingForReview(stream: Doc<'streams'>) {

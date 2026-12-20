@@ -247,18 +247,17 @@ export async function deployWithMigrations(
   })
 }
 
-function convexRunEnvironment(config: RunnerConfig) {
-  return {
-    CONVEX_SELF_HOSTED_ADMIN_KEY: config.convexSelfHostedAdminKey ?? '',
-    CONVEX_SELF_HOSTED_URL: config.convexInternalUrl,
-  }
-}
+const releaseStateFunction = 'migrations:_getReleaseState'
 
-function convexRunCommand(functionName: string) {
+function convexRunCommand(config: RunnerConfig, functionName: string) {
   return bunx(
     'convex',
     'run',
     functionName,
+    '--url',
+    config.convexInternalUrl,
+    '--admin-key',
+    config.convexSelfHostedAdminKey ?? '',
     '--typecheck',
     'disable',
     '--codegen',
@@ -270,15 +269,26 @@ async function readDeployedReleaseState(
   config: RunnerConfig,
 ): Promise<SchemaMigrationState | undefined> {
   const result = await commandResult(
-    convexRunCommand('migrations:_getReleaseState'),
-    {
-      cwd: config.convexRoot,
-      env: convexRunEnvironment(config),
-    },
+    convexRunCommand(config, releaseStateFunction),
+    { cwd: config.convexRoot },
   )
-  if (result.exitCode !== 0) return undefined
+  return parseDeployedReleaseState(result)
+}
 
-  const value: unknown = JSON.parse(result.stdout)
+export function parseDeployedReleaseState(
+  result: Awaited<ReturnType<typeof commandResult>>,
+): SchemaMigrationState | undefined {
+  if (result.exitCode !== 0) {
+    if (result.stderr.includes(`Could not find function for '${releaseStateFunction}'`)) {
+      return undefined
+    }
+    throw new Error(`Could not read schema migration state: ${result.stderr.trim()}`)
+  }
+
+  // Convex prints no stdout when the query returns null.
+  const stdout = result.stdout.trim()
+  if (!stdout) return undefined
+  const value: unknown = JSON.parse(stdout)
   if (value === null) return undefined
   if (!isSchemaMigrationState(value)) {
     throw new Error('The deployed schema migration state is invalid')
@@ -300,11 +310,8 @@ function isSchemaMigrationState(value: unknown): value is SchemaMigrationState {
 
 async function completeRelease(config: RunnerConfig) {
   const result = await commandResult(
-    convexRunCommand('migrations:_completeRelease'),
-    {
-      cwd: config.convexRoot,
-      env: convexRunEnvironment(config),
-    },
+    convexRunCommand(config, 'migrations:_completeRelease'),
+    { cwd: config.convexRoot },
   )
   if (result.exitCode !== 0) {
     throw new Error(
@@ -406,21 +413,8 @@ export async function runMigrations(
 ) {
   await manager.run(
     'convex-migrate',
-    bunx(
-      'convex',
-      'run',
-      'migrations:_applyRelease',
-      '--typecheck',
-      'disable',
-      '--codegen',
-      'disable',
-    ),
-    {
-      cwd: config.convexRoot,
-      // `run` has no --url/--admin-key, and the configured self-hosted URL may
-      // be a public origin behind a proxy. Point it at the local backend.
-      env: convexRunEnvironment(config),
-    },
+    convexRunCommand(config, 'migrations:_applyRelease'),
+    { cwd: config.convexRoot },
   )
 }
 

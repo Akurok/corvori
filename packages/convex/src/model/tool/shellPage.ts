@@ -1,27 +1,12 @@
 import type { ShellOutputSnapshot } from '@cv/core/shell/job-protocol'
-import {
-  SHELL_PAGE_CHARS,
-  outputPrefixLength,
-  plainOutputPage,
-} from '@cv/core/shell/output-page'
+import { outputPrefixLength, plainOutputPage, SHELL_PAGE_CHARS } from '@cv/core/shell/output-page'
 import type { ShellOutputSpan, ShellToolOutput } from '@cv/core/types/tools'
 
-import { type ShellStreamEvent, openShellStream, postSidecar } from '../sidecar'
-import type {
-  ShellJobContext,
-  ShellJobOptions,
-  ShellOutputInput,
-} from './shellContracts'
+import { openShellStream, postSidecar, type ShellStreamEvent } from '../sidecar'
+import type { ShellJobContext, ShellJobOptions, ShellOutputInput } from './shellContracts'
 import { raceNextEvent } from './shellDeadlines'
 import { TERM_TAIL_CHARS } from './shellOutput'
-import {
-  HEARTBEAT_MS,
-  POLL_INTERVAL_MS,
-  earliest,
-  isJobNotFound,
-  killQuietly,
-  sleep,
-} from './shellWatch'
+import { earliest, HEARTBEAT_MS, isJobNotFound, killQuietly, POLL_INTERVAL_MS, sleep } from './shellWatch'
 
 type Segment = { start: number; text: string }
 
@@ -69,10 +54,9 @@ function append(state: PageState, text: string, start: number) {
 
   state.offset += chunk.length
   state.length += chunk.length
-  state.full =
-    state.length >= SHELL_PAGE_CHARS ||
-    text.length > chunk.length ||
-    state.offset === stop
+  state.full = state.length >= SHELL_PAGE_CHARS
+    || text.length > chunk.length
+    || state.offset === stop
 }
 
 async function snapshot(
@@ -152,10 +136,10 @@ function pageCanWait(
   deadline: number,
 ) {
   return (
-    !state.full &&
-    !state.ended &&
-    !options.abortSignal?.aborted &&
-    Date.now() < deadline
+    !state.full
+    && !state.ended
+    && !options.abortSignal?.aborted
+    && Date.now() < deadline
   )
 }
 
@@ -261,9 +245,9 @@ function finishPage(
     status,
     exitCode: current.exitCode,
     ...(current.sandboxed && { sandboxed: current.sandboxed }),
+    ...(current.failedSandboxStages
+      && { failedSandboxStages: current.failedSandboxStages }),
     ...(current.sandboxDenials && { sandboxDenials: current.sandboxDenials }),
-    ...(current.retryCwd && { retryCwd: current.retryCwd }),
-    ...(current.retryStage && { retryStage: current.retryStage }),
     text,
     term: current.term,
     termOffset: current.termOffset,
@@ -298,10 +282,9 @@ function createPage(read: PageRead, current: ShellOutputSnapshot): PageState {
     length: 0,
     full: false,
     ended: current.status !== 'running',
-    covered:
-      read.input.offset === undefined
-        ? (read.options.readPosition?.covered ?? [])
-        : [],
+    covered: read.input.offset === undefined
+      ? (read.options.readPosition?.covered ?? [])
+      : [],
   }
 }
 
@@ -323,13 +306,14 @@ async function* readPage(read: PageRead, current: ShellOutputSnapshot) {
 
   append(state, current.chunk, current.bufferStart)
   yield* waitForPage(context, input, options, state, deadline)
-  if (options.abortSignal?.aborted)
+  if (options.abortSignal?.aborted) {
     await abortRead(context, input.jobId, options)
+  }
   trimSurrogate(state, current)
 
   const final = await snapshot(context, input.jobId, state.offset, options, 0)
-  const windowElapsed =
-    options.windowDeadline !== undefined && Date.now() >= options.windowDeadline
+  const windowElapsed = options.windowDeadline !== undefined
+    && Date.now() >= options.windowDeadline
 
   yield windowElapsed
     ? preliminary(input.jobId, state)

@@ -1,4 +1,5 @@
 import type { ApprovalHold } from '@cv/core/approval-presentation'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
 import { acceptsExecApproval, hasRunnableScriptDecision } from '@cv/core/workspace/exec'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
@@ -7,8 +8,8 @@ import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
+import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
 import { projectKey, type ShellPathReview } from '../../lib/tool/shellPathApproval'
-import type { ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
 import { settleRequest } from '../notifications/requests'
@@ -18,7 +19,7 @@ import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolEnabled } from '../tool/selection'
 import { publishReview } from '../workspaceExec/approval'
-import { type ApprovedTool, isShellRetryDecision, rememberAgentApproval, rememberApproval } from './approvalMemory'
+import { type ApprovedTool, rememberAgentApproval, rememberApproval } from './approvalMemory'
 import { recheckChatPaths } from './pendingPathApprovals'
 
 type ApprovalResponse = Pick<
@@ -43,7 +44,7 @@ type ApprovalPart = {
   approvalAgentPaths?: string[]
   approvalPathStatus?: PathApprovalStatus
   approvalSessionRoot?: string
-  approvalRetryReview?: ShellRetryReview
+  approvalHostReview?: ShellHostReview
   approvalShellReview?: ShellPathReview
   approval?: { id?: string; reason?: string; approved?: boolean; note?: string }
 }
@@ -125,6 +126,17 @@ async function rememberToolDecision(
     && (!approved || remember || !approvalId || rememberAgent.agentId !== stream.agentId)
   ) error('This approval option is no longer available', 409)
 
+  const hostRequest = matched.toolName === 'shell' && requestsHostShell(matched.input)
+  if (approved && hostRequest) {
+    const root = session.parent ? await ctx.db.get(session.parent.sessionId) : session
+    if (
+      !approvalId || !matched.hostReview || !root || root.mode === 'plan'
+      || matched.hostReview.workspace !== projectKey(session.workspace)
+    ) {
+      error('This shell access request has changed. Request approval again.', 409)
+    }
+  }
+
   const combined = !!matched.shellAccess?.prefixes.length
   if (!approved || (!remember && !rememberAgent && !combined)) return
   if (combined) {
@@ -134,8 +146,6 @@ async function rememberToolDecision(
       || matched.shellAccess?.workspace !== projectKey(session.workspace)
     ) error('This approval option is no longer available', 409)
   }
-  const retry = isShellRetryDecision(matched)
-  if (retry && !approvalId) error('This approval option is no longer available', 409)
   const agent = await ctx.db.get(stream.agentId)
   const enabled = agent && await sessionToolEnabled(
     ctx,
@@ -145,7 +155,7 @@ async function rememberToolDecision(
     matched.toolName,
   )
   if (!enabled) {
-    if (retry || rememberAgent || combined) {
+    if (hostRequest || rememberAgent || combined) {
       error('This approval option is no longer available', 409)
     }
     return
@@ -204,7 +214,7 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
       pathStatus: typed.approvalPathStatus,
       recheckHold: typed.approvalRecheckHold,
       sessionRoot: typed.approvalSessionRoot,
-      retryReview: typed.approvalRetryReview,
+      hostReview: typed.approvalHostReview,
     }
     const note = args.note?.trim()
     const { approvalRecheck: _checking, ...answered } = typed

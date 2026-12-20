@@ -322,6 +322,7 @@ export const streamSchema = v.object({
   skillContextMessageId: v.optional(v.id('messages')),
   workspaceContextPrepared: v.optional(v.boolean()),
   workspaceContextMessageId: v.optional(v.id('messages')),
+  hostShellClaims: v.optional(v.array(v.string())),
   mcpContextFingerprint: v.optional(v.string()),
   mcpContextMessageId: v.optional(v.id('messages')),
   suppressFollowUp: v.optional(v.boolean()),
@@ -405,3 +406,9 @@ export const saveProviderContinuityArgsValidator = v.object({
 })
 
 export type SaveProviderContinuityArgs = Infer<typeof saveProviderContinuityArgsValidator>
+
+export const claimHostShellArgsValidator = v.object({
+  ...streamExecutionArgsValidator.fields,
+  call: v.object({ id: v.string(), name: v.string(), input: v.any() }),
+  reviewKey: v.string(),
+})

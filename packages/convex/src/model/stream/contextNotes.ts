@@ -10,16 +10,17 @@ import { ownsExecution } from '../stream/execution'
 import { historyUpperBound, latestContextReset, resolveHistoryBoundary } from './historyBoundary'
 import type { RunningStream } from './types'
 
-type ContextType = 'skills' | 'workspace' | 'mcp' | 'capabilities'
+type ContextType = 'skills' | 'workspace' | 'mcp' | 'capabilities' | 'sandbox'
 
 export type ContextNoteFingerprints = {
   contextId: string
   mcp?: string
   workspace?: string
   skills?: string
+  sandbox?: string
 }
 
-const CONTEXT_NOTE_TYPES = ['mcp', 'workspace', 'skills'] as const
+const CONTEXT_NOTE_TYPES = ['mcp', 'workspace', 'skills', 'sandbox'] as const
 type CachedContextType = (typeof CONTEXT_NOTE_TYPES)[number]
 
 const WORKSPACE_CHANGE_GUIDANCE =
@@ -43,12 +44,14 @@ export async function prepareContextNote(
 
   const previous = force ? null : await latestContext(ctx, stream, type, args.contextId)
   const unchanged = matchesContext(previous, stream.agentId, args.fingerprint)
-  if (args.contextId && unchanged) return true
+  if ((args.contextId || type === 'sandbox') && unchanged) return true
 
   const content = contextNoteContent(args.content, type, previous)
   const noteId = unchanged
     ? undefined
     : await insertContextNote(ctx, stream, { ...args, content }, type)
+
+  if (type === 'sandbox') return true
 
   await ctx.db.patch(stream._id, {
     ...contextPatch(type, args.fingerprint, noteId),
@@ -65,6 +68,7 @@ function contextPrepared(
   args: PrepareContextNoteArgs,
   type: ContextType,
 ) {
+  if (type === 'sandbox') return false
   if (type === 'mcp') return stream.mcpContextFingerprint === args.fingerprint
   return type === 'skills'
     ? stream.skillContextPrepared
@@ -73,7 +77,7 @@ function contextPrepared(
 }
 
 function contextPatch(
-  type: ContextType,
+  type: Exclude<ContextType, 'sandbox'>,
   fingerprint: string,
   noteId?: Id<'messages'>,
 ) {
@@ -168,7 +172,7 @@ export async function insertAnchoredNote(
         ...extra,
         anchorPartCount,
         anchorMessageId: stream.state.processingMessageId,
-        ...((type === 'mode' || type === 'capabilities') && {
+        ...((type === 'mode' || type === 'capabilities' || type === 'sandbox') && {
           anchorVersion: anchor?.selectedVersion,
         }),
       },
@@ -226,10 +230,11 @@ async function latestContext(
   stream: Doc<'streams'>,
   type: ContextType,
   contextId?: string,
-  resetAt?: number,
+  boundary?: Awaited<ReturnType<typeof resolveHistoryBoundary>>,
 ) {
+  if (type === 'sandbox') return latestSandboxContext(ctx, stream, contextId, boundary)
   if (contextId) {
-    const after = resetAt
+    const after = boundary?.resetAt
       ?? (await latestContextReset(ctx, stream.sessionId, historyUpperBound(stream)))
         ?._creationTime
       ?? 0
@@ -252,7 +257,7 @@ async function latestContext(
       .first()
   }
 
-  const { floor, upper } = await resolveHistoryBoundary(ctx, stream)
+  const { floor, upper } = boundary ?? await resolveHistoryBoundary(ctx, stream)
   if (floor >= upper) return null
 
   return ctx.db
@@ -270,20 +275,50 @@ async function latestContext(
     .first()
 }
 
+/** Uses the same history boundary and version rules as provider history. */
+async function latestSandboxContext(
+  ctx: QueryCtx,
+  stream: Doc<'streams'>,
+  contextId?: string,
+  boundary?: Awaited<ReturnType<typeof resolveHistoryBoundary>>,
+) {
+  const { floor, upper } = boundary ?? await resolveHistoryBoundary(ctx, stream)
+  const notes = ctx.db.query('messages')
+    .withIndex('by_sessionId_type_status', q =>
+      q
+        .eq('sessionId', stream.sessionId)
+        .eq('type', 'sandbox')
+        .eq('status', 'done')
+        .gt('_creationTime', floor))
+    .filter(q =>
+      q.and(
+        q.eq(q.field('contextEligible'), true),
+        q.eq(q.field('sender.id'), stream.agentId),
+        q.eq(q.field('extra.contextId'), contextId),
+        q.or(
+          q.lte(q.field('_creationTime'), upper),
+          q.eq(q.field('extra.anchorMessageId'), stream.state.processingMessageId),
+        ),
+      )
+    )
+    .order('desc')
+  for await (const note of notes) {
+    if (await contextNoteMatchesVersion(ctx, note)) return note
+  }
+  return null
+}
+
 /** Reads the latest context-note fingerprints for a warm contextId in parallel. */
 export async function latestContextFingerprints(
   ctx: QueryCtx,
   stream: Doc<'streams'>,
   contextId: string,
-  preloadedResetAt?: number,
+  boundary?: Awaited<ReturnType<typeof resolveHistoryBoundary>>,
 ): Promise<ContextNoteFingerprints> {
-  const resetAt = preloadedResetAt
-    ?? (await latestContextReset(ctx, stream.sessionId, historyUpperBound(stream)))
-      ?._creationTime
-    ?? 0
-  const [mcp, workspace, skills] = await Promise.all(
+  const current = boundary ?? await resolveHistoryBoundary(ctx, stream)
+  const [mcp, workspace, skills, sandbox] = await Promise.all(
     CONTEXT_NOTE_TYPES.map((type) =>
-      latestContext(ctx, stream, type, contextId, resetAt)
+      latestContext(ctx, stream, type, contextId, current)
     ),
   )
   return {
@@ -291,6 +326,7 @@ export async function latestContextFingerprints(
     mcp: contextFingerprint(mcp, stream.agentId),
     workspace: contextFingerprint(workspace, stream.agentId),
     skills: contextFingerprint(skills, stream.agentId),
+    sandbox: contextFingerprint(sandbox, stream.agentId),
   }
 }
 
@@ -314,6 +350,7 @@ export function contextNoteUnchanged(
   if (contextId) {
     return cached?.contextId === contextId && cached[type] === fingerprint
   }
+  if (type === 'sandbox') return false
   if (type === 'mcp') return stream.mcpContextFingerprint === fingerprint
   if (type === 'skills') {
     return Boolean(stream.skillContextPrepared)
@@ -352,4 +389,11 @@ export async function prepareMcpContext(
   args: PrepareContextNoteArgs,
 ) {
   return prepareContextNote(ctx, args, 'mcp')
+}
+
+export async function prepareSandboxContext(
+  ctx: MutationCtx,
+  args: PrepareContextNoteArgs,
+) {
+  return prepareContextNote(ctx, args, 'sandbox')
 }

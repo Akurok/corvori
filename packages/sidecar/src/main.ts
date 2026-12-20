@@ -34,7 +34,7 @@ import { lockSchema, lockWorkspaces, unlockWorkspaces, validateSources, validate
 import { resolveAliases, resolveAliasesSchema } from './mcp/workspace/resolve-aliases'
 import { cancelChatGPTSignIn, chatGPTModels, chatGPTResponses, chatGPTStatus, disconnectChatGPT, startChatGPTSignIn } from './providers/openai/handlers'
 import { sessionFileRoutes } from './session-files/routes'
-import { backgroundShell, checkSandboxLaunch, inspectShellRetry, killSessionShell, killShell, listShell, pollShell, resizeShell, shellInfo, shellStdin, startSandboxShell, startShell, streamShell } from './shell/handlers'
+import { backgroundShell, checkSandboxLaunch, killSessionShell, killShell, listShell, pollShell, resizeShell, reviewHostShell, shellInfo, shellStdin, startSandboxShell, startShell, streamShell } from './shell/handlers'
 import { killAllShellJobs } from './shell/registry'
 import { shutdownSidecar } from './shutdown'
 import { toolkitRoutes } from './toolkits/routes'
@@ -74,9 +74,9 @@ export function createApp(authenticate: MiddlewareHandler) {
 
   app.get('/shell/info', shellInfo)
   app.post('/shell/start', startShell)
+  app.post('/shell/host/review', reviewHostShell)
   app.post('/shell/sandbox/check', checkSandboxLaunch)
   app.post('/shell/sandbox/start', startSandboxShell)
-  app.post('/shell/retry/check', inspectShellRetry)
   app.post('/shell/poll', pollShell)
   app.get('/shell/stream', streamShell)
   app.post('/shell/stdin', shellStdin)

@@ -1,4 +1,4 @@
-import type { ShellRetry, ShellRetryDetails } from './retry'
+import type { ShellDiagnostics } from './diagnostics'
 
 export type PipelineEngine = {
   name: string
@@ -8,7 +8,7 @@ export type PipelineEngine = {
 }
 
 export const MIXED_PIPELINE_VERSION = 1
-export const STAGE_RETRY_VERSION = 1
+export const SHELL_STAGE_DIAGNOSTICS_VERSION = 1
 
 export type SandboxLaunchCheck =
   | { ready: true }
@@ -38,8 +38,7 @@ export type StartShellJobInput = {
   allowSandboxNetworkAccess?: true
   mixedPipelinePrefixes?: string[]
   trackShellStages?: true
-  retry?: ShellRetry
-  /** An explicit one-time directory grant that may follow this job's retry. */
+  /** An explicit one-time directory grant for this launch. */
   oneTimeCwd?: string
   command: string
   cwd: string
@@ -57,7 +56,6 @@ export type StartShellJobInput = {
 }
 
 export type ShellJobSummary = {
-  retryOf?: string
   agentId?: string
   homeId?: string
   jobId: string
@@ -75,9 +73,8 @@ export type ShellJobSummary = {
   mode: PtyMode
 }
 
-export type PollResult = ShellRetryDetails & {
+export type PollResult = ShellDiagnostics & {
   sandboxed?: true
-  retryShell?: { path: string; interactive?: true }
   chunk: string
   nextOffset: number
   bufferStart: number
@@ -100,6 +97,6 @@ export type ShellStreamEvent =
   | { type: 'chunk'; text: string; nextOffset: number }
   | { type: 'meta'; background: boolean; waiting: boolean }
   | (
-    & { type: 'end'; status: ShellJobStatus; exitCode: number | null }
-    & ShellRetryDetails
+    & { type: 'end'; status: ShellJobStatus; exitCode: number | null; sandboxed?: true }
+    & ShellDiagnostics
   )

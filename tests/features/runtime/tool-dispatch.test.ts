@@ -210,6 +210,7 @@ test('advertises and validates the renamed shell arguments for direct calls', as
     'cmd',
     'cwd',
     'desc',
+    'sandbox',
     'wait',
   ])
   expect(Object.keys(output.inputSchema.properties ?? {}).sort()).toEqual([
@@ -238,14 +239,16 @@ test('advertises and validates the renamed shell arguments for direct calls', as
       state: 'output-available',
     }),
   )
-  const oldShell = await run(runtime, 'shell', {
-    command: 'pwd',
-    wait_seconds: 0,
-    description: 'Print the working directory',
-  })
-  expect(oldShell.message.parts).toContainEqual(
-    expect.objectContaining({ type: 'tool-shell', state: 'output-error' }),
-  )
+  const invalidShellInputs = [
+    { command: 'pwd', wait_seconds: 0, description: 'Print the working directory' },
+    { cmd: 'pwd', retry: { jobId: '1' } },
+  ]
+  for (const input of invalidShellInputs) {
+    const invalid = await run(runtime, 'shell', input)
+    expect(invalid.message.parts).toContainEqual(
+      expect.objectContaining({ type: 'tool-shell', state: 'output-error' }),
+    )
+  }
   const oldRead = await run(runtime, 'shell_output', {
     jobId: '1',
     wait_seconds: 0,

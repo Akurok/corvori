@@ -23,7 +23,7 @@ export type ShellDirectoryInput = {
 export async function inspectShellDirectory(input: ShellDirectoryInput) {
   const path = input.cwd ?? defaultShellDirectory(input.workspace)
   const context = input.workspace
-  // Retry metadata reports the managed root as an absolute path.
+  // Keep absolute references to the managed session root in session scope.
   const fromSession = context?.sessionFiles && !parseScopedPath(path).explicit
     && (context.agentOnly
       || (isAbsolute(path) && path === sessionDirectory(input.sessionId)))

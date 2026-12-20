@@ -11,7 +11,7 @@ import { lazy, type RefObject, Suspense, useRef } from 'react'
 import { SHELL_TOOL_NAME } from '@cv/core/tool-names'
 import { Button, Code, RippleButton, T } from '../../ui'
 import { Command } from '../../ui/command'
-import { ApprovalPathDetails, SandboxDenialDetails } from './approval-evidence'
+import { ApprovalPathDetails } from './approval-evidence'
 import { ApprovalOptions } from './approval-options'
 
 const ComposerEditor = lazy(() =>
@@ -38,7 +38,7 @@ export function ToolApprovalPicker({
   const noteRef = useRef<HTMLDivElement>(null)
 
   const {
-    retry,
+    hostRequest,
     prefixes,
     toolName,
     description,
@@ -51,7 +51,7 @@ export function ToolApprovalPicker({
   } = useToolApprovalPicker({ request, onAbort, childApproval })
 
   const cwd = toolName === SHELL_TOOL_NAME
-    ? (part.input as { cwd?: unknown } | undefined)?.cwd
+    ? part.approvalHostReview?.cwd ?? (part.input as { cwd?: unknown } | undefined)?.cwd
     : undefined
   const sessionRoot = part.approvalSessionRoot
   const paths = part.approvalPaths?.map(path => aliasSessionPath(path, sessionRoot))
@@ -60,11 +60,10 @@ export function ToolApprovalPicker({
     : undefined
   const singleShellPath = shellPaths?.length === 1 ? shellPaths[0] : undefined
   const displayCwd = typeof cwd === 'string' && cwd.trim()
-    ? aliasSessionPath(cwd, sessionRoot)
+    ? hostRequest ? cwd : aliasSessionPath(cwd, sessionRoot)
     : undefined
-  const stage = retry && part.approvalRetryReview?.stage
   const shellPermission = toolName === SHELL_TOOL_NAME && hold !== 'paths'
-    ? retry ? 'retry' : 'command'
+    ? hostRequest ? 'host' : 'command'
     : undefined
 
   const {
@@ -110,7 +109,9 @@ export function ToolApprovalPicker({
             <div className='text-sm'>
               <span className='text-muted-foreground ml-1'>Approve:</span>{' '}
               <span className='text-foreground font-medium'>
-                {toolDisplayName(toolName, part.input, part.title)}
+                {hostRequest
+                  ? 'Run outside the sandbox'
+                  : toolDisplayName(toolName, part.input, part.title)}
               </span>
             </div>
             {onHide && (
@@ -142,38 +143,10 @@ export function ToolApprovalPicker({
               {description}
             </div>
           )}
-          {retry && !!part.sandboxDenials?.length && (
-            <SandboxDenialDetails
-              denials={part.sandboxDenials}
-              sessionRoot={sessionRoot}
-            />
-          )}
           <T.hr className='mx-auto w-[calc(100%-(var(--spacing)*2.5))]' />
-          {stage
-            ? (
-              <div className='space-y-1 px-2'>
-                <div className='text-muted-foreground text-xs'>
-                  Run stage {stage.index + 1} outside the sandbox
-                </div>
-                <Code
-                  text={stage.command.trimEnd()}
-                  language='shell'
-                  innerClassName='max-h-24 py-0 border-0'
-                  noLoadingIndicator
-                  wordWrap
-                />
-                <div className='text-muted-foreground text-xs'>
-                  {stage.operator === '|'
-                    ? 'The pipeline will run again.'
-                    : 'The chain will resume at this command.'}
-                </div>
-              </div>
-            )
-            : hold && !shellPaths && (
-              <div className='text-muted-foreground ml-2 text-xs'>
-                {HOLD_HINTS[hold]}
-              </div>
-            )}
+          {hold && !shellPaths && (
+            <div className='text-muted-foreground ml-2 text-xs'>{HOLD_HINTS[hold]}</div>
+          )}
           {singleShellPath
             ? (
               <p className='text-muted-foreground ml-2 text-xs'>

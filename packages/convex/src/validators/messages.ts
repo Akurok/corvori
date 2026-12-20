@@ -32,6 +32,7 @@ export const messageTypeValidator = v.union(
   v.literal('skills'),
   v.literal('mcp'),
   v.literal('capabilities'),
+  v.literal('sandbox'),
   v.literal('command'),
   v.literal('mode'),
   v.literal('presence'),

@@ -32,29 +32,14 @@ export function rankShellDenials(denials: readonly ShellDenial[]) {
   return [...denials].sort((a, b) => denialRank(a) - denialRank(b))
 }
 
-export type ShellRetry = { jobId: string }
-
-export type ShellRetryStage = {
+export type ShellFailedStage = {
   command: string
   index: number
   operator: '|' | '&&'
   exitCode: number
 }
 
-export type ShellRetryDetails = {
+export type ShellDiagnostics = {
   sandboxDenials?: ShellDenial[]
-  retryCwd?: string
-  retryStage?: ShellRetryStage
-}
-
-/** Read the one-time retry from a shell tool input. */
-export function shellRetry(input: unknown) {
-  const retry = (input as { retry?: Partial<ShellRetry> } | null)?.retry
-  if (typeof retry?.jobId !== 'string' || Object.keys(retry).length !== 1) {
-    return
-  }
-  return {
-    jobId: retry.jobId,
-    label: 'Run outside the sandbox',
-  }
+  failedSandboxStages?: ShellFailedStage[]
 }

@@ -298,6 +298,7 @@ export async function publishStepToolContext(
     runtime?.frozen.contextId,
     availability,
     personalWorkspaceResolved,
+    runtime?.shellPolicy,
   )
 }
 

@@ -1,4 +1,4 @@
-import { shellRetry } from '@cv/core/shell/retry'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ToolExecutionOptions, ToolSet } from 'ai'
 
@@ -38,10 +38,10 @@ export function guardFilesystemTool(
         options.execution,
       )
       const pathApproved = toolCallId && workspace?.pathApprovedCalls?.has(toolCallId)
-      const retry = name === ToolNames.SHELL_TOOL_NAME && shellRetry(input)
+      const hostRequest = name === ToolNames.SHELL_TOOL_NAME && requestsHostShell(input)
       const bound = workspace?.workspace
 
-      if (pathApproved && bound?.agentHome) {
+      if ((pathApproved || hostRequest) && bound?.agentHome) {
         const home = bound.agentHome
         const homeChanged = home.path !== live.agent.home?.path
           || home.revision !== live.agent.home?.revision
@@ -49,13 +49,12 @@ export function guardFilesystemTool(
           throw new ToolError('The personal folder changed after path approval')
         }
       }
-      if (pathApproved || retry) {
+      if (pathApproved || hostRequest) {
         const projectChanged = live.workspace?.folderId !== bound?.folderId
-          || ((retry || bound?.folderId) && live.workspace?.revision !== bound?.revision)
+          || ((hostRequest || bound?.folderId)
+            && live.workspace?.revision !== bound?.revision)
         if (projectChanged) {
-          throw new ToolError(retry
-            ? 'The workspace changed while the retry was pending'
-            : 'The workspace changed after path approval')
+          throw new ToolError('The workspace changed after approval')
         }
       }
     }

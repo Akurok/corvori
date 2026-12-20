@@ -61,6 +61,8 @@ export type ToolBuildOptions = {
   invokedBy?: Id<'users'>
   execution?: StreamExecutionArgs
   pathApprovedCalls?: ReadonlySet<string>
+  shellHostReviews?: WorkspaceToolContext['shellHostReviews']
+  shellPolicy?: WorkspaceToolContext['shellPolicy']
   shellPathReviews?: WorkspaceToolContext['shellPathReviews']
   taskInvocation?: boolean
   shellWindowDeadline?: number
@@ -115,6 +117,15 @@ export async function getEnabledTools(
       approvals,
       taskApprovals,
       pathApprovedCalls: options?.pathApprovedCalls,
+      claimHostShell: ctx && execution
+        ? (call, reviewKey) => ctx.runMutation(internal.streams._claimHostShell, {
+          ...execution,
+          call,
+          reviewKey,
+        })
+        : undefined,
+      shellHostReviews: options?.shellHostReviews,
+      shellPolicy: options?.shellPolicy,
       shellPathReviews: options?.shellPathReviews,
       pathPolicy: executionApprovals,
       manuallyApproved: executionApprovals

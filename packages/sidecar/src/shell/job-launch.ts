@@ -10,12 +10,13 @@ import { BOUNDARY_FAILURE, powerShellPipeline } from './powershell/pipeline'
 import { type ShellJobProcess, spawnJob } from './pty'
 import { windowsDockerFallback } from './sandbox/docker-preview'
 import { preparePreview, type SandboxPreview } from './sandbox/preview'
-import { replayStagePlan, type ScopedShellRetry, type StagePlan, type StageResults } from './stage-retry'
+import { type StagePlan, type StageResults } from './stage-diagnostics'
 import { shellPath, withBoundSessionDir } from './system-shell'
 
-type JobSandbox = Pick<SandboxPreview, 'backend' | 'cleanup' | 'publish'> & {
+type JobSandbox = Pick<SandboxPreview, 'cleanup' | 'publish'> & {
   tags: string[]
-  canRetry?: () => boolean
+  failedInSandbox?: () => boolean
+  ran?: () => boolean
   stageResults?: StageResults
 }
 
@@ -36,7 +37,6 @@ type LaunchOptions = {
   qualifying?: PipelineEngine
   signal?: AbortSignal
   trackStage?: (pid: number) => Promise<void>
-  retryStage?: ScopedShellRetry
 }
 
 async function requestedSplit(
@@ -49,7 +49,7 @@ async function requestedSplit(
   ) {
     return
   }
-  if (input.readOnlyWorkspace || input.retry || input.allowInteractiveShells) {
+  if (input.readOnlyWorkspace || input.allowInteractiveShells) {
     return
   }
   if (windowsDockerFallback()) {
@@ -70,7 +70,12 @@ async function requestedSplit(
     const stages = await powerShellPipeline(engine.path, engine.version, input.command,
       grants, runtime, engine.nativeBytePipes)
     if (stages) {
-      return { shell: engine.path, stages, boundaryFailure: BOUNDARY_FAILURE }
+      return {
+        shell: engine.path,
+        stages,
+        boundaryFailure: BOUNDARY_FAILURE,
+        tracked: { stages, operator: '|', engine },
+      }
     }
     return
   }
@@ -86,8 +91,8 @@ async function requestedSplit(
   if (input.trackShellStages && process.platform !== 'win32') {
     const literal = literalShellStages(input.command, grants, shell)
     if (!literal || literal.stages.every(stage => stage.host)) return
-    const tracked = { ...literal, shell, start: 0, engine }
-    return { ...tracked, tracked }
+    const { stages, operator } = literal
+    return { shell, stages, operator, tracked: { stages, operator, engine } }
   }
 
   const plan = mixedShellStages(input.command, grants, shell)
@@ -109,13 +114,11 @@ async function launchSplit(
 ): Promise<LaunchedJob> {
   const previews: SandboxPreview[] = []
   const tags: string[] = []
-  const start = plan.tracked?.start ?? 0
   const stageResults: StageResults | undefined = plan.tracked && {
     plan: plan.tracked,
     exits: new Map(),
     closedPipes: new Set(),
     tags: new Map(),
-    denials: [],
   }
   const cleanup = async () => {
     const results = await Promise.allSettled(
@@ -126,9 +129,8 @@ async function launchSplit(
     }
   }
 
-  const stages = plan.stages.slice(start)
-  const prepare = stages.map((stage, relativeIndex) => async () => {
-    const index = start + relativeIndex
+  const stages = plan.stages
+  const prepare = stages.map((stage, index) => async () => {
     if (plan.operator === '&&' && index > 0) {
       const cwd = await realpath(input.cwd)
       if (cwd !== input.cwd) {
@@ -159,17 +161,25 @@ async function launchSplit(
   try {
     if (plan.operator === '&&') {
       let failedInSandbox = false
+      let ran = false
       const proc = await spawnSequence(prepare, {
         signal,
         trackStage,
         onStageExit: (index, code) => {
-          const position = index + start
-          stageResults?.exits.set(position, code)
-          failedInSandbox = code !== null && code !== 0 && !plan.stages[position]!.host
+          stageResults?.exits.set(index, code)
+          const sandboxed = !plan.stages[index]!.host
+          ran ||= sandboxed
+          failedInSandbox = code !== null && code !== 0 && sandboxed
         },
       })
       const sandbox = stages.some(stage => !stage.host)
-        ? { tags, cleanup, stageResults, canRetry: () => failedInSandbox }
+        ? {
+          tags,
+          cleanup,
+          stageResults,
+          failedInSandbox: () => failedInSandbox,
+          ran: () => ran,
+        }
         : undefined
       return { proc, sandbox }
     }
@@ -199,23 +209,10 @@ export async function launchShellJob(
   options: LaunchOptions = {},
 ): Promise<LaunchedJob> {
   const workspaceRoots = [...new Set(roots)]
-  if (options.retryStage) {
-    const tracked = replayStagePlan(options.retryStage, input.mixedPipelinePrefixes)
-    if (tracked.engine) {
-      const current = await pipelineEngine(tracked.shell, [
-        ...workspaceRoots,
-        ...(input.grantedPaths ?? []),
-      ])
-      if (current !== tracked.engine) {
-        throw new Error('The original pipeline shell has changed')
-      }
-    }
-    return launchSplit(input, workspaceRoots, { ...tracked, tracked }, options)
-  }
   const plan = await requestedSplit(input, workspaceRoots, options.qualifying)
   if (plan) return launchSplit(input, workspaceRoots, plan, options)
 
-  const preview = input.sandbox && !input.retry
+  const preview = input.sandbox
     ? await preparePreview(input, workspaceRoots)
     : undefined
 

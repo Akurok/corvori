@@ -12,7 +12,7 @@ import { getMode } from '@cv/convex/model/session/sessionQueries'
 import { assignedSkillAccess, prepareSkillContext, projectSkillAccess } from '@cv/convex/model/skills/context'
 import { assignments } from '@cv/convex/model/skills/endpoints'
 import { prepareCapabilities } from '@cv/convex/model/stream/capabilities'
-import { prepareMcpContext, prepareWorkspaceContext } from '@cv/convex/model/stream/contextNotes'
+import { prepareMcpContext, prepareSandboxContext, prepareWorkspaceContext } from '@cv/convex/model/stream/contextNotes'
 import { prepare } from '@cv/convex/model/stream/engineSetup'
 import { _getStepModel } from '@cv/convex/model/stream/modelSettings'
 import { _getProviderHistorySnapshot } from '@cv/convex/model/stream/providerHistory'
@@ -232,6 +232,9 @@ export function skillRequests(root: string) {
       if (getFunctionName(reference) === 'streams:_prepareMcpContext') {
         return prepareMcpContext(fixture.ctx, args as PrepareContextNoteArgs)
       }
+      if (getFunctionName(reference) === 'streams:_prepareSandboxContext') {
+        return prepareSandboxContext(fixture.ctx, args as PrepareContextNoteArgs)
+      }
       if (getFunctionName(reference) === 'streams:_prepareWorkspaceContext') {
         return prepareWorkspaceContext(
           fixture.ctx,
@@ -311,6 +314,11 @@ export function skillRequests(root: string) {
     return prepare(action, execution)
   }
 
+  const sandbox = {
+    platform: 'linux',
+    automaticShellExecution: false,
+    backend: undefined as string | undefined,
+  }
   const originalFetch = globalThis.fetch
   const secret = process.env.SIDECAR_SECRET
   process.env.SIDECAR_SECRET = 'fixture-secret'
@@ -328,8 +336,8 @@ export function skillRequests(root: string) {
     if (String(url).endsWith('/eval/operations/acknowledge')) {
       return Response.json({ ok: true })
     }
-    if (String(url).endsWith('/shell/info')) {
-      return Response.json({ shell: '/bin/bash' })
+    if (new URL(String(url)).pathname === '/shell/info') {
+      return Response.json({ shell: '/bin/bash', selectedShell: '/bin/bash', sandbox })
     }
     if (String(url).endsWith('/checkpoints/begin')) {
       return Response.json({ queued: false })
@@ -388,6 +396,8 @@ export function skillRequests(root: string) {
     ...fixture,
     folder,
     agent,
+    sandbox,
+    session,
     action,
     execution,
     nextTurn,

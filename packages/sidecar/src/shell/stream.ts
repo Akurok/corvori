@@ -33,7 +33,7 @@ export async function pumpShellJobStream(
     if (!registered || status !== 'running') {
       await sse.writeSSE({
         event: 'end',
-        data: JSON.stringify({ status, exitCode, ...stream.retry }),
+        data: JSON.stringify({ status, exitCode, ...stream.diagnostics }),
       })
       return
     }

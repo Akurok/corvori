@@ -1,5 +1,5 @@
 import { mcpExecutionAlias } from './mcp-tool-selection'
-import { shellRetry, type ShellRetryStage } from './shell/retry'
+import { requestsHostShell } from './shell/access-request'
 import * as ToolNames from './tool-names'
 import type { RememberScope } from './types/tools'
 
@@ -10,12 +10,12 @@ export type ApprovalHold =
   | 'paths'
   | 'analysis'
   | 'sandbox'
-  | 'retry'
+  | 'host'
   | null
 
 export const HOLD_HINTS: Record<NonNullable<ApprovalHold>, string> = {
   sandbox: 'The sandbox could not verify this command.',
-  retry: 'Allowing this command will run it outside the sandbox.',
+  host: 'Allowing this command will run it outside the sandbox.',
   forbidden: 'This command is trying to access a forbidden path.',
   plan: 'Plan mode requires read-only operations.',
   paths: 'This accesses git-ignored files or paths outside the workspace.',
@@ -82,16 +82,13 @@ export function summarizeInput(toolName: string, input: unknown): string {
 export function approvalSummary(
   toolName: string,
   input: unknown,
-  stage?: ShellRetryStage,
+  resolvedCwd?: string,
 ): string {
-  const retry = toolName === ToolNames.SHELL_TOOL_NAME ? shellRetry(input) : undefined
-  if (retry) {
-    const scope = stage
-      ? `Stage ${stage.index + 1} · ${stage.command.trimEnd()}`
-      : HOLD_HINTS.retry
-    return `${retry.label} · Job ${retry.jobId}. ${scope} Agent’s reason: ${
-      getDescription(input) ?? ''
-    }`
+  if (toolName === ToolNames.SHELL_TOOL_NAME && requestsHostShell(input)) {
+    const command = getCommand(input)
+    const reason = getDescription(input)
+    return ['Run outside the sandbox', command, resolvedCwd, reason]
+      .filter(Boolean).join(' · ')
   }
   if (toolName === ToolNames.SHELL_TOOL_NAME) {
     return getDescription(input) ?? 'Run a shell command'

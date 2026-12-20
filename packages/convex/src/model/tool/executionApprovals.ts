@@ -1,12 +1,17 @@
+import { normalizeToolDescription } from '@cv/core/approval-presentation'
 import { stableStringify } from '@cv/core/stable-json'
+import { SHELL_TOOL_NAME } from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
 
 import type { Doc } from '../../_generated/dataModel'
-import type { QueryCtx } from '../../_generated/server'
+import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { minRole } from '../../lib/roles'
+import { sharedSessionId } from '../../lib/subagent'
 import { mergeToolApprovals } from '../../lib/tool/approval'
+import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
 import type { ShellPathAccess } from '../../lib/tool/shellPathApproval'
+import { projectKey } from '../../lib/tool/shellPathApproval'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { getProcessingSegmentRow } from '../messageContents'
 import { getSessionWithWorkspace, workspaceKey } from '../session/folderContext'
@@ -19,6 +24,7 @@ export type ExecutionApprovals = {
   taskApprovalRevision?: number
   manuallyApproved?: boolean
   shellAccess?: ShellPathAccess
+  shellHostReview?: ShellHostReview
 }
 
 export type FilesystemCall = { id: string; name: string; input: unknown }
@@ -38,8 +44,8 @@ async function activeTaskPolicy(ctx: QueryCtx, stream: Doc<'streams'>) {
     return
   }
   if (
-    task.activeRunId !== run._id ||
-    task.approvalRevision !== run.approvalRevision
+    task.activeRunId !== run._id
+    || task.approvalRevision !== run.approvalRevision
   ) {
     return
   }
@@ -55,8 +61,8 @@ async function activeTaskPolicy(ctx: QueryCtx, stream: Doc<'streams'>) {
     return
   }
   if (
-    session.ownerId !== task.ownerId ||
-    session.activeAgentId !== task.agentId
+    session.ownerId !== task.ownerId
+    || session.activeAgentId !== task.agentId
   ) {
     return
   }
@@ -64,8 +70,8 @@ async function activeTaskPolicy(ctx: QueryCtx, stream: Doc<'streams'>) {
     return
   }
   if (
-    session.folderId !== task.folderId ||
-    task.approvalWorkspaceKey !== workspaceKey(session.workspace)
+    session.folderId !== task.folderId
+    || task.approvalWorkspaceKey !== workspaceKey(session.workspace)
   ) {
     return
   }
@@ -87,6 +93,7 @@ async function manualApproval(
       state?: string
       approval?: { approved?: boolean; source?: string }
       shellAccess?: ShellPathAccess
+      approvalHostReview?: ShellHostReview
     }
     if (
       saved?.toolCallId === call.id
@@ -94,7 +101,9 @@ async function manualApproval(
       && saved.state === 'approval-responded'
       && saved.approval?.approved === true
       && saved.approval.source !== 'path'
-      && stableStringify(saved.input) === stableStringify(call.input)
+      && stableStringify(call.name === SHELL_TOOL_NAME
+        ? normalizeToolDescription(saved.input)
+        : saved.input) === stableStringify(call.input)
     ) return saved
   }
 }
@@ -113,6 +122,7 @@ export async function executionApprovals(
   return {
     ...await streamApprovalPolicy(ctx, stream),
     manuallyApproved: args.call ? !!manual : undefined,
+    ...(manual?.approvalHostReview && { shellHostReview: manual.approvalHostReview }),
     ...(manual?.shellAccess && { shellAccess: manual.shellAccess }),
   }
 }
@@ -137,4 +147,29 @@ export async function streamApprovalPolicy(
     sessionPaths: session.paths ?? [],
     taskApprovalRevision: policy?.revision,
   }
+}
+
+/** Spends an explicit host decision before contacting the sidecar. */
+export async function claimHostShell(
+  ctx: MutationCtx,
+  args: StreamExecutionArgs & { call: FilesystemCall; reviewKey: string },
+) {
+  const stream = await ctx.db.get(args.streamId)
+  if (!ownsExecution(stream, args) || args.call.name !== SHELL_TOOL_NAME) return false
+  const spent = stream.hostShellClaims ?? []
+  if (spent.includes(args.call.id)) return false
+  const decision = await manualApproval(ctx, stream, args.call)
+  const review = decision?.approvalHostReview
+  if (review?.key !== args.reviewKey || decision?.shellAccess) return false
+
+  const session = await getSessionWithWorkspace(ctx, stream.sessionId)
+  const root = session?.parent ? await ctx.db.get(sharedSessionId(session)) : session
+  if (
+    !root || session?.contextLock || root.mode === 'plan'
+    || review.workspace !== projectKey(session?.workspace)
+  ) {
+    return false
+  }
+  await ctx.db.patch(stream._id, { hostShellClaims: [...spent, args.call.id] })
+  return true
 }

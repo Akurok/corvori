@@ -1,12 +1,11 @@
 import type { Doc } from '@cv/convex/_generated/dataModel'
-import { exactShellKey } from '@cv/convex/lib/tool/shellRetryApproval'
+import { exactShellKey } from '@cv/convex/lib/tool/shellHostApproval'
 import { approveTool } from '@cv/convex/model/chat/approvals'
 import { markRead, notifyQuestions, notifyToolApprovals } from '@cv/convex/model/notifications/records'
 import { getPermissions } from '@cv/convex/model/session/sessionQueries'
 import { revokeApproval } from '@cv/convex/model/session/sessionSettings'
 import { getApprovals, getState } from '@cv/convex/model/session/state'
-import { streamApprovalPolicy } from '@cv/convex/model/tool/executionApprovals'
-import type { ShellRetryStage } from '@cv/core/shell/retry'
+import { claimHostShell, executionApprovals } from '@cv/convex/model/tool/executionApprovals'
 import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
 import * as ToolNames from '@cv/core/tool-names'
 import { describe, expect, test } from 'bun:test'
@@ -99,18 +98,23 @@ function setup(child = false) {
   return { ...fake, stream, notification, content, session, state }
 }
 
-async function retryRequest(
+async function hostRequest(
   command: string,
   child = false,
-  stage?: ShellRetryStage,
 ) {
   const fixture = setup(child)
   const shell = '/bin/bash'
   const exactKey = await exactShellKey(command, shell)
   for (const part of fixture.content.parts) {
     Object.assign(part, {
-      input: { ...part.input, cmd: command, retry: { jobId: '1' } },
-      approvalRetryReview: { shell, exactKey, ...(stage && { stage }) },
+      input: { ...part.input, cmd: command, sandbox: false },
+      approvalHostReview: {
+        shell,
+        exactKey,
+        key: 'fixture-review',
+        cwd: '/workspace-a',
+        workspace: '[]',
+      },
     })
   }
   return { ...fixture, exactKey }
@@ -134,30 +138,6 @@ const permanentDecision = {
 }
 
 describe('permanent agent approvals', () => {
-  test('saves checked retry prefixes to the running agent for future chats', async () => {
-    const { ctx, byId, stream, state, content } = await retryRequest(
-      'npm view react | head',
-      true,
-      { command: 'npm view react ', index: 0, operator: '|', exitCode: 1 },
-    )
-    Object.assign(byId.get('agent')!, { autoApprove: { shell: ['git status'] } })
-    await approveTool(ctx, {
-      ...permanentDecision,
-      rememberAgent: { ...permanentDecision.rememberAgent, values: ['npm view'] },
-    })
-    expect(byId.get('agent')?.autoApprove).toEqual({
-      shell: ['git status', 'npm view'],
-    })
-    expect(state.toolApprovals).toEqual({})
-    expect(content.parts).toMatchObject([
-      { state: 'approval-responded', approval: { approved: true } },
-      { state: 'approval-requested' },
-    ])
-    const future = { ...stream, sessionId: 'another-chat' } as unknown as Doc<'streams'>
-    expect((await streamApprovalPolicy(ctx, future)).approvals?.shell)
-      .toEqual(['git status', 'npm view'])
-  })
-
   test('stores the verified absolute path and preserves existing agent grants', async () => {
     const { ctx, byId, state, content } = setup(true)
     const agent = byId.get('agent')!
@@ -199,7 +179,7 @@ describe('permanent agent approvals', () => {
   )(
     'rejects a permanent choice with an ineligible %s',
     async (reason) => {
-      const { ctx, byId, session, content, state } = await retryRequest(
+      const { ctx, byId, session, content, state } = await hostRequest(
         reason === 'exact' ? 'printf ready > status' : 'git fetch && bun run build',
         true,
       )
@@ -268,11 +248,10 @@ describe('approval notification content and delivery', () => {
     },
   )
 
-  test('describes a child retry without its shell command or stage', async () => {
-    const { ctx, stream, inserts, content } = await retryRequest(
+  test('describes host scope, command, directory and reason for a child request', async () => {
+    const { ctx, stream, inserts, content } = await hostRequest(
       'npm view react | head',
       true,
-      { command: 'npm view react ', index: 0, operator: '|', exitCode: 1 },
     )
     content.parts[1].input.desc = '   '
     await notifyToolApprovals(ctx, stream as never, 'root' as never)
@@ -281,12 +260,15 @@ describe('approval notification content and delivery', () => {
       preview: undefined,
       approval: {
         sessionId: 'child',
-        description: 'Push changes to the main branch',
+        description:
+          'Run outside the sandbox · npm view react | head · /workspace-a · Push changes to the main branch',
       },
     })
     expect(notices[2].fields).toMatchObject({
       preview: undefined,
-      approval: { description: undefined },
+      approval: {
+        description: 'Run outside the sandbox · npm view react | head · /workspace-a',
+      },
     })
   })
 
@@ -315,12 +297,11 @@ describe('approval notification content and delivery', () => {
   )
 })
 
-describe('reviewed shell retries', () => {
-  test('remembers the failed stage of a child retry without resolving another request', async () => {
-    const { ctx, session, state, content } = await retryRequest(
+describe('reviewed host requests', () => {
+  test('remembers the reviewed command prefixes of a child request without resolving another request', async () => {
+    const { ctx, session, state, content } = await hostRequest(
       'npm view react | head',
       true,
-      { command: 'npm view react ', index: 0, operator: '|', exitCode: 1 },
     )
     await approveTool(ctx, {
       ...firstApproval,
@@ -328,23 +309,23 @@ describe('reviewed shell retries', () => {
       approved: true,
       remember: 'patterns',
     })
-    expect(state.toolApprovals).toEqual({ shell: ['npm view'] })
+    expect(state.toolApprovals).toEqual({ shell: ['npm view', 'head'] })
     expect(content.parts).toMatchObject([
       { state: 'approval-responded', approval: { approved: true } },
       { state: 'approval-requested' },
     ])
     Object.assign(session, { workspace: { workspaceId: 'another-workspace' } })
     expect(await getApprovals(ctx, 'child' as never)).toMatchObject({
-      shell: ['npm view'],
+      shell: ['npm view', 'head'],
     })
     expect(await getApprovals(ctx, 'another-chat' as never)).toEqual({})
   })
 
   test.each([false, true])(
-    'resolves an exact retry with the requested memory (remember: %s)',
+    'resolves an exact host request with the requested memory (remember: %s)',
     async (remembered) => {
       const command = 'printf ready > status'
-      const { ctx, notification, state, content, exactKey } = await retryRequest(
+      const { ctx, notification, state, content, exactKey } = await hostRequest(
         command,
         true,
       )
@@ -390,7 +371,7 @@ describe('reviewed shell retries', () => {
   test.each(['capacity', 'plan'] as const)(
     'rejects a stale session choice when %s changes after review',
     async (reason) => {
-      const { ctx, session, state, content } = await retryRequest(
+      const { ctx, session, state, content } = await hostRequest(
         'git fetch && bun run build',
         true,
       )
@@ -407,7 +388,7 @@ describe('reviewed shell retries', () => {
         childSessionId: 'child' as never,
         approved: true,
         remember: 'patterns',
-      })).rejects.toThrow('no longer available')
+      })).rejects.toThrow(reason === 'plan' ? 'has changed' : 'no longer available')
       expect(content.parts[0].state).toBe('approval-requested')
       expect(state.toolApprovals).not.toHaveProperty('shellExact')
       if (reason === 'capacity') {
@@ -417,6 +398,31 @@ describe('reviewed shell retries', () => {
       }
     },
   )
+})
+
+test('a saved path decision cannot claim a host launch and a manual decision can be spent once', async () => {
+  const { ctx, stream, content } = await hostRequest('npm install')
+  Object.assign(stream.state, { phase: 'streaming' })
+  const saved = content.parts[0]!
+  const call = { id: saved.toolCallId, name: 'shell', input: saved.input }
+  const args = { streamId: stream._id as never, generation: 0, call }
+  const claim = () => claimHostShell(ctx, { ...args, reviewKey: 'fixture-review' })
+  Object.assign(saved, {
+    state: 'approval-responded',
+    approval: { approved: true, source: 'path' },
+  })
+  expect(await claim()).toBe(false)
+  Object.assign(saved, { approval: { approved: true } })
+  expect((await executionApprovals(ctx, args)).shellHostReview?.cwd).toBe('/workspace-a')
+  expect(
+    await claimHostShell(ctx, {
+      ...args,
+      call: { ...call, input: { ...call.input, cmd: 'pwd' } },
+      reviewKey: 'fixture-review',
+    }),
+  ).toBe(false)
+  expect(await claim()).toBe(true)
+  expect(await claim()).toBe(false)
 })
 
 describe('request identity', () => {

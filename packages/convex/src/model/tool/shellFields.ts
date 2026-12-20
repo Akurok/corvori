@@ -19,11 +19,9 @@ export const shellFields = {
     ),
 } as const
 
-export const shellRetryField = z.strictObject({
-  jobId: shellJobIdField,
-}).describe(
-  'Request running a failed sandboxed job outside the sandbox. Repeat its exact original cmd and absolute cwd, and explain why in desc.',
-).optional()
+export const shellSandboxField = z.boolean().optional().describe(
+  'Omit or use true for normal policy, including approved exceptions. Use false to request approval to run outside the sandbox, with the reason in desc.',
+)
 
 export const shellOutputFields = {
   jobId: shellJobIdField,

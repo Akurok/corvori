@@ -1,30 +1,16 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import { readJobDenials } from '@cv/sidecar/shell/sandbox/denials'
-import { prepareShellLaunch } from '@cv/sidecar/shell/launch'
-import { ShellRetryAuthorization } from '@cv/sidecar/shell/sandbox/retry'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import console from 'node:console'
 import { randomUUID } from 'node:crypto'
-import {
-  copyFile,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
 
-import {
-  initializeBackend,
-  offlinePolicy,
-  prepareProbeCommand,
-} from './policy.mjs'
+import { initializeBackend, offlinePolicy, prepareProbeCommand } from './policy.mjs'
 
 const execute = promisify(execFile)
 const windows = process.platform === 'win32'
@@ -63,7 +49,7 @@ async function run(command, commandId) {
 async function checkChildren() {
   const results = await Promise.all(
     samples.map((name, index) =>
-      run('node workload.mjs child ' + name + '.private', ids[index]),
+      run('node workload.mjs child ' + name + '.private', ids[index])
     ),
   )
   for (const result of results) {
@@ -80,8 +66,11 @@ async function checkChildren() {
       assert(result.tag, 'Missing job tag')
       const denials = await readJobDenials([result.tag], result.started)
       assert(
-        denials.some(event => event.target === expected && event.operation === 'file-read-data'),
-        'Missing job-attributed read denial for ' + expected + ': ' + JSON.stringify(denials),
+        denials.some(event =>
+          event.target === expected && event.operation === 'file-read-data'
+        ),
+        'Missing job-attributed read denial for ' + expected + ': '
+          + JSON.stringify(denials),
       )
       assert(!denials.some(event => event.target === other))
     }
@@ -105,48 +94,6 @@ async function checkChildren() {
   console.log('Unexplained failure returned once, optional denial succeeded')
 }
 
-/** Exercise the approved host launch after the Windows backend denies the first run. */
-async function checkOutsideRetry() {
-  const server = createServer((_request, response) => response.end('fixture'))
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  try {
-    const jobId = randomUUID()
-    const command =
-      'node workload.mjs retry first.private ' + server.address().port
-    const job = {
-      cwd: workspace,
-      command,
-      shell: 'cmd.exe',
-      sessionId: jobId,
-      workspaceId: workspace,
-      revision: 1,
-    }
-    const failed = await run(command, jobId)
-    assert.equal(failed.status, 42, JSON.stringify(failed))
-    assert.equal(failed.output, 'file=false network=false')
-    const approval = new ShellRetryAuthorization(job)
-    const replay = {
-      ...job,
-      toolCallId: randomUUID(),
-      retry: { jobId },
-    }
-    approval.request(replay)
-    assert.equal(await readFile('retry-starts', 'utf8'), 'x')
-    approval.consume(replay)
-    const { file, args, cwd, env } = prepareShellLaunch(replay)
-    const { stdout } = await execute(file, args, {
-      cwd,
-      env,
-      timeout: 10000,
-    })
-    assert.equal(stdout.trim(), 'file=true network=true')
-    assert.throws(() => approval.consume(replay), /already used/)
-    assert.equal(await readFile('retry-starts', 'utf8'), 'xx')
-  } finally {
-    await new Promise((resolve) => server.close(resolve))
-  }
-}
-
 try {
   process.chdir(workspace)
   await execute('git', ['init', '--quiet'], { cwd: workspace })
@@ -155,14 +102,14 @@ try {
   const backend = await initializeBackend(await offlinePolicy(workspace))
   console.log('Selected native backend:', backend)
   // Created AFTER manager initialization. The next invocation must snapshot both files.
-  for (const name of samples)
+  for (const name of samples) {
     await writeFile(name + '.private', 'fixture value')
+  }
   const result = await run('node workload.mjs write output.txt', randomUUID())
   assert.equal(result.status, 0, JSON.stringify(result))
   assert.equal(await readFile('output.txt', 'utf8'), 'workspace output')
   console.log('Ordinary workspace I/O succeeded')
   await checkChildren()
-  if (windows) await checkOutsideRetry()
 } finally {
   try {
     await SandboxManager.reset()

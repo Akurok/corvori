@@ -6,7 +6,7 @@ import { internalMutation, internalQuery } from './_generated/server'
 import { authQuery } from './functions'
 import { prepareSkillContext } from './model/skills/context'
 import { prepareCapabilities } from './model/stream/capabilities'
-import { prepareMcpContext, prepareWorkspaceContext } from './model/stream/contextNotes'
+import { prepareMcpContext, prepareSandboxContext, prepareWorkspaceContext } from './model/stream/contextNotes'
 import * as StreamLifecycle from './model/stream/lifecycle'
 import * as StreamMeta from './model/stream/lifecycleMeta'
 import { _startManualCompaction as startManualCompaction } from './model/stream/manualCompaction'
@@ -18,7 +18,7 @@ import { wakeSleep } from './model/stream/sleep'
 import * as StreamSubagents from './model/stream/subagents'
 import { startScriptTask } from './model/stream/subagentTasks'
 import { _compactAtThreshold as compactAtThreshold } from './model/stream/thresholdCompaction'
-import { executionApprovals } from './model/tool/executionApprovals'
+import { claimHostShell, executionApprovals } from './model/tool/executionApprovals'
 import { attachmentFilesystemContext, filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
 import { readDecisions } from './model/workspaceExec/approval'
@@ -252,6 +252,11 @@ export const _prepareWorkspaceContext = internalMutation({
   handler: prepareWorkspaceContext,
 })
 
+export const _prepareSandboxContext = internalMutation({
+  args: V.prepareContextNoteArgsValidator.fields,
+  handler: prepareSandboxContext,
+})
+
 export const _prepareMcpContext = internalMutation({
   args: V.prepareContextNoteArgsValidator.fields,
   handler: prepareMcpContext,
@@ -265,6 +270,11 @@ export const _getFilesystemContext = internalQuery({
 export const _getAttachmentFilesystemContext = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: attachmentFilesystemContext,
+})
+
+export const _claimHostShell = internalMutation({
+  args: V.claimHostShellArgsValidator.fields,
+  handler: claimHostShell,
 })
 
 export const _getExecutionApprovals = internalQuery({

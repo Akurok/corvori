@@ -52,7 +52,7 @@ export function shellLaunchRequest(
     }),
     ...(options.trackShellStages && { trackShellStages: true }),
     ...(options.oneTimeCwd && { oneTimeCwd: options.oneTimeCwd }),
-    ...(options.retry && { retry: options.retry }),
+    ...(options.hostReview && { hostReview: options.hostReview }),
     shell: context.shell,
     allowInteractiveShells: context.allowInteractiveShells ?? false,
   }

@@ -223,7 +223,7 @@ async function loadStreamContext(
       ? hasInvocationAccess(ctx, stream.sessionId, invoker._id)
       : false,
     contextId
-      ? latestContextFingerprints(ctx, stream, contextId, boundary?.resetAt)
+      ? latestContextFingerprints(ctx, stream, contextId, boundary)
       : undefined,
     wantsRecallQuery && boundary
       ? readLatestRecallQuery(ctx, stream.sessionId, boundary)

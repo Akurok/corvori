@@ -38,8 +38,7 @@ beforeAll(async () => {
   const { handleMcpRequest } = await import('@cv/sidecar/mcp/mcp')
   const app = new Hono()
     .all('/mcp',
-      async (c) =>
-        pathServiceReady ? handleMcpRequest(c) : c.text('Unavailable', 503))
+      async (c) => pathServiceReady ? handleMcpRequest(c) : c.text('Unavailable', 503))
     .get('/shell/info', (c) =>
       c.json({
         shell: '/bin/sh',
@@ -146,8 +145,7 @@ function fixture(origin = 'root') {
       getFunctionName(args[1] as never) === 'actions/streams:_recheckPaths'
     ).map(({ args }) => args[2] as PathRecheck)
   const action = {
-    runQuery: (_: unknown, args: PathRecheck) =>
-      pathRecheckSnapshot(store.ctx, args),
+    runQuery: (_: unknown, args: PathRecheck) => pathRecheckSnapshot(store.ctx, args),
     runMutation: (_: unknown, args: FinishPathRecheck) =>
       finishPathRecheck(store.ctx, args),
   } as unknown as ActionCtx
@@ -174,9 +172,7 @@ test.each(['root', 'child'])('a path remembered by %s settles the family once',
     ) as Doc<'notifications'>[]
     await f.remember()
     expect(f.jobs()).toHaveLength(3)
-    const readNotice = notices.find((n) =>
-      n.approval?.toolCallId === 'read_file'
-    )!
+    const readNotice = notices.find((n) => n.approval?.toolCallId === 'read_file')!
     expect(readNotice.requestState).toBe('pending')
     for (const job of f.jobs()) {
       await recheckPaths(f.action, job)
@@ -306,8 +302,7 @@ test.each([false, true])(
     } as unknown as Parameters<typeof _patchMessage>[0]
     const action = {
       ...f.action,
-      runMutation: (_: unknown, args: FinishPathRecheck) =>
-        finishPathRecheck(ctx, args),
+      runMutation: (_: unknown, args: FinishPathRecheck) => finishPathRecheck(ctx, args),
     } as unknown as ActionCtx
     const publish = (parts: unknown[]) =>
       _patchMessage(ctx, {
@@ -394,7 +389,7 @@ test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readi
   expect(
     pendingPathCall({
       ...pending('shell', cwd),
-      input: { cmd: 'pwd', cwd, retry: { jobId: '1' } },
+      input: { cmd: 'pwd', cwd, desc: 'Check the host directory', sandbox: false },
     }),
   ).toBe(false)
   try {
@@ -417,9 +412,7 @@ test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readi
       messages: [],
       context: undefined as never,
     }
-    const output = tool.execute!(shell.input, execution) as AsyncIterable<
-      unknown
-    >
+    const output = tool.execute!(shell.input, execution) as AsyncIterable<unknown>
     await expect(Array.fromAsync(output)).rejects.toThrow('requires re-approval')
     pathServiceReady = false
     const f = fixture()

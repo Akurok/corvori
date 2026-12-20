@@ -2,7 +2,6 @@ import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import type { ShellDenial } from '@cv/core/shell/retry'
 import type { AskToolOutput, UserAnswerDraft } from '@cv/core/types'
 import { deriveAskToolOutput } from '@cv/core/utils/ask'
 import { transcriptExecPart } from '@cv/core/workspace/exec'
@@ -15,33 +14,21 @@ const sessionApprovalPaths = new URLSearchParams(location.search).has(
   'sessionApprovalPaths',
 )
 const sessionRoot = '/data/sidecar/sessions/parent'
-const retryDenials = new URLSearchParams(location.search).has('retryDenials')
+const hostRequest = new URLSearchParams(location.search).has('hostRequest')
 const manyApprovalPaths = new URLSearchParams(location.search).has('manyApprovalPaths')
 const combinedApproval = new URLSearchParams(location.search).has('combinedApproval')
 const externalPaths = Array.from({ length: 14 }, (_, i) => `/work/outside/path-${i}.txt`)
-const denials: ShellDenial[] = [
-  { access: 'filesystem', operation: 'file-read-data', target: '/System/Library/dyld' },
-  { access: 'filesystem', operation: 'file-write-data', target: '/dev/tty' },
-  ...externalPaths.map(target => ({
-    access: 'filesystem' as const,
-    operation: 'file-read-data',
-    target,
-  })),
-  { access: 'network', operation: 'network-outbound', target: 'remote:*:443' },
-]
-
 type Part = {
   approvalPathStatus?: 'paths'
   approvalPaths?: string[]
   approvalAgentPaths?: string[]
   approvalSessionRoot?: string
   approvalShellReview?: { prefixes: string[] }
-  approvalRetryReview?: { shell: string; exactKey: string }
-  sandboxDenials?: ShellDenial[]
+  approvalHostReview?: { shell: string; exactKey: string; cwd: string }
   approvalRecheck?: string
   type: 'tool-shell'
   toolCallId: string
-  input: { cmd: string; cwd?: string; retry?: { jobId: string } }
+  input: { cmd: string; cwd?: string; sandbox?: boolean; desc?: string }
   state: string
   approval: { id: string; approved?: boolean; note?: string }
 }
@@ -50,9 +37,12 @@ const part = (id: string): Part => ({
   type: 'tool-shell',
   toolCallId: workspaceExec ? 'cell/workspace/' + id : id,
   ...(pathOverlap && { approvalPathStatus: 'paths' }),
-  ...(retryDenials && {
-    sandboxDenials: denials,
-    approvalRetryReview: { shell: '/bin/bash', exactKey: 'fixture' },
+  ...(hostRequest && {
+    approvalHostReview: {
+      shell: '/bin/bash',
+      exactKey: 'fixture',
+      cwd: '/work/repo/.test-elec',
+    },
   }),
   ...(manyApprovalPaths && {
     approvalPathStatus: 'paths',
@@ -74,10 +64,14 @@ const part = (id: string): Part => ({
     approvalSessionRoot: sessionRoot,
   }),
   input: {
-    cmd: combinedApproval ? 'curl https://example.com/ | head -n 1' : `git push origin ${id}`,
+    cmd: hostRequest
+      ? 'npm install electron --no-audit --no-fund'
+      : combinedApproval
+      ? 'curl https://example.com/ | head -n 1'
+      : `git push origin ${id}`,
     ...(combinedApproval && { cwd: '/work/outside' }),
     ...(sessionApprovalPaths && { cwd: sessionRoot }),
-    ...(retryDenials && { retry: { jobId: id } }),
+    ...(hostRequest && { sandbox: false, desc: 'Download Electron' }),
   },
   state: 'approval-requested',
   approval: { id },
@@ -117,13 +111,13 @@ let questionOutput: AskToolOutput | undefined
 let requests = [
   ...(hasParentRequest
     ? [
-        {
-          sessionId: 'parent',
-          title: 'Parent',
-          agentName: 'Writer',
-          parts: hasQuestion ? [] : [part('local')],
-        },
-      ]
+      {
+        sessionId: 'parent',
+        title: 'Parent',
+        agentName: 'Writer',
+        parts: hasQuestion ? [] : [part('local')],
+      },
+    ]
     : []),
   {
     sessionId: 'child',
@@ -241,22 +235,22 @@ function messageWindow(sessionId: string) {
   const request = requests.find((request) => request.sessionId === sessionId)
   const page = request
     ? [
-        {
-          _id: `${sessionId}_message`,
-          _creationTime: 1,
-          sessionId,
-          role: 'assistant',
-          sender: { type: 'agent', id: 'agent' },
-          senderName: request.agentName,
-          status: 'processing',
-          selectedVersion: 1,
-          versionCount: 1,
-          segments: [{ segmentIndex: 0, parts: [], sizeBytes: 0, live: true }],
-          sizeBytes: 0,
-          hasOlderSegments: false,
-          hasNewerSegments: false,
-        },
-      ]
+      {
+        _id: `${sessionId}_message`,
+        _creationTime: 1,
+        sessionId,
+        role: 'assistant',
+        sender: { type: 'agent', id: 'agent' },
+        senderName: request.agentName,
+        status: 'processing',
+        selectedVersion: 1,
+        versionCount: 1,
+        segments: [{ segmentIndex: 0, parts: [], sizeBytes: 0, live: true }],
+        sizeBytes: 0,
+        hasOlderSegments: false,
+        hasNewerSegments: false,
+      },
+    ]
     : []
   const history = new URLSearchParams(location.search).has('history')
     ? historyMessages(sessionId)
@@ -304,13 +298,14 @@ function query(name: string, args: Record<string, unknown>) {
       .slice(0, typingCount)
       .map((name) => ({ userId: name, name, expiresAt: Date.now() + 60_000 }))
   }
-  if (name === 'users:getProfile')
+  if (name === 'users:getProfile') {
     return {
       _id: 'owner',
       role: new URLSearchParams(location.search).has('nonAdmin')
         ? 'user'
         : 'admin',
     }
+  }
   if (name === 'settings:get') {
     return new URLSearchParams(location.search).has('intoView')
       ? { ...DEFAULT_SETTINGS, scrollMode: 'into-view' }
@@ -327,15 +322,17 @@ function query(name: string, args: Record<string, unknown>) {
     const userOnly = new URLSearchParams(location.search).has('userOnly')
     return userOnly ? [] : [{ _id: 'agent', name: 'Writer' }]
   }
-  if (name === 'sessions:get')
+  if (name === 'sessions:get') {
     return {
       _id: sessionId,
       ownerId: 'owner',
       title: sessionId === 'parent' ? 'Parent' : 'Explore task',
       ...(sessionId !== 'parent' ? { parent: { sessionId: 'parent' } } : {}),
     }
-  if (name === 'sessions:getState')
+  }
+  if (name === 'sessions:getState') {
     return { toolApprovals: unrestrictedAccess ? { mode: 'unrestricted' } : {} }
+  }
   if (name === 'sessions:getPermissions') {
     return {
       canRevoke: true,
@@ -387,20 +384,20 @@ function query(name: string, args: Record<string, unknown>) {
     }
     return parts
       ? [
-          {
-            messageId: `${sessionId}_message`,
-            selectedVersion: 1,
-            segment: { segmentIndex: 0, parts, sizeBytes: 100 },
-          },
-        ]
+        {
+          messageId: `${sessionId}_message`,
+          selectedVersion: 1,
+          segment: { segmentIndex: 0, parts, sizeBytes: 100 },
+        },
+      ]
       : []
   }
-  if (name === 'subagents:pendingApprovals')
+  if (name === 'subagents:pendingApprovals') {
     return (approvalsReady && !deferSend ? requests : [])
       .filter(
         (request) =>
-          request.sessionId !== 'parent' &&
-          !stopped.includes(request.sessionId),
+          request.sessionId !== 'parent'
+          && !stopped.includes(request.sessionId),
       ) // prettier-ignore
       .map((request) => ({
         ...request,
@@ -409,8 +406,10 @@ function query(name: string, args: Record<string, unknown>) {
         parts: pendingParts(request.sessionId).filter((part) => !part.approvalRecheck),
       }))
       .filter((request) => request.parts.length)
-  if (name.endsWith(':list') || name === 'streams:activeSessionIdsForSessions')
+  }
+  if (name.endsWith(':list') || name === 'streams:activeSessionIdsForSessions') {
     return []
+  }
   return null
 }
 
@@ -419,8 +418,7 @@ const optimisticStore = {
     cache.get(key(reference, args))?.value,
   getAllQueries: (reference: FunctionReference<'query'>) =>
     [...cache.values()].filter(
-      (entry) =>
-        getFunctionName(entry.reference) === getFunctionName(reference),
+      (entry) => getFunctionName(entry.reference) === getFunctionName(reference),
     ),
   setQuery(
     reference: FunctionReference<'query'>,
@@ -454,8 +452,7 @@ async function sendMessage(
   const windowQuery = optimisticStore
     .getAllQueries(api.chat.messagesWindow)
     .find(
-      (query) =>
-        query.args.sessionId === args.sessionId && query.args.anchor === null,
+      (query) => query.args.sessionId === args.sessionId && query.args.anchor === null,
     )
   const pending = windowQuery?.value?.page.find(
     (message) => message.clientSendId === args.clientSendId,
@@ -478,8 +475,8 @@ async function respond(
   update?: FixtureOptimisticUpdate,
 ) {
   if (
-    args.sessionId !== 'parent' ||
-    (!args.childSessionId && !hasLocalApproval)
+    args.sessionId !== 'parent'
+    || (!args.childSessionId && !hasLocalApproval)
   ) {
     throw new Error(
       'Child approvals must use the parent/child mutation arguments',
@@ -503,24 +500,24 @@ async function respond(
   requests = requests.map((request) =>
     request.sessionId === owningSession
       ? {
-          ...request,
-          parts: request.parts.map((part) =>
-            part.toolCallId === args.toolCallId
-              ? {
-                  ...part,
-                  state: args.approved ? 'approval-responded' : 'output-denied',
-                  approval: {
-                    ...part.approval,
-                    approved: Boolean(args.approved),
-                    note: args.note as string | undefined,
-                  },
-                }
-              : args.remember === 'paths'
-                ? { ...part, approvalRecheck: 'checking' }
-                : part,
-          ),
-        }
-      : request,
+        ...request,
+        parts: request.parts.map((part) =>
+          part.toolCallId === args.toolCallId
+            ? {
+              ...part,
+              state: args.approved ? 'approval-responded' : 'output-denied',
+              approval: {
+                ...part.approval,
+                approved: Boolean(args.approved),
+                note: args.note as string | undefined,
+              },
+            }
+            : args.remember === 'paths'
+            ? { ...part, approvalRecheck: 'checking' }
+            : part
+        ),
+      }
+      : request
   )
 }
 
@@ -566,12 +563,13 @@ export const approvalFixtureClient = {
         return () => listeners.delete(callback)
       },
       localQueryResult() {
-        if (!cache.has(queryKey))
+        if (!cache.has(queryKey)) {
           cache.set(queryKey, {
             reference,
             args,
             value: query(getFunctionName(reference), args),
           })
+        }
         return cache.get(queryKey)?.value
       },
       localQueryLogs: () => [],
@@ -592,9 +590,9 @@ export const approvalFixtureClient = {
       notify()
       return
     }
-    if (name === 'chat:approveTool')
+    if (name === 'chat:approveTool') {
       await respond(args, options?.optimisticUpdate)
-    else if (name === 'chat:sendMessage') {
+    } else if (name === 'chat:sendMessage') {
       if (deferSend) return sendMessage(args, options?.optimisticUpdate)
       notify()
       return 'sent-message'

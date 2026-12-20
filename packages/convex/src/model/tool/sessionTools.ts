@@ -7,6 +7,7 @@ import type { ToolExecutionOptions, ToolSet } from 'ai'
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { ToolError } from '../../errors'
+import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
 import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
 import { generateId } from '../../lib/utils'
 import type { StreamExecutionArgs } from '../../validators/streams'
@@ -16,12 +17,15 @@ import { createExecTools, execDefinitions } from './execDefinition'
 import { providerToolName, type ToolDefinition, type ToolManifest } from './manifest'
 import { guardMcpApproval } from './mcpApproval'
 import { createMcpDefinitionCache, type McpDefinitionBlobCache, type McpDefinitionLoadOptions } from './mcpDefinition'
+import type { ShellSandboxPolicy } from './shellPolicyNote'
 
 export type ToolReplay = {
   wireDefinitions: ToolDefinition[]
 }
 
 export type SessionTools = ToolReplay & {
+  shellHostReviews?: Map<string, ShellHostReview>
+  shellPolicy?: ShellSandboxPolicy
   shellPathReviews?: Map<string, ShellPathReview>
   rejectedCalls: Map<string, { name: string; input: unknown }>
   frozen: ToolManifest
@@ -62,6 +66,8 @@ function wireDefinitions(definitions: ToolDefinition[]) {
 }
 
 type ToolPreparation = {
+  shellHostReviews: Map<string, ShellHostReview>
+  shellPolicy: (policy: ShellSandboxPolicy) => void
   shellPathReviews: Map<string, ShellPathReview>
   ctx: ActionCtx
   data: StreamContext
@@ -86,12 +92,18 @@ export async function prepareSessionTools(
   prepareChanges?: () => Promise<void>,
   blobCache?: McpDefinitionBlobCache,
 ): Promise<SessionTools> {
+  let shellPolicy: ShellSandboxPolicy | undefined
+  const shellHostReviews = new Map<string, ShellHostReview>()
   const shellPathReviews = new Map<string, ShellPathReview>()
   const definitionOptions: McpDefinitionLoadOptions = {
     authorized: new Set(),
     blobCache: blobCache ?? createMcpDefinitionCache(),
   }
   const tools = await currentTools({
+    shellHostReviews,
+    shellPolicy: (policy) => {
+      shellPolicy = policy
+    },
     shellPathReviews,
     ctx,
     data,
@@ -123,6 +135,8 @@ export async function prepareSessionTools(
     definitionOptions,
   )
   const runtime: SessionTools = {
+    shellHostReviews,
+    shellPolicy,
     shellPathReviews,
     wireDefinitions: wireDefinitions(frozenContracts),
     rejectedCalls: new Map(),
@@ -169,6 +183,8 @@ function pathApprovedCallIds(parts: unknown[]) {
 }
 
 async function currentTools({
+  shellHostReviews,
+  shellPolicy,
   shellPathReviews,
   ctx,
   data,
@@ -192,6 +208,8 @@ async function currentTools({
       invokedBy: data.stream.invokedBy,
       pathApprovedCalls: pathApprovedCallIds(data.output.parts),
       shellPathReviews,
+      shellHostReviews,
+      shellPolicy,
       taskInvocation: !!data.stream.taskRunId,
       mcpDefinitionOptions: definitionOptions,
       execution: {

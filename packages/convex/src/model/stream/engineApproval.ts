@@ -1,8 +1,6 @@
 'use node'
 
-import { getCommand } from '@cv/core/approval-presentation'
-import type { PollResult } from '@cv/core/shell/job-protocol'
-import { shellRetry } from '@cv/core/shell/retry'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
@@ -12,13 +10,11 @@ import type { UIMessage } from 'ai'
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import { ToolError } from '../../errors'
 import { analyzeShellPathCandidates, fileToolPath, isFileTool, mergeToolApprovals } from '../../lib/tool/approval'
+import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
 import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
-import { exactShellKey, type ShellRetryReview } from '../../lib/tool/shellRetryApproval'
 import { postSidecar } from '../sidecar'
 import { checkShellToolPaths, checkToolPaths } from '../tool/paths'
-import { workspaceSandbox } from '../tool/shellLaunchPolicy'
 import { type prepare } from './engineSetup'
 
 export function hasAwaitingApproval(parts: UIMessage['parts']) {
@@ -66,7 +62,10 @@ export async function attachApprovalPreviews(
     const review = 'toolCallId' in part
       ? runtime?.shellPathReviews?.get(part.toolCallId)
       : undefined
-    const preview = await withApprovalPreview(ctx, context, part, review)
+    const host = 'toolCallId' in part
+      ? runtime?.shellHostReviews?.get(part.toolCallId)
+      : undefined
+    const preview = await withApprovalPreview(context, part, review, host)
     return approvalSessionRoot && isFilesystemApproval(part)
       ? { ...preview, approvalSessionRoot }
       : preview
@@ -116,17 +115,15 @@ async function previewPaths(
 }
 
 async function withApprovalPreview(
-  ctx: ActionCtx,
   context: ApprovalContext,
   part: UIMessage['parts'][number],
   review?: ShellPathReview,
+  host?: ShellHostReview,
 ) {
   if (!isPendingToolApproval(part)) return part
 
-  const retry = part.type === ToolNames.SHELL_TOOL_PART_TYPE
-    && shellRetry((part as { input?: unknown }).input)
-  if (retry) {
-    return withRetryApprovalPreview(ctx, context, part, retry.jobId)
+  if (host && part.type === ToolNames.SHELL_TOOL_PART_TYPE) {
+    return { ...part, approvalHostReview: host }
   }
 
   if (isFileTool(part.type.replace(/^tool-/, ''))) {
@@ -139,56 +136,6 @@ async function withApprovalPreview(
   return part.type === ToolNames.SHELL_TOOL_PART_TYPE
     ? withApprovalPaths(context, part, review)
     : part
-}
-
-async function withRetryApprovalPreview(
-  ctx: ActionCtx,
-  context: ApprovalContext,
-  part: UIMessage['parts'][number],
-  jobId: string,
-) {
-  const ref = await ctx.runQuery(internal.shellJobs._findReference, {
-    sessionId: context.sessionId,
-    jobId,
-  })
-  if (!ref) throw new ToolError('The shell job for this retry is no longer available')
-
-  const status = await postSidecar<PollResult>('/shell/poll', {
-    sessionId: context.sessionId,
-    jobId: ref.jobId,
-    offset: 0,
-    limit: 0,
-  })
-  if (!status.retryCwd) throw new ToolError('This shell retry is no longer available')
-
-  const command = getCommand((part as { input?: unknown }).input)
-  const approvalRetryReview = await retryReview(command, status)
-  if (status.retryStage && !approvalRetryReview) {
-    throw new ToolError('Cannot verify the shell stage for this retry')
-  }
-
-  return {
-    ...part,
-    ...(approvalRetryReview && { approvalRetryReview }),
-    ...(status.sandboxDenials?.length && { sandboxDenials: status.sandboxDenials }),
-  }
-}
-
-async function retryReview(
-  command: string | null,
-  status: PollResult,
-): Promise<ShellRetryReview | undefined> {
-  const { retryShell, retryStage } = status
-  if (!command || !retryShell) return
-  const shell = retryShell.path
-  const qualified = !retryShell.interactive
-    && (await workspaceSandbox(shell)).qualified
-  return {
-    shell,
-    ...(qualified && { qualified: true }),
-    exactKey: await exactShellKey(command, shell),
-    ...(retryStage && { stage: retryStage }),
-  }
 }
 
 async function withFileApprovalPaths(
@@ -243,7 +190,7 @@ export async function withApprovalPaths(
   review?: ShellPathReview,
 ) {
   const input = (part as { input?: { cmd?: string; cwd?: string } }).input
-  if (shellRetry(input)) return part
+  if (requestsHostShell(input)) return part
   const command = input?.cmd
   if (typeof command !== 'string') return part
 

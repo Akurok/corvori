@@ -1,5 +1,5 @@
 import { supportsMixedPipelineShell } from '@cv/core/shell/direct-command'
-import { MIXED_PIPELINE_VERSION, type PipelineEngine, type SandboxLaunchCheck, STAGE_RETRY_VERSION } from '@cv/core/shell/job-protocol'
+import { MIXED_PIPELINE_VERSION, type PipelineEngine, type SandboxLaunchCheck, SHELL_STAGE_DIAGNOSTICS_VERSION } from '@cv/core/shell/job-protocol'
 import { shellBasename } from '@cv/core/shell/name'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
@@ -48,8 +48,8 @@ export async function workspaceSandbox(shell?: string) {
       backend?: string
       automaticShellExecution: boolean
       mixedPipelineVersion?: number
-      stageRetryVersion?: number
-      retryCwdGrant?: true
+      stageDiagnosticsVersion?: number
+      oneTimeCwdGrant?: true
       pipelineEngines?: PipelineEngine[]
     }
   }>('/shell/info' + query).catch(() => undefined)
@@ -75,8 +75,10 @@ export async function workspaceSandbox(shell?: string) {
     docker,
     mixedPipeline,
     qualified: !!engine && mixedPipeline,
-    stageRetry: mixedPipeline && capability.stageRetryVersion === STAGE_RETRY_VERSION,
-    retryCwdGrant: available && capability?.retryCwdGrant === true,
+    trackStages: mixedPipeline
+      && capability.stageDiagnosticsVersion === SHELL_STAGE_DIAGNOSTICS_VERSION,
+    oneTimeCwdGrant: available && capability?.oneTimeCwdGrant === true,
+    backend: capability?.backend ?? capability?.platform,
     shell: resolvedShell,
     effectiveShell: info?.selectedShell,
   }

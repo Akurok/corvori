@@ -1,12 +1,9 @@
 import type { ShellAnsiState, ShellToolOutput } from '../types/tools'
 import { stripTerminalCodes } from './ansi'
-import { describeShellDenial } from './retry'
+import { describeShellDenial, rankShellDenials } from './diagnostics'
 
 export const SHELL_PAGE_CHARS = 24_000
 export const SHELL_TERM_TAIL_CHARS = 48_000
-
-const SANDBOX_NOTE =
-  'This job ran in the sandbox (workspace-scoped filesystem, clean PATH/HOME, and possible network restrictions); exit errors may be caused by the command itself or by sandbox limits.'
 
 /** Avoids cutting a UTF-16 surrogate pair at the page boundary. */
 export function outputPrefixLength(text: string, limit: number): number {
@@ -55,32 +52,28 @@ export function formatOutputPage(output: ShellToolOutput): string {
   const failed = output.status === 'done'
     && output.exitCode !== null
     && output.exitCode !== 0
-  const sandboxNote = output.sandboxed && (failed || output.retryCwd)
-    && SANDBOX_NOTE
-  const denials = output.sandboxDenials?.map(describeShellDenial).join(', ')
-  const stage = output.retryStage
-  const stageNote = stage
-    ? `Sandboxed stage ${
-      stage.index + 1
-    } exited with code ${stage.exitCode}: ${stage.command.trimEnd()}. Additional access would apply to that stage.`
-    : ''
-  const retry = output.retryCwd
-    && `Job ${jobId} ran in ${output.retryCwd}. ${stageNote ? stageNote + ' ' : ''}${
-      denials ? 'The sandbox recorded ' + denials + '. ' : ''
-    }If additional access is needed, request a one-time retry outside the sandbox with retry: { jobId: "${jobId}" }, the exact original cmd, this absolute cwd, and a desc explaining why. To run a different command instead, start a new shell call.`
-
-  if (!range) {
-    return [sandboxNote, output.text, retry].filter(Boolean).join('\n')
-  }
+  const stages = output.failedSandboxStages ?? []
+  const sandboxed = output.sandboxed && (failed || stages.length > 0)
+  const diagnostics = stages.map(({ index, exitCode }) =>
+    `Sandboxed stage ${index + 1} exited with code ${exitCode}.`
+  )
+  const denials = output.sandboxDenials && rankShellDenials(output.sandboxDenials)
+    .map(describeShellDenial).join(', ')
+  if (denials) diagnostics.push(`Recorded sandbox denials: ${denials}.`)
 
   const status = output.status === 'background' ? 'running' : output.status
   const exit = output.exitCode === null ? '' : `; exit code ${output.exitCode}`
 
+  const header = `Job ${jobId}: ${status}${exit}${sandboxed ? '; sandboxed' : ''}.`
+  if (!range) {
+    return [...(sandboxed ? [header] : []), output.text, ...diagnostics]
+      .filter(Boolean).join('\n')
+  }
+
   const lines = [
-    `Job ${jobId}: ${status}${exit}.`,
+    header,
     `Output offsets ${range.startOffset}–${range.nextOffset}; next offset ${range.nextOffset}.`,
   ]
-  if (sandboxNote) lines.push(sandboxNote)
 
   for (const gap of range.unavailable) {
     lines.push(`Output offsets ${gap.start}–${gap.end} are no longer retained.`)
@@ -92,7 +85,7 @@ export function formatOutputPage(output: ShellToolOutput): string {
       )
   }
   lines.push(output.text || '(No new output.)')
-  if (retry) lines.push(retry)
+  lines.push(...diagnostics)
 
   if (range.hasMore) {
     const offset = range.replay ? `, offset: ${range.nextOffset}` : ''

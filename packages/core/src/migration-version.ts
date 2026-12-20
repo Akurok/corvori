@@ -1,5 +1,5 @@
 /** Pre-release baseline. */
-export const SCHEMA_BASELINE_VERSION = 51
+export const SCHEMA_BASELINE_VERSION = 53
 
 /** The append-only order for migrations shipped after the public baseline. */
 export const SCHEMA_MIGRATIONS = [] as const

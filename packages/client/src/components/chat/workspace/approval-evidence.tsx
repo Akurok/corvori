@@ -1,65 +1,7 @@
 import { Collapsible, useCollapsible } from '@/components/ui/collapsible'
-import { describeShellDenial, rankShellDenials, type ShellDenial, shellDenialCategory } from '@cv/core/shell/retry'
-import { aliasSessionPath } from '@cv/core/workspace/scoped-path'
 import type { ReactNode } from 'react'
 
 const INLINE_LIMIT = 2
-const categories = [
-  ['network', 'Network'],
-  ['write', 'File writes'],
-  ['read', 'File reads'],
-] as const
-
-type DenialsProps = {
-  denials: ShellDenial[]
-  sessionRoot?: string
-}
-
-export function SandboxDenialDetails({ denials, sessionRoot }: DenialsProps) {
-  const ordered = rankShellDenials(denials)
-  const remaining = ordered.slice(1)
-  const files = remaining.every(denial => denial.access === 'filesystem')
-  const unit = files ? 'file operations' : 'more'
-  return (
-    <ApprovalEvidence
-      title='Sandbox blocked'
-      count={ordered.length}
-      more={`+${remaining.length} ${unit}`}
-      preview={ordered.slice(0, ordered.length > INLINE_LIMIT ? 1 : INLINE_LIMIT)
-        .map(denial => (
-          <DenialRow key={describeShellDenial(denial)} {...{ denial, sessionRoot }} />
-        ))}
-    >
-      {categories.map(([category, label]) => {
-        const group = ordered.filter(denial => shellDenialCategory(denial) === category)
-        if (!group.length) return null
-        return (
-          <div key={category} className='space-y-1'>
-            <p className='text-foreground font-medium'>{label}</p>
-            {group.map(denial => (
-              <DenialRow key={describeShellDenial(denial)} {...{ denial, sessionRoot }} />
-            ))}
-          </div>
-        )
-      })}
-    </ApprovalEvidence>
-  )
-}
-
-function DenialRow(
-  { denial, sessionRoot }: { denial: ShellDenial; sessionRoot?: string },
-) {
-  const target = denial.access === 'filesystem' && denial.target
-    ? aliasSessionPath(denial.target, sessionRoot)
-    : denial.target
-  return (
-    <div className='flex flex-wrap items-baseline gap-x-1.5'>
-      <span>{denial.operation}</span>
-      {target && <code className='text-foreground min-w-0 break-all'>{target}</code>}
-    </div>
-  )
-}
-
 export function ApprovalPathDetails({ paths }: { paths: string[] }) {
   const rows = paths.map(path => (
     <code key={path} className='text-foreground block break-all'>{path}</code>
