@@ -1174,7 +1174,7 @@ nativeSuite('native shell retry approval', () => {
     expect(first.text.trim()).toBe('')
     expect(first.sandboxed).toBe(true)
     expect(shellToModelOutput({ output: first }).value).toContain(
-      'Sandbox restrictions applied to this job.',
+      'This job ran in the sandbox',
     )
     const request = {
       cmd: command,
@@ -1290,7 +1290,7 @@ nativeSuite('native shell retry approval', () => {
     )
     await expect(
       approveRequest({ ...request, cmd: 'echo changed' }, 'other-command'),
-    ).rejects.toThrow('invocation')
+    ).rejects.toThrow('exact command')
     context.workspace!.revision = 2
     try {
       await expect(execute(request, 'stale-approval')).rejects.toThrow(

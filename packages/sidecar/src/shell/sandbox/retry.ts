@@ -2,7 +2,10 @@ import type { StartShellJobInput } from '../job-protocol'
 import type { ScopedShellRetry } from '../stage-retry'
 import { isAbsoluteShellPath, shellPath } from '../system-shell'
 
-function identity(job: StartShellJobInput, resolvedShell = shellPath(job.shell)) {
+function identity(
+  job: StartShellJobInput,
+  resolvedShell = shellPath(job.shell),
+) {
   return JSON.stringify([
     job.sessionId,
     job.owner,
@@ -27,6 +30,7 @@ export class ShellRetryAuthorization {
   readonly cwd: string
   readonly oneTimeCwd?: string
   readonly shell?: { path: string; interactive?: true }
+  private readonly command: string
   private readonly original: string
   private spent = false
   private requestedToolCallId?: string
@@ -36,6 +40,7 @@ export class ShellRetryAuthorization {
     readonly scoped?: ScopedShellRetry,
   ) {
     this.cwd = input.cwd
+    this.command = input.command
     this.oneTimeCwd = input.oneTimeCwd
     const path = shellPath(input.shell)
     const reviewShell = scoped?.plan.engine?.path ?? path
@@ -55,6 +60,14 @@ export class ShellRetryAuthorization {
   private check(input: StartShellJobInput) {
     if (this.spent) {
       throw new Error('This job already used its one-time retry')
+    }
+    if (input.cwd !== this.cwd) {
+      throw new Error('Use the absolute working directory of the failed job')
+    }
+    if (input.command !== this.command) {
+      throw new Error(
+        'A sandbox retry must repeat the exact command from the failed job',
+      )
     }
     if (identity(input) !== this.original) {
       throw new Error('The original shell invocation or workspace has changed')

@@ -64,8 +64,8 @@ export async function createShellTool(
       paths.push(input.cwd)
     }
     if (!paths.length || !binding) return
-    const resolved = await resolveScopedArguments(binding.ctx,
-      binding.execution, paths, (await context.approvals?.())?.paths, true)
+    const resolved = await resolveScopedArguments(binding.ctx, binding.execution, paths,
+      (await context.approvals?.())?.paths, true)
     const saved = {
       toolCallId,
       target: ['shell', hostShell, docker],
@@ -204,10 +204,9 @@ export async function createShellTool(
       throw new ToolError('A remembered path requires a sandboxed command')
     }
 
-    const cwdGrant =
-      input.cwd && !sandbox && !parseScopedPath(input.cwd).explicit
-        ? [input.cwd]
-        : []
+    const cwdGrant = input.cwd && !sandbox && !parseScopedPath(input.cwd).explicit
+      ? [input.cwd]
+      : []
     const job = {
       ...workspaceArgs(context),
       allowSandboxNetworkAccess: context.allowSandboxNetworkAccess,
@@ -276,11 +275,7 @@ export async function createShellTool(
         await context.approvals?.(),
       )
 
-      if (!input.cwd || !input.desc?.trim()) {
-        throw new ToolError(
-          'A retry requires the original working directory and a reason for running outside the sandbox',
-        )
-      }
+      requireRetryFields(input)
 
       await postSidecar(
         '/shell/retry/check',
@@ -336,6 +331,26 @@ export async function createShellTool(
       )
     },
   })
+}
+
+function requireRetryFields(input: ShellJobInput) {
+  const missingCwd = !input.cwd
+  const missingDesc = !input.desc?.trim()
+  if (missingCwd && missingDesc) {
+    throw new ToolError(
+      'A retry requires cwd (the original working directory) and desc (why it needs to run outside the sandbox)',
+    )
+  }
+  if (missingCwd) {
+    throw new ToolError(
+      'A retry requires cwd set to the absolute working directory of the failed job',
+    )
+  }
+  if (missingDesc) {
+    throw new ToolError(
+      'A retry requires desc explaining why the command needs to run outside the sandbox',
+    )
+  }
 }
 
 function shouldBindSessionDir(

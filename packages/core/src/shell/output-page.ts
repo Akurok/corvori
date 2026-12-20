@@ -5,6 +5,9 @@ import { describeShellDenial } from './retry'
 export const SHELL_PAGE_CHARS = 24_000
 export const SHELL_TERM_TAIL_CHARS = 48_000
 
+const SANDBOX_NOTE =
+  'This job ran in the sandbox (workspace-scoped filesystem, clean PATH/HOME, and possible network restrictions); exit errors may be caused by the command itself or by sandbox limits.'
+
 /** Avoids cutting a UTF-16 surrogate pair at the page boundary. */
 export function outputPrefixLength(text: string, limit: number): number {
   let end = Math.min(text.length, limit)
@@ -53,7 +56,7 @@ export function formatOutputPage(output: ShellToolOutput): string {
     && output.exitCode !== null
     && output.exitCode !== 0
   const sandboxNote = output.sandboxed && (failed || output.retryCwd)
-    && 'Sandbox restrictions applied to this job.'
+    && SANDBOX_NOTE
   const denials = output.sandboxDenials?.map(describeShellDenial).join(', ')
   const stage = output.retryStage
   const stageNote = stage
@@ -64,7 +67,7 @@ export function formatOutputPage(output: ShellToolOutput): string {
   const retry = output.retryCwd
     && `Job ${jobId} ran in ${output.retryCwd}. ${stageNote ? stageNote + ' ' : ''}${
       denials ? 'The sandbox recorded ' + denials + '. ' : ''
-    }If additional access is needed, request a one-time retry outside the sandbox with this cwd and explain why.`
+    }If additional access is needed, request a one-time retry outside the sandbox with retry: { jobId: "${jobId}" }, the exact original cmd, this absolute cwd, and a desc explaining why. To run a different command instead, start a new shell call.`
 
   if (!range) {
     return [sandboxNote, output.text, retry].filter(Boolean).join('\n')
@@ -84,7 +87,9 @@ export function formatOutputPage(output: ShellToolOutput): string {
   }
   if (range.skipped) {
     lines
-      .push(`Earlier unread output offsets ${range.skipped.start}–${range.skipped.end} were skipped for this snapshot.`)
+      .push(
+        `Earlier unread output offsets ${range.skipped.start}–${range.skipped.end} were skipped for this snapshot.`,
+      )
   }
   lines.push(output.text || '(No new output.)')
   if (retry) lines.push(retry)
@@ -92,7 +97,9 @@ export function formatOutputPage(output: ShellToolOutput): string {
   if (range.hasMore) {
     const offset = range.replay ? `, offset: ${range.nextOffset}` : ''
     lines
-      .push(`More unread output is available. Continue with shell_output({jobId: "${jobId}"${offset}, wait: 0}).`)
+      .push(
+        `More unread output is available. Continue with shell_output({jobId: "${jobId}"${offset}, wait: 0}).`,
+      )
   }
 
   return lines.join('\n')

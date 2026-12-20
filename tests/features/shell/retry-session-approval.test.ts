@@ -4,6 +4,8 @@ import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { rankShellDenials, type ShellDenial } from '@cv/core/shell/retry'
 import type { ToolApprovals } from '@cv/core/types/tools'
+import type { StartShellJobInput } from '@cv/sidecar/shell/job-protocol'
+import { ShellRetryAuthorization } from '@cv/sidecar/shell/sandbox/retry'
 import { expect, spyOn, test } from 'bun:test'
 
 const shell = '/bin/bash'
@@ -213,4 +215,57 @@ test('a retry still uses the original job check after an exact grant is saved', 
   } finally {
     fetch.mockRestore()
   }
+})
+
+test('retry approval reports specifically which required field is missing', async () => {
+  const launches: Launch[] = []
+  const fetch = mockSidecar(shell, launches)
+  try {
+    const tool = await createShellTool(workspace)
+    if (typeof tool.needsApproval !== 'function') throw new Error('Missing approval gate')
+    const base = { cmd: 'npm install', retry: { jobId: '1' } }
+
+    await expect(tool.needsApproval(base, execution)).rejects.toThrow(
+      'requires cwd (the original working directory) and desc',
+    )
+    await expect(
+      tool.needsApproval({ ...base, desc: 'Install dependencies' }, execution),
+    ).rejects.toThrow('requires cwd set to the absolute working directory')
+    await expect(
+      tool.needsApproval({ ...base, cwd: '/fixture', desc: '   ' }, execution),
+    ).rejects.toThrow('requires desc explaining why')
+    expect(launches).toEqual([])
+  } finally {
+    fetch.mockRestore()
+  }
+})
+
+test('ShellRetryAuthorization distinguishes command, cwd, and workspace mismatches', () => {
+  const original: StartShellJobInput = {
+    sessionId: 'session-1',
+    workspaceId: 'workspace-1',
+    revision: 1,
+    command: 'mkdir -p sub && npm install',
+    cwd: '/fixture',
+    shell,
+    environment: {},
+    sandbox: true,
+  }
+  const auth = new ShellRetryAuthorization(original)
+  const retry = {
+    ...original,
+    toolCallId: 'retry-1',
+    retry: { jobId: 'job-1' },
+  }
+
+  expect(() => auth.request({ ...retry, command: 'npm install' })).toThrow(
+    'exact command from the failed job',
+  )
+  expect(() => auth.request({ ...retry, cwd: '/fixture/sub' })).toThrow(
+    'absolute working directory of the failed job',
+  )
+  expect(() => auth.request({ ...retry, revision: 2 })).toThrow(
+    'original shell invocation or workspace has changed',
+  )
+  expect(() => auth.request(retry)).not.toThrow()
 })

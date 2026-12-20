@@ -42,12 +42,12 @@ export function shellToolDescription(shell?: string): string {
   const where = shell ? ` with ${shellLabel(shell)}` : ''
   return inline`
     Run a shell command${where} in cwd. The default is the primary workspace source
-    or the session:// directory when no project is bound. For scripts, you can
-    use the WORKSPACE_DIR, SESSION_DIR, and AGENT_DIR environment variables when
-    available. Returns recent output after at most wait seconds. A job still
-    running at the deadline continues in the background and reports when it exits.
-    Pass desc before cmd when the command isn't self-explanatory, so the user can
-    review it at a glance.`
+    or the session:// directory when no project is bound. Prefer passing cwd over
+    leading cd commands. For scripts, you can use the WORKSPACE_DIR, SESSION_DIR,
+    and AGENT_DIR environment variables when available. Returns recent output after
+    at most wait seconds. A job still running at the deadline continues in the
+    background and reports when it exits. Pass desc before cmd when the command
+    isn't self-explanatory, so the user can review it at a glance.`
 }
 
 const shellOutput = inline`
