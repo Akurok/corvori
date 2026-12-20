@@ -34,9 +34,11 @@ test('shows web search titles and fully visible source websites', async ({ page 
   const firstResult = results.getByRole('link').first()
   await expect(firstResult).toHaveAttribute('href', url)
   const titleLabel = firstResult.getByTitle(title)
-  expect(await titleLabel.evaluate((node) =>
-    node.clientWidth > 0 && node.scrollWidth > node.clientWidth
-  )).toBe(true)
+  expect(
+    await titleLabel.evaluate((node) =>
+      node.clientWidth > 0 && node.scrollWidth > node.clientWidth
+    ),
+  ).toBe(true)
 
   const hosts = await results.getByRole('link').evaluateAll((links) =>
     links.map((link) => {
@@ -180,14 +182,12 @@ test('reveals only viewport work and keeps the header anchored through handoff',
   await page.mouse.move(550, 250)
   await page.mouse.wheel(0, -120)
   await expect.poll(() =>
-    page.evaluate(() =>
-      document.documentElement.scrollHeight - innerHeight - scrollY
-    )
+    page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY)
   ).toBeGreaterThan(30)
   await expect(header).toBeInViewport({ ratio: 1 })
 
-  const { initialTop, finalTop, mounted, openSpacing, spacing, faded } =
-    await header.evaluate(
+  const { initialTop, finalTop, mounted, openSpacing, spacing, faded } = await header
+    .evaluate(
       async (button, selector) => {
         const readSpacing = (rows: NodeListOf<Element>) => {
           const tops = Array.from(rows).slice(0, 2).map((row) =>
@@ -346,9 +346,7 @@ test('consecutive file rows reveal progressively and wait for the reveal to fini
   await page.mouse.move(550, 250)
   await page.mouse.wheel(0, -120)
   await expect.poll(() =>
-    page.evaluate(() =>
-      document.documentElement.scrollHeight - innerHeight - scrollY
-    )
+    page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY)
   ).toBeGreaterThan(30)
 
   const selector = `${detail}[data-state="opening"]`
@@ -356,12 +354,13 @@ test('consecutive file rows reveal progressively and wait for the reveal to fini
   const { early, later, stillOpening } = await header.evaluate(
     async (button, selector) => {
       ;(button as HTMLButtonElement).click()
-      let panel: Element | null
+      let panels: Element[]
       do {
         await new Promise(requestAnimationFrame)
-        panel = document.querySelector(selector)
-      } while (!panel)
-      const animations = panel.getAnimations()
+        panels = Array.from(document.querySelectorAll(selector))
+      } while (!panels.length)
+      const panel = panels[0]!
+      const animations = panels.flatMap((item) => item.getAnimations())
       for (const animation of animations) animation.pause()
       await Promise.all(animations.map((animation) => animation.ready))
 
@@ -372,11 +371,12 @@ test('consecutive file rows reveal progressively and wait for the reveal to fini
         }
         await new Promise(requestAnimationFrame)
         await new Promise(requestAnimationFrame)
-        const content = panel!.firstElementChild!.firstElementChild!
+        const content = panel.firstElementChild!.firstElementChild!
         const { top, bottom } = content.getBoundingClientRect()
         const clip = getComputedStyle(content).clipPath.match(/-?[\d.]+px/g)
+        const clippedTop = Number.parseFloat(clip?.[0] ?? '0')
         const clippedBottom = Number.parseFloat(clip?.[2] ?? clip?.[0] ?? '0')
-        return Math.min(innerHeight, bottom - clippedBottom) - top
+        return Math.min(innerHeight, bottom - clippedBottom) - (top + clippedTop)
       }
 
       const early = await sampleReveal(0.2)

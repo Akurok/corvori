@@ -190,6 +190,21 @@
     mask-image: linear-gradient(to bottom, black 55%, transparent);
   }
 
+  /* Synced with lib/chat/collapsible-motion.ts */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot='virtualized-row-transition'][data-state='opening'] {
+      transition:
+        grid-template-rows 320ms cubic-bezier(0.25, 0.1, 0.2, 1),
+        opacity 320ms cubic-bezier(0.25, 0.1, 0.2, 1);
+    }
+
+    [data-slot='virtualized-row-transition'][data-state='closing'] {
+      transition:
+        grid-template-rows 320ms cubic-bezier(0.25, 0.1, 0.2, 1),
+        opacity 260ms cubic-bezier(0.25, 0.1, 0.2, 1);
+    }
+  }
+
   [data-slot='virtualized-row-transition'][data-state]
     [data-slot='virtualized-row-content'] {
     translate: 0 var(--transition-content-offset, 0px);

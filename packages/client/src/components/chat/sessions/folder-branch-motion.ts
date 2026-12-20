@@ -1,7 +1,9 @@
-export const BRANCH_EASE = 'cubic-bezier(0.25, 0.1, 0.2, 1)'
-export const BRANCH_DURATION_MS = 320
-export const BRANCH_FADE_OUT_MS = 260
-const TUCK_OFFSET_PX = 14
+import { COLLAPSIBLE_DURATION_MS, COLLAPSIBLE_EASE, COLLAPSIBLE_FADE_OUT_MS, COLLAPSIBLE_TUCK_PX } from '@/lib/chat/collapsible-motion'
+
+export const BRANCH_EASE = COLLAPSIBLE_EASE
+export const BRANCH_DURATION_MS = COLLAPSIBLE_DURATION_MS
+export const BRANCH_FADE_OUT_MS = COLLAPSIBLE_FADE_OUT_MS
+const TUCK_OFFSET_PX = COLLAPSIBLE_TUCK_PX
 
 export type BranchAnimations = {
   frame: number | null

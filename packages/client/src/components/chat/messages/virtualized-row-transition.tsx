@@ -1,16 +1,7 @@
-import {
-  MAX_COLLAPSED_ROW_HEIGHT,
-  type RowTransition,
-  type createRowExpansionStore,
-} from '@/lib/chat/row-expansion-state'
+import { type createRowExpansionStore, MAX_COLLAPSED_ROW_HEIGHT, type RowTransition } from '@/lib/chat/row-expansion-state'
 import type { MessageRow } from '@/lib/chat/rows'
 import { cn } from '@/lib/utils'
-import {
-  type ReactNode,
-  type RefObject,
-  useLayoutEffect,
-  useSyncExternalStore,
-} from 'react'
+import { type ReactNode, type RefObject, useLayoutEffect, useSyncExternalStore } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
 import { RowRevealContext, usePendingMessageLayout } from './message-list/message-list-context'
@@ -27,18 +18,16 @@ export function VirtualizedRowTransition({
   const collapsed = state === 'closing' || state === 'preparing'
   return (
     <div
-      data-slot="virtualized-row-transition"
+      data-slot='virtualized-row-transition'
       data-state={state}
       inert={collapsed}
       className={cn(
         'grid',
-        (state === 'opening' || state === 'closing') &&
-          'transition-[grid-template-rows,opacity] duration-200 ease-in-out motion-reduce:transition-none',
         collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
       )}
     >
-      <div className="min-h-0 min-w-0">
-        <div data-slot="virtualized-row-content" className="flow-root">
+      <div className='min-h-0 min-w-0'>
+        <div data-slot='virtualized-row-content' className='flow-root'>
           <RowRevealContext.Provider value={!!state}>
             {children}
           </RowRevealContext.Provider>
@@ -92,8 +81,7 @@ function useOpeningRows(
 ) {
   useLayoutEffect(() => {
     let opening = [...transitions].filter(
-      ([, transition]) =>
-        transition.phase === 'opening' && transition.detailWindow,
+      ([, transition]) => transition.phase === 'opening' && transition.detailWindow,
     )
     const container = root.current
     if (!opening.length || !container) return
@@ -124,9 +112,7 @@ function useOpeningRows(
 }
 
 function isAnimating(element: Element) {
-  return element.getAnimations().some((animation) =>
-    animation.playState !== 'finished'
-  )
+  return element.getAnimations().some((animation) => animation.playState !== 'finished')
 }
 
 function useClosingRows(

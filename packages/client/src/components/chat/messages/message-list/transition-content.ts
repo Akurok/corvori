@@ -1,3 +1,4 @@
+import { COLLAPSIBLE_TUCK_PX } from '@/lib/chat/collapsible-motion'
 import type { RowTransition } from '@/lib/chat/row-expansion-state'
 
 type TransitionRow = {
@@ -64,7 +65,7 @@ function measureTransitionRow(panel: HTMLElement): TransitionRow {
 
 function positionRun(rows: TransitionRow[], edge?: 'start' | 'end') {
   const { top: start, clipStart, clipEnd } = revealBounds(rows, edge)
-  let top = start
+  let top = start + tuckOffset(rows, edge)
   for (const row of rows) {
     const clipTop = clipStart - top
     const clipBottom = top + row.height - clipEnd
@@ -78,6 +79,16 @@ function positionRun(rows: TransitionRow[], edge?: 'start' | 'end') {
     )
     top += row.height + row.trailingSpace
   }
+}
+
+/** Glides the whole run subtly toward its anchor edge in lockstep with row height. */
+function tuckOffset(rows: TransitionRow[], edge?: 'start' | 'end') {
+  const contentHeight = rows.reduce((sum, row) => sum + row.height, 0)
+  if (contentHeight <= 0) return 0 // dprint-ignore
+  const panelHeight = rows.reduce((sum, row) => sum + Math.max(0, row.bottom - row.top), 0)
+  const progress = Math.max(0, Math.min(1, panelHeight / contentHeight))
+  const direction = edge === 'end' ? 1 : -1
+  return direction * Math.min(COLLAPSIBLE_TUCK_PX, contentHeight) * (1 - progress)
 }
 
 function revealBounds(rows: TransitionRow[], edge?: 'start' | 'end') {
