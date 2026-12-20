@@ -1,6 +1,6 @@
 import { ContextMenu } from '@/components/ui'
 import type { IconComponent } from '@/components/ui/icons'
-import { AlarmClockIcon, BookOpenIcon, CircleXIcon, ClipboardListIcon, CopyIcon, EyeOffIcon, FolderSyncIcon, HourglassIcon, ListTodoIcon, MessagesSquareIcon, ShrinkIcon, TerminalIcon, TrashIcon as Trash2Icon, TriangleAlertIcon } from '@/components/ui/icons'
+import { AlarmClockIcon, BookOpenIcon, CircleXIcon, ClipboardListIcon, CopyIcon, EyeOffIcon, FolderSyncIcon, HourglassIcon, ListTodoIcon, LockKeyholeIcon, MessagesSquareIcon, ShrinkIcon, TerminalIcon, TrashIcon as Trash2Icon, TriangleAlertIcon } from '@/components/ui/icons'
 import { useActiveSession, useUserProfile } from '@/hooks/chat'
 import { useNoteExpansion } from '@/hooks/chat/note-expansion'
 import type { MessageRecord } from '@/lib/chat'
@@ -64,6 +64,12 @@ export function chipPresentation(
         noun: 'note',
       }
     }
+    case 'sandbox':
+      return {
+        icon: LockKeyholeIcon,
+        label: 'Sandbox policy',
+        noun: 'note',
+      }
     case 'mode': {
       const planning = messageExtra(record, 'mode')?.to === 'plan'
       return {
