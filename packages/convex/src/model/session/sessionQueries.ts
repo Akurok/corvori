@@ -12,7 +12,7 @@ import { type LiveProfile, type LiveSender, mergeAuthorProfile, readLiveProfile 
 import { getAccess, getMember } from './memberships'
 import { type FolderTrailReader, sessionListQuery, sessionSearchMatcher } from './sessionSearch'
 import { getApprovals, getApprovalState, getState } from './state'
-import type { SessionListItem, SessionParticipant } from './types'
+import type { SessionListItem, SessionParticipant, SidebarSessionItem } from './types'
 
 type ListPageCache = {
   liveProfile: (sender: LiveSender) => Promise<LiveProfile>
@@ -231,6 +231,40 @@ export async function get(
 ) {
   const member = await getMember(ctx, sessionId, ctx.userId)
   return member?.session ?? null
+}
+
+/** Returns the sidebar row projection and folder ancestry for a single session. */
+export async function getSidebarItem(
+  ctx: AuthQueryCtx,
+  { sessionId }: { sessionId: Id<'sessions'> },
+): Promise<SidebarSessionItem | null> {
+  const member = await getMember(ctx, sessionId, ctx.userId)
+  if (!member || member.session.parent) return null
+
+  const { session, membership } = member
+  const folderId = session.ownerId === ctx.userId
+    ? session.folderId
+    : membership.folderId
+  const cache = createListPageCache(ctx)
+  const [item, trail] = await Promise.all([
+    toListItem(
+      ctx,
+      session,
+      membership.hidden,
+      membership.pinned,
+      membership.folderId,
+      cache,
+    ),
+    folderId ? cache.folderTrail(folderId) : Promise.resolve(null),
+  ])
+
+  return {
+    item,
+    folderTrail: (trail ?? []).map((folder) => ({
+      id: folder._id,
+      pinned: folder.pinned || undefined,
+    })),
+  }
 }
 
 export async function getLogUrls(

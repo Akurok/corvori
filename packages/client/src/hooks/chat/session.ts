@@ -219,4 +219,12 @@ export function optimisticallyPatchSession(
       ),
     })
   }
+
+  const sidebarItem = store.getQuery(api.sessions.sidebarItem, { sessionId })
+  if (sidebarItem) {
+    store.setQuery(api.sessions.sidebarItem, { sessionId }, {
+      ...sidebarItem,
+      item: { ...sidebarItem.item, ...listPatch },
+    })
+  }
 }

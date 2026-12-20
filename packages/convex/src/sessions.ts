@@ -9,11 +9,7 @@ import * as Sessions from './model/session/sessions'
 import * as SessionState from './model/session/state'
 import * as SessionTitles from './model/session/title'
 import { approvalModeValidator, revokeSessionApprovalValidator } from './validators/approvals'
-import {
-  confirmSessionProfileAvatarValidator,
-  sessionProfileTargetValidator,
-  updateSessionProfileValidator,
-} from './validators/sessionAuthors'
+import { confirmSessionProfileAvatarValidator, sessionProfileTargetValidator, updateSessionProfileValidator } from './validators/sessionAuthors'
 import { sessionModeValidator } from './validators/sessionModes'
 import * as V from './validators/sessions'
 
@@ -36,6 +32,11 @@ export const list = authQuery({
 export const get = authQuery({
   args: { sessionId: v.id('sessions') },
   handler: Sessions.get,
+})
+
+export const sidebarItem = authQuery({
+  args: { sessionId: v.id('sessions') },
+  handler: Sessions.getSidebarItem,
 })
 
 export const authorProfile = authQuery({
@@ -218,8 +219,7 @@ export const _beginDuplicate = internalMutation({
 
 export const _claimSessionFiles = internalMutation({
   args: { operationId: v.id('sessionFileOperations'), immediate: v.boolean() },
-  handler: (ctx, args) =>
-    SessionFiles.claim(ctx, args.operationId, args.immediate),
+  handler: (ctx, args) => SessionFiles.claim(ctx, args.operationId, args.immediate),
 })
 
 export const _finishSessionFiles = internalMutation({

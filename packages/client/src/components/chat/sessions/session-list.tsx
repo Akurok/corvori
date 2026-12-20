@@ -3,9 +3,10 @@ import { ChevronsDownUpIcon, FolderPlusIcon } from '@/components/ui/icons'
 import { useSession, useSessionGroups } from '@/hooks/chat'
 import { useFolderControls } from '@/hooks/chat/folder-controls'
 import { PAGE_STEP } from '@/hooks/chat/pagination-window'
+import { useSurfacedFolders } from '@/hooks/chat/surfaced-folders'
 import { folderDropIntent, type FolderDropPlacement } from '@/lib/chat/folder-moves'
 import { isFolderCollapsed } from '@/lib/chat/session-folder-state'
-import { flattenSessionGroups, flattenSessionTree, type GroupRow } from '@/lib/chat/session-groups'
+import { flattenSessionGroups, flattenSessionTree, type GroupRow, nestSessionRows } from '@/lib/chat/session-groups'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -39,6 +40,8 @@ export const SessionListView = memo(function SessionListView({
   const {
     pages,
     folders: serverFolders,
+    activeSession,
+    sidebarSessions,
     search,
     pendingSessionIds,
     dropSession,
@@ -88,6 +91,16 @@ export const SessionListView = memo(function SessionListView({
     [search, pages, folders],
   )
   const rows = frozenRows ?? liveRows
+  const nodes = useMemo(() => nestSessionRows(rows), [rows])
+  const surfacedByFolder = useSurfacedFolders({
+    nodes,
+    collapsed,
+    search,
+    folders,
+    activeSession,
+    sidebarSessions,
+    pendingSessionIds,
+  })
   const foldersById = useMemo(
     () =>
       new Map<string, FolderView>(
@@ -148,6 +161,8 @@ export const SessionListView = memo(function SessionListView({
         ?? Object.values(pages)
           .flatMap((page) => page.results)
           .find(matches)
+        ?? sidebarSessions.get(id)?.item
+        ?? (activeSession?.item._id === id ? activeSession.item : undefined)
     )
   }
 
@@ -187,6 +202,7 @@ export const SessionListView = memo(function SessionListView({
           groupKey={row.key}
           folder={folder}
           collapsed={isFolderCollapsed(collapsed, row.key, folder?.ancestorIds)}
+          semiCollapsed={surfacedByFolder.has(row.key)}
           pending={organizationPending}
           {...headers.get(row.key)!}
         />
@@ -262,7 +278,9 @@ export const SessionListView = memo(function SessionListView({
               >
                 <FolderPlusIcon />
               </RippleButton>
-              <AnimatedToolbar.Item visible={hasExpandedFolders}>
+              <AnimatedToolbar.Item
+                visible={hasExpandedFolders || surfacedByFolder.size > 0}
+              >
                 <Tooltip>
                   <Tooltip.Trigger
                     render={
@@ -291,6 +309,8 @@ export const SessionListView = memo(function SessionListView({
           <SessionTree
             streamingEnabled={streamingEnabled}
             rows={rows}
+            nodes={nodes}
+            surfacedByFolder={surfacedByFolder}
             collapsed={collapsed}
             renderRow={renderRow}
             search={search}

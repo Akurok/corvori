@@ -25,6 +25,8 @@ export type UiSettings = {
   sidebar?: Partial<Record<SidebarSide, SidebarState>>
   selectedSessionFolder?: string | null
   folderCollapse?: Record<string, boolean>
+  folderSurfaced?: Record<string, string>
+  folderSurfacedDismissed?: Record<string, string | false>
   fonts?: SettingsOverride
   recentDirectories?: string[]
   agentEditor?: AgentEditorSelection
