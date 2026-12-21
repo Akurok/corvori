@@ -41,6 +41,7 @@ async function filesystemPolicy(
 
   return {
     roots: main,
+    privateCwd,
     privatePaths,
     exceptions: [scratch, ...personal],
     writable: [

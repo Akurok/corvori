@@ -15,6 +15,7 @@ export function windowsWorker() {
 
 type WindowsLaunch = {
   roots: string[]
+  privateCwd: boolean
   privatePaths: string[]
   readOnly: string[]
   exceptions: string[]
@@ -96,6 +97,14 @@ export async function windowsRequest(
       executable,
       ...(shellArgs ?? input.argv!.slice(1)),
     ])
+  const environment = Object.fromEntries(
+    Object.entries(input.env).filter(([, value]) => value !== undefined),
+  )
+  if (input.privateCwd) {
+    // MXC denies lstat on private ancestors when Node resolves scripts and imports.
+    environment.NODE_OPTIONS = '--preserve-symlinks-main --preserve-symlinks'
+  }
+
   const request: ContainerRequest = {
     command,
     workingDirectory: input.cwd,
@@ -113,9 +122,7 @@ export async function windowsRequest(
         hostLoopback: 'deny',
       },
     },
-    environment: Object.fromEntries(
-      Object.entries(input.env).filter(([, value]) => value !== undefined),
-    ),
+    environment,
     inheritDefaultEnvironment: false,
     ui: { disable: false, clipboard: 'none', allowInputInjection: false },
   }

@@ -30,6 +30,7 @@ import { waitFor } from '~/tests/setup/wait'
 import { registerFileAccessTests } from './native-sandbox/file-access'
 import { registerMixedPipelineTests } from './native-sandbox/mixed-pipeline'
 
+const coldSidecarTimeout = 150_000
 const windows = process.platform === 'win32'
 const linux = process.platform === 'linux'
 const nativeSuite = describe.skipIf(process.env.CORVORI_NATIVE_TEST !== '1')
@@ -193,7 +194,7 @@ nativeSuite('native shell access approval', () => {
       },
     } as WorkspaceToolContext
     shell = await createShellTool(context)
-  }, 150000)
+  }, coldSidecarTimeout)
   afterAll(async () => {
     server?.stop(true)
     await sidecar?.close()
@@ -808,14 +809,18 @@ nativeSuite('native shell access approval', () => {
     await mkdir(session, { recursive: true })
     await mkdir(home, { recursive: true })
     await writeFile(join(home, 'notes'), 'agent fixture')
+    await writeFile(
+      join(session, 'read.cjs'),
+      "module.exports = require('node:fs').readFileSync",
+    )
     await writeFile(granted, 'approved fixture')
     await writeFile(
       join(session, 'check.cjs'),
       [
-        "const fs = require('node:fs'), path = require('node:path')",
+        "const read = require('./read.cjs'), path = require('node:path')",
         'if (process.cwd() !== process.env.SESSION_DIR || process.env.WORKSPACE_DIR) process.exit(1)',
-        "if (fs.readFileSync(path.join(process.env.AGENT_DIR, 'notes'), 'utf8') !== 'agent fixture') process.exit(2)",
-        `if (fs.readFileSync(${
+        "if (read(path.join(process.env.AGENT_DIR, 'notes'), 'utf8') !== 'agent fixture') process.exit(2)",
+        `if (read(${
           JSON.stringify(granted)
         }, 'utf8') !== 'approved fixture') process.exit(3)`,
       ].join('\n'),
@@ -1108,7 +1113,7 @@ nativeSuite('native shell access approval', () => {
         await defaultSidecar.close()
       }
     },
-    30000,
+    coldSidecarTimeout,
   )
 
   test.skipIf(!windows)(

@@ -54,15 +54,16 @@ try {
     const cache = ${JSON.stringify(cache)}
     assert.equal(os.homedir(), ${JSON.stringify(home)})
     assert.equal(fs.readFileSync('external/sample', 'utf8'), 'external')
-    denied(() => fs.writeFileSync('external/sample', 'changed'))
-    denied(() => fs.writeFileSync(path.join(process.env.HOME, 'external-write'), 'outside cache'))
     if (process.argv[2] === 'write') {
+      // Keep a single intentional denial per job for log attribution.
+      denied(() => fs.writeFileSync('external/sample', 'changed'))
       fs.mkdirSync('ignored')
       fs.writeFileSync('ignored/marker', 'workspace')
       fs.writeFileSync(path.join(cache, 'marker'), 'cache')
       fs.writeFileSync(path.join(os.tmpdir(), 'marker'), 'temporary')
       process.exit(23)
     }
+    denied(() => fs.writeFileSync(path.join(process.env.HOME, 'external-write'), 'outside cache'))
     assert.equal(fs.readFileSync('ignored/marker', 'utf8'), 'workspace')
     assert.equal(fs.readFileSync(path.join(cache, 'marker'), 'utf8'), 'cache')
     assert.equal(fs.existsSync(path.join(os.tmpdir(), 'marker')), false)
@@ -72,7 +73,10 @@ try {
   if (process.platform === 'darwin') {
     assert(write.tag)
     const denials = await readJobDenials([write.tag], write.started)
-    assert(denials.some(event => event.target === join(outside, 'sample')))
+    assert(
+      denials.some(event => event.target === join(outside, 'sample')),
+      JSON.stringify(denials),
+    )
   }
   const read = await run('node probe.cjs read')
   assert.equal(read.status, 0, JSON.stringify(read))
