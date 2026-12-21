@@ -8,6 +8,12 @@ export function describeShellDenial(denial: ShellDenial) {
   return [denial.operation, denial.target].filter(Boolean).join(' ')
 }
 
+/** macOS shells probe these devices even on unrelated command failures. */
+export function isShellDeviceProbe(denial: ShellDenial) {
+  return denial.access === 'filesystem' && denial.operation === 'file-write-data'
+    && (denial.target === '/dev/tty' || denial.target === '/dev/dtracehelper')
+}
+
 export function shellDenialCategory(denial: ShellDenial) {
   if (denial.access === 'network') return 'network'
   return denial.operation.startsWith('file-write-') ? 'write' : 'read'

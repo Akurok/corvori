@@ -1,6 +1,6 @@
 import type { ShellAnsiState, ShellToolOutput } from '../types/tools'
 import { stripTerminalCodes } from './ansi'
-import { describeShellDenial, rankShellDenials } from './diagnostics'
+import { describeShellDenial, isShellDeviceProbe, rankShellDenials } from './diagnostics'
 
 export const SHELL_PAGE_CHARS = 24_000
 export const SHELL_TERM_TAIL_CHARS = 48_000
@@ -58,6 +58,7 @@ export function formatOutputPage(output: ShellToolOutput): string {
     `Sandboxed stage ${index + 1} exited with code ${exitCode}.`
   )
   const denials = output.sandboxDenials && rankShellDenials(output.sandboxDenials)
+    .filter(denial => !isShellDeviceProbe(denial))
     .map(describeShellDenial).join(', ')
   if (denials) diagnostics.push(`Recorded sandbox denials: ${denials}.`)
 

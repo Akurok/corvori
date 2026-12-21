@@ -99,7 +99,7 @@ export async function discoverExecTool(
     listTool.inputSchema.parse(input)
     return definitions.map(({ name, description }) => ({
       name: providerToolName(name),
-      description: description?.split('\n')[0]?.slice(0, 240),
+      description,
     }))
   }
 

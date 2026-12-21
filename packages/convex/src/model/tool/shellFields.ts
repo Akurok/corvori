@@ -11,11 +11,8 @@ export const shellFields = {
   cmd: z.string().describe('Shell command to execute'),
   desc: z.string().optional().describe('Short one-line summary of what the command does. Pass this before other arguments.'),
   wait: z.number().optional().describe('Maximum seconds to wait for exit (default 60, maximum 600). Set to 0 to start in the background and return the job ID immediately.'),
+  escalate: z.literal(true).optional().describe('Request approval to run outside the sandbox. Omit by default.'),
 } as const
-
-export const shellSandboxField = z.boolean().optional().describe(
-  'Omit for default policy. Set to false to run the command outside the sandbox, but you must explain the reason in desc.',
-)
 
 // dprint-ignore
 export const shellOutputFields = {

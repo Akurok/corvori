@@ -533,7 +533,7 @@ test('a host request without a review cannot grant shell or path access', async 
   const fixture = await sessionApprovalFixture('project')
   const matched = {
     toolName: 'shell',
-    input: { cmd: 'touch report', desc: 'Write the report', sandbox: false },
+    input: { cmd: 'touch report', desc: 'Write the report', escalate: true },
     paths: [outside],
   }
   for (const scope of ['patterns', 'paths'] as const) {

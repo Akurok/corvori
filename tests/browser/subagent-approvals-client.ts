@@ -71,7 +71,7 @@ const part = (id: string): Part => ({
       : `git push origin ${id}`,
     ...(combinedApproval && { cwd: '/work/outside' }),
     ...(sessionApprovalPaths && { cwd: sessionRoot }),
-    ...(hostRequest && { sandbox: false, desc: 'Download Electron' }),
+    ...(hostRequest && { escalate: true, desc: 'Download Electron' }),
   },
   state: 'approval-requested',
   approval: { id },

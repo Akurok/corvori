@@ -1,85 +1,113 @@
-export function applyEdits(
-  content: string,
-  edits: Array<{ oldText: string; newText: string }>,
-  filePath: string,
-) {
-  if (edits.length === 0) throw new Error('At least one edit is required')
+type Edit = { oldText: string; newText: string }
+type Match = { start: number; end: number }
+type Replacement = Match & { editIndex: number; newText: string }
 
-  const normalizedEdits = edits.map((edit) => ({
-    oldText: normalizeToLf(edit.oldText),
-    newText: normalizeToLf(edit.newText),
-  }))
+export function applyEdits(content: string, edits: Edit[], filePath: string) {
+  if (!edits.length) throw new Error('At least one edit is required')
 
-  for (const [index, edit] of normalizedEdits.entries()) {
-    if (!edit.oldText) {
-      throw getEmptyOldTextError(filePath, index, normalizedEdits.length)
+  const normalized = normalizeForFuzzyMatch(content)
+  const replacements = edits.map(({ oldText, newText }, editIndex) => {
+    const target = normalizeToLf(oldText)
+    if (!target) throw getEmptyOldTextError(filePath, editIndex, edits.length)
+
+    const result = findText(content, normalized, target)
+    if (typeof result === 'number') {
+      if (!result) throw getNotFoundError(filePath, editIndex, edits.length)
+      throw getDuplicateError(filePath, editIndex, edits.length, result)
     }
-  }
-
-  let cachedFuzzyContent: string | undefined
-  const getFuzzyContent = () => {
-    cachedFuzzyContent ??= normalizeForFuzzyMatch(content)
-    return cachedFuzzyContent
-  }
-
-  const initialMatches = normalizedEdits.map((edit) =>
-    findText(content, edit.oldText, getFuzzyContent)
-  )
-  const usedFuzzy = initialMatches.some((match) => match.usedFuzzyMatch)
-  const baseContent = usedFuzzy ? getFuzzyContent() : content
-  const getFuzzyBase = usedFuzzy ? () => baseContent : getFuzzyContent
-
-  const matchedEdits = normalizedEdits.map((edit, index) => {
-    const initial = initialMatches[index]
-    const match = usedFuzzy && !initial.usedFuzzyMatch
-      ? findText(baseContent, edit.oldText, getFuzzyBase)
-      : initial
-    if (!match.found) {
-      throw getNotFoundError(filePath, index, normalizedEdits.length)
-    }
-
-    const occurrences = countOccurrences(getFuzzyBase(), edit.oldText)
-    if (occurrences > 1) {
-      throw getDuplicateError(
-        filePath,
-        index,
-        normalizedEdits.length,
-        occurrences,
-      )
-    }
-
-    return {
-      editIndex: index,
-      matchIndex: match.index,
-      matchLength: match.matchLength,
-      newText: edit.newText,
-    }
+    return { ...result, editIndex, newText: normalizeToLf(newText) }
   })
+  return replaceMatches(content, replacements, filePath)
+}
 
-  matchedEdits.sort((a, b) => a.matchIndex - b.matchIndex)
-  for (let index = 1; index < matchedEdits.length; index++) {
-    const previous = matchedEdits[index - 1]
-    const current = matchedEdits[index]
-    if (previous.matchIndex + previous.matchLength > current.matchIndex) {
+function replaceMatches(content: string, edits: Replacement[], filePath: string) {
+  edits.sort((a, b) => a.start - b.start)
+  let cursor = 0
+  const parts: string[] = []
+  for (const [index, edit] of edits.entries()) {
+    if (edit.start < cursor) {
+      const previous = edits[index - 1]
       throw new Error(
-        `edits[${previous.editIndex}] and edits[${current.editIndex}] overlap in ${filePath}. Merge them into one edit or target disjoint regions.`,
+        `edits[${previous.editIndex}] and edits[${edit.editIndex}] overlap in ${filePath}. Merge them into one edit or target disjoint regions.`,
       )
     }
+    parts.push(content.slice(cursor, edit.start), edit.newText)
+    cursor = edit.end
   }
 
-  let output = baseContent
-  for (let index = matchedEdits.length - 1; index >= 0; index--) {
-    const edit = matchedEdits[index]
-    output = `${output.slice(0, edit.matchIndex)}${edit.newText}${
-      output.slice(edit.matchIndex + edit.matchLength)
-    }`
-  }
-
-  if (output === baseContent) {
-    throw getNoChangeError(filePath, normalizedEdits.length)
-  }
-
+  parts.push(content.slice(cursor))
+  const output = parts.join('')
+  if (output === content) throw getNoChangeError(filePath, edits.length)
   return output
+}
+
+/** Returns the original range or the match count for a missing or ambiguous target. */
+function findText(
+  content: string,
+  normalized: string,
+  target: string,
+): Match | number {
+  const exact = content.indexOf(target)
+  const needle = normalizeForFuzzyMatch(target)
+  const same = content === normalized && target === needle
+  const index = same ? exact : normalized.indexOf(needle)
+  const count = countOccurrences(normalized, needle, index)
+  if (count > 1) return count
+  if (exact !== -1) {
+    const rawCount = same ? count : countOccurrences(content, target, exact)
+    if (rawCount > 1) return rawCount
+    return { start: exact, end: exact + target.length }
+  }
+  if (!count) return 0
+  // Trimming "foo " at a line boundary must never match inside "foobar".
+  const after = normalized[index + needle.length]
+  if (after && after !== '\n' && /[^\S\n]$/u.test(target)) return 0
+  const start = sourceOffset(content, normalized, index)
+  const end = sourceOffset(content, normalized, index + needle.length)
+  if (start < 0 || end <= start) return 0
+  const slice = content.slice(start, end)
+  return normalizeForFuzzyMatch(slice) === needle ? { start, end } : 0
+}
+
+function countOccurrences(text: string, target: string, first: number) {
+  if (!target) return 0
+  let count = 0
+  for (let at = first; at >= 0; at = text.indexOf(target, at + 1)) count++
+  return count
+}
+
+/** Line breaks survive folding. Map only the two boundary lines of a match. */
+function sourceOffset(content: string, normalized: string, offset: number) {
+  if (content === normalized) return offset
+  let source = 0
+  let line = 0
+  while (true) {
+    const next = normalized.indexOf('\n', line)
+    if (next === -1 || next >= offset) break
+    source = content.indexOf('\n', source) + 1
+    line = next + 1
+  }
+  const column = offset - line
+  if (!column) return source
+  const end = content.indexOf('\n', source)
+  const original = content.slice(source, end < 0 ? undefined : end)
+  return sourceColumn(original, column, source)
+}
+
+/** Never split a character expanded by NFKC, such as a ligature. */
+function sourceColumn(line: string, column: number, start: number) {
+  const folded = line.normalize('NFKC')
+  if (line === folded) return start + column
+  let width = 0
+  let index = 0
+  for (const [cluster] of line.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    width += cluster.normalize('NFKC').length
+    index += cluster.length
+    if (width < column) continue
+    const prefix = line.slice(0, index).normalize('NFKC')
+    return prefix === folded.slice(0, column) ? start + index : -1
+  }
+  return -1
 }
 
 /** Counts real lines without treating an empty file or final newline as another line. */
@@ -184,33 +212,6 @@ export function stripBom(content: string) {
   return content.startsWith('\uFEFF')
     ? { bom: '\uFEFF', text: content.slice(1) }
     : { bom: '', text: content }
-}
-
-function findText(
-  content: string,
-  oldText: string,
-  getFuzzyContent: () => string,
-) {
-  const exactIndex = content.indexOf(oldText)
-  if (exactIndex !== -1) {
-    return {
-      found: true,
-      index: exactIndex,
-      matchLength: oldText.length,
-      usedFuzzyMatch: false,
-    }
-  }
-
-  const fuzzyContent = getFuzzyContent()
-  const fuzzyOldText = normalizeForFuzzyMatch(oldText)
-  const fuzzyIndex = fuzzyContent.indexOf(fuzzyOldText)
-
-  return {
-    found: fuzzyIndex !== -1,
-    index: fuzzyIndex,
-    matchLength: fuzzyOldText.length,
-    usedFuzzyMatch: fuzzyIndex !== -1,
-  }
 }
 
 type DiffOp = { type: 'equal' | 'add' | 'remove'; text: string }
@@ -398,23 +399,6 @@ function buildHunks(ops: DiffOp[], context: number): Hunk[] {
   if (current) hunks.push(current)
 
   return hunks
-}
-
-function countOccurrences(normalizedContent: string, oldText: string) {
-  const normalizedOldText = normalizeForFuzzyMatch(oldText)
-  if (!normalizedOldText) return 0
-  let count = 0
-  let index = normalizedContent.indexOf(normalizedOldText)
-
-  while (index !== -1) {
-    count++
-    index = normalizedContent.indexOf(
-      normalizedOldText,
-      index + normalizedOldText.length,
-    )
-  }
-
-  return count
 }
 
 function getEmptyOldTextError(

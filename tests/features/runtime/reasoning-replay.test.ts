@@ -164,6 +164,30 @@ function createCapturingModel() {
 }
 
 describe('applyReasoningReplayPolicy', () => {
+  test('a reasoning-only interruption resumes from the completed tool result', async () => {
+    const { model, captured } = createCapturingModel()
+    const wrapped = await applyReasoningReplayPolicy(model, 'qwen')
+    const call = { toolCallId: 'read', toolName: 'read_file' }
+    const history: LanguageModelV4Prompt = [
+      { role: 'user', content: [{ type: 'text', text: 'Read demo.txt' }] },
+      {
+        role: 'assistant',
+        content: [{ type: 'tool-call', ...call, input: { path: 'demo.txt' } }],
+      },
+      {
+        role: 'tool',
+        content: [{
+          type: 'tool-result',
+          ...call,
+          output: { type: 'text', value: 'File contents' },
+        }],
+      },
+    ]
+    const prompt = [...history, { role: 'assistant', content: [bareReasoning] }]
+    await (wrapped as LanguageModelV3).doStream({ prompt } as never)
+    expect(captured[0].prompt).toEqual(history)
+  })
+
   test('filters reasoning out of the prompt before it reaches the model', async () => {
     const { model, captured } = createCapturingModel()
     const wrapped = await applyReasoningReplayPolicy(model, 'qwen')

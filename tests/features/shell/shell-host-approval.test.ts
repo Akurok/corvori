@@ -1,3 +1,4 @@
+import { safeValidateTypes } from '@ai-sdk/provider-utils'
 import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
 import { exactShellKey, hostSessionGrant, type ShellHostReview } from '@cv/convex/lib/tool/shellHostApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
@@ -11,7 +12,7 @@ const request = (cmd: string) => ({
   cmd,
   cwd: '/fixture',
   desc: 'Check the fixture',
-  sandbox: false,
+  escalate: true as const,
 })
 
 test('ranks network and meaningful file denials ahead of runtime probes', () => {
@@ -132,6 +133,21 @@ function mockSidecar(selectedShell: string, launches: Launch[]) {
   }, { preconnect: fetch.preconnect })
   return spyOn(globalThis, 'fetch').mockImplementation(fake)
 }
+
+test('shell accepts only omission or an explicit escalation', async () => {
+  const tool = await createShellTool({ ...workspace, workspace: undefined })
+  const validate = async (input: object) => {
+    const value = { cmd: 'pwd', ...input }
+    const result = await safeValidateTypes({ schema: tool.inputSchema, value })
+    return result.success
+  }
+  expect(await validate({})).toBe(true)
+  expect(await validate({ escalate: true })).toBe(true)
+  expect(await validate({ escalate: false })).toBe(false)
+  expect(await validate({ escalate: 'true' })).toBe(false)
+  expect(await validate({ sandbox: false })).toBe(false)
+  expect(await validate({ sandbox: true, escalate: true })).toBe(false)
+})
 
 const exactCommand = 'printf ready > report'
 

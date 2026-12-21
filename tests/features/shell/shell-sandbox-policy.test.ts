@@ -6,7 +6,6 @@ import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { createWriteFileTool } from '@cv/convex/model/tool/files'
 import { type ShellJobInput, shellToModelOutput } from '@cv/convex/model/tool/shell'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
-import { shellSandboxField } from '@cv/convex/model/tool/shellFields'
 import { createKillShellTool, createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
 import { approvalSummary } from '@cv/core/approval-presentation'
 import { hasShellPrefixGrant } from '@cv/core/shell/direct-command'
@@ -85,17 +84,12 @@ test('expansion, file redirection, and ungranted code stay in the sandbox', () =
     .toBe(false)
 })
 
-test('shell requests use a boolean sandbox field and describe the requested access', () => {
-  expect(shellSandboxField.parse(false)).toBe(false)
-  expect(shellSandboxField.safeParse({ jobId: '1' }).success).toBe(false)
-  expect(
-    approvalSummary('shell', {
-      cmd: 'npm install',
-      sandbox: false,
-      desc: 'Download fixture',
-    }, '/workspace'),
-  )
-    .toContain('Run outside the sandbox · npm install · /workspace · Download fixture')
+test('new and previously recorded host requests describe the requested access', () => {
+  const input = { cmd: 'npm install', desc: 'Download fixture' }
+  for (const flag of [{ escalate: true }, { sandbox: false }]) {
+    expect(approvalSummary('shell', { ...input, ...flag }, '/workspace'))
+      .toContain('Run outside the sandbox · npm install · /workspace · Download fixture')
+  }
 })
 
 async function prepareLinuxRuntime(node: string, checkout: string) {
@@ -350,7 +344,7 @@ nativeSuite('native shell access approval', () => {
 
     const request = {
       ...input,
-      sandbox: false,
+      escalate: true as const,
       desc: 'Write a marker in the output directory',
     }
     const call = 'script-host'
@@ -569,7 +563,7 @@ nativeSuite('native shell access approval', () => {
         const hostRequest = {
           cmd: command,
           cwd: sandbox,
-          sandbox: false,
+          escalate: true as const,
           desc: 'Process the secure string in one engine',
         }
         const call = 'ps-boundary-approved'
@@ -672,7 +666,7 @@ nativeSuite('native shell access approval', () => {
         cmd,
         cwd: sandbox,
         desc: 'Run Python with its Windows runtime dependencies',
-        sandbox: false,
+        escalate: true as const,
       }
       const call = 'python-approved'
       expect(await approveRequest(hostRequest, call)).toBe('user-approval')
@@ -965,7 +959,7 @@ nativeSuite('native shell access approval', () => {
         cmd: script,
         cwd: sandbox,
         desc: 'Read the fixture or reach the test endpoint',
-        sandbox: false,
+        escalate: true as const,
       }
       const call = 'host-request'
       expect(await approveRequest(request, call)).toBe('user-approval')
@@ -1174,7 +1168,7 @@ nativeSuite('native shell access approval', () => {
       cmd: `node "${join(sandbox, 'install.cjs')}"`,
       cwd: installDir,
       desc: 'Download Electron in the test directory',
-      sandbox: false,
+      escalate: true as const,
     }
     const tools = { shell } as unknown as ToolSet
     let emitRequest = true
@@ -1259,7 +1253,7 @@ nativeSuite('native shell access approval', () => {
       cmd: 'echo approved',
       cwd: sandbox,
       desc: 'Check the fixture',
-      sandbox: false,
+      escalate: true as const,
     }
     expect(await approveRequest(input, 'stale-approval')).toBe('user-approval')
     authorizeHost(input, 'stale-approval')
@@ -1284,7 +1278,7 @@ nativeSuite('native shell access approval', () => {
         cmd: 'echo install > install-count',
         cwd,
         desc: 'Check the fixture',
-        sandbox: false,
+        escalate: true as const,
       }
       const call = 'changed-directory'
       expect(await approveRequest(input, call)).toBe('user-approval')

@@ -210,7 +210,7 @@ test('advertises and validates the renamed shell arguments for direct calls', as
     'cmd',
     'cwd',
     'desc',
-    'sandbox',
+    'escalate',
     'wait',
   ])
   expect(Object.keys(output.inputSchema.properties ?? {}).sort()).toEqual([
@@ -333,11 +333,9 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
   const runtime = await runtimeFor({
     read_file: tool({ inputSchema: z.strictObject({ path: z.string() }) }),
   })
+  const description = `${'Write a file. '.repeat(20)}\nPass its new contents.`
   const live = await runtimeFor({
-    write_file: tool({
-      description: 'Write a file\nPass its new contents.',
-      inputSchema: jsonSchema(schema),
-    }),
+    write_file: tool({ description, inputSchema: jsonSchema(schema) }),
   })
   runtime.refreshLiveTools = async () => live
 
@@ -347,7 +345,7 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
   expect(list.message.parts).toContainEqual(expect.objectContaining({
     type: 'tool-list',
     state: 'output-available',
-    output: [{ name: 'write_file', description: 'Write a file' }],
+    output: [{ name: 'write_file', description }],
   }))
 
   const info = await run(runtime, 'info', { name: 'write_file' })
@@ -358,7 +356,7 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
   expect(result.state).toBe('output-available')
   expect(JSON.parse(result.output)).toEqual({
     name: 'write_file',
-    description: 'Write a file\nPass its new contents.',
+    description,
     inputSchema: schema,
   })
   expect(() => convexToJson(info.message.parts as Value)).not.toThrow()

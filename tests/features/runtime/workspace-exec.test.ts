@@ -327,7 +327,7 @@ test.each([false, true])('exec runs a fresh host command only after user approva
         cwd: '.test-elec',
         desc: 'Download fixture',
         wait: 0,
-        sandbox: false,
+        escalate: true,
       }
       const f = await fixture(
         'return await tools.shell(' + JSON.stringify(requested) + ')',

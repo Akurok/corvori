@@ -57,11 +57,17 @@ export function filterPromptReasoning(
   prompt: LanguageModelV4Prompt,
   policy: ReasoningPartPolicy,
 ): LanguageModelV4Prompt {
-  return prompt.map((message) =>
-    message.role === 'assistant'
-      ? filterAssistantReasoning(message, policy)
-      : message,
-  )
+  const filtered: LanguageModelV4Prompt = []
+  for (const message of prompt) {
+    if (message.role !== 'assistant') {
+      filtered.push(message)
+      continue
+    }
+    const assistant = filterAssistantReasoning(message, policy)
+    // An interrupted reasoning-only step can become an empty assistant prefill.
+    if (assistant.content.length) filtered.push(assistant)
+  }
+  return filtered
 }
 
 export function filterAssistantReasoning(
