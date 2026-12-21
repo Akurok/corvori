@@ -2,6 +2,7 @@ import { buildShellCommandLine, joinWindowsCommandLine } from '@anthropic-ai/san
 import type { ContainerRequest } from '@microsoft/mxc-sdk/v1'
 import { realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, parse, resolve } from 'node:path'
+import { previewWorker } from './worker'
 
 import type { PreparedShell } from '../launch'
 import { shellInvocation, shellPath } from '../system-shell'
@@ -9,11 +10,7 @@ import { windowsTerminal } from './windows-terminal'
 import { mountedVolumes } from './windows-volumes'
 
 export function windowsWorker() {
-  return resolve(
-    process.cwd(),
-    process.env.CHAT_DATA_DIR || '.data',
-    'build/sidecar/windows-preview.js',
-  )
+  return previewWorker('windows')
 }
 
 type WindowsLaunch = {

@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-import { dataDir, defaultNodeBinary, projectRoot, sidecarDataDir } from './runner/config'
+import { defaultNodeBinary, projectRoot } from './runner/config'
 
+const dataDir = resolve(process.env.CORVORI_BUILD_ROOT ?? join(projectRoot, 'build/dev'))
 const OUT_DIR = resolve(dataDir, 'build/sidecar')
 const SIDECAR_ENTRY = resolve(projectRoot, 'packages/sidecar/src/main.ts')
 
@@ -33,7 +34,7 @@ function prepareMacPtyHelper() {
 }
 
 /** Bundles the sidecar to plain JS so it can run under Node. */
-export async function buildSidecar(): Promise<string> {
+export async function buildSidecar(root = dataDir): Promise<string> {
   prepareMacPtyHelper()
   const result = await Bun.build({
     entrypoints: [
@@ -73,14 +74,14 @@ export async function buildSidecar(): Promise<string> {
       'quickjs-emscripten',
     ],
     format: 'esm',
-    outdir: OUT_DIR,
+    outdir: join(root, 'build/sidecar'),
     sourcemap: 'linked',
     target: 'node',
   })
   if (!result.success) {
     throw new AggregateError(result.logs, 'Sidecar build failed')
   }
-  return sidecarBuildEntry()
+  return sidecarBuildEntry(root)
 }
 
 /** The embedded Node downloaded by the runner, or the system one. */
@@ -100,7 +101,11 @@ async function runSidecar() {
   const child = Bun.spawn({
     cmd: [resolveNodeBinary(), entry],
     cwd: projectRoot,
-    env: { ...process.env, CHAT_SIDECAR_DATA_DIR: sidecarDataDir },
+    env: {
+      ...process.env,
+      CHAT_SIDECAR_DATA_DIR: resolve(process.env.CHAT_DATA_DIR ?? '.data', 'sidecar'),
+      CORVORI_WORKER_DIR: OUT_DIR,
+    },
     stderr: 'inherit',
     stdin: 'ignore',
     stdout: 'inherit',

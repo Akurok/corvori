@@ -23,7 +23,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { dataDir, projectRoot } from '~/scripts/runner/config'
+import { profileFor, projectRoot } from '~/scripts/runner/config'
 import { resolveNodeBinary } from '~/scripts/sidecar'
 import { nativeShellSidecar } from '~/tests/helpers/native-shell-sidecar'
 import { isAlive } from '~/tests/helpers/shell-registry'
@@ -103,7 +103,7 @@ async function prepareLinuxRuntime(node: string, checkout: string) {
   await copyFile(resolveNodeBinary(), node)
   const helpers = linuxSandboxHelpers(
     join(projectRoot, 'packages/sidecar/vendor'),
-    dataDir,
+    profileFor('dev').dataDir,
   )
   if (!helpers) {
     throw new Error('The native sandbox test requires Linux helpers')

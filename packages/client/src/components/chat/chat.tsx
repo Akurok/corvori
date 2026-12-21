@@ -3,6 +3,7 @@ import { DialogErrorBoundary } from '@/components/ui'
 import { useResolvedSettings } from '@/hooks/chat/resolved-settings'
 import { useChatShellState } from '@/hooks/chat/shell-state'
 import type { PendingMessage } from '@/lib/chat'
+import { isTasksPath } from '@/lib/chat/paths'
 import { cn } from '@/lib/utils'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { useLocation } from 'wouter'
@@ -23,7 +24,7 @@ export type { ChatProps } from './chat-types'
 
 export function Chat(props: ChatProps) {
   const [path] = useLocation()
-  const tasksOpen = path === '/tasks' || path.startsWith('/tasks/') // dprint-ignore
+  const tasksOpen = isTasksPath(path)
   const [firstMessages, setFirstMessages] = useState<Record<string, PendingMessage>>({})
 
   const {

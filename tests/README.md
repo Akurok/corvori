@@ -51,6 +51,7 @@ live in `helpers/`, `setup/`, and `fixtures/`; browser fixtures stay in `browser
 | `task-scheduler` | Calendar recurrence, missed runs, session launch and run outcomes | — |
 | `notifications` | Delivery, queues, approvals, service worker                              | `test:browser notifications` |
 | `auth`          | Authentication, account security, origins, rate limits                   | `test:browser auth`          |
+| `desktop`       | Desktop connection policy and update consent, cancellation and ordering | —                            |
 | `updates`       | Installation, upgrades, rollback, migration deployment, runtime bundling | —                            |
 | `ui`            | Shared primitives, scrolling, appearance, reusable forms                 | `test:browser ui`            |
 | `core`          | Shared path authorization, attachments, bounded reads, errors            | —                            |

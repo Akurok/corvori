@@ -1,0 +1,141 @@
+/* Electron supplies the free rectangle between the system window buttons. */
+html[data-desktop] {
+  --bar-height: max(46px, env(titlebar-area-height, 0px));
+  --bar-left: 0px;
+  --bar-right: max(0px, 100vw - env(titlebar-area-width, calc(100vw - 144px)));
+  scroll-padding-top: var(--bar-height);
+
+  &[data-desktop='darwin'] {
+    --bar-left: env(titlebar-area-x, 88px);
+    --bar-right: 0px;
+  }
+
+  /* Sign-in, profile setup and error screens have no sidebars. */
+  body:not(:has([data-slot='chat-area']))::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--bar-height);
+    app-region: drag;
+  }
+
+  [data-slot='window-title'],
+  [data-slot='sidebar-toggle'] {
+    height: var(--bar-height);
+    padding-block: 0;
+    justify-content: center;
+    user-select: none;
+  }
+
+  [data-slot='window-title'] {
+    padding-inline: var(--bar-left) var(--bar-right);
+
+    /* A drag region behind a sibling button can swallow native mouse clicks. */
+    > span {
+      width: 100%;
+      height: 100%;
+      text-align: center;
+      align-content: center;
+      app-region: drag;
+    }
+  }
+
+  [data-slot='sidebar-toggle'] {
+    app-region: drag;
+
+    > div {
+      margin-bottom: 0;
+    }
+
+    button {
+      app-region: no-drag;
+    }
+  }
+
+  /* The collapsed toggle can extend beyond its narrow icon column. */
+  [data-slot='sidebar-panel'][data-side] {
+    z-index: 31;
+
+    &[data-collapsed='true'] {
+      border: 0;
+    }
+
+    [data-slot='sidebar-collapsed'] {
+      [data-slot='sidebar-header'] {
+        padding-top: var(--bar-height);
+      }
+
+      [data-slot='sidebar-toggle'] {
+        position: fixed;
+        top: 0;
+        width: calc(16 * var(--spacing));
+        align-items: center;
+      }
+    }
+
+    &[data-side='left'] [data-slot='sidebar-toggle'] {
+      left: var(--bar-left);
+    }
+
+    &[data-side='right'] [data-slot='sidebar-toggle'] {
+      right: var(--bar-right);
+    }
+
+    &[data-side='left'] [data-slot='sidebar-expanded'] [data-slot='sidebar-toggle'] {
+      padding-left: var(--bar-left);
+    }
+
+    &[data-side='right'] [data-slot='sidebar-expanded'] [data-slot='sidebar-toggle'] {
+      padding-right: var(--bar-right);
+    }
+  }
+
+  [data-slot='chat-area']:has([data-side='left'][data-collapsed='false']) main {
+    --bar-left: 0px;
+  }
+
+  [data-slot='chat-area']:has([data-side='right'][data-collapsed='false']) main {
+    --bar-right: 0px;
+  }
+
+  /* Narrow desktop windows use the existing drawer controls. */
+  [data-slot='mobile-nav-toggle'] {
+    top: 0;
+    height: var(--bar-height);
+    display: flex;
+    align-items: center;
+    padding-inline: 4px;
+    app-region: no-drag;
+
+    button {
+      min-width: 40px;
+    }
+
+    &[data-side='left'] {
+      left: var(--bar-left);
+    }
+
+    &[data-side='right'] {
+      right: var(--bar-right);
+    }
+  }
+
+  @media (width < 1024px) {
+    [data-slot='window-title'] {
+      padding-inline: calc(var(--bar-left) + 56px) calc(var(--bar-right) + 136px);
+    }
+  }
+
+  [data-slot='sidebar-panel'][data-vaul-drawer-direction],
+  [data-slot='fullscreen-overlay'] {
+    padding-top: var(--bar-height);
+  }
+
+  /* A modal over the draggable strip must receive pointer events. */
+  [data-slot='dialog-overlay'],
+  [data-slot='drawer-overlay'],
+  [role='dialog'],
+  [role='alertdialog'] {
+    app-region: no-drag;
+  }
+}

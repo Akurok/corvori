@@ -20,7 +20,8 @@ export type ReleaseInfo = {
 /** Owner of the repository releases are published from. */
 export const REPO_OWNER = 'danji6'
 
-export const DEFAULT_UPDATE_FEED_URL = `https://api.github.com/repos/${REPO_OWNER}/${APP_ID}/releases/latest`
+export const DEFAULT_UPDATE_FEED_URL =
+  `https://api.github.com/repos/${REPO_OWNER}/${APP_ID}/releases/latest`
 
 const CACHE_TTL_MS = 60 * 60 * 1000
 
@@ -79,8 +80,7 @@ export function parseRelease(body: unknown): ReleaseInfo | null {
     version: normalizeVersion(tag),
     tag,
     notes: typeof release.body === 'string' ? release.body : '',
-    publishedAt:
-      typeof release.published_at === 'string' ? release.published_at : '',
+    publishedAt: typeof release.published_at === 'string' ? release.published_at : '',
     url: typeof release.html_url === 'string' ? release.html_url : '',
     assets: parseAssets(release.assets),
   }
@@ -104,7 +104,9 @@ export function selectArchiveAsset(
   platform: string = process.platform,
 ): ReleaseAsset | undefined {
   const suffix = platform === 'win32' ? '.zip' : '.tar.gz'
-  return release.assets.find((asset) => asset.name.endsWith(suffix))
+  return release.assets.find((asset) =>
+    asset.name === releaseName(release.version) + suffix
+  )
 }
 
 export function selectChecksumAsset(

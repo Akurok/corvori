@@ -49,29 +49,27 @@ customize to your liking.
 Since Corvori has a lot of features, we try our best to document everything in-place.
 Whenever you see a (?) mark, press it to get more information about that setting.
 
-## Requirements
+## Get started
 
-The launcher automatically downloads all the necessary dependencies on first run:
+### Desktop
 
-- [Bun](https://bun.sh/) (if missing or too old)
-- [Convex](https://github.com/get-convex/convex-backend)
-- [Node.js (pinned to v24)](https://nodejs.org)
+Open the desktop package for your platform from the
+[releases page](https://github.com/danji6/corvori/releases) when available.
+Choose **Use this computer** for an offline local workspace or **Connect to a
+server** and enter its frontend address. External model providers still need
+their own connections. Closing the window keeps the local server running by
+default. Choose **Quit** in the tray or app menu to stop it.
 
-## Download
+**Existing users** should read [Moving an existing installation](docs/desktop.md#moving-an-existing-installation)
+before starting. Desktop and terminal start share a new per-user profile.
+The launcher leaves your checkout's old data in place.
 
-Grab the latest release, unzip it, and start it:
+### Terminal
 
-```sh
-./start.sh
-```
-
-On Windows, `.\start.ps1` or `.\start.bat`.
-
-Then open:
-
-```text
-http://localhost:4173
-```
+Extract the source archive and run `./start.sh` on macOS or Linux, or
+`.\start.ps1` or `.\start.bat` on Windows. The source launcher downloads
+Bun, Convex and Node.js on first use. Open <http://localhost:4173>.
+Stop any other local launcher using this profile before starting.
 
 ## First setup
 
@@ -80,7 +78,7 @@ Models. Then create or edit an agent and select a model for it.
 
 Workspace tools require an admin user and a bound workspace. The first created
 user is automatically made an admin. \
-You can then disable signups if you wish via `.env.local`:
+You can then disable signups if you wish in the [profile's](docs/desktop.md#profiles) `.env.local` file.
 
 ```sh
 DISABLE_SIGNUP=true
@@ -88,31 +86,24 @@ DISABLE_SIGNUP=true
 
 ## Access from another device
 
-On your local network, you can start normally, then open
-`http://YOUR_HOST_LAN_IP:4173` from the other device.
+By default only this computer can connect. In **Settings → General**, turn on
+**Allow access from other devices** and confirm the restart. Desktop and
+terminal launches remember this preference. For a single terminal run, use
+`./start.sh --lan` or `.\start.ps1 --lan`.
 
-Make sure the other device can reach these ports on the host:
-
-- `4173` for the frontend
-- `3210` for the Convex backend
-- `3211` for Convex HTTP actions and auth
+Connect to `http://YOUR_HOST_LAN_IP:4173`. Allow TCP ports 4173 (frontend),
+3210 (Convex) and 3211 (sign-in and HTTP actions) through the host firewall
+only for trusted clients. Sharing listens on all IPv4 interfaces, including
+VPNs. Plain HTTP exposes passwords, sessions and conversations to interception.
+Keep the sidecar private. See [network settings](docs/desktop.md#network-settings)
+for overrides, recovery and remote mode restrictions.
 
 ### Access from outside your network
 
-**Set up HTTPS first**. See [docs/https.md](docs/https.md). Over plain HTTP your
-password, session, and messages are **unencrypted**, and anyone on the network
-path can spy on you or even hack you.
-
-If you accept the risk of an unencrypted deployment, forward ports `4173`,
-`3210`, and `3211` from your router and start with the public frontend URL:
-
-```sh
-./start.sh --expose=http://YOUR_PUBLIC_HOST_OR_IP:4173
-```
-
-The `--expose` URL must be the public frontend origin. Omitting the URL trusts
-**any** origin, which lets any site you visit make authenticated requests to
-your deployment. Don't do that on a public address.
+Use [HTTPS with a reverse proxy](docs/https.md). Pass the exact public frontend
+origin with `--expose=https://app.example.com` to configure origin trust.
+This flag is independent of LAN binding. Bare `--expose` trusts every origin
+and is unsafe for a public deployment.
 
 ### Additional configuration
 
@@ -122,7 +113,9 @@ instance if you want to give your models access to the internet, see
 
 ### Maintenance
 
-Run `bun run prune` if your `.data` folder ever grows too large.
+Stop the server and back up the profile before pruning. Run `bun run prune`
+for the regular profile or `bun run prune --dev` for the checkout. Check the
+displayed target before proceeding.
 
 If you ever run into validation errors, you can temporarily disable schema
 validation by passing the flag `--no-schema-validation` to the `start.sh`
@@ -130,7 +123,11 @@ script (doesn't work with `dev.sh`).
 
 ## Updating
 
-A downloaded release will automatically update itself (after confirmation).
+In Desktop, use the sidebar update button or **Settings → General** to check
+for releases. Review the [backup and recovery instructions](docs/desktop.md#updates-and-recovery)
+before updating. Unsigned macOS and Windows builds require manual installation.
+
+A downloaded source release will automatically update itself after confirmation.
 You can set an environment variable to control this behavior:
 
 ```sh
@@ -145,7 +142,8 @@ You can also pass the following argument to undo the last update:
 ```
 
 Every update snapshots the database beforehand, and rolling back restores that
-snapshot. The database it replaces is kept in `.data/update/replaced`.
+snapshot. The database it replaces is kept in the regular profile's
+`data/update/replaced` directory.
 
 Note: a git clone never updates itself, since that would overwrite potential dev
 work. You'll have to use `git pull` to update if you manually cloned the repo.
@@ -156,7 +154,11 @@ work. You'll have to use `git pull` to update if you manually cloned the repo.
 ./dev.sh
 ```
 
-On Windows, `.\dev.ps1`.
+On Windows, `.\dev.ps1`. Development uses checkout-local `.data` and
+`.env.local` with frontend 5173, Convex 4210, HTTP actions 4211 and sidecar
+4212. It can run alongside regular start. Use `bun run desktop` to develop
+the Electron shell with the regular workspace and a separate browser profile.
+See [building Desktop](docs/desktop.md#build-and-release-checks).
 
 Development mode also starts the local Convex dashboard when Docker is
 available:

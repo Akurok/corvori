@@ -1,59 +1,29 @@
-import { output } from './processes'
+import { createServer } from 'node:net'
+import type { RunnerConfig } from './config'
 
-export async function freePorts(
-  ports: number[],
-  options: { cwd: string; enabled: boolean },
-) {
-  if (!options.enabled) return
-
-  for (const port of ports) {
-    const pids = await findPidsOnPort(port, options.cwd)
-    for (const pid of pids) {
-      if (pid === process.pid) continue
-
-      console.log(`Killing existing process on port ${port} (pid ${pid})`)
-      try {
-        if (process.platform === 'win32') await taskKill(pid, options.cwd)
-        else process.kill(pid)
-      } catch {
-        // Process may have exited between the lookup and the kill
-      }
-    }
+export async function assertPorts(config: RunnerConfig, maintenance = false) {
+  const bindings: [number, string][] = [
+    [config.convexPort, config.convexInterface],
+    [config.convexSitePort, config.convexInterface],
+    [config.sidecarPort, '127.0.0.1'],
+  ]
+  if (!maintenance) bindings.push([config.frontendPort, config.frontendHost])
+  if (!maintenance && config.mode === 'dev') {
+    bindings.push([config.convexDashboardPort, '127.0.0.1'])
   }
-
-  if (ports.length > 0) {
-    await sleep(500)
+  const seen = new Set<number>()
+  for (const [port, host] of bindings) {
+    if (seen.has(port)) throw new Error('Duplicate port ' + port)
+    seen.add(port)
+    await new Promise<void>((resolve, reject) => {
+      const server = createServer()
+      server.once('error', () =>
+        reject(
+          new Error(
+            `Port ${port} is unavailable on ${host}. Stop the other service or change ports.`,
+          ),
+        ))
+      server.listen({ host, port, exclusive: true }, () => server.close(() => resolve()))
+    })
   }
-}
-
-async function findPidsOnPort(port: number, cwd: string) {
-  try {
-    const stdout =
-      process.platform === 'win32'
-        ? await output(
-            [
-              'powershell',
-              '-NoProfile',
-              '-Command',
-              `(Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue).OwningProcess | Sort-Object -Unique`,
-            ],
-            { cwd },
-          )
-        : await output(['lsof', '-ti', `tcp:${port}`], { cwd })
-
-    return stdout
-      .split(/\s+/)
-      .map((value) => Number(value))
-      .filter((value) => Number.isInteger(value) && value > 0)
-  } catch {
-    return []
-  }
-}
-
-async function taskKill(pid: number, cwd: string) {
-  await output(['taskkill', '/PID', String(pid), '/T', '/F'], { cwd })
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }

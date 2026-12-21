@@ -1,14 +1,9 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-import {
-  createFingerprint,
-  invalidateCache,
-  isCacheFresh,
-  writeCacheState,
-} from './cache'
+import { createFingerprint, invalidateCache, isCacheFresh, writeCacheState } from './cache'
 import type { RunnerConfig } from './config'
-import { type ProcessManager, bun } from './processes'
+import { bun, type ProcessManager } from './processes'
 
 const cacheVersion = 1
 
@@ -55,7 +50,7 @@ const includedExtensions = new Set([
 ])
 
 export function frontendCachePath(config: RunnerConfig) {
-  return join(config.dataDir, 'runner/frontend-build.json')
+  return join(config.projectRoot, 'build/runner/frontend-build.json')
 }
 
 /** Forces a rebuild on the next start, e.g. after applying an update. */
@@ -73,9 +68,9 @@ export async function buildFrontendIfNeeded(
   const distIndexPath = join(config.frontendDist, 'index.html')
 
   if (
-    !options.force &&
-    existsSync(distIndexPath) &&
-    (await isCacheFresh(cachePath, fingerprint, cacheVersion))
+    !options.force
+    && existsSync(distIndexPath)
+    && (await isCacheFresh(cachePath, fingerprint, cacheVersion))
   ) {
     console.log('Frontend build unchanged; reusing existing client dist/.')
     return

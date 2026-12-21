@@ -149,7 +149,7 @@ function LightboxDialog({
           variant="stealth"
           size="icon"
           aria-label="Close"
-          className="absolute top-4 right-4"
+          className="absolute top-[calc(1rem+var(--bar-height,0px))] right-4"
           onClick={() => onChange(null)}
         >
           <XIcon className="size-5" />

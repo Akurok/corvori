@@ -1,3 +1,4 @@
+import { profilePaths } from '@cv/core/profile'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -17,7 +18,7 @@ export type RunnerOptions = {
   filterLogs: boolean
   forceBuild: boolean
   install: boolean
-  killPorts: boolean
+  lan?: boolean
   mode: RunnerMode
   rollback: boolean
   schemaValidation: boolean
@@ -31,6 +32,8 @@ export type BrowserOrigins = {
 }
 
 export type RunnerConfig = {
+  packaged: boolean
+  authDir: string
   betterAuthSecret?: string
   sidecarSecret?: string
   binDir: string
@@ -77,9 +80,18 @@ export type RunnerConfig = {
 }
 
 export const projectRoot = resolve(import.meta.dir, '../..')
-export const dataDir = resolve(projectRoot, process.env.CHAT_DATA_DIR ?? '.data') // prettier-ignore
-export const sidecarDataDir = resolve(dataDir, 'sidecar')
-export const defaultEnvFile = resolve(projectRoot, '.env.local')
+export function profileFor(mode: RunnerMode) {
+  return profilePaths(mode === 'dev' ? projectRoot : undefined)
+}
+
+function savedLan(file: string) {
+  try {
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    return saved.pendingLan !== false && saved.lanEnabled === true
+  } catch {
+    return false
+  }
+}
 
 /** Reads the pins from disk. An update swaps the file, so callers that run
  * after one must re-read rather than use {@link versions}. */
@@ -103,11 +115,11 @@ export function parseRunnerOptions(args: string[]): RunnerOptions {
     filterLogs: !args.includes('--log-filters=off'),
     forceBuild: args.includes('--rebuild'),
     install: !args.includes('--no-install'),
-    killPorts: !args.includes('--no-kill-ports'),
+    lan: args.includes('--local-only') ? false : args.includes('--lan') || undefined,
     mode,
     rollback: args.includes('--rollback'),
     schemaValidation,
-    update: !args.includes('--no-update') && process.env.AUTO_UPDATE !== 'false',
+    update: !args.includes('--no-update'),
   }
 }
 
@@ -127,16 +139,25 @@ function parseExpose(args: string[]) {
   }
 }
 
-export function getConfig(mode: RunnerMode): RunnerConfig {
+export function getConfig(
+  mode: RunnerMode,
+  lan?: boolean,
+  packaged = false,
+): RunnerConfig {
+  const { envFile, authDir, dataDir, settings } = profileFor(mode)
+  const sidecarDataDir = join(dataDir, 'sidecar')
+  const share = lan ?? (mode === 'start' && savedLan(settings))
+  const host = share ? '0.0.0.0' : '127.0.0.1'
+  const base = mode === 'dev' ? 4210 : 3210
   const frontendPort = numberEnv(
     'FRONTEND_PORT',
     mode === 'start' ? 4173 : 5173,
   )
-  const sidecarPort = numberEnv('SIDECAR_PORT', 3212)
+  const sidecarPort = numberEnv('SIDECAR_PORT', base + 2)
   const convexDashboardPort = numberEnv('CONVEX_DASHBOARD_PORT', 6791)
   const convexInstanceName = process.env.CONVEX_INSTANCE_NAME ?? 'chat'
-  const convexPort = numberEnv('CONVEX_PORT', 3210)
-  const convexSitePort = numberEnv('CONVEX_SITE_PORT', 3211)
+  const convexPort = numberEnv('CONVEX_PORT', base)
+  const convexSitePort = numberEnv('CONVEX_SITE_PORT', base + 1)
 
   // Where the backend actually listens, used by the CLI and health checks. The
   // public URLs below are what a browser talks to, which differ once a reverse
@@ -153,10 +174,13 @@ export function getConfig(mode: RunnerMode): RunnerConfig {
   const sidecarRoot = resolve(projectRoot, 'packages/sidecar')
 
   return {
+    authDir,
+    packaged,
     betterAuthSecret: process.env.BETTER_AUTH_SECRET,
     binDir,
     clientRoot,
-    convexBinary: process.env.CONVEX_BINARY ?? join(binDir, executableName('convex')),
+    convexBinary: (!packaged && process.env.CONVEX_BINARY)
+      || join(binDir, executableName('convex')),
     convexDashboardContainer: process.env.CONVEX_DASHBOARD_CONTAINER
       ?? `convex-dashboard-${convexInstanceName}`,
     convexDashboardImage: process.env.CONVEX_DASHBOARD_IMAGE
@@ -165,7 +189,7 @@ export function getConfig(mode: RunnerMode): RunnerConfig {
     convexInstanceName,
     convexDocumentRetentionDelay: process.env.DOCUMENT_RETENTION_DELAY
       ?? String(60 * 60 * 24 * 2),
-    convexInterface: process.env.CONVEX_INTERFACE ?? '0.0.0.0',
+    convexInterface: process.env.CONVEX_INTERFACE ?? host,
     convexInternalUrl,
     // This must stay above the stream engine's time window (see STREAM_WINDOW_MS)
     convexNodeActionTimeoutSecs: process.env.NODE_ACTION_USER_TIMEOUT_SECS
@@ -177,9 +201,9 @@ export function getConfig(mode: RunnerMode): RunnerConfig {
     convexSitePort,
     convexSiteUrl,
     dataDir,
-    envFile: defaultEnvFile,
+    envFile,
     trustAny: false,
-    frontendHost: process.env.FRONTEND_HOST ?? '0.0.0.0',
+    frontendHost: process.env.FRONTEND_HOST ?? host,
     frontendPort,
     frontendDist: resolve(clientRoot, 'dist'),
     frontendUrl,
@@ -189,7 +213,7 @@ export function getConfig(mode: RunnerMode): RunnerConfig {
     manageNodeBinary: !process.env.NODE_BINARY,
     mode,
     userPath: process.env.PATH,
-    nodeBinary: process.env.NODE_BINARY ?? defaultNodeBinary(binDir),
+    nodeBinary: (!packaged && process.env.NODE_BINARY) || defaultNodeBinary(binDir),
     nodeVersion: process.env.RUNNER_NODE_VERSION ?? versions.node,
     projectRoot,
     releaseTag: process.env.RELEASE_TAG ?? versions.convexBackend,
@@ -234,7 +258,7 @@ function numberEnv(name: string, fallback: number) {
   if (!raw) return fallback
 
   const value = Number(raw)
-  if (!Number.isFinite(value)) {
+  if (!Number.isInteger(value) || value < 1 || value > 65535) {
     throw new Error(`${name} must be a number, got "${raw}"`)
   }
   return value

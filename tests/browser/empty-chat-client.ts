@@ -13,25 +13,22 @@ const agents = Array.from(
     _id: `agent-${index}`,
     _creationTime: index,
     ownerId: 'owner',
-    name:
-      index === 1 && flags.has('longNames')
-        ? 'VeryLongAgentName'.repeat(12)
-        : `Agent ${index}`,
-    description:
-      index === 1 && flags.has('longDescriptions')
-        ? `A VERY ${'LO'.repeat(120)}\nDescription ends here.`
-        : index === 29
-          ? 'Documentation specialist'
-          : index % 2
-            ? 'Helps you think through your work. '.repeat(
-                flags.has('longNames') ? 8 : 1,
-              )
-            : undefined,
+    name: index === 1 && flags.has('longNames')
+      ? 'VeryLongAgentName'.repeat(12)
+      : `Agent ${index}`,
+    description: index === 1 && flags.has('longDescriptions')
+      ? `A VERY ${'LO'.repeat(120)}\nDescription ends here.`
+      : index === 29
+      ? 'Documentation specialist'
+      : index % 2
+      ? 'Helps you think through your work. '.repeat(
+        flags.has('longNames') ? 8 : 1,
+      )
+      : undefined,
     tools: flags.has('noReadTools') ? [] : ['read_file'],
-    theme:
-      shellTheme && index < 2
-        ? theme(index === 0 ? '#176b46' : '#ad2740')
-        : undefined,
+    theme: shellTheme && index < 2
+      ? theme(index === 0 ? '#176b46' : '#ad2740')
+      : undefined,
     lastSelectedAt: 30 - index,
   }),
 )
@@ -105,8 +102,8 @@ function query(name: string, args: Record<string, unknown>): unknown {
     }
   }
   if (
-    !resolved &&
-    ['providers:list', 'settings:get', 'prompts:list'].includes(name)
+    !resolved
+    && ['providers:list', 'settings:get', 'prompts:list'].includes(name)
   ) {
     return undefined
   }
@@ -132,6 +129,7 @@ function query(name: string, args: Record<string, unknown>): unknown {
   if (name === 'models:list') {
     return { models: [{ id: 'fixture-model', label: 'Fixture model' }] }
   }
+  if (name === 'sessions:sidebarItem') return null
   if (shellTheme && name === 'sessions:get') {
     return {
       _id: args.sessionId,
@@ -170,7 +168,7 @@ function query(name: string, args: Record<string, unknown>): unknown {
     const term = String(args.search ?? '').toLowerCase()
     const matches = agents
       .filter((agent) =>
-        `${agent.name} ${agent.description ?? ''}`.toLowerCase().includes(term),
+        `${agent.name} ${agent.description ?? ''}`.toLowerCase().includes(term)
       )
       .sort((a, b) => b.lastSelectedAt - a.lastSelectedAt)
     const start = Number(cursor ?? 0)

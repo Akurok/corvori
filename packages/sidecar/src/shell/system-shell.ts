@@ -156,5 +156,9 @@ export function jobEnv(
     SESSION_DIR?: string
   } = {},
 ): NodeJS.ProcessEnv {
-  return { ...userShellEnvironment(roots), ...extra }
+  const env = { ...userShellEnvironment(roots), ...extra }
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase() === 'SIDECAR_SECRET') delete env[key]
+  }
+  return env
 }

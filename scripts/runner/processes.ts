@@ -39,6 +39,7 @@ export class ProcessManager {
       filterLogs: boolean
       logDir: string
       mode: RunnerMode
+      track?: (pid: number, exit: Promise<number>) => void
       isolateProcessGroups?: boolean
     },
   ) {}
@@ -63,9 +64,14 @@ export class ProcessManager {
       cwd: options.cwd ?? this.options.cwd,
       detached,
       env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [
+        process.platform === 'win32' && name === 'sidecar' ? 'pipe' : 'ignore',
+        'pipe',
+        'pipe',
+      ],
     })
     const exit = waitForExit(child)
+    if (child.pid) this.options.track?.(child.pid, exit)
     let leaderExited = false
     void exit.finally(() => {
       leaderExited = true
@@ -91,6 +97,10 @@ export class ProcessManager {
       },
       kill(signal = shutdown.signal ?? 'SIGTERM') {
         sink.startShutdown()
+        if (process.platform === 'win32' && signal !== 'SIGKILL' && child.stdin) {
+          child.stdin.end()
+          return
+        }
         const signalGroup = detached
           && (!shutdown.leaderOnly || leaderExited || signal === 'SIGKILL')
         const targetSignal = leaderExited && shutdown.leaderOnly && signal !== 'SIGKILL'
@@ -193,13 +203,21 @@ function signalChild(
 ) {
   if (!child.pid) return
   if (process.platform === 'win32') {
-    const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+    const killer = spawn('taskkill', [
+      '/PID',
+      String(child.pid),
+      '/T',
+      ...(signal === 'SIGKILL' ? ['/F'] : []),
+    ], {
       stdio: 'ignore',
       windowsHide: true,
     })
     killer.on('error', () => child.kill())
     killer.on('exit', (code) => {
-      if (code !== 0 && child.exitCode === null && child.signalCode === null) {
+      if (
+        signal === 'SIGKILL' && code !== 0 && child.exitCode === null
+        && child.signalCode === null
+      ) {
         child.kill()
       }
     })
@@ -247,8 +265,9 @@ async function stopProcess(child: ManagedProcess, consoleInterrupted: boolean) {
   child.kill('SIGKILL')
   if (!(await finishesWithin(child.exited, 1_000))) {
     console.warn(
-      `Timed out waiting for ${child.name} to exit and close its logs.`,
+      `Waiting for ${child.name} to exit and close its logs.`,
     )
+    await child.exited
   }
 }
 
@@ -296,11 +315,7 @@ function withColorEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /** The Bun the bootstrap picked. Use this instead of calling Bun directly. */
 export function bun(...args: string[]): string[] {
-  return [process.execPath, ...args]
-}
-
-export function bunx(...args: string[]): string[] {
-  return [process.execPath, 'x', ...args]
+  return [process.execPath, '--no-env-file', ...args]
 }
 
 export async function commandResult(
@@ -314,8 +329,10 @@ export async function commandResult(
     stderr: 'pipe',
     stdout: 'pipe',
   })
-  const stdout = await new Response(child.stdout).text()
-  const stderr = await new Response(child.stderr).text()
+  const [stdout, stderr] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ])
   const exitCode = await child.exited
   return { exitCode, stderr, stdout }
 }
@@ -324,9 +341,9 @@ export async function output(
   cmd: string[],
   options: { cwd: string; env?: NodeJS.ProcessEnv },
 ) {
-  const { exitCode, stderr, stdout } = await commandResult(cmd, options)
+  const { exitCode, stdout } = await commandResult(cmd, options)
   if (exitCode !== 0) {
-    throw new Error(`${cmd.join(' ')} failed: ${stderr.trim()}`)
+    throw new Error(`${cmd[0]} failed (exit ${exitCode})`)
   }
   return stdout.trim()
 }

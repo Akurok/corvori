@@ -1,7 +1,7 @@
 import { SkillLibrary } from '@/components/chat/skills/skill-library'
 import { ToolkitSettings } from '@/components/chat/toolkits/toolkit-settings'
 import { ConfirmDialog, Dialog, LoadingOverlay, SettingsDialogTitle, SettingsFooter, SettingsList, SettingsSwitchButton, SettingsTabs } from '@/components/ui'
-import { ActivityIcon, BookOpenIcon, BotIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
+import { ActivityIcon, BookOpenIcon, BotIcon, PaletteIcon, SettingsIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
 import { getFontFamily } from '@/fonts'
 import { useAccountId } from '@/hooks/account-scope'
 import { useAccountSecurity } from '@/hooks/account-security'
@@ -20,6 +20,7 @@ import { api } from '@cv/convex/_generated/api'
 import { useQuery } from 'convex/react'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
+import { GeneralSettings } from './general-settings'
 
 import { md } from '@/components/markdown/renderer'
 import { ShellSettings } from '../shell-settings'
@@ -37,6 +38,9 @@ import { WebSearchSettings } from './web-search-settings'
 const USER_SETTINGS_VIEW = 'settings'
 const USER_SETTINGS_DEFAULT_TAB = 'user'
 const USER_SETTINGS_TABS = [
+  ...(typeof window !== 'undefined' && window.corvori
+    ? [{ value: 'general', label: 'General', icon: SettingsIcon }]
+    : []),
   { value: 'user', label: 'Account', icon: UserIcon },
   { value: 'behavior', label: 'Behavior', icon: ActivityIcon },
   { value: 'models', label: 'Models', icon: BotIcon },
@@ -52,7 +56,8 @@ export function ChatSettingsDialog() {
   const open = view.active
   const openAgentEditor = useOpenAgentEditor(USER_SETTINGS_VIEW)
   const [switchPending, setSwitchPending] = useState(false)
-  const activeTab = view.value ?? USER_SETTINGS_DEFAULT_TAB
+  const activeTab = USER_SETTINGS_TABS.find(tab => tab.value === view.value)?.value
+    ?? USER_SETTINGS_DEFAULT_TAB
   const activeTabLabel = USER_SETTINGS_TABS.find(
     (tab) => tab.value === activeTab,
   )?.label
@@ -279,6 +284,11 @@ export function ChatSettingsDialog() {
                 ))}
               </SettingsTabs.List>
 
+              {window.corvori && (
+                <SettingsTabs.Content value='general'>
+                  <GeneralSettings dirty={isDirty || saving || security.pending} />
+                </SettingsTabs.Content>
+              )}
               <SettingsTabs.Content value='user'>
                 <ProfileSettings
                   control={form.control}

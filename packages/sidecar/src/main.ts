@@ -36,7 +36,7 @@ import { checkPathsSchema } from './mcp/workspace/scoped-checks'
 import { cancelChatGPTSignIn, chatGPTModels, chatGPTResponses, chatGPTStatus, disconnectChatGPT, startChatGPTSignIn } from './providers/openai/handlers'
 import { sessionFileRoutes } from './session-files/routes'
 import { backgroundShell, checkSandboxLaunch, killSessionShell, killShell, listShell, pollShell, resizeShell, reviewHostShell, sandboxStatus, shellInfo, shellStdin, startSandboxShell, startShell, streamShell } from './shell/handlers'
-import { killAllShellJobs } from './shell/registry'
+import { hasRunningShellJobs, killAllShellJobs } from './shell/registry'
 import { shutdownSidecar } from './shutdown'
 import { toolkitRoutes } from './toolkits/routes'
 import { updateStatus } from './update/status'
@@ -47,6 +47,7 @@ export function createApp(authenticate: MiddlewareHandler) {
   const app = new Hono()
   app.get('/health', (c) => c.json({ ready: true }))
   app.use('*', authenticate)
+  app.get('/host/activity', c => c.json(hasRunningShellJobs()))
 
   app.post('/embeddings',
     async (c) =>
@@ -302,6 +303,10 @@ if (import.meta.main) {
     ({ port }) => {
       console.log(`Local server running on http://localhost:${port}`)
     })
+  if (process.platform === 'win32' && process.env.CORVORI_MANAGED) {
+    process.stdin.once('end', () => process.emit('SIGTERM', 'SIGTERM'))
+    process.stdin.resume()
+  }
   let shuttingDown = false
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {

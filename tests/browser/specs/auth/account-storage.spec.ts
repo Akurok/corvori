@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('switching browser accounts isolates preferences, draft text and files, and shared-chat scroll', async ({
-  page,
-}) => {
+test('switching browser accounts isolates preferences, draft text and files, and shared-chat scroll', async ({ page }) => {
   await page.goto('/?fixture=account-storage')
   const account = page.getByLabel('Account', { exact: true })
   const pinned = page.getByRole('button', { name: 'Pin sidebar' })
@@ -43,14 +41,12 @@ test('switching browser accounts isolates preferences, draft text and files, and
             }
           }
         })
-      }),
+      })
     )
     .toBe(true)
   await expect
     .poll(() =>
-      page.evaluate(() =>
-        localStorage.getItem('corvori-composer-drafts:alice'),
-      ),
+      page.evaluate(() => localStorage.getItem('corvori-composer-drafts:alice'))
     )
     .toContain('Draft from Alice')
   expect(await aliceSettings()).toBe(savedSettings)
@@ -67,9 +63,7 @@ test('switching browser accounts isolates preferences, draft text and files, and
 
   await draft.fill('Draft from Bob')
   await expect
-    .poll(() =>
-      page.evaluate(() => localStorage.getItem('corvori-composer-drafts:bob')),
-    )
+    .poll(() => page.evaluate(() => localStorage.getItem('corvori-composer-drafts:bob')))
     .toContain('Draft from Bob')
 
   await page
@@ -77,7 +71,8 @@ test('switching browser accounts isolates preferences, draft text and files, and
     .click()
   await expect(account).toHaveText('alice')
   await expect(pinned).toHaveAttribute('aria-pressed', 'true')
-  await expect(draft).toHaveValue('Draft from Alice')
+  // Layout cleanup flushes the last edit to Alice before mounting Bob.
+  await expect(draft).toHaveValue('Pending before switch')
   await expect(attachments).toHaveText('Draft.png')
   await expect(scroll).toHaveText('48')
 })

@@ -9,3 +9,7 @@ export function startPath(folderId?: string | null) {
 export function taskPath(taskId: string) {
   return `/tasks/${encodeURIComponent(taskId)}`
 }
+
+export function isTasksPath(path: string) {
+  return path === '/tasks' || path.startsWith('/tasks/')
+}

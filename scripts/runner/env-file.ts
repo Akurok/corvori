@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 export type EnvFileVariables = Record<string, string>
@@ -58,7 +58,9 @@ export async function updateEnvFile(
     delete process.env[key]
   }
 
-  await writeFile(path, `${nextLines.join('\n')}\n`)
+  const temp = path + '.' + crypto.randomUUID()
+  await writeFile(temp, `${nextLines.join('\n')}\n`, { mode: 0o600 })
+  await rename(temp, path)
 }
 
 function keyOf(line: string): string | undefined {

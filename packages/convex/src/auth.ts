@@ -1,5 +1,5 @@
-import { createClient } from '@convex-dev/better-auth'
 import type { GenericCtx } from '@convex-dev/better-auth'
+import { createClient } from '@convex-dev/better-auth'
 import { convex } from '@convex-dev/better-auth/plugins'
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@cv/core/auth'
 import { betterAuth } from 'better-auth'
@@ -32,11 +32,13 @@ export function createAuth(
   ctx: GenericCtx<DataModel>,
   options: AuthOptions = {},
 ) {
-  const siteUrl =
-    options.siteUrl ?? process.env.SITE_URL ?? 'http://localhost:3211'
+  const siteUrl = options.siteUrl ?? process.env.SITE_URL ?? 'http://localhost:3211'
 
   return betterAuth({
     baseURL: siteUrl,
+    advanced: process.env.CORVORI_MODE === 'dev'
+      ? { cookiePrefix: 'corvori-dev' }
+      : undefined,
     trustedOrigins: getTrustedOrigins(siteUrl, options.trustedOrigin),
     database: authComponent.adapter(ctx),
     emailAndPassword: {
@@ -57,14 +59,11 @@ function getTrustedOrigins(
   siteUrl: string,
   origin: string | null | undefined,
 ): string[] {
-  const dynamicOrigin =
-    origin && isAllowedOrigin(origin, siteUrl) ? origin : undefined
+  const dynamicOrigin = origin && isAllowedOrigin(origin, siteUrl) ? origin : undefined
 
   return Array.from(
     new Set(
-      [frontendUrl(), dynamicOrigin].filter((value): value is string =>
-        Boolean(value),
-      ),
+      [frontendUrl(), dynamicOrigin].filter((value): value is string => Boolean(value)),
     ),
   )
 }

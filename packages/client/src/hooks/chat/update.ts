@@ -1,10 +1,4 @@
-import {
-  type UpdateCheck,
-  getUpdateCheck,
-  isUpdateCheckStale,
-  setUpdateCheck,
-  subscribeToUpdateCheck,
-} from '@/lib/chat/update-store'
+import { getUpdateCheck, isUpdateCheckStale, setUpdateCheck, subscribeToUpdateCheck, type UpdateCheck } from '@/lib/chat/update-store'
 import { api } from '@cv/convex/_generated/api'
 import { useAction } from 'convex/react'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
@@ -22,7 +16,7 @@ export function useUpdateCheck(): UpdateCheck & { available: boolean } {
     if (!isAdmin || requested.current || !isUpdateCheckStale(check)) return
     requested.current = true
 
-    void checkForUpdate({})
+    void (window.corvori?.check() ?? checkForUpdate({}))
       .then((status) =>
         setUpdateCheck({
           available: status.available,
@@ -31,7 +25,7 @@ export function useUpdateCheck(): UpdateCheck & { available: boolean } {
           notes: status.notes,
           publishedAt: status.publishedAt,
           url: status.url,
-        }),
+        })
       )
       .catch(() => setUpdateCheck({ available: false }))
   }, [check, checkForUpdate, isAdmin])

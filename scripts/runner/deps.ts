@@ -2,19 +2,14 @@ import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import {
-  createFingerprint,
-  invalidateCache,
-  isCacheFresh,
-  writeCacheState,
-} from './cache'
+import { createFingerprint, invalidateCache, isCacheFresh, writeCacheState } from './cache'
 import type { RunnerConfig } from './config'
-import { type ProcessManager, bun } from './processes'
+import { bun, type ProcessManager } from './processes'
 
 const cacheVersion = 1
 
 export function dependencyCachePath(config: RunnerConfig) {
-  return join(config.dataDir, 'runner/dependencies.json')
+  return join(config.projectRoot, 'build/runner/dependencies.json')
 }
 
 /** Forces a reinstall on the next start, e.g. after applying an update. */
@@ -37,8 +32,8 @@ export async function ensureDependencies(
   const fingerprint = await createDependencyFingerprint(config)
 
   if (
-    existsSync(join(config.projectRoot, 'node_modules')) &&
-    (await isCacheFresh(cachePath, fingerprint, cacheVersion))
+    existsSync(join(config.projectRoot, 'node_modules'))
+    && (await isCacheFresh(cachePath, fingerprint, cacheVersion))
   ) {
     return
   }
@@ -68,7 +63,7 @@ async function createDependencyFingerprint(config: RunnerConfig) {
       config.projectRoot,
       { directories: ['patches'], files },
       cacheVersion,
-    ),
+    )
   )
 }
 

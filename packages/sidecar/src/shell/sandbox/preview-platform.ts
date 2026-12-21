@@ -6,6 +6,7 @@ import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { previewWorker } from './worker'
 
 import type { PreparedShell } from '../launch'
 import { windowsWorker } from './windows-request'
@@ -13,7 +14,7 @@ import { windowsWorker } from './windows-request'
 const execute = promisify(execFile)
 
 export function macosWorker() {
-  return resolve(process.env.CHAT_DATA_DIR || '.data', 'build/sidecar/macos-preview.js')
+  return previewWorker('macos')
 }
 
 let linuxRuntime: ReturnType<typeof findLinuxPaths>

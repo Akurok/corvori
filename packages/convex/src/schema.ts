@@ -40,6 +40,7 @@ export default defineSchema({
     .searchIndex('search_tasks', { searchField: 'searchText', filterFields: ['ownerId'] }),
 
   scheduledTaskRuns: defineTable(runSchema)
+    .index('by_status',['status'])
     .index('by_task_due', ['taskId', 'scheduledFor']),
 
   scheduledEvents: defineTable(V.scheduledEventSchema)

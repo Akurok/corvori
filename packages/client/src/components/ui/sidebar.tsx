@@ -422,6 +422,8 @@ function SidebarToggle({
   const toggleButton = (
     <RippleButton
       onClick={toggle}
+      aria-label={side === 'left' ? 'Toggle sessions' : 'Toggle session details'}
+      aria-expanded={isOpen}
       variant={variant}
       size={size}
       className={className}
@@ -432,14 +434,14 @@ function SidebarToggle({
 
   if (!isExpanded) {
     return (
-      <Sidebar.Item data-slot="sidebar-toggle" className="w-auto" {...props}>
+      <Sidebar.Item {...props} data-slot="sidebar-toggle" className="w-auto">
         {toggleButton}
       </Sidebar.Item>
     )
   }
 
   return (
-    <Sidebar.Item data-slot="sidebar-toggle" {...props}>
+    <Sidebar.Item {...props} data-slot="sidebar-toggle">
       <div
         className={cn(
           'mb-1 flex items-center justify-between',
@@ -448,6 +450,7 @@ function SidebarToggle({
       >
         <RippleButton
           onClick={togglePinned}
+          aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar'}
           variant="stealth"
           size="icon"
           className={cn(
