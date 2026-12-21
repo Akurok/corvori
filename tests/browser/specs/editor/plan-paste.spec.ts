@@ -46,6 +46,32 @@ test('the plain-text paste shortcut keeps clipboard text literal', async ({ brow
   await expect(editor.locator('strong, pre, a')).toHaveCount(0)
 })
 
+for (const tag of ['ul', 'ol']) {
+  test(`pasting a quoted HTML ${tag} preserves formatting`, async ({ page }) => {
+    const editor = await openMarkdownEditor(page, 'message')
+    await editor.press('ControlOrMeta+a')
+    const items = '<li><strong>Alpha</strong></li><li>Beta</li>'
+    const quote = `<blockquote><${tag}>${items}</${tag}></blockquote>`
+    await pasteExternalText(
+      editor,
+      'Intro\n\n\tAlpha\n\tBeta\n\nOutro',
+      `<p>Intro</p>${quote}<p>Outro</p>`,
+    )
+
+    await expect(editor.locator(`blockquote > ${tag} > li`)).toHaveText(['Alpha', 'Beta'])
+    await expect(editor.locator('li strong')).toHaveText('Alpha')
+  })
+}
+
+test('pasting plain-text Markdown bullets creates a list', async ({ page }) => {
+  const editor = await openMarkdownEditor(page, 'message')
+  await editor.press('ControlOrMeta+a')
+  await pasteExternalText(editor, '- **Alpha**\n- Beta')
+
+  await expect(editor.locator('ul > li')).toHaveText(['Alpha', 'Beta'])
+  await expect(editor.locator('li strong')).toHaveText('Alpha')
+})
+
 test('pasting an external Markdown table preserves it through saving and reopening', async ({ page }) => {
   const editor = await openMarkdownEditor(page, 'plan')
   await editor.click()
