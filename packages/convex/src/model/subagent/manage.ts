@@ -5,6 +5,7 @@ import type { ActiveStream } from '../../validators/streams'
 import { getActiveStream, requireAccess } from '../session/memberships'
 import { stopForSession } from '../stream/lifecycle'
 import { activeStreamView } from '../stream/view'
+import { childSessions } from './children'
 import { lastRequestInputTokens } from './usage'
 
 export type SubagentSummary = {
@@ -19,16 +20,6 @@ export type SubagentSummary = {
   startedAt: number
   /** Input tokens on the child session's most recent request. */
   tokens: number | null
-}
-
-async function childSessions(
-  ctx: AuthQueryCtx | AuthMutationCtx,
-  sessionId: Id<'sessions'>,
-) {
-  return ctx.db
-    .query('sessions')
-    .withIndex('by_parentSessionId', (q) => q.eq('parent.sessionId', sessionId))
-    .collect()
 }
 
 /**

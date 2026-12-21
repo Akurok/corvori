@@ -108,7 +108,7 @@ export async function reserveOrDebounceTurn(
     Boolean(activeStream) || (!silent && Boolean(session.activeAgentId))
 
   if (!silent && session.activeAgentId && !activeStream) {
-    await reserveStream(ctx, {
+    return reserveStream(ctx, {
       sessionId: session._id,
       agentId: session.activeAgentId,
       invokedBy,

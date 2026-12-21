@@ -484,6 +484,7 @@ test('drops an unconsumed recall decision when the reply is repurposed as a summ
 test('seals settled tool output into the summary and resumes without requiring new input', async () => {
   const f = await fixture({ withHistory: false })
   const parentId = await f.ctx.db.insert('sessions', { ownerId: userId })
+  await f.ctx.db.patch(f.execution.streamId, { reportToParent: true })
   await f.ctx.db.patch(sessionId, {
     parent: {
       sessionId: parentId,

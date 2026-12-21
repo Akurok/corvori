@@ -155,6 +155,7 @@ function reservedChild(
     ToolNames.ASK_TOOL_NAME,
     ToolNames.SLEEP_TOOL_NAME,
     ToolNames.TASK_TOOL_NAME,
+    ToolNames.SEND_MESSAGE_TOOL_NAME,
     ToolNames.YIELD_TOOL_NAME,
   ].some(tool => tool === name)
   return {

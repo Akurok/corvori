@@ -184,19 +184,13 @@ export function MessageList({
     const saved = sessionId ? getSavedScroll(userId, sessionId) : undefined
     return !saved || saved.following
   }, [sessionId, userId])
-  const isSubagentSession = !!activeSession?.parent
-  const [subagentFollowReleased, setSubagentFollowReleased] = useState(false)
   const streamOngoing = isOngoingStream(status)
-  const subagentFollow = isSubagentSession && !subagentFollowReleased
-    && streamOngoing
-
-  const autoScroll = scrollMode === 'follow' || followOverride || subagentFollow
+  const autoScroll = scrollMode === 'follow' || followOverride
 
   const isEditing = !!editingId
 
   const releaseFollowOverride = useCallback(() => {
     setFollowOverride(false)
-    setSubagentFollowReleased(true)
   }, [])
 
   const reportScroll = useCallback(

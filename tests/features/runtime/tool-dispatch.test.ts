@@ -7,7 +7,7 @@ import { providerToolName } from '@cv/convex/model/tool/manifest'
 import { liveToolRuntime, type SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
 import { createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
-import { createTaskTool } from '@cv/convex/model/tool/task'
+import { createSendMessageTool, createTaskTool } from '@cv/convex/model/tool/task'
 import { directMcpExecutionName } from '@cv/core/mcp-tool-selection'
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
@@ -150,9 +150,15 @@ test('direct questions and tasks remain pending for Corvori to handle', async ()
   const delegated = await run(
     await runtimeFor({ task: await createTaskTool('- Explore') }),
     'task',
-    { agent_name: 'Explore', prompt: 'Inspect code' },
+    { agent_name: 'Explore', title: 'Inspect code', prompt: 'Inspect code' },
   )
   expect(hasPendingTaskParts(delegated.message.parts)).toBe(true)
+  const sent = await run(
+    await runtimeFor({ send_message: await createSendMessageTool() }),
+    'send_message',
+    { task: 'Inspect code', message: 'Check the handler too' },
+  )
+  expect(hasPendingTaskParts(sent.message.parts)).toBe(true)
   expect(asked.request.tools?.map((entry) => entry.name)).toEqual([
     'ask',
     'task',

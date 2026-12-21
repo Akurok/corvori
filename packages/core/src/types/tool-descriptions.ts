@@ -94,7 +94,8 @@ const _yield = inline`
 const task = [
   inline`
     Delegate a task to a sub-agent that works in its own separate session in the
-    background. This call returns immediately with an acknowledgment; the
+    background. Give each task a short title. Duplicate titles are numbered.
+    Use the exact name returned by this call for send_message. The
     sub-agent keeps working and its final report arrives later as a separate
     message in this conversation. You can keep working meanwhile. To wait for a
     report, simply stop responding to the user and end your turn.`,
@@ -222,6 +223,11 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.SLEEP_TOOL_NAME]: sleep,
   [ToolNames.YIELD_TOOL_NAME]: _yield,
   [ToolNames.TASK_TOOL_NAME]: task,
+  [ToolNames.SEND_MESSAGE_TOOL_NAME]: inline`
+    Send an instruction to an existing task by its exact assigned title.
+    Steer a running sub-agent at its next safe step or resume an idle one
+    with its conversation intact. A final report arrives here later.
+    Asking it to stop is cooperative and also wakes an idle sub-agent.`,
   [ToolNames.LIST_SKILLS_TOOL_NAME]: skills,
   [ToolNames.READ_SKILL_TOOL_NAME]: readSkill,
   [ToolNames.SEARCH_MCP_TOOLS_NAME]: searchMcpTools,

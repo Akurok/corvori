@@ -41,6 +41,7 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
   if (group.type === 'tools') {
     return (
       <SubagentGroupBlock
+        messageId={props.message.id}
         parts={group.parts}
         toolErrors={partMeta?.toolErrors}
       />

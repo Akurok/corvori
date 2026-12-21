@@ -65,6 +65,28 @@ const file = (key: string) => ({
 })
 const prepareArgs = { streamId: 'stream' as never, generation: 1, workspace }
 
+test('a local child turn seals its own checkpoint', async () => {
+  const f = fixture()
+  f.rows('sessions')[0].parent = { sessionId: 'parent', streamId: 'old' }
+  const row = await prepareChanges(f.ctx, prepareArgs)
+  expect(row).toMatchObject({ root: true, groupId: 'stream', sessionId: 'parent' })
+})
+
+test('only active child streams in the current group delay a checkpoint', async () => {
+  const f = fixture()
+  const row = (await prepareChanges(f.ctx, prepareArgs))!
+  f.rows('sessions').push(
+    { _id: 'resumed', parent: { sessionId: 'session', streamId: 'old' } },
+    { _id: 'local', parent: { sessionId: 'session', streamId: 'stream' } },
+  )
+  f.rows('streams').push(
+    { _id: 'restarted', sessionId: 'resumed', changeGroupId: row.groupId },
+    { _id: 'unrelated', sessionId: 'local' },
+  )
+  const result = await finishContext(f.ctx, { changeSetId: row._id })
+  expect(result?.pending).toEqual(['restarted'])
+})
+
 async function endTurn(f: ReturnType<typeof fixture>) {
   await finishChanges(f.ctx, prepareArgs.streamId)
   f.rows('streams').pop()

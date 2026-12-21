@@ -128,10 +128,12 @@ describe('tool part grouping', () => {
     const first = toolPart({ type: 'tool-task', toolCallId: 'first' })
     const second = toolPart({ type: 'tool-task', toolCallId: 'second' })
     const third = toolPart({ type: 'tool-task', toolCallId: 'third' })
-    expect(groupParts([first, stepPart, second, textPart, third])).toEqual([
+    const send = toolPart({ type: 'tool-send_message', toolCallId: 'steer' })
+    expect(groupParts([first, stepPart, second, textPart, third, send])).toEqual([
       { type: 'tools', parts: [first, second], startIndex: 0 },
       { type: 'single', part: textPart, index: 3 },
       { type: 'tools', parts: [third], startIndex: 4 },
+      { type: 'single', part: send, index: 5 },
     ])
   })
 })

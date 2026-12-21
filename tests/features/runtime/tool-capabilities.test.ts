@@ -182,6 +182,7 @@ test('subagent and filesystem requirements narrow selected groups', () => {
   )
   for (const name of [
     'task',
+    'send_message',
     'ask',
     'write_plan',
     'edit_plan',

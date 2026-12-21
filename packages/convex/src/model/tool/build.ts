@@ -40,7 +40,7 @@ import { createKillShellTool, createShellOutputTool, createShellTool } from './s
 import type { SkillsContext } from './skills'
 import { createListSkillsTool, createReadSkillTool } from './skills'
 import { createSleepTool } from './sleep'
-import { createTaskTool } from './task'
+import { createSendMessageTool, createTaskTool } from './task'
 import { createEditTodoTool, createWriteTodoTool } from './todo'
 import { createWebFetchTool, createWebSearchTool } from './web'
 import { createYieldTool } from './yieldTurn'
@@ -444,6 +444,8 @@ async function createManifestTool(
       return createSleepTool()
     case ToolNames.YIELD_TOOL_NAME:
       return createYieldTool()
+    case ToolNames.SEND_MESSAGE_TOOL_NAME:
+      return createSendMessageTool()
     case ToolNames.TASK_TOOL_NAME:
       return createTaskTool(build.manifest.taskRoster ?? '')
   }

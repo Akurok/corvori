@@ -324,49 +324,6 @@
     padding-left: var(--tool-list-indent);
   }
 
-  .chat-tool-list-item::before,
-  .chat-tool-list-item::after {
-    position: absolute;
-    top: 0;
-    left: calc(-1 * var(--tool-list-indent));
-    pointer-events: none;
-  }
-
-  /* Each stem spans its row and the gap, except where the last branch ends it. */
-  .chat-tool-list-item:not(:last-child)::before {
-    content: '';
-    bottom: calc(-1 * var(--tool-list-gap));
-    width: 1px;
-    background: var(--base-border);
-  }
-
-  .chat-tool-list-item::after {
-    content: '';
-    bottom: calc(100% - 0.5lh - 0.5px);
-    width: --spacing(2.5);
-    border-bottom: 1px solid var(--base-border);
-  }
-
-  .chat-tool-list-item:last-child::after {
-    border-left: 1px solid var(--base-border);
-  }
-
-  @supports (anchor-scope: --tool-list-label) {
-    .chat-tool-list-item {
-      anchor-scope: --tool-list-label;
-    }
-
-    .chat-tool-list-item::after {
-      bottom: calc(
-        anchor(--tool-list-label center, calc(100% - 0.5lh)) - 0.5px
-      );
-    }
-
-    .chat-tool-list-item .chat-tool-list-anchor {
-      anchor-name: --tool-list-label;
-    }
-  }
-
   .chat-work-row {
     --work-list-bottom-padding: 0px;
   }

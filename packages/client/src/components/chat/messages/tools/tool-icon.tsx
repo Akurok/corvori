@@ -23,6 +23,7 @@ const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
   [ToolNames.SHELL_OUTPUT_TOOL_NAME]: SquareTerminalIcon,
   [ToolNames.KILL_SHELL_TOOL_NAME]: SquareTerminalIcon,
   [ToolNames.TASK_TOOL_NAME]: NetworkIcon,
+  [ToolNames.SEND_MESSAGE_TOOL_NAME]: ForwardIcon,
   [ToolNames.WRITE_PLAN_TOOL_NAME]: ClipboardListIcon,
   [ToolNames.EDIT_PLAN_TOOL_NAME]: ClipboardListIcon,
   [ToolNames.WRITE_TODO_TOOL_NAME]: ListTodoIcon,

@@ -58,6 +58,44 @@ test('updates unrestricted access in an existing chat without a workspace', asyn
   await expect(ask).toHaveCount(0)
 })
 
+test('launches expand by keyboard and link to the named child', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=parent&launches&delayedApprovals')
+  const launches = page.getByRole('button', { name: 'Launched 2 sub-agents' })
+  const single = page.getByRole('button', { name: 'Launched 1 sub-agent' })
+  await expect(launches).toHaveAttribute('aria-expanded', 'false')
+  await expect(single).toHaveAttribute('aria-expanded', 'false')
+  await single.click()
+  await page.getByRole('button', { name: /Review errors.*failed/i }).click()
+  await expect(page.getByText('Agent unavailable')).toBeVisible()
+  await single.click()
+  await launches.press('Enter')
+  await expect(launches).toHaveAttribute('aria-expanded', 'true')
+  const second = page.getByRole('button', { name: 'Launched: Explore task (2)' })
+  await expect(second).toContainText('Approval')
+  await expect(second).toContainText('tokens')
+  await second.click()
+  await expect(page).toHaveURL(/id=sibling/)
+  await expect(page.locator('[data-slot="subagent-banner"]')).toContainText('Explore task (2)')
+  await page.getByRole('button', { name: 'Back to parent' }).click()
+  await expect(launches).toHaveAttribute('aria-expanded', 'true')
+  await page.getByRole('button', { name: /Report from Explore task/i }).click()
+  await expect(page).toHaveURL(/id=child/)
+})
+
+test('steers from the child composer without clearing its approval', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=child')
+  await picker(page).getByRole('button', { name: 'Hide', exact: true }).click()
+  await composer(page).fill('Check the handler')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(composer(page)).toHaveText('')
+  expect(await mutations(page)).toMatchObject([{
+    name: 'chat:sendMessage',
+    args: { sessionId: 'child', content: 'Check the handler' },
+  }])
+  await review(page).click()
+  await expect(picker(page)).toContainText('git push origin first')
+})
+
 test('approves locally with a note and keeps the parent queue synchronized', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child')
   await expect(picker(page)).toBeVisible()
@@ -67,7 +105,7 @@ test('approves locally with a note and keeps the parent queue synchronized', asy
     page.getByRole('status', { name: 'Explore is waiting' }),
   ).toBeVisible()
   await expect(picker(page)).not.toContainText('git push origin sibling')
-  await expect(page.locator('[data-slot="subagent-banner"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Back to parent' })).toBeVisible()
   await note(page).fill('Use the test remote')
   await note(page).press('ControlOrMeta+Enter')
   await expect(picker(page)).toContainText('git push origin second')
@@ -150,9 +188,9 @@ test('displays the shared session alias in shell approvals', async ({ page }) =>
 
 test('can remember a directory and an explicitly selected shell prefix together', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child&combinedApproval')
-  await expect(picker(page)).toContainText(
-    'This command requests access to /work/outside.',
-  )
+  await expect(
+    picker(page).getByText('/work/outside', { exact: true }),
+  ).toBeVisible()
   await expect(picker(page).getByRole('button', { name: /outside the sandbox/ }))
     .toHaveCount(0)
   await moreOptions(page).click()
@@ -563,6 +601,13 @@ test('aborts only the viewed child', async ({ page }) => {
     name: 'chat:stopStream',
     args: { sessionId: 'child', execution: { streamId: 'child_stream' } },
   })
+  await composer(page).fill('Continue here')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(composer(page)).toHaveText('')
+  expect((await mutations(page))[1]).toMatchObject({
+    name: 'chat:sendMessage',
+    args: { sessionId: 'child', content: 'Continue here' },
+  })
   await page.getByRole('button', { name: 'View parent', exact: true }).click()
   await expect(picker(page)).toContainText('git push origin sibling')
 })
@@ -618,7 +663,7 @@ test('a failed decision stays deferred when the composer is active again', async
 
 test('keeps approval controls unavailable to non-admins', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=child&nonAdmin')
-  await expect(page.locator('[data-slot="subagent-banner"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Back to parent' })).toBeVisible()
   await expect(picker(page)).toHaveCount(0)
 })
 
