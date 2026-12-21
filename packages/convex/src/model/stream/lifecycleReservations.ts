@@ -67,7 +67,7 @@ export async function earliestUnconsumedMessage(
     .order('asc')
     .first()
 
-  // Sub-agent reports
+  // Sub-agent reports and instructions from a parent agent
   const lateReport = await ctx.db
     .query('messages')
     .withIndex('by_sessionId_senderType', (q) =>
@@ -105,21 +105,8 @@ export async function reserveInvokeTurn(
 ) {
   const session = await getSessionWithWorkspace(ctx, sessionId)
   if (!session) return
-  if (session.contextLock || session.sessionFilesPending) return
-  if (session.settings?.disabled) return
-  if (!session.activeAgentId) return
-
-  const agent = await ctx.db.get(session.activeAgentId)
-  if (!agent || agent.fileOperationId) return
-  if (agent.homeId && (await ctx.db.get(agent.homeId))?.operationId) return
-
-  const link = await ctx.db
-    .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', session._id).eq('agentId', agent._id),
-    )
-    .unique()
-  if (!link) return
+  const agent = await availableSessionAgent(ctx, session)
+  if (!agent) return
 
   const nextStreamId = await ctx.db.insert('streams', {
     generation: 0,
@@ -137,4 +124,28 @@ export async function reserveInvokeTurn(
 
   await scheduleStream(ctx, nextStreamId)
   return nextStreamId
+}
+
+/** Checks session and agent availability before scheduling unattended work. */
+export async function availableSessionAgent(
+  ctx: MutationCtx,
+  session: Doc<'sessions'>,
+) {
+  if (session.contextLock || session.sessionFilesPending) return
+  if (session.settings?.disabled) return
+  if (!session.activeAgentId) return
+
+  const agent = await ctx.db.get(session.activeAgentId)
+  if (!agent || agent.fileOperationId) return
+  if (agent.homeId && (await ctx.db.get(agent.homeId))?.operationId) return
+
+  const link = await ctx.db
+    .query('sessionAgents')
+    .withIndex('by_sessionId_agentId', (q) =>
+      q.eq('sessionId', session._id).eq('agentId', agent._id),
+    )
+    .unique()
+  if (!link) return
+
+  return agent
 }

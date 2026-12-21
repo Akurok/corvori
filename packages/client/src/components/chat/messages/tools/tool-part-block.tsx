@@ -20,6 +20,7 @@ import {
   KillShellBlock,
   ReadSkillBlock,
   SearchMcpToolsBlock,
+  SendMessageBlock,
   SleepBlock,
 } from './tool-summary-blocks'
 import { WebFetchBlock } from './web-fetch-block'
@@ -71,6 +72,8 @@ export function ToolPartBlock(props: ToolRendererProps) {
       return <ExecBlock {...props} />
     case ToolNames.SEARCH_MCP_TOOLS_NAME:
       return <SearchMcpToolsBlock {...props} />
+    case ToolNames.SEND_MESSAGE_TOOL_NAME:
+      return <SendMessageBlock {...props} />
     case ToolNames.TASK_TOOL_NAME:
       return <SubagentBlock {...props} />
     case ToolNames.WRITE_PLAN_TOOL_NAME:

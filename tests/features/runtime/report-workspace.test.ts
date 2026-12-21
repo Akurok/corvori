@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { fakeCtx } from '~/tests/setup/subagents'
 
 const childStream = {
+  reportToParent: true,
   _id: 'child_stream',
   sessionId: 'child',
   agentId: 'explorer',

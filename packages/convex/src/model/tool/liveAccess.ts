@@ -82,6 +82,8 @@ async function currentManifest(
   const needsMcp =
     external || (MCP_BROKER_TOOLS as readonly string[]).includes(args.name)
 
+  const needsRoster = args.name === ToolNames.TASK_TOOL_NAME
+    || args.name === ToolNames.SEND_MESSAGE_TOOL_NAME
   const mcpServers = needsMcp
     ? await resolveMcpServers(ctx, agent.ownerId, {
         agentId: agent._id,
@@ -95,10 +97,7 @@ async function currentManifest(
     session: { ...session, workspace: personalWorkspace(actor) },
     settings,
     resources: { settings, mcpServers },
-    spawnableAgents:
-      args.name === ToolNames.TASK_TOOL_NAME
-        ? await resolveSpawnableAgents(ctx, agent)
-        : [],
+    spawnableAgents: needsRoster ? await resolveSpawnableAgents(ctx, agent) : [],
     defaultShell: args.manifest.shell,
     availability: {
       memories: ToolNames.isMemoryTool(args.name) && await memoryReady(ctx, agent),

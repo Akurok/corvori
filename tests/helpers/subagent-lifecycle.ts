@@ -56,7 +56,7 @@ export function taskPart(overrides: Record<string, unknown> = {}) {
     type: 'tool-task',
     toolCallId: 'tc_1',
     state: 'input-available',
-    input: { agent_name: 'Explore', prompt: 'Find the config loader' },
+    input: { agent_name: 'Explore', title: 'Find config', prompt: 'Find the config loader' },
     ...overrides,
   }
 }
@@ -89,6 +89,7 @@ export const coderLink = {
 
 export const childStream1 = {
   _id: 'child_stream_1',
+  reportToParent: true,
   sessionId: 'child_session_1',
   agentId: 'agent_explorer',
   invokedBy: owner,

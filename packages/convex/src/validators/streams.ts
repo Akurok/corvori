@@ -326,6 +326,8 @@ export const streamSchema = v.object({
   mcpContextFingerprint: v.optional(v.string()),
   mcpContextMessageId: v.optional(v.id('messages')),
   suppressFollowUp: v.optional(v.boolean()),
+  /** This turn owes the parent a final answer. Local child turns omit it. */
+  reportToParent: v.optional(v.boolean()),
   /** True for child (sub-agent) streams stopped from above. */
   suppressReport: v.optional(v.boolean()),
 })

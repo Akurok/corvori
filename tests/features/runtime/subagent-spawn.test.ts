@@ -65,7 +65,7 @@ describe('_suspendStep', () => {
     const childStream = inserts.find(({ table }) => table === 'streams')
     expect(childStream?.fields).toMatchObject({
       invokedBy: owner,
-      suppressFollowUp: true,
+      reportToParent: true,
       command: { kind: 'invoke' },
       state: { phase: 'reserved' },
     })
@@ -195,7 +195,7 @@ describe('_suspendStep', () => {
 
   test('settles unknown agent names as errors and continues', async () => {
     const part = taskPart({
-      input: { agent_name: 'Nope', prompt: 'Do something' },
+      input: { agent_name: 'Nope', title: 'Unknown', prompt: 'Do something' },
     })
     const { ctx, patches, inserts } = fakeCtx({
       docs: parentDocs([part]),

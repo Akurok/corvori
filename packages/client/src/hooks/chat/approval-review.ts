@@ -80,7 +80,7 @@ export function useApprovalReview({
   const showWhileAnswering = !awaitingAnswer || reviewFromLink
   const canOpenReview = !reviewBlocked && showWhileAnswering && !fullscreen.active
   const showApproval = Boolean(
-    request && (subagent || (canOpenReview && (manualReview || autoReview))),
+    request && canOpenReview && (manualReview || autoReview),
   )
 
   function review() {
@@ -117,7 +117,7 @@ export function useApprovalReview({
     request,
     childApproval,
     showApproval,
-    showReviewButton: Boolean(request && !showApproval && !subagent),
+    showReviewButton: Boolean(request && !showApproval),
     fullscreen: fullscreen.active,
     focusOnOpen: subagent || manualReview,
     review,

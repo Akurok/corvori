@@ -13,10 +13,12 @@ import { grantMembership } from '../session/memberships'
 import { reserveTaskDirectory } from '../session/sessionFiles'
 import type { Session } from '../session/types'
 import { assertAgentAvailable } from '../skills/access'
+import { childSessions } from '../subagent/children'
 import { resolveSubagentModel, type SubagentModelSettings } from '../subagent/models'
 import { sessionToolNames } from '../tool/selection'
 import { ownsExecution, scheduleStream } from './execution'
 import { STREAM_LEASE_MS } from './lease'
+import { sendTaskMessage } from './subagentMessages'
 
 /** Starts one nested delegation and persists its acknowledgment before returning. */
 export async function startScriptTask(
@@ -37,93 +39,113 @@ export async function startScriptTask(
   const part = pendingTaskParts([existing])[0]
   if (!part || !stream.state.processingMessageId) return null
 
-  const agent = await ctx.db.get(stream.agentId)
-  const tools = agent
-    ? await sessionToolNames(ctx, session._id, agent, stream.invokedBy)
-    : []
-  const spawnable = agent && tools.includes(ToolNames.TASK_TOOL_NAME)
-    ? await resolveSpawnableAgents(ctx, agent)
-    : []
-  const parts = await spawnChildForTask(ctx, {
-    stream,
-    session,
-    spawnable,
-    parts: row.parts,
-    part,
-  })
+  const parts = await dispatchTasks(ctx, stream, session, row.parts, [part])
   await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
 
   return parts.find(item => (item as { toolCallId?: string })?.toolCallId === toolCallId)
 }
 
-type SpawnTaskArgs = {
+export type TaskContext = {
   stream: Doc<'streams'>
   session: Session
-  spawnable: { _id: Id<'agents'>; name: string }[]
-  parts: unknown[]
-  part: TaskToolPart
+  parent: Doc<'agents'>
+  spawnable: Awaited<ReturnType<typeof resolveSpawnableAgents>>
+  children: Map<string, Id<'sessions'>>
 }
 
-/**
- * Spawns the background child for one task call and settles the part with a
- * started acknowledgment, or settles it as an error.
- */
-export async function spawnChildForTask(
+/** Resolve access and sibling titles once, then settle calls in transcript order. */
+export async function dispatchTasks(
   ctx: MutationCtx,
-  { stream, session, spawnable, parts, part }: SpawnTaskArgs,
-): Promise<unknown[]> {
-  const input = taskInput(part)
-  const target = input
-    ? spawnable.find((candidate) => candidate.name === input.agent_name)
-    : undefined
-  const agent = target ? await ctx.db.get(target._id) : null
-
-  if (!input || !agent) {
-    const roster = spawnable.map((candidate) => candidate.name).join(', ')
-    return replacePart(parts, part, {
-      ...part,
-      state: 'output-error',
-      errorText: input
-        ? `Unknown agent "${input.agent_name}". Available agents: ${roster || 'none'}.`
-        : 'Invalid task input: agent_name and prompt are required.',
-    })
+  stream: Doc<'streams'>,
+  session: Session,
+  parts: unknown[],
+  pending: TaskToolPart[],
+) {
+  const context = await taskContext(ctx, stream, session)
+  const settled = new Map<unknown, TaskToolPart>()
+  for (const part of pending) {
+    const result = context
+      ? await dispatchTask(ctx, context, part)
+      : { errorText: 'Delegation is no longer enabled.' }
+    const state = 'errorText' in result ? 'output-error' : 'output-available'
+    settled.set(part, { ...part, ...result, state })
   }
+  return parts.map(part => settled.get(part) ?? part)
+}
 
+async function taskContext(
+  ctx: MutationCtx,
+  stream: Doc<'streams'>,
+  session: Session,
+): Promise<TaskContext | null> {
+  if (session.parent || session.settings?.disabled || session.contextLock) return null
   const parent = await ctx.db.get(stream.agentId)
-  const resolved = await resolveSubagentModel(ctx, { parent, session, agent })
-  if (resolved.error !== undefined) {
-    return replacePart(parts, part, {
-      ...part,
-      state: 'output-error',
-      errorText: resolved.error,
-    })
+  if (!parent) return null
+  const tools = await sessionToolNames(ctx, session._id, parent, stream.invokedBy)
+  if (!tools.includes(ToolNames.TASK_TOOL_NAME)) return null
+
+  const spawnable = await resolveSpawnableAgents(ctx, parent)
+  const children = new Map<string, Id<'sessions'>>()
+  for (const child of await childSessions(ctx, session._id)) {
+    if (child.title) children.set(child.title.trim(), child._id)
+  }
+  return { stream, session, parent, spawnable, children }
+}
+
+async function dispatchTask(
+  ctx: MutationCtx,
+  context: TaskContext,
+  part: TaskToolPart,
+) {
+  if (part.type === ToolNames.SEND_MESSAGE_TOOL_PART_TYPE) {
+    return sendTaskMessage(ctx, context, part.input)
   }
 
-  const childSessionId = await spawnChild(ctx, {
+  const { stream, session, spawnable, children, parent } = context
+  const input = taskInput(part)
+  if (!input) {
+    return { errorText: 'Invalid task input: agent_name, title and prompt are required.' }
+  }
+  const target = spawnable.find(candidate => candidate.name === input.agent_name)
+  const agent = target ? await ctx.db.get(target._id) : null
+  if (!agent) {
+    const roster = spawnable.map(candidate => candidate.name).join(', ')
+    return {
+      errorText: `Unknown agent "${input.agent_name}". Available agents: ${
+        roster || 'none'
+      }.`,
+    }
+  }
+
+  const resolved = await resolveSubagentModel(ctx, { parent, session, agent })
+  if (resolved.error !== undefined) return { errorText: resolved.error }
+
+  const title = availableTitle(children, input.title)
+  const subagentSessionId = await spawnChild(ctx, {
     settings: resolved.settings,
     stream,
     session,
     agent,
-    input,
+    input: { ...input, title },
     toolCallId: part.toolCallId,
   })
+  children.set(title, subagentSessionId)
 
-  return replacePart(parts, part, {
-    ...part,
-    state: 'output-available',
-    subagentSessionId: childSessionId,
-    output: `Sub-agent "${agent.name}" started in the background `
-      + `(session ${childSessionId}). Its report will arrive as a later `
-      + 'message in this conversation. To wait for it, end your turn.',
-  })
+  return {
+    subagentSessionId,
+    subagentTitle: title,
+    output: `Task ${JSON.stringify(title)} started in the background. `
+      + 'Use this exact name with send_message. Its report will arrive later. '
+      + 'To wait for it, end your turn.',
+  }
 }
 
-function replacePart(
-  parts: unknown[],
-  part: TaskToolPart,
-  next: unknown,
-): unknown[] {
-  return parts.map((entry) => (entry === part ? next : entry))
+function availableTitle(children: TaskContext['children'], requested: string) {
+  let title = requested
+  for (let number = 2; children.has(title); number++) {
+    title = `${requested} (${number})`
+  }
+  return title
 }
 
 type SpawnChildArgs = {
@@ -145,8 +167,7 @@ async function spawnChild(
   { stream, session, agent, input, toolCallId, settings }: SpawnChildArgs,
 ): Promise<Id<'sessions'>> {
   const now = Date.now()
-  // A preset title keeps scheduleTitle from running for hidden sessions
-  const title = input.title ?? input.prompt.trim().slice(0, 80)
+  const { title } = input
 
   // A child session inherits the parent's mode
   const mode = session.mode === 'plan' ? 'plan' : undefined
@@ -218,7 +239,7 @@ async function spawnChild(
     state: { phase: 'reserved' },
     attempt: 0,
     leaseExpiresAt: now + STREAM_LEASE_MS,
-    suppressFollowUp: true,
+    reportToParent: true,
   })
 
   await scheduleStream(ctx, childStreamId)

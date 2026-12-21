@@ -145,6 +145,7 @@ function builtinEligible(
     case ToolNames.WRITE_PLAN_TOOL_NAME:
     case ToolNames.EDIT_PLAN_TOOL_NAME:
       return !subagent && data.session.mode === 'plan'
+    case ToolNames.SEND_MESSAGE_TOOL_NAME:
     case ToolNames.TASK_TOOL_NAME:
       return !subagent && data.spawnableAgents.length > 0
     case ToolNames.WEB_SEARCH_TOOL_NAME:

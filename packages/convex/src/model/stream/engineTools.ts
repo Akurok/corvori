@@ -159,6 +159,7 @@ function capturesFileChanges(
         ToolNames.EDIT_FILE_TOOL_NAME,
         ToolNames.SHELL_TOOL_NAME,
         ToolNames.TASK_TOOL_NAME,
+        ToolNames.SEND_MESSAGE_TOOL_NAME,
       ].includes(name)
     )
 }

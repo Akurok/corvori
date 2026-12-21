@@ -1,84 +1,44 @@
-import type { ToolUIPart } from 'ai'
 import { NetworkIcon } from '@/components/ui/icons'
+import { useToolExpansion } from '@/hooks/chat/tool-expansion'
+import type { ToolUIPart } from 'ai'
 
 import { CollapsibleBlock } from '../collapsible-block'
-import { SubagentLabel, useSubagentInfo } from './subagent-block'
-import { ToolList, ToolListItem } from './tool-list'
+import { SubagentBlock } from './subagent-block'
 
-/** Renders one or more consecutive `task` calls as a list of sub-agents. */
-export function SubagentGroupBlock({
-  parts,
-  toolErrors,
-}: {
+type SubagentGroupProps = {
+  messageId: string
   parts: ToolUIPart[]
   toolErrors?: string[]
-}) {
-  const label = (
-    <>
-      Launched{' '}
-      <span className="font-medium">
-        {parts.length} {parts.length === 1 ? 'sub-agent' : 'sub-agents'}
-      </span>
-    </>
+}
+
+export function SubagentGroupBlock({
+  messageId,
+  parts,
+  toolErrors,
+}: SubagentGroupProps) {
+  const [open, setOpen] = useToolExpansion(
+    JSON.stringify(['launches', messageId, parts[0]?.toolCallId]),
   )
+  const count = parts.length
 
   return (
     <CollapsibleBlock
-      data-slot="subagent-group"
-      collapsible={false}
-      dense
-      leadingIcon={<NetworkIcon className="text-muted-foreground size-3.5 shrink-0" />}
-      label={label}
+      data-slot='subagent-group'
+      open={open ?? false}
+      onOpenChange={setOpen}
+      surface
+      triggerClassName='chat-summary-row bg-m3-surface-container-low border'
+      leadingIcon={<NetworkIcon className='text-muted-foreground size-3.5 shrink-0' />}
+      label={`Launched ${count} ${count === 1 ? 'sub-agent' : 'sub-agents'}`}
     >
-      <ToolList>
-        {parts.map((part) => (
-          <SubagentGroupItem
-            key={part.toolCallId}
-            part={part}
-            forceError={toolErrors?.includes(part.toolCallId)}
-          />
-        ))}
-      </ToolList>
+      {parts.map((part) => (
+        <SubagentBlock
+          key={part.toolCallId}
+          messageId={messageId}
+          part={part}
+          forceError={toolErrors?.includes(part.toolCallId)}
+        />
+      ))}
     </CollapsibleBlock>
-  )
-}
-
-function SubagentGroupItem({
-  part,
-  forceError,
-}: {
-  part: ToolUIPart
-  forceError?: boolean
-}) {
-  const { input, childSessionId, live, status, openSession } = useSubagentInfo(
-    part,
-    forceError,
-  )
-
-  const label = (
-    <SubagentLabel
-      name={live?.agent?.name ?? input?.agent_name}
-      avatarId={live?.agent?.avatarId}
-      title={input?.title}
-      status={status}
-      tokens={live?.tokens ?? null}
-      linked={Boolean(childSessionId)}
-    />
-  )
-
-  return (
-    <ToolListItem className="flex">
-      {openSession ? (
-        <button
-          type="button"
-          onClick={openSession}
-          className="group flex min-w-0 text-left"
-        >
-          {label}
-        </button>
-      ) : (
-        label
-      )}
-    </ToolListItem>
   )
 }
