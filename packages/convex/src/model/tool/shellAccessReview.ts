@@ -3,7 +3,7 @@ import { stableStringify } from '@cv/core/stable-json'
 import type { ToolApprovals } from '@cv/core/types/tools'
 
 import { ToolError } from '../../errors'
-import { projectKey, type ShellPathAccess } from '../../lib/tool/shellPathApproval'
+import { projectKey, type ShellPathReview } from '../../lib/tool/shellPathApproval'
 import type { WorkspaceToolContext } from './context'
 import type { ShellJobInput } from './shellContracts'
 import { reviewSandboxLaunch } from './shellLaunchPolicy'
@@ -28,7 +28,6 @@ export async function shellAccessReview(
     cwd: review.cwd,
     shell,
     workspace: projectKey(context.workspace),
-    prefixes: [],
     sensitivePaths: review.sensitivePaths,
   })
   return true
@@ -39,12 +38,12 @@ export async function authorizeShellAccess(
   context: WorkspaceToolContext,
   approvals: ToolApprovals | undefined,
   shell: string | undefined,
-  access: ShellPathAccess | undefined,
+  access: ShellPathReview | undefined,
 ) {
   if (!hasReviewableTargets(input) && !access) return {}
   const { cwd, sensitivePaths } = await reviewSandboxLaunch(input, context, approvals)
   if (!access && !sensitivePaths.length) return {}
-  const current = access?.once && access.workspace === projectKey(context.workspace)
+  const current = access && access.workspace === projectKey(context.workspace)
     && access.shell === shell && access.cwd === cwd
     && stableStringify(access.sensitivePaths) === stableStringify(sensitivePaths)
   if (!current) {

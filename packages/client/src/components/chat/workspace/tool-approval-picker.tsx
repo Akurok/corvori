@@ -39,7 +39,6 @@ export function ToolApprovalPicker({
 
   const {
     hostRequest,
-    prefixes,
     toolName,
     description,
     hold,
@@ -224,7 +223,6 @@ export function ToolApprovalPicker({
                     <ApprovalOptions
                       options={options}
                       requiredPaths={hold === 'paths' ? paths ?? [] : []}
-                      shellPrefixes={prefixes}
                       shellPermission={shellPermission}
                       onSelect={selectOption}
                       onHighlight={() => setSelectedAction(action.id)}

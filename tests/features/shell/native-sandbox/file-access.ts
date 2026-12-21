@@ -1,3 +1,4 @@
+import type { ShellPathReview } from '@cv/convex/lib/tool/shellPathApproval'
 import { patchToolApproval } from '@cv/convex/model/chat/approvals'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import type { ShellJobInput } from '@cv/convex/model/tool/shell'
@@ -28,14 +29,15 @@ function approveOnce(
   preview: unknown,
   toolCallId: string,
 ) {
-  const { matched } = patchToolApproval([preview], {
+  const { parts } = patchToolApproval([preview], {
     toolCallId,
     approvalId: toolCallId,
     approved: true,
   })
+  const approved = parts[0] as { shellAccess?: ShellPathReview }
   context.pathPolicy = async (call) =>
     call?.id === toolCallId
-      ? { manuallyApproved: true, shellAccess: matched.shellAccess }
+      ? { manuallyApproved: true, shellAccess: approved.shellAccess }
       : { approvals: await context.approvals?.() }
 }
 
@@ -101,7 +103,7 @@ export function registerFileAccessTests(fixture: () => Fixture) {
     })
 
   test.skipIf(windows)(
-    'respects host grants unless sandboxing is forced or a file is sensitive',
+    'requires separate approval for sensitive files despite a host grant',
     async () => {
       const { context, sandbox, execute, approveRequest } = fixture()
       const input = { cmd: 'touch ../host-output', desc: 'Create a marker' }
@@ -111,12 +113,6 @@ export function registerFileAccessTests(fixture: () => Fixture) {
         const host = await execute(input, 'saved-host')
         expect(host.exitCode, host.text).toBe(0)
         expect(existsSync(join(sandbox, '..', 'host-output'))).toBe(true)
-        const forced = { ...input, cmd: 'touch ../forced-output', sandbox: true }
-        expect(await approveRequest(forced, 'forced')).toBe('not-applicable')
-        const denied = await execute(forced, 'forced')
-        expect(denied.sandboxed).toBe(true)
-        expect(denied.exitCode).not.toBe(0)
-        expect(existsSync(join(sandbox, '..', 'forced-output'))).toBe(false)
         expect(await approveRequest({ ...input, cmd: 'touch fixture.key' }, 'key')).toBe(
           'user-approval',
         )

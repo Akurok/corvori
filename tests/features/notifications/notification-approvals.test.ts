@@ -142,10 +142,12 @@ describe('permanent agent approvals', () => {
     const { ctx, byId, state, content } = setup(true)
     const agent = byId.get('agent')!
     Object.assign(agent, {
+      tools: ['shell', 'edit_files'],
       autoApprove: { shell: ['git status'], paths: ['/opt/shared'] },
     })
     Object.assign(content.parts[0], {
-      input: { cmd: 'cat ignored.txt' },
+      type: 'tool-edit_file',
+      input: { path: '/workspace-a/ignored.txt' },
       approvalPathStatus: 'paths',
       approvalPaths: ['ignored.txt'],
       approvalAgentPaths: ['/workspace-a/ignored.txt'],
@@ -193,8 +195,10 @@ describe('permanent agent approvals', () => {
       }
       const pathGrant = reason === 'private path' || reason === 'path scope'
       if (pathGrant) {
+        agent.tools = ['shell', 'edit_files']
         Object.assign(content.parts[0], {
-          input: { cmd: 'cat note' },
+          type: 'tool-edit_file',
+          input: { path: '/sessions/root/note' },
           approvalPathStatus: 'paths',
           approvalAgentPaths: ['/sessions/root/note'],
           ...(reason === 'private path' && { approvalSessionRoot: '/sessions/root' }),

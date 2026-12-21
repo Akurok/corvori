@@ -10,8 +10,7 @@ import { minRole } from '../../lib/roles'
 import { sharedSessionId } from '../../lib/subagent'
 import { mergeToolApprovals } from '../../lib/tool/approval'
 import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
-import type { ShellPathAccess } from '../../lib/tool/shellPathApproval'
-import { projectKey } from '../../lib/tool/shellPathApproval'
+import { projectKey, type ShellPathReview } from '../../lib/tool/shellPathApproval'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { getProcessingSegmentRow } from '../messageContents'
 import { getSessionWithWorkspace, workspaceKey } from '../session/folderContext'
@@ -23,7 +22,7 @@ export type ExecutionApprovals = {
   approvals?: ToolApprovals
   taskApprovalRevision?: number
   manuallyApproved?: boolean
-  shellAccess?: ShellPathAccess
+  shellAccess?: ShellPathReview
   sensitivePaths?: string[]
   approvedFilePath?: string
   shellHostReview?: ShellHostReview
@@ -96,7 +95,7 @@ async function manualApproval(
       approval?: { approved?: boolean; source?: string }
       approvalCheckPaths?: string[]
       approvalSensitivePaths?: string[]
-      shellAccess?: ShellPathAccess
+      shellAccess?: ShellPathReview
       approvalHostReview?: ShellHostReview
     }
     if (
@@ -169,7 +168,7 @@ export async function claimHostShell(
   const decision = await manualApproval(ctx, stream, args.call)
   const review = decision?.approvalHostReview
   const access = decision?.shellAccess
-  const key = access?.once ? stableStringify(access) : review?.key
+  const key = access ? stableStringify(access) : review?.key
   if (key !== args.reviewKey) return false
 
   const session = await getSessionWithWorkspace(ctx, stream.sessionId)

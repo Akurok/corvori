@@ -29,7 +29,6 @@ type ApprovalResponse = Pick<
   | 'approved'
   | 'reason'
   | 'note'
-  | 'shellPrefixes'
   | 'remember'
   | 'rememberAgent'
 >
@@ -142,15 +141,7 @@ async function rememberToolDecision(
     error('Sensitive file approvals apply to this request only', 409)
   }
 
-  const combined = !!matched.shellAccess?.prefixes.length
-  if (!approved || (!remember && !rememberAgent && !combined)) return
-  if (combined) {
-    const root = session.parent ? await ctx.db.get(session.parent.sessionId) : session
-    if (
-      !root || root.mode === 'plan'
-      || matched.shellAccess?.workspace !== projectKey(session.workspace)
-    ) error('This approval option is no longer available', 409)
-  }
+  if (!approved || (!remember && !rememberAgent)) return
   const agent = await ctx.db.get(stream.agentId)
   const enabled = agent && await sessionToolEnabled(
     ctx,
@@ -160,7 +151,7 @@ async function rememberToolDecision(
     matched.toolName,
   )
   if (!enabled) {
-    if (hostRequest || rememberAgent || combined) {
+    if (hostRequest || rememberAgent) {
       error('This approval option is no longer available', 409)
     }
     return
@@ -173,25 +164,11 @@ async function rememberToolDecision(
 
 function shellPathAccess(part: ApprovalPart, args: ApprovalResponse) {
   const review = part.approvalShellReview
-  const prefixes = args.shellPrefixes ?? []
-  if (!review && !prefixes.length) return
-  if (!args.approved && !prefixes.length) return
-
-  const sensitive = !!review?.sensitivePaths?.length
-  const eligible = review && args.approved && (!prefixes.length || args.approvalId)
-    && part.type === 'tool-shell' && !part.approvalRecheckHold
-    && (sensitive || part.approvalPaths?.includes(review.cwd))
-    && (!sensitive || (!args.remember && !args.rememberAgent))
-    && (!args.remember || args.remember === 'paths')
-    && (!args.rememberAgent || args.rememberAgent.list === 'paths')
-    && prefixes.every(prefix => review.prefixes.includes(prefix))
+  if (!review || !args.approved) return
+  const eligible = part.type === 'tool-shell' && !part.approvalRecheckHold
+    && review.sensitivePaths?.length && !args.remember && !args.rememberAgent
   if (!eligible) error('This approval option is no longer available', 409)
-
-  return {
-    ...review,
-    prefixes: [...new Set(prefixes)],
-    once: !args.remember && !args.rememberAgent,
-  }
+  return review
 }
 
 export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
@@ -213,7 +190,6 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
 
     const shellAccess = shellPathAccess(typed, args)
     matched = {
-      shellAccess,
       toolName: typed.type?.replace(/^tool-/, '') ?? '',
       input: typed.input,
       paths: typed.approvalPaths,

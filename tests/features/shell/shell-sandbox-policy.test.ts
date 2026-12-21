@@ -1,4 +1,5 @@
 import { hostSessionGrant, type ShellHostReview } from '@cv/convex/lib/tool/shellHostApproval'
+import type { ShellPathReview } from '@cv/convex/lib/tool/shellPathApproval'
 import { patchToolApproval } from '@cv/convex/model/chat/approvals'
 import { getSidecar } from '@cv/convex/model/sidecar'
 import { attachApprovalPreviews } from '@cv/convex/model/stream/engineApproval'
@@ -84,12 +85,10 @@ test('expansion, file redirection, and ungranted code stay in the sandbox', () =
     .toBe(false)
 })
 
-test('new and previously recorded host requests describe the requested access', () => {
-  const input = { cmd: 'npm install', desc: 'Download fixture' }
-  for (const flag of [{ escalate: true }, { sandbox: false }]) {
-    expect(approvalSummary('shell', { ...input, ...flag }, '/workspace'))
-      .toContain('Run outside the sandbox · npm install · /workspace · Download fixture')
-  }
+test('explicit host requests describe the requested access', () => {
+  const input = { cmd: 'npm install', desc: 'Download fixture', escalate: true }
+  expect(approvalSummary('shell', input, '/workspace'))
+    .toContain('Run outside the sandbox · npm install · /workspace · Download fixture')
 })
 
 async function prepareLinuxRuntime(node: string, checkout: string) {
@@ -384,14 +383,15 @@ nativeSuite('native shell access approval', () => {
             'build-config'),
         )
           .toBe('not-applicable')
-        const { matched } = patchToolApproval([preview], {
+        const { parts } = patchToolApproval([preview], {
           toolCallId,
           approvalId: toolCallId,
           approved: true,
         })
+        const approved = parts[0] as { shellAccess?: ShellPathReview }
         context.pathPolicy = async (call) =>
           call?.id === toolCallId
-            ? { manuallyApproved: true, shellAccess: matched.shellAccess }
+            ? { manuallyApproved: true, shellAccess: approved.shellAccess }
             : {}
         const allowed = await execute(input, toolCallId)
         expect(allowed.exitCode, allowed.text).toBe(0)

@@ -3,7 +3,7 @@ import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPo
 import { describe, expect, test } from 'bun:test'
 
 describe('approval choices', () => {
-  test.each(['plan', 'analysis', 'forbidden'] as const)(
+  test.each(['plan', 'paths', 'analysis', 'forbidden'] as const)(
     'does not offer an ineffective session grant for a %s hold',
     (hold) => {
       const remembered = toolRememberOption({
@@ -17,10 +17,8 @@ describe('approval choices', () => {
 
   test('keeps session grants when they can remove the hold', () => {
     const input = { cmd: 'git push' }
-    for (const [hold, scope] of [[null, 'patterns'], ['paths', 'paths']] as const) {
-      const remembered = toolRememberOption({ toolName: 'shell', input, hold })
-      expect(remembered?.remember).toBe(scope)
-    }
+    const remembered = toolRememberOption({ toolName: 'shell', input, hold: null })
+    expect(remembered?.remember).toBe('patterns')
   })
 
   test('keeps the primary shortcuts independent of remembered choices', () => {
@@ -70,7 +68,6 @@ describe('approval choices', () => {
     'does not put supported read-only commands on a plan hold: %s',
     (command) => {
       expect(approvalHold('shell', { cmd: command }, 'plan')).toBeNull()
-      expect(approvalHold('shell', { cmd: command }, 'plan', 'paths')).toBe('paths')
       expect(approvalHold('shell', { cmd: command }, 'plan', 'forbidden')).toBe(
         'forbidden',
       )

@@ -143,7 +143,9 @@ describe('frozen tool manifest', () => {
       .mockResolvedValueOnce(Response.json({
         sandbox: { platform: 'darwin', availability: { status: 'available' } },
       }))
-      .mockResolvedValueOnce(Response.json({ ready: true }))
+      .mockResolvedValueOnce(
+        Response.json({ ready: true, cwd: '/fixture', sensitivePaths: [] }),
+      )
     try {
       const tools = await getEnabledTools(manifestFor(), session, null, {
         ctx: planCtx,

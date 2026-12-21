@@ -93,15 +93,16 @@ function setup(
   })
 }
 
-describe('combined command and directory approvals', () => {
+describe('sensitive shell approvals', () => {
   const cwd = '/tmp/shared'
+  const sensitivePaths = [cwd + '/fixture.key']
+  const review = { cwd, shell: 'bash', workspace: '[]', sensitivePaths }
   const call = {
     ...approval('shell'),
-    input: { ...approval('shell').input, cmd: 'curl https://example.com | head', cwd },
-    approvalPaths: [cwd],
-    approvalAgentPaths: [cwd],
-    approvalPathStatus: 'paths',
-    approvalShellReview: { cwd, shell: 'bash', workspace: '[]', prefixes: ['curl'] },
+    input: { ...approval('shell').input, cmd: 'cat fixture.key', cwd },
+    approvalSensitivePaths: sensitivePaths,
+    approvalPathStatus: 'forbidden',
+    approvalShellReview: review,
   }
   const answer = {
     sessionId: parentId,
@@ -109,35 +110,9 @@ describe('combined command and directory approvals', () => {
     toolCallId: 'shell',
     approvalId: 'approval_shell',
     approved: true,
-    shellPrefixes: ['curl'],
   }
 
-  test('saves both grants in the shared session and revokes each independently', async () => {
-    const { ctx } = setup([call])
-    await approveTool(ctx, { ...answer, remember: 'paths' })
-    expect(await getApprovals(ctx, siblingId)).toEqual({
-      paths: [cwd],
-      shell: ['git status', 'curl'],
-    })
-    await revokeApproval(ctx, { sessionId: parentId, list: 'shell', value: 'curl' })
-    expect(await getApprovals(ctx, childId)).toEqual({
-      paths: [cwd],
-      shell: ['git status'],
-    })
-  })
-
-  test('only adds both grants to the owning agent for a permanent decision', async () => {
-    const { ctx, byId } = setup([call])
-    byId.get('agent')!.ownerId = 'user_1'
-    await approveTool(ctx, {
-      ...answer,
-      rememberAgent: { agentId: 'agent' as never, list: 'paths', values: [cwd] },
-    })
-    expect(byId.get('agent')?.autoApprove).toEqual({ paths: [cwd], shell: ['curl'] })
-    expect((await getApprovals(ctx, parentId)).shell).toEqual(['git status'])
-  })
-
-  test('binds one-time access to the exact approved call', async () => {
+  test('binds sensitive access to the exact approved call', async () => {
     const { ctx, byId } = setup([call])
     await approveTool(ctx, answer)
     const stream = byId.get('child_stream')!
@@ -147,20 +122,13 @@ describe('combined command and directory approvals', () => {
       generation: 1,
       call: { id: 'shell', name: 'shell', input },
     })
-    expect((await policy(call.input)).shellAccess).toMatchObject({
-      once: true,
-      cwd,
-      prefixes: ['curl'],
-    })
+    expect((await policy(call.input)).shellAccess).toEqual(review)
     expect((await policy({ ...call.input, cwd: '/other' })).shellAccess).toBeUndefined()
-    expect((await getApprovals(ctx, childId)).shell).toEqual(['git status'])
+    expect(await getApprovals(ctx, childId)).toEqual({ shell: ['git status'] })
   })
 
-  test('rejects unoffered prefixes and stale Plan mode responses', async () => {
-    const { ctx, byId, patches } = setup([call])
-    await expect(approveTool(ctx, { ...answer, shellPrefixes: ['head'] }))
-      .rejects.toThrow('no longer available')
-    byId.get(parentId)!.mode = 'plan'
+  test('cannot remember a sensitive review as a directory grant', async () => {
+    const { ctx, patches } = setup([call])
     await expect(approveTool(ctx, { ...answer, remember: 'paths' }))
       .rejects.toThrow('no longer available')
     expect(patches).toEqual([])
@@ -509,8 +477,7 @@ describe('shared remembered approvals', () => {
         approved: true,
         remember: 'paths',
       })
-      if (toolName === 'read_file') {
-        // A read approval must never create a shared write grant.
+      if (toolName === 'read_file' || toolName === 'shell') {
         expect((await getApprovals(ctx, parentId)).paths).toBeUndefined()
         return
       }

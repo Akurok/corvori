@@ -71,10 +71,12 @@ export async function reviewSandboxLaunch(
       probe?.scopeError ?? 'The workspace filesystem sandbox is unavailable',
     )
   }
-  return {
-    cwd: probe.cwd ?? context.workspace?.path ?? '',
-    sensitivePaths: probe.sensitivePaths ?? [],
+  if (typeof probe.cwd !== 'string' || !Array.isArray(probe.sensitivePaths)) {
+    throw new ShellSandboxScopeError(
+      'The sidecar returned an incomplete shell access review',
+    )
   }
+  return { cwd: probe.cwd, sensitivePaths: probe.sensitivePaths }
 }
 
 function supportsSandboxShell(shell?: string, platform?: string) {

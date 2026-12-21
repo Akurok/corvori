@@ -123,7 +123,9 @@ function mockSidecar(selectedShell: string, launches: Launch[]) {
         sandbox: { platform: 'linux', availability: { status: 'available' } },
       })
     }
-    if (path === '/shell/sandbox/check') return Response.json({ ready: true })
+    if (path === '/shell/sandbox/check') {
+      return Response.json({ ready: true, cwd: '/fixture', sensitivePaths: [] })
+    }
     const body = JSON.parse(String(init?.body))
     launches.push({ path, body })
     if (path === '/shell/host/review') {
@@ -180,16 +182,13 @@ test.each([
       approvals: async () => approvals,
       isPlanMode: async () => plan,
     })
-    for (const sandbox of [undefined, true]) {
-      const output = tool.execute!({ cmd: entry.cmd, wait: 0, sandbox }, execution)
-      await Array.fromAsync(output as AsyncIterable<unknown>)
-    }
+    const output = tool.execute!({ cmd: entry.cmd, wait: 0 }, execution)
+    await Array.fromAsync(output as AsyncIterable<unknown>)
     expect(launches).toMatchObject([
       {
         path: host ? '/shell/start' : '/shell/sandbox/start',
         body: { command: entry.cmd },
       },
-      { path: '/shell/sandbox/start' },
     ])
     expect(launches[0]?.body.readOnlyWorkspace).toBe(plan && !host ? true : undefined)
     expect(launches[0]?.body.mixedPipelinePrefixes).toBeUndefined()
