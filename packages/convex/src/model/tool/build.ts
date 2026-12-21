@@ -5,6 +5,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { AgentAutoApprove } from '@cv/core/types/agents'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { ToolSet } from 'ai'
+import { sidecarSandboxAvailability } from '../sidecar'
 
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
@@ -34,6 +35,7 @@ import { createMemoryTool } from './memory'
 import { createEditPlanTool, createWritePlanTool, isPlanMode, withPlanModeReminders } from './plan'
 import { filesystemWorkspace } from './sessionFilesystem'
 import { EMPTY_TOOL_RESOURCES, type ToolResources } from './settings'
+import { workspaceSandbox } from './shellLaunchPolicy'
 import { createKillShellTool, createShellOutputTool, createShellTool } from './shellTools'
 import type { SkillsContext } from './skills'
 import { createListSkillsTool, createReadSkillTool } from './skills'
@@ -90,13 +92,31 @@ export async function getEnabledTools(
       })
     : undefined
 
-  const taskApprovals = options?.taskInvocation ? executionApprovals : undefined
+  const hasAttachmentTransfers = manifest.names.includes(ToolNames.ATTACH_FILE_TOOL_NAME)
+    || manifest.names.includes(ToolNames.COPY_ATTACHMENT_TOOL_NAME)
+  const sandbox = session && manifest.names.includes(ToolNames.SHELL_TOOL_NAME)
+    ? await workspaceSandbox(manifest.shell)
+    : undefined
+  const needsFilesystemPolicy = session
+    && (hasFilesystemTools(manifest.names) || hasAttachmentTransfers)
+  const availability = sandbox?.availability
+    ?? (needsFilesystemPolicy ? await sidecarSandboxAvailability() : undefined)
+  const unsupported = availability?.status === 'unsupported'
+  const effective = (grants?: ToolApprovals): ToolApprovals | undefined =>
+    unsupported ? { ...grants, mode: 'unrestricted' } : grants
+  const filesystemApprovals = executionApprovals
+    ? async (call?: FilesystemCall) => {
+      const policy = await executionApprovals(call)
+      return { ...policy, approvals: effective(policy.approvals) }
+    }
+    : undefined
+  const taskApprovals = options?.taskInvocation ? filesystemApprovals : undefined
 
-  // Approvals can be remembered mid-turn
+  // Approvals can be remembered mid-turn.
   const approvals = taskApprovals
     ? async () => (await taskApprovals()).approvals
     : session
-    ? () => resolveApprovals(session, options)
+    ? async () => effective(await resolveApprovals(session, options))
     : undefined
 
   const workspace: WorkspaceToolContext | undefined = session && sessionId
@@ -115,6 +135,7 @@ export async function getEnabledTools(
       allowSandboxNetworkAccess: resources?.settings?.allowSandboxNetworkAccess
         ?? DEFAULT_SETTINGS.allowSandboxNetworkAccess,
       approvals,
+      sandbox,
       taskApprovals,
       pathApprovedCalls: options?.pathApprovedCalls,
       claimHostShell: ctx && execution
@@ -127,7 +148,7 @@ export async function getEnabledTools(
       shellHostReviews: options?.shellHostReviews,
       shellPolicy: options?.shellPolicy,
       shellPathReviews: options?.shellPathReviews,
-      pathPolicy: executionApprovals,
+      pathPolicy: filesystemApprovals,
       manuallyApproved: executionApprovals
         ? async (call) => (await executionApprovals(call)).manuallyApproved === true
         : undefined,

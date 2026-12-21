@@ -8,12 +8,11 @@ import { pipelineEngine, qualifiedEngines } from './pipeline-engines'
 import { spawnPipeline, spawnSequence } from './pipeline-process'
 import { BOUNDARY_FAILURE, powerShellPipeline } from './powershell/pipeline'
 import { type ShellJobProcess, spawnJob } from './pty'
-import { windowsDockerFallback } from './sandbox/docker-preview'
 import { preparePreview, type SandboxPreview } from './sandbox/preview'
 import { type StagePlan, type StageResults } from './stage-diagnostics'
 import { shellPath, withBoundSessionDir } from './system-shell'
 
-type JobSandbox = Pick<SandboxPreview, 'cleanup' | 'publish'> & {
+type JobSandbox = Pick<SandboxPreview, 'cleanup'> & {
   tags: string[]
   failedInSandbox?: () => boolean
   ran?: () => boolean
@@ -50,9 +49,6 @@ async function requestedSplit(
     return
   }
   if (input.readOnlyWorkspace || input.allowInteractiveShells) {
-    return
-  }
-  if (windowsDockerFallback()) {
     return
   }
 

@@ -1,10 +1,7 @@
 import { selectFileWorkspace, withAgentHome } from '@cv/core/workspace/personal'
 import { runFileOperation } from '@cv/sidecar/agent-files/operations'
 import { managedHome } from '@cv/sidecar/agent-files/storage'
-import {
-  createFileExistsHelper,
-  createFileHelper,
-} from '@cv/sidecar/eval/file-helper'
+import { createFileExistsHelper, createFileHelper } from '@cv/sidecar/eval/file-helper'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -35,9 +32,9 @@ test('both absolute and relative home access require an explicit scope', () => {
     { workspaceId: 'project', path: project, label: 'Project' },
     home,
   )
-  expect(() =>
-    selectFileWorkspace(workspace, path.join(personal, 'note.txt')),
-  ).toThrow('agent://')
+  expect(() => selectFileWorkspace(workspace, path.join(personal, 'note.txt'))).toThrow(
+    'agent://',
+  )
   expect(() => selectFileWorkspace(workspace, '../home/note.txt')).toThrow(
     'agent://',
   )
@@ -101,8 +98,9 @@ test('managed cleanup refuses arbitrary paths and symlink substitutions', async 
 })
 
 test('direct sidecar reads and previews reject home access hidden behind a project symlink', async () => {
-  const { readWorkspaceFile, previewWorkspaceDiff, checkFlaggedPaths } =
-    await import('@cv/sidecar/mcp/workspace/workspace')
+  const { readWorkspaceFile, previewWorkspaceDiff, checkFlaggedPaths } = await import(
+    '@cv/sidecar/mcp/workspace/workspace'
+  )
   await symlink(personal, path.join(project, 'personal-link'))
   const workspace = withAgentHome(
     {
@@ -131,7 +129,7 @@ test('direct sidecar reads and previews reject home access hidden behind a proje
     await previewWorkspaceDiff({ ...input, content: 'replacement' }),
   ).toEqual({ diff: '' })
   await expect(
-    checkFlaggedPaths({ ...input, paths: [input.filePath], literal: true }),
+    checkFlaggedPaths({ ...input, paths: [input.filePath] }),
   ).rejects.toThrow('agent://')
   expect(
     (

@@ -1,3 +1,4 @@
+import type { SandboxAvailability } from '@cv/core/shell/job-protocol'
 import { errorMessage } from '@cv/core/utils/errors'
 
 import { error } from '../errors'
@@ -42,6 +43,13 @@ export async function getSidecar<T>(
   if (!response.ok) await sidecarError(response)
 
   return (await response.json()) as T
+}
+
+export async function sidecarSandboxAvailability(): Promise<SandboxAvailability> {
+  return getSidecar<SandboxAvailability>('/shell/sandbox/status').catch(() => ({
+    status: 'unavailable',
+    detail: 'The sidecar sandbox did not respond',
+  }))
 }
 
 let defaultShell: string | undefined

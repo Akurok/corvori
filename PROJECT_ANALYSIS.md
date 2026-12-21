@@ -1907,8 +1907,7 @@ Other automatic context audited during this change:
 - Todo nudges follow the frozen Todo list selection. Tool guidance and recovery
   notices mention only exposed helpers.
 - Compaction and impersonation retain their editable fallback prompts.
-- Sidecar-only helpers such as check_paths are host implementation details;
-  they are not independently advertised model tools.
+- File approval checks use the internal `/workspace/check-paths` sidecar endpoint.
 
 Workspace tools use the built-in MCP bridge. `read_file` returns bounded text
 with line or byte continuation, or provides an image preview. `write_file` and

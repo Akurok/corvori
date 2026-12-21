@@ -8,6 +8,7 @@ import { projectScopes } from '../checkpoints/group'
 import { type CheckpointScope, pathScopes, sameScope } from '../checkpoints/scope'
 import { isOutside, resolvePathGrants } from '../mcp/workspace/access'
 import { resolveFileToolPath } from '../mcp/workspace/file-path'
+import { expandHome } from '../mcp/workspace/paths'
 import { requireWorkspace } from '../mcp/workspace/resolve-workspace'
 import { ensureSessionDirectory, sessionDirectory } from '../session-files/storage'
 
@@ -20,13 +21,13 @@ export type ShellDirectoryInput = {
 }
 
 /** Resolves execution and approval bases without changing project source authority. */
-export async function inspectShellDirectory(input: ShellDirectoryInput) {
-  const path = input.cwd ?? defaultShellDirectory(input.workspace)
+async function inspectShellDirectory(input: ShellDirectoryInput) {
+  const path = expandHome(input.cwd ?? defaultShellDirectory(input.workspace))
   const context = input.workspace
   // Keep absolute references to the managed session root in session scope.
   const fromSession = context?.sessionFiles && !parseScopedPath(path).explicit
     && (context.agentOnly
-      || (isAbsolute(path) && path === sessionDirectory(input.sessionId)))
+      || (isAbsolute(path) && !isOutside(sessionDirectory(input.sessionId), path)))
   const selected = context
     ? selectFileWorkspace(context, fromSession ? 'session://' : path)
     : undefined
@@ -41,6 +42,7 @@ export async function inspectShellDirectory(input: ShellDirectoryInput) {
     input.allowedPaths,
     workspace.roots,
     workspace.grantRoot,
+    true,
   )
   assertPersonalScope(selected, target.absolutePath)
   if (!(await stat(target.absolutePath)).isDirectory()) {
@@ -49,8 +51,6 @@ export async function inspectShellDirectory(input: ShellDirectoryInput) {
   return {
     ...workspace,
     cwd: target.absolutePath,
-    isSessionRoot: selected?.fileScope === 'session'
-      && target.absolutePath === workspace.root,
   }
 }
 
@@ -59,18 +59,12 @@ export async function sandboxDirectoryScope(
   input: ShellDirectoryInput,
   directory: Awaited<ReturnType<typeof inspectShellDirectory>>,
 ) {
-  const workspace = input.workspace
-  const projectRoots = workspace?.agentOnly || workspace?.sessionOnly
-    ? []
-    : workspace?.sources?.map((source) => source.path)
-  const grants = await resolvePathGrants(
-    directory.grantRoot,
-    input.allowedPaths ?? [],
-  )
-  return {
-    projectRoots,
-    grantedPaths: grants.map((grant) => grant.absolutePath),
-  }
+  const grants = await resolvePathGrants(directory.grantRoot, input.allowedPaths ?? [])
+  const directories = await Promise.all(grants.map(async ({ absolutePath }) => {
+    const info = await stat(absolutePath).catch(() => undefined)
+    return info?.isDirectory() ? absolutePath : undefined
+  }))
+  return { grantedPaths: [...new Set(directories.filter((path) => path !== undefined))] }
 }
 
 /** Revalidates the selected directory immediately before starting a shell. */
@@ -109,7 +103,7 @@ export function shellWriteScopes(
 }
 
 /** Resolve the managed session root shared by shell execution and path checks. */
-export async function resolveShellSessionRoot(
+async function resolveShellSessionRoot(
   input: Pick<ShellDirectoryInput, 'sessionId' | 'workspace'>,
 ) {
   if (input.workspace?.sessionFiles) {

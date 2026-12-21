@@ -6,6 +6,7 @@ import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
 import { attachFileFields, copyAttachmentFields } from '@cv/core/types/workspace-tools'
 import { suffixFilename } from '@cv/core/utils/attachment-names'
 import { parseScopedPath } from '@cv/core/workspace/scoped-path'
+import { isSensitivePath } from '@cv/core/workspace/sensitive-path'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -99,29 +100,38 @@ async function authorizeTransferPath(
   preview: boolean,
   context?: WorkspaceToolContext,
 ) {
+  const write = name === ToolNames.COPY_ATTACHMENT_TOOL_NAME
+  if (write && await context?.isPlanMode?.()) {
+    throw new ToolError('Plan mode requires read-only file access')
+  }
   const path = fileToolPath(name, input)
   if (!path) return { needsApproval: false }
 
   const parsed = parseScopedPath(path)
-  if (parsed.scope === 'session') {
-    return { needsApproval: false }
-  }
+  // The transfer endpoint resolves session paths itself and rejects host bindings.
+  const session = parsed.scope === 'session'
+  if (session && !isSensitivePath(parsed.path)) return { needsApproval: false }
+
   if (!context?.messageId) {
     throw new ToolError('An authorized chat is required for this transfer')
   }
 
   const call = { id: toolCallId, name, input }
   const unscoped = !parsed.explicit
-  const live = await liveScopedWorkspace(ctx, execution, unscoped)
-  const { needsApproval, ...options } = live.sessionFilesOnly
-    ? { needsApproval: false }
-    : await transferPathApproval({ ...context, ...live }, call, path, preview)
+
+  const live = await liveScopedWorkspace(ctx, execution, unscoped || session)
+  const { needsApproval, ...options } = await transferPathApproval({
+    ...context,
+    ...live,
+  }, call, path, preview)
+
   const [resolved] = await resolveFilesystemArguments(live, [path], {
     ...options,
     allowUnscoped: unscoped,
   })
   if (!resolved) throw new ToolError('Attachment transfer path is unavailable')
 
+  if (session) return { needsApproval }
   const { authority, ...target } = resolved
   const binding = {
     path: target.path,
@@ -145,7 +155,9 @@ async function transferPathApproval(
   path: string,
   preview: boolean,
 ) {
-  const check = (scope: WorkspaceToolContext) => fileNeedsApproval(path, scope)
+  const read = call.name === ToolNames.ATTACH_FILE_TOOL_NAME
+  const check = (scope: WorkspaceToolContext) =>
+    fileNeedsApproval(path, scope, read ? 'read' : 'write')
   const needsApproval = preview && await check(context)
   const policy = preview
     ? await context.approvals?.()
@@ -159,7 +171,12 @@ async function transferPathApproval(
   return {
     needsApproval,
     allowedPaths: policy?.paths,
-    inspect: preview || manual || isUnrestrictedAccess(policy),
+    inspect: read || preview || manual || isUnrestrictedAccess(policy),
+    inspectSensitive: preview,
+    approvedSensitivePath: manual
+      ? (await context.pathPolicy?.(call))?.sensitivePaths?.[0]
+      : undefined,
+    unrestrictedFiles: isUnrestrictedAccess(policy),
   }
 }
 

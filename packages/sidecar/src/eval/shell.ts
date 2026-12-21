@@ -12,7 +12,6 @@ import { runAuxiliaryWrite } from '../shell/auxiliary-write'
 import { resolveShellDirectory, sandboxDirectoryScope, shellWriteScopes } from '../shell/directory'
 import { shellWord, spawnShellPipes } from '../shell/launch'
 import { prepareAuxiliaryShell } from '../shell/sandbox/auxiliary'
-import { windowsDockerFallback } from '../shell/sandbox/docker-preview'
 import { resolveShellCommand } from '../shell/scoped-command'
 import { killProcessTree } from '../shell/system-shell'
 import type { evaluationShellSchema } from './schemas'
@@ -49,7 +48,7 @@ async function runScopedShell(
   const command = await resolveEvaluationCommand(input, args)
   const job = await prepareEvaluationShell(input, resolved, command, args)
   const launch = { input, directory, command, job, signal, kind }
-  if (!input.unrestricted && input.readOnlyWorkspace) {
+  if (input.readOnlyWorkspace) {
     try {
       return await launchEvaluation(launch)
     } finally {
@@ -81,7 +80,6 @@ async function resolveEvaluationWorkspace(input: EvaluationShell) {
   const roots = [
     ...(await workspaceRoots(input.sessionId, input.workspace)),
     ...directory.roots,
-    directory.cwd,
   ]
   const authority = await sandboxDirectoryScope(input, directory)
   const scopes = shellWriteScopes(roots, directory.environment, authority.grantedPaths)
@@ -90,8 +88,7 @@ async function resolveEvaluationWorkspace(input: EvaluationShell) {
 
 function resolveEvaluationCommand(input: EvaluationShell, args: string[]) {
   return args.length === 1
-    ? resolveShellCommand({ ...input, command: args[0]! },
-      !input.unrestricted && !!windowsDockerFallback())
+    ? resolveShellCommand({ ...input, command: args[0]! })
     : { file: args[0], args: args.slice(1) }
 }
 
@@ -101,7 +98,7 @@ async function prepareEvaluationShell(
   command: Awaited<ReturnType<typeof resolveEvaluationCommand>>,
   args: string[],
 ) {
-  return input.unrestricted
+  return input.unrestricted && !input.readOnlyWorkspace
     ? undefined
     : await prepareAuxiliaryShell(
       {
@@ -126,11 +123,10 @@ type EvaluationLaunch = {
   kind: EvaluationRequest['kind']
   signal: AbortSignal
   trackJob?: (pid?: number) => Promise<void>
-  publish?: () => Promise<void>
 }
 
 async function launchEvaluation(
-  { input, directory, command, job, kind, signal, trackJob, publish }: EvaluationLaunch,
+  { input, directory, command, job, kind, signal, trackJob }: EvaluationLaunch,
 ) {
   signal.throwIfAborted()
   const child = spawnShellPipes({
@@ -143,7 +139,7 @@ async function launchEvaluation(
   const kill = () => killProcessTree(child.pid, () => child.kill())
 
   signal.addEventListener('abort', kill, { once: true })
-  const output = collectOutput(child, kill, kind, publish).finally(
+  const output = collectOutput(child, kill, kind).finally(
     () => signal.removeEventListener('abort', kill),
   )
 
@@ -161,9 +157,8 @@ function collectOutput(
   child: ChildProcess,
   kill: () => void,
   kind: EvaluationRequest['kind'],
-  onSuccess?: () => Promise<void>,
 ) {
-  return new Promise<string>((resolve, reject) => {
+  return new Promise<string>((resolve) => {
     let output = ''
     let size = 0
     const limit = kind === 'message'
@@ -199,8 +194,7 @@ function collectOutput(
       } else if (failed) {
         resolve('Error: could not launch shell command')
       } else if (code === 0) {
-        if (onSuccess) void onSuccess().then(() => resolve(output), reject)
-        else resolve(output)
+        resolve(output)
       } else {
         const status = signal
           ? `terminated by ${signal}`

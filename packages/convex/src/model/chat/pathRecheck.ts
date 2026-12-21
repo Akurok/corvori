@@ -10,7 +10,6 @@ import { patchSegmentParts } from '../messageContents'
 import { notifyToolApprovals } from '../notifications/records'
 import { settleRequest } from '../notifications/requests'
 import { getSessionWithWorkspace } from '../session/folderContext'
-import { getByOwnerId } from '../settings'
 import { agentWithHome } from '../skills/homes'
 import { resumeIfSettled } from '../stream/subagents'
 import { streamApprovalPolicy } from '../tool/executionApprovals'
@@ -40,9 +39,8 @@ async function approvalScope(ctx: QueryCtx, stream: Doc<'streams'>) {
   }
 
   const root = sharedSessionId(session)
-  const [policy, settings, parent, names] = await Promise.all([
+  const [policy, parent, names] = await Promise.all([
     streamApprovalPolicy(ctx, stream),
-    getByOwnerId(ctx, agent.ownerId),
     ctx.db.get(root),
     sessionToolNames(ctx, session._id, agent, stream.invokedBy),
   ])
@@ -63,8 +61,6 @@ async function approvalScope(ctx: QueryCtx, stream: Doc<'streams'>) {
     names,
     policy,
     plan: parent?.mode === 'plan',
-    shell: agent.shell || settings?.shell,
-    allowInteractiveShells: settings?.allowInteractiveShells ?? false,
   }
 }
 
@@ -90,7 +86,6 @@ function applyDecision(part: PendingPart, decision?: PathDecision) {
     approvalRecheck: _claim,
     approvalPaths: _paths,
     approvalAgentPaths: _agentPaths,
-    approvalShellReview: _shellReview,
     approvalRecheckHold: _hold,
     ...rest
   } = part
@@ -160,7 +155,9 @@ export async function finishPathRecheck(
     }
   }
 
-  if (stream.state.phase === 'awaiting_input' || stream.state.phase === 'awaiting_approval') {
+  if (
+    stream.state.phase === 'awaiting_input' || stream.state.phase === 'awaiting_approval'
+  ) {
     await resumeIfSettled(ctx, stream, parts)
   }
 }

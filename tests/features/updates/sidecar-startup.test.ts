@@ -46,7 +46,7 @@ async function createFixture() {
     'exec/script-worker.ts',
     'mcp/external/stdio-supervisor.ts',
     'shell/sandbox/sandbox-check.ts',
-    'shell/sandbox/linux-preview.ts',
+    'shell/sandbox/macos-preview.ts',
     'shell/sandbox/windows-preview.ts',
   ]
   for (const file of workers) {
@@ -76,6 +76,7 @@ import { join } from 'node:path'
 import { value } from 'corvori-startup-fixture-dependency'
 writeFileSync(join(process.env.CHAT_SIDECAR_DATA_DIR, 'started.json'), JSON.stringify({
   value,
+  path: process.env.PATH,
   dataDir: process.env.CHAT_DATA_DIR,
   node: !process.versions.bun,
   authenticated: process.env.SIDECAR_SECRET === 'startup-fixture',
@@ -101,12 +102,24 @@ writeFileSync(join(process.env.CHAT_SIDECAR_DATA_DIR, 'started.json'), JSON.stri
     { cwd: root },
   )
 
-  const child = await startSidecar(manager, config())
+  const userPath = join(root, 'user binaries')
+  const previous = process.env.PATH
+  const startup = (() => {
+    try {
+      process.env.PATH = userPath
+      return config()
+    } finally {
+      if (previous === undefined) delete process.env.PATH
+      else process.env.PATH = previous
+    }
+  })()
+  const child = await startSidecar(manager, startup)
   expect(await child.exited).toBe(0)
   expect(
     JSON.parse(await readFile(join(root, 'started.json'), 'utf8')),
   ).toEqual({
     value: 42,
+    path: userPath,
     dataDir: config().dataDir,
     node: true,
     authenticated: true,

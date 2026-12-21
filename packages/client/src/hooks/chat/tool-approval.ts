@@ -37,13 +37,15 @@ const NOTE_SAVE_DEBOUNCE_MS = 300
 export type PendingToolApproval = {
   key: string
   part: ToolUIPart & {
-    approvalRecheckHold?: 'sandbox' | 'plan'
+    approvalRecheckHold?: 'plan'
     approvalPaths?: string[]
     approvalAgentPaths?: string[]
     approvalPathStatus?: PathApprovalStatus
     approvalSessionRoot?: string
     approvalHostReview?: ShellHostReview
     approvalShellReview?: ShellPathReview
+    approvalSensitivePaths?: string[]
+    approvalWriteDirs?: string[]
   }
 }
 
@@ -157,7 +159,8 @@ export function useToolApprovalPicker({
   const prefixes = hold === 'paths' && mode !== 'plan' && (!parentId || parent)
     ? part.approvalShellReview?.prefixes ?? []
     : []
-  const remembered = session && (!hostRequest || !parentId || parent)
+  const sensitive = !!part.approvalSensitivePaths?.length
+  const remembered = !sensitive && session && (!hostRequest || !parentId || parent)
     && toolRememberOption({
       toolName,
       input: part.input,
@@ -169,7 +172,9 @@ export function useToolApprovalPicker({
       ),
       hostReview: part.approvalHostReview,
     })
-  const permanent = agent && part.approval?.id && session && (!parentId || parent)
+  const permanent = !sensitive && !part.approvalWriteDirs?.length
+      && agent && part.approval?.id
+      && session && (!parentId || parent)
     ? agentApprovalGrant({
       toolName,
       input: part.input,

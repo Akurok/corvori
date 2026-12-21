@@ -1,8 +1,4 @@
-import {
-  analyzeShellCommand,
-  analyzeShellPathCandidates,
-  isShellCommandAutoApproved,
-} from '@cv/convex/lib/tool/approval'
+import { analyzeShellCommand, analyzeShellPathCandidates, isShellCommandAutoApproved } from '@cv/convex/lib/tool/approval'
 import { describe, expect, test } from 'bun:test'
 
 describe('default safe commands', () => {
@@ -21,8 +17,9 @@ describe('default safe commands', () => {
       'uv pip list',
       'pip show react',
       'pacman -Qi shell',
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(true)
+    }
   })
 
   test('requires approval for mutating commands', () => {
@@ -40,8 +37,9 @@ describe('default safe commands', () => {
       'pacman -R package',
       'mv a b',
       'chmod +x run.sh',
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(false)
+    }
   })
 
   test('sub-commands are distinct patterns', () => {
@@ -78,8 +76,9 @@ describe('argument-gated safe programs', () => {
       'find . -maxdepth 2 -type d',
       "find src -name '*.ts' -not -path '*/generated/*'",
       'find . -type f -newer ref.txt | head -20',
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(true)
+    }
   })
 
   test('find with delete/exec/write actions requires approval', () => {
@@ -89,8 +88,9 @@ describe('argument-gated safe programs', () => {
       'find . -execdir chmod +x {} +',
       'find . -ok rm {} \\;',
       'find . -fprint out.txt',
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(false)
+    }
   })
 
   test('sed is safe for stdout-only filters', () => {
@@ -101,8 +101,9 @@ describe('argument-gated safe programs', () => {
       "sed -E 's|(a)|\\1|' f",
       "sed -e 's/a/b/' -e '/x/d' f",
       "cat f | sed 's/a/b/'",
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(true)
+    }
   })
 
   test('sed with in-place, script files, or exec/write commands requires approval', () => {
@@ -116,8 +117,9 @@ describe('argument-gated safe programs', () => {
       "sed '1e date' f.txt",
       "sed 'w out.txt' f.txt",
       "sed '1r other.txt' f.txt",
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(false)
+    }
   })
 
   test('git remote is safe for read-only forms', () => {
@@ -127,8 +129,9 @@ describe('argument-gated safe programs', () => {
       'git remote --verbose',
       'git remote show origin',
       'git remote get-url origin',
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(true)
+    }
   })
 
   test('git remote mutations require approval', () => {
@@ -138,8 +141,9 @@ describe('argument-gated safe programs', () => {
       'git remote rename a b',
       'git remote set-url origin https://example.com/y.git',
       'git remote prune origin',
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(false)
+    }
   })
 
   test('global value flags do not hide the git subcommand', () => {
@@ -151,15 +155,17 @@ describe('argument-gated safe programs', () => {
       'git -c core.pager=cat log',
       'git --git-dir /repo/.git status',
       'git -C /workspace remote -v',
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(true)
+    }
 
     // …and the gate still sees remote mutations through the global flags.
     for (const command of [
       'git -C /workspace remote add origin https://example.com/x.git',
       'git -C /workspace remote prune origin',
-    ])
+    ]) {
       expect(isShellCommandAutoApproved(command, [])).toBe(false)
+    }
 
     expect(
       analyzeShellCommand('git -C /workspace show HEAD', []).patterns,
@@ -218,7 +224,6 @@ describe('command chains', () => {
         'package.json',
       ],
       complete: true,
-      fileLoop: true,
     })
   })
 

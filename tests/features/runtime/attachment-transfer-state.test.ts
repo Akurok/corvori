@@ -128,11 +128,29 @@ test('attachment path resolution for a non-admin only receives the session root'
   const resolved = await attachmentFilesystemContext(ctx, execution)
   expect(resolved).toEqual({ rootId: 'root' as Id<'sessions'> })
 
+  const checks: unknown[] = []
   const requests: unknown[] = []
   const fetcher = spyOn(globalThis, 'fetch').mockImplementation(
     Object.assign(
       async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-        requests.push(JSON.parse(String(init?.body)))
+        const args = JSON.parse(String(init?.body))
+        if (String(_url).endsWith('/workspace/check-paths')) {
+          checks.push(args)
+          const [path] = args.paths
+          return Response.json({
+            complete: true,
+            uncovered: [],
+            resolved: [{
+              path,
+              absolutePath: '/session/' + path,
+              sensitive: path.endsWith('.key'),
+              allowed: false,
+              outside: false,
+              forbidden: false,
+            }],
+          })
+        }
+        requests.push(args)
         return Response.json([{
           path: '/session/report.txt',
           root: { path: '/session', dev: 1, ino: 1 },
@@ -174,6 +192,17 @@ test('attachment path resolution for a non-admin only receives the session root'
       allowUnscoped: true,
       inspect: false,
     })])
+    expect(
+      await needsApproval({ path: 'session://fixture.key', reference: '' }, {
+        toolCallId: 'sensitive',
+        messages: [],
+        context: undefined as never,
+      }),
+    ).toBe(true)
+    expect(checks).toContainEqual(expect.objectContaining({
+      workspace: expect.objectContaining({ sessionOnly: true }),
+      paths: ['session://fixture.key'],
+    }))
   } finally {
     fetcher.mockRestore()
   }

@@ -1,11 +1,8 @@
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
-import {
-  SHELL_DESCRIPTION_REQUIRED,
-  shellApprovalPolicy,
-} from '@cv/convex/model/tool/shellApproval'
+import { SHELL_DESCRIPTION_REQUIRED, shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import type { ShellToolOutput, ToolApprovals } from '@cv/core/types/tools'
-import { type ToolSet, streamText } from 'ai'
+import { streamText, type ToolSet } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test'
 import { startPathSidecar } from '~/tests/helpers/path-sidecar'
@@ -29,6 +26,12 @@ describe('shell approval descriptions', () => {
       sessionId: 'session',
       ownerId: 'session',
       workspaceId: 'workspace',
+      workspace: {
+        workspaceId: 'workspace',
+        path: sidecar.root,
+        label: 'Fixture',
+        sources: [{ id: 'root', path: sidecar.root, label: 'Fixture' }],
+      },
       approvals: async () => approvals,
       isPlanMode: async () => plan,
     } as WorkspaceToolContext
@@ -85,9 +88,9 @@ describe('shell approval descriptions', () => {
   }
 
   test.each([undefined, '', ' \n\t '])(
-    'denies an unsafe command without a nonblank description: %s',
+    'denies a sensitive command without a nonblank description: %s',
     async (description) => {
-      const { parts, execute } = await run('git push origin main', description)
+      const { parts, execute } = await run('cat fixture.key', description)
       expect(execute).not.toHaveBeenCalled()
       expect(parts).toContainEqual(
         expect.objectContaining({
@@ -103,12 +106,12 @@ describe('shell approval descriptions', () => {
   )
 
   test.each([
-    'Push changes to the main branch',
-    { description: 'Push changes to the main branch' },
+    'Inspect the requested key',
+    { description: 'Inspect the requested key' },
   ])(
-    'requests user approval when an unsafe command is described: %j',
+    'requests user approval when a sensitive command is described: %j',
     async (description) => {
-      const { parts, execute } = await run('git push origin main', description)
+      const { parts, execute } = await run('cat fixture.key', description)
       expect(execute).not.toHaveBeenCalled()
       expect(parts).toContainEqual(
         expect.objectContaining({ type: 'tool-approval-request' }),
@@ -137,18 +140,16 @@ describe('shell approval descriptions', () => {
     expect(execute).toHaveBeenCalledTimes(1)
   })
 
-  test('preserves unrestricted mode', async () => {
-    const { execute } = await run(
-      'rm -rf .git',
-      undefined,
-      { mode: 'unrestricted' },
-      true,
-    )
-    expect(execute).toHaveBeenCalledTimes(1)
+  test('Plan mode still gates writes with an unrestricted default', async () => {
+    const approvals = { mode: 'unrestricted' } as const
+    const ordinary = await run('touch fixture.key', undefined, approvals)
+    expect(ordinary.execute).toHaveBeenCalledTimes(1)
+    const planned = await run('touch output.txt', undefined, approvals, true)
+    expect(planned.execute).not.toHaveBeenCalled()
   })
 
-  test('requires a description even for a read-only command accessing a forbidden path', async () => {
-    const { parts, execute } = await run('cat .git/config')
+  test('requires a description even for a read-only command accessing a sensitive path', async () => {
+    const { parts, execute } = await run('cat fixture.key')
     expect(execute).not.toHaveBeenCalled()
     expect(parts).toContainEqual(
       expect.objectContaining({
@@ -158,7 +159,7 @@ describe('shell approval descriptions', () => {
     )
   })
 
-  test('keeps plan-mode and unavailable-path checks subject to the description rule', async () => {
+  test('denies undescribed Plan mode edits and unavailable sandbox launches', async () => {
     const planned = await run(
       'git push origin main',
       undefined,

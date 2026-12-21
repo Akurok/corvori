@@ -288,7 +288,7 @@ test.each([false, true])('exec runs a fresh host command only after user approva
             return Response.json({
               shell: '/bin/bash',
               selectedShell: '/bin/bash',
-              sandbox: { platform: 'linux', automaticShellExecution: true },
+              sandbox: { platform: 'linux', availability: { status: 'available' } },
             })
           }
           if (path === '/shell/host/review') {

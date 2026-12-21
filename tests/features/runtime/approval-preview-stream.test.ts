@@ -1,12 +1,9 @@
-import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
 import { consumeProviderStep } from '@cv/convex/model/stream/engineStep'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 import { tool, type UIMessage } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
-import { mkdir, writeFile } from 'node:fs/promises'
-import path from 'node:path'
 import { z } from 'zod'
 import { startPathSidecar } from '~/tests/helpers/path-sidecar'
 
@@ -72,8 +69,9 @@ function captureApprovalContext() {
       ref: Parameters<typeof getFunctionName>[0],
       args: { parts?: ApprovalPart[] },
     ) => {
-      if (getFunctionName(ref) === 'streams:_patchMessage')
+      if (getFunctionName(ref) === 'streams:_patchMessage') {
         patches.push(structuredClone(args.parts!))
+      }
       return true
     },
     storage: { store: async () => 'log' },
@@ -122,7 +120,7 @@ async function streamApproval(isSubagent: boolean, command: string) {
     Date.now() + 60_000,
   )
   expect(result).toMatchObject({ awaitingApproval: true })
-  expect(approvalSessions).toEqual([isSubagent ? 'child' : 'parent'])
+  expect(approvalSessions).toEqual([])
   return patches.flat().filter((part) => part.state === 'approval-requested')
 }
 
@@ -130,11 +128,6 @@ describe('approval details are attached before requests are published', () => {
   let sidecar: Awaited<ReturnType<typeof startPathSidecar>>
   beforeAll(async () => {
     sidecar = await startPathSidecar()
-    expect(
-      Bun.spawnSync(['git', 'init', '--quiet', sidecar.root]).exitCode,
-    ).toBe(0)
-    await writeFile(path.join(sidecar.root, '.gitignore'), 'tmp\n')
-    await mkdir(path.join(sidecar.root, 'tmp'))
   })
   afterAll(async () => {
     await sidecar.close()
@@ -162,44 +155,18 @@ describe('approval details are attached before requests are published', () => {
   })
 
   for (const isSubagent of [false, true]) {
-    test(`${isSubagent ? 'child' : 'main'} requests explain ignored paths and allow session grants`, async () => {
+    test(`${isSubagent ? 'child' : 'main'} shell previews skip file approval lookups`, async () => {
       const requests = await streamApproval(
         isSubagent,
         `rg -n -i --hidden --glob '!node_modules' --glob '!.git' "switch.*agent|agent.*switch|unsaved.*agent|discard changes|keep editing|save behavior|agent editor|agent settings" README.md PROJECT_ANALYSIS.md tmp docs packages tests | head -500`,
       )
       expect(requests.length).toBeGreaterThan(0)
       for (const request of requests) {
-        expect(request.approvalPathStatus).toBe('paths')
-        expect(request.approvalPaths).toEqual(['tmp'])
-        expect(request.approvalAgentPaths).toEqual([path.join(sidecar.root, 'tmp')])
-        const hold = approvalHold(
-          'shell',
-          request.input,
-          'plan',
-          request.approvalPathStatus,
-        )
-        expect(
-          toolRememberOption({
-            toolName: 'shell',
-            input: request.input,
-            hold,
-          })?.remember,
-        ).toBe('paths')
+        expect(request.approvalPathStatus).toBeUndefined()
+        expect(request.approvalPaths).toBeUndefined()
+        expect(request.approvalAgentPaths).toBeUndefined()
       }
-      expect(sidecar.requests.at(-1)?.arguments).toMatchObject({
-        sessionId: 'parent',
-        workspaceId: 'workspace',
-        allowedPaths: ['session-grant', 'agent-grant'],
-      })
-    })
-
-    test(`${isSubagent ? 'child' : 'main'} requests preserve forbidden-path explanations`, async () => {
-      const requests = await streamApproval(isSubagent, 'cat .git/config')
-      expect(requests.length).toBeGreaterThan(0)
-      for (const request of requests) {
-        expect(request.approvalPathStatus).toBe('forbidden')
-        expect(request.approvalPaths).toEqual(['.git/config'])
-      }
+      expect(sidecar.requests).toEqual([])
     })
   }
 })

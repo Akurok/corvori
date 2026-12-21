@@ -3,7 +3,17 @@
 import { v } from 'convex/values'
 
 import { action, internalAction } from '../_generated/server'
+import { error } from '../errors'
 import { settleChangesArgsValidator } from '../validators/changes'
+
+export const sandboxStatus = action({
+  args: {},
+  handler: async (ctx) => {
+    if (!await ctx.auth.getUserIdentity()) error('Unauthorized', 401)
+    const { sidecarSandboxAvailability } = await import('../model/sidecar')
+    return sidecarSandboxAvailability()
+  },
+})
 
 export const listDirectories = action({
   args: { path: v.optional(v.string()), showHidden: v.optional(v.boolean()) },

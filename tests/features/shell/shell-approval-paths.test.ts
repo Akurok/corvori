@@ -1,14 +1,4 @@
-import {
-  analyzeShellCommand,
-  analyzeShellPathCandidates,
-  commandReferencesForbiddenPath,
-  extractPathCandidates,
-  foldPaths,
-  isPathAllowed,
-  isPathForbidden,
-  isShellCommandAutoApproved,
-  isToolAutoApproved,
-} from '@cv/convex/lib/tool/approval'
+import { analyzeShellCommand, analyzeShellPathCandidates, foldPaths, isPathAllowed, isPathForbidden, isShellCommandAutoApproved, isToolAutoApproved } from '@cv/convex/lib/tool/approval'
 import { describe, expect, test } from 'bun:test'
 
 describe('unsafe constructs', () => {
@@ -133,7 +123,11 @@ describe('wrappers and prefixes', () => {
   })
 })
 
-describe('extractPathCandidates', () => {
+function pathOperands(command: string) {
+  return analyzeShellPathCandidates(command).candidates
+}
+
+describe('shell path operands', () => {
   test('treats Bun eval source as opaque data', () => {
     expect(
       analyzeShellPathCandidates(
@@ -143,46 +137,45 @@ describe('extractPathCandidates', () => {
   })
 
   test('collects path operands without executable names', () => {
-    expect(extractPathCandidates('cat .env && ls dist')).toEqual([
+    expect(pathOperands('cat .env && ls dist')).toEqual([
       '.env',
       'dist',
     ])
   })
 
   test('includes --flag=value and env assignment values, skips bare flags', () => {
-    expect(extractPathCandidates('grep -rn --file=.env.local foo')).toEqual([
+    expect(pathOperands('grep -rn --file=.env.local foo')).toEqual([
       '.env.local',
       'foo',
     ])
-    expect(extractPathCandidates('DOTENV_PATH=.env ls -la')).toEqual(['.env'])
+    expect(pathOperands('DOTENV_PATH=.env ls -la')).toEqual(['.env'])
   })
 
   test('keeps glob tokens for sidecar expansion', () => {
-    expect(extractPathCandidates('cat .env*')).toEqual(['.env*'])
+    expect(pathOperands('cat .env*')).toEqual(['.env*'])
   })
 
   test('skips redirect leftovers and dedupes', () => {
-    expect(extractPathCandidates('wc -l < notes.txt')).toEqual(['notes.txt'])
-    expect(extractPathCandidates('ls a; ls a')).toEqual(['a'])
+    expect(pathOperands('wc -l < notes.txt')).toEqual(['notes.txt'])
+    expect(pathOperands('ls a; ls a')).toEqual(['a'])
   })
 
   test('skips match-pattern flag arguments', () => {
     expect(
-      extractPathCandidates("find src -name '*.ts' -not -path '*/dist/*'"),
+      pathOperands("find src -name '*.ts' -not -path '*/dist/*'"),
     ).toEqual(['src'])
-    expect(extractPathCandidates('grep --exclude-dir=.git foo src')).toEqual([
+    expect(pathOperands('grep --exclude-dir=.git foo src')).toEqual([
       'src',
     ])
   })
 
   test('classifies the reported sed and grep chain precisely', () => {
-    const command =
-      'cd /home/user/projects/example && ' +
-      "sed -n '120,152p' packages/convex/src/model/session/workspaceActions.ts && " +
-      'grep -n "postWorkspaceSidecar\\|requireAdminWorkspaceAction" -A 20 ' +
-      'packages/convex/src/model/session/workspaceActions.ts | ' +
-      "sed -n '/function postWorkspaceSidecar/,/^}/p;" +
-      "/function requireAdminWorkspaceAction/,/^}/p'"
+    const command = 'cd /home/user/projects/example && '
+      + "sed -n '120,152p' packages/convex/src/model/session/workspaceActions.ts && "
+      + 'grep -n "postWorkspaceSidecar\\|requireAdminWorkspaceAction" -A 20 '
+      + 'packages/convex/src/model/session/workspaceActions.ts | '
+      + "sed -n '/function postWorkspaceSidecar/,/^}/p;"
+      + "/function requireAdminWorkspaceAction/,/^}/p'"
 
     expect(analyzeShellPathCandidates(command)).toEqual({
       candidates: [
@@ -195,18 +188,18 @@ describe('extractPathCandidates', () => {
 
   test('distinguishes expressions, option values, and quoted paths', () => {
     expect(
-      extractPathCandidates("sed -n -e '/error/p' 'logs/app output.log'"),
+      pathOperands("sed -n -e '/error/p' 'logs/app output.log'"),
     ).toEqual(['logs/app output.log'])
     expect(
-      extractPathCandidates("grep -e '/tmp/value' -A 20 'src/input file.ts'"),
+      pathOperands("grep -e '/tmp/value' -A 20 'src/input file.ts'"),
     ).toEqual(['src/input file.ts'])
-    expect(extractPathCandidates("grep --include '*.ts' needle src")).toEqual([
+    expect(pathOperands("grep --include '*.ts' needle src")).toEqual([
       'src',
     ])
     expect(
-      extractPathCandidates("rg -g '*.ts' 'needle/value' packages tests"),
+      pathOperands("rg -g '*.ts' 'needle/value' packages tests"),
     ).toEqual(['packages', 'tests'])
-    expect(extractPathCandidates('cat "/tmp/private file"')).toEqual([
+    expect(pathOperands('cat "/tmp/private file"')).toEqual([
       '/tmp/private file',
     ])
   })
@@ -315,53 +308,28 @@ describe('forbidden .git access', () => {
     expect(isPathForbidden('digit.txt')).toBe(false)
   })
 
-  test('detects forbidden paths anywhere in a command', () => {
-    expect(commandReferencesForbiddenPath('cat .git/config')).toBe(true)
-    expect(commandReferencesForbiddenPath('rm -rf .git')).toBe(true)
-    expect(commandReferencesForbiddenPath('ls && cat repo/.git/HEAD')).toBe(
-      true,
-    )
-    expect(commandReferencesForbiddenPath('grep --file=.git/config x')).toBe(
-      true,
-    )
+  test.each([
+    'cat .git/config',
+    'rm -rf .git',
+    'ls && cat repo/.git/HEAD',
+    'grep --file=.git/config x',
+    "sed -n '1p' .git/config",
+    'find .git -type f',
+  ])('recognizes explicit Git metadata operands in %s', command => {
+    expect(pathOperands(command).some(isPathForbidden)).toBe(true)
   })
 
-  test('does not flag commands that only touch lookalikes', () => {
-    expect(commandReferencesForbiddenPath('cat .gitignore')).toBe(false)
-    expect(commandReferencesForbiddenPath('ls .github')).toBe(false)
-    expect(commandReferencesForbiddenPath('git status')).toBe(false)
-  })
-
-  test('exclusion and match patterns are not path references', () => {
-    expect(
-      commandReferencesForbiddenPath(
-        "find . -maxdepth 2 -type d -not -path '*/node_modules/*' -not -path '*/.git/*'",
-      ),
-    ).toBe(false)
-    expect(
-      commandReferencesForbiddenPath('grep -rn --exclude-dir=.git foo .'),
-    ).toBe(false)
-    expect(commandReferencesForbiddenPath("rg -g '!.git/' pattern")).toBe(false)
-    expect(commandReferencesForbiddenPath("grep -e '.git/' src/x.ts")).toBe(
-      false,
-    )
-  })
-
-  test('does not treat sed or grep expressions as forbidden paths', () => {
-    expect(commandReferencesForbiddenPath("sed -n '/.git/p' app.log")).toBe(
-      false,
-    )
-    expect(commandReferencesForbiddenPath("grep '/.git/' src/app.ts")).toBe(
-      false,
-    )
-    expect(commandReferencesForbiddenPath("sed -n '1p' .git/config")).toBe(true)
-  })
-
-  test('positional and non-pattern flag references still count', () => {
-    expect(commandReferencesForbiddenPath('find .git -type f')).toBe(true)
-    expect(commandReferencesForbiddenPath('grep --file=.git/config x')).toBe(
-      true,
-    )
-    expect(commandReferencesForbiddenPath('cat .git/config')).toBe(true)
+  test.each([
+    'cat .gitignore',
+    'ls .github',
+    'git status',
+    "find . -maxdepth 2 -type d -not -path '*/node_modules/*' -not -path '*/.git/*'",
+    'grep -rn --exclude-dir=.git foo .',
+    "rg -g '!.git/' pattern",
+    "grep -e '.git/' src/x.ts",
+    "sed -n '/.git/p' app.log",
+    "grep '/.git/' src/app.ts",
+  ])('ignores lookalikes and exclusion patterns in %s', command => {
+    expect(pathOperands(command).some(isPathForbidden)).toBe(false)
   })
 })

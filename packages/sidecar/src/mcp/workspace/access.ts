@@ -1,4 +1,5 @@
 import { approvalPathSyntaxError, type CheckedPath, isPathAllowed, isPathForbidden } from '@cv/core/workspace/path-policy'
+import { needsSensitiveReview } from '@cv/core/workspace/sensitive-path'
 import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -91,23 +92,6 @@ async function canonicalPathSegments(
   return current
 }
 
-/** Locate the first symlink under root in a normalized relative path. */
-export async function firstSymlink(
-  root: string,
-  relativePath: string,
-): Promise<string | undefined> {
-  let current = root
-  for (const segment of relativePath.split(path.sep)) {
-    current = path.join(current, segment)
-    try {
-      if ((await lstat(current)).isSymbolicLink()) return current
-    } catch (error) {
-      if (isMissing(error)) return
-      throw error
-    }
-  }
-}
-
 function isMissing(error: unknown): boolean {
   return (
     typeof error === 'object'
@@ -147,7 +131,11 @@ export async function resolvePathGrants(
   const resolved = await Promise.all(
     valid.map(async (entry): Promise<PathGrant | null> => {
       try {
-        const absolutePath = await canonicalPath(pathCandidate(root, entry))
+        const candidate = pathCandidate(root, entry)
+        const absolutePath = await canonicalPath(candidate)
+        if (isOutside(candidate, absolutePath) || isOutside(absolutePath, candidate)) {
+          return null
+        }
         return { absolutePath, explicitGit: isPathForbidden(entry) }
       } catch {
         // Resolution failures never establish a grant
@@ -177,6 +165,7 @@ export async function inspectPath(
     path: displayPath(root, absolutePath),
     absolutePath,
     inputPath: displayPath(root, path.resolve(root, input)),
+    sensitive: needsSensitiveReview(input, absolutePath),
     outside: roots.every((source) => isOutside(source, absolutePath)),
     forbidden,
     allowed,
@@ -203,6 +192,7 @@ export async function resolveToolPath(
   return {
     allowed: target.allowed,
     forbidden: target.forbidden,
+    sensitive: target.sensitive,
     absolutePath: target.absolutePath,
     relativePath: target.path,
     external: isOutside(root, target.absolutePath),

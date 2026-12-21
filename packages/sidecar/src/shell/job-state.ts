@@ -22,7 +22,6 @@ export type ShellJob = {
   workspaceId: string
   scopes: CheckpointScope[]
   captureGroupId: string | null
-  publicationAbort: AbortController
   processExited?: boolean
   command: string
   proc: ShellJobProcess

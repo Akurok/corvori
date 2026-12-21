@@ -1,12 +1,8 @@
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
-import {
-  createEditFileTool,
-  createReadFileTool,
-  createWriteFileTool,
-} from '@cv/convex/model/tool/files'
+import { createEditFileTool, createReadFileTool, createWriteFileTool } from '@cv/convex/model/tool/files'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import type { ToolApprovals } from '@cv/core/types'
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { startPathSidecar } from '~/tests/helpers/path-sidecar'
 
 let sidecar: Awaited<ReturnType<typeof startPathSidecar>>
@@ -48,12 +44,17 @@ describe('tool path approvals', () => {
     }
   })
 
-  test('all file tools honor explicit .git grants', async () => {
-    for (const tool of await Promise.all([
-      createReadFileTool(context),
-      createWriteFileTool(context),
-      createEditFileTool(context),
-    ])) {
+  test('only file mutations require explicit .git grants', async () => {
+    live = { paths: ['.'] }
+    expect(await needs(await createReadFileTool(context), { path: '.git/config' })).toBe(
+      false,
+    )
+    for (
+      const tool of await Promise.all([
+        createWriteFileTool(context),
+        createEditFileTool(context),
+      ])
+    ) {
       live = { paths: ['.'], tools: ['write_file'] }
       expect(await needs(tool, { path: '.git/config' })).toBe(true)
       live = { paths: ['.git/config'] }
@@ -64,86 +65,66 @@ describe('tool path approvals', () => {
 
   test('external access is independent from blanket tool approval', async () => {
     const read = await createReadFileTool(context)
+    const write = await createWriteFileTool(context)
     live = { tools: ['write_file'] }
-    expect(await needs(read, { path: '/tmp/external-fixture/new' })).toBe(true)
-    live = { paths: ['/tmp/external-fixture'] }
     expect(await needs(read, { path: '/tmp/external-fixture/new' })).toBe(false)
+    expect(await needs(write, { path: '/tmp/external-fixture/new' })).toBe(true)
+    live = { paths: ['/tmp/external-fixture'] }
+    expect(await needs(write, { path: '/tmp/external-fixture/new' })).toBe(false)
   })
 
-  test('parent-relative grants cover file tools and shell paths independently', async () => {
+  test('parent-relative grants cover only the requested directory', async () => {
     live = { paths: ['../project_2'] }
-    for (const tool of await Promise.all([
-      createReadFileTool(context),
-      createWriteFileTool(context),
-      createEditFileTool(context),
-    ])) {
+    for (
+      const tool of await Promise.all([
+        createWriteFileTool(context),
+        createEditFileTool(context),
+      ])
+    ) {
       expect(await needs(tool, { path: '../project_2/new.txt' })).toBe(false)
       expect(await needs(tool, { path: '../project_2-cache/new.txt' })).toBe(
         true,
       )
     }
-    const shell = await createShellTool(context)
-    expect(await needs(shell, { cmd: 'cat ../project_2/new.txt' })).toBe(
-      false,
-    )
-    expect(
-      await needs(shell, { cmd: 'git checkout ../project_2/new.txt' }),
-    ).toBe(true)
-    live.shell = ['git checkout']
-    expect(
-      await needs(shell, { cmd: 'git checkout ../project_2/new.txt' }),
-    ).toBe(false)
   })
 
-  test('shell commands still need independent approval and complete analysis', async () => {
+  test('shell review uses saved folders without inferring access from operands', async () => {
     const shell = await createShellTool(context)
-    live = { paths: ['.git', '/tmp/external-fixture'] }
-    expect(await needs(shell, { cmd: 'cat .git/config' })).toBe(false)
-    expect(
-      await needs(shell, { cmd: 'cat /tmp/external-fixture/new' }),
-    ).toBe(false)
-    expect(
-      await needs(shell, { cmd: 'rm /tmp/external-fixture/new' }),
-    ).toBe(true)
-    live.shell = ['rm', 'git checkout']
-    expect(
-      await needs(shell, { cmd: 'rm /tmp/external-fixture/new' }),
-    ).toBe(true) // Unknown operand semantics stay gated.
-    expect(
-      await needs(shell, { cmd: 'git checkout /tmp/external-fixture/new' }),
-    ).toBe(false)
-    expect(await needs(shell, { cmd: 'cat $(pwd)/file' })).toBe(true)
-    expect(
-      await needs(shell, {
-        cmd: 'cat /tmp/external-fixture/new > /tmp/output',
-      }),
-    ).toBe(true)
-    expect(await needs(shell, { cmd: 'cat "$HOME/file"' })).toBe(true)
-    live = { paths: ['.'] }
-    expect(await needs(shell, { cmd: 'cat .git/config' })).toBe(true)
+    live = { paths: ['/tmp/external-fixture'] }
+    const start = sidecar.requests.length
+    for (const cmd of [
+      'cat /tmp/other/new',
+      'git checkout ../project_2/new.txt',
+      'rm /tmp/external-fixture/new',
+      'cat $(pwd)/file',
+      'cat /tmp/external-fixture/new > /tmp/output',
+      'cat "$HOME/file"',
+    ]) {
+      expect(await needs(shell, { cmd })).toBe(false)
+    }
+    expect(await needs(shell, { cmd: 'cat fixture.key' })).toBe(true)
+    const requests = sidecar.requests.slice(start)
+    expect(requests.length).toBeGreaterThan(0)
+    for (const request of requests) {
+      expect(request.name).toBe('/shell/sandbox/check')
+      expect(request.arguments.allowedPaths).toEqual(live.paths)
+    }
   })
 
-  test('plan mode auto-approves readers and listings but preserves sensitive path checks', async () => {
+  test('plan mode permits external reads and keeps mutations and sensitive files gated', async () => {
     plan = true
-    live = {}
+    live = { shell: ['git branch', 'git tag'] }
     try {
       const shell = await createShellTool(context)
-      for (const command of [
-        "nl -ba src/file.txt | sed -n '1,240p'; printf '\\n--- file ---\\n'; nl -ba src/file.txt",
-        'git branch -a && git tag --sort=-creatordate | head -20',
-        'git stash list && git worktree list && git reflog show',
-      ])
-        expect(await needs(shell, { cmd: command })).toBe(false)
-      for (const command of [
-        'nl -ba .git/config',
+      for (const cmd of [
         'nl -ba /tmp/external-fixture/new',
         'git -C /tmp/external-fixture branch -a',
         'git -C/tmp/external-fixture branch -a',
-      ])
-        expect(await needs(shell, { cmd: command })).toBe(true)
-      live = { shell: ['git branch', 'git tag'] }
-      expect(await needs(shell, { cmd: 'git branch new' })).toBe(true)
-      expect(await needs(shell, { cmd: 'git tag v1' })).toBe(true)
+        'git branch -a && git tag --sort=-creatordate | head -20',
+      ]) expect(await needs(shell, { cmd })).toBe(false)
+      for (const cmd of ['cat fixture.key', 'git branch new', 'git tag v1']) {
+        expect(await needs(shell, { cmd })).toBe(true)
+      }
     } finally {
       plan = false
       live = {}
@@ -187,6 +168,21 @@ describe('tool path approvals', () => {
     expect(schema.shape).not.toHaveProperty('allowedPaths')
   })
 
+  test('a malformed success response cannot authorize file access', async () => {
+    live = { paths: ['.'] }
+    const fetch = spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+      complete: true,
+      uncovered: [],
+      resolved: [{ allowed: true }],
+    }))
+    try {
+      expect(await needs(await createReadFileTool(context), { path: 'fixture.key' }))
+        .toBe(true)
+    } finally {
+      fetch.mockRestore()
+    }
+  })
+
   test('sidecar failures cannot establish a grant', async () => {
     sidecar.setAvailable(false)
     try {
@@ -194,11 +190,9 @@ describe('tool path approvals', () => {
       expect(
         await needs(await createWriteFileTool(context), { path: 'src/new' }),
       ).toBe(true)
-      expect(
-        await needs(await createShellTool(context), {
-          cmd: 'cat src/file.txt',
-        }),
-      ).toBe(true)
+      await expect(needs(await createShellTool(context), {
+        cmd: 'cat src/file.txt',
+      })).rejects.toThrow('sandbox is unavailable')
     } finally {
       sidecar.setAvailable(true)
     }

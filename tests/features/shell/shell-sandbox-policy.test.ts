@@ -3,12 +3,14 @@ import { patchToolApproval } from '@cv/convex/model/chat/approvals'
 import { getSidecar } from '@cv/convex/model/sidecar'
 import { attachApprovalPreviews } from '@cv/convex/model/stream/engineApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
+import { createWriteFileTool } from '@cv/convex/model/tool/files'
 import { type ShellJobInput, shellToModelOutput } from '@cv/convex/model/tool/shell'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
 import { shellSandboxField } from '@cv/convex/model/tool/shellFields'
 import { createKillShellTool, createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
 import { approvalSummary } from '@cv/core/approval-presentation'
 import { hasShellPrefixGrant } from '@cv/core/shell/direct-command'
+import type { SandboxAvailability } from '@cv/core/shell/job-protocol'
 import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
 import { stableStringify } from '@cv/core/stable-json'
 import type { ShellToolOutput } from '@cv/core/types/tools'
@@ -26,6 +28,7 @@ import { resolveNodeBinary } from '~/scripts/sidecar'
 import { nativeShellSidecar } from '~/tests/helpers/native-shell-sidecar'
 import { isAlive } from '~/tests/helpers/shell-registry'
 import { waitFor } from '~/tests/setup/wait'
+import { registerFileAccessTests } from './native-sandbox/file-access'
 import { registerMixedPipelineTests } from './native-sandbox/mixed-pipeline'
 
 const windows = process.platform === 'win32'
@@ -164,13 +167,16 @@ nativeSuite('native shell access approval', () => {
     )
     process.env.SIDECAR_URL = sidecar.url
     const { sandbox: readiness } = await getSidecar<{
-      sandbox: { automaticShellExecution: boolean; detail?: string }
+      sandbox: { availability: SandboxAvailability }
     }>('/shell/info')
-    expect(readiness.automaticShellExecution, readiness.detail).toBe(true)
+    expect(readiness.availability.status, JSON.stringify(readiness.availability)).toBe(
+      'available',
+    )
     context = {
       ...(windows && { shell: 'cmd.exe' }),
       sessionId: 'host-request-session' as WorkspaceToolContext['sessionId'],
       ownerId: 'host-request-owner' as WorkspaceToolContext['ownerId'],
+      allowSandboxNetworkAccess: false,
       workspaceId: 'workspace',
       workspace: {
         workspaceId: 'workspace',
@@ -217,6 +223,7 @@ nativeSuite('native shell access approval', () => {
       join(sandbox, 'registry.mjs'),
     )
     const offlineInput = { cmd: 'node registry.mjs offline protected.private' }
+    context.allowSandboxNetworkAccess = false
     const offline = await execute(offlineInput, 'offline')
     expect(offline.exitCode, offline.text).toBe(0)
     expect(offline.sandboxed).toBe(true)
@@ -239,7 +246,7 @@ nativeSuite('native shell access approval', () => {
       expect(plan.exitCode, plan.text).toBe(0)
       expect(plan.sandboxed).toBe(true)
     } finally {
-      delete context.allowSandboxNetworkAccess
+      context.allowSandboxNetworkAccess = false
       delete context.isPlanMode
     }
   }, 30000)
@@ -298,115 +305,107 @@ nativeSuite('native shell access approval', () => {
     return (preview as { approvalHostReview?: ShellHostReview }).approvalHostReview
   }
 
-  test.skipIf(!linux)('rejects the system temp directory before requesting approval',
-    async () => {
-      const cwd = await realpath(tmpdir())
-      const input = {
-        cmd: 'curl -qfsS --max-time 5 https://example.com/ | head -n 3',
-        cwd,
-        desc: 'Read Example Domain',
-      }
-      const toolCallId = 'system-temp-directory'
-      const previousShell = shell
-      const configured = context.shell
-      try {
-        context.shell = 'bash'
-        context.shellPathReviews = new Map()
-        shell = await createShellTool(context)
-        const denial = {
-          type: 'denied' as const,
-          reason: expect.stringContaining(`The sandbox cannot use ${cwd}`),
-        }
-        expect(await approveRequest(input, toolCallId)).toEqual(denial)
-        expect(context.shellPathReviews.has(toolCallId)).toBe(false)
-
-        // An existing grant for this directory must not turn a mixed launch into a host fallback.
-        context.approvals = async () => ({ paths: [cwd], shell: ['curl'] })
-        expect(await approveRequest({ ...input, cwd: sandbox }, toolCallId)).toEqual(
-          denial,
-        )
-        const gate = shell.needsApproval
-        if (typeof gate !== 'function') throw new Error('Expected shell approval gate')
-        await expect(gate(input, {
-          toolCallId,
-          messages: [],
-          context: undefined as never,
-        })).rejects.toThrow('remove it from Allowed Paths')
-      } finally {
-        delete context.shellPathReviews
-        delete context.approvals
-        context.shell = configured
-        shell = previousShell
-      }
-    })
-
-  test.skipIf(!linux)(
-    'one working directory prompt can authorize only curl in a pipeline',
-    async () => {
-      const cwd = join(root, 'external-directory')
-      await mkdir(cwd)
-      const cmd = `curl -qfsS --max-time 5 ${server.url.origin}/ | head -n 3`
-      const input = { cmd, cwd, desc: 'Read the loopback fixture' }
+  registerFileAccessTests(() => ({
+    context,
+    sandbox,
+    home: sidecar.home,
+    approveRequest,
+    previewShell,
+    execute,
+    async withBinding(binding, run) {
       const original = shell
-      const originalShell = context.shell
-      const toolCallId = 'combined-shell-path'
       try {
-        context.shell = 'bash'
+        shell = await createShellTool(context, binding)
+        await run()
+      } finally {
+        shell = original
+      }
+    },
+  }))
+
+  test.skipIf(!linux)('allows an external cwd without write authority', async () => {
+    const cwd = await realpath(tmpdir())
+    const input = {
+      cmd: 'pwd',
+      cwd,
+    }
+    expect(await approveRequest(input, 'system-temp-cwd')).toBe('not-applicable')
+    const result = await execute(input, 'system-temp-cwd')
+    expect(result.exitCode, result.text).toBe(0)
+    expect(result.text.trim()).toBe(cwd)
+  })
+
+  test('an external cwd grants no write access to scripts', async () => {
+    const cwd = join(root, 'external-directory')
+    await mkdir(cwd)
+    const input = {
+      cmd: `node -e "require('fs').writeFileSync('marker','ok')"`,
+      cwd,
+    }
+    expect(await approveRequest(input, 'script-write')).toBe('not-applicable')
+    const denied = await execute(input, 'script-write')
+    expect(denied.sandboxed).toBe(true)
+    expect(denied.exitCode).not.toBe(0)
+    expect(existsSync(join(cwd, 'marker'))).toBe(false)
+
+    const request = {
+      ...input,
+      sandbox: false,
+      desc: 'Write a marker in the output directory',
+    }
+    const call = 'script-host'
+    expect(await approveRequest(request, call)).toBe('user-approval')
+    expect(existsSync(join(cwd, 'marker'))).toBe(false)
+    const original = context.pathPolicy
+    try {
+      authorizeHost(request, call)
+      const allowed = await execute(request, call)
+      expect(allowed.exitCode, allowed.text).toBe(0)
+      expect(await readFile(join(cwd, 'marker'), 'utf8')).toBe('ok')
+    } finally {
+      context.pathPolicy = original
+    }
+  })
+
+  test.skipIf(windows)(
+    'reviews direct sensitive targets while builds and broad searches can read them',
+    async () => {
+      const credential = join(sandbox, '.env.synthetic')
+      await writeFile(credential, 'FIXTURE_VALUE=present')
+      const original = shell
+      const toolCallId = 'sensitive-read'
+      try {
         context.shellPathReviews = new Map()
         shell = await createShellTool(context)
+        const input = { cmd: 'cat .env*', desc: 'Inspect the fixture credential' }
         expect(await approveRequest(input, toolCallId)).toBe('user-approval')
         const preview = await previewShell(input, toolCallId)
-        expect(preview).toMatchObject({
-          approvalPathStatus: 'paths',
-          approvalPaths: [cwd],
-          approvalShellReview: { cwd, prefixes: ['curl'] },
-        })
-        const answer = { toolCallId, approvalId: toolCallId, approved: true }
+        expect(preview).toMatchObject({ approvalSensitivePaths: [credential] })
+        expect(
+          await approveRequest({ cmd: 'rg --hidden "FIXTURE_VALUE" .' }, 'broad-search'),
+        )
+          .toBe('not-applicable')
+        expect(
+          await approveRequest({ cmd: 'CONFIG=.env.synthetic node --version' },
+            'build-config'),
+        )
+          .toBe('not-applicable')
         const { matched } = patchToolApproval([preview], {
-          ...answer,
-          remember: 'paths',
-          shellPrefixes: ['curl'],
-        })
-        const saved = { paths: [cwd], shell: ['curl'] }
-        context.approvals = async () => saved
-        context.pathPolicy = async () => ({
-          approvals: saved,
-          manuallyApproved: true,
-          shellAccess: matched.shellAccess,
-        })
-        expect(await approveRequest(input, toolCallId)).toBe('not-applicable')
-        const before = requests
-        const output = await execute(input, toolCallId)
-        expect(output.text.trim()).toBe('ok')
-        expect(output.sandboxed).toBe(true)
-        expect(requests).toBe(before + 1)
-
-        const variation = { ...input, cmd: cmd.replace('head -n 3', 'head -n 1') }
-        context.pathPolicy = async () => ({ approvals: saved })
-        expect(await approveRequest(variation, 'saved-shell-path')).toBe('not-applicable')
-        expect((await execute(variation, 'saved-shell-path')).text.trim()).toBe('ok')
-
-        delete context.approvals
-        const beforePathOnly = requests
-        const next = 'directory-only'
-        expect(await approveRequest(input, next)).toBe('user-approval')
-        const pathOnly = patchToolApproval([await previewShell(input, next)], {
-          toolCallId: next,
-          approvalId: next,
+          toolCallId,
+          approvalId: toolCallId,
           approved: true,
         })
-        context.pathPolicy = async () => ({
-          manuallyApproved: true,
-          shellAccess: pathOnly.matched.shellAccess,
-        })
-        const failed = await execute(input, next)
-        expect(failed.failedSandboxStages?.[0]?.index).toBe(0)
-        expect(requests).toBe(beforePathOnly)
+        context.pathPolicy = async (call) =>
+          call?.id === toolCallId
+            ? { manuallyApproved: true, shellAccess: matched.shellAccess }
+            : {}
+        const allowed = await execute(input, toolCallId)
+        expect(allowed.exitCode, allowed.text).toBe(0)
+        expect(allowed.text).toContain('FIXTURE_VALUE=present')
+        await expect(execute(input, 'another-read')).rejects.toThrow('fresh approval')
       } finally {
         delete context.shellPathReviews
         delete context.pathPolicy
-        delete context.approvals
-        context.shell = originalShell
         shell = original
       }
     },
@@ -509,7 +508,7 @@ nativeSuite('native shell access approval', () => {
             const result = await execute({ cmd: command, wait: 90 },
               engine.name + '-mixed')
             expect(result.exitCode, result.text).toBe(0)
-            expect(result.text.trim()).toBe('fixtureok true')
+            expect(result.text.trim()).toBe('fixtureok false')
             expect(result.sandboxed).toBe(true)
             if (!windows) {
               delete context.approvals
@@ -645,7 +644,7 @@ nativeSuite('native shell access approval', () => {
       const executable = await execute(
         {
           cmd:
-            'test ! -e runtime/hidden && test ! -w runtime/bin/node && runtime/bin/node --version',
+            'test -r runtime/hidden && test ! -w runtime/bin/node && runtime/bin/node --version',
         },
         'ignored-runtime',
       )
@@ -720,7 +719,7 @@ nativeSuite('native shell access approval', () => {
     }
   }
 
-  test('workspace Git metadata is readable and protected from writes', async () => {
+  test('workspace Git metadata is readable', async () => {
     initTestRepository()
     await writeFile(join(sandbox, 'status-marker'), 'ok')
     const status = await execute(
@@ -734,11 +733,6 @@ nativeSuite('native shell access approval', () => {
       'ordinary-git-read',
     )
     expect(script.text).toContain('refs/heads/')
-    const write = await execute(
-      { cmd: 'echo changed > .git/config' },
-      'git-write',
-    )
-    expect(write.exitCode).not.toBe(0)
   })
 
   test('Plan mode can find the Git worktree and report status', async () => {
@@ -768,45 +762,45 @@ nativeSuite('native shell access approval', () => {
     }
   })
 
-  test('an external file grant permits only that file', async () => {
-    const target = join(root, 'outside')
+  test('shell and file tools share saved directory grants for nested writes', async () => {
+    const external = join(root, 'sandbox-output')
+    await mkdir(external)
     const sibling = join(root, 'sibling')
     await writeFile(sibling, 'public fixture')
-    const readFileCommand = (name: string) =>
-      windows
-        ? `node -p "require('fs').readFileSync(process.argv[1], 'utf8')" "${
-          join(root, name)
-        }"`
-        : 'cat ../' + name
-    const writeFileCommand = (name: string, value: string) =>
-      windows
-        ? `node -e "require('fs').writeFileSync(process.argv[1], process.argv[2])" "${
-          join(root, name)
-        }" ${value}`
-        : 'echo ' + value + ' > ../' + name
-    const denied = await execute(
-      { cmd: readFileCommand('sibling') },
-      'unapproved-read',
-    )
-    expect(denied.exitCode).not.toBe(0)
-    context.approvals = async () => ({ paths: [target] })
+    const script = [
+      "const fs = require('node:fs')",
+      "const path = require('node:path')",
+      "const assert = require('node:assert/strict')",
+      'const parent = path.dirname(process.cwd())',
+      "assert.equal(fs.readFileSync(path.join(parent, 'sibling'), 'utf8'), 'public fixture')",
+      "assert.throws(() => fs.writeFileSync(path.join(parent, 'sibling'), 'changed'))",
+      "const nested = path.join(parent, 'sandbox-output', 'nested')",
+      'fs.mkdirSync(nested)',
+      "fs.writeFileSync(path.join(nested, 'marker'), 'updated')",
+    ].join('; ')
+    context.approvals = async () => ({ paths: [external] })
     try {
-      const command = writeFileCommand('outside', 'updated')
-      const read = await execute(
-        { cmd: readFileCommand('outside') },
-        'approved-read',
-      )
-      expect(read.text.trim()).toBe('fixture')
-      expect(await approveRequest({ cmd: command }, 'file-grant')).toBe(
-        'not-applicable',
-      )
-      expect((await execute({ cmd: command }, 'file-grant')).exitCode).toBe(0)
-      expect((await readFile(target, 'utf8')).trim()).toBe('updated')
-      await execute(
-        { cmd: writeFileCommand('sibling', 'changed') },
-        'sibling-write',
-      )
+      const result = await execute({ cmd: `node -e "${script}"` }, 'saved-dir')
+      expect(result.exitCode, result.text).toBe(0)
+      expect(await readFile(join(external, 'nested', 'marker'), 'utf8')).toBe('updated')
       expect(await readFile(sibling, 'utf8')).toBe('public fixture')
+
+      const fileTool = await createWriteFileTool(context)
+      const file = {
+        path: join(external, 'nested', 'file-tool-marker'),
+        content: 'shared grant',
+      }
+      const needsApproval = fileTool.needsApproval as (
+        input: typeof file,
+      ) => Promise<boolean>
+      expect(await needsApproval(file)).toBe(false)
+      expect(await needsApproval({ ...file, path: sibling })).toBe(true)
+      await fileTool.execute!(file, {
+        toolCallId: 'saved-dir-file',
+        messages: [],
+        context: undefined as never,
+      })
+      expect(await readFile(file.path, 'utf8')).toBe('shared grant')
     } finally {
       delete context.approvals
     }
@@ -890,23 +884,6 @@ nativeSuite('native shell access approval', () => {
     }
   })
 
-  test.skipIf(process.platform !== 'darwin')(
-    'Seatbelt identifies the child’s denied read in the failed job',
-    async () => {
-      const failed = await execute(
-        {
-          cmd: 'test "$(/bin/cat protected.private 2>/dev/null)" = fixture || exit 42',
-        },
-        'native-denial',
-      )
-      expect(failed.sandboxDenials).toContainEqual({
-        access: 'filesystem',
-        operation: 'file-read-data',
-        target: join(sandbox, 'protected.private'),
-      })
-    },
-  )
-
   test('a capability loss between approval and launch never starts a host process', async () => {
     const input = {
       cmd: 'echo host-start > capability-marker',
@@ -926,11 +903,11 @@ nativeSuite('native shell access approval', () => {
     process.env.SIDECAR_URL = older.url.origin
     try {
       await expect(execute(input, 'capability')).rejects.toThrow()
-      expect(await approveRequest(input, 'fallback')).toBe('user-approval')
-      await expect(execute(input, 'fallback')).rejects.toThrow(
-        'requires re-approval',
-      )
-      expect(calls).toEqual(['/shell/sandbox/start', '/shell/sandbox/check'])
+      expect(await approveRequest(input, 'fallback')).toEqual({
+        type: 'denied',
+        reason: 'The workspace filesystem sandbox is unavailable',
+      })
+      expect(calls.every(path => path.startsWith('/shell/sandbox/'))).toBe(true)
     } finally {
       process.env.SIDECAR_URL = sidecar.url
       older.stop(true)
@@ -982,8 +959,8 @@ nativeSuite('native shell access approval', () => {
         script = 'node host-request.cjs'
       }
       const first = await execute({ cmd: script }, 'host-first')
-      expect(first.text).toContain('no no')
-      expect(first.exitCode).toBe(42)
+      expect(first.text).toContain('yes no')
+      expect(first.exitCode).toBe(0)
       const request = {
         cmd: script,
         cwd: sandbox,
@@ -1009,8 +986,8 @@ nativeSuite('native shell access approval', () => {
       expect(result.sandboxed).toBe(undefined)
       expect(await readFile(count, 'utf8')).toBe('xx')
       const next = await execute({ cmd: script }, 'host-next')
-      expect(next.exitCode).toBe(42)
-      expect(next.text).toContain('no no')
+      expect(next.exitCode).toBe(0)
+      expect(next.text).toContain('yes no')
 
       const savedRequest = { ...request }
       expect(await approveRequest(savedRequest, 'host-save')).toBe('user-approval')
@@ -1075,7 +1052,7 @@ nativeSuite('native shell access approval', () => {
         'Write-Output "LOC=$((Get-Location).Path)"',
         'Write-Output "CONTENT=$(Get-Content pwsh-sample.txt)"',
         'Write-Output "LS=$(Get-ChildItem -Name pwsh-sample.txt)"',
-        "try { $null = Get-Content protected.private -ErrorAction Stop; Write-Output 'SECRET=LEAKED' } catch { Write-Output 'SECRET=DENIED' }",
+        "try { $null = Get-Content protected.private -ErrorAction Stop; Write-Output 'IGNORED=VISIBLE' } catch { Write-Output 'IGNORED=HIDDEN' }",
       ].join('; ')
 
       const originalShell = context.shell
@@ -1111,8 +1088,8 @@ nativeSuite('native shell access approval', () => {
           expect(workspaceCheck.text).toContain(`LOC=${sandbox}`)
           expect(workspaceCheck.text).toContain('CONTENT=corvori-mxc-ok')
           expect(workspaceCheck.text).toContain('LS=pwsh-sample.txt')
-          expect(workspaceCheck.text).toContain('SECRET=DENIED')
-          expect(workspaceCheck.text).not.toContain('SECRET=LEAKED')
+          expect(workspaceCheck.text).toContain('IGNORED=VISIBLE')
+          expect(workspaceCheck.text).not.toContain('IGNORED=HIDDEN')
           expect(workspaceCheck.text).not.toContain('versions before 7.7')
 
           if (!interactive) {
@@ -1176,23 +1153,25 @@ nativeSuite('native shell access approval', () => {
   )
 
   test('approval history runs only the requested install after a failed command chain', async () => {
-    const installDir = join(sandbox, '.test-elec')
+    const installDir = join(root, '.test-elec')
     await mkdir(installDir)
     await writeFile(join(sandbox, 'persist_check.txt'), 'remove once')
     await writeFile(join(sandbox, 'install.cjs'), [
       "const fs = require('node:fs')",
-      "const marker = fs.readFileSync('../protected.private', 'utf8')",
+      `const marker = fs.readFileSync(${
+        JSON.stringify(join(sandbox, 'protected.private'))
+      }, 'utf8')`,
       "fs.appendFileSync('install-count', marker)",
     ].join('\n'))
     const command = `node -e "require('fs').unlinkSync('persist_check.txt')"`
-      + ' && cd .test-elec && node ../install.cjs'
+      + ` && cd "${installDir}" && node "${join(sandbox, 'install.cjs')}"`
     const first = await execute({ cmd: command }, 'first-history')
     expect(first.exitCode).not.toBe(0)
     expect(first.sandboxed).toBe(true)
     expect(shellToModelOutput({ output: first }).value).toContain('sandboxed.')
     expect(existsSync(join(sandbox, 'persist_check.txt'))).toBe(false)
     const request = {
-      cmd: 'node ../install.cjs',
+      cmd: `node "${join(sandbox, 'install.cjs')}"`,
       cwd: installDir,
       desc: 'Download Electron in the test directory',
       sandbox: false,

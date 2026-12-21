@@ -43,12 +43,13 @@ export function shellToolDescription(shell?: string): string {
   return inline`
     Run a shell command${where} in cwd. The default is the primary workspace source
     or the session:// directory when no project is bound. Prefer passing cwd over
-    leading cd commands. When sandboxing is enabled, use separate calls for
-    independent steps with side effects. For scripts, you can use the WORKSPACE_DIR,
+    leading cd commands. Include desc before cmd for approvals. If a command
+    needs access beyond the sandbox, request sandbox: false up front and explain
+    why in desc. If unsure, try sandboxed first. After a failure, check what
+    succeeded and run only the remaining work. You can use the WORKSPACE_DIR,
     SESSION_DIR, and AGENT_DIR environment variables when available. Returns
     recent output after at most wait seconds. A job still running at the deadline
-    continues in the background and reports when it exits. Pass desc before cmd
-    when the command isn't self-explanatory, so the user can review it at a glance.`
+    continues in the background and reports when it exits.`
 }
 
 const shellOutput = inline`

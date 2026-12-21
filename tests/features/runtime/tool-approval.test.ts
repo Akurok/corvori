@@ -2,14 +2,11 @@
 import { patchToolApproval } from '@cv/convex/model/chat'
 import { getEnabledTools } from '@cv/convex/model/tool/build'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
-import {
-  hasPendingToolApprovals,
-  isPendingToolApproval,
-} from '@cv/core/utils/tool-parts'
+import { hasPendingToolApprovals, isPendingToolApproval } from '@cv/core/utils/tool-parts'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { startPathSidecar } from '~/tests/helpers/path-sidecar'
 
-describe('.git access requires approval without explicit path grants', () => {
+describe('.git write approvals', () => {
   let sidecar: Awaited<ReturnType<typeof startPathSidecar>>
   beforeAll(async () => {
     sidecar = await startPathSidecar()
@@ -39,23 +36,25 @@ describe('.git access requires approval without explicit path grants', () => {
       null,
     )
 
-  test('shell commands referencing .git request approval without a path grant', async () => {
+  test('shell review only prompts for directly targeted sensitive files', async () => {
     const tools = await getTools()
     const needsApproval = tools.shell.needsApproval as (
       input: unknown,
     ) => Promise<boolean>
 
-    expect(await needsApproval({ cmd: 'cat .git/config' })).toBe(true)
+    expect(await needsApproval({ cmd: 'cat .git/config' })).toBe(false)
+    expect(await needsApproval({ cmd: 'cat fixture.key' })).toBe(true)
   })
 
-  test('file tools gate .git paths even when auto-approved', async () => {
+  test('file tools gate .git edits even when auto-approved', async () => {
     const tools = await getTools()
     const needsApproval = (name: string, path: string) =>
       (tools[name]!.needsApproval as (input: unknown) => Promise<boolean>)({
         path,
       })
 
-    for (const name of ['read_file', 'write_file', 'edit_file']) {
+    expect(await needsApproval('read_file', '.git/hooks/pre-commit')).toBe(false)
+    for (const name of ['write_file', 'edit_file']) {
       expect(await needsApproval(name, '.git/hooks/pre-commit')).toBe(true)
       expect(await needsApproval(name, 'src/index.ts')).toBe(false)
     }
@@ -114,7 +113,7 @@ describe('tool approval patching', () => {
       patchToolApproval([null, 0, part], {
         toolCallId: 'call-1',
         approved: true,
-      }),
+      })
     ).toThrow('Tool approval not found')
   })
 

@@ -7,6 +7,7 @@ import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
 import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
 import type { ExecutionApprovals, FilesystemCall } from './executionApprovals'
 import type { ShellReadPosition } from './shellContracts'
+import type { workspaceSandbox } from './shellLaunchPolicy'
 import type { ShellSandboxPolicy } from './shellPolicyNote'
 
 export type WorkspaceToolContext = {
@@ -23,6 +24,7 @@ export type WorkspaceToolContext = {
   shell?: string
   allowInteractiveShells?: boolean
   allowSandboxNetworkAccess?: boolean
+  sandbox?: Awaited<ReturnType<typeof workspaceSandbox>>
   /** Tool approvals, resolved on every call since they update often. */
   approvals?: () => Promise<ToolApprovals | undefined>
   manuallyApproved?: (call: FilesystemCall) => Promise<boolean>

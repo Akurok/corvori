@@ -2,17 +2,14 @@
 import { approveTool } from '@cv/convex/model/chat/approvals'
 import { getPermissions } from '@cv/convex/model/session/sessionQueries'
 import { revokeApproval } from '@cv/convex/model/session/sessionSettings'
-import {
-  getApprovals,
-  setApprovalMode,
-  setApprovals,
-} from '@cv/convex/model/session/state'
+import { getApprovals, setApprovalMode, setApprovals } from '@cv/convex/model/session/state'
 import { pendingApprovals } from '@cv/convex/model/subagent/approvals'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { executionApprovals } from '@cv/convex/model/tool/executionApprovals'
 import { createWriteFileTool } from '@cv/convex/model/tool/files'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, onTestFinished, test } from 'bun:test'
+import { startPathSidecar } from '~/tests/helpers/path-sidecar'
 import { fakeCtx } from '~/tests/setup/subagents'
 
 const parentId = 'parent' as never
@@ -119,11 +116,13 @@ describe('combined command and directory approvals', () => {
     const { ctx } = setup([call])
     await approveTool(ctx, { ...answer, remember: 'paths' })
     expect(await getApprovals(ctx, siblingId)).toEqual({
-      paths: [cwd], shell: ['git status', 'curl'],
+      paths: [cwd],
+      shell: ['git status', 'curl'],
     })
     await revokeApproval(ctx, { sessionId: parentId, list: 'shell', value: 'curl' })
     expect(await getApprovals(ctx, childId)).toEqual({
-      paths: [cwd], shell: ['git status'],
+      paths: [cwd],
+      shell: ['git status'],
     })
   })
 
@@ -149,7 +148,9 @@ describe('combined command and directory approvals', () => {
       call: { id: 'shell', name: 'shell', input },
     })
     expect((await policy(call.input)).shellAccess).toMatchObject({
-      once: true, cwd, prefixes: ['curl'],
+      once: true,
+      cwd,
+      prefixes: ['curl'],
     })
     expect((await policy({ ...call.input, cwd: '/other' })).shellAccess).toBeUndefined()
     expect((await getApprovals(ctx, childId)).shell).toEqual(['git status'])
@@ -370,8 +371,10 @@ describe('sub-agent unrestricted access', () => {
         sources: [{ id: 'fixture', path: '/fixture', label: 'Fixture' }],
       },
       approvals: () => getApprovals(ctx, childId),
-      isPlanMode: async () => true,
+      isPlanMode: async () => false,
     } as WorkspaceToolContext
+    const sidecar = await startPathSidecar()
+    onTestFinished(() => sidecar.close())
     const shell = await createShellTool(context)
     const write = await createWriteFileTool(context)
     const needsApproval = async (tool: unknown, input: unknown) => {
@@ -386,9 +389,7 @@ describe('sub-agent unrestricted access', () => {
     for (const mode of ['unrestricted', 'ask', 'unrestricted'] as const) {
       await setApprovalMode(ctx, parentId, mode)
       const expected = mode !== 'unrestricted'
-      expect(await needsApproval(shell, { cmd: 'rm -rf .git' })).toBe(
-        expected,
-      )
+      expect(await needsApproval(shell, { cmd: 'cat fixture.key' })).toBe(expected)
       expect(
         await needsApproval(write, { path: '.git/config', content: '' }),
       ).toBe(expected)
@@ -485,7 +486,7 @@ describe('shared remembered approvals', () => {
   })
 
   test.each(['shell', 'read_file', 'write_file', 'edit_file'])(
-    'remembers %s paths approved for a child in the main session',
+    'shares directory grants only for writable child calls (%s)',
     async (toolName) => {
       const { ctx, byId } = setup([
         {
@@ -508,6 +509,11 @@ describe('shared remembered approvals', () => {
         approved: true,
         remember: 'paths',
       })
+      if (toolName === 'read_file') {
+        // A read approval must never create a shared write grant.
+        expect((await getApprovals(ctx, parentId)).paths).toBeUndefined()
+        return
+      }
       for (const sessionId of [parentId, childId, siblingId]) {
         expect((await getApprovals(ctx, sessionId)).paths).toEqual([
           '/tmp/shared',

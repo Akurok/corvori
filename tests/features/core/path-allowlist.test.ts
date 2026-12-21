@@ -57,12 +57,15 @@ describe('sidecar path resolution', () => {
     expect(result.uncovered).toEqual([])
   })
 
-  test('reports ignored paths needing approval when the root is also checked', async () => {
+  test('ignored files remain accessible alongside the workspace root', async () => {
     const result = await checkPaths(root, {
       paths: ['.', 'alias.txt', 'ignored/file.txt'],
     })
     expect(result.complete).toBe(true)
-    expect(result.uncovered).toEqual(['src/file.txt', 'ignored/file.txt'])
+    expect(result.uncovered).toEqual([])
+    expect(result.resolved.map(item => item.path)).toEqual([
+      '.', 'src/file.txt', 'ignored/file.txt',
+    ])
   })
 
   test('checks every source root alongside paths relative to a nested cwd', async () => {
@@ -214,17 +217,34 @@ describe('sidecar path resolution', () => {
     expect(result.uncovered).toEqual([])
   })
 
-  test('checks both a symlink from a nested cwd and its resolved target for ignore rules', async () => {
+  test('resolves ignored symlinks and targets relative to a nested cwd', async () => {
     const result = await checkPaths(
       path.join(root, 'src'),
       { paths: ['local-alias/file.txt', '../ignored-target/file.txt'] },
       [root],
     )
     expect(result.complete).toBe(true)
-    expect(result.uncovered).toEqual([
+    expect(result.uncovered).toEqual([])
+    expect(result.resolved.map(item => item.path)).toEqual([
       'file.txt',
       path.join(root, 'ignored/file.txt'),
     ])
+  })
+
+  test('sensitive targets stay reviewable through ignored aliases and parent grants', async () => {
+    const key = path.join(root, 'ignored/fixture.key')
+    await writeFile(key, 'synthetic')
+    await symlink(key, path.join(root, 'ignored/alias'))
+    const result = await checkPaths(root, {
+      paths: ['ignored/alias', 'ignored/*.key'],
+      allowedPaths: ['ignored'],
+    })
+    expect(result.complete).toBe(true)
+    expect(result.resolved).toMatchObject([
+      { absolutePath: key, sensitive: true },
+      { absolutePath: key, sensitive: true },
+    ])
+    expect(result.uncovered).toEqual(['ignored/fixture.key'])
   })
 
   test('validates ignored globs against grants and rejects dynamic operands', async () => {
@@ -247,10 +267,8 @@ describe('sidecar path resolution', () => {
       allowed: literal.resolved[0]!.allowed,
       outside: literal.resolved[0]!.outside,
     })
-    const alias = await checkPaths(root, { paths: ['alias.txt'] })
-    expect(alias.uncovered).toEqual(['src/file.txt'])
     const dynamic = await checkPaths(root, {
-      paths: ['$HOME/file', '~/file'],
+      paths: ['$DYNAMIC/file', '${UNKNOWN}/file'],
       allowedPaths: ['/'],
     })
     expect(dynamic.complete).toBe(false)
@@ -259,10 +277,10 @@ describe('sidecar path resolution', () => {
 
   test('grant patterns stay literal and glob overflow is incomplete', async () => {
     const result = await checkPaths(root, {
-      paths: ['ignored/file.txt'],
-      allowedPaths: ['ignored/*'],
+      paths: [path.join(external, 'file.txt')],
+      allowedPaths: [path.join(external, '*')],
     })
-    expect(result.uncovered).toEqual(['ignored/file.txt'])
+    expect(result.uncovered).toEqual([path.join(external, 'file.txt')])
     await mkdir(path.join(root, 'many'))
     await Promise.all(
       Array.from({ length: 257 },

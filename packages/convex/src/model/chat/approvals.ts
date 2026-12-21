@@ -46,6 +46,7 @@ type ApprovalPart = {
   approvalSessionRoot?: string
   approvalHostReview?: ShellHostReview
   approvalShellReview?: ShellPathReview
+  approvalSensitivePaths?: string[]
   approval?: { id?: string; reason?: string; approved?: boolean; note?: string }
 }
 
@@ -137,6 +138,10 @@ async function rememberToolDecision(
     }
   }
 
+  if (approved && (remember || rememberAgent) && matched.sensitivePaths?.length) {
+    error('Sensitive file approvals apply to this request only', 409)
+  }
+
   const combined = !!matched.shellAccess?.prefixes.length
   if (!approved || (!remember && !rememberAgent && !combined)) return
   if (combined) {
@@ -172,9 +177,11 @@ function shellPathAccess(part: ApprovalPart, args: ApprovalResponse) {
   if (!review && !prefixes.length) return
   if (!args.approved && !prefixes.length) return
 
+  const sensitive = !!review?.sensitivePaths?.length
   const eligible = review && args.approved && (!prefixes.length || args.approvalId)
     && part.type === 'tool-shell' && !part.approvalRecheckHold
-    && part.approvalPathStatus === 'paths' && part.approvalPaths?.includes(review.cwd)
+    && (sensitive || part.approvalPaths?.includes(review.cwd))
+    && (!sensitive || (!args.remember && !args.rememberAgent))
     && (!args.remember || args.remember === 'paths')
     && (!args.rememberAgent || args.rememberAgent.list === 'paths')
     && prefixes.every(prefix => review.prefixes.includes(prefix))
@@ -210,6 +217,7 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
       toolName: typed.type?.replace(/^tool-/, '') ?? '',
       input: typed.input,
       paths: typed.approvalPaths,
+      sensitivePaths: typed.approvalSensitivePaths,
       agentPaths: typed.approvalAgentPaths,
       pathStatus: typed.approvalPathStatus,
       recheckHold: typed.approvalRecheckHold,

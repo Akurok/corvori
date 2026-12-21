@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { buildSidecar, resolveNodeBinary } from '~/scripts/sidecar'
 
@@ -18,15 +20,17 @@ export async function nativeShellSidecar(
   const port = reservation.port!
   reservation.stop(true)
   const url = 'http://127.0.0.1:' + port
+  const home = await mkdtemp(join(tmpdir(), 'cv-shell-home-'))
   const child = Bun.spawn([options?.node ?? resolveNodeBinary(), entry], {
     cwd: options?.cwd,
     env: {
       CHAT_DATA_DIR: join(dirname(entry), '../..'),
+      HOME: home,
       ...(process.platform === 'win32' && {
         ProgramFiles: process.env.ProgramFiles,
         SystemRoot: process.env.SystemRoot,
-        LOCALAPPDATA: process.env.LOCALAPPDATA,
-        USERPROFILE: process.env.USERPROFILE,
+        LOCALAPPDATA: join(home, 'AppData', 'Local'),
+        USERPROFILE: home,
         TEMP: process.env.TEMP,
         TMP: process.env.TMP,
       }),
@@ -43,6 +47,7 @@ export async function nativeShellSidecar(
   const close = async () => {
     child.kill()
     await child.exited
+    await rm(home, { recursive: true, force: true })
   }
   for (let i = 0; i < 100; i++) {
     if (child.exitCode !== null) break
@@ -51,7 +56,7 @@ export async function nativeShellSidecar(
         .then((r) => r.ok)
         .catch(() => false)
     ) {
-      return { url, close }
+      return { url, home, close }
     }
     await Bun.sleep(50)
   }

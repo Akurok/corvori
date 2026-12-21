@@ -105,12 +105,14 @@ test('publishes the effective sandbox policy once and restores it after compacti
     const request = await captureRequest('openrouter', step)
     return (request.messages as WireMessage[]).filter(message =>
       message.role === 'system'
-      && JSON.stringify(message.content).includes('Shell normally uses')
+      && /Network access is|Sandboxing is off/.test(
+        JSON.stringify(message.content),
+      )
     ).map(message => JSON.stringify(message.content))
   }
   try {
     fixture.agent.tools = ['shell']
-    fixture.sandbox.automaticShellExecution = true
+    fixture.sandbox.availability = { status: 'available' }
     const settings = {
       _id: 'settings',
       ownerId: 'owner',
@@ -178,9 +180,9 @@ test('publishes the effective sandbox policy once and restores it after compacti
     expect(await providerPolicy((await fixture.nextTurn())!)).toEqual([])
     expect(notes()).toHaveLength(4)
     fixture.agent.tools = ['shell']
-    fixture.sandbox.backend = 'docker'
+    fixture.sandbox.availability = { status: 'unsupported', detail: 'fixture system' }
     expect((await providerPolicy((await fixture.nextTurn())!)).at(-1)).toContain(
-      'Docker workspace sandbox',
+      'Sandboxing is off',
     )
     expect(notes()).toHaveLength(5)
   } finally {

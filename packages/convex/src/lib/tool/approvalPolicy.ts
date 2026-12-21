@@ -27,11 +27,18 @@ export function toolRememberOption({
   paths,
   hostReview,
 }: RememberOptions): ApprovalRememberOption | undefined {
+  if (
+    toolName === ToolNames.READ_FILE_TOOL_NAME
+    || toolName === ToolNames.ATTACH_FILE_TOOL_NAME
+  ) {
+    return
+  }
   if (hold === 'paths') {
     return {
       remember: 'paths',
       details: {
-        description: 'Allow access and edits to these paths for this session.',
+        description:
+          'For this session, allow file tools and sandboxed commands to change files in these directories and their subfolders.',
         ...(paths?.length && { values: paths }),
       },
     }

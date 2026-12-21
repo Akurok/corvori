@@ -18,7 +18,7 @@ export async function createReadFileTool(
   return tool({
     description: TOOL_DESCRIPTIONS[ToolNames.READ_FILE_TOOL_NAME],
     inputSchema: z.strictObject(readFileFields),
-    needsApproval: ({ path }) => fileNeedsApproval(path, context),
+    needsApproval: ({ path }) => fileNeedsApproval(path, context, 'read'),
     execute: async (input, { toolCallId, abortSignal }) => {
       const args = await approvedFileArgs(context, {
         id: toolCallId,
@@ -55,18 +55,24 @@ async function approvedFileArgs(
   context: WorkspaceToolContext,
   call: FilesystemCall & { input: { path: string } },
 ) {
+  const read = call.name === ToolNames.READ_FILE_TOOL_NAME
   const approvals = await approvalsForFilesystemCall(context, call,
-    (current) => fileNeedsApproval(call.input.path, current))
+    (current) => fileNeedsApproval(call.input.path, current, read ? 'read' : 'write'))
+  const unrestricted = isUnrestrictedAccess(approvals)
+  const policy = await context.pathPolicy?.(call)
+  const sensitivePath = policy?.sensitivePaths?.[0]
   const args = {
     ...fileWorkspaceArgs(context),
     allowedPaths: approvals?.paths,
+    unrestrictedFiles: unrestricted,
+    approvedSensitivePath: sensitivePath,
+    approvedTarget: policy?.approvedFilePath,
   }
   if (context.pathApprovedCalls?.has(call.id)) {
     return { ...args, requirePathGrant: true }
   }
-  const allowOutsideWorkspace = call.name === ToolNames.READ_FILE_TOOL_NAME
-    || isUnrestrictedAccess(approvals)
-    || await context.manuallyApproved?.(call) === true
+  const manual = policy?.manuallyApproved ?? await context.manuallyApproved?.(call)
+  const allowOutsideWorkspace = read || unrestricted || manual === true
   return { ...args, allowOutsideWorkspace }
 }
 
@@ -75,7 +81,7 @@ export async function createWriteFileTool(context: WorkspaceToolContext) {
   return tool({
     description: TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
     inputSchema: z.strictObject(writeFileFields),
-    needsApproval: ({ path }) => fileNeedsApproval(path, context),
+    needsApproval: ({ path }) => fileNeedsApproval(path, context, 'write'),
     execute: async (input, { toolCallId, abortSignal }) => {
       await assertNotPlanMode(context)
       return callMcpTool(ToolNames.WRITE_FILE_TOOL_NAME, {
@@ -96,7 +102,7 @@ export async function createEditFileTool(context: WorkspaceToolContext) {
   return tool({
     description: TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
     inputSchema: z.strictObject(editFileFields),
-    needsApproval: ({ path }) => fileNeedsApproval(path, context),
+    needsApproval: ({ path }) => fileNeedsApproval(path, context, 'write'),
     execute: async (input, { toolCallId, abortSignal }) => {
       await assertNotPlanMode(context)
       return callMcpTool(ToolNames.EDIT_FILE_TOOL_NAME, {

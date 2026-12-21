@@ -42,10 +42,7 @@ export async function buildSidecar(): Promise<string> {
         projectRoot,
         'packages/sidecar/src/shell/sandbox/sandbox-check.ts',
       ),
-      resolve(
-        projectRoot,
-        'packages/sidecar/src/shell/sandbox/linux-preview.ts',
-      ),
+      resolve(projectRoot, 'packages/sidecar/src/shell/sandbox/macos-preview.ts'),
       resolve(projectRoot, 'packages/sidecar/src/embedding-worker.ts'),
       resolve(projectRoot, 'packages/sidecar/src/eval/worker.ts'),
       resolve(projectRoot, 'packages/sidecar/src/exec/script-worker.ts'),

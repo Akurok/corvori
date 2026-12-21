@@ -14,7 +14,6 @@ import { type ShellJob } from './job-state'
 import { OutputRing } from './output-ring'
 import type { PtyMode, ShellJobProcess } from './pty'
 import { readJobDenials } from './sandbox/denials'
-import { publishWorkspaceChanges } from './sandbox/publish'
 import { failedSandboxStages } from './stage-diagnostics'
 import { ShellJobSubscriber } from './subscriber'
 
@@ -99,9 +98,8 @@ export async function startShellJob(
     messageCreatedAt: input.messageCreatedAt,
     toolCallId: input.toolCallId,
     workspaceId: input.workspaceId,
-    scopes: sandbox?.publish ? [] : capture.scopes,
+    scopes: capture.scopes,
     captureGroupId: capture.groupId,
-    publicationAbort: new AbortController(),
     command: input.command,
     proc,
     ring: new OutputRing(),
@@ -143,28 +141,9 @@ export async function startShellJob(
       }
     }
     clearInterval(job.waitProbe)
-    const publish = sandbox?.publish
     const finish = async () => {
-      try {
-        if (publish && exitCode === 0 && !job.endReason) {
-          await publishWorkspaceChanges(
-            input.sessionId,
-            job.captureGroupId,
-            publish,
-            job.publicationAbort.signal,
-          )
-        }
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : 'Unknown error'
-        job.ring.append(
-          `\r\nCould not publish Docker workspace edits: ${detail}\r\n`,
-        )
-        exitCode = 1
-      } finally {
-        await sandbox
-          ?.cleanup()
-          .catch(() => console.error('Failed to clean up sandbox job'))
-      }
+      await sandbox?.cleanup()
+        .catch(() => console.error('Failed to clean up sandbox job'))
       await job.collectingDenials
       // Grace period after exit for the final output.
       setTimeout(() => completeShellJob(job, exitCode, capture.finish), EXIT_FLUSH_MS)
@@ -397,7 +376,6 @@ export function killAllShellJobs() {
 
 function stopJob(job: ShellJob) {
   job.endReason = 'killed'
-  job.publicationAbort.abort()
   if (!job.processExited) job.proc.kill()
 }
 

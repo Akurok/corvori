@@ -119,7 +119,7 @@ function mockSidecar(selectedShell: string, launches: Launch[]) {
       return Response.json({
         shell,
         selectedShell,
-        sandbox: { platform: 'linux', automaticShellExecution: true },
+        sandbox: { platform: 'linux', availability: { status: 'available' } },
       })
     }
     if (path === '/shell/sandbox/check') return Response.json({ ready: true })
@@ -146,7 +146,6 @@ test.each([
     cmd: exactCommand,
     plan: true,
     full: true,
-    host: true,
   },
 ] as const)('selects the launch endpoint for $reason', async (entry) => {
   const launches: Launch[] = []
@@ -174,7 +173,7 @@ test.each([
         path: host ? '/shell/start' : '/shell/sandbox/start',
         body: { command: entry.cmd },
       },
-      { path: host ? '/shell/start' : '/shell/sandbox/start' },
+      { path: '/shell/sandbox/start' },
     ])
     expect(launches[0]?.body.readOnlyWorkspace).toBe(plan && !host ? true : undefined)
     expect(launches[0]?.body.mixedPipelinePrefixes).toBeUndefined()

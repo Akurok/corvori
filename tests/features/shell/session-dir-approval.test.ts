@@ -1,12 +1,12 @@
 import { analyzeShellPathCandidates } from '@cv/convex/lib/tool/approval'
-import { attachApprovalPreviews } from '@cv/convex/model/stream/engineApproval'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
-import { checkToolPaths } from '@cv/convex/model/tool/paths'
+import { shouldBindSessionDir } from '@cv/convex/model/tool/shellSessionDir'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { ensureSessionDirectory } from '@cv/sidecar/session-files/storage'
+import { resolveShellDirectory } from '@cv/sidecar/shell/directory'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
 
@@ -48,46 +48,6 @@ async function createFixture() {
   } as WorkspaceToolContext
 }
 
-async function needsApproval(
-  command: string,
-  overrides: Partial<WorkspaceToolContext> = {},
-  cwd?: string,
-) {
-  const tool = await createShellTool({ ...context, ...overrides })
-  const predicate = tool.needsApproval as (input: {
-    cmd: string
-    cwd?: string
-  }) => Promise<boolean>
-  return predicate({ cmd: command, cwd })
-}
-
-async function approvalPreview(
-  command: string,
-  overrides: Partial<WorkspaceToolContext> = {},
-  cwd?: string,
-) {
-  const setup = {
-    stream: { sessionId: 'invoking-child' },
-    agent: {},
-    workspace: overrides.workspace ?? context.workspace,
-    workspaceSessionId: context.sessionId,
-    toolRuntime: { current: { shell: overrides.shell } },
-  } as Parameters<typeof attachApprovalPreviews>[1]
-  const action = {
-    runQuery: async () => undefined,
-  } as unknown as Parameters<typeof attachApprovalPreviews>[0]
-  const [preview] = await attachApprovalPreviews(action, setup, [
-    {
-      type: 'tool-shell',
-      state: 'approval-requested',
-      toolCallId: 'test',
-      approval: { id: 'test' },
-      input: { cmd: command, cwd },
-    },
-  ])
-  return preview
-}
-
 describe.skipIf(process.platform === 'win32')(
   'Bash session directory approval',
   () => {
@@ -106,44 +66,25 @@ describe.skipIf(process.platform === 'win32')(
     })
 
     test('checks the reported build and comparison across project and session roots', async () => {
-      const command = String.raw`npm run build && cmp -- 'Nuke Sim.html' "$SESSION_DIR/Nuke Sim.original.html" && sha256sum 'Nuke Sim.html'`
-      const approved = { approvals: async () => ({ shell: ['npm run build'] }) }
+      const command = String
+        .raw`npm run build && cmp -- 'Nuke Sim.html' "$SESSION_DIR/Nuke Sim.original.html" && sha256sum 'Nuke Sim.html'`
       expect(analyzeShellPathCandidates(command)).toEqual({
         candidates: ['Nuke Sim.html'],
         sessionPaths: ['Nuke Sim.original.html'],
         complete: true,
       })
-      expect(await needsApproval(command)).toBe(true)
-      expect(await needsApproval(command, approved)).toBe(false)
-      expect(await approvalPreview(command)).toMatchObject({
-        approvalPathStatus: null,
-      })
-      expect(
-        await approvalPreview(command, { shell: '/bin/sh' }),
-      ).toMatchObject({ approvalPathStatus: 'analysis' })
+      expect(shouldBindSessionDir(command, context)).toBe(true)
       const workspace = { ...context.workspace!, sessionFiles: false }
-      expect(await approvalPreview(command, { workspace })).toMatchObject({
-        approvalPathStatus: 'analysis',
-      })
+      expect(shouldBindSessionDir(command, { ...context, workspace })).toBeUndefined()
     })
 
-    test('resolves the same literal operand for approval and execution without changing comments', async () => {
-      const { checkShellToolPaths } = await import(
-        '@cv/convex/model/tool/paths'
-      )
+    test('resolves literal session operands without changing comments', async () => {
       const { resolveShellCommand } = await import(
         '@cv/sidecar/shell/scoped-command'
       )
       const file = 'report $(ignored); # [1].txt'
       await writeFile(path.join(sessionRoot, file), 'scoped data')
       const command = `cat 'session://${file}' # session://leave-this`
-      const check = await checkShellToolPaths(command, context)
-      expect(check).toMatchObject({ complete: true, uncovered: [] })
-      expect(
-        check?.resolved.some(({ absolutePath }) =>
-          absolutePath === path.join(sessionRoot, file)
-        ),
-      ).toBe(true)
       const rendered = await resolveShellCommand({
         ...context,
         workspace: context.workspace!,
@@ -167,37 +108,6 @@ describe.skipIf(process.platform === 'win32')(
         .toEqual([])
     })
 
-    test('applies ignore and canonical path grants to literal session filenames', async () => {
-      expect(Bun.spawnSync(['git', 'init', '-q', sessionRoot]).exitCode).toBe(0)
-      const ignored = path.join(sessionRoot, 'private.html')
-      const otherSession = await ensureSessionDirectory('other-session')
-      const external = path.join(otherSession, 'private.html')
-      await writeFile(path.join(sessionRoot, '.gitignore'), 'private.html\n')
-      await writeFile(ignored, 'fixture')
-      await writeFile(external, 'outside this session')
-      await writeFile(path.join(sessionRoot, 'file1.html'), 'fixture')
-      await symlink(external, path.join(sessionRoot, 'file[1].html'))
-      const cwd = 'workspace://src'
-      const command =
-        'cmp -- "${SESSION_DIR}/file[1].html" "$SESSION_DIR/private.html"'
-      expect(await approvalPreview(command, {}, cwd)).toMatchObject({
-        approvalPathStatus: 'paths',
-        approvalPaths: [external, ignored],
-        approvalSessionRoot: sessionRoot,
-        input: { cmd: command, cwd },
-      })
-      expect(await needsApproval(command, {}, cwd)).toBe(true)
-      const approved = {
-        approvals: async () => ({ paths: [external, ignored] }),
-      }
-      expect(await needsApproval(command, approved, cwd)).toBe(false)
-      expect(
-        await needsApproval(
-          'cat -- "$SESSION_DIR/../other-session/private.html"',
-        ),
-      ).toBe(true)
-    })
-
     test.each([
       'cat $SESSION_DIR/file',
       "cat '$SESSION_DIR/file'",
@@ -206,16 +116,8 @@ describe.skipIf(process.platform === 'win32')(
       'cat "$SESSION_DIR/$name"',
       'SESSION_DIR=/tmp cat "$SESSION_DIR/file"',
       'unset SESSION_DIR; cat "$SESSION_DIR/file"',
-    ])('requires approval for an unverified binding in %s', async (command) => {
-      expect(analyzeShellPathCandidates(command).sessionPaths).toBeUndefined()
-      expect(
-        await needsApproval(command, {
-          approvals: async () => ({ shell: ['unset'] }),
-        }),
-      ).toBe(true)
-      expect(await approvalPreview(command)).toMatchObject({
-        approvalPathStatus: 'analysis',
-      })
+    ])('does not request a session binding for %s', (command) => {
+      expect(shouldBindSessionDir(command, context)).toBeUndefined()
     })
 
     test('only resolves the operand that actually expands the directory', async () => {
@@ -225,7 +127,6 @@ describe.skipIf(process.platform === 'win32')(
         sessionPaths: ['file'],
         complete: true,
       })
-      expect(await needsApproval(command)).toBe(true)
     })
 
     test('uses the checked value after Bash startup when executing an approved command', async () => {
@@ -241,21 +142,20 @@ describe.skipIf(process.platform === 'win32')(
       })
       process.env.BASH_ENV = startup
       try {
-        const modes =
-          process.platform === 'linux'
-            ? ['pipe', 'script', 'pty']
-            : ['pipe', 'pty']
+        const modes = process.platform === 'linux'
+          ? ['pipe', 'script', 'pty']
+          : ['pipe', 'pty']
         for (const mode of modes) {
           process.env.CHAT_JOB_MODE = mode
           const command = 'cat -- "${SESSION_DIR}/Nuke Sim.original.html"'
-          expect(await needsApproval(command)).toBe(false)
           const outputs = await tool.execute!(
             { cmd: command, wait: 2 },
             { toolCallId: 'test', messages: [], context: undefined as never },
           )
           let result: ShellToolOutput | undefined
-          for await (const output of outputs as AsyncIterable<ShellToolOutput>)
+          for await (const output of outputs as AsyncIterable<ShellToolOutput>) {
             result = output
+          }
           expect(result).toMatchObject({
             status: 'done',
             exitCode: 0,
@@ -267,7 +167,7 @@ describe.skipIf(process.platform === 'win32')(
       }
     })
 
-    test('recognizes the absolute managed session root without covering ignored operands', async () => {
+    test('recognizes the absolute managed session root and ignored operands', async () => {
       const sessionId = 'ignored-session-root' as WorkspaceToolContext['sessionId']
       const cwd = await ensureSessionDirectory(sessionId)
       const sessions = path.dirname(cwd)
@@ -279,21 +179,13 @@ describe.skipIf(process.platform === 'win32')(
 
       for (const sessionOnly of [false, true]) {
         const scope = { ...context, sessionId, workspace: { ...workspace, sessionOnly } }
-        const alias = await checkToolPaths([], scope, [], { cwd: 'session://' })
-        expect(alias).toMatchObject({ complete: true, uncovered: [] })
-        expect(await checkToolPaths([], scope, [], { cwd })).toEqual(alias)
-        expect(await checkToolPaths(['ignored'], scope, [], { cwd })).toMatchObject({
-          complete: true,
-          uncovered: [ignored],
-        })
-        expect(await checkToolPaths([], scope, [], { cwd: ignored })).toMatchObject({
-          complete: true,
-          uncovered: [ignored],
-        })
-        expect(await checkToolPaths([], scope, [], { cwd: sessionRoot })).toMatchObject({
-          complete: true,
-          uncovered: [sessionRoot],
-        })
+        const alias = await resolveShellDirectory({ ...scope, cwd: 'session://' })
+        expect(alias.cwd).toBe(cwd)
+        for (const directory of [cwd, ignored]) {
+          const resolved = await resolveShellDirectory({ ...scope, cwd: directory })
+          expect(resolved.cwd).toBe(directory)
+          expect(resolved.environment.SESSION_DIR).toBe(cwd)
+        }
       }
     })
   },

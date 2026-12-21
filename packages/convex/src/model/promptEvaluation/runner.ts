@@ -7,7 +7,7 @@ import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { isUnevaluatedTextPart } from '../messages'
-import { postSidecar } from '../sidecar'
+import { postSidecar, sidecarSandboxAvailability } from '../sidecar'
 import { resolvePersonalWorkspace } from '../skills/runtime'
 import { buildEvalContext } from '../stream/evalContext'
 import { resolveToolManifest } from '../tool/manifest'
@@ -232,11 +232,11 @@ async function sidecarInput(
       : undefined,
     authorizedWorkDir: canReadFiles ? context.workDir : undefined,
     authorizedWorkDirs: canReadFiles ? context.workDirs : undefined,
-    ...shellInput(data, userSend, sessionWorkspace),
+    ...await shellInput(data, userSend, sessionWorkspace),
   }
 }
 
-function shellInput(
+async function shellInput(
   data: NonNullable<EvaluationInput>,
   userSend: boolean,
   sessionWorkspace: NonNullable<EvaluationInput>['session']['workspace'],
@@ -244,14 +244,22 @@ function shellInput(
   if (!data.allowed) return {}
 
   const { session, agent, invokerSettings, ownerSettings } = data
+  const plan = session.mode === 'plan'
+  const availability = plan || data.unrestrictedShell
+    ? undefined
+    : await sidecarSandboxAvailability()
+  const unrestricted = !plan
+    && (data.unrestrictedShell || availability?.status === 'unsupported')
   const workspace = filesystemWorkspace(userSend
     ? { ...session, workspace: sessionWorkspace }
     : session)
 
   return {
     shell: {
-      ...(session.mode === 'plan' && { readOnlyWorkspace: true as const }),
-      ...(data.unrestrictedShell && { unrestricted: true as const }),
+      ...(plan && { readOnlyWorkspace: true as const }),
+      ...(unrestricted && { unrestricted: true as const }),
+      allowSandboxNetworkAccess: (userSend ? invokerSettings : ownerSettings)
+        ?.allowSandboxNetworkAccess,
       sessionId: session.parent?.sessionId ?? session._id,
       workspaceId: workspace.workspaceId,
       workspace,

@@ -3,6 +3,7 @@ import { sha256 } from '@cv/core/sha256'
 import { MIXED_PIPELINE_VERSION, type SandboxLaunchCheck, SHELL_STAGE_DIAGNOSTICS_VERSION } from '@cv/core/shell/job-protocol'
 import { shellLabel } from '@cv/core/shell/name'
 import { SHELL_PAGE_CHARS, SHELL_TERM_TAIL_CHARS } from '@cv/core/shell/output-page'
+import { stableStringify } from '@cv/core/stable-json'
 import type { Context, Handler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z, ZodError } from 'zod'
@@ -15,11 +16,10 @@ import { withWorkspaceOperation, workspaceContextSchema } from '../mcp/workspace
 import { resolveShellDirectory, sandboxDirectoryScope, shellWriteScopes } from './directory'
 import { qualifiedPipelineEngines } from './pipeline-qualification'
 import { backgroundShellJob, killSessionShellJobs, killShellJob, listShellJobs, pollShellJob, resizeShellJob, shellJobPids, type ShellJobStream, startShellJob, subscribeShellJob, terminalShellEvidence, writeStdin } from './registry'
-import { windowsDockerFallback } from './sandbox/docker-preview'
+import { directSensitivePaths } from './sandbox/direct-access'
 import { privateShellPaths } from './sandbox/private-paths'
-import { sandboxReady, sandboxSetupDetail } from './sandbox/readiness'
+import { sandboxAvailability, sandboxReady } from './sandbox/readiness'
 import { sandboxRoots } from './sandbox/roots'
-import { SandboxScopeError } from './sandbox/scope-error'
 import { resolveShellCommand } from './scoped-command'
 import { pumpShellJobStream } from './stream'
 import { canBindSessionDir, isAbsoluteShellPath, shellPath } from './system-shell'
@@ -52,11 +52,11 @@ const startSchema = z.strictObject({
 
 const sandboxStartSchema = startSchema.extend({
   readOnlyWorkspace: z.literal(true).optional(),
-  allowSandboxNetworkAccess: z.literal(true).optional(),
+  allowSandboxNetworkAccess: z.boolean().optional(),
   mixedPipelinePrefixes: z.array(z.string()).max(MAX_APPROVAL_PATTERNS)
     .optional(),
   trackShellStages: z.literal(true).optional(),
-  oneTimeCwd: z.string().optional(),
+  sensitivePaths: z.array(z.string()).optional(),
 })
 
 const pollSchema = z.object({
@@ -99,11 +99,13 @@ const killSessionSchema = z.object({
   includeBackground: z.boolean().optional(),
 })
 
+export const sandboxStatus: Handler = async (c) => c.json(await sandboxAvailability())
+
 /** Reports the default shell and resolves an optional configured shell. */
 export const shellInfo: Handler = async (c) => {
   try {
-    const ready = await sandboxReady()
-    const docker = !!windowsDockerFallback()
+    const availability = await sandboxAvailability()
+    const ready = availability.status === 'available'
     const shell = shellPath()
     const configured = c.req.query('shell')
     const selected = configured ? shellPath(configured) : shell
@@ -112,18 +114,15 @@ export const shellInfo: Handler = async (c) => {
       ...(isAbsoluteShellPath(selected) && { selectedShell: selected }),
       label: shellLabel(shell),
       sandbox: {
-        automaticShellExecution: ready,
         platform: process.platform,
-        ...(docker && { backend: 'docker' }),
-        ...(ready && !docker
+        availability,
+        ...(ready
           && {
             mixedPipelineVersion: MIXED_PIPELINE_VERSION,
-            oneTimeCwdGrant: true,
             ...(process.platform !== 'win32'
               && { stageDiagnosticsVersion: SHELL_STAGE_DIAGNOSTICS_VERSION }),
             pipelineEngines: await qualifiedPipelineEngines(configured),
           }),
-        detail: ready ? undefined : sandboxSetupDetail(),
       },
     })
   } catch (err: unknown) {
@@ -133,11 +132,10 @@ export const shellInfo: Handler = async (c) => {
 
 type StartRequest = z.infer<typeof sandboxStartSchema>
 
-async function resolveLaunch(input: StartRequest, sandbox: boolean) {
+async function resolveLaunch(input: StartRequest, sandbox: boolean, checking = false) {
   const directory = await resolveShellDirectory(input)
   const expectedCwd = input.scopedPaths?.find(({ alias }) => alias === input.cwd)?.target
-  const changedCwd = (input.oneTimeCwd && input.oneTimeCwd !== directory.cwd)
-    || (expectedCwd && expectedCwd !== directory.cwd)
+  const changedCwd = expectedCwd && expectedCwd !== directory.cwd
   if (changedCwd) {
     throw new Error('Shell working directory changed before launch')
   }
@@ -146,7 +144,6 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
     ...new Set([
       ...(await workspaceRoots(input.sessionId, input.workspace)),
       ...directory.roots,
-      directory.cwd,
     ]),
   ]
 
@@ -154,7 +151,17 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
     ? await sandboxDirectoryScope(input, directory)
     : { grantedPaths: [] }
 
-  const command = await resolveShellCommand(input, sandbox && !!windowsDockerFallback())
+  const aliases = new Set<string>()
+  const command = await resolveShellCommand(input, aliases)
+  const sensitivePaths = sandbox
+    ? await directSensitivePaths(command, directory.cwd, directory.environment, aliases)
+    : []
+  if (
+    sandbox && !checking
+    && stableStringify(sensitivePaths) !== stableStringify(input.sensitivePaths ?? [])
+  ) {
+    throw new Error('Direct access to a sensitive file requires approval')
+  }
   const launch = {
     ...input,
     command,
@@ -171,9 +178,7 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
       input.workspace.folderId,
       input.workspace.agentHome?.revision,
       [...roots].sort(),
-      [...(input.allowedPaths ?? [])]
-        .filter((path) => path !== directory.cwd)
-        .sort(),
+      [...scope.grantedPaths].sort(),
       input.allowInteractiveShells ?? false,
       directory.environment,
     ]),
@@ -186,13 +191,13 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
 
   if (input.hostReview) {
     if (
-      sandbox || windowsDockerFallback() || !await sandboxReady()
+      sandbox
       || input.hostReview !== await hostLaunchKey(launch)
     ) {
       throw new Error('Shell command, mode or working directory changed after approval')
     }
   }
-  return { launch, roots }
+  return { launch, roots, sensitivePaths }
 }
 
 type LaunchMode = 'host' | 'sandbox'
@@ -207,12 +212,13 @@ async function shellLaunch(c: Context, mode: LaunchMode) {
       input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId,
       () =>
         withWorkspaceOperation(input.sessionId, async () => {
-          const { launch, roots } = await resolveLaunch(input, sandbox)
+          const initial = await resolveLaunch(input, sandbox)
+          const { launch, roots } = initial
           if (launch.sandbox && launch.readOnlyWorkspace) {
             return startShellJob(launch, roots, { scopes: [], groupId: null },
               c.req.raw.signal)
           }
-          return queueShellLaunch(input, { launch, roots }, sandbox, c.req.raw.signal)
+          return queueShellLaunch(input, initial, sandbox, c.req.raw.signal)
         }),
     )
 
@@ -230,8 +236,7 @@ async function queueShellLaunch(
 ) {
   const { launch, roots } = initial
   const scopes = shellWriteScopes(roots, launch.environment, launch.grantedPaths)
-  const staged = sandbox && !!windowsDockerFallback()
-  const writes = staged ? [] : scopes
+  const writes = scopes
   const manager = checkpoints()
   return manager.write(input.sessionId, writes, async (writer) => {
     let current = initial
@@ -252,7 +257,7 @@ async function queueShellLaunch(
       }
     }
     const resolved = current.launch
-    if (!staged && resolved.environment.AGENT_DIR) {
+    if (resolved.environment.AGENT_DIR) {
       await writer.reserveDirectory(resolved.environment.AGENT_DIR)
     }
     signal.throwIfAborted()
@@ -289,9 +294,6 @@ async function hostLaunchKey(
 
 export const reviewHostShell: Handler = async (c) => {
   try {
-    if (windowsDockerFallback() || !await sandboxReady()) {
-      throw new Error('Host shell requests are unavailable in this mode')
-    }
     const input = startSchema.parse(await c.req.json())
     const { launch } = await withAgentFiles(
       input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId,
@@ -308,24 +310,28 @@ export const reviewHostShell: Handler = async (c) => {
 }
 
 export const startShell: Handler = (c) => shellLaunch(c, 'host')
+
 export const checkSandboxLaunch: Handler = async (c) => {
   try {
     const input = startSchema.parse(await c.req.json())
     if (!(await sandboxReady())) return c.json<SandboxLaunchCheck>({ ready: false })
-    const { launch, roots } = await resolveLaunch(input, true)
+    const { launch, roots, sensitivePaths } = await resolveLaunch(input, true, true)
     const scope = await sandboxRoots(
       [...roots, ...launch.grantedPaths],
       launch.environment,
     )
-    await privateShellPaths(
-      [...scope.roots, ...scope.personal],
-      launch.environment,
-    )
-    return c.json<SandboxLaunchCheck>({ ready: true })
+    await privateShellPaths([...scope.roots, ...scope.personal], launch.environment)
+    return c.json<SandboxLaunchCheck>({
+      ready: true,
+      cwd: launch.cwd,
+      sensitivePaths,
+    })
   } catch (error) {
     return c.json<SandboxLaunchCheck>({
       ready: false,
-      ...(error instanceof SandboxScopeError && { scopeError: error.message }),
+      scopeError: error instanceof Error
+        ? error.message
+        : 'Unable to resolve shell access',
     })
   }
 }
@@ -333,7 +339,7 @@ export const checkSandboxLaunch: Handler = async (c) => {
 export const startSandboxShell: Handler = async (c) => {
   if (!(await sandboxReady())) {
     return c.json( // dprint-ignore
-      { error: 'Shell sandbox unavailable. Request the command again for approval.' },
+      { error: 'Shell sandbox unavailable. Retry the sandboxed command after it recovers.' },
       409,
     )
   }

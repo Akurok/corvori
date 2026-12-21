@@ -1,6 +1,5 @@
 import { getDescription } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
-import { parseScopedPath } from '@cv/core/workspace/scoped-path'
 
 import { ToolError } from '../../errors'
 import { exactShellKey } from '../../lib/tool/shellHostApproval'
@@ -35,12 +34,11 @@ export function createHostShellLaunch({ context, shell, qualified }: HostShellCo
     }
   }
 
-  function hostJob(input: ShellJobInput, approvals?: ExecutionApprovals['approvals']) {
-    const cwdGrant = input.cwd && !parseScopedPath(input.cwd).explicit ? [input.cwd] : []
+  function hostJob(approvals?: ExecutionApprovals['approvals']) {
     return {
       ...workspaceArgs(context),
       shell,
-      allowedPaths: [...(approvals?.paths ?? []), ...cwdGrant],
+      allowedPaths: approvals?.paths,
     }
   }
 
@@ -50,11 +48,10 @@ export function createHostShellLaunch({ context, shell, qualified }: HostShellCo
     scopedPaths?: ScopedShellTarget[],
   ) {
     await assertAvailable(input)
-    const request = shellLaunchRequest(hostJob(input, await context.approvals?.()), input,
-      {
-        scopedPaths,
-        bindSessionDir: shouldBindSessionDir(input.cmd, context),
-      })
+    const request = shellLaunchRequest(hostJob(await context.approvals?.()), input, {
+      scopedPaths,
+      bindSessionDir: shouldBindSessionDir(input.cmd, context),
+    })
     const reviewed = await postSidecar<{ cwd: string; shell: string; key: string }>(
       '/shell/host/review',
       request,
@@ -82,7 +79,6 @@ export function createHostShellLaunch({ context, shell, qualified }: HostShellCo
       && review.workspace === projectKey(context.workspace)
     if (
       !policy?.manuallyApproved || !matching || policy.shellAccess
-      || context.pathApprovedCalls?.has(toolCallId)
     ) {
       throw new ToolError(
         'Running outside the sandbox requires approval for this command and working directory',
@@ -102,8 +98,8 @@ export function createHostShellLaunch({ context, shell, qualified }: HostShellCo
       hostReview: review.key,
       bindSessionDir: shouldBindSessionDir(input.cmd, context),
     }
-    return { job: hostJob(input, policy.approvals), options }
+    return { job: hostJob(policy.approvals), options }
   }
 
-  return { supported: !!shell, review, approved }
+  return { review, approved }
 }

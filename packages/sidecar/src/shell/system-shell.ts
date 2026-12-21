@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, isAbsolute, join, parse } from 'node:path'
 
+import { userShellEnvironment } from './environment'
+
 export type ShellInvocation = { file: string; args: string[] }
 
 type ShellFlavor = 'cmd' | 'posix' | 'powershell'
@@ -154,28 +156,5 @@ export function jobEnv(
     SESSION_DIR?: string
   } = {},
 ): NodeJS.ProcessEnv {
-  const env = { ...process.env, ...extra }
-  // Service launchers can omit PATHEXT. PowerShell needs it to resolve even
-  // a program on PATH, whereas cmd.exe supplies its own built-in extensions.
-  if (isWindows && !process.env.PATHEXT) {
-    env.PATHEXT = '.COM;.EXE;.BAT;.CMD'
-  }
-  if (isWindows && !process.env.ComSpec && process.env.SystemRoot) {
-    env.ComSpec = join(process.env.SystemRoot, 'System32/cmd.exe')
-  }
-
-  delete env.SIDECAR_SECRET
-  delete env.SESSION_DIR
-  if (roots.SESSION_DIR) env.SESSION_DIR = roots.SESSION_DIR
-  delete env.AGENT_DIR
-  delete env.WORKSPACE_DIR
-  if (roots.AGENT_DIR) env.AGENT_DIR = roots.AGENT_DIR
-  if (roots.WORKSPACE_DIR) env.WORKSPACE_DIR = roots.WORKSPACE_DIR
-
-  return {
-    ...env,
-    PAGER: 'cat',
-    GIT_PAGER: 'cat',
-    GIT_TERMINAL_PROMPT: '0',
-  }
+  return { ...userShellEnvironment(roots), ...extra }
 }

@@ -58,7 +58,7 @@ export const pathDecisionValidator = v.object({
     v.literal('forbidden')),
   paths: v.array(v.string()),
   agentPaths: v.optional(v.array(v.string())),
-  hold: v.optional(v.union(v.literal('plan'), v.literal('sandbox'))),
+  hold: v.optional(v.literal('plan')),
 })
 export type PathDecision = Infer<typeof pathDecisionValidator>
 

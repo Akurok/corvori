@@ -242,6 +242,7 @@ test('advertises and validates the renamed shell arguments for direct calls', as
   const invalidShellInputs = [
     { command: 'pwd', wait_seconds: 0, description: 'Print the working directory' },
     { cmd: 'pwd', retry: { jobId: '1' } },
+    { cmd: 'pwd', writeDirs: ['/tmp'] },
   ]
   for (const input of invalidShellInputs) {
     const invalid = await run(runtime, 'shell', input)

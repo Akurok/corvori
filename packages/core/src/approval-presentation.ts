@@ -9,16 +9,14 @@ export type ApprovalHold =
   | 'plan'
   | 'paths'
   | 'analysis'
-  | 'sandbox'
   | 'host'
   | null
 
 export const HOLD_HINTS: Record<NonNullable<ApprovalHold>, string> = {
-  sandbox: 'The sandbox could not verify this command.',
   host: 'Allowing this command will run it outside the sandbox.',
   forbidden: 'This command is trying to access a forbidden path.',
   plan: 'Plan mode requires read-only operations.',
-  paths: 'This accesses git-ignored files or paths outside the workspace.',
+  paths: 'This requests permission to change files outside the workspace.',
   analysis: "This command's file paths cannot be automatically verified.",
 }
 

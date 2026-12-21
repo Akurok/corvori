@@ -15,7 +15,6 @@ import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import type { FinishPathRecheck, PathRecheck } from '@cv/convex/validators/approvals'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
-import { Hono } from 'hono'
 import { mkdir, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
@@ -24,7 +23,6 @@ import { fakeCtx } from '~/tests/setup/subagents'
 let base: string
 let root: string
 let server: ReturnType<typeof Bun.serve>
-let sandboxReady = true
 let pathServiceReady = true
 const previousUrl = process.env.SIDECAR_URL
 const previousData = process.env.CHAT_SIDECAR_DATA_DIR
@@ -35,16 +33,10 @@ beforeAll(async () => {
   await mkdir(join(base, 'outside'))
   await writeFile(join(base, 'outside/note'), 'example')
   process.env.CHAT_SIDECAR_DATA_DIR = join(base, 'data')
-  const { handleMcpRequest } = await import('@cv/sidecar/mcp/mcp')
-  const app = new Hono()
-    .all('/mcp',
-      async (c) => pathServiceReady ? handleMcpRequest(c) : c.text('Unavailable', 503))
-    .get('/shell/info', (c) =>
-      c.json({
-        shell: '/bin/sh',
-        sandbox: { platform: 'darwin', automaticShellExecution: true },
-      }))
-    .post('/shell/sandbox/check', (c) => c.json({ ready: sandboxReady }))
+  const { createApp } = await import('@cv/sidecar/main')
+  const app = createApp(async (c, next) =>
+    pathServiceReady ? next() : c.text('Unavailable', 503)
+  )
   server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch })
   process.env.SIDECAR_URL = server.url.origin
 })
@@ -102,7 +94,7 @@ function fixture(origin = 'root') {
     segmentIndex: 0,
     version: 1,
     parts: [
-      ...(id === origin ? [pending('shell', grant)] : []),
+      ...(id === origin ? [pending('write_file', grant, 'grant')] : []),
       ...['read_file', 'write_file', 'edit_file'].map((name) =>
         pending(name, join(grant, 'note'))
       ),
@@ -154,8 +146,8 @@ function fixture(origin = 'root') {
       sessionId: sessionId('root'),
       ...(origin !== 'root' && { childSessionId: sessionId(origin) }),
       approved: true,
-      toolCallId: 'shell',
-      approvalId: 'shell',
+      toolCallId: 'grant',
+      approvalId: 'grant',
       remember: 'paths',
     })
   return { ...store, grant, jobs, action, remember, contents, streams }
@@ -180,7 +172,7 @@ test.each(['root', 'child'])('a path remembered by %s settles the family once',
       await finishPathRecheck(f.ctx, job)
     }
     for (const row of f.contents.slice(0, 3)) {
-      expect(row.parts.filter((p) => p.type !== 'tool-shell')).toMatchObject(
+      expect(row.parts.filter((p) => p.toolCallId !== 'grant')).toMatchObject(
         Array.from({ length: 3 }, () => ({
           state: 'approval-responded',
           approval: { approved: true, source: 'path' },
@@ -286,7 +278,7 @@ test.each([false, true])(
       toolCallId: 'batch',
       state: 'input-available',
     }
-    const origin = { ...pending('shell', f.grant), scriptId: 'batch' }
+    const origin = { ...pending('write_file', f.grant, 'grant'), scriptId: 'batch' }
     const sibling = {
       ...pending('read_file', join(f.grant, 'note')),
       scriptId: 'batch',
@@ -362,58 +354,31 @@ function workspaceContext() {
   }
 }
 
-test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readiness', async () => {
+test('directory approvals cannot authorize shell calls, including stale decisions', async () => {
   const context = workspaceContext()
   const cwd = join(base, 'outside')
   const shell = { id: 'shell', name: 'shell', input: { cmd: 'pwd', cwd } }
-  const check = (command: string, plan = false) =>
-    rememberedPathDecision(
-      { ...context, isPlanMode: async () => plan },
-      { ...shell, input: { cwd, cmd: command } },
-      [cwd],
-    )
-  expect((await check('pwd')).approved).toBe(true)
-  expect(await check('cat note ../other', true)).toMatchObject({
-    approved: false,
-    status: 'paths',
-    paths: [join(base, 'other')],
+  for (const sandbox of [undefined, true, false]) {
+    const input = { ...shell.input, sandbox }
+    expect(pendingPathCall({ ...pending('shell', cwd), input })).toBe(false)
+    expect((await rememberedPathDecision(context, { ...shell, input }, [cwd])).approved)
+      .toBe(false)
+  }
+  const tool = await createShellTool({
+    ...context,
+    pathApprovedCalls: new Set(['shell']),
+    pathPolicy: async () => ({ sessionPaths: [cwd], approvals: { paths: [cwd] } }),
   })
-  expect(await check('touch note', true)).toMatchObject({
-    approved: false,
-    hold: 'plan',
-  })
-  expect(await check('cat .git/config', true)).toMatchObject({
-    approved: false,
-    status: 'forbidden',
-  })
-  expect(
-    pendingPathCall({
-      ...pending('shell', cwd),
-      input: { cmd: 'pwd', cwd, desc: 'Check the host directory', sandbox: false },
-    }),
-  ).toBe(false)
+  const output = tool.execute!(shell.input, {
+    toolCallId: 'shell',
+    messages: [],
+    context: undefined as never,
+  }) as AsyncIterable<unknown>
+  await expect(Array.fromAsync(output)).rejects.toThrow('cannot approve a shell command')
+})
+
+test('file rechecks fail closed when the sidecar is unavailable', async () => {
   try {
-    sandboxReady = false
-    expect(await check('pwd')).toMatchObject({
-      approved: false,
-      hold: 'sandbox',
-    })
-    const tool = await createShellTool({
-      ...context,
-      findShell: async () => null,
-      pathApprovedCalls: new Set(['shell']),
-      pathPolicy: async () => ({
-        sessionPaths: [cwd],
-        approvals: { paths: [cwd] },
-      }),
-    })
-    const execution = {
-      toolCallId: 'shell',
-      messages: [],
-      context: undefined as never,
-    }
-    const output = tool.execute!(shell.input, execution) as AsyncIterable<unknown>
-    await expect(Array.fromAsync(output)).rejects.toThrow('requires re-approval')
     pathServiceReady = false
     const f = fixture()
     await f.remember()
@@ -423,7 +388,6 @@ test('rechecks shell launch, partial path coverage, Plan mode, and sandbox readi
       approvalPathStatus: 'analysis',
     })
   } finally {
-    sandboxReady = true
     pathServiceReady = true
   }
 })
@@ -467,26 +431,19 @@ test('revalidates automatically settled file calls before execution and at the s
   })).rejects.toThrow('fresh approval')
 })
 
-test('returns a partially covered command with its remaining verified path', async () => {
+test('a saved folder settles pending files without touching a shell review', async () => {
   const f = fixture()
-  const other = join(base, 'other')
-  const call = pending('shell', f.grant, 'partial')
-  call.input = {
-    cmd: 'cat note ../other',
-    cwd: f.grant,
-    desc: 'Read fixtures',
+  const call = {
+    ...pending('shell', f.grant),
+    approvalSensitivePaths: [join(f.grant, 'private.key')],
   }
-  call.approvalPaths.push(other)
-  f.contents[1]!.parts = [call, pending('read_file', other)]
+  const row = f.contents[1]!
+  row.parts = [call, pending('read_file', join(f.grant, 'note'))]
   await f.remember()
   const job = f.jobs().find((job) => job.streamId === 'child_stream')!
+  expect(row.parts[0]).not.toHaveProperty('approvalRecheck')
   await recheckPaths(f.action, job)
-  expect(f.contents[1]!.parts[0]).toMatchObject({
-    state: 'approval-requested',
-    approvalPathStatus: 'paths',
-    approvalPaths: [other],
-  })
-  expect(f.contents[1]!.parts.every((part) => !('approvalRecheck' in part)))
-    .toBe(true)
+  expect(row.parts[0]).toEqual(call)
+  expect(row.parts[1]?.state).toBe('approval-responded')
   expect(f.streams[1]!.state.phase).toBe('awaiting_approval')
 })

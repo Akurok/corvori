@@ -5,6 +5,7 @@ export interface ChainSegment {
   hasRiskyRedirect: boolean
   hasRedirection: boolean
   redirectTargets?: string[]
+  andThen?: true
   separator: 'list' | 'operator' | 'end'
 }
 
@@ -30,9 +31,9 @@ export function splitShellChain(command: string): ChainSegment[] {
   let redirectTargets: string[] | undefined
   let segmentStart = 0
 
-  const flush = (separator: ChainSegment['separator']) => {
+  const flush = (separator: ChainSegment['separator'], andThen = false) => {
     const trimmed = text.trim()
-    if (trimmed || hasSubstitution || hasRedirection)
+    if (trimmed || hasSubstitution || hasRedirection) {
       segments.push({
         text: trimmed,
         start: segmentStart + text.length - text.trimStart().length,
@@ -40,8 +41,10 @@ export function splitShellChain(command: string): ChainSegment[] {
         hasRiskyRedirect,
         hasRedirection,
         ...(redirectTargets && { redirectTargets }),
+        ...(andThen && { andThen: true }),
         separator,
       })
+    }
     text = ''
     hasSubstitution = false
     hasRiskyRedirect = false
@@ -92,23 +95,18 @@ export function splitShellChain(command: string): ChainSegment[] {
       flush('operator')
       i += next === '|' ? 2 : 1
       segmentStart = i
-    } else if (ch === '&' && next === '>') {
+    } else if (ch === '>' || (ch === '&' && next === '>')) {
       hasRedirection = true
-      const redirect = consumeRedirect(command, i + 1)
-      hasRiskyRedirect ||= redirect.risky
-      if (redirect.target) (redirectTargets ??= []).push(redirect.target)
-      i = redirect.next
+      if (ch === '>') text = text.replace(/(^|\s)\d+$/, '$1')
+      const { target, risky, next: end } = consumeRedirect(command,
+        ch === '>' ? i : i + 1)
+      hasRiskyRedirect ||= risky
+      if (target) (redirectTargets ??= []).push(target)
+      i = end
     } else if (ch === '&') {
-      flush('operator')
+      flush('operator', next === '&')
       i += next === '&' ? 2 : 1
       segmentStart = i
-    } else if (ch === '>') {
-      hasRedirection = true
-      text = text.replace(/(^|\s)\d+$/, '$1')
-      const redirect = consumeRedirect(command, i)
-      hasRiskyRedirect ||= redirect.risky
-      if (redirect.target) (redirectTargets ??= []).push(redirect.target)
-      i = redirect.next
     } else if (ch === '<') {
       const { target } = consumeRedirect(command, i)
       if (target) (redirectTargets ??= []).push(target)
@@ -138,8 +136,9 @@ function scanDoubleQuoted(command: string, start: number) {
   while (i < command.length && command[i] !== '"') {
     if (command[i] === '\\') i += 2
     else {
-      if (command[i] === '`' || (command[i] === '$' && command[i + 1] === '('))
+      if (command[i] === '`' || (command[i] === '$' && command[i + 1] === '(')) {
         hasSubstitution = true
+      }
       i++
     }
   }
@@ -159,9 +158,15 @@ function consumeRedirect(command: string, i: number) {
   }
 
   while (command[j] === ' ' || command[j] === '\t') j++
-  let target = ''
-  while (j < command.length && !/[\s|&;<>]/.test(command[j]!))
-    target += command[j++]
+  const start = j
+  while (j < command.length && !/[\s|&;<>]/.test(command[j]!)) {
+    if (command[j] === '"') j = scanDoubleQuoted(command, j).next
+    else if (command[j] === "'") {
+      const end = command.indexOf("'", j + 1)
+      j = end < 0 ? command.length : end + 1
+    } else j += command[j] === '\\' ? 2 : 1
+  }
+  const target = command.slice(start, j)
 
   return { next: j, risky: target !== '/dev/null', target }
 }
@@ -227,8 +232,9 @@ export function tokenizeShell(text: string): ShellToken[] {
   let i = 0
   const append = (chunk: string) => (current = (current ?? '') + chunk)
   const flush = () => {
-    if (current !== null)
+    if (current !== null) {
       tokens.push({ value: current, quoted, raw: text.slice(start, i) })
+    }
     current = null
     quoted = false
   }

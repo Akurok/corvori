@@ -24,6 +24,8 @@ export type ExecutionApprovals = {
   taskApprovalRevision?: number
   manuallyApproved?: boolean
   shellAccess?: ShellPathAccess
+  sensitivePaths?: string[]
+  approvedFilePath?: string
   shellHostReview?: ShellHostReview
 }
 
@@ -92,6 +94,8 @@ async function manualApproval(
       toolCallId?: string
       state?: string
       approval?: { approved?: boolean; source?: string }
+      approvalCheckPaths?: string[]
+      approvalSensitivePaths?: string[]
       shellAccess?: ShellPathAccess
       approvalHostReview?: ShellHostReview
     }
@@ -123,6 +127,10 @@ export async function executionApprovals(
     ...await streamApprovalPolicy(ctx, stream),
     manuallyApproved: args.call ? !!manual : undefined,
     ...(manual?.approvalHostReview && { shellHostReview: manual.approvalHostReview }),
+    ...(args.call?.name !== SHELL_TOOL_NAME && manual?.approvalCheckPaths?.[0]
+      && { approvedFilePath: manual.approvalCheckPaths[0] }),
+    ...(manual?.approvalSensitivePaths
+      && { sensitivePaths: manual.approvalSensitivePaths }),
     ...(manual?.shellAccess && { shellAccess: manual.shellAccess }),
   }
 }
@@ -160,13 +168,16 @@ export async function claimHostShell(
   if (spent.includes(args.call.id)) return false
   const decision = await manualApproval(ctx, stream, args.call)
   const review = decision?.approvalHostReview
-  if (review?.key !== args.reviewKey || decision?.shellAccess) return false
+  const access = decision?.shellAccess
+  const key = access?.once ? stableStringify(access) : review?.key
+  if (key !== args.reviewKey) return false
 
   const session = await getSessionWithWorkspace(ctx, stream.sessionId)
   const root = session?.parent ? await ctx.db.get(sharedSessionId(session)) : session
   if (
-    !root || session?.contextLock || root.mode === 'plan'
-    || review.workspace !== projectKey(session?.workspace)
+    !root || session?.contextLock
+    || (!access?.sensitivePaths?.length && root.mode === 'plan')
+    || (access?.workspace ?? review?.workspace) !== projectKey(session?.workspace)
   ) {
     return false
   }

@@ -6,9 +6,9 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 
 import { fetchWeb } from './fetch/web_fetch'
-import { checkPathsFields, editFileFields, readFileFields, shellFields, writeFileFields } from './tool-fields'
+import { editFileFields, readFileFields, shellFields, writeFileFields } from './tool-fields'
 import { searchWeb } from './web_search'
-import { checkFlaggedPaths, editWorkspaceFile, readWorkspaceFile, runWorkspaceCommand, writeWorkspaceFile } from './workspace/workspace'
+import { editWorkspaceFile, readWorkspaceFile, runWorkspaceCommand, writeWorkspaceFile } from './workspace/workspace'
 
 export async function handleMcpRequest(c: Context): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({
@@ -72,30 +72,8 @@ function buildMcpServer(requestSignal: AbortSignal): McpServer {
       description: TOOL_DESCRIPTIONS[ToolNames.READ_FILE_TOOL_NAME],
       inputSchema: z.strictObject(readFileFields),
     },
-    async ({
-      sessionId,
-      workspaceId,
-      workspace,
-      path,
-      offset,
-      limit,
-      byteOffset,
-      allowedPaths,
-      allowOutsideWorkspace,
-      requirePathGrant,
-    }) => {
-      const result = await readWorkspaceFile({
-        sessionId,
-        workspaceId,
-        workspace,
-        filePath: path,
-        allowedPaths,
-        allowOutsideWorkspace,
-        requirePathGrant,
-        offset,
-        limit,
-        byteOffset,
-      })
+    async ({ path, ...input }) => {
+      const result = await readWorkspaceFile({ ...input, filePath: path })
       if ('base64' in result) {
         const { base64, ...metadata } = result
         return {
@@ -119,28 +97,10 @@ function buildMcpServer(requestSignal: AbortSignal): McpServer {
       description: TOOL_DESCRIPTIONS[ToolNames.WRITE_FILE_TOOL_NAME],
       inputSchema: z.strictObject(writeFileFields),
     },
-    async (
-      {
-        sessionId,
-        workspaceId,
-        workspace,
-        path,
-        content,
-        allowedPaths,
-        allowOutsideWorkspace,
-        requirePathGrant,
-      },
-      { signal },
-    ) => {
+    async ({ path, ...input }, { signal }) => {
       const result = await writeWorkspaceFile({
-        sessionId,
-        workspaceId,
-        workspace,
+        ...input,
         filePath: path,
-        allowedPaths,
-        allowOutsideWorkspace,
-        requirePathGrant,
-        content,
         signal: AbortSignal.any([signal, requestSignal]),
       })
       return { content: [{ type: 'text' as const, text: formatJson(result) }] }
@@ -153,28 +113,10 @@ function buildMcpServer(requestSignal: AbortSignal): McpServer {
       description: TOOL_DESCRIPTIONS[ToolNames.EDIT_FILE_TOOL_NAME],
       inputSchema: z.strictObject(editFileFields),
     },
-    async (
-      {
-        sessionId,
-        workspaceId,
-        workspace,
-        path,
-        edits,
-        allowedPaths,
-        allowOutsideWorkspace,
-        requirePathGrant,
-      },
-      { signal },
-    ) => {
+    async ({ path, ...input }, { signal }) => {
       const result = await editWorkspaceFile({
-        sessionId,
-        workspaceId,
-        workspace,
+        ...input,
         filePath: path,
-        allowedPaths,
-        allowOutsideWorkspace,
-        requirePathGrant,
-        edits,
         signal: AbortSignal.any([signal, requestSignal]),
       })
       return { content: [{ type: 'text' as const, text: formatJson(result) }] }
@@ -188,56 +130,12 @@ function buildMcpServer(requestSignal: AbortSignal): McpServer {
         'Run a (bash) shell command in the configured session workspace and return stdout/stderr.',
       inputSchema: z.strictObject(shellFields),
     },
-    async (
-      { sessionId, workspaceId, workspace, command, cwd, allowedPaths, timeout },
-      { signal },
-    ) => {
+    async (input, { signal }) => {
       const result = await runWorkspaceCommand({
-        sessionId,
-        workspaceId,
-        workspace,
-        command,
-        cwd,
-        allowedPaths,
-        timeout,
+        ...input,
         signal: AbortSignal.any([signal, requestSignal]),
       })
       return { content: [{ type: 'text' as const, text: result.output }] }
-    },
-  )
-
-  server.registerTool(
-    ToolNames.CHECK_PATHS_TOOL_NAME,
-    {
-      description:
-        'Report which of the given paths are sensitive (git-ignored or outside the workspace). Globs are expanded.',
-      inputSchema: z.strictObject(checkPathsFields),
-    },
-    async ({
-      sessionId,
-      workspaceId,
-      workspace,
-      paths,
-      allowedPaths,
-      literal,
-      fileLoop,
-      sessionPaths,
-      shell,
-      cwd,
-    }) => {
-      const result = await checkFlaggedPaths({
-        sessionId,
-        workspaceId,
-        workspace,
-        paths,
-        allowedPaths,
-        literal,
-        fileLoop,
-        sessionPaths,
-        shell,
-        cwd,
-      })
-      return { content: [{ type: 'text' as const, text: formatJson(result) }] }
     },
   )
 

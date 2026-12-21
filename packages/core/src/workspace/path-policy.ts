@@ -146,6 +146,8 @@ export type CheckedPath = {
   allowed: boolean
   outside: boolean
   forbidden: boolean
+  sensitive?: boolean
+  writeDirectory?: string
 }
 
 export type PathCheckResult = {

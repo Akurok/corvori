@@ -36,6 +36,7 @@ export type ApprovedTool = {
   sessionRoot?: string
   hostReview?: ShellHostReview
   shellAccess?: ShellPathAccess
+  sensitivePaths?: string[]
 }
 
 function combinedShellList(matched: ApprovedTool, existing: string[] = []) {
@@ -174,7 +175,8 @@ async function rememberPaths(
   matched: ApprovedTool,
 ) {
   const supportsPathGrants = matched.toolName === ToolNames.SHELL_TOOL_NAME
-    || isFileTool(matched.toolName)
+    || (isFileTool(matched.toolName) && matched.toolName !== ToolNames.READ_FILE_TOOL_NAME
+      && matched.toolName !== ToolNames.ATTACH_FILE_TOOL_NAME)
   if (!supportsPathGrants || !matched.paths?.length) return
 
   const shell = matched.shellAccess?.prefixes.length

@@ -65,6 +65,7 @@ export type RunnerConfig = {
   /** False when the user pointed the runner at their own Node binary. */
   manageNodeBinary: boolean
   mode: RunnerMode
+  userPath?: string
   nodeBinary: string
   nodeVersion: string
   projectRoot: string
@@ -187,6 +188,7 @@ export function getConfig(mode: RunnerMode): RunnerConfig {
     manageConvexBinary: !process.env.CONVEX_BINARY,
     manageNodeBinary: !process.env.NODE_BINARY,
     mode,
+    userPath: process.env.PATH,
     nodeBinary: process.env.NODE_BINARY ?? defaultNodeBinary(binDir),
     nodeVersion: process.env.RUNNER_NODE_VERSION ?? versions.node,
     projectRoot,

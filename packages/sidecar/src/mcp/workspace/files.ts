@@ -10,9 +10,11 @@ import { z } from 'zod'
 
 import { readFilePrefix } from '../../files/read-text'
 import { withFilesystemOperation, workspaceContextSchema } from './context'
+import { assertFileContentAccess } from './file-access'
+import { resolveFileToolPath } from './file-path'
 import { expandHome } from './paths'
 import { resolveAlias } from './resolve-aliases'
-import { requireWorkspace, resolveExistingPath } from './workspace'
+import { requireWorkspace } from './workspace'
 
 const MAX_INDEX_FILES = 10_000
 const GLOB_IGNORES = ['**/.git/**', '**/node_modules/**']
@@ -181,6 +183,7 @@ async function readWorkspaceFileLinkImpl(
   if (isScopedPath(input.path)) {
     const { target } = await resolveAlias(input, input.path)
     if (target.forbidden) throw new Error('Path is unavailable for a file link')
+    await assertFileContentAccess(input, target)
     return readFileLinkTarget(target)
   }
   const workspace = await requireWorkspace(
@@ -188,12 +191,15 @@ async function readWorkspaceFileLinkImpl(
     input.workspaceId,
     input.workspace,
   )
-  const target = await resolveExistingPath(
+  const target = await resolveFileToolPath(
     workspace.root,
     input.path,
+    [],
     workspace.roots,
+    workspace.grantRoot,
+    true,
   )
-
+  await assertFileContentAccess(input, target)
   return readFileLinkTarget(target)
 }
 

@@ -451,6 +451,7 @@ import type * as model_tool_sessionFilesystem from "../model/tool/sessionFilesys
 import type * as model_tool_sessionTools from "../model/tool/sessionTools.js";
 import type * as model_tool_settings from "../model/tool/settings.js";
 import type * as model_tool_shell from "../model/tool/shell.js";
+import type * as model_tool_shellAccessReview from "../model/tool/shellAccessReview.js";
 import type * as model_tool_shellApproval from "../model/tool/shellApproval.js";
 import type * as model_tool_shellContracts from "../model/tool/shellContracts.js";
 import type * as model_tool_shellDeadlines from "../model/tool/shellDeadlines.js";
@@ -1035,6 +1036,7 @@ declare const fullApi: ApiFromModules<{
   "model/tool/sessionTools": typeof model_tool_sessionTools;
   "model/tool/settings": typeof model_tool_settings;
   "model/tool/shell": typeof model_tool_shell;
+  "model/tool/shellAccessReview": typeof model_tool_shellAccessReview;
   "model/tool/shellApproval": typeof model_tool_shellApproval;
   "model/tool/shellContracts": typeof model_tool_shellContracts;
   "model/tool/shellDeadlines": typeof model_tool_shellDeadlines;

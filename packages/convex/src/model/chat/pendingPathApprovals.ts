@@ -1,5 +1,3 @@
-import { requestsHostShell } from '@cv/core/shell/access-request'
-import * as ToolNames from '@cv/core/tool-names'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
 import { acceptsExecApproval, pendingExecScript } from '@cv/core/workspace/exec'
 import { isCanonicalPathAllowed } from '@cv/core/workspace/path-policy'
@@ -22,7 +20,6 @@ export type PendingPart = {
   approvalPaths?: string[]
   approvalAgentPaths?: string[]
   approvalCheckPaths?: string[]
-  approvalShellReview?: unknown
   scriptId?: string
 }
 
@@ -32,7 +29,6 @@ export function pendingPathCall(part: unknown): part is PendingPart {
   if (!call.toolCallId || !call.approval?.id) return false
   const name = call.type.slice(5)
   return isFileTool(name)
-    || (name === ToolNames.SHELL_TOOL_NAME && !requestsHostShell(call.input))
 }
 
 function overlaps(part: PendingPart, paths: string[]) {

@@ -141,8 +141,9 @@ describe('frozen tool manifest', () => {
     const fetch = spyOn(globalThis, 'fetch')
       .mockRejectedValue(new Error('Unexpected sidecar request'))
       .mockResolvedValueOnce(Response.json({
-        sandbox: { platform: 'darwin', automaticShellExecution: true },
+        sandbox: { platform: 'darwin', availability: { status: 'available' } },
       }))
+      .mockResolvedValueOnce(Response.json({ ready: true }))
     try {
       const tools = await getEnabledTools(manifestFor(), session, null, {
         ctx: planCtx,
@@ -163,14 +164,14 @@ describe('frozen tool manifest', () => {
     {
       name: 'explicit opt-out',
       settings: { allowSandboxNetworkAccess: false },
-      allowed: undefined,
+      allowed: false,
     },
   ])('passes the sandbox network preference in plan mode with $name',
     async ({ settings, allowed }) => {
       const fetch = spyOn(globalThis, 'fetch')
         .mockRejectedValue(new Error('Unexpected sidecar request'))
         .mockResolvedValueOnce(Response.json({
-          sandbox: { platform: 'linux', automaticShellExecution: true },
+          sandbox: { platform: 'linux', availability: { status: 'available' } },
         }))
         .mockResolvedValueOnce(Response.json({ jobId: 'job', mode: 'pipe' }))
       try {

@@ -3,9 +3,7 @@ import { readFileSync } from 'node:fs'
 import process from 'node:process'
 
 const [access, protectedFile] = process.argv.slice(2)
-assert.throws(() => readFileSync(protectedFile), {
-  code: /^(EACCES|EPERM|ENOENT)$/,
-})
+assert.equal(readFileSync(protectedFile, 'utf8'), 'fixture')
 
 const url = 'https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz'
 const request = globalThis.fetch(url, {

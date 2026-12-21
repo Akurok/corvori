@@ -25,6 +25,7 @@ import { observe } from '@cv/convex/model/toolkits/observation'
 import { skillAccess, skillContext } from '@cv/convex/model/toolkits/skills'
 import type { memoryToolChangeArgs } from '@cv/convex/validators/memoryTools'
 import type { PrepareContextNoteArgs, StreamExecutionArgs } from '@cv/convex/validators/streams'
+import type { SandboxAvailability } from '@cv/core/shell/job-protocol'
 import { skillMetadata } from '@cv/sidecar/agent-files/catalog'
 import { projectSkillReadSchema, readProjectSkill } from '@cv/sidecar/agent-files/read-project-skill'
 import { assignedSkillReadSchema, readAssignedSkill } from '@cv/sidecar/agent-files/read-skill'
@@ -316,8 +317,7 @@ export function skillRequests(root: string) {
 
   const sandbox = {
     platform: 'linux',
-    automaticShellExecution: false,
-    backend: undefined as string | undefined,
+    availability: { status: 'unavailable', detail: 'fixture' } as SandboxAvailability,
   }
   const originalFetch = globalThis.fetch
   const secret = process.env.SIDECAR_SECRET

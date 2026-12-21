@@ -55,10 +55,9 @@ export function ToolApprovalPicker({
     : undefined
   const sessionRoot = part.approvalSessionRoot
   const paths = part.approvalPaths?.map(path => aliasSessionPath(path, sessionRoot))
-  const shellPaths = hold === 'paths' && part.approvalShellReview && paths?.length
-    ? paths
-    : undefined
-  const singleShellPath = shellPaths?.length === 1 ? shellPaths[0] : undefined
+  const directoryApproval = !!part.approvalWriteDirs?.length
+  const sensitivePaths = part.approvalSensitivePaths
+    ?.map(path => aliasSessionPath(path, sessionRoot))
   const displayCwd = typeof cwd === 'string' && cwd.trim()
     ? hostRequest ? cwd : aliasSessionPath(cwd, sessionRoot)
     : undefined
@@ -133,7 +132,7 @@ export function ToolApprovalPicker({
             noLoadingIndicator
             wordWrap
           />
-          {displayCwd && displayCwd !== singleShellPath && (
+          {displayCwd && (
             <div className='text-muted-foreground -mt-2 ml-6 text-xs break-all'>
               cwd: {displayCwd}
             </div>
@@ -144,17 +143,23 @@ export function ToolApprovalPicker({
             </div>
           )}
           <T.hr className='mx-auto w-[calc(100%-(var(--spacing)*2.5))]' />
-          {hold && !shellPaths && (
+          {hold && !directoryApproval && !sensitivePaths?.length && (
             <div className='text-muted-foreground ml-2 text-xs'>{HOLD_HINTS[hold]}</div>
           )}
-          {singleShellPath
-            ? (
+          {!!sensitivePaths?.length && (
+            <>
               <p className='text-muted-foreground ml-2 text-xs'>
-                This command requests access to{' '}
-                <code className='text-foreground break-all'>{singleShellPath}</code>.
+                This request would directly access the following sensitive files.
               </p>
-            )
-            : !!paths?.length && <ApprovalPathDetails paths={paths} />}
+              <ApprovalPathDetails paths={sensitivePaths} />
+            </>
+          )}
+          {directoryApproval && (
+            <p className='text-muted-foreground ml-2 text-xs'>
+              Allow changes to files in these directories and their subfolders?
+            </p>
+          )}
+          {!!paths?.length && <ApprovalPathDetails paths={paths} />}
         </div>
         <div className='@container/approval-actions relative shrink-0'>
           <Command

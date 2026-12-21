@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import { isOutside } from './access'
 import { withFilesystemOperation, workspaceContextSchema } from './context'
+import { assertFileContentAccess } from './file-access'
 import { resolveFileToolPath, selectFileToolScope } from './file-path'
 import { requireWorkspace } from './resolve-workspace'
 
@@ -18,6 +19,9 @@ export const resolveAliasesSchema = z.object({
   allowedPaths: z.array(z.string()).optional(),
   inspect: z.boolean().optional(),
   allowUnscoped: z.boolean().optional(),
+  approvedSensitivePath: z.string().optional(),
+  unrestrictedFiles: z.boolean().optional(),
+  inspectSensitive: z.boolean().optional(),
 })
 
 type Input = z.infer<typeof resolveAliasesSchema>
@@ -35,8 +39,7 @@ async function resolvePath(
   filePath: string,
   allowOutsideWorkspace = false,
 ) {
-  const workspace = await requireWorkspace(input.sessionId, input.workspaceId,
-    selected)
+  const workspace = await requireWorkspace(input.sessionId, input.workspaceId, selected)
   const target = await resolveFileToolPath(
     workspace.root,
     filePath,
@@ -57,8 +60,7 @@ async function resolveFileTarget(input: Scope, filePath: string) {
 /** Resolve a batch under the project and personal-folder transition guards. */
 export function resolveAliases(input: Input) {
   return withFilesystemOperation(input,
-    () =>
-      Promise.all(input.paths.map(filePath => resolveTarget(input, filePath))))
+    () => Promise.all(input.paths.map(filePath => resolveTarget(input, filePath))))
 }
 
 async function resolveTarget(input: Scope, filePath: string) {
@@ -69,6 +71,12 @@ async function resolveTarget(input: Scope, filePath: string) {
   if (target.forbidden && !target.allowed && !input.inspect) {
     throw new Error(`Path requires an explicit grant: ${filePath}`)
   }
+  await assertFileContentAccess({
+    ...input,
+    approvedSensitivePath: input.inspectSensitive
+      ? target.absolutePath
+      : input.approvedSensitivePath,
+  }, target)
   const targetPath = target.absolutePath
   // Use a stable root even when a copy will create missing parent directories.
   const rootPath = unscoped

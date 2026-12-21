@@ -54,7 +54,6 @@ async function qualifyBytes(engine: PipelineEngine, input: StartShellJobInput) {
 async function qualify(engine: PipelineEngine) {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'corvori-pipe-')))
   try {
-    await writeFile(join(cwd, '.gitignore'), 'protected\n')
     await writeFile(join(cwd, 'protected'), 'qualified')
     const windows = process.platform === 'win32'
     const command = windows
@@ -102,6 +101,7 @@ export async function qualifiedPipelineEngines(shell?: string) {
     let checked = qualifications.get(engine)
     if (!checked) {
       checked = qualify(engine).catch((error: unknown) => {
+        qualifications.delete(engine)
         console.warn('Pipeline qualification failed', engine.name,
           error instanceof Error
             ? error.message.slice(0, 2200)

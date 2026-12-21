@@ -29,12 +29,13 @@ import { handleMcpRequest } from './mcp'
 import { externalMcpRoutes } from './mcp/external/handlers'
 import { drainMcpOperations } from './mcp/external/operation-routes'
 import { mcpRegistry } from './mcp/external/registry'
-import { listDirectories, listDirectoriesSchema, listWorkspaceFiles, listWorkspaceFilesByRoot, listWorkspaceFilesByRootSchema, listWorkspaceFilesSchema, previewDiffSchema, previewWorkspaceDiff, readWorkspaceFileLink, readWorkspaceFileLinkSchema } from './mcp/workspace'
+import { checkFlaggedPaths, listDirectories, listDirectoriesSchema, listWorkspaceFiles, listWorkspaceFilesByRoot, listWorkspaceFilesByRootSchema, listWorkspaceFilesSchema, previewDiffSchema, previewWorkspaceDiff, readWorkspaceFileLink, readWorkspaceFileLinkSchema } from './mcp/workspace'
 import { lockSchema, lockWorkspaces, unlockWorkspaces, validateSources, validateSourcesSchema } from './mcp/workspace/context'
 import { resolveAliases, resolveAliasesSchema } from './mcp/workspace/resolve-aliases'
+import { checkPathsSchema } from './mcp/workspace/scoped-checks'
 import { cancelChatGPTSignIn, chatGPTModels, chatGPTResponses, chatGPTStatus, disconnectChatGPT, startChatGPTSignIn } from './providers/openai/handlers'
 import { sessionFileRoutes } from './session-files/routes'
-import { backgroundShell, checkSandboxLaunch, killSessionShell, killShell, listShell, pollShell, resizeShell, reviewHostShell, shellInfo, shellStdin, startSandboxShell, startShell, streamShell } from './shell/handlers'
+import { backgroundShell, checkSandboxLaunch, killSessionShell, killShell, listShell, pollShell, resizeShell, reviewHostShell, sandboxStatus, shellInfo, shellStdin, startSandboxShell, startShell, streamShell } from './shell/handlers'
 import { killAllShellJobs } from './shell/registry'
 import { shutdownSidecar } from './shutdown'
 import { toolkitRoutes } from './toolkits/routes'
@@ -75,6 +76,7 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.get('/shell/info', shellInfo)
   app.post('/shell/start', startShell)
   app.post('/shell/host/review', reviewHostShell)
+  app.get('/shell/sandbox/status', sandboxStatus)
   app.post('/shell/sandbox/check', checkSandboxLaunch)
   app.post('/shell/sandbox/start', startSandboxShell)
   app.post('/shell/poll', pollShell)
@@ -268,6 +270,15 @@ export function createApp(authenticate: MiddlewareHandler) {
       )
     } catch (error) {
       return ioError(c, error)
+    }
+  })
+
+  app.post('/workspace/check-paths', async (c) => {
+    try {
+      const input = checkPathsSchema.parse(await c.req.json())
+      return c.json(await checkFlaggedPaths(input))
+    } catch (err) {
+      return ioError(c, err)
     }
   })
 

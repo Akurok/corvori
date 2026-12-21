@@ -82,7 +82,7 @@ export function registerMixedPipelineTests(
       expect(mixed.exitCode, mixed.text).toBe(0)
       expect(mixed.text.trim().split(/\r?\n/)).toEqual([
         'workspace-readable',
-        'protected offline',
+        'readable offline',
         'owner/repo ok',
         'merged',
       ])
@@ -131,9 +131,9 @@ export function registerMixedPipelineTests(
       ].join('\n'))
       await writeFile(join(sandbox, 'chain-sandbox.cjs'), [
         "const fs = require('node:fs')",
-        "try { fs.readFileSync('chain.private'); process.exit(17) } catch {}",
+        "if (fs.readFileSync('chain.private', 'utf8') !== 'ok') process.exit(17)",
         'fetch(process.argv[2], { signal: AbortSignal.timeout(2000) }).then(',
-        "  () => process.exit(17), () => console.log('protected offline'),",
+        "  () => process.exit(17), () => console.log('readable offline'),",
         ')',
       ].join('\n'))
 
@@ -149,7 +149,7 @@ export function registerMixedPipelineTests(
         expect(result.exitCode, result.text).toBe(0)
         expect(result.text.trim().split(/\r?\n/)).toEqual([
           'online',
-          'protected offline',
+          'readable offline',
           'finished',
         ])
         expect(requestCount()).toBe(before + 1)
@@ -175,8 +175,7 @@ export function registerMixedPipelineTests(
       await writeFile(join(sandbox, 'scoped-filter.cjs'), [
         "const fs = require('node:fs')",
         "process.stdout.write(fs.readFileSync(0, 'utf8'))",
-        "try { fs.readFileSync('protected.private'); console.log('host') }",
-        "catch { console.log('sandbox') }",
+        "console.log('filter completed')",
       ].join('\n'))
       const producer = `node scoped-fetch.cjs ${url}`
       const cmd = `${producer} | node scoped-filter.cjs`
@@ -191,7 +190,7 @@ export function registerMixedPipelineTests(
       })
 
       expect(first.sandboxed).toBe(true)
-      expect(first.text.trim()).toBe('sandbox')
+      expect(first.text.trim()).toBe('filter completed')
     },
   )
 
@@ -238,10 +237,11 @@ export function registerMixedPipelineTests(
       "require('node:fs').appendFileSync('mixed-producer-starts', 'x')",
       "console.log('piped output')",
     ].join('\n'))
+    const outside = join(sandbox, '..', 'mixed-output')
     await writeFile(join(sandbox, 'mixed-filter.cjs'), [
       "const fs = require('node:fs')",
       "process.stdout.write(fs.readFileSync(0, 'utf8'))",
-      "try { console.log(fs.readFileSync('protected.private', 'utf8')) }",
+      `try { fs.writeFileSync(${JSON.stringify(outside)}, 'fixture') }`,
       'catch { process.exitCode = 42 }',
     ].join('\n'))
 
@@ -257,18 +257,11 @@ export function registerMixedPipelineTests(
       if (!windows) {
         expect(first.failedSandboxStages?.[0]).toMatchObject({ index: 1, operator: '|' })
       }
-      if (process.platform === 'darwin') {
-        expect(first.sandboxDenials).toContainEqual({
-          access: 'filesystem',
-          operation: 'file-read-data',
-          target: join(sandbox, 'protected.private'),
-        })
-      }
 
       const hostRequest = {
         cmd: 'node mixed-filter.cjs < input.txt',
         cwd: sandbox,
-        desc: 'Read the protected fixture',
+        desc: 'Write the external fixture',
         sandbox: false,
       }
       await writeFile(join(sandbox, 'input.txt'), 'saved input\n')
@@ -284,7 +277,7 @@ export function registerMixedPipelineTests(
       const results = attempts.flatMap((r) => r.status === 'fulfilled' ? [r.value] : [])
       expect(results).toHaveLength(1)
       expect(results[0]?.exitCode).toBe(0)
-      expect(results[0]?.text).toContain('fixture')
+      expect(await readFile(outside, 'utf8')).toBe('fixture')
       expect(await readFile(marker, 'utf8')).toBe('x')
     } finally {
       delete context.approvals

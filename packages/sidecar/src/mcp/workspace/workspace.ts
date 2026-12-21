@@ -17,11 +17,11 @@ import { readTextPage } from '../../files/read-text'
 import { runAuxiliaryWrite } from '../../shell/auxiliary-write'
 import { resolveShellDirectory, sandboxDirectoryScope, shellWriteScopes } from '../../shell/directory'
 import { prepareAuxiliaryShell } from '../../shell/sandbox/auxiliary'
-import { windowsDockerFallback } from '../../shell/sandbox/docker-preview'
 import { resolveShellCommand } from '../../shell/scoped-command'
 import { assertCheckpointTarget, resolveToolPath } from './access'
 import { runCommand } from './command'
 import { withFilesystemOperation, workspaceContextSchema } from './context'
+import { assertFileContentAccess, fileWriteRoots } from './file-access'
 import { resolveFileToolPath, selectFileToolScope } from './file-path'
 import { requireWorkspace } from './resolve-workspace'
 import { checkScopedPaths } from './scoped-checks'
@@ -81,6 +81,9 @@ async function readWorkspaceFileImpl(input: {
   allowedPaths?: string[]
   allowOutsideWorkspace?: boolean
   requirePathGrant?: true
+  approvedTarget?: string
+  approvedSensitivePath?: string
+  unrestrictedFiles?: boolean
   offset?: number
   limit?: number
   byteOffset?: number
@@ -101,6 +104,8 @@ async function readWorkspaceFileImpl(input: {
   assertRequiredGrant(input, target)
   assertPersonalScope(input.workspace, target.absolutePath)
 
+  await assertFileContentAccess(input, target)
+
   const image = await readImagePreview(target.absolutePath, input)
   if (image) return { path: target.relativePath, ...image }
 
@@ -118,6 +123,9 @@ type FileMutationInput = {
   allowedPaths?: string[]
   allowOutsideWorkspace?: boolean
   requirePathGrant?: true
+  approvedTarget?: string
+  approvedSensitivePath?: string
+  unrestrictedFiles?: boolean
   signal?: AbortSignal
 }
 
@@ -130,11 +138,13 @@ async function prepareFileMutation(
     input.workspaceId,
     input.workspace,
   )
+  const roots = await fileWriteRoots(workspace.roots)
   const resolveTarget = async () => {
     input.signal?.throwIfAborted()
     const target = await resolve(workspace.root, input.filePath, input.allowedPaths,
-      workspace.roots, workspace.grantRoot, input.allowOutsideWorkspace)
+      roots, workspace.grantRoot, input.allowOutsideWorkspace)
     assertFileMutationAccess(input, target)
+    await assertFileContentAccess(input, target)
     assertPersonalScope(input.workspace, target.absolutePath)
     return target
   }
@@ -281,6 +291,7 @@ async function previewWorkspaceDiffImpl(
         workspace.grantRoot,
       )
       assertPersonalScope(input.workspace, target.absolutePath)
+      await assertFileContentAccess(input, target)
       const previousContent = await readOptionalEditSnapshot(
         target.absolutePath,
       )
@@ -308,6 +319,7 @@ async function previewWorkspaceDiffImpl(
         workspace.grantRoot,
       )
       assertPersonalScope(input.workspace, target.absolutePath)
+      await assertFileContentAccess(input, target)
       const previousContent = await readOptionalEditSnapshot(
         target.absolutePath,
       )
@@ -336,21 +348,21 @@ type WorkspaceCommand = {
   cwd?: string
   allowedPaths?: string[]
   timeout?: number
+  allowSandboxNetworkAccess?: boolean
   signal?: AbortSignal
 }
 
 async function resolveWorkspaceCommand(input: WorkspaceCommand) {
   const directory = await resolveShellDirectory(input)
   const command = input.workspace
-    ? await resolveShellCommand({ ...input, workspace: input.workspace },
-      !!windowsDockerFallback())
+    ? await resolveShellCommand({ ...input, workspace: input.workspace })
     : input.command
   const roots = input.workspace
     ? await workspaceRoots(input.sessionId, input.workspace)
     : directory.roots
   const authority = await sandboxDirectoryScope(input, directory)
   const scopes = shellWriteScopes(
-    [...roots, directory.cwd],
+    roots,
     directory.environment,
     authority.grantedPaths,
   )
@@ -385,19 +397,15 @@ async function runWorkspaceCommandImpl(input: WorkspaceCommand) {
         throw new Error('Shell workspace changed while waiting to launch')
       }
     },
-  }, async ({ trackJob, publish }) => {
-    const result = await runCommand({
-      command,
-      cwd,
-      timeoutSeconds: input.timeout ?? 30,
-      signal: input.signal,
-      environment,
-      prepared: job.prepared,
-      trackJob,
-    })
-    if (result.exitCode === 0 && !input.signal?.aborted) await publish?.()
-    return result
-  })
+  }, ({ trackJob }) => runCommand({
+    command,
+    cwd,
+    timeoutSeconds: input.timeout ?? 30,
+    signal: input.signal,
+    environment,
+    prepared: job?.prepared,
+    trackJob,
+  }))
 }
 
 export async function resolveExistingFile(

@@ -10,8 +10,16 @@ export type PipelineEngine = {
 export const MIXED_PIPELINE_VERSION = 1
 export const SHELL_STAGE_DIAGNOSTICS_VERSION = 1
 
+export type SandboxAvailability =
+  | { status: 'available' }
+  | { status: 'unsupported' | 'unavailable'; detail: string }
+
 export type SandboxLaunchCheck =
-  | { ready: true }
+  | {
+    ready: true
+    cwd?: string
+    sensitivePaths?: string[]
+  }
   | { ready: false; scopeError?: string }
 
 export type PtyMode = 'pty' | 'script' | 'pipe'
@@ -32,14 +40,11 @@ export type StartShellJobInput = {
   revision?: number
   authority?: string
   grantedPaths?: string[]
-  projectRoots?: string[]
   readOnlyWorkspace?: true
   sandbox?: true
-  allowSandboxNetworkAccess?: true
+  allowSandboxNetworkAccess?: boolean
   mixedPipelinePrefixes?: string[]
   trackShellStages?: true
-  /** An explicit one-time directory grant for this launch. */
-  oneTimeCwd?: string
   command: string
   cwd: string
   environment?: {

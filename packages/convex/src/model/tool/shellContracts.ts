@@ -23,7 +23,7 @@ export type ShellJobInput = {
   sandbox?: boolean
   cwd?: string
   cmd: string
-  /** Display-only summary of what the command does. */
+  /** Summary of the command, including the reason for any host request. */
   desc?: string
   wait?: number
 }
@@ -53,7 +53,7 @@ export type ShellJobOptions = {
   sandbox?: true
   mixedPipelinePrefixes?: string[]
   trackShellStages?: true
-  oneTimeCwd?: string
+  sensitivePaths?: string[]
   hostReview?: string
   abortSignal?: AbortSignal
   bindSessionDir?: true
