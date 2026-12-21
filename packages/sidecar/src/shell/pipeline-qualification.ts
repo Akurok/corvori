@@ -101,7 +101,8 @@ export async function qualifiedPipelineEngines(shell?: string) {
     let checked = qualifications.get(engine)
     if (!checked) {
       checked = qualify(engine).catch((error: unknown) => {
-        qualifications.delete(engine)
+        // An incompatible engine must not block every subsequent shell lookup.
+        setTimeout(() => qualifications.delete(engine), 60_000).unref()
         console.warn('Pipeline qualification failed', engine.name,
           error instanceof Error
             ? error.message.slice(0, 2200)
