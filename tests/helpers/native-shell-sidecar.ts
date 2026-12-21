@@ -29,7 +29,7 @@ export async function nativeShellSidecar(
       ...(process.platform === 'win32' && {
         ProgramFiles: process.env.ProgramFiles,
         SystemRoot: process.env.SystemRoot,
-        LOCALAPPDATA: join(home, 'AppData', 'Local'),
+        LOCALAPPDATA: process.env.LOCALAPPDATA,
         USERPROFILE: home,
         TEMP: process.env.TEMP,
         TMP: process.env.TMP,

@@ -11,5 +11,6 @@ if (availability.status === 'available') {
   console.log(JSON.stringify({ version: 1, backend, probe: 'passed', availability }))
 } else {
   console.error(availability.detail)
-  process.exitCode = 1
+  // Distinguish a missing platform API from a broken sandbox installation.
+  process.exitCode = availability.status === 'unsupported' ? 78 : 1
 }

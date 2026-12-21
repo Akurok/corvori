@@ -77,14 +77,26 @@ jobs:
             brew install fish
           fi
       - name: Verify packaged sandbox startup
+        id: sandbox
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
-        run: node .data/build/sidecar/sandbox-check.js packages/sidecar/vendor
+        shell: bash
+        run: |
+          status=0
+          node .data/build/sidecar/sandbox-check.js || status=$?
+          if [[ "$status" == 78 && '${{ inputs.os }}' == windows-latest ]]; then
+            echo "::notice::Windows Server lacks BaseContainer. Checking unsupported-host behavior."
+            echo "unsupported=true" >> "$GITHUB_OUTPUT"
+            bun --no-env-file test --path-ignore-patterns '**/browser/**' ./tests/features/shell/sandbox-unavailable.test.ts
+          else
+            exit "$status"
+          fi
       - name: Select a native Python runtime for Windows qualification
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.sandbox.outputs.unsupported != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.13'
       - name: Verify workspace execution and denial attribution
+        if: steps.sandbox.outputs.unsupported != 'true'
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
         run: node .data/native/probe.js
       - name: Compare PowerShell pipeline values with the selected engine
@@ -94,6 +106,7 @@ jobs:
           $env:NODE_BINARY = (Get-Command node.exe).Source
           bun --no-env-file test --timeout 30000 --path-ignore-patterns '**/browser/**' ./tests/features/shell/powershell-pipeline.test.ts
       - name: Verify mixed pipelines and shell access requests
+        if: steps.sandbox.outputs.unsupported != 'true'
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
         env:
           CORVORI_NATIVE_TEST: '1'

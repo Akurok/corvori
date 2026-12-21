@@ -15,8 +15,9 @@ const root = await realpath(await mkdtemp(join(tmpdir(), 'corvori-native-')))
 const workspace = join(root, 'workspace')
 const outside = join(root, 'outside')
 const home = join(root, 'home')
+// MXC builds its temporary directory from the host LOCALAPPDATA.
 const cache = windows
-  ? join(home, 'AppData', 'Local', 'ms-playwright')
+  ? join(home, '.bun', 'install', 'cache')
   : process.platform === 'darwin'
   ? join(home, 'Library', 'Caches')
   : join(home, '.custom-cache')
@@ -35,7 +36,6 @@ async function run(command) {
 try {
   process.env.HOME = home
   process.env.USERPROFILE = home
-  process.env.LOCALAPPDATA = join(home, 'AppData', 'Local')
   process.env.XDG_CACHE_HOME = cache
   await Promise.all([
     mkdir(workspace),
