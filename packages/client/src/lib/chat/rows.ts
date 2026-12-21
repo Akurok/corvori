@@ -278,7 +278,7 @@ export function buildRows(
     }
 
     // Summaries and other typed messages never join a sender group
-    const senderKey = messageSenderKey(message, meta)
+    const senderKey = messageSenderKey(message, meta, previousSenderKey)
     const grouped = groupBySender && senderKey !== null && senderKey === previousSenderKey
     previousSenderKey = senderKey
 

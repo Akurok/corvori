@@ -2,7 +2,7 @@ import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
 
 import { isPendingMessage } from './messages'
-import { isShellReportPart } from './parts'
+import { isShellReportPart, isSubagentReportPart } from './parts'
 import type { MessageRow } from './rows'
 import type { MessageRecord, PartMetadata } from './types'
 
@@ -34,14 +34,29 @@ export function isTranscriptDividerRow(row?: MessageRow) {
   return row?.kind === 'context-reset' || row?.kind === 'presence'
 }
 
+/** A report is an input to the parent turn and an inline event in its transcript. */
+function joinsAssistantGroup(
+  message: UIMessage,
+  record: MessageRecord | undefined,
+  previousKey: string | null,
+) {
+  return previousKey?.startsWith('assistant:agent:')
+    && message.role === 'user'
+    && record?.sender?.type === 'agent'
+    && message.parts.length === 1
+    && isSubagentReportPart(message.parts[0])
+}
+
 /** Identifies messages that can share a sender header. */
 export function messageSenderKey(
   message: UIMessage,
   record: MessageRecord | undefined,
+  previousKey: string | null = null,
 ): string | null {
   if (!record?.sender || record.type) return null
   // Keep the recall control with the reply that used those excerpts.
   if (record.metadata?.recalledMemories?.length) return null
+  if (joinsAssistantGroup(message, record, previousKey)) return previousKey
   const role = messageDisplayRole(message, record)
   const name = role === 'system' ? null : toDisplayName(record.senderName)
   return `${role}:${record.sender.type}:${record.sender.id}:${name ?? ''}`
@@ -109,7 +124,7 @@ export function senderGroupFooters({
     if (isTranscriptDivider(record)) previousKey = null
     if (record?.hidden) continue
 
-    const key = messageSenderKey(message, record)
+    const key = messageSenderKey(message, record, previousKey)
     const grouped = groupBySender && key !== null && key === previousKey
     if (!grouped) {
       finishGroup()
@@ -122,7 +137,8 @@ export function senderGroupFooters({
     }
     previousKey = key
     tailId = id
-    if (!isAgentShellReport(message, record)) {
+    const inlineReport = grouped && joinsAssistantGroup(message, record, key)
+    if (!inlineReport && !isAgentShellReport(message, record)) {
       ownerId = id
       ownerMessage = message
       ownerRecord = record

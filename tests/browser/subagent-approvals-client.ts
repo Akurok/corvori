@@ -309,14 +309,27 @@ function launchTranscript() {
     status: 'complete',
     text: 'Finished',
   }
-  const parts = [launch, second, { type: 'text', text: 'One more check' }, failed]
-  return [parts, [report]].map((content, index) => ({
-    ...historyMessages('parent')[index],
-    role: 'assistant',
-    sender: { type: 'agent', id: 'agent' },
-    senderName: 'Writer',
-    segments: [{ segmentIndex: 0, parts: content, sizeBytes: 100 }],
-  }))
+  const read = {
+    type: 'tool-read_file',
+    toolCallId: 'read',
+    state: 'output-available',
+    input: { path: 'handler.ts' },
+    output: 'Contents',
+  }
+  const parts = [launch, second, { type: 'text', text: 'One more check' }, failed, read]
+  const note = { type: 'text', text: 'Mode updated.' }
+  const reply = { type: 'text', text: 'The task is complete.' }
+  return [parts, [report], [note], [reply]].map((content, index) => {
+    const isReport = index === 1
+    return {
+      ...historyMessages('parent')[index],
+      role: isReport ? 'user' : 'assistant',
+      sender: { type: 'agent', id: isReport ? 'explore-agent' : 'agent' },
+      senderName: isReport ? 'Explore' : 'Writer',
+      ...(index === 2 && { hidden: true, type: 'mode' }),
+      segments: [{ segmentIndex: 0, parts: content, sizeBytes: 100 }],
+    }
+  })
 }
 
 function historyMessages(sessionId: string) {

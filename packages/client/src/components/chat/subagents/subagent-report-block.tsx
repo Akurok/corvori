@@ -20,9 +20,11 @@ export function SubagentReportBlock({ part }: { part: SubagentReportPart }) {
       label={
         <span className='flex min-w-0 items-center gap-2'>
           <span className='truncate'>Report from {title}</span>
-          <span className='shrink-0 font-mono text-[10px] uppercase'>
-            {part.status === 'complete' ? 'Done' : part.status}
-          </span>
+          {part.status !== 'complete' && (
+            <span className='shrink-0 font-mono text-[10px] uppercase'>
+              {part.status}
+            </span>
+          )}
           <ExternalLinkIcon className='size-3 shrink-0' />
         </span>
       }

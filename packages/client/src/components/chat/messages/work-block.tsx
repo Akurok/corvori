@@ -129,10 +129,10 @@ export function WorkBlock({
       isOpen={expanded}
       aria-label={`${expanded ? 'Collapse' : 'Expand'} work: ${labelText}`}
       onClick={toggle}
-      className='chat-summary-row bg-m3-surface-container-low -mx-1 rounded-lg border'
+      className='chat-summary-row bg-m3-surface-container-low rounded-lg border'
       labelRef={labelRef}
       labelClassName={cn(
-        'px-1 motion-safe:transition-opacity motion-safe:ease-linear',
+        'motion-safe:transition-opacity motion-safe:ease-linear',
         shimmer && !revealing && 'motion-safe:text-shimmer',
         fading
           ? 'motion-safe:opacity-0 motion-safe:duration-180'
