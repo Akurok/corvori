@@ -48,7 +48,8 @@ export async function prepareChanges(
     sessionId: session.parent?.sessionId ?? session._id,
     streamId: stream._id,
     groupId,
-    root: !session.parent,
+    // A user-started child turn owns an independent checkpoint.
+    root: !stream.changeGroupId,
     agentId: stream.agentId,
     messageId: message._id,
     version: message.selectedVersion,
@@ -134,21 +135,11 @@ export async function finishContext(
   const row = await ctx.db.get(args.changeSetId)
   if (!row) return null
 
-  const children = await ctx.db
-    .query('sessions')
-    .withIndex('by_parentSessionId', (q) => q.eq('parent.sessionId', row.sessionId))
+  const streams = await ctx.db
+    .query('streams')
+    .withIndex('by_changeGroupId', q => q.eq('changeGroupId', row.groupId))
     .collect()
-
-  const pending: string[] = []
-  for (const child of children) {
-    if (String(child.parent?.streamId) !== row.groupId) continue
-    const streams = await ctx.db
-      .query('streams')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', child._id))
-      .collect()
-    pending.push(...streams.map((stream) => String(stream._id)))
-  }
-
+  const pending = streams.map(stream => String(stream._id))
   return { row, pending }
 }
 

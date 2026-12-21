@@ -2,7 +2,7 @@ import type { wrapCommandWithSandboxMacOS } from '@anthropic-ai/sandbox-runtime/
 import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
 import { execFile } from 'node:child_process'
 import { accessSync, constants, existsSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -72,6 +72,34 @@ type PreviewPolicy = Parameters<typeof wrapCommandWithSandboxMacOS>[0] & {
   writeExceptions: string[]
 }
 
+let developerGit: Promise<string | undefined> | undefined
+
+async function findDeveloperGit() {
+  const result = await execute('/usr/bin/xcrun', ['--find', 'git'], {
+    cwd: '/',
+    env: { PATH: '/usr/bin:/bin' },
+    timeout: 2000,
+  }).catch(() => undefined)
+  const git = result?.stdout.trim()
+  if (git?.startsWith('/') && git !== '/usr/bin/git') return git
+}
+
+/** Skip Apple's cache-writing Git shim without shadowing earlier PATH entries. */
+async function prepareMacGit(temporary: string, env: NodeJS.ProcessEnv) {
+  const paths = env.PATH?.split(':') ?? []
+  const system = paths.indexOf('/usr/bin')
+  if (system < 0) return
+  const git = await (developerGit ??= findDeveloperGit())
+  if (!git) return
+
+  const bin = join(temporary, 'bin')
+  await mkdir(bin)
+  await symlink(git, join(bin, 'git'))
+  paths.splice(system, 0, bin)
+  env.PATH = paths.join(':')
+  return bin
+}
+
 export async function macosPreview(
   policy: PreviewPolicy,
   temporary: string,
@@ -79,6 +107,8 @@ export async function macosPreview(
   env: NodeJS.ProcessEnv,
   cwd: string,
 ): Promise<PreparedShell> {
+  const gitBin = await prepareMacGit(temporary, env)
+  if (gitBin) policy.readConfig?.literalAllowWithinDeny?.push(gitBin)
   const file = join(temporary, 'policy.json')
   await writeFile(file, JSON.stringify(policy), { mode: 0o600 })
   const { stdout } = await execute(runtime, [macosWorker(), file], {

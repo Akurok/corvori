@@ -319,6 +319,7 @@ const isTurnTool = (name: string) =>
   name === ToolNames.ASK_TOOL_NAME
   || name === ToolNames.YIELD_TOOL_NAME
   || name === ToolNames.TASK_TOOL_NAME
+  || name === ToolNames.SEND_MESSAGE_TOOL_NAME
   || name === ToolNames.SLEEP_TOOL_NAME
 
 async function runTurnTool(

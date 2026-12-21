@@ -7,7 +7,7 @@ import { providerToolName } from '@cv/convex/model/tool/manifest'
 import { liveToolRuntime, type SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellApprovalPolicy } from '@cv/convex/model/tool/shellApproval'
 import { createShellOutputTool, createShellTool } from '@cv/convex/model/tool/shellTools'
-import { createTaskTool } from '@cv/convex/model/tool/task'
+import { createSendMessageTool, createTaskTool } from '@cv/convex/model/tool/task'
 import { directMcpExecutionName } from '@cv/core/mcp-tool-selection'
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions } from '@cv/core/utils/ask'
@@ -150,9 +150,15 @@ test('direct questions and tasks remain pending for Corvori to handle', async ()
   const delegated = await run(
     await runtimeFor({ task: await createTaskTool('- Explore') }),
     'task',
-    { agent_name: 'Explore', prompt: 'Inspect code' },
+    { agent_name: 'Explore', title: 'Inspect code', prompt: 'Inspect code' },
   )
   expect(hasPendingTaskParts(delegated.message.parts)).toBe(true)
+  const sent = await run(
+    await runtimeFor({ send_message: await createSendMessageTool() }),
+    'send_message',
+    { task: 'Inspect code', message: 'Check the handler too' },
+  )
+  expect(hasPendingTaskParts(sent.message.parts)).toBe(true)
   expect(asked.request.tools?.map((entry) => entry.name)).toEqual([
     'ask',
     'task',
@@ -210,7 +216,7 @@ test('advertises and validates the renamed shell arguments for direct calls', as
     'cmd',
     'cwd',
     'desc',
-    'sandbox',
+    'escalate',
     'wait',
   ])
   expect(Object.keys(output.inputSchema.properties ?? {}).sort()).toEqual([
@@ -333,11 +339,9 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
   const runtime = await runtimeFor({
     read_file: tool({ inputSchema: z.strictObject({ path: z.string() }) }),
   })
+  const description = `${'Write a file. '.repeat(20)}\nPass its new contents.`
   const live = await runtimeFor({
-    write_file: tool({
-      description: 'Write a file\nPass its new contents.',
-      inputSchema: jsonSchema(schema),
-    }),
+    write_file: tool({ description, inputSchema: jsonSchema(schema) }),
   })
   runtime.refreshLiveTools = async () => live
 
@@ -347,7 +351,7 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
   expect(list.message.parts).toContainEqual(expect.objectContaining({
     type: 'tool-list',
     state: 'output-available',
-    output: [{ name: 'write_file', description: 'Write a file' }],
+    output: [{ name: 'write_file', description }],
   }))
 
   const info = await run(runtime, 'info', { name: 'write_file' })
@@ -358,7 +362,7 @@ test('direct discovery reads live tools beyond the frozen provider list', async 
   expect(result.state).toBe('output-available')
   expect(JSON.parse(result.output)).toEqual({
     name: 'write_file',
-    description: 'Write a file\nPass its new contents.',
+    description,
     inputSchema: schema,
   })
   expect(() => convexToJson(info.message.parts as Value)).not.toThrow()

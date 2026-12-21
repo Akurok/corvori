@@ -294,6 +294,7 @@ export default defineSchema({
     .index('by_agentId', ['agentId']),
 
   streams: defineTable(V.streamSchema)
+    .index('by_changeGroupId', ['changeGroupId'])
     .index('by_sessionId', ['sessionId'])
     .index('by_leaseExpiresAt', ['leaseExpiresAt'])
     .index('by_agentId', ['agentId'])

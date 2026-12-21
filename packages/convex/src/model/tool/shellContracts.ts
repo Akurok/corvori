@@ -20,6 +20,8 @@ export type ShellJobContext = {
 }
 
 export type ShellJobInput = {
+  escalate?: true
+  /** @deprecated Only for previously recorded calls, excluded from new tool input. */
   sandbox?: boolean
   cwd?: string
   cmd: string

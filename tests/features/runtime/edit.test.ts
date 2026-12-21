@@ -155,6 +155,38 @@ describe('workspace edit helper', () => {
       )
     ).toThrow('Found 2 occurrences of the text in dup.ts.')
   })
+
+  test('maps fuzzy and exact edits back to the untouched source', () => {
+    const source = 'keep “α” — ①  \nﬀ “x”  \nlast = 1\n'
+    const edits = [
+      { oldText: 'last = 1', newText: 'last = 2' },
+      { oldText: '"x"', newText: '"y"' },
+    ]
+    expect(applyEdits(source, edits, 'mixed')).toBe(
+      'keep “α” — ①  \nﬀ "y"  \nlast = 2\n',
+    )
+    expect(applyEdits(source, [
+      { oldText: 'ff "x"\r\nlast', newText: 'next' },
+    ], 'mixed')).toBe('keep “α” — ①  \nnext = 1\n')
+  })
+
+  test('rejects ambiguous or missing whitespace without inserting text', () => {
+    const edit = [{ oldText: '  ', newText: 'X' }]
+    expect(() => applyEdits('abc', edit, 'file')).toThrow('Could not find')
+    expect(() => applyEdits('x  x  ', edit, 'file')).toThrow('Found 2')
+    expect(applyEdits('a  b', edit, 'file')).toBe('aXb')
+    expect(() => applyEdits('foobar', [{ oldText: 'foo ', newText: 'x' }], 'file'))
+      .toThrow('Could not find')
+  })
+
+  test('counts overlapping matches and refuses partial Unicode expansions', () => {
+    const edit = [{ oldText: 'aa', newText: 'b' }]
+    expect(() => applyEdits('aaa', edit, 'file')).toThrow('Found 2')
+    expect(() => applyEdits('ａaａ', edit, 'file')).toThrow('Found 2')
+    expect(() => applyEdits('aﬁb', [{ oldText: 'i', newText: 'X' }], 'file')).toThrow(
+      'Could not find',
+    )
+  })
 })
 
 describe('isUnchangedWrite', () => {

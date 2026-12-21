@@ -107,7 +107,7 @@ async function hostRequest(
   const exactKey = await exactShellKey(command, shell)
   for (const part of fixture.content.parts) {
     Object.assign(part, {
-      input: { ...part.input, cmd: command, sandbox: false },
+      input: { ...part.input, cmd: command, escalate: true },
       approvalHostReview: {
         shell,
         exactKey,

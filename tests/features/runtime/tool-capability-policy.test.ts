@@ -73,5 +73,5 @@ test('mode and delegation policy follow live selections and respect privilege ch
       agent as never,
       'owner' as never,
     ),
-  ).toEqual(['task'])
+  ).toEqual(['task', 'send_message'])
 })

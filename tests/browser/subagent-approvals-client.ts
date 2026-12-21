@@ -9,6 +9,7 @@ import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
+const showLaunches = new URLSearchParams(location.search).has('launches')
 const pathOverlap = new URLSearchParams(location.search).has('pathOverlap')
 const sessionApprovalPaths = new URLSearchParams(location.search).has(
   'sessionApprovalPaths',
@@ -71,7 +72,7 @@ const part = (id: string): Part => ({
       : `git push origin ${id}`,
     ...(combinedApproval && { cwd: '/work/outside' }),
     ...(sessionApprovalPaths && { cwd: sessionRoot }),
-    ...(hostRequest && { sandbox: false, desc: 'Download Electron' }),
+    ...(hostRequest && { escalate: true, desc: 'Download Electron' }),
   },
   state: 'approval-requested',
   approval: { id },
@@ -258,6 +259,7 @@ function messageWindow(sessionId: string) {
   return {
     page: [
       ...history,
+      ...(showLaunches && sessionId === 'parent' ? launchTranscript() : []),
       ...page,
       ...sent.filter((message) => message.sessionId === sessionId),
     ],
@@ -265,6 +267,48 @@ function messageWindow(sessionId: string) {
     hasNewer: false,
     atTail: true,
   }
+}
+
+function launchTranscript() {
+  const title = 'Explore task'
+  const launch = {
+    type: 'tool-task',
+    toolCallId: 'first',
+    state: 'output-available',
+    input: { title, agent_name: 'Explore', prompt: 'Check the handler' },
+    subagentSessionId: 'child',
+    subagentTitle: title,
+    output: 'Started',
+  }
+  const second = {
+    ...launch,
+    toolCallId: 'second',
+    subagentSessionId: 'sibling',
+    subagentTitle: title + ' (2)',
+  }
+  const failed = {
+    type: 'tool-task',
+    toolCallId: 'missing',
+    input: { title: 'Review errors' },
+    state: 'output-error',
+    errorText: 'Agent unavailable',
+  }
+  const report = {
+    type: 'subagent-report',
+    title,
+    agentName: 'Explore',
+    sessionId: 'child',
+    status: 'complete',
+    text: 'Finished',
+  }
+  const parts = [launch, second, { type: 'text', text: 'One more check' }, failed]
+  return [parts, [report]].map((content, index) => ({
+    ...historyMessages('parent')[index],
+    role: 'assistant',
+    sender: { type: 'agent', id: 'agent' },
+    senderName: 'Writer',
+    segments: [{ segmentIndex: 0, parts: content, sizeBytes: 100 }],
+  }))
 }
 
 function historyMessages(sessionId: string) {
@@ -322,11 +366,20 @@ function query(name: string, args: Record<string, unknown>) {
     const userOnly = new URLSearchParams(location.search).has('userOnly')
     return userOnly ? [] : [{ _id: 'agent', name: 'Writer' }]
   }
+  const title = sessionId === 'sibling' ? 'Explore task (2)' : 'Explore task'
+  if (name === 'subagents:watch') {
+    return {
+      title,
+      status: sessionId === 'sibling' ? 'awaiting_approval' : null,
+      tokens: 4800,
+      agent: { name: 'Explore' },
+    }
+  }
   if (name === 'sessions:get') {
     return {
       _id: sessionId,
       ownerId: 'owner',
-      title: sessionId === 'parent' ? 'Parent' : 'Explore task',
+      title: sessionId === 'parent' ? 'Parent' : title,
       ...(sessionId !== 'parent' ? { parent: { sessionId: 'parent' } } : {}),
     }
   }

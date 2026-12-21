@@ -163,8 +163,19 @@ export function markdownEditorProps({
     handlePaste: (view, event, slice) => {
       if (plainTextPastes.delete(slice)) return pastePlainText(view, event, slice)
       if (handlePaste?.(view, event, slice)) return true
+      // The text fallback can turn HTML list indentation into Markdown code.
+      if (containsList(slice)) return false
       const { editor } = view.dom as HTMLElement & { editor?: Editor }
       return editor ? pasteMarkdownText(editor, event) : false
     },
   }
+}
+
+function containsList(slice: Slice): boolean {
+  let found = false
+  slice.content.descendants(({ type }) => {
+    if (type.name === 'bulletList' || type.name === 'orderedList') found = true
+    return !found
+  })
+  return found
 }

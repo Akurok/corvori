@@ -262,7 +262,7 @@ export function registerMixedPipelineTests(
         cmd: 'node mixed-filter.cjs < input.txt',
         cwd: sandbox,
         desc: 'Write the external fixture',
-        sandbox: false,
+        escalate: true as const,
       }
       await writeFile(join(sandbox, 'input.txt'), 'saved input\n')
       const call = 'mixed-host-approved'

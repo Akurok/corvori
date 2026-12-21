@@ -17,7 +17,7 @@ export function shellPolicyNote(
     return 'Plan mode requires a read-only shell sandbox.'
   }
   if (policy.unrestricted || policy.status === 'unsupported') {
-    return 'Sandboxing is off. An explicit sandbox: false still requires fresh approval.'
+    return 'Sandboxing is off. Explicit escalation still requires fresh approval.'
   }
   if (!policy.available) {
     return 'The workspace shell sandbox is temporarily unavailable. Sandboxed jobs cannot start.'

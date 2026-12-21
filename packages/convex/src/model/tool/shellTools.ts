@@ -19,7 +19,7 @@ import type { McpOperationContext } from './mcpOperation'
 import { resolveScopedArguments } from './scopedArguments'
 import { executeShellJob, executeShellOutput, killShell, type ShellJobInput, type ShellOutputInput, shellToModelOutput } from './shell'
 import { authorizeShellAccess, hasReviewableTargets, shellAccessReview } from './shellAccessReview'
-import { killShellFields, shellFields, shellOutputFields, shellSandboxField } from './shellFields'
+import { killShellFields, shellFields, shellOutputFields } from './shellFields'
 import { createHostShellLaunch } from './shellHostLaunch'
 import { ShellSandboxScopeError, workspaceSandbox } from './shellLaunchPolicy'
 import { shouldBindSessionDir } from './shellSessionDir'
@@ -203,11 +203,10 @@ export async function createShellTool(
   }
 
   const description = shellToolDescription(context.shell)
-  const fields = { ...shellFields, sandbox: shellSandboxField }
 
   return tool<ShellJobInput, ShellToolOutput, never>({
     description,
-    inputSchema: z.preprocess(normalizeToolDescription, z.strictObject(fields)),
+    inputSchema: z.preprocess(normalizeToolDescription, z.strictObject(shellFields)),
     needsApproval: async (input, execution) => {
       const id = execution?.toolCallId ?? ''
       const aliases = await checkAliases(input, id)

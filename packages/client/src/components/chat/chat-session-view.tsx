@@ -95,7 +95,6 @@ export function ChatSessionView({
   const session = useActiveSession()
   const sessionId = session?._id ?? activeSessionId ?? undefined
   const linkedAgents = useLinkedAgents()
-  // Sub-agent sessions expose approvals and navigation instead of a composer.
   const subagentParent = session?.parent
 
   // Composer
@@ -229,7 +228,8 @@ export function ChatSessionView({
   })
 
   const answer = useAnswerReview(session?._id, !subagentParent && awaitingAnswer)
-  const canShowAnswer = !answer.hidden && !review.showApproval && !isEditing && !searchOpen
+  const canShowAnswer = !answer.hidden && !review.showApproval && !isEditing
+    && !searchOpen
   const answerRequest = canShowAnswer ? answer.request : undefined
   const showInteractionPicker = review.showApproval || Boolean(answerRequest)
   const showDock = composerDocked
@@ -238,13 +238,15 @@ export function ChatSessionView({
   const showToolbar = !isAtBottom || isEditing
   const reviewKind = answer.hidden
     ? 'answer'
-    : review.showReviewButton ? 'approval' : undefined
+    : review.showReviewButton
+    ? 'approval'
+    : undefined
   const inlineReview = !review.fullscreen && !isEditing ? reviewKind : undefined
   const reviewInDock = inlineReview && showDock && !showInteractionPicker
 
   const restoreComposerFocus = useRestoreShellFocus({
     composerRef,
-    available: !subagentParent && !isEditing && !searchOpen && !showInteractionPicker,
+    available: !isEditing && !searchOpen && !showInteractionPicker,
     dockVisible: showDock,
     revealComposer: revealComposerForFocus,
     sessionId,
@@ -336,10 +338,6 @@ export function ChatSessionView({
       pendingFocusRef.current = true
     }
   }, [onStop, showDock, showInteractionPicker])
-
-  const handleFollowToBottom = useCallback(() => {
-    messageListRef.current?.followToBottom()
-  }, [])
 
   const toolbar: ChatToolbarProps = useMemo(
     () => ({
@@ -477,8 +475,8 @@ export function ChatSessionView({
             dock={
               <ChatDock
                 width={dockWidth}
-                hidden={!subagentParent && (isEditing || !showDock)}
-                inert={!subagentParent && isEditing}
+                hidden={isEditing || !showDock}
+                inert={isEditing}
                 onAlertHeightChange={setAlertHeight}
                 alert={
                   <ChatAlert
@@ -494,13 +492,22 @@ export function ChatSessionView({
                   />
                 }
               >
+                <DockWidgets
+                  ref={widgetsRef}
+                  className={cn(showInteractionPicker && 'hidden')}
+                  review={reviewInDock && reviewAction}
+                  toolbar={reviewInDock
+                    && showToolbar && (
+                    <ChatToolbar
+                      {...toolbar}
+                      className='pointer-events-auto ml-auto shrink-0'
+                    />
+                  )}
+                />
                 {subagentParent && (
                   <SubagentBanner
                     parent={subagentParent}
                     title={session?.title}
-                    status={status}
-                    onStop={onStop}
-                    onScrollToBottom={handleFollowToBottom}
                   />
                 )}
                 {review.showApproval && review.request && (
@@ -511,7 +518,7 @@ export function ChatSessionView({
                     focusOnOpen={review.focusOnOpen}
                     restoreFocusRef={composerRef}
                     onAbort={review.childApproval ? review.abortChild : handleAbort}
-                    onHide={subagentParent ? undefined : hideReview}
+                    onHide={hideReview}
                     viewportHeight={keyboardViewport.height}
                     className='pointer-events-auto w-full'
                   />
@@ -527,75 +534,59 @@ export function ChatSessionView({
                     className='pointer-events-auto w-full'
                   />
                 )}
-                {!subagentParent && (
-                  <>
-                    <DockWidgets
-                      ref={widgetsRef}
-                      className={cn(showInteractionPicker && 'hidden')}
-                      review={reviewInDock && reviewAction}
-                      toolbar={reviewInDock
-                        && showToolbar && (
-                        <ChatToolbar
-                          {...toolbar}
-                          className='pointer-events-auto ml-auto shrink-0'
-                        />
-                      )}
-                    />
-                    <ChatComposer
-                      onSubmit={handleSubmit}
-                      allowAttachmentEmbedding={hasActiveAgent || linkedAgents.length > 0}
-                      onTyping={notify}
-                      onStop={onStop}
-                      stopDisabled={isStopping}
-                      evaluatingPrompt={evaluating}
-                      onRunCommand={onRunCommand}
-                      onContinueAgent={onContinueAgent}
-                      canContinueAgent={hasActiveAgent && status === 'ready'}
-                      commandAvailability={commandAvailability}
-                      activeAgentName={activeAgentName}
-                      startContent={
-                        <ComposerToolbar
-                          fallbackAgent={activeAgentDisplay}
-                          mode={composerMode}
-                          approval={composerApproval}
-                        />
-                      }
+                <ChatComposer
+                  onSubmit={handleSubmit}
+                  allowAttachmentEmbedding={hasActiveAgent || linkedAgents.length > 0}
+                  onTyping={notify}
+                  onStop={onStop}
+                  stopDisabled={isStopping}
+                  evaluatingPrompt={evaluating}
+                  onRunCommand={onRunCommand}
+                  onContinueAgent={onContinueAgent}
+                  canContinueAgent={hasActiveAgent && status === 'ready'}
+                  commandAvailability={commandAvailability}
+                  activeAgentName={activeAgentName}
+                  startContent={
+                    <ComposerToolbar
+                      fallbackAgent={activeAgentDisplay}
                       mode={composerMode}
-                      onContentChange={handleContentChange}
-                      notice={
-                        <>
-                          {reviewKind && review.fullscreen && (
-                            <PickerReviewButton
-                              kind={reviewKind}
-                              onClick={openReview}
-                              className='order-first w-full px-4 pt-1'
-                            />
-                          )}
-                          {reply.targets && (
-                            <ComposerReply
-                              targets={reply.targets}
-                              onCancel={reply.cancel}
-                            />
-                          )}
-                        </>
-                      }
-                      status={status}
-                      inputRef={composerRef}
-                      focusOnMount={focusComposerOnMount ?? false}
-                      fileIndex={fileIndex}
-                      passiveSend={passiveSend}
-                      sendDisabled={sendDisabled}
-                      fileDropDisabled={isEditing || showInteractionPicker}
-                      shellAvailable={canApproveTools}
-                      draftKey={sessionId}
-                      className={cn(
-                        'w-full',
-                        showInteractionPicker && 'hidden',
-                      )}
-                      inert={!showDock || showInteractionPicker}
+                      approval={composerApproval}
                     />
-                  </>
-                )}
+                  }
+                  mode={composerMode}
+                  onContentChange={handleContentChange}
+                  notice={
+                    <>
+                      {reviewKind && review.fullscreen && (
+                        <PickerReviewButton
+                          kind={reviewKind}
+                          onClick={openReview}
+                          className='order-first w-full px-4 pt-1'
+                        />
+                      )}
+                      {reply.targets && (
+                        <ComposerReply
+                          targets={reply.targets}
+                          onCancel={reply.cancel}
+                        />
+                      )}
+                    </>
+                  }
+                  status={status}
+                  inputRef={composerRef}
+                  focusOnMount={focusComposerOnMount ?? false}
+                  fileIndex={fileIndex}
+                  passiveSend={passiveSend}
+                  sendDisabled={sendDisabled}
+                  fileDropDisabled={isEditing || showInteractionPicker}
+                  shellAvailable={canApproveTools}
+                  draftKey={sessionId}
+                  className={cn(
+                    'w-full',
+                    showInteractionPicker && 'hidden',
+                  )}
+                  inert={!showDock || showInteractionPicker}
+                />
               </ChatDock>
             }
           />

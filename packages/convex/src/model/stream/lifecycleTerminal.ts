@@ -26,7 +26,7 @@ import { clearStreamDeltasForStream } from './deltas'
 import { ownsExecution } from './execution'
 import { cleanUpOffloadedOutputs } from './lifecycleCleanup'
 import { killSessionJobs } from './lifecycleControl'
-import { reserveFollowUp, reserveHandOff } from './lifecycleReservations'
+import { earliestUnconsumedMessage, reserveFollowUp, reserveHandOff } from './lifecycleReservations'
 import { honorSoftStop } from './stop'
 import { restoreEmptyRetry } from './stoppedRetry'
 import { deliverChildReport } from './subagents'
@@ -118,21 +118,18 @@ export async function completeStream(
     return
   }
 
-  const compactionNeedsFollowUp = stream.command.kind === 'compact'
-    && stream.command.followUpAfterCompact
+  const invocation = stream.command.kind === 'invoke'
+  if (invocation || await isLatestRetry(ctx, stream, message)) {
+    await syncActivity(ctx, stream.sessionId, parts)
+    await scheduleTitle(ctx, stream.sessionId)
+  }
+
+  const checkUnread = stream.reportToParent
+    || (invocation && !stream.suppressFollowUp)
+    || (stream.command.kind === 'compact' && stream.command.followUpAfterCompact)
   let followUpReserved = compactionReserved
-  if (stream.command.kind === 'invoke') {
-    await syncActivity(ctx, stream.sessionId, parts)
-    await scheduleTitle(ctx, stream.sessionId)
-    if (!compactionReserved && !stream.suppressFollowUp) {
-      followUpReserved = await reserveFollowUp(ctx, stream)
-    }
-  } else if (compactionNeedsFollowUp) {
+  if (!compactionReserved && checkUnread) {
     followUpReserved = await reserveFollowUp(ctx, stream)
-  } else if (await isLatestRetry(ctx, stream, message)) {
-    // A retry of the newest message becomes the session's tail
-    await syncActivity(ctx, stream.sessionId, parts)
-    await scheduleTitle(ctx, stream.sessionId)
   }
 
   if (options?.handOff && !followUpReserved) {
@@ -140,15 +137,15 @@ export async function completeStream(
     followUpReserved = await reserveHandOff(ctx, stream, invokedBy)
   }
 
-  // A finished sub-agent turn reports back to its parent session
-  await deliverChildReport(ctx, stream, { kind: 'complete' })
-
-  const successor = stream.taskRunId && followUpReserved
+  const successor = (stream.taskRunId || stream.reportToParent) && followUpReserved
     ? await ctx.db
       .query('streams')
       .withIndex('by_sessionId', (q) => q.eq('sessionId', stream.sessionId))
       .first()
     : null
+  if (stream.reportToParent && !stream.suppressReport) {
+    await finishDelegation(ctx, stream, successor)
+  }
   const endsTask = stream.taskRunId && successor?.taskRunId !== stream.taskRunId
   if (endsTask || !followUpReserved) {
     // Retries may span segments, so preview the selected message version
@@ -175,6 +172,31 @@ export async function completeStream(
 
   // Scheduled, not inline: a bad command must not roll back this turn
   await scheduleCommandDrain(ctx, stream.sessionId)
+}
+
+// A summary alone owes no answer. Only transfer when the child still has input.
+async function finishDelegation(
+  ctx: MutationCtx,
+  stream: Doc<'streams'>,
+  successor: Doc<'streams'> | null,
+) {
+  const continues = successor?.command.kind !== 'compact'
+    || await earliestUnconsumedMessage(ctx, stream)
+  if (successor && continues) {
+    await ctx.db.patch(successor._id, {
+      reportToParent: true,
+      changeGroupId: stream.changeGroupId,
+      invokedBy: stream.invokedBy,
+    })
+    return
+  }
+  if (stream.command.kind === 'compact') {
+    await deliverChildReport(ctx, stream, {
+      kind: 'failed', message: 'Could not resume the task after compaction.',
+    })
+    return
+  }
+  await deliverChildReport(ctx, stream, { kind: 'complete' })
 }
 
 /** Gives any command that was waiting on this stream a chance to run. */
@@ -223,7 +245,6 @@ export async function failStream(
   if (stream.state.processingMessageId) {
     const row = await getProcessingSegmentRow(ctx, stream)
     if (row) {
-      // Task calls the turn never got to spawn can't report back
       const parts = finalizeMessageParts(
         settleAbandonedTaskParts(row.parts) ?? row.parts,
       )
@@ -284,12 +305,7 @@ export async function _finalizeStopped(
   if (!stream.state.processingMessageId) {
     await discardStream(ctx, streamId)
     await handleStreamEnd(ctx, stream, 'stopped')
-    if (
-      stream.command.kind === 'invoke'
-      && stream.command.skipThresholdCompaction
-    ) {
-      await deliverChildReport(ctx, stream, { kind: 'stopped' })
-    }
+    await deliverChildReport(ctx, stream, { kind: 'stopped' })
     await scheduleCommandDrain(ctx, stream.sessionId)
     return
   }
@@ -297,7 +313,6 @@ export async function _finalizeStopped(
   const processingMessageId = stream.state.processingMessageId
   const message = await ctx.db.get(processingMessageId)
   const row = await getProcessingSegmentRow(ctx, stream)
-  // Task calls the turn never got to spawn can't report back
   const rawParts = row?.parts ?? []
   const taskSettled = settleAbandonedTaskParts(rawParts) ?? rawParts
   const parts = finalizeMessageParts(

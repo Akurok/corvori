@@ -137,6 +137,30 @@ describe('previewWorkspaceDiff', () => {
     await rm(root, { recursive: true, force: true })
   })
 
+  test('fuzzy preview and write preserve unrelated text, BOM and CRLF', async () => {
+    const sessionId = 'preview-fuzzy'
+    const { root, workspaceId, workspace } = await boundWorkspace(sessionId)
+    const file = path.join(root, 'file.txt')
+    const original = '\uFEFFkeep ① —  \r\nvalue = “old”\r\n'
+    const input = {
+      sessionId,
+      workspaceId,
+      workspace,
+      filePath: 'file.txt',
+      edits: [{ oldText: '"old"', newText: '"new"' }],
+    }
+    try {
+      await writeFile(file, original)
+      const preview = await workspaceModule.previewWorkspaceDiff(input)
+      expect(await readFile(file, 'utf8')).toBe(original)
+      const result = await workspaceModule.editWorkspaceFile(input)
+      expect(result.diff).toBe(preview.diff)
+      expect(await readFile(file, 'utf8')).toBe(original.replace('“old”', '"new"'))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test('diffs new content against the existing file for a write', async () => {
     const { root, workspaceId, workspace } = await boundWorkspace('preview-write')
     await writeFile(path.join(root, 'greet.txt'), 'hello\nworld\n', 'utf-8')

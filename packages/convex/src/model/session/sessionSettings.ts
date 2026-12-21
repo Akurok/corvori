@@ -29,6 +29,9 @@ export async function update(
   }
 
   const session = await ctx.db.get(sessionId)
+  if (session?.parent && patch.title !== undefined && patch.title !== session.title) {
+    error('Sub-agent task names cannot be changed', 409)
+  }
 
   await ctx.db.patch(sessionId, {
     ...(typeof patch.title === 'string' ? { title: patch.title } : {}),

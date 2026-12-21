@@ -47,9 +47,9 @@ export const TOOL_CAPABILITIES = [
   {
     name: ToolNames.TASK_TOOL_NAME,
     label: 'Delegate tasks',
-    description: 'Delegate work to subagents.',
+    description: 'Launch and message subagents.',
     category: 'collaboration',
-    tools: [ToolNames.TASK_TOOL_NAME],
+    tools: [ToolNames.TASK_TOOL_NAME, ToolNames.SEND_MESSAGE_TOOL_NAME],
   },
   {
     name: ToolNames.YIELD_TOOL_NAME,

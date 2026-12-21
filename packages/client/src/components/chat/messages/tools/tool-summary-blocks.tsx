@@ -23,6 +23,19 @@ function completed({ part, forceError }: ToolRendererProps) {
   return !forceError && getToolStatus(part) === 'complete'
 }
 
+export function SendMessageBlock(props: ToolRendererProps) {
+  const input = parseOutputValue<{ task?: unknown; message?: unknown }>(props.part.input)
+  const task = nonblankText(input?.task)
+  const message = nonblankText(input?.message)
+  const action = completed(props) ? 'Sent message' : 'Send message'
+
+  return (
+    <ToolShell {...props} label={task ? `${action} to ${task}` : action}>
+      {message && <div className="text-xs whitespace-pre-wrap">{message}</div>}
+    </ToolShell>
+  )
+}
+
 export function SleepBlock(props: ToolRendererProps) {
   const input = parseOutputValue<{ seconds?: unknown }>(props.part.input)
   const seconds = typeof input?.seconds === 'number' ? input.seconds : undefined
