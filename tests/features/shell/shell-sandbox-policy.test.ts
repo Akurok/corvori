@@ -809,6 +809,8 @@ nativeSuite('native shell access approval', () => {
     await mkdir(session, { recursive: true })
     await mkdir(home, { recursive: true })
     await writeFile(join(home, 'notes'), 'agent fixture')
+    // Keep Node's package lookup inside the session's private boundary.
+    await writeFile(join(session, 'package.json'), '{"type":"commonjs"}')
     await writeFile(
       join(session, 'read.cjs'),
       "module.exports = require('node:fs').readFileSync",
