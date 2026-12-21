@@ -1,4 +1,4 @@
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
 import { sidecarBuildEntry } from '../sidecar'
 import type { RunnerConfig } from './config'
@@ -26,7 +26,7 @@ export async function startSidecar(
       PATH: config.userPath ?? process.env.PATH,
       CORVORI_MANAGED: '1',
       CORVORI_AUTH_DIR: config.authDir,
-      CORVORI_WORKER_DIR: resolve(root, 'build/sidecar'),
+      CORVORI_WORKER_DIR: dirname(entry),
       CHAT_DATA_DIR: config.dataDir,
       CHAT_SIDECAR_DATA_DIR: config.sidecarDataDir,
       SIDECAR_SECRET: config.sidecarSecret,

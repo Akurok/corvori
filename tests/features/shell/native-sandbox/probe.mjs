@@ -1,3 +1,4 @@
+/* global process, console */
 import { readJobDenials } from '@cv/sidecar/shell/sandbox/denials'
 import { prepareProbeCommand } from '@cv/sidecar/shell/sandbox/diagnostic-command'
 import assert from 'node:assert/strict'
