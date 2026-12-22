@@ -74,7 +74,7 @@ Models. Then create or edit an agent and select a model for it.
 
 Workspace tools require an admin user and a bound workspace. The first created
 user is automatically made an admin. \
-You can then disable signups if you wish in the profile's `.env.local` file:
+You can then disable signups if you wish via `.env.local`:
 
 ```sh
 DISABLE_SIGNUP=true
@@ -116,9 +116,8 @@ instance if you want to give your models access to the internet, see
 
 ### Maintenance
 
-Stop the server and back up the profile before pruning. Run `bun run prune`
-for the regular profile or `bun run prune --dev` for the checkout. Check the
-displayed target before proceeding.
+Run `bun run prune` if your data folder ever grows too large. Add `--dev` to run
+it on the checkout's `.data` folder.
 
 If you ever run into validation errors, you can temporarily disable schema
 validation by passing the flag `--no-schema-validation` to the `start.sh`

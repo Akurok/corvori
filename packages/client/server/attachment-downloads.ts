@@ -134,11 +134,11 @@ function downloadDisposition(filename: string) {
     const code = character.charCodeAt(0)
     const unsafe = code < 32 || code === 127 || '/\\'.includes(character)
     return unsafe ? '_' : character
-  })
-    .join('')
-    .trim()
+  }).join('').trim()
+
   const name = !cleaned || cleaned === '.' || cleaned === '..' ? 'attachment' : cleaned
   const ascii = name.replace(/[^ -~]|["%]/g, '_')
+
   const encoded = encodeURIComponent(name).replace(
     /[!'()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
