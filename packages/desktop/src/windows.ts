@@ -46,6 +46,11 @@ export function workspace(origin: string, bounds?: Electron.Rectangle, key?: str
     callback(false)
   )
   session.webRequest.onBeforeRequest((details, callback) => {
+    // Electron loads its bundled inspector in a separate WebContents.
+    const bundledDevTools = details.webContents?.getType() === 'remote'
+      && details.url.startsWith('devtools://devtools/bundled/')
+    if (bundledDevTools) return callback({ cancel: false })
+
     const main = details.resourceType === 'mainFrame'
     callback({
       cancel: key

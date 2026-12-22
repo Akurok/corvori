@@ -51,7 +51,7 @@ principles are important:
 - File size: ~300-500 lines max. Split if approaching ~500
 - Function size: ~30 lines max. Extract into helpers
 - If you're using relative paths with more than 2 dot segments, use a path alias instead
-- `index.ts` files should only ever be used as barrels
+- Do not use `index.ts`; existing barrels are deprecated so do not rely on them
 - Keep heavy exports out of barrels and lazy load when needed
 - Shared code/types go in the `core` package
 
@@ -138,6 +138,24 @@ principles are important:
    - The sidecar currently doesn't support hot-reloading. If you make changes to
      it, remind the user to restart it.
 
+<!-- BEGIN:convex-agent-rules -->
+
+## This is NOT the Convex you know
+
+<!-- prettier-ignore -->
+This version of Convex may differ from your training data: APIs, conventions and
+recommended components may all have changed. Before writing any Convex code,
+read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
+guide in `node_modules/convex/docs/`. They match the installed version.
+
+`node_modules/convex/docs/index.md` lists every page.
+
+`npx convex dev` adds this block back if it's removed, so commit it with your
+work.
+
+<!-- To turn this off, run npx convex ai-files disable. -->
+<!-- END:convex-agent-rules -->
+
 ## Testing
 
 - Choose tests by risk, not by the size or existence of a code change. Do not
@@ -170,20 +188,16 @@ principles are important:
 - Report what was tested and any relevant verification gaps. See
   [tests/README.md](tests/README.md) for ownership and focused commands.
 
-<!-- BEGIN:convex-agent-rules -->
+## Documentation
 
-## This is NOT the Convex you know
+Refrain from adding new docs or altering the contents of existing ones without
+the developer's explicit consent, especially when opening a PR. This rule does
+not apply to docs in the `tests/` folder, or the PROJECT_ANALYSIS.md file.
 
-<!-- prettier-ignore -->
-This version of Convex may differ from your training data: APIs, conventions and
-recommended components may all have changed. Before writing any Convex code,
-read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
-guide in `node_modules/convex/docs/`. They match the installed version.
-
-`node_modules/convex/docs/index.md` lists every page.
-
-`npx convex dev` adds this block back if it's removed, so commit it with your
-work.
-
-<!-- To turn this off, run npx convex ai-files disable. -->
-<!-- END:convex-agent-rules -->
+For agent-facing documentation and a thorough analysis of this project, maintain
+a PROJECT_ANALYSIS.md file and update it when making important changes that are
+worth documenting. However, this file is meant to hold information about Corvori
+exclusively, don't use it as your memory bank or to keep track of every little
+change you make. Keep the file concise and as a clean reference for other
+contributors so they can quickly understand the whole codebase, how the application
+is structured, and how it works by just reading the analysis file.

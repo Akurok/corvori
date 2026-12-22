@@ -106,7 +106,7 @@ async function start() {
     Menu.buildFromTemplate([
       { label: 'Corvori', submenu: menu },
       { role: 'editMenu' },
-      { role: 'viewMenu' },
+      viewMenu(),
     ]),
   )
   try {
@@ -126,6 +126,32 @@ async function start() {
   else if (saved.mode === 'remote' && destination) {
     await transition(() => connect(destination))
   } else show()
+}
+
+function viewMenu(): Electron.MenuItemConstructorOptions {
+  return {
+    label: 'View',
+    submenu: [
+      { role: 'reload' },
+      { role: 'forceReload' },
+      {
+        label: 'Toggle Developer Tools',
+        accelerator: process.platform === 'darwin' ? 'Alt+Command+I' : 'Ctrl+Shift+I',
+        click: (_, win) => {
+          if (!(win instanceof BrowserWindow)) return
+          const contents = win.webContents
+          if (contents.isDevToolsOpened()) contents.closeDevTools()
+          else contents.openDevTools({ mode: 'detach' })
+        },
+      },
+      { type: 'separator' },
+      { role: 'resetZoom' },
+      { role: 'zoomIn' },
+      { role: 'zoomOut' },
+      { type: 'separator' },
+      { role: 'togglefullscreen' },
+    ],
+  }
 }
 
 async function question(message: string, detail: string, action: string) {

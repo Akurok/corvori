@@ -1,5 +1,5 @@
 /* global process,window,console,Response,Event,AbortSignal,navigator,document */
-import { _electron as electron } from '@playwright/test'
+import { _electron as electron, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -78,6 +78,27 @@ async function checkTitlebar(view) {
   }
 }
 
+async function checkDevTools(app, page) {
+  const win = await app.browserWindow(page)
+  const id = await win.evaluate(win => win.id)
+  const viewport = () => page.evaluate(() => [window.innerWidth, window.innerHeight])
+  const before = await viewport()
+  try {
+    await app.evaluate(({ BrowserWindow, Menu }, id) => {
+      const win = BrowserWindow.fromId(id)
+      const view = Menu.getApplicationMenu().items.find(item => item.label === 'View')
+      const toggle = view.submenu.items.find(item => item.label === 'Toggle Developer Tools')
+      toggle.click({}, win, win.webContents)
+    }, id)
+    await expect.poll(() => win.evaluate(win => win.webContents.isDevToolsOpened()), {
+      timeout: 10000,
+    }).toBe(true)
+    assert.deepEqual(await viewport(), before)
+  } finally {
+    await win.evaluate(win => win.webContents.closeDevTools())
+  }
+}
+
 // The next launch also proves the interrupted runner released its ports.
 await interruptStartup()
 const home = await mkdtemp(join(tmpdir(), 'corvori-window-test-'))
@@ -107,6 +128,7 @@ try {
   })
   assert.equal(await remote.evaluate(() => typeof window.corvori), 'undefined')
   assert.equal(existsSync(join(home, 'data')), false)
+  await checkDevTools(app, remote)
   await app.evaluate(({ Menu }) =>
     Menu.getApplicationMenu().items[0].submenu.items[1].click()
   )
@@ -160,7 +182,7 @@ try {
     ),
     true,
   )
-  console.log('Desktop launch, login, bridge, reload and reopen passed.')
+  console.log('Desktop launch, DevTools, login, bridge, reload and reopen passed.')
 } finally {
   await app.close()
 }

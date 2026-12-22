@@ -7,6 +7,7 @@ import { extname, resolve, sep } from 'node:path'
 import { attachmentDownloadMiddleware } from './attachment-downloads'
 
 const root = resolve('dist')
+
 const {
   FRONTEND_HOST,
   FRONTEND_PORT,
@@ -14,11 +15,15 @@ const {
   CORVORI_PROOF,
   CORVORI_CONVEX_INTERNAL_URL,
 } = process.env
+
 const endpoints = JSON.parse(CORVORI_ENDPOINTS!)
 const script = JSON.stringify(endpoints).replaceAll('<', '\\u003c')
-const html = readFileSync(resolve(root, 'index.html'), 'utf8').replace('<head>',
-  () => `<head><script>window.corvoriEndpoints=${script}</script>`)
+
+const html = readFileSync(resolve(root, 'index.html'), 'utf8')
+  .replace('<head>', () => `<head><script>window.corvoriEndpoints=${script}</script>`)
+
 const downloads = attachmentDownloadMiddleware(CORVORI_CONVEX_INTERNAL_URL!)
+
 const allowed = new Set([
   'localhost',
   new URL(endpoints.frontendUrl).hostname,
@@ -27,7 +32,10 @@ const allowed = new Set([
 
 createServer((req, res) => {
   const host = req.headers.host?.split(':')[0]
-  if (!host || (!isIP(host) && !allowed.has(host))) return res.writeHead(403).end()
+  if (!host || (!isIP(host) && !allowed.has(host))) {
+    return res.writeHead(403).end()
+  }
+
   const challenge = req.headers['x-corvori-challenge']
   if (
     typeof challenge === 'string' && challenge.length === 64
@@ -36,6 +44,7 @@ createServer((req, res) => {
     res.setHeader('X-Corvori-Proof',
       createHmac('sha256', CORVORI_PROOF!).update(challenge).digest('hex'))
   }
+
   downloads(req, res, () => {
     if (!['GET', 'HEAD'].includes(req.method!)) return res.writeHead(405).end()
     let file: string

@@ -53,23 +53,19 @@ Whenever you see a (?) mark, press it to get more information about that setting
 
 ### Desktop
 
-Open the desktop package for your platform from the
-[releases page](https://github.com/danji6/corvori/releases) when available.
-Choose **Use this computer** for an offline local workspace or **Connect to a
-server** and enter its frontend address. External model providers still need
-their own connections. Closing the window keeps the local server running by
-default. Choose **Quit** in the tray or app menu to stop it.
-
-**Existing users** should read [Moving an existing installation](docs/desktop.md#moving-an-existing-installation)
-before starting. Desktop and terminal start share a new per-user profile.
-The launcher leaves your checkout's old data in place.
+Download a release for your platform from the
+[releases page](https://github.com/danji6/corvori/releases).
 
 ### Terminal
 
 Extract the source archive and run `./start.sh` on macOS or Linux, or
-`.\start.ps1` or `.\start.bat` on Windows. The source launcher downloads
-Bun, Convex and Node.js on first use. Open <http://localhost:4173>.
-Stop any other local launcher using this profile before starting.
+`.\start.ps1` or `.\start.bat` on Windows.
+
+The launcher automatically downloads all the necessary dependencies on first run:
+
+- [Bun](https://bun.sh/) (if missing or too old)
+- [Convex](https://github.com/get-convex/convex-backend)
+- [Node.js (pinned to v24)](https://nodejs.org)
 
 ## First setup
 
@@ -78,18 +74,24 @@ Models. Then create or edit an agent and select a model for it.
 
 Workspace tools require an admin user and a bound workspace. The first created
 user is automatically made an admin. \
-You can then disable signups if you wish in the [profile's](docs/desktop.md#profiles) `.env.local` file.
+You can then disable signups if you wish in the profile's `.env.local` file:
 
 ```sh
 DISABLE_SIGNUP=true
 ```
 
+Profile locations:
+
+| Platform | Default profile                                   |
+| -------- | ------------------------------------------------- |
+| macOS    | `~/Library/Application Support/Corvori`           |
+| Windows  | `%LOCALAPPDATA%\Corvori`                          |
+| Linux    | `$XDG_CONFIG_HOME/Corvori` or `~/.config/Corvori` |
+
 ## Access from another device
 
-By default only this computer can connect. In **Settings → General**, turn on
-**Allow access from other devices** and confirm the restart. Desktop and
-terminal launches remember this preference. For a single terminal run, use
-`./start.sh --lan` or `.\start.ps1 --lan`.
+In **Settings → General**, turn on **Allow access from other devices** and restart.
+For a single terminal run, use `./start.sh --lan` or `.\start.ps1 --lan`.
 
 Connect to `http://YOUR_HOST_LAN_IP:4173`. Allow TCP ports 4173 (frontend),
 3210 (Convex) and 3211 (sign-in and HTTP actions) through the host firewall
@@ -155,8 +157,7 @@ work. You'll have to use `git pull` to update if you manually cloned the repo.
 ```
 
 On Windows, `.\dev.ps1`. Development uses checkout-local `.data` and
-`.env.local` with frontend 5173, Convex 4210, HTTP actions 4211 and sidecar
-4212. It can run alongside regular start. Use `bun run desktop` to develop
+`.env.local` with frontend 5173, Convex 4210, HTTP actions 4211 and sidecar 4212. It can run alongside regular start. Use `bun run desktop` to develop
 the Electron shell with the regular workspace and a separate browser profile.
 See [building Desktop](docs/desktop.md#build-and-release-checks).
 
