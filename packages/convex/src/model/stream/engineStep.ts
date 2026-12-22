@@ -344,14 +344,17 @@ export async function consumeProviderStep(
     const hasExpectedOutput = needsSummaryText
       ? Boolean(lastStep?.text.trim())
       : outputTracker.hasOutput
-    assertProviderStepOutput(hasExpectedOutput, finishReason)
+    // Settle length limits with usage even if the provider emitted no text.
+    const truncated = finishReason === 'length'
+    if (!truncated) assertProviderStepOutput(hasExpectedOutput, finishReason)
 
-    const needsTitle = setup.needsTitle && finishReason !== 'error'
+    const needsTitle = setup.needsTitle && !truncated && finishReason !== 'error'
     const titleText = needsTitle && lastStep && !hasMessageScript(lastStep.text)
       ? truncateTitleExcerpt(lastStep.text.trim())
       : ''
 
     return {
+      ...(truncated && { truncated }),
       shouldContinue: !toolsDisabled
         && (finishReason === 'tool-calls' || awaitingSleep
           || latestParts.some(pendingExecScript)),

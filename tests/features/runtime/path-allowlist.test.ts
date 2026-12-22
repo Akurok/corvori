@@ -66,11 +66,13 @@ describe('tool path approvals', () => {
   test('external access is independent from blanket tool approval', async () => {
     const read = await createReadFileTool(context)
     const write = await createWriteFileTool(context)
+    const external = sidecar.root + '-external'
+    const input = { path: external + '/new' }
     live = { tools: ['write_file'] }
-    expect(await needs(read, { path: '/tmp/external-fixture/new' })).toBe(false)
-    expect(await needs(write, { path: '/tmp/external-fixture/new' })).toBe(true)
-    live = { paths: ['/tmp/external-fixture'] }
-    expect(await needs(write, { path: '/tmp/external-fixture/new' })).toBe(false)
+    expect(await needs(read, input)).toBe(false)
+    expect(await needs(write, input)).toBe(true)
+    live = { paths: [external] }
+    expect(await needs(write, input)).toBe(false)
   })
 
   test('parent-relative grants cover only the requested directory', async () => {

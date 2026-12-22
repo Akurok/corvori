@@ -42,6 +42,7 @@ export async function finishProviderStep(
       warnings: hasOutput.warnings,
       usage,
       titleText,
+      truncated: result.truncated,
       shouldContinue,
       // Entering Plan mode can redirect this turn. Exiting never starts more work.
       checkModeChange: !setup.planMode && Boolean(setup.toolRuntime),

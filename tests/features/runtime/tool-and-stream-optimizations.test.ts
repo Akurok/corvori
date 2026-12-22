@@ -456,7 +456,7 @@ describe('B10/B11/B16 tool and stream optimizations', () => {
     }
   })
 
-  test('B16: finishProviderStep settles continuation and read-only completion in a single _finishStep RPC', async () => {
+  test.each([false, true])('B16: settles each step in one RPC (truncated=%p)', async (truncated) => {
     const { db, rows, ctx } = skillsDatabase()
     rows('sessions').push({ _id: 'session', ownerId: 'owner' })
     rows('sessionMembers').push({
@@ -543,7 +543,7 @@ describe('B10/B11/B16 tool and stream optimizations', () => {
     ).toBe(true)
     expect(calls).toEqual(['mutation:streams:_finishStep'])
 
-    // Step 2: read-only completion also settles in 1 single mutation (including log attachment + _complete)
+    // Both final outcomes keep the log and the last request's usage.
     calls.length = 0
     expect(
       await finishProviderStep(
@@ -551,14 +551,21 @@ describe('B10/B11/B16 tool and stream optimizations', () => {
         execution,
         { kind: 'invoke' },
         setup,
-        { ...stepResult, shouldContinue: false },
+        { ...stepResult, shouldContinue: false, ...(truncated && { truncated }) },
       ),
     ).toBe(false)
     expect(calls).toEqual(['mutation:streams:_finishStep'])
     expect(await db.get('stream')).toBeNull()
-    expect(await db.get('reply')).toMatchObject({ status: 'done' })
+    const reply = await db.get('reply')
+    expect(reply).toMatchObject({ status: 'done' })
+    if (truncated) {
+      expect(reply?.metadata).toMatchObject({ error: expect.stringContaining('token limit') })
+    } else {
+      expect(reply?.metadata).toMatchObject({ error: undefined })
+    }
     expect(rows('sessionState')[0]).toMatchObject({
       log: 'log-blob',
+      usage: { totalTokens: 30 },
     })
   })
 })

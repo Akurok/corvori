@@ -107,6 +107,10 @@ test('allows external reads and requires approval for external edits', async () 
   ) {
     const schema = tool.inputSchema as ZodType
     expect(schema.safeParse(input).success).toBe(true)
+    const scoped = (path: string) => schema.parse({ ...input, path })
+    expect(scoped('workspace://note')).toMatchObject({ path: 'workspace://note' })
+    expect(() => scoped('workspace:///tmp/note')).toThrow('relative')
+    expect(() => scoped('session://../note')).toThrow('escapes')
     expect(
       schema.safeParse({ ...input, allowOutsideWorkspace: true }).success,
     ).toBe(false)

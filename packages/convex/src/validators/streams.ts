@@ -272,6 +272,7 @@ export type SaveStreamMetaArgs = Infer<typeof saveStreamMetaArgsValidator>
 
 export const finishStreamStepArgsValidator = v.object({
   ...saveStreamMetaArgsValidator.fields,
+  truncated: v.optional(v.boolean()),
   shouldContinue: v.boolean(),
   checkModeChange: v.boolean(),
   needsSuspension: v.boolean(),

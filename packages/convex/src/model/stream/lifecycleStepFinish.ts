@@ -7,7 +7,7 @@ import { hasPendingShellWait } from '../shell/waits'
 import { ownsExecution } from './execution'
 import { saveStepMeta } from './lifecycleMeta'
 import { _continue, _recordStep } from './lifecycleProgress'
-import { completeStream } from './lifecycleTerminal'
+import { completeStream, failStream } from './lifecycleTerminal'
 
 export type FinishStepOutcome =
   | { status: 'stopped' }
@@ -65,7 +65,7 @@ export async function _finishStep(
   }
 
   const needsAnotherStep = shouldContinue || (checkModeChange && mode === 'plan')
-  if (needsAnotherStep && stream.stopAt) {
+  if ((needsAnotherStep || args.truncated) && stream.stopAt) {
     return { status: 'soft_stop' }
   }
 
@@ -77,6 +77,13 @@ export async function _finishStep(
     await _recordStep(ctx, { ...execution, interruptible: true })
     const continued = await _continue(ctx, execution)
     return { status: continued ? 'continue' : 'stopped' }
+  }
+
+  if (args.truncated) {
+    await failStream(ctx, stream,
+      'The model reached its context or output token limit before finishing. '
+        + 'Shorten the conversation or increase the token limit and try again.')
+    return { status: 'stopped' }
   }
 
   await _recordStep(ctx, { ...execution, interruptible: false })
