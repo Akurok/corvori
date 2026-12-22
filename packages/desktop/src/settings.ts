@@ -1,5 +1,5 @@
 import { readJson, writeJson } from '@cv/core/atomic-json'
-import { type DesktopInfo, type Preferences, preferences } from '@cv/core/desktop'
+import { type DesktopInfo, preferences, type SavedPreferences } from '@cv/core/desktop'
 import { profilePaths } from '@cv/core/profile'
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,13 +8,14 @@ import { dirname, join } from 'node:path'
 import { privateAddress } from './policy'
 import type { Ready } from './runner'
 
-type Saved = Partial<Preferences> & {
+type Saved = SavedPreferences & {
   mode?: 'local' | 'remote'
   remote?: string
   bounds?: Electron.Rectangle
-  pendingLan?: boolean
 }
+
 export const profile = profilePaths()
+
 function readSettings() {
   try {
     return readJson<Saved>(profile.settings) ?? {}
@@ -22,7 +23,9 @@ function readSettings() {
     return {}
   }
 }
+
 export const saved = readSettings()
+
 export function save(change: Saved) {
   const next = { ...saved, ...change }
   writeJson(profile.settings, next)

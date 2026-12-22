@@ -1,15 +1,17 @@
 import { type Preferences, preferences } from '@cv/core/desktop'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, type Tray } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { LauncherState } from './launcher'
+import { installMenu } from './menu'
 import { loopback, remoteOrigin } from './policy'
 import { type Ready, startRunner, StartupError } from './runner'
 import { info, profile, save, saved, setLogin } from './settings'
-import { titlebar } from './titlebar'
+import { configureTitlebar, titlebar } from './titlebar'
 import { check, update } from './updates'
 import { workspace } from './windows'
 
-const page = join(app.getAppPath(), 'index.html')
+const page = join(app.getAppPath(), 'renderer', 'index.html')
 let tray: Tray | undefined
 let control: BrowserWindow
 let view: BrowserWindow | undefined
@@ -20,6 +22,7 @@ let changing = false
 let background = false
 let destination = saved.remote
 let stage = ''
+let launcherState: LauncherState | undefined
 
 app.setPath('userData', join(profile.root, app.isPackaged ? 'desktop' : 'desktop-dev'))
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -44,17 +47,21 @@ function open() {
   win.focus()
 }
 
+function sendState() {
+  if (launcherState) control.webContents.send('state', launcherState)
+}
+
 function show(message = '', settings = false) {
   if (!control || control.isDestroyed()) return
-  control.webContents.send('state', {
+  launcherState = {
     message,
     stage,
     settings,
     destination,
     cancel: !!view,
-    retry: !!message,
     recovery: saved.pendingLan !== undefined,
-  })
+  }
+  sendState()
   if (!background || message || settings) {
     control.show()
     control.focus()
@@ -76,7 +83,7 @@ function close(win: BrowserWindow) {
   })
 }
 
-async function start() {
+async function createLauncher() {
   control = new BrowserWindow({
     ...titlebar(),
     width: 528,
@@ -91,67 +98,29 @@ async function start() {
       partition: 'launcher',
     },
   })
+  configureTitlebar(control, false)
   close(control)
   control.webContents.on('will-navigate', event => event.preventDefault())
   control.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   ipcMain.handle('desktop', handle)
   await control.loadFile(page)
-  const menu = Menu.buildFromTemplate([
-    { label: 'Open Corvori', click: open },
-    { label: 'Change server', click: () => show() },
-    { label: 'Desktop settings', click: () => show('', true) },
-    { label: 'Quit', click: () => void quit() },
-  ])
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      { label: 'Corvori', submenu: menu },
-      { role: 'editMenu' },
-      viewMenu(),
-    ]),
-  )
-  try {
-    const icon = nativeImage.createFromPath(join(app.getAppPath(), 'icon.png'))
-    if (!icon.isEmpty()) {
-      tray = new Tray(icon.resize({ width: 20, height: 20 }))
-      tray.setContextMenu(menu)
-      tray.setToolTip('Corvori')
-      tray.on('click', open)
-    }
-  } catch {
-    tray = undefined
-  }
+  control.webContents.on('did-finish-load', sendState)
+}
+
+async function start() {
+  await createLauncher()
+  tray = installMenu({
+    open,
+    changeServer: () => show(),
+    settings: () => show('', true),
+    quit: () => void quit(),
+  })
   background = !!tray && saved.minimized === true && !!saved.mode
   void check().catch(() => {})
   if (saved.mode === 'local') await transition(() => startLocal())
   else if (saved.mode === 'remote' && destination) {
     await transition(() => connect(destination))
   } else show()
-}
-
-function viewMenu(): Electron.MenuItemConstructorOptions {
-  return {
-    label: 'View',
-    submenu: [
-      { role: 'reload' },
-      { role: 'forceReload' },
-      {
-        label: 'Toggle Developer Tools',
-        accelerator: process.platform === 'darwin' ? 'Alt+Command+I' : 'Ctrl+Shift+I',
-        click: (_, win) => {
-          if (!(win instanceof BrowserWindow)) return
-          const contents = win.webContents
-          if (contents.isDevToolsOpened()) contents.closeDevTools()
-          else contents.openDevTools({ mode: 'detach' })
-        },
-      },
-      { type: 'separator' },
-      { role: 'resetZoom' },
-      { role: 'zoomIn' },
-      { role: 'zoomOut' },
-      { type: 'separator' },
-      { role: 'togglefullscreen' },
-    ],
-  }
 }
 
 async function question(message: string, detail: string, action: string) {
@@ -180,13 +149,14 @@ function discardView() {
     view.destroy()
   }
   view = undefined
-  local = undefined
 }
+
 async function stop(snapshot = false) {
   discardView()
+  local = undefined
   const owned = runner
   if (!owned) return
-  stage = snapshot ? 'Backing up workspace…' : 'Stopping local services…'
+  stage = snapshot ? 'Backing up workspace…' : 'Shutting down...'
   show()
   try {
     await owned.stop(snapshot)
@@ -196,6 +166,7 @@ async function stop(snapshot = false) {
 }
 
 let quitTask: Promise<void> | undefined
+
 function quit() {
   return quitTask ??= (async () => {
     quitting = true
@@ -275,47 +246,56 @@ async function display(origin: string, key?: string) {
   }
 }
 
+async function launchRunner(lan?: boolean) {
+  // Keep the runner's detailed stage for startup errors only.
+  let startupStage = stage
+  const owned = startRunner(next => {
+    startupStage = next
+  }, error => {
+    if (owned === runner) {
+      runner = undefined
+      local = undefined
+      discardView()
+      failure(error)
+    }
+  }, lan)
+  runner = owned
+  try {
+    const ready = await owned.ready
+    if (!quitting && runner === owned) return ready
+  } catch (error) {
+    if (runner === owned) {
+      runner = undefined
+      stage = startupStage
+    }
+    throw error
+  }
+}
+
 async function startLocal(lan?: boolean) {
   if (local && view && lan === undefined) {
     control.hide()
     open()
     return
   }
-  if (runner && local && lan === undefined) {
-    await display(loopback(local.port), local.key)
-    return
-  }
-  if (runner) await stop()
-  else discardView()
-  if (quitting) return
-  stage = 'Starting local services…'
-  show()
-  const owned = startRunner(next => {
-    stage = next
+
+  // Reopen a crashed renderer without interrupting the running services.
+  if (!local || lan !== undefined || saved.pendingLan !== undefined) {
+    await stop()
+    if (quitting) return
+    stage = 'Starting up...'
     show()
-  }, error => {
-    if (owned === runner) {
-      runner = undefined
-      discardView()
-      failure(error)
-    }
-  }, lan)
-  runner = owned
-  let ready: Ready
-  try {
-    ready = await owned.ready
-  } catch (error) {
-    if (runner === owned) runner = undefined
-    throw error
+    const ready = await launchRunner(lan)
+    if (!ready) return
+    if (ready.setup) background = false
+    local = ready
   }
-  if (quitting || runner !== owned) return
-  if (ready.setup) background = false
-  local = ready
-  await display(loopback(ready.port), ready.key)
+
+  await display(loopback(local.port), local.key)
   if (view) {
     save({
       mode: 'local',
-      lanEnabled: lan ?? (saved.pendingLan !== false && saved.lanEnabled === true),
+      lanEnabled: lan ?? preferences(saved).lanEnabled,
       pendingLan: undefined,
     })
   }
@@ -334,11 +314,12 @@ async function connect(input?: string) {
     }
   }
   if (runner) {
-    if (
-      !await question('Stop the local server?',
-        'Local tasks will stop and LAN clients will disconnect.', 'Switch server')
-    ) return
-    if (!await allowStop('Switch')) return
+    const confirmed = await question(
+      'Stop the local server?',
+      'Local tasks will stop and LAN clients will disconnect.',
+      'Switch server',
+    )
+    if (!confirmed || !await allowStop('Switch')) return
   }
   destination = origin
   await stop()
@@ -350,10 +331,8 @@ async function connect(input?: string) {
 }
 
 async function preference(key: keyof Preferences, value: boolean) {
-  if (
-    typeof key !== 'string' || typeof value !== 'boolean'
-    || !Object.hasOwn(preferences({}), key)
-  ) {
+  const known = typeof key === 'string' && Object.hasOwn(preferences({}), key)
+  if (!known || typeof value !== 'boolean') {
     throw new Error('Invalid preference')
   }
   if (key === 'login') setLogin(value)
@@ -369,20 +348,32 @@ async function preference(key: keyof Preferences, value: boolean) {
   })
 }
 
+function trustedSender(event: Electron.IpcMainInvokeEvent) {
+  const frame = event.senderFrame
+  if (!frame || frame !== event.sender.mainFrame) throw new Error('Unknown frame')
+  const launcher = event.sender === control.webContents
+    && frame.url === pathToFileURL(page).href
+  if (launcher) return 'launcher'
+  const trusted = local && event.sender === view?.webContents
+    && new URL(frame.url).origin === loopback(local.port)
+  if (!trusted) throw new Error('Untrusted sender')
+  return 'workspace'
+}
+
+async function prepareUpdate() {
+  if (!await allowStop('Restart') || quitting) return false
+  await stop(true)
+  return true
+}
+
 async function handle(
   event: Electron.IpcMainInvokeEvent,
   action: string,
   ...args: unknown[]
 ) {
-  const frame = event.senderFrame
-  if (!frame || frame !== event.sender.mainFrame) throw new Error('Unknown frame')
-  const launcher = event.sender === control.webContents
-    && frame.url === pathToFileURL(page).href
-  const trusted = local && event.sender === view?.webContents
-    && new URL(frame.url).origin === loopback(local.port)
-  if (!launcher && !trusted) throw new Error('Untrusted sender')
-  if (launcher) {
+  if (trustedSender(event) === 'launcher') {
     if (action === 'quit') return quit()
+    if (action === 'settings') return show('', true)
     if (action === 'cancel' && view) {
       control.hide()
       return
@@ -407,11 +398,7 @@ async function handle(
       return check()
     case 'update':
       return transition(() =>
-        update(async () => {
-          if (!await allowStop('Restart') || quitting) return false
-          await stop(true)
-          return true
-        }, () => {
+        update(prepareUpdate, () => {
           quitting = true
         })
       )

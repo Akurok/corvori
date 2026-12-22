@@ -42,7 +42,7 @@ test('keeps development and regular data, credentials and ports separate', () =>
     .toEqual([4173, 3210, 3211, 3212])
 })
 
-test('sharing defaults to loopback and fails closed during a pending disable', () => {
+test('sharing defaults to loopback and stays private after an interrupted restart', () => {
   const profile = process.env.CORVORI_PROFILE_DIR!
   mkdirSync(profile)
   const settings = join(profile, 'settings.json')
@@ -57,8 +57,11 @@ test('sharing defaults to loopback and fails closed during a pending disable', (
   expect(getConfig('start').frontendHost).toBe('127.0.0.1')
   expect(getConfig('start').convexInterface).toBe('0.0.0.0')
   expect(getConfig('start').convexPort).toBe(6123)
-  writeFileSync(settings, '{"lanEnabled":true,"pendingLan":false}')
-  expect(getConfig('start').convexInterface).toBe('127.0.0.1')
+  for (const pendingLan of [false, true]) {
+    writeFileSync(settings, JSON.stringify({ lanEnabled: true, pendingLan }))
+    expect(getConfig('start').convexInterface).toBe('127.0.0.1')
+    expect(getConfig('start', true).convexInterface).toBe('0.0.0.0')
+  }
 })
 
 test('locks the canonical directory across aliases and port changes', async () => {

@@ -36,7 +36,7 @@ changes or you are behind CGNAT, borrow a hostname instead:
 
 ## 2. Configure the app
 
-`.env.local` in the [regular profile](desktop.md):
+Edit `.env.local` in the [regular profile](../README.md#first-setup).
 
 ```sh
 # No trailing slash or port

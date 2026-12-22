@@ -1,3 +1,5 @@
+import { readJson } from '@cv/core/atomic-json'
+import { preferences, type SavedPreferences } from '@cv/core/desktop'
 import { profilePaths } from '@cv/core/profile'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -86,8 +88,7 @@ export function profileFor(mode: RunnerMode) {
 
 function savedLan(file: string) {
   try {
-    const saved = JSON.parse(readFileSync(file, 'utf8'))
-    return saved.pendingLan !== false && saved.lanEnabled === true
+    return preferences(readJson<SavedPreferences>(file) ?? {}).lanEnabled
   } catch {
     return false
   }

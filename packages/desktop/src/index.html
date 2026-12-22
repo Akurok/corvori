@@ -1,43 +1,15 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'">
-<title>Corvori</title>
-<style>
-:root{color-scheme:light dark;font:15px/1.5 system-ui;color:light-dark(#24212d,#f0edf8);background:light-dark(#f8f7fb,#201e25)}
-body{margin:0;display:grid;min-height:100vh;place-items:center;box-sizing:border-box;padding-top:env(titlebar-area-height,46px)}
-body::before{content:"";position:fixed;inset:0 0 auto;height:env(titlebar-area-height,46px);background:light-dark(#f8f7fb,#201e25);app-region:drag}
-main{width:min(380px,85vw);padding:24px 0}
-h1{font-size:28px;letter-spacing:-.7px;margin:12px 0}
-p{opacity:.83;overflow-wrap:anywhere}
-button,input{font:inherit;border:1px solid #9188a760;background:#9188a711;border-radius:12px;padding:11px 16px;color:inherit}
-input[type=url],button{display:block;width:100%;margin:10px 0;box-sizing:border-box}
-button{cursor:pointer;font-weight:550}
-button:hover{background:#9188a730}
-button.primary{background:light-dark(#61469c,#d2baff);color:light-dark(white,#302044)}
-label{display:block;margin:16px 0}
-footer{display:flex;gap:12px}
-footer button{border:0;background:transparent;font-size:14px}
-[hidden]{display:none!important}
-</style></head>
-<body><main>
-<img width="55" src="icon.png" alt="">
-<h1>Corvori</h1>
-<p id="message" role="status"></p>
-<section id="choice">
-<button class="primary" id="local">Use this computer</button>
-<form id="server"><label for="address">Server address</label>
-<input id="address" type="url" required placeholder="https://app.example.com" autocomplete="off">
-<button id="connect">Connect to a server</button></form>
-<button id="preferences">Desktop settings</button>
-</section>
-<section id="settings" hidden>
-<label><input type="checkbox" id="tray"> Minimize to tray on close</label>
-<label><input type="checkbox" id="login"> Launch at system startup</label>
-<label><input type="checkbox" id="minimized"> Start minimized</label>
-<button id="folder">Open data folder</button>
-<button id="check">Check for updates</button>
-<button id="change">Change server</button>
-</section>
-<footer><button id="cancel">Cancel</button><button id="quit">Quit</button></footer>
-</main><script src="screen.js"></script></body></html>
+<html lang="en" data-desktop>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    />
+    <title>Corvori</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./screen.tsx"></script>
+  </body>
+</html>

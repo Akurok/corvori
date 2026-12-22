@@ -31,9 +31,16 @@ async function build() {
     outdir: application,
   })
   if (!result.success) throw new AggregateError(result.logs)
-  for (const name of ['index.html', 'screen.js']) {
-    await copyFile(join(source, name), join(application, name))
-  }
+  await run([
+    existsSync(node) ? node : process.execPath,
+    join(projectRoot, 'node_modules/vite/bin/vite.js'),
+    'build',
+    '--config',
+    'packages/desktop/vite.config.ts',
+    '--outDir',
+    join(application, 'renderer'),
+    '--emptyOutDir',
+  ])
   await copyFile(join(projectRoot, 'packages/client/public/favicon.png'),
     join(application, 'icon.png'))
   await writeFile(join(application, 'package.json'), JSON.stringify({
@@ -60,7 +67,7 @@ async function pack() {
         .version,
     directories: { app: application, output: join(base, 'release') },
     asar: true,
-    files: ['*.cjs', 'index.html', 'screen.js', 'icon.png'],
+    files: ['*.cjs', 'renderer/**', 'icon.png'],
     extraResources: [{
       from: stage,
       to: 'runtime',

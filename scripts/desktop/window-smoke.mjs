@@ -1,11 +1,13 @@
-/* global process,window,console,Response,Event,AbortSignal,navigator,document */
+/* global process,window,console,fetch,Response,Event,AbortSignal,navigator,document */
 import { _electron as electron, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { mkdtemp, watch } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+
+const backendPort = '19310'
 
 function launch(home) {
   return electron.launch({
@@ -14,7 +16,7 @@ function launch(home) {
     env: {
       ...process.env,
       CORVORI_PROFILE_DIR: home,
-      CONVEX_PORT: '19310',
+      CONVEX_PORT: backendPort,
       CONVEX_SITE_PORT: '19311',
       SIDECAR_PORT: '19312',
       FRONTEND_PORT: '19473',
@@ -31,7 +33,13 @@ async function interruptStartup() {
   try {
     const screen = await interrupted.firstWindow()
     await screen.locator('#local').click()
-    await screen.getByText('Checking database migrations').waitFor({ timeout: 60000 })
+    // Interrupt only once the runner has a live backend to clean up.
+    await expect.poll(async () => {
+      const response = await fetch('http://127.0.0.1:' + backendPort + '/version')
+        .catch(() => null)
+      return response?.ok
+    }, { timeout: 60000 }).toBe(true)
+    await expect(screen.locator('#message')).toHaveText('Starting up...')
     assert(existsSync(owner))
     const events = watch(profile, { signal: AbortSignal.timeout(60000) })
     const closed = interrupted.waitForEvent('close')
@@ -48,6 +56,20 @@ async function interruptStartup() {
   } finally {
     await interrupted.close().catch(() => {})
   }
+}
+
+async function checkLauncherSettings(launcher, home) {
+  await launcher.getByRole('button', { name: 'Desktop settings' }).click()
+  const directory = launcher.getByRole('button', { name: 'Data directory' })
+  await expect(directory).toHaveAttribute('aria-expanded', 'false')
+  await directory.click()
+  await expect(launcher.getByText(join(home, 'data'))).toBeVisible()
+  const minimized = launcher.getByRole('switch', { name: 'Start minimized' })
+  await minimized.click()
+  await expect(minimized).toBeChecked()
+  await launcher.reload()
+  await expect(minimized).toBeChecked()
+  await launcher.getByRole('button', { name: 'Change server' }).click()
 }
 
 async function checkTitlebar(view) {
@@ -87,7 +109,9 @@ async function checkDevTools(app, page) {
     await app.evaluate(({ BrowserWindow, Menu }, id) => {
       const win = BrowserWindow.fromId(id)
       const view = Menu.getApplicationMenu().items.find(item => item.label === 'View')
-      const toggle = view.submenu.items.find(item => item.label === 'Toggle Developer Tools')
+      const toggle = view.submenu.items.find(item =>
+        item.label === 'Toggle Developer Tools'
+      )
       toggle.click({}, win, win.webContents)
     }, id)
     await expect.poll(() => win.evaluate(win => win.webContents.isDevToolsOpened()), {
@@ -99,6 +123,21 @@ async function checkDevTools(app, page) {
   }
 }
 
+async function checkReconnect(app, view, launcher, home) {
+  // The runner rewrites its ownership record whenever a service starts or stops.
+  const owner = join(home, 'data.owner.json')
+  const before = statSync(owner).mtimeMs
+  const win = await app.browserWindow(view)
+  await win.evaluate(win => win.webContents.emit('render-process-gone'))
+  await expect(launcher.getByRole('alert')).toBeVisible()
+  const opened = app.waitForEvent('window')
+  await launcher.locator('#local').click()
+  const restored = await opened
+  await restored.getByRole('button', { name: 'Settings', exact: true }).first()
+    .waitFor({ timeout: 20000 })
+  assert.equal(statSync(owner).mtimeMs, before)
+}
+
 // The next launch also proves the interrupted runner released its ports.
 await interruptStartup()
 const home = await mkdtemp(join(tmpdir(), 'corvori-window-test-'))
@@ -106,9 +145,13 @@ const app = await launch(home)
 const launcher = await app.firstWindow()
 try {
   launcher.on('pageerror', err => console.error(err.message))
+  await checkLauncherSettings(launcher, home)
   await launcher.locator('#address').fill('http://example.test')
   await launcher.locator('#connect').click()
-  await launcher.getByText('Use HTTPS', { exact: false }).waitFor({ timeout: 5000 })
+  const error = launcher.getByRole('alert')
+  await expect(error).toContainText('Use HTTPS')
+  await launcher.reload()
+  await expect(error).toContainText('Use HTTPS')
   assert.equal(app.windows().length, 1)
   // A synthetic HTTPS origin exercises the actual remote partition without leaving the machine.
   await app.evaluate(({ app }) => {
@@ -161,9 +204,10 @@ try {
   await settings.click({ timeout: 20000 })
   await view.getByText('General', { exact: true }).first().click({ timeout: 15000 })
   const rows = view.locator('[data-slot="settings-list-item"]')
+  const minimized = view.getByRole('switch', { name: 'Start minimized' })
+  await expect(minimized).toBeChecked()
   await rows.filter({ hasText: 'Start minimized' }).click({ timeout: 15000 })
-  assert.equal(await view.evaluate(async () => (await window.corvori.info()).minimized),
-    true)
+  await expect(minimized).not.toBeChecked()
   await rows.filter({ hasText: 'Allow access from other devices' }).click()
   await view.getByRole('button', { name: 'Cancel', exact: true }).last().click()
   assert.equal(await view.evaluate(async () => (await window.corvori.info()).lanEnabled),
@@ -182,7 +226,8 @@ try {
     ),
     true,
   )
-  console.log('Desktop launch, DevTools, login, bridge, reload and reopen passed.')
+  await checkReconnect(app, view, launcher, home)
+  console.log('Desktop launch, DevTools, login, bridge, reload and recovery passed.')
 } finally {
   await app.close()
 }

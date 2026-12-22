@@ -32,6 +32,8 @@ async function createFixture() {
   const files = [
     'scripts/sidecar.ts',
     'scripts/runner/config.ts',
+    'packages/core/src/atomic-json.ts',
+    'packages/core/src/desktop.ts',
     'packages/core/src/profile.ts',
     'tsconfig.json',
     'versions.json',

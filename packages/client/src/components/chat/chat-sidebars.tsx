@@ -1,4 +1,4 @@
-import { BouncyButton, Pill, QuickTooltip, RippleButton, type RippleButtonProps, Sidebar, Tooltip, useSidebar } from '@/components/ui'
+import { BouncyButton, FadingGradient, Pill, QuickTooltip, RippleButton, type RippleButtonProps, Sidebar, Tooltip, useSidebar } from '@/components/ui'
 import { CalendarClockIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { SessionStoreProvider, useActiveSession } from '@/hooks/chat'
@@ -7,6 +7,7 @@ import { isTasksPath } from '@/lib/chat/paths'
 import { desktopPlatform } from '@/lib/desktop-titlebar'
 import { getSidebarState, setSidebarState, type SidebarSide } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
+import { truncate } from '@cv/core/utils/strings'
 import { memo } from 'react'
 import { useLocation } from 'wouter'
 
@@ -40,15 +41,24 @@ export function ChatSidebars({
 function WindowTitle() {
   const session = useActiveSession()
   const [path] = useLocation()
-  const title = session?.title || session?.firstMessagePreview || 'Corvori'
+  const title = isTasksPath(path)
+    ? 'Tasks'
+    : session?.title || session?.firstMessagePreview || 'Corvori'
 
   return (
     <div className='sticky top-0 z-30 h-0 shrink-0'>
       <div
         data-slot='window-title'
-        className='bg-background text-muted-foreground flex items-center justify-center text-sm font-medium'
+        className='text-muted-foreground relative flex items-center text-left text-sm font-medium'
       >
-        <span className='truncate'>{isTasksPath(path) ? 'Tasks' : title}</span>
+        <div className='bg-background pointer-events-none absolute inset-x-0 top-0 bottom-3 -z-10'>
+          <FadingGradient
+            side='top'
+            data-slot='chat-top-fade'
+            className='top-full rounded-none'
+          />
+        </div>
+        <span className='truncate' title={title}>{truncate(title, 48)}</span>
       </div>
     </div>
   )

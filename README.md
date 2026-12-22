@@ -90,15 +90,16 @@ Profile locations:
 
 ## Access from another device
 
-In **Settings → General**, turn on **Allow access from other devices** and restart.
-For a single terminal run, use `./start.sh --lan` or `.\start.ps1 --lan`.
+In Desktop, turn on **Settings → General → Allow access from other devices**
+and confirm the restart. Desktop saves this preference. To enable sharing
+for one launch from a terminal, run `./start.sh --lan` or `.\start.ps1 --lan`.
 
 Connect to `http://YOUR_HOST_LAN_IP:4173`. Allow TCP ports 4173 (frontend),
 3210 (Convex) and 3211 (sign-in and HTTP actions) through the host firewall
 only for trusted clients. Sharing listens on all IPv4 interfaces, including
 VPNs. Plain HTTP exposes passwords, sessions and conversations to interception.
-Keep the sidecar private. See [network settings](docs/desktop.md#network-settings)
-for overrides, recovery and remote mode restrictions.
+Keep the sidecar private. Explicit `FRONTEND_HOST` and `CONVEX_INTERFACE`
+settings override the sharing preference and command-line flags.
 
 ### Access from outside your network
 
@@ -126,8 +127,9 @@ script (doesn't work with `dev.sh`).
 ## Updating
 
 In Desktop, use the sidebar update button or **Settings → General** to check
-for releases. Review the [backup and recovery instructions](docs/desktop.md#updates-and-recovery)
-before updating. Unsigned macOS and Windows builds require manual installation.
+for releases. Before a manual update, quit Corvori and back up your
+[profile](#first-setup). Unsigned macOS and Windows builds require manual
+installation.
 
 A downloaded source release will automatically update itself after confirmation.
 You can set an environment variable to control this behavior:
@@ -156,10 +158,9 @@ work. You'll have to use `git pull` to update if you manually cloned the repo.
 ./dev.sh
 ```
 
-On Windows, `.\dev.ps1`. Development uses checkout-local `.data` and
-`.env.local` with frontend 5173, Convex 4210, HTTP actions 4211 and sidecar 4212. It can run alongside regular start. Use `bun run desktop` to develop
-the Electron shell with the regular workspace and a separate browser profile.
-See [building Desktop](docs/desktop.md#build-and-release-checks).
+Development uses the checkout's local `.data` and `.env.local` with frontend
+5173, Convex 4210, HTTP actions 4211 and sidecar 4212. Use `bun run desktop` to
+develop the Electron shell with the regular workspace and a separate browser profile.
 
 Development mode also starts the local Convex dashboard when Docker is
 available:

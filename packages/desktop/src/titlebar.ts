@@ -1,3 +1,4 @@
+import { colord } from 'colord'
 import { type BrowserWindow, type BrowserWindowConstructorOptions, nativeTheme } from 'electron'
 
 const height = 46
@@ -14,6 +15,7 @@ function overlay(dark: boolean) {
 export function titlebar(): BrowserWindowConstructorOptions {
   return {
     autoHideMenuBar: true,
+    backgroundColor: '#000000',
     titleBarStyle: 'hidden',
     titleBarOverlay: overlay(nativeTheme.shouldUseDarkColors),
     trafficLightPosition: { x: 16, y: 16 },
@@ -24,13 +26,13 @@ export function configureTitlebar(win: BrowserWindow, remote: boolean) {
   const contents = win.webContents
   // Advertise the layout to both local and remote clients without a remote bridge.
   contents.setUserAgent(contents.getUserAgent() + ' CorvoriDesktop/' + process.platform)
-  if (process.platform !== 'darwin') {
-    contents.on('did-change-theme-color', (_, color) => {
-      if (color === '#000000' || color === '#ffffff') {
-        win.setTitleBarOverlay(overlay(color === '#000000'))
-      }
-    })
-  }
+  contents.on('did-change-theme-color', (_, color) => {
+    if (!color) return
+    win.setBackgroundColor(color)
+    if (process.platform !== 'darwin') {
+      win.setTitleBarOverlay(overlay(colord(color).isDark()))
+    }
+  })
   if (remote) {
     // Older servers have no desktop header. Keep the window draggable on reload.
     contents.on('dom-ready', () => {

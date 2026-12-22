@@ -7,15 +7,15 @@ export function installTitlebar() {
   if (!desktopPlatform) return
   const root = document.documentElement
   root.dataset.desktop = desktopPlatform
-  if (desktopPlatform === 'darwin') return
 
-  // Keep the system caption icons legible when the app overrides the OS theme.
+  // Match Electron's resize background and caption buttons to the app theme.
   const theme = document.createElement('meta')
   theme.name = 'theme-color'
   const update = () => {
-    theme.content = root.classList.contains('dark') ? '#000000' : '#ffffff'
+    theme.content = getComputedStyle(document.body).backgroundColor
   }
   update()
   document.head.append(theme)
+  window.addEventListener('stylechange', update)
   new MutationObserver(update).observe(root, { attributeFilter: ['class'] })
 }
