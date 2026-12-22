@@ -60,6 +60,9 @@ function measureLines(range: Range, container: HTMLElement): Edges[] {
   const ancestor = range.commonAncestorContainer
   if (!container.contains(ancestor)) return []
 
+  const element = ancestor instanceof Element ? ancestor : ancestor.parentElement
+  const reader = element?.closest('[data-slot="reasoning-reader"]')
+  const clip = reader?.getBoundingClientRect()
   const walker = document.createTreeWalker(ancestor, NodeFilter.SHOW_TEXT)
   const fragment = range.cloneRange()
   const fragments: Edges[] = []
@@ -74,10 +77,13 @@ function measureLines(range: Range, container: HTMLElement): Edges[] {
     fragment.setEnd(node, end)
     for (const rect of fragment.getClientRects()) {
       if (!rect.width || !rect.height) continue
+      const top = Math.max(rect.top, clip?.top ?? rect.top)
+      const bottom = Math.min(rect.bottom, clip?.bottom ?? rect.bottom)
+      if (bottom <= top) continue
       fragments.push({
-        top: rect.top - origin.top,
+        top: top - origin.top,
         right: rect.right - origin.left,
-        bottom: rect.bottom - origin.top,
+        bottom: bottom - origin.top,
         left: rect.left - origin.left,
       })
     }

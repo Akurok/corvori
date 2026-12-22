@@ -16,6 +16,8 @@ type TranscriptPreviewProps = ComponentPropsWithRef<'div'> & {
   label: string
   leadingIcon: ReactNode
   shimmer?: boolean
+  headerAction?: ReactNode
+  belowHeader?: ReactNode
   footerAction?: ReactNode
   forceOpen?: boolean
 }
@@ -26,6 +28,8 @@ export function TranscriptPreview({
   label,
   leadingIcon,
   shimmer,
+  headerAction,
+  belowHeader,
   footerAction,
   forceOpen = false,
   children,
@@ -56,18 +60,22 @@ export function TranscriptPreview({
         className,
       )}
     >
-      <CollapsibleTrigger
-        data-block-trigger=''
-        className='disabled:opacity-100'
-        label={label}
-        leadingIcon={leadingIcon}
-        isOpen={open}
-        shimmer={shimmer}
-        showChevron={canExpand}
-        disabled={!canExpand}
-        aria-controls={canExpand ? contentId : undefined}
-        onClick={() => setExpanded(!open)}
-      />
+      <div className='flex items-center justify-between gap-2'>
+        <CollapsibleTrigger
+          data-block-trigger=''
+          className={cn('disabled:opacity-100', headerAction && 'w-auto grow-0')}
+          label={label}
+          leadingIcon={leadingIcon}
+          isOpen={open}
+          shimmer={shimmer}
+          showChevron={canExpand}
+          disabled={!canExpand}
+          aria-controls={canExpand ? contentId : undefined}
+          onClick={() => setExpanded(!open)}
+        />
+        {headerAction}
+      </div>
+      {belowHeader}
       <div
         ref={contentRef}
         id={contentId}

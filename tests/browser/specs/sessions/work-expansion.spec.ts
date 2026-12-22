@@ -143,11 +143,11 @@ test('reveals mixed work with paths and commands before mounting their output', 
   const shell = page.locator('[data-tool-call-id="mixed-shell-0-0"]')
   const read = page.locator('[data-tool-call-id="mixed-read"]')
   const todo = page.locator('[data-tool-call-id="mixed-todo-0"]')
-  const reasoning = page.locator('[data-slot="reasoning-block"]').first()
+  await expect(page.locator('[data-slot="reasoning-block"]')).toHaveCount(0)
   await expect(diff.getByRole('button')).toBeVisible()
   await expect(shell.getByRole('button')).toBeVisible()
   const headers = await Promise.all(
-    [read, todo, diff, reasoning, shell].map(async (block) => {
+    [read, todo, diff, shell].map(async (block) => {
       const trigger = block.locator('[data-block-trigger]')
       await expect(trigger).toBeVisible()
       return trigger.evaluate((button) => {

@@ -91,18 +91,6 @@ function appendRun(
 ) {
   const [first, ...rest] = sources
   const { work } = first
-  const thoughtOnly = sources.every(
-    ({ work: source }) => !source.toolCallIds.length && !source.reports?.length,
-  )
-  if (thoughtOnly) {
-    let applyGrouped = Boolean(first.grouped)
-    for (const child of children) {
-      result.push(inlineThought(child, applyGrouped))
-      if (child.kind === 'group') applyGrouped = false
-    }
-    return
-  }
-
   const ids = sources.map(({ work }) => work.id)
   const id = options.resolveWorkId?.('transcript', ids, claimed, work.id)
     ?? work.id
@@ -123,12 +111,6 @@ function appendRun(
   for (const child of children) {
     result.push(child.kind === 'group' ? { ...child, workId: id } : child)
   }
-}
-
-function inlineThought(child: MessageRow, grouped?: boolean): MessageRow {
-  if (child.kind !== 'group') return child
-  const { workId: _, ...inline } = child
-  return grouped ? { ...inline, grouped: true } : inline
 }
 
 function combinedSummary(sources: Source[], options: Options) {

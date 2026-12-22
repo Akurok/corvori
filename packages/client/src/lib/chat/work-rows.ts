@@ -1,6 +1,6 @@
 import type { DetailWindow } from './row-expansion-state'
 import type { MessageRow } from './rows'
-import { ESTIMATED_WORK_ROW_HEIGHT, type ReasoningAddress } from './work-layout'
+import { ESTIMATED_WORK_ROW_HEIGHT } from './work-layout'
 import { type ShellRowSource, waitingShellsByRow } from './work-shells'
 import type { WorkTransition } from './work-state'
 
@@ -14,7 +14,7 @@ type WorkRun = { workId: string; start: number; rows: WorkRow[] }
 type WorkRowPosition = { run: WorkRun; index: number }
 type WaitingShells = ReturnType<typeof waitingShellsByRow>
 
-/** Folds work children and lets the sender header represent a lone thought. */
+/** Folds work children into their tool summaries. */
 export function projectWorkRows(
   rows: MessageRow[],
   options: ProjectionOptions,
@@ -25,31 +25,12 @@ export function projectWorkRows(
 
 /** Indexes original detail runs between retained transcript rows. */
 export function indexWorkRows(rows: MessageRow[]) {
-  const headerThinking = new Set(
-    rows.flatMap((row) =>
-      row.kind === 'header' && row.reasoning
-        ? row.reasoning.map(reasoningKey)
-        : []
-    ),
-  )
   const entries: (MessageRow | WorkRun)[] = []
   const heightsByWork = new Map<string, number[]>()
   const positions = new Map<string, WorkRowPosition>()
   let run: WorkRun | undefined
-  let carryGrouped = false
 
-  for (const entry of rows) {
-    if (isHeaderOnlyThought(entry, headerThinking)) {
-      carryGrouped ||= Boolean(entry.grouped)
-      continue
-    }
-
-    const canInheritGrouped = carryGrouped
-      && entry.kind !== 'header'
-      && entry.kind !== 'context-reset'
-      && entry.kind !== 'presence'
-    const row = canInheritGrouped ? { ...entry, grouped: true } : entry
-    carryGrouped = false
+  for (const row of rows) {
     if (row.kind !== 'group' || !row.workId) {
       entries.push(row)
       run = undefined
@@ -166,20 +147,5 @@ function retainedWorkRows(
     [...retained].map(([run, rows]) =>
       [run, [...rows].sort(([left], [right]) => left - right)] as const
     ),
-  )
-}
-
-function reasoningKey(address: ReasoningAddress): string {
-  return `${address.messageId}:${address.segmentIndex}:${address.groupIndex}`
-}
-
-function isHeaderOnlyThought(
-  row: MessageRow,
-  headerThinking: ReadonlySet<string>,
-): boolean {
-  return (
-    row.kind === 'group'
-    && !row.workId
-    && headerThinking.has(reasoningKey(row))
   )
 }

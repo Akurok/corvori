@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 import { buildRows, findToolRow } from '@/lib/chat'
+import { findPartRow } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { UIMessage } from 'ai'
@@ -317,8 +318,10 @@ describe('segment rows', () => {
       key: 'h:message-1',
       reasoning: [{ messageId: 'message-1', segmentIndex: 1, groupIndex: 0 }],
     })
+    const address = { segmentIndex: 1, partIndex: 0 }
+    const source = message([reasoning, part('answer')])
+    expect(findPartRow(partial, source, named(true), address)).toBe(partial[0])
     expect(partial.slice(1)).toMatchObject([
-      { kind: 'group', segmentIndex: 1, groupIndex: 0 },
       { kind: 'group', segmentIndex: 1, groupIndex: 1 },
       { kind: 'footer', messageId: 'message-1', actions: true },
     ])

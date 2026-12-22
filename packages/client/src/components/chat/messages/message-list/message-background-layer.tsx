@@ -211,6 +211,7 @@ function blockSelectionRanges(
     if (
       target.groupIndex === null
       || target.surface === 'header'
+      || target.surface === 'thought'
       || target.fit === 'surface'
     ) {
       return []

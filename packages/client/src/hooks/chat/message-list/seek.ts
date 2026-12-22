@@ -5,7 +5,7 @@ import { workForMessage } from '@/lib/chat/adjacent-work'
 import type { MessageWindowMetadata, WindowAnchor } from '@/lib/chat/message-store'
 import { noteContentKey, noteExpansion, revealNote } from '@/lib/chat/note-state'
 import type { PartAddress } from '@/lib/chat/parts'
-import { findPartRow, findToolRow, type MessageRow } from '@/lib/chat/rows'
+import { findPartRow, findToolRow, type MessageRow, rowHasReasoning } from '@/lib/chat/rows'
 import { findScrollContentRow, type ScrollRowAddress } from '@/lib/chat/scroll-address'
 import { openToolBlock } from '@/lib/chat/tool-expansion'
 import { scrollAnchorElement } from '@/lib/chat/window-scroll-anchor'
@@ -53,13 +53,6 @@ export type SeekTargetOptions = {
 /** Row index and element to measure for alignment. */
 type AlignTarget = { index: number; selector: string }
 
-function isReasoningHeaderForMessage(row: MessageRow, id: string): boolean {
-  return (
-    row.kind === 'header'
-    && Boolean(row.reasoning?.some((reasoning) => reasoning.messageId === id))
-  )
-}
-
 function isFooterNoteForMessage(row: MessageRow, id: string): boolean {
   return row.kind === 'footer' && Boolean(row.notes?.messageIds.includes(id))
 }
@@ -72,7 +65,7 @@ function findVisibleMessageRowIndex(rows: MessageRow[], id: string): number {
   )
   if (index >= 0 && rows[index].kind !== 'footer') return index
 
-  const header = rows.findIndex((row) => isReasoningHeaderForMessage(row, id))
+  const header = rows.findIndex((row) => rowHasReasoning(row, id))
   if (header >= 0) return header
 
   const footerNote = rows.findIndex((row) => isFooterNoteForMessage(row, id))
@@ -338,18 +331,13 @@ export function useSeek(
     const target = pendingTargetRef.current
     if (!target || !operationRef.current?.isCurrent()) return
 
-    const loaded = target.segmentIndex === undefined
-      ? rows.some((row) => row.messageId === target.id)
-        || messageStore.getRows().some((row) => row.messageId === target.id)
-      : messageStore
-        .getRows()
-        .some(
-          (row) =>
-            row.messageId === target.id
-            && (row.kind === 'hidden'
-              || (row.kind === 'group'
-                && row.segmentIndex === target.segmentIndex)),
-        )
+    const loaded = messageStore.getRows().some((row) => {
+      if (rowHasReasoning(row, target.id, target.segmentIndex)) return true
+      if (row.messageId !== target.id) return false
+      if (target.segmentIndex === undefined || row.kind === 'hidden') return true
+      return row.kind === 'group' && row.segmentIndex === target.segmentIndex
+    }) || (target.segmentIndex === undefined
+      && rows.some((row) => row.messageId === target.id))
 
     if (loaded) {
       clearNotFoundTimer()
@@ -385,7 +373,7 @@ export function useSeek(
         (row) =>
           (row.messageId === target.id && row.kind !== 'footer')
           || (row.kind === 'work' && Boolean(workForMessage(row, target.id)))
-          || isReasoningHeaderForMessage(row, target.id)
+          || rowHasReasoning(row, target.id)
           || isFooterNoteForMessage(row, target.id),
       )
       const hiddenMessageRow = hasVisibleBody

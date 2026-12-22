@@ -159,6 +159,7 @@ const attachmentGuest = params.has('attachmentGuest')
 const replyQuoteEditing = params.has('replyQuoteEditing')
 const selectedQuotes = params.has('selectedQuotes')
 let rejectQuoteSend = params.has('rejectFirstQuoteSend')
+const liveThinking = params.has('liveThinking')
 let continuationActive = params.has('continuation')
 const footerScroll = params.has('footerScroll')
 const bufferedWork = params.has('bufferedWork')
@@ -771,7 +772,48 @@ function messageDb() {
   return { ...db, ctx: Object.assign(db.ctx, { userId, role: 'user' }) }
 }
 
+function longThinkingMessages() {
+  const history = Array.from({ length: 80 }, (_, i) => message('history' + i, i - 80))
+  const work = message('work', 0)
+  const parts = work.segments[0].parts
+  function thought(i: number) {
+    return {
+      type: 'reasoning' as const,
+      state: 'done' as const,
+      text: `Reasoning step ${i}. ` + 'Details of this step. '.repeat(5 + (i % 6) * 6),
+      duration: (i % 7 + 1) * 500,
+    }
+  }
+  parts.splice(0, parts.length, ...Array.from({ length: 60 }, (_, i) => thought(i + 1)))
+  if (liveThinking) {
+    work.status = 'processing'
+    parts[59] = { ...thought(60), state: 'streaming' }
+  }
+  let current = parts
+  function update(nextParts: UIMessage['parts']) {
+    current = nextParts
+    const next = {
+      ...work,
+      segments: [{ ...work.segments[0], parts: current }],
+    }
+    messages = [...history, next]
+    refresh()
+  }
+  window.addEventListener('append-thought', () => {
+    update([...current, thought(current.length + 1)])
+  })
+  window.addEventListener('extend-thought', () => {
+    const last = current.at(-1)
+    if (last?.type !== 'reasoning') return
+    const text = last.text + 'More details. '.repeat(50) + 'End of update.'
+    update([...current.slice(0, -1), { ...last, text }])
+  })
+  return [...history, work]
+}
+
 function thinkingWorkMessages() {
+  if (params.get('thinkingWork') === 'long') return longThinkingMessages()
+
   return [
     {
       ...message('work', 0),
@@ -1531,12 +1573,17 @@ function query(name: string, args: Record<string, unknown>) {
     const start = sessionStorage.getItem('fixture-evaluation-started-at')
     return start ? Number(start) : null
   }
-  if (name === 'chat:getActiveStream' && (continuationActive || bufferedWorkActive)) {
+  const active = continuationActive || bufferedWorkActive || liveThinking
+  if (name === 'chat:getActiveStream' && active) {
     return {
       _id: 'stream',
       status: 'streaming',
       invokedBy: footerScroll ? 'guest' : 'owner',
-      processingMessageId: bufferedWorkActive ? 'buffered-work' : 'continuation',
+      processingMessageId: liveThinking
+        ? 'work'
+        : bufferedWorkActive
+          ? 'buffered-work'
+          : 'continuation',
     }
   }
   const readOnly = new URLSearchParams(location.search).has('readOnly')

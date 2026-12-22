@@ -27,7 +27,6 @@ type MessageRowKind =
     kind: 'header'
     key: string
     messageId: string
-    reasoning?: ReasoningAddress[]
     grouped?: boolean
   }
   | {
@@ -105,6 +104,8 @@ export type MessageRow = MessageRowKind & {
   senderGroupId?: string
   /** The message background shared by a visually attached note. */
   noteSurfaceId?: string
+  /** Thoughts presented by a sender header or context summary. */
+  reasoning?: ReasoningAddress[]
   /** This row belongs to a compaction summary. */
   summary?: boolean
 }
@@ -286,7 +287,7 @@ export function buildRows(
     const summary = meta?.type === 'summary' ? { summary: true } : undefined
 
     const slices = segmentGroupsFor(message, meta)
-    const messageReasoning = !meta?.type ? collectReasoning(id, slices) : []
+    const messageReasoning = !meta?.type || summary ? collectReasoning(id, slices) : []
     const reasoning = messageReasoning.length ? messageReasoning : undefined
     const layout = buildWorkLayout(message, meta, slices, resolveWorkId)
     // The send's text can move to a new segment when other parts are inserted.
@@ -325,7 +326,7 @@ export function buildRows(
         kind: 'header',
         key: `h:${renderId}`,
         messageId: id,
-        reasoning,
+        reasoning: summary ? undefined : reasoning,
         ...summary,
       }
       rows.push(senderHeader)
@@ -344,6 +345,10 @@ export function buildRows(
       first = false
     }
 
+    const summaryText = summary
+      && layout.groups.find(({ group }) =>
+        group.type === 'single' && group.part.type === 'text'
+      )
     const emitted = new Set<string>()
     const trailingWorkId = meta?.hasNewerSegments
       ? undefined
@@ -389,6 +394,7 @@ export function buildRows(
           groupIndex: entry.groupIndex,
           ...senderGroup,
           ...summary,
+          ...(entry === summaryText && reasoning && { reasoning }),
           ...(work && {
             workId: work.id,
             estimatedWorkDetailHeight: estimateWorkDetailHeight(entry.group),
@@ -425,6 +431,7 @@ export function buildRows(
         ...senderGroup,
         ...summary,
         ...ownFooter,
+        ...(summary && reasoning && { reasoning }),
         ...(first && grouped && { grouped }),
       })
     }
@@ -498,6 +505,19 @@ export function findToolRow(
   }
 }
 
+export function rowHasReasoning(
+  row: MessageRow,
+  messageId: string,
+  segmentIndex?: number,
+  groupIndex?: number,
+): boolean {
+  return row.reasoning?.some((part) =>
+    part.messageId === messageId
+    && (segmentIndex === undefined || part.segmentIndex === segmentIndex)
+    && (groupIndex === undefined || part.groupIndex === groupIndex)
+  ) ?? false
+}
+
 /** Finds the row for a part address, or the text row for a whole-message edit. */
 export function findPartRow(
   rows: readonly MessageRow[],
@@ -515,10 +535,11 @@ export function findPartRow(
     if (groupIndex < 0) continue
     return rows.find(
       (row) =>
-        row.kind === 'group'
-        && row.messageId === message.id
-        && row.segmentIndex === slice.segmentIndex
-        && row.groupIndex === groupIndex,
+        (row.kind === 'group'
+          && row.messageId === message.id
+          && row.segmentIndex === slice.segmentIndex
+          && row.groupIndex === groupIndex)
+        || rowHasReasoning(row, message.id, slice.segmentIndex, groupIndex),
     )
   }
 }

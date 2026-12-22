@@ -42,7 +42,7 @@ export type ResolveWorkId = (
   initialId?: string,
 ) => string
 
-/** Keeps a run's identity as thinking, tool calls, or older segments arrive. */
+/** Keeps a run's identity as tool calls or older segments arrive. */
 export function createWorkIdentity(): ResolveWorkId {
   const ids = new Map<string, string>()
   return (scope, activityKeys, claimed, initialId) => {
@@ -74,7 +74,6 @@ const STANDALONE_TOOL_TYPES: ReadonlySet<string> = new Set([
 ])
 
 function isWorkContent(group: PartGroup): boolean {
-  if (group.type === 'single' && isReasoningUIPart(group.part)) return true
   const tools = toolsInGroup(group)
   return (
     tools.length > 0
@@ -91,17 +90,7 @@ export function buildWorkLayout(
 ): WorkLayout {
   const all = renderableGroups(slices)
 
-  if (record?.type) return { groups: all, work: [] }
-  if (message.role !== 'assistant') {
-    // Impersonated messages also show thinking in their sender header, while
-    // user tool calls keep their inline presentation
-    return {
-      groups: all.filter(
-        ({ group }) => !(group.type === 'single' && isReasoningUIPart(group.part)),
-      ),
-      work: [],
-    }
-  }
+  if (record?.type || message.role !== 'assistant') return { groups: all, work: [] }
 
   const layout: WorkLayout = { groups: [], work: [] }
   const claimed = new Set<string>()
@@ -150,6 +139,7 @@ export function collectReasoning(
 function renderableGroups(slices: SegmentGroups[]): LayoutGroup[] {
   return slices.flatMap((slice) =>
     slice.groups.flatMap((group, groupIndex) => {
+      if (group.type === 'single' && isReasoningUIPart(group.part)) return []
       if (!isRenderablePartGroup(group)) return []
       return [{ group, groupIndex, segmentIndex: slice.segmentIndex }]
     })
@@ -183,13 +173,8 @@ function describeWork(
   const toolCallIds = entries.flatMap(({ group }) =>
     toolsInGroup(group).map((part) => part.toolCallId)
   )
-  const thinkingKeys = entries.flatMap(({ group, segmentIndex, groupIndex }) =>
-    group.type === 'single' && isReasoningUIPart(group.part)
-      ? [`thinking:${segmentIndex}:${groupIndex}`]
-      : []
-  )
   return {
-    id: resolveId(scope, [...toolCallIds, ...thinkingKeys], claimed),
+    id: resolveId(scope, toolCallIds, claimed),
     toolCallIds,
     groups: entries.map(({ segmentIndex, groupIndex }) => ({
       segmentIndex,

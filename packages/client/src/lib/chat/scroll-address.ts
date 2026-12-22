@@ -1,7 +1,7 @@
 import { workForMessage } from './adjacent-work'
 import type { MessageStore } from './message-store'
 import { groupHasToolCall } from './parts'
-import { type MessageRow, segmentGroupsFor } from './rows'
+import { type MessageRow, rowHasReasoning, segmentGroupsFor } from './rows'
 
 /** A content address that survives rebuilding rows after a reload. */
 export type ScrollRowAddress =
@@ -56,18 +56,11 @@ export function findScrollContentRow(
     )
   }
   let enclosingWork: MessageRow | undefined
-  let reasoningHeader: MessageRow | undefined
 
   for (const row of rows) {
-    if (row.kind === 'header' && address.kind === 'group') {
-      const matchesHeader = row.reasoning?.some(
-        (reasoning) =>
-          reasoning.messageId === messageId
-          && reasoning.segmentIndex === address.segmentIndex
-          && reasoning.groupIndex === address.groupIndex,
-      )
-      if (matchesHeader) reasoningHeader = row
-    }
+    const thought = address.kind === 'group'
+      && rowHasReasoning(row, messageId, address.segmentIndex, address.groupIndex)
+    if (thought) return row
     if (row.kind === 'work') {
       const source = workForMessage(row, messageId)
       if (!source) continue
@@ -94,5 +87,5 @@ export function findScrollContentRow(
     }
   }
 
-  return enclosingWork ?? reasoningHeader
+  return enclosingWork
 }

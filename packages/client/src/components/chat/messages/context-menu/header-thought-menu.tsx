@@ -19,13 +19,14 @@ const THOUGHT_TARGET_SELECTOR =
 type HeaderThoughtMenuProps = {
   message: UIMessage
   record?: MessageRecord
-  row: Extract<MessageRow, { kind: 'header' }>
+  row: MessageRow
   part: ReasoningPart
   segmentIndex: number
   groupIndex: number
   canMutate: boolean
   /** Overrides copied text when the trigger represents multiple thoughts. */
-  copyText?: string
+  copyText?: () => string
+  surface?: 'header' | 'thought'
   /** Disables block deletion on aggregate multi-thought triggers. */
   allowDelete?: boolean
   contentRef?: RefObject<HTMLDivElement | null>
@@ -69,6 +70,7 @@ export function HeaderThoughtMenu({
   canMutate,
   copyText: copyTextOverride,
   allowDelete = true,
+  surface = 'header',
   contentRef,
   children,
 }: HeaderThoughtMenuProps) {
@@ -85,9 +87,9 @@ export function HeaderThoughtMenu({
       messageId: message.id,
       segmentIndex,
       groupIndex,
-      surface: 'header' as const,
+      surface,
     }),
-    [message.id, segmentIndex, groupIndex],
+    [message.id, segmentIndex, groupIndex, surface],
   )
   const { deletion } = useMemo(
     () =>
@@ -150,7 +152,7 @@ export function HeaderThoughtMenu({
   }
 
   const selectedText = selection?.selectedText
-  const copyText = (copyTextOverride ?? part.text) || undefined
+  const copyText = selection ? (copyTextOverride?.() ?? part.text) : undefined
 
   return (
     <ContextMenu onOpen={handleOpen} onOpenChange={onOpenChange}>
@@ -161,7 +163,7 @@ export function HeaderThoughtMenu({
         {selection && (
           <>
             <CopyMenu
-              blockText={selectedText === undefined ? copyText : undefined}
+              blockText={selectedText === undefined ? copyText || undefined : undefined}
               messageText={selectedText}
               hasSelection={selectedText !== undefined}
             />

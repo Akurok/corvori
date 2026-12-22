@@ -123,6 +123,17 @@
     padding-left: var(--message-gutter, 0px);
   }
 
+  /* Keep the gutter transition separate so WebKit interpolates the panel padding. */
+  [data-slot='reasoning-surface'][data-open='true'] > [data-slot='message-header'] {
+    --gutter-inset: var(--message-background-padding-inline);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot='reasoning-surface'] > [data-slot='message-header'] {
+      transition: --gutter-inset 200ms var(--ease-in-out);
+    }
+  }
+
   .chat-message-gutter-avatar {
     --gutter-pull: min(var(--gutter-inset, 0px), var(--message-gutter, 0px));
   }
