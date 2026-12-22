@@ -58,8 +58,39 @@ async function interruptStartup() {
   }
 }
 
-async function checkLauncherSettings(launcher, home) {
+async function checkServerCancel(app, launcher) {
+  const win = await app.browserWindow(launcher)
+  // Xvfb has no window manager to honor a minimize request.
+  const closed = await win.evaluateHandle(win => {
+    let requested = false
+    win.once('close', () => requested = true)
+    return () => requested
+  })
+  await launcher.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(() => closed.evaluate(requested => requested())).toBe(true)
+  await closed.dispose()
+  await app.evaluate(({ app }) => app.emit('second-instance'))
+  await expect.poll(() => win.evaluate(win => win.isVisible() && !win.isMinimized()))
+    .toBe(true)
   await launcher.getByRole('button', { name: 'Desktop settings' }).click()
+  await launcher.getByRole('button', { name: 'Cancel' }).click()
+  await expect(launcher.locator('#choice')).toBeVisible()
+}
+
+async function checkLoginError(page) {
+  const login = page.getByRole('switch', { name: 'Launch at system startup' })
+  await login.click()
+  const row = page.locator('[data-slot="settings-list-item"]').filter({ has: login })
+  await expect(row.getByRole('alert')).toHaveText(
+    'Install the desktop application to register login.',
+  )
+  await expect(login).not.toBeChecked()
+}
+
+async function checkLauncherSettings(app, launcher, home) {
+  await launcher.getByRole('button', { name: 'Desktop settings' }).click()
+  // Never change OS login settings in the packaged smoke test.
+  if (!await app.evaluate(({ app }) => app.isPackaged)) await checkLoginError(launcher)
   const directory = launcher.getByRole('button', { name: 'Data directory' })
   await expect(directory).toHaveAttribute('aria-expanded', 'false')
   await directory.click()
@@ -73,6 +104,7 @@ async function checkLauncherSettings(launcher, home) {
 }
 
 async function checkTitlebar(view) {
+  await expect(view.locator('[data-slot="window-title"]')).toBeEmpty()
   const area = await view.evaluate(() =>
     navigator.windowControlsOverlay.getTitlebarAreaRect().toJSON()
   )
@@ -145,7 +177,8 @@ const app = await launch(home)
 const launcher = await app.firstWindow()
 try {
   launcher.on('pageerror', err => console.error(err.message))
-  await checkLauncherSettings(launcher, home)
+  await checkServerCancel(app, launcher)
+  await checkLauncherSettings(app, launcher, home)
   await launcher.locator('#address').fill('http://example.test')
   await launcher.locator('#connect').click()
   const error = launcher.getByRole('alert')

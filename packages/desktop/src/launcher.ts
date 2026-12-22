@@ -6,7 +6,6 @@ export type LauncherState = {
   stage: string
   settings: boolean
   destination?: string
-  cancel: boolean
   recovery: boolean
 }
 

@@ -3,7 +3,7 @@ import { SettingsCollapsible } from '@/components/ui/settings-collapsible'
 import { SettingsList } from '@/components/ui/settings-list'
 import { extractErrorMessage } from '@/lib/errors'
 import type { DesktopInfo, Preferences, UpdateStatus } from '@cv/core/desktop'
-import { type ComponentProps, type ReactNode, useEffect, useState } from 'react'
+import { type ComponentProps, type ReactNode, useCallback, useEffect, useState } from 'react'
 
 type DesktopPreferencesProps = {
   variant?: ComponentProps<typeof SettingsList>['variant']
@@ -12,6 +12,7 @@ type DesktopPreferencesProps = {
   networkSettings?: (
     info: DesktopInfo,
     setSharing: (enabled: boolean) => void,
+    error: ReactNode,
   ) => ReactNode
 }
 
@@ -28,25 +29,42 @@ export function DesktopPreferences({
   networkSettings,
 }: DesktopPreferencesProps) {
   const actions = useDesktopPreferences(onUpdateCheck)
-  const { info, status, change } = actions
-  if (!info) return <p role='status'>{status || 'Loading…'}</p>
+  const { info, errors, change } = actions
+  const loadError = actionError(errors.info)
+  if (!info) return loadError ?? <p role='status'>Loading…</p>
 
   return (
     <div className='flex flex-col gap-2'>
+      {loadError}
       <SettingsList variant={variant} className='*:py-2'>
         {toggles.map(([key, label]) => (
           <SettingsList.Switch
             key={key}
             label={label}
+            description={actionError(errors[key])}
             checked={info[key]}
             onCheckedChange={value => void change(key, value)}
           />
         ))}
-        {networkSettings?.(info, enabled => void change('lanEnabled', enabled))}
+        {networkSettings?.(
+          info,
+          enabled => void change('lanEnabled', enabled),
+          actionError(errors.lanEnabled),
+        )}
         <DesktopActions info={info} dirty={dirty} actions={actions} />
       </SettingsList>
       <DataDirectory path={info.dataDir} onOpen={actions.openFolder} />
+      {actionError(errors.folder)}
     </div>
+  )
+}
+
+function actionError(message?: string) {
+  if (!message) return null
+  return (
+    <span role='alert' className='text-destructive block text-sm wrap-anywhere'>
+      {message}
+    </span>
   )
 }
 
@@ -57,14 +75,15 @@ type DesktopActionsProps = {
 }
 
 function DesktopActions({ info, dirty, actions }: DesktopActionsProps) {
+  const server = dirty
+    ? 'Save or discard changes before switching or restarting.'
+    : info.network && 'Using this computer'
   return (
     <>
       <SettingsList.Item
         unclickable
         label='Server'
-        description={dirty
-          ? 'Save or discard changes before switching or restarting.'
-          : info.network && 'Using this computer'}
+        description={actionError(actions.errors.server) ?? server}
       >
         <RippleButton
           variant='surface'
@@ -78,7 +97,7 @@ function DesktopActions({ info, dirty, actions }: DesktopActionsProps) {
         unclickable
         label={'Corvori Desktop ' + info.version}
         description={
-          <span role='status' className='wrap-anywhere'>{actions.status}</span>
+          <span role='status' className='wrap-anywhere'>{actions.updateStatus}</span>
         }
       >
         <RippleButton
@@ -117,58 +136,72 @@ function DataDirectory({ path, onOpen }: DataDirectoryProps) {
   )
 }
 
+type DesktopAction = keyof Preferences | 'info' | 'folder' | 'server'
+
 function useDesktopPreferences(onUpdateCheck: DesktopPreferencesProps['onUpdateCheck']) {
   const desktop = window.corvori!
   const [info, setInfo] = useState<DesktopInfo>()
-  const [status, setStatus] = useState('')
-  const [checking, setChecking] = useState(false)
+  const [errors, setErrors] = useState<Partial<Record<DesktopAction, string>>>({})
+  const updates = useUpdateCheck(onUpdateCheck)
 
-  function report(error: unknown) {
-    setStatus(extractErrorMessage(error, 'Desktop operation failed.'))
-  }
+  const track = useCallback((key: DesktopAction, task: Promise<void>) => {
+    return task.then(
+      () =>
+        setErrors(current => current[key] ? { ...current, [key]: undefined } : current),
+      error => {
+        const message = extractErrorMessage(error, 'Desktop operation failed.')
+          .replace(/^Error invoking remote method 'desktop': (?:Error: )?/, '')
+        setErrors(current => ({ ...current, [key]: message }))
+      },
+    )
+  }, [])
+
+  const refresh = useCallback(() => {
+    return track('info', desktop.info().then(setInfo))
+  }, [desktop, track])
 
   useEffect(() => {
     // The other window can change preferences while this one is hidden.
-    const refresh = () => void desktop.info().then(setInfo).catch(report)
-    refresh()
+    void refresh()
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
-  }, [desktop])
+  }, [refresh])
 
-  async function change(key: keyof Preferences, value: boolean) {
-    setStatus('')
-    try {
-      await desktop.preference(key, value)
-      setInfo(await desktop.info())
-    } catch (error) {
-      report(error)
-    }
+  function change(key: keyof Preferences, value: boolean) {
+    return track(key, desktop.preference(key, value).then(refresh))
   }
+
+  return {
+    info,
+    errors,
+    change,
+    changeServer: () => void track('server', desktop.changeServer()),
+    openFolder: () => void track('folder', desktop.folder()),
+    ...updates,
+  }
+}
+
+function useUpdateCheck(onUpdateCheck: DesktopPreferencesProps['onUpdateCheck']) {
+  const desktop = window.corvori!
+  const [updateStatus, setUpdateStatus] = useState('')
+  const [checking, setChecking] = useState(false)
 
   async function check() {
     setChecking(true)
-    setStatus('Checking…')
+    setUpdateStatus('Checking…')
     try {
       const result = await desktop.check()
       onUpdateCheck?.(result)
-      setStatus(
+      setUpdateStatus(
         result.available ? 'Version ' + result.latest + ' available' : 'Up to date',
       )
       if (result.available) await desktop.update()
     } catch {
-      setStatus('Could not check for updates. Check your connection and retry.')
+      setUpdateStatus('Could not check for updates. Check your connection and retry.')
     } finally {
       setChecking(false)
     }
   }
 
-  return {
-    info,
-    status,
-    checking,
-    change,
-    check,
-    changeServer: () => void desktop.changeServer().catch(report),
-    openFolder: () => void desktop.folder().catch(report),
-  }
+  return { updateStatus, checking, check }
 }

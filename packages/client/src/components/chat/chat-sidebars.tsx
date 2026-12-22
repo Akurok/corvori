@@ -43,7 +43,7 @@ function WindowTitle() {
   const [path] = useLocation()
   const title = isTasksPath(path)
     ? 'Tasks'
-    : session?.title || session?.firstMessagePreview || 'Corvori'
+    : session?.title || session?.firstMessagePreview || ''
 
   return (
     <div className='sticky top-0 z-30 h-0 shrink-0'>

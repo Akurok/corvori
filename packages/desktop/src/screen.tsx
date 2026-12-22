@@ -69,7 +69,7 @@ function Heading({ state }: ScreenProps) {
   return (
     <header className='flex flex-col items-center gap-2 text-center'>
       {stage
-        ? <LoadingIndicator size={56} />
+        ? <LoadingIndicator size={64} />
         : <img className='size-14' src='../icon.png' alt='' draggable={false} />}
       <h1 className='text-2xl font-semibold tracking-tight'>
         {settings && !stage ? 'Desktop settings' : 'Corvori'}
@@ -99,7 +99,7 @@ function Heading({ state }: ScreenProps) {
 }
 
 function Footer({ state }: ScreenProps) {
-  const { stage, settings, cancel } = state
+  const { stage, settings } = state
   return (
     <footer className='flex flex-wrap items-center justify-center gap-2'>
       {!stage && !settings && (
@@ -110,14 +110,16 @@ function Footer({ state }: ScreenProps) {
           <SettingsIcon /> Desktop settings
         </RippleButton>
       )}
-      {!stage && cancel && (
+      {!stage && (
         <RippleButton id='cancel' variant='stealth' onClick={() => void host.close()}>
           Cancel
         </RippleButton>
       )}
-      <RippleButton variant='stealth' onClick={() => void host.quit()}>
-        Quit
-      </RippleButton>
+      {(stage || settings) && (
+        <RippleButton variant='stealth' onClick={() => void host.quit()}>
+          Quit
+        </RippleButton>
+      )}
     </footer>
   )
 }
@@ -148,7 +150,6 @@ window.addEventListener('unhandledrejection', event => {
     message,
     stage: '',
     settings: false,
-    cancel: false,
     recovery: false,
   })
 })

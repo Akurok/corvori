@@ -11,7 +11,7 @@ export function GeneralSettings({ dirty }: { dirty: boolean }) {
     <DesktopPreferences
       dirty={dirty}
       onUpdateCheck={setUpdateCheck}
-      networkSettings={(info, setSharing) => (
+      networkSettings={(info, setSharing, error) => (
         <>
           <SettingsList.Switch
             label='Allow access from other devices'
@@ -23,6 +23,7 @@ export function GeneralSettings({ dirty }: { dirty: boolean }) {
                 {info.addresses.map(address => (
                   <span key={address} className='block select-text'>{address}</span>
                 ))}
+                {error}
               </>
             }
             onCheckedChange={setPending}

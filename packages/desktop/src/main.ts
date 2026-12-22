@@ -58,7 +58,6 @@ function show(message = '', settings = false) {
     stage,
     settings,
     destination,
-    cancel: !!view,
     recovery: saved.pendingLan !== undefined,
   }
   sendState()
@@ -374,9 +373,9 @@ async function handle(
   if (trustedSender(event) === 'launcher') {
     if (action === 'quit') return quit()
     if (action === 'settings') return show('', true)
-    if (action === 'cancel' && view) {
-      control.hide()
-      return
+    if (action === 'cancel') {
+      if (!view && launcherState?.settings) return show()
+      return control.close()
     }
     if (action === 'connect') {
       return transition(() => connect(args[0] as string | undefined))
