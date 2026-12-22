@@ -17,8 +17,8 @@ export type SandboxAvailability =
 export type SandboxLaunchCheck =
   | {
     ready: true
-    cwd?: string
-    sensitivePaths?: string[]
+    cwd: string
+    sensitivePaths: string[]
   }
   | { ready: false; scopeError?: string }
 

@@ -11,7 +11,6 @@ import { api } from '@cv/convex/_generated/api'
 import { agentApprovalGrant } from '@cv/convex/lib/tool/agentApproval'
 import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
 import type { ShellHostReview } from '@cv/convex/lib/tool/shellHostApproval'
-import type { ShellPathReview } from '@cv/convex/lib/tool/shellPathApproval'
 import { APPROVAL_ACTION_LABELS, type ApprovalGrantDetails, getDescription } from '@cv/core/approval-presentation'
 import { APP_ID } from '@cv/core/const'
 import { approvalReviewKey } from '@cv/core/notification-actions'
@@ -43,7 +42,6 @@ export type PendingToolApproval = {
     approvalPathStatus?: PathApprovalStatus
     approvalSessionRoot?: string
     approvalHostReview?: ShellHostReview
-    approvalShellReview?: ShellPathReview
     approvalSensitivePaths?: string[]
     approvalWriteDirs?: string[]
   }
@@ -156,9 +154,6 @@ export function useToolApprovalPicker({
     )
     : null
   const mode = parentId ? parent?.mode : session?.mode
-  const prefixes = hold === 'paths' && mode !== 'plan' && (!parentId || parent)
-    ? part.approvalShellReview?.prefixes ?? []
-    : []
   const sensitive = !!part.approvalSensitivePaths?.length
   const remembered = !sensitive && session && (!hostRequest || !parentId || parent)
     && toolRememberOption({
@@ -185,11 +180,7 @@ export function useToolApprovalPicker({
     }, agent.autoApprove)
     : undefined
 
-  async function respond(
-    approved: boolean,
-    memory?: ApprovalMemory,
-    shellPrefixes: string[] = [],
-  ) {
+  async function respond(approved: boolean, memory?: ApprovalMemory) {
     if (!session || responding.current) return
     responding.current = true
     try {
@@ -204,7 +195,6 @@ export function useToolApprovalPicker({
         approvalId: part.approval?.id,
         approved,
         ...memory,
-        ...(approved && shellPrefixes.length && { shellPrefixes }),
         ...(!approved ? { reason: 'Declined by user.' } : {}),
         ...(note ? { note } : {}),
       })
@@ -263,16 +253,13 @@ export function useToolApprovalPicker({
 
   return {
     hostRequest,
-    prefixes,
     toolName,
     description,
     hold,
     actions: buildApprovalActions(Boolean(session), !!onAbort),
     options,
     selectAction,
-    selectOption: (option: ApprovalMenuOption | undefined, selected: string[]) =>
-      void respond(true, option?.memory,
-        prefixes.filter(prefix => selected.includes(prefix))),
+    selectOption: (option?: ApprovalMenuOption) => void respond(true, option?.memory),
     handleNoteReady,
   }
 }

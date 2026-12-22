@@ -15,7 +15,7 @@ export type PendingPart = {
   input: unknown
   toolCallId: string
   approval: { id: string }
-  approvalRecheckHold?: string
+  approvalRecheckHold?: 'plan'
   approvalRecheck?: string
   approvalPaths?: string[]
   approvalAgentPaths?: string[]

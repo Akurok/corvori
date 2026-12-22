@@ -1,4 +1,5 @@
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
+import { reviewSandboxLaunch } from '@cv/convex/model/tool/shellLaunchPolicy'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { MIXED_PIPELINE_VERSION } from '@cv/core/shell/job-protocol'
 import { expect, mock, spyOn, test } from 'bun:test'
@@ -22,6 +23,18 @@ const execution = {
   messages: [],
   context: undefined as never,
 }
+
+test('requires a resolved directory and sensitive paths from the sidecar review', async () => {
+  const fetch = spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({ ready: true }),
+  )
+  try {
+    await expect(reviewSandboxLaunch(input, workspace))
+      .rejects.toThrow('incomplete shell access review')
+  } finally {
+    fetch.mockRestore()
+  }
+})
 
 test('an unavailable filesystem sandbox blocks workspace shell execution', async () => {
   const fetch = spyOn(globalThis, 'fetch')
@@ -63,9 +76,6 @@ test.each(['unavailable', 'unsupported'] as const)(
       if (status === 'unsupported') {
         await result
         expect(String(fetch.mock.calls[1]?.[0])).toEndWith('/shell/start')
-        const forced = tool.execute!({ ...input, sandbox: true, wait: 0 }, execution)
-        await expect(Array.fromAsync(forced as AsyncIterable<unknown>))
-          .rejects.toThrow('The workspace filesystem sandbox is unavailable')
         expect(fetch).toHaveBeenCalledTimes(2)
       } else {
         await expect(result).rejects.toThrow(
@@ -90,7 +100,6 @@ test.each([
   { reason: 'older sidecar', mixedPipelineVersion: undefined },
   { reason: 'unknown protocol version', mixedPipelineVersion: 999 },
   { reason: 'PowerShell', shell: 'pwsh.exe' },
-  { reason: 'explicit sandbox', force: true },
   { reason: 'Plan mode', plan: true },
   { reason: 'interactive shells', interactive: true },
 ])('negotiates stage-specific permissions with $reason', async (entry) => {
@@ -99,7 +108,6 @@ test.each([
     reason: _reason,
     shell = 'cmd.exe',
     plan,
-    force,
     interactive,
     ...capability
   } = entry
@@ -122,7 +130,7 @@ test.each([
       isPlanMode: async () => !!plan,
       allowInteractiveShells: interactive,
     })
-    const output = tool.execute!({ cmd: 'tool query | head', sandbox: force }, execution)
+    const output = tool.execute!({ cmd: 'tool query | head' }, execution)
     await expect(Array.fromAsync(output as AsyncIterable<unknown>)).rejects
       .toThrow()
 

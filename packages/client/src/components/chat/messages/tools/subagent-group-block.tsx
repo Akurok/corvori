@@ -26,8 +26,8 @@ export function SubagentGroupBlock({
       data-slot='subagent-group'
       open={open ?? false}
       onOpenChange={setOpen}
-      surface
-      triggerClassName='chat-summary-row bg-m3-surface-container-low border'
+      surface='inset'
+      triggerClassName='chat-summary-row bg-m3-surface-container-low border aria-expanded:border-transparent'
       leadingIcon={<NetworkIcon className='text-muted-foreground size-3.5 shrink-0' />}
       label={`Launched ${count} ${count === 1 ? 'sub-agent' : 'sub-agents'}`}
     >

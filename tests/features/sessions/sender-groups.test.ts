@@ -122,3 +122,69 @@ test('only presents agent shell reports as assistant activity', () => {
     ),
   ).toBe('user')
 })
+
+const childReport = {
+  id: 'report',
+  role: 'user',
+  parts: [{ type: 'subagent-report', sessionId: 'child', text: 'Done' }],
+} as unknown as UIMessage
+const childRecord = {
+  sender: { type: 'agent', id: 'explore' },
+  senderName: 'Explore',
+} as MessageRecord
+
+function childReportRows(
+  ids: string[],
+  records: Record<string, MessageRecord> = {},
+  groupBySender = true,
+) {
+  return buildRows(
+    ids,
+    (id) =>
+      id === childReport.id
+        ? childReport
+        : { id, role: 'assistant', parts: [{ type: 'text', text: id }] },
+    (id) => id === childReport.id ? childRecord : records[id] ?? record,
+    undefined,
+    { groupBySender },
+  )
+}
+
+test('shows a child report inline between replies from the same agent', () => {
+  const rows = childReportRows(['before', 'report', 'after'])
+
+  expect(rows.filter(({ kind }) => kind === 'header').map(row => row.messageId))
+    .toEqual(['before'])
+  const groups = rows.filter(({ kind }) => kind === 'group')
+  expect(groups.map(row => row.messageId)).toEqual(['before', 'report', 'after'])
+  expect(groups[1]).toMatchObject({ grouped: true, senderGroupId: 'before' })
+  expect(rows.filter(({ kind }) => kind === 'footer').map(row => row.messageId))
+    .toEqual(['after'])
+})
+
+test('keeps the previous reply as the footer owner until the parent answers', () => {
+  const rows = childReportRows(['before', 'report'])
+  expect(rows.at(-2)?.messageId).toBe('report')
+  expect(rows.at(-1)).toMatchObject({
+    kind: 'footer',
+    messageId: 'before',
+    senderGroupId: 'before',
+    actions: true,
+  })
+})
+
+test('keeps a header when another parent agent replies after a report', () => {
+  const rows = childReportRows(['before', 'report', 'after'], { after: childRecord })
+  expect(rows.filter(({ kind }) => kind === 'header').map(row => row.messageId))
+    .toEqual(['before', 'after'])
+})
+
+test('keeps reports standalone when there is no preceding assistant group', () => {
+  const rows = childReportRows(['report', 'after'])
+  expect(rows.filter(({ kind }) => kind === 'header').map(row => row.messageId))
+    .toEqual(['report', 'after'])
+
+  const ungrouped = childReportRows(['before', 'report', 'after'], {}, false)
+  expect(ungrouped.filter(({ kind }) => kind === 'header').map(row => row.messageId))
+    .toEqual(['before', 'report', 'after'])
+})

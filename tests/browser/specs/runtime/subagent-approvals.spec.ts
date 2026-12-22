@@ -12,8 +12,6 @@ const moreOptions = (page: Page) =>
   picker(page).getByRole('button', { name: 'More approval options' })
 const permissionsMenu = (page: Page) =>
   page.getByRole('dialog', { name: 'Permissions', exact: true })
-const curlPermission = (page: Page) =>
-  permissionsMenu(page).getByRole('button', { name: 'Run curl outside the sandbox' })
 
 async function releaseApprovals(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event('release-approvals')))
@@ -60,6 +58,8 @@ test('updates unrestricted access in an existing chat without a workspace', asyn
 
 test('launches expand by keyboard and link to the named child', async ({ page }) => {
   await page.goto('/?fixture=subagent-approvals&id=parent&launches&delayedApprovals')
+  await expect(page.getByText('The task is complete.')).toBeVisible()
+  await expect(page.locator('[data-slot="message-header"]')).toHaveCount(1)
   const launches = page.getByRole('button', { name: 'Launched 2 sub-agents' })
   const single = page.getByRole('button', { name: 'Launched 1 sub-agent' })
   await expect(launches).toHaveAttribute('aria-expanded', 'false')
@@ -75,11 +75,38 @@ test('launches expand by keyboard and link to the named child', async ({ page })
   await expect(second).toContainText('tokens')
   await second.click()
   await expect(page).toHaveURL(/id=sibling/)
-  await expect(page.locator('[data-slot="subagent-banner"]')).toContainText('Explore task (2)')
+  await expect(page.locator('[data-slot="subagent-banner"]')).toContainText(
+    'Explore task (2)',
+  )
   await page.getByRole('button', { name: 'Back to parent' }).click()
   await expect(launches).toHaveAttribute('aria-expanded', 'true')
-  await page.getByRole('button', { name: /Report from Explore task/i }).click()
+  await page.getByRole('button', { name: 'Report from Explore task', exact: true })
+    .click()
   await expect(page).toHaveURL(/id=child/)
+})
+
+test('aligns the edges of work, launch, report, and hidden note buttons', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=parent&launches')
+  const work = page.locator('[data-slot="work-block"]')
+  const buttons = [
+    page.getByRole('button', { name: 'Launched 2 sub-agents' }),
+    page.getByRole('button', { name: 'Report from Explore task' }),
+    page.locator('[data-slot="hidden-chip"][data-placement="inline"]').getByRole(
+      'button',
+    ),
+  ]
+
+  for (const width of [400, 1100]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(work).toBeVisible()
+    const summary = (await work.boundingBox())!
+    for (const button of buttons) {
+      await expect(button).toBeVisible()
+      const bounds = (await button.boundingBox())!
+      expect(bounds.x).toBeCloseTo(summary.x, 0)
+      expect(bounds.x + bounds.width).toBeCloseTo(summary.x + summary.width, 0)
+    }
+  }
 })
 
 test('steers from the child composer without clearing its approval', async ({ page }) => {
@@ -186,91 +213,42 @@ test('displays the shared session alias in shell approvals', async ({ page }) =>
     .toBeVisible()
 })
 
-test('can remember a directory and an explicitly selected shell prefix together', async ({ page }) => {
-  await page.goto('/?fixture=subagent-approvals&id=child&combinedApproval')
-  await expect(
-    picker(page).getByText('/work/outside', { exact: true }),
-  ).toBeVisible()
-  await expect(picker(page).getByRole('button', { name: /outside the sandbox/ }))
-    .toHaveCount(0)
+test('can remember a write directory for the session', async ({ page }) => {
+  await page.goto('/?fixture=subagent-approvals&id=child&directoryApproval')
+  await expect(picker(page).getByText('/work/outside', { exact: true })).toBeVisible()
   await moreOptions(page).click()
   const menu = permissionsMenu(page)
   await expect(menu.getByText('/work/outside', { exact: true })).toBeVisible()
-  await expect(menu.getByText('Required', { exact: true })).toHaveCount(1)
-  const command = curlPermission(page)
-  await expect(command).toHaveAttribute('aria-pressed', 'false')
-  await expect(menu.getByRole('button', { name: /outside the sandbox/ })).toHaveCount(1)
-  await command.click()
-  await expect(command).toHaveAttribute('aria-pressed', 'true')
-  expect(await mutations(page)).toEqual([])
   await menu.getByRole('button', { name: 'Allow for session', exact: true }).click()
   expect((await mutations(page))[0].args).toMatchObject({
     toolCallId: 'first',
     approved: true,
     remember: 'paths',
-    shellPrefixes: ['curl'],
   })
   await resolveApproval(page)
 })
 
-test('discards command selection when More is dismissed and the main action only allows the path', async ({ page }) => {
-  await page.goto('/?fixture=subagent-approvals&id=child&combinedApproval')
-  const more = moreOptions(page)
-  const command = curlPermission(page)
-  await more.press('Enter')
-  await expect(command).toBeFocused()
-  await command.press('Enter')
-  await expect(command).toHaveAttribute('aria-pressed', 'true')
-  expect(await mutations(page)).toEqual([])
-  await command.press('Escape')
-  await expect(more).toBeFocused()
-  await more.press('Enter')
-  await expect(command).toHaveAttribute('aria-pressed', 'false')
-  await command.press('Escape')
-  await actions(page).press('1')
-  expect((await mutations(page))[0].args).toMatchObject({
-    toolCallId: 'first',
-    approved: true,
-  })
-  expect((await mutations(page))[0].args).not.toHaveProperty('shellPrefixes')
-  expect((await mutations(page))[0].args).not.toHaveProperty('remember')
-  await resolveApproval(page)
-})
-
-test('can allow an explicitly selected command once from More', async ({ page }) => {
+test('can navigate the directory approval menu and allow once on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 650 })
-  await page.goto('/?fixture=subagent-approvals&id=child&combinedApproval')
-  await moreOptions(page).click()
-  const command = curlPermission(page)
-  await command.click()
-  await command.click()
-  await expect(command).toHaveAttribute('aria-pressed', 'false')
-  await command.click()
+  await page.goto('/?fixture=subagent-approvals&id=child&directoryApproval')
+  await moreOptions(page).press('Enter')
   const menu = permissionsMenu(page)
   const allowOnce = menu.getByRole('button', { name: 'Allow once', exact: true })
+  const allowForSession = menu.getByRole('button', {
+    name: 'Allow for session',
+    exact: true,
+  })
   await expect(allowOnce).toBeInViewport({ ratio: 1 })
-  await command.press('Tab')
   await expect(allowOnce).toBeFocused()
-  await page.keyboard.press('ArrowUp')
-  await expect(command).toBeFocused()
-  await page.keyboard.press('ArrowUp')
-  await expect(menu.getByRole('button', { name: 'Always allow this agent' }))
-    .toBeFocused()
-  await page.keyboard.press('ArrowDown')
-  await expect(command).toBeFocused()
-  await expect(command).toHaveAttribute('aria-pressed', 'true')
-  await page.keyboard.press('ArrowDown')
+  await allowOnce.press('ArrowUp')
+  await expect(allowForSession).toBeFocused()
+  await allowForSession.press('ArrowDown')
   await expect(allowOnce).toBeFocused()
   expect(await mutations(page)).toEqual([])
   await allowOnce.press('Enter')
   const [approval] = await mutations(page)
-  expect(approval.args).toMatchObject({
-    toolCallId: 'first',
-    approved: true,
-    shellPrefixes: ['curl'],
-  })
+  expect(approval.args).toMatchObject({ toolCallId: 'first', approved: true })
   expect(approval.args).not.toHaveProperty('remember')
-  expect(approval.args).not.toHaveProperty('rememberAgent')
   await resolveApproval(page)
 })
 
@@ -792,7 +770,7 @@ test('remembering a path skips the overlapping pending prompt', async ({ page })
   await page.goto('/?fixture=subagent-approvals&id=child&pathOverlap')
   await moreOptions(page).click()
   await permissionsMenu(page).getByRole('button', { name: 'Allow for session' }).click()
-  await expect(picker(page)).toContainText('git push origin first')
+  await expect(picker(page)).toContainText('/work/outside/first.txt')
   await resolveApproval(page)
   await expect(picker(page)).toHaveCount(0)
   expect((await mutations(page))[0].args.remember).toBe('paths')

@@ -23,7 +23,7 @@ export function agentApprovalGrant(
 ) {
   const { toolName, input, hold, mode, paths, sessionRoot } = request
   if (mode === 'plan') return
-  if (hold === 'paths' && (toolName === SHELL_TOOL_NAME || isFileTool(toolName))) {
+  if (hold === 'paths' && isFileTool(toolName)) {
     return agentPathGrant(paths, sessionRoot, approvals.paths)
   }
   if (toolName !== SHELL_TOOL_NAME) return

@@ -17,27 +17,33 @@ const sessionApprovalPaths = new URLSearchParams(location.search).has(
 const sessionRoot = '/data/sidecar/sessions/parent'
 const hostRequest = new URLSearchParams(location.search).has('hostRequest')
 const manyApprovalPaths = new URLSearchParams(location.search).has('manyApprovalPaths')
-const combinedApproval = new URLSearchParams(location.search).has('combinedApproval')
+const directoryApproval = new URLSearchParams(location.search).has('directoryApproval')
 const externalPaths = Array.from({ length: 14 }, (_, i) => `/work/outside/path-${i}.txt`)
 type Part = {
   approvalPathStatus?: 'paths'
   approvalPaths?: string[]
   approvalAgentPaths?: string[]
   approvalSessionRoot?: string
-  approvalShellReview?: { prefixes: string[] }
+  approvalWriteDirs?: string[]
   approvalHostReview?: { shell: string; exactKey: string; cwd: string }
   approvalRecheck?: string
-  type: 'tool-shell'
+  type: 'tool-shell' | 'tool-write_file'
   toolCallId: string
-  input: { cmd: string; cwd?: string; sandbox?: boolean; desc?: string }
+  input:
+    | { cmd: string; cwd?: string; escalate?: true; desc?: string }
+    | { path: string; content: string }
   state: string
   approval: { id: string; approved?: boolean; note?: string }
 }
 
 const part = (id: string): Part => ({
-  type: 'tool-shell',
+  type: fileApproval(id) ? 'tool-write_file' : 'tool-shell',
   toolCallId: workspaceExec ? 'cell/workspace/' + id : id,
-  ...(pathOverlap && { approvalPathStatus: 'paths' }),
+  ...(pathOverlap && {
+    approvalPathStatus: 'paths',
+    approvalPaths: ['/work/outside'],
+    approvalWriteDirs: ['/work/outside'],
+  }),
   ...(hostRequest && {
     approvalHostReview: {
       shell: '/bin/bash',
@@ -45,16 +51,15 @@ const part = (id: string): Part => ({
       cwd: '/work/repo/.test-elec',
     },
   }),
-  ...(manyApprovalPaths && {
+  ...(id === 'first' && manyApprovalPaths && {
     approvalPathStatus: 'paths',
     approvalPaths: externalPaths,
     approvalAgentPaths: externalPaths,
   }),
-  ...(combinedApproval && {
+  ...(id === 'first' && directoryApproval && {
     approvalPathStatus: 'paths',
     approvalPaths: ['/work/outside'],
-    approvalAgentPaths: ['/work/outside'],
-    approvalShellReview: { prefixes: ['curl'] },
+    approvalWriteDirs: ['/work/outside'],
   }),
   ...(sessionApprovalPaths && {
     approvalPathStatus: 'paths',
@@ -64,19 +69,22 @@ const part = (id: string): Part => ({
     ],
     approvalSessionRoot: sessionRoot,
   }),
-  input: {
-    cmd: hostRequest
-      ? 'npm install electron --no-audit --no-fund'
-      : combinedApproval
-      ? 'curl https://example.com/ | head -n 1'
-      : `git push origin ${id}`,
-    ...(combinedApproval && { cwd: '/work/outside' }),
-    ...(sessionApprovalPaths && { cwd: sessionRoot }),
-    ...(hostRequest && { escalate: true, desc: 'Download Electron' }),
-  },
+  input: fileApproval(id)
+    ? { path: '/work/outside/' + id + '.txt', content: 'Fixture report' }
+    : {
+      cmd: hostRequest
+        ? 'npm install electron --no-audit --no-fund'
+        : `git push origin ${id}`,
+      ...(sessionApprovalPaths && { cwd: sessionRoot }),
+      ...(hostRequest && { escalate: true, desc: 'Download Electron' }),
+    },
   state: 'approval-requested',
   approval: { id },
 })
+
+function fileApproval(id: string) {
+  return pathOverlap || (id === 'first' && (directoryApproval || manyApprovalPaths))
+}
 
 const workspaceExec = new URLSearchParams(location.search).has(
   'workspaceExec',
@@ -301,14 +309,27 @@ function launchTranscript() {
     status: 'complete',
     text: 'Finished',
   }
-  const parts = [launch, second, { type: 'text', text: 'One more check' }, failed]
-  return [parts, [report]].map((content, index) => ({
-    ...historyMessages('parent')[index],
-    role: 'assistant',
-    sender: { type: 'agent', id: 'agent' },
-    senderName: 'Writer',
-    segments: [{ segmentIndex: 0, parts: content, sizeBytes: 100 }],
-  }))
+  const read = {
+    type: 'tool-read_file',
+    toolCallId: 'read',
+    state: 'output-available',
+    input: { path: 'handler.ts' },
+    output: 'Contents',
+  }
+  const parts = [launch, second, { type: 'text', text: 'One more check' }, failed, read]
+  const note = { type: 'text', text: 'Mode updated.' }
+  const reply = { type: 'text', text: 'The task is complete.' }
+  return [parts, [report], [note], [reply]].map((content, index) => {
+    const isReport = index === 1
+    return {
+      ...historyMessages('parent')[index],
+      role: isReport ? 'user' : 'assistant',
+      sender: { type: 'agent', id: isReport ? 'explore-agent' : 'agent' },
+      senderName: isReport ? 'Explore' : 'Writer',
+      ...(index === 2 && { hidden: true, type: 'mode' }),
+      segments: [{ segmentIndex: 0, parts: content, sizeBytes: 100 }],
+    }
+  })
 }
 
 function historyMessages(sessionId: string) {

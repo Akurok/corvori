@@ -11,7 +11,7 @@ import { isScopedPath } from '@cv/core/workspace/scoped-path'
 import { ToolError } from '../../errors'
 import { isReadOnlyShellCommand, isUnrestrictedAccess } from '../../lib/tool/approval'
 import { exactShellKey } from '../../lib/tool/shellHostApproval'
-import type { ShellPathAccess } from '../../lib/tool/shellPathApproval'
+import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
 import { type WatchedJobRef, workspaceArgs, type WorkspaceToolContext } from './context'
 import { approvalsForFilesystemCall } from './filesystemApprovals'
 import { bindPathArguments } from './mcpArguments'
@@ -118,7 +118,7 @@ export async function createShellTool(
     current.shellPathReviews?.delete(toolCallId)
     const approvals = await current.approvals?.()
     const planMode = await current.isPlanMode?.()
-    const canUseHost = input.sandbox !== true && !planMode
+    const canUseHost = !planMode
     if (canUseHost && unrestrictedByDefault(approvals)) return false
     if (!sandboxAvailable) {
       const granted = canUseHost && !hasReviewableTargets(input)
@@ -140,12 +140,11 @@ export async function createShellTool(
     input: ShellJobInput,
     toolCallId: string,
     approvals: ToolApprovals | undefined,
-    access?: ShellPathAccess,
+    access?: ShellPathReview,
   ) {
     const planMode = await context.isPlanMode?.()
-    const forced = input.sandbox === true || !!access
     const unrestricted = unrestrictedByDefault(approvals)
-    const canUseHost = !forced && !planMode
+    const canUseHost = !access && !planMode
     const exactApproved = canUseHost && await hasExactGrant(input, approvals)
     const hostApproved = canUseHost && (
       unrestricted || exactApproved || hasHostPrefix(input, approvals)
@@ -159,7 +158,7 @@ export async function createShellTool(
     const grants = authorize
       ? await authorizeShellAccess(input, context, approvals, hostShell, access)
       : {}
-    if (access?.once && context.claimHostShell) {
+    if (access && context.claimHostShell) {
       const claimed = await context.claimHostShell({
         id: toolCallId,
         name: ToolNames.SHELL_TOOL_NAME,
@@ -175,7 +174,7 @@ export async function createShellTool(
     }
 
     const canSplit = mixedPipeline && sandbox && !planMode
-      && !forced && !context.allowInteractiveShells
+      && !access && !context.allowInteractiveShells
     const track = sandbox && !planMode && !context.allowInteractiveShells
     const staged = trackStages && hostShell && track
       ? literalShellStages(input.cmd, canSplit ? approvals?.shell ?? [] : [], hostShell)

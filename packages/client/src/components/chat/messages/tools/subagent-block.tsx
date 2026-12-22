@@ -13,7 +13,7 @@ import { ToolShell } from './tool-shell'
 type Launch = {
   subagentSessionId?: Id<'sessions'>
   subagentTitle?: string
-  input?: { title?: string; agent_name?: string }
+  input?: { title?: string }
 }
 
 export function SubagentBlock({ part, messageId, forceError }: ToolRendererProps) {
@@ -21,7 +21,7 @@ export function SubagentBlock({ part, messageId, forceError }: ToolRendererProps
   const { subagentSessionId: id, subagentTitle, input } = part as Launch
   const live = useQuery(api.subagents.watch, id ? { sessionId: id } : 'skip')
   const failed = hasToolFailed(part, forceError)
-  const title = live?.title ?? subagentTitle ?? input?.title ?? input?.agent_name
+  const title = live?.title ?? subagentTitle ?? input?.title
   const action = failed ? 'Launch' : id ? 'Launched' : 'Launching'
   const status = live?.status === 'awaiting_approval'
     ? 'Approval'

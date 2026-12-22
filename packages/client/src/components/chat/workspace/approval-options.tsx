@@ -1,18 +1,17 @@
-import { BookmarkIcon, CheckIcon, ChevronDownIcon, FolderIcon, type IconComponent, LockKeyholeIcon, MessageSquareIcon, PlusIcon, TerminalIcon, WrenchIcon } from '@/components/ui/icons'
+import { BookmarkIcon, CheckIcon, ChevronDownIcon, FolderIcon, type IconComponent, LockKeyholeIcon, MessageSquareIcon, TerminalIcon, WrenchIcon } from '@/components/ui/icons'
 import { Popover } from '@/components/ui/popover'
 import { RippleButton } from '@/components/ui/ripple-button'
 import type { ApprovalMenuOption } from '@/hooks/chat/tool-approval'
 import { APPROVAL_ACTION_LABELS } from '@cv/core/approval-presentation'
-import { type KeyboardEvent, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 
 type ShellPermission = 'command' | 'host'
 
 type ApprovalOptionsProps = {
   options: ApprovalMenuOption[]
   requiredPaths: string[]
-  shellPrefixes: string[]
   shellPermission?: ShellPermission
-  onSelect: (option: ApprovalMenuOption | undefined, prefixes: string[]) => void
+  onSelect: (option?: ApprovalMenuOption) => void
   onHighlight: () => void
   canHighlightOnPointer: () => boolean
 }
@@ -21,29 +20,14 @@ export function ApprovalOptions(
   {
     options,
     requiredPaths,
-    shellPrefixes,
     shellPermission,
     onSelect,
     onHighlight,
     canHighlightOnPointer,
   }: ApprovalOptionsProps,
 ) {
-  const [selected, setSelected] = useState<string[]>([])
-
-  function togglePrefix(prefix: string) {
-    setSelected(current =>
-      current.includes(prefix)
-        ? current.filter(value => value !== prefix)
-        : [...current, prefix]
-    )
-  }
-
   return (
-    <Popover
-      onOpenChange={open => {
-        if (open) setSelected([])
-      }}
-    >
+    <Popover>
       <Popover.Trigger
         aria-label='More approval options'
         onFocus={onHighlight}
@@ -70,12 +54,9 @@ export function ApprovalOptions(
       >
         <PermissionChoices
           paths={requiredPaths}
-          prefixes={shellPrefixes}
           shellPermission={shellPermission}
           options={options}
-          selected={selected}
-          onToggle={togglePrefix}
-          onSelect={option => onSelect(option, selected)}
+          onSelect={onSelect}
         />
       </Popover.Content>
     </Popover>
@@ -111,21 +92,15 @@ function handlePermissionKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 
 type PermissionChoicesProps = {
   paths: string[]
-  prefixes: string[]
   shellPermission?: ShellPermission
   options: ApprovalMenuOption[]
-  selected: string[]
-  onToggle: (prefix: string) => void
   onSelect: (option?: ApprovalMenuOption) => void
 }
 
 function PermissionChoices({
   paths,
-  prefixes,
   shellPermission,
   options,
-  selected,
-  onToggle,
   onSelect,
 }: PermissionChoicesProps) {
   return (
@@ -140,14 +115,6 @@ function PermissionChoices({
             value={path}
             icon={FolderIcon}
             description='Read and edit files'
-          />
-        ))}
-        {prefixes.map(prefix => (
-          <PrefixButton
-            key={prefix}
-            prefix={prefix}
-            selected={selected.includes(prefix)}
-            onClick={() => onToggle(prefix)}
           />
         ))}
         <GrantDetails paths={paths} options={options} shellPermission={shellPermission} />
@@ -201,37 +168,7 @@ function RequiredPermission(props: PermissionSummaryProps) {
   )
 }
 
-type PrefixButtonProps = { prefix: string; selected: boolean; onClick: () => void }
-
 const outsideSandbox = 'Run outside the sandbox'
-
-function PrefixButton({ prefix, selected, onClick }: PrefixButtonProps) {
-  return (
-    <RippleButton
-      variant='stealth'
-      size={null}
-      aria-pressed={selected}
-      aria-label={`Run ${prefix} outside the sandbox`}
-      onClick={onClick}
-      className={`${permissionRow} group bg-m3-surface-container border-border aria-pressed:border-m3-secondary/40 aria-pressed:bg-m3-secondary/10 aria-pressed:hover:bg-m3-secondary/15 w-full justify-start text-left whitespace-normal`}
-    >
-      <PermissionSummary
-        value={prefix}
-        icon={TerminalIcon}
-        description={outsideSandbox}
-      />
-      <span
-        aria-hidden='true'
-        className='bg-popover border-border group-aria-pressed:text-m3-secondary flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-xs group-aria-pressed:border-transparent group-aria-pressed:bg-transparent'
-      >
-        {selected
-          ? <CheckIcon className='size-3.5' />
-          : <PlusIcon className='size-3.5' />}
-        {selected ? 'Added' : 'Add'}
-      </span>
-    </RippleButton>
-  )
-}
 
 type PermissionActionProps = { option?: ApprovalMenuOption; onSelect: () => void }
 

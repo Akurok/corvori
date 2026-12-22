@@ -57,7 +57,7 @@ export function groupShellReportRows(
       continue
     }
     if (row.messageId !== previousMessageId) {
-      const senderKey = messageSenderKey(message, record)
+      const senderKey = messageSenderKey(message, record, previousSenderKey)
       const sameSender = senderKey !== null && senderKey === previousSenderKey
       if (!options.groupBySender || !sameSender) state.jobs.clear()
       previousMessageId = row.messageId

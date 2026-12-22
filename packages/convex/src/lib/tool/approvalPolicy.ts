@@ -34,6 +34,7 @@ export function toolRememberOption({
     return
   }
   if (hold === 'paths') {
+    if (!isFileTool(toolName)) return
     return {
       remember: 'paths',
       details: {
@@ -131,5 +132,5 @@ export function approvalHold(
   if (requestsHostShell(input)) return mode === 'plan' ? 'plan' : 'host'
   if (pathStatus === 'forbidden') return 'forbidden'
   if (mode === 'plan' && !isReadOnlyShellCommand(command)) return 'plan'
-  return pathStatus ?? null
+  return null
 }
