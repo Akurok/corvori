@@ -12,7 +12,7 @@ export type HighlightTarget = {
   segmentIndex: number | null
   /** The block to highlight, or null to highlight the whole message. */
   groupIndex: number | null
-  surface?: 'header' | 'background'
+  surface?: 'header' | 'thought' | 'background'
   /** Measure the element's own surface bounds instead of adding outer padding. */
   fit?: 'surface'
 }
@@ -364,6 +364,8 @@ function useHighlightRects(
       ? target.attachment
       : target && 'link' in target
       ? target.link
+      : target && 'surface' in target && target.surface === 'thought' && elementsRef
+      ? getTargetElements(target, elementsRef.current)[0] ?? null
       : null
     function onScroll(event: Event) {
       if (
@@ -459,7 +461,7 @@ function getTargetElements(
     for (const [element, registeredTarget] of elements) {
       if (registeredTarget.messageId !== target.messageId) continue
       if (registeredTarget.surface === 'background') surfaces.push(element)
-      else content.push(element)
+      else if (registeredTarget.surface !== 'thought') content.push(element)
     }
     return surfaces.length ? surfaces : content
   }
@@ -508,7 +510,8 @@ function measureTarget(
   const registered = surface ? elements.get(surface) : undefined
   if (
     surface?.isConnected
-    && (registered?.surface === 'background' || registered?.fit === 'surface')
+    && (registered?.surface === 'background'
+      || (target.groupIndex !== null && registered?.fit === 'surface'))
   ) {
     return measureSurface(surface)
   }
@@ -517,6 +520,14 @@ function measureTarget(
   if (!bounds) return null
 
   const rect = padHighlightBounds(bounds)
+  if (target.surface === 'thought') {
+    const reader = surface?.closest('[data-slot="reasoning-reader"]')
+    if (!reader) return null
+    const clip = reader.getBoundingClientRect()
+    const top = Math.max(clip.top, rect.top)
+    const bottom = Math.min(clip.bottom, rect.top + rect.height)
+    return bottom > top ? { ...rect, top, height: bottom - top } : null
+  }
   if (target.groupIndex === null || target.surface === 'header') {
     return rect
   }

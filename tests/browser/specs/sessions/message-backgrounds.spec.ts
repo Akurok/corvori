@@ -475,7 +475,7 @@ test('lays out and highlights summaries at their full width', async ({ page }) =
   expect(summaryBox.width).toBeCloseTo(card.width, 0)
 
   await summary
-    .getByRole('button', { name: 'Summary' })
+    .getByRole('button', { name: 'Summary', exact: true })
     .click({ button: 'right' })
   const highlight = page.locator('[data-slot="message-highlight"]')
   const divider = page.getByText('Compacted', { exact: true }).locator('..')
@@ -901,9 +901,8 @@ test('a folded summary deletes work across messages and segments, including the 
     page.getByText('Content for next-sender', { exact: true }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: /Expand work/ })).toHaveCount(0)
-  await expect(
-    page.getByRole('button', { name: 'Toggle latest thinking' }),
-  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Toggle latest thinking' }).click()
+  await expect(page.getByText('Investigating the bundled steps.')).toBeVisible()
 })
 
 test('Delete all on a work summary starts at the earliest grouped step', async ({ page }) => {

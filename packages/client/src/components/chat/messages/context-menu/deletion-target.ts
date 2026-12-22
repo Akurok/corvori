@@ -149,7 +149,7 @@ export function resolveDeletionTarget({
     )
   }
 
-  const isHeaderThought = row.kind === 'header'
+  const isHeaderThought = (row.kind === 'header' || row.summary)
     && group?.type === 'single'
     && isReasoningUIPart(group.part)
 

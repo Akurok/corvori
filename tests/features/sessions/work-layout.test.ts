@@ -39,7 +39,6 @@ describe('work stretches', () => {
       'group',
     ])
     expect(result.work[0].groups.map((group) => group.groupIndex)).toEqual([
-      1,
       2,
       5,
     ])
@@ -191,7 +190,6 @@ describe('work stretches', () => {
     expect(result.work).toHaveLength(1)
     expect(result.work[0].partial).toBe(true)
     expect(result.work[0].groups).toEqual([
-      { segmentIndex: 3, groupIndex: 0 },
       { segmentIndex: 3, groupIndex: 1 },
       { segmentIndex: 4, groupIndex: 0 },
     ])
@@ -231,14 +229,23 @@ test('impersonated thinking appears only in the header while user tools stay inl
   expect(layout(msg).work).toHaveLength(0)
 })
 
-test('typed messages without reasoning headers retain their body reasoning', () => {
+test('context summaries own their thoughts without extra rows', () => {
   const msg = message([thinking(), text()])
   const record = { type: 'summary' } as MessageRecord
-  expect(rows(msg, record).some((row) => row.kind === 'header')).toBe(false)
-  expect(layout(msg, record).groups.map((group) => group.groupIndex)).toEqual([
-    0,
-    1,
-  ])
+  const summary = rows(msg, record)
+  expect(summary).toMatchObject([{
+    kind: 'group',
+    groupIndex: 1,
+    summary: true,
+    reasoning: [{ messageId: msg.id, segmentIndex: 0, groupIndex: 0 }],
+  }])
+  expect(
+    findScrollContentRow(summary, msg.id, {
+      kind: 'group',
+      segmentIndex: 0,
+      groupIndex: 0,
+    }),
+  ).toBe(summary[0])
 })
 
 describe('work summaries', () => {
@@ -550,7 +557,7 @@ describe('work visibility and identity', () => {
       { kind: 'footer', messageId: 'b', actions: true },
     ])
     const address = { kind: 'group', segmentIndex: 0, groupIndex: 0 } as const
-    expect(findScrollContentRow(grouped, 'b', address)?.kind).toBe('group')
+    expect(findScrollContentRow(grouped, 'b', address)).toBe(grouped[0])
     expect(findScrollContentRow(projected, 'b', address)).toBe(projected[0])
     const changed = message([thinking('first'), text(), thinking('last')])
     expect(rows(changed)[0].key).toBe(

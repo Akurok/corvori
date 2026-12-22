@@ -1,12 +1,9 @@
-import { formatDuration } from '@/lib/utils'
-import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { getDescription } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import type { ToolUIPart } from 'ai'
-import { isReasoningUIPart } from './ui-parts'
 
-import { getToolStatus, type PartGroup } from './parts'
+import { getToolStatus } from './parts'
 import type { SegmentGroups } from './rows'
 import { parseOutputValue } from './tool-output'
 import type { WorkDescription } from './work-description'
@@ -46,12 +43,10 @@ export function summarizeWorkSources(sources: WorkSource[]) {
   )
   const matchedJobs = new Set<string>()
   const tools: ToolUIPart[] = []
-  const groups: PartGroup[] = []
   const descriptions: WorkDescription[] = []
   let running = false
   for (const source of sources) {
     const localGroups = sourceGroups(source)
-    groups.push(...localGroups.map(({ group }) => group))
     const calls = new Map(
       localGroups.flatMap(({ group, segmentIndex }) =>
         toolsInGroup(group).map((part) =>
@@ -74,10 +69,9 @@ export function summarizeWorkSources(sources: WorkSource[]) {
       }
     }
   }
-  running ||= groups.some(isThinking)
   const preferred = descriptions.filter(({ kind }) => kind === 'exec').at(-1)
     ?? descriptions.at(-1)
-  const activity = fallbackLabel(tools, groups, reports.size - matchedJobs.size)
+  const activity = fallbackLabel(tools, reports.size - matchedJobs.size)
   return { label: preferred?.text ?? activity, activity, running, descriptions }
 }
 
@@ -104,40 +98,9 @@ function toolDescription(
   }
 }
 
-function fallbackLabel(
-  tools: ToolUIPart[],
-  groups: PartGroup[],
-  reportCommands: number,
-) {
-  const activity = activityLabel(tools, reportCommands)
-  const label = [activity, thinkingLabel(groups)].filter(Boolean).join(', ')
-    || 'Work'
-
+function fallbackLabel(tools: ToolUIPart[], reportCommands: number) {
+  const label = activityLabel(tools, reportCommands) || 'Work'
   return label[0].toUpperCase() + label.slice(1)
-}
-
-/** Adds the recorded duration of every thinking block in the work group. */
-function thinkingLabel(groups: PartGroup[]): string {
-  const parts = groups.flatMap((group) =>
-    group.type === 'single' && isReasoningUIPart(group.part)
-      ? [group.part as ReasoningPart]
-      : []
-  )
-  if (!parts.length) return ''
-  if (parts.some((part) => part.state === 'streaming')) return 'thinking…'
-  const duration = parts.reduce(
-    (total, part) => total + Math.max(0, part.duration ?? 0),
-    0,
-  )
-  return duration > 0 ? `thought for ${formatDuration(duration)}` : 'thought'
-}
-
-function isThinking(group: PartGroup): boolean {
-  return (
-    group.type === 'single'
-    && isReasoningUIPart(group.part)
-    && group.part.state === 'streaming'
-  )
 }
 
 function shellJobId(part: ToolUIPart): string | undefined {

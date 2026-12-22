@@ -115,7 +115,7 @@ test('keeps plan edits in work and presents the plan as a separate preview', asy
   await expect(expand).toHaveAttribute('aria-expanded', 'false')
 
   await work.first().click()
-  const thought = page.getByRole('button', { name: 'Thought for 7.0s' })
+  const thought = page.getByRole('button', { name: 'Toggle latest thinking' })
   const failed = page.getByRole('button', { name: 'Planning failed' })
   const saved = page.locator('[data-tool-call-id="plan-write"] [data-block-trigger]')
   await expect(thought).toBeVisible()
@@ -125,9 +125,7 @@ test('keeps plan edits in work and presents the plan as a separate preview', asy
   const iconX = async (trigger: Locator) =>
     (await trigger.locator('svg').first().boundingBox())!.x
 
-  const thoughtX = await iconX(thought)
-  expect(await iconX(failed)).toBeCloseTo(thoughtX, 0)
-  expect(await iconX(saved)).toBeCloseTo(thoughtX, 0)
+  expect(await iconX(saved)).toBeCloseTo(await iconX(failed), 0)
 })
 
 test('keeps old names in the transcript and search while avatars update', async ({ page }) => {
@@ -505,7 +503,7 @@ async function bottomOf(locator: Locator) {
 }
 
 for (const mixed of [false, true]) {
-  test(`header and mixed work sum thinking durations and reveal every thinking block (mixed=${mixed})`, async ({ page }) => {
+  test(`only the header shows the thoughts and their combined duration (mixed=${mixed})`, async ({ page }) => {
     await page.goto(
       `/?fixture=notes&id=notes&thinkingWork${mixed ? '&mixedThinking' : ''}`,
     )
@@ -518,36 +516,37 @@ for (const mixed of [false, true]) {
     const blocks = page.locator('[data-slot="reasoning-block"]')
     await expect(blocks).toHaveCount(0)
 
-    if (!mixed) {
-      await expect(work).toHaveCount(0)
-      await headerThought.click()
-      const contents = page.locator('[data-slot="reasoning-content"]')
-      await expect(contents).toHaveCount(2)
-      await expect(contents.nth(0)).toContainText('First thinking block.')
-      await expect(contents.nth(1)).toContainText('Second thinking block.')
-      return
-    }
+    if (mixed) {
+      await expect(work).toHaveText('Read 1 file', { useInnerText: true })
+      await work.click()
+      await expect(page.locator('[data-tool-call-id="read"]')).toBeVisible()
+      await expect(blocks).toHaveCount(0)
+    } else await expect(work).toHaveCount(0)
 
-    await expect(work).toHaveText('Read 1 file, thought for 1m12s', {
-      useInnerText: true,
-    })
-    await work.click()
-    await expect(blocks).toHaveCount(2)
-    await expect(blocks.nth(0)).toContainText('Thought for 10.0s')
-    await expect(blocks.nth(1)).toContainText('Thought for 1m2s')
-    await blocks.nth(0).getByRole('button').click()
-    await blocks.nth(1).getByRole('button').click()
-    await expect(blocks.nth(0)).toContainText('First thinking block.')
-    await expect(blocks.nth(1)).toContainText('Second thinking block.')
-    await work.click()
-    await expect(blocks).toHaveCount(0)
-    await work.click()
-    await expect(blocks.nth(0).getByText('First thinking block.')).toBeVisible()
-    await expect(
-      blocks.nth(1).getByText('Second thinking block.'),
-    ).toBeVisible()
+    await headerThought.click()
+    const contents = page.locator('[data-slot="reasoning-content"]')
+    await expect(contents).toHaveCount(2)
+    await expect(contents.nth(0)).toContainText('First thinking block.')
+    await expect(contents.nth(1)).toContainText('Second thinking block.')
+    await expect(page.locator('[data-slot="reasoning-timeline"]')).toHaveCount(0)
   })
 }
+
+test('summary reasoning expands independently of the text preview', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&compaction')
+  const preview = page.getByRole('button', { name: /^Summary\b/ })
+  const trigger = page.getByRole('button', { name: 'Toggle summary thinking' })
+  const content = page.getByText('Checking completed task status.')
+  await expect(content).toHaveCount(0)
+  await trigger.click()
+  await expect(content).toBeVisible()
+  await expect(preview).toHaveAttribute('aria-expanded', 'false')
+  await preview.click()
+  await expect(preview).toHaveAttribute('aria-expanded', 'true')
+  await trigger.click()
+  await expect(content).toHaveCount(0)
+  await expect(preview).toHaveAttribute('aria-expanded', 'true')
+})
 
 function headerGeometry(trigger: Locator) {
   return trigger.evaluate((button) => {
@@ -971,8 +970,8 @@ test('closing work at the expanded bottom waits for rows without a scroll jump',
   const work = page.locator('[data-slot="work-block"]')
   const rows = page.locator('[data-work-id]')
   await work.evaluate((button) => (button as HTMLButtonElement).click())
-  await expect(rows).toHaveCount(2)
-  await expect(rows.getByRole('button', { expanded: false })).toHaveCount(2)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.getByRole('button', { expanded: false })).toHaveCount(1)
   await expect(
     rows.locator('[data-slot="virtualized-row-transition"][data-state]'),
   ).toHaveCount(0)
@@ -991,9 +990,9 @@ test('closing work at the expanded bottom waits for rows without a scroll jump',
     '[data-slot="virtualized-row-transition"][data-state="closing"]',
   )
   const paused = await pauseWorkCollapse(work)
-  expect(paused).toBe(2)
+  expect(paused).toBe(1)
   await page.clock.runFor(300)
-  await expect(closing).toHaveCount(2)
+  await expect(closing).toHaveCount(1)
 
   const { removalY, settledY, distanceFromBottom } = await finishWorkCollapse(closing)
   expect(distanceFromBottom).toBeLessThanOrEqual(1)

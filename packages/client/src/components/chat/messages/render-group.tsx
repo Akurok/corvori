@@ -1,7 +1,7 @@
 import type { PartMetadata, UIMessageType } from '@/lib/chat'
 import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SubagentReportPart } from '@/lib/chat/parts'
 import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSubagentReportPart } from '@/lib/chat/parts'
-import { isReasoningUIPart, isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
+import { isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
 import type { UIMessage } from 'ai'
 import { memo } from 'react'
@@ -10,7 +10,6 @@ import { SubagentReportBlock } from '../subagents/subagent-report-block'
 import { FileBlock } from './file-block'
 import { FileLinkBlock } from './file-link-block'
 import { PlanLinkBlock } from './plan-link-block'
-import { ReasoningBlock } from './reasoning-block'
 import { ShellReportBlock } from './shell-report-block'
 import { SummaryBlock } from './summary-block'
 import { TextBlock } from './text-block'
@@ -22,10 +21,7 @@ export type RenderGroupProps = {
   group: PartGroup
   /** The segment holding this group (part indices are intra-segment). */
   segmentIndex?: number
-  /** Position of this group within its segment, which addresses the block. */
-  groupIndex: number
   type?: UIMessageType
-  version?: number
   attachmentIds?: Record<string, string>
   partMeta?: PartMetadata
   linkPreviews?: TranscriptLinkPreview[]
@@ -67,18 +63,6 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
       <ShellReportBlock
         part={part as ShellReportPart}
         messageId={props.message.id}
-      />
-    )
-  }
-
-  if (isReasoningUIPart(part)) {
-    return (
-      <ReasoningBlock
-        part={part}
-        messageId={props.message.id}
-        segmentIndex={props.segmentIndex ?? 0}
-        groupIndex={props.groupIndex}
-        version={props.version}
       />
     )
   }

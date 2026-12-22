@@ -1,24 +1,23 @@
 import { CodeAppearanceContext } from '@/components/markdown/code-appearance'
-import { useActiveSession, useAttachmentIds, useChatMessage, useIsMessageStreaming, useMessageAppearance, useMessageStore, useUserProfile } from '@/hooks/chat'
+import { useActiveSession, useAttachmentIds, useChatMessage, useIsMessageStreaming, useMessageAppearance, useUserProfile } from '@/hooks/chat'
 import { useAuthorProfile } from '@/hooks/chat/author-profile'
 import type { MessageRecord, PartMetadata } from '@/lib/chat'
 import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStructureSignature, useScopedAppearance } from '@/lib/chat'
 import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
-import { isReasoningUIPart, isTextUIPart } from '@/lib/chat/ui-parts'
-import type { ReasoningAddress } from '@/lib/chat/work-layout'
+import { isTextUIPart } from '@/lib/chat/ui-parts'
 import { cn, isTouchDevice } from '@/lib/utils'
-import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { replyQuotesFor } from '@cv/core/reply-quote'
 import { toDisplayName } from '@cv/core/utils/names'
 import type { UIMessage } from 'ai'
-import { memo, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
+import { memo, useContext, useMemo, useRef } from 'react'
 
 import { ChangesSummary } from './changes/changes-summary'
 import { ContextDivider } from './context-divider'
 import { MessageContextMenu } from './context-menu/message-context-menu'
 import { GrowOnly } from './grow-only'
+import { useHeaderThoughts } from './header-thoughts'
 import { HiddenChip } from './hidden-chip'
 import { LivePlanBlock } from './live-plan-block'
 import { MessageContext } from './message-context'
@@ -28,9 +27,10 @@ import { highlightTargetForRow, useMessageHighlightRef } from './message-highlig
 import { VirtualizedRowsContext } from './message-list/message-list-context'
 import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
-import { type HeaderThought, ReasoningHeader } from './reasoning-header'
+import { ReasoningHeader } from './reasoning-header'
 import { RenderGroup } from './render-group'
 import { MessageReplyReferences } from './reply-references'
+import { SummaryWithReasoning } from './summary-block'
 import { WorkBlock } from './work-block'
 
 export type MessageRowViewProps = {
@@ -116,6 +116,8 @@ export const MessageRowView = memo(function MessageRowView({
         )
         : row.kind === 'changes'
         ? <ChangesRow message={message} messageMeta={messageMeta} />
+        : row.kind === 'footer' && row.summary && row.reasoning
+        ? <SummaryWithReasoning row={row} message={message} />
         : row.kind === 'footer' && !row.summary
         ? <MessageFooter row={row} message={message} messageMeta={messageMeta} />
         : null}
@@ -332,87 +334,6 @@ function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
   )
 }
 
-type HeaderThoughtSource = {
-  part: ReasoningPart
-  message: UIMessage
-  record?: MessageRecord
-  segmentIndex: number
-  groupIndex: number
-}
-
-function useHeaderThoughts(
-  addresses: readonly ReasoningAddress[] | undefined,
-): HeaderThought[] {
-  const store = useMessageStore()
-  const session = useActiveSession()
-  const profile = useUserProfile()
-  const cacheRef = useRef<{
-    addresses: readonly ReasoningAddress[] | undefined
-    entries: { message?: UIMessage; record?: MessageRecord }[]
-    result: HeaderThoughtSource[]
-  }>({ addresses: undefined, entries: [], result: [] })
-
-  const sources = useSyncExternalStore(store.subscribe, () => {
-    const cache = cacheRef.current
-    if (!addresses?.length) {
-      if (cache.result.length === 0) return cache.result
-      cache.addresses = addresses
-      cache.entries = []
-      cache.result = []
-      return cache.result
-    }
-
-    let unchanged = cache.addresses === addresses
-      && cache.entries.length === addresses.length
-    const nextEntries = addresses.map((address, index) => {
-      const message = store.getMessage(address.messageId) ?? undefined
-      const record = store.getMessageMetadata(address.messageId)
-      if (
-        unchanged
-        && (cache.entries[index]?.message !== message
-          || cache.entries[index]?.record !== record)
-      ) {
-        unchanged = false
-      }
-      return { message, record }
-    })
-
-    if (unchanged) return cache.result
-
-    const result: HeaderThoughtSource[] = []
-    for (const [index, address] of addresses.entries()) {
-      const { message, record } = nextEntries[index]!
-      if (!message) continue
-      const slice = segmentGroupsFor(message, record).find(
-        (candidate) => candidate.segmentIndex === address.segmentIndex,
-      )
-      const group = slice?.groups[address.groupIndex]
-      if (group?.type !== 'single' || !isReasoningUIPart(group.part)) continue
-      result.push({
-        part: group.part,
-        message,
-        record,
-        segmentIndex: address.segmentIndex,
-        groupIndex: address.groupIndex,
-      })
-    }
-
-    cache.addresses = addresses
-    cache.entries = nextEntries
-    cache.result = result
-    return result
-  })
-
-  return useMemo(
-    () =>
-      sources.map((item) => ({
-        ...item,
-        canMutate: canMutateMessage(item.message, item.record, session, profile),
-      })),
-    [sources, session, profile],
-  )
-}
-
 type GroupRowProps = {
   row: Extract<MessageRow, { kind: 'group' }>
   group?: PartGroup
@@ -459,24 +380,26 @@ function GroupRow({
           isFullWidth ? 'chat-transcript-full-width' : 'w-full',
         )}
       >
-        <RenderGroup
-          message={message}
-          type={messageMeta?.type}
-          group={row.promotedToolCallIds && group.type === 'tools'
-            ? {
-              ...group,
-              parts: group.parts.filter((part) =>
-                row.promotedToolCallIds!.includes(part.toolCallId)
-              ),
-            }
-            : group}
-          segmentIndex={row.segmentIndex}
-          linkPreviews={segment?.linkPreviews}
-          groupIndex={row.groupIndex}
-          version={messageMeta?.selectedVersion ?? 1}
-          attachmentIds={attachmentIds}
-          partMeta={partMeta}
-        />
+        {row.summary && row.reasoning
+          ? <SummaryWithReasoning row={row} message={message} />
+          : (
+            <RenderGroup
+              message={message}
+              type={messageMeta?.type}
+              group={row.promotedToolCallIds && group.type === 'tools'
+                ? {
+                  ...group,
+                  parts: group.parts.filter((part) =>
+                    row.promotedToolCallIds!.includes(part.toolCallId)
+                  ),
+                }
+                : group}
+              segmentIndex={row.segmentIndex}
+              linkPreviews={segment?.linkPreviews}
+              attachmentIds={attachmentIds}
+              partMeta={partMeta}
+            />
+          )}
       </div>
     </div>
   )
