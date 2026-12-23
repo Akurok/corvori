@@ -32,6 +32,8 @@ execFileSync(node, [
   assert.equal((await sharp(png).metadata()).width,8)
   const term=pty.spawn(process.execPath,['-e','process.exit(23)'],{cwd:process.env.HOME})
   assert.equal(await new Promise(resolve=>term.onExit(event=>resolve(event.exitCode))),23)
+  // node-pty leaves its Windows ConPTY conout worker open after natural exit.
+  process.exit(0)
 `,
 ], options)
 execFileSync(node, ['build/sidecar/sandbox-check.js'], options)

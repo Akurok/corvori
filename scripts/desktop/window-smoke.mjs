@@ -54,10 +54,39 @@ async function checkBackgroundChangeServer(app, launcher) {
     .toBe(true)
 }
 
+function captureLogs(app) {
+  const lines = []
+  const attach = (stream, label) => {
+    let buffer = ''
+    stream?.on('data', chunk => {
+      const parts = (buffer + String(chunk)).split(/\r?\n/)
+      buffer = parts.pop() ?? ''
+      for (const line of parts) {
+        if (!line || line.startsWith('/tmp/appimage_extracted_')) continue
+        lines.push(`[${label}] ${line}`)
+        if (lines.length > 80) lines.shift()
+      }
+    })
+  }
+  const proc = app.process()
+  attach(proc.stdout, 'out')
+  attach(proc.stderr, 'err')
+  return () => lines.join('\n')
+}
+
+async function dumpFailure(app, logs) {
+  const message = await app.windows()[0]?.locator('#message').textContent()
+    .catch(() => null)
+  const output = logs()
+  if (message) console.error('Launcher message:', message)
+  if (output) console.error('Desktop process output:\n' + output)
+}
+
 async function interruptStartup() {
   const profile = await mkdtemp(join(tmpdir(), 'corvori-interrupted-'))
   const owner = join(profile, 'data.owner.json')
   const interrupted = await launch(profile)
+  const logs = captureLogs(interrupted)
   try {
     const screen = await interrupted.firstWindow()
     await screen.locator('#local').click()
@@ -65,6 +94,11 @@ async function interruptStartup() {
     await checkBackgroundChangeServer(interrupted, screen)
     // Interrupt only once the runner has a live backend to clean up.
     await expect.poll(async () => {
+      if (await screen.locator('#choice').isVisible()) {
+        throw new Error(
+          'Startup failed: ' + await screen.locator('#message').innerText(),
+        )
+      }
       const response = await fetch('http://127.0.0.1:' + backendPort + '/version')
         .catch(() => null)
       return response?.ok
@@ -83,6 +117,9 @@ async function interruptStartup() {
     }
     assert(!existsSync(owner))
     console.log('Interrupted startup released the workspace.')
+  } catch (error) {
+    await dumpFailure(interrupted, logs)
+    throw error
   } finally {
     await interrupted.close().catch(() => {})
   }
@@ -239,6 +276,7 @@ async function checkQuitFromTray(app, view, home) {
 await interruptStartup()
 const home = await mkdtemp(join(tmpdir(), 'corvori-window-test-'))
 const app = await launch(home)
+const logs = captureLogs(app)
 const launcher = await app.firstWindow()
 try {
   launcher.on('pageerror', err => console.error(err.message))
@@ -328,6 +366,9 @@ try {
   const restored = await checkReconnect(app, view, launcher, home)
   await checkQuitFromTray(app, restored, home)
   console.log('Desktop launch, login, recovery and tray quit checks passed.')
+} catch (error) {
+  await dumpFailure(app, logs)
+  throw error
 } finally {
   await app.close()
 }
