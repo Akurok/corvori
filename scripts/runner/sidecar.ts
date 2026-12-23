@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { dirname, resolve } from 'node:path'
 
 import { sidecarBuildEntry } from '../sidecar'
 import type { RunnerConfig } from './config'
 import { bun, type ProcessManager } from './processes'
 
+export const nativeBrowserToken = process.send ? randomUUID() : undefined
 export async function startSidecar(
   manager: ProcessManager,
   config: RunnerConfig,
@@ -29,6 +31,7 @@ export async function startSidecar(
       CORVORI_WORKER_DIR: dirname(entry),
       CHAT_DATA_DIR: config.dataDir,
       CHAT_SIDECAR_DATA_DIR: config.sidecarDataDir,
+      CORVORI_NATIVE_BROWSER: nativeBrowserToken,
       SIDECAR_SECRET: config.sidecarSecret,
       CORVORI_BROWSER_BLOCKED_PORTS: [
         config.frontendPort,

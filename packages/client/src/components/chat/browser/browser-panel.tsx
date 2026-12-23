@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon, GlobeIcon, RefreshCwIcon, XIcon } from '@/components/ui/icons'
+import { ArrowLeftIcon, ArrowRightIcon, RefreshCwIcon } from '@/components/ui/icons'
 import { Input } from '@/components/ui/input'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { Select } from '@/components/ui/select'
@@ -9,16 +9,12 @@ import type { FunctionReturnType } from 'convex/server'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { browserPoint, connectBrowser, keyboardInput } from './connection'
 
-type Grant = NonNullable<FunctionReturnType<typeof api.sessions.browserAccess>>
+import { NativeSurface } from './native-surface'
+
+export type Grant = NonNullable<FunctionReturnType<typeof api.sessions.browserAccess>>
 type Send = (input: ViewerInput) => void
 type Controls = { state: BrowserState; send: Send; active: boolean }
-const labels = {
-  agent: 'Agent in control',
-  member: 'Member in control',
-  paused: 'Control paused',
-}
-
-function useBrowser(grant: Grant) {
+export function useBrowser(grant?: Grant) {
   const ticket = useAction(api.actions.sessions.browserTicket)
   const [state, setState] = useState<BrowserState>()
   const [offline, setOffline] = useState(false)
@@ -30,17 +26,29 @@ function useBrowser(grant: Grant) {
     if (node && frame.current) node.src = frame.current
   }, [])
   const client = useRef<ReturnType<typeof connectBrowser> | null>(null)
-  const send = useCallback<Send>(input => client.current?.send(input), [])
+  const selected = state?.selected
+  const revision = state?.revision
+  const send = useCallback<Send>(input => {
+    client.current?.send(input,
+      revision === undefined ? undefined : { selected, revision })
+  }, [selected, revision])
+  const sessionId = grant?.sessionId
   useEffect(() => {
+    if (!sessionId) return
+    let previous: BrowserState | undefined
     function clear() {
       if (frame.current) URL.revokeObjectURL(frame.current)
       frame.current = undefined
       element.current?.removeAttribute('src')
     }
     const connection = connectBrowser({
-      ticket: () => ticket({ sessionId: grant.sessionId }),
+      ticket: () => ticket({ sessionId }),
       state: next => {
-        if (!next.url || next.navigationError) clear()
+        if (
+          !next.url || next.navigationError || next.selected !== previous?.selected
+          || next.revision !== previous?.revision
+        ) clear()
+        previous = next
         setState(next)
       },
       frame: blob => {
@@ -59,7 +67,7 @@ function useBrowser(grant: Grant) {
       client.current = null
       clear()
     }
-  }, [ticket, grant.sessionId, attempt])
+  }, [ticket, sessionId, attempt])
   const retry = () => {
     setState(undefined)
     setOffline(false)
@@ -68,67 +76,59 @@ function useBrowser(grant: Grant) {
   return { state, send, offline, retry, image }
 }
 
-export default function BrowserPanel({ grant }: { grant: Grant }) {
-  const { state, send, offline, retry, image } = useBrowser(grant)
-  const [mode, setMode] = useState('Fixed')
-  const active = state?.controller === 'you'
+type PanelProps = Pick<ReturnType<typeof useBrowser>, 'image' | 'send'> & {
+  grant: Grant
+  state: BrowserState
+}
+
+export function BrowserPanel({ grant, state, send, image }: PanelProps) {
+  const active = grant.access === 'control'
+  const pending = state.pending
   return (
     <section aria-label='Live browser' className='flex min-h-0 flex-1 flex-col gap-2 p-3'>
-      {offline
-        ? <RippleButton onClick={retry}>Reconnect browser</RippleButton>
-        : state && (
-          <>
-            <ControlBar
-              state={state}
-              send={send}
-              grant={grant}
-              mode={mode}
-              setMode={setMode}
-            />
-            <AddressBar state={state} send={send} active={active} />
-            {state.crashed && (
-              <p role='alert' className='text-muted-foreground text-sm'>
-                Chromium stopped. Temporary sign-ins were cleared.
-              </p>
-            )}
-            {state.error && (
-              <p role='alert' className='text-destructive text-sm'>{state.error}</p>
-            )}
-            {state.setup && active && grant.admin
-              && (
-                <RippleButton
-                  disabled={state.installing}
-                  onClick={() => send({ action: 'install' })}
-                >
-                  {state.installing ? 'Installing Chromium…' : 'Install Chromium'}
-                </RippleButton>
-              )}
-          </>
-        )}
+      <div className='flex items-center gap-2'>
+        <AddressBar state={state} active={active} send={send} />
+        {active && <ViewportPicker state={state} send={send} />}
+      </div>
+      {pending && active && (
+        <div className='bg-muted flex items-center gap-2 rounded-xl p-2 text-sm'>
+          <span className='flex-1 wrap-anywhere'>Open {pending.origin}?</span>
+          <RippleButton
+            size='sm'
+            variant='stealth'
+            onClick={() => send({ action: 'dismiss', requestId: pending.id })}
+          >
+            Cancel
+          </RippleButton>
+          <RippleButton
+            size='sm'
+            onClick={() => send({ action: 'allow', requestId: pending.id })}
+          >
+            Open once
+          </RippleButton>
+        </div>
+      )}
+      {state.crashed && <p role='alert'>Browser stopped. Reload this tab to retry.</p>}
+      {state.setup && active && grant.admin && (
+        <RippleButton
+          disabled={state.installing}
+          onClick={() => send({ action: 'install' })}
+        >
+          {state.installing ? 'Installing Chromium…' : 'Install Chromium'}
+        </RippleButton>
+      )}
       <div className='bg-muted relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl'>
-        {state && !offline && !state.navigationError && (
-          <BrowserSurface
-            state={state}
-            active={active}
-            send={send}
-            image={image}
-            mode={mode}
-          />
-        )}
-        {state?.navigationError && !offline && (
-          <p role='alert' className='max-w-sm p-5 text-center text-sm wrap-anywhere'>
-            {state.navigationError}
-          </p>
-        )}
-        {!state?.url && !offline && (
-          <div className='text-muted-foreground flex flex-col items-center gap-3 p-5 text-center text-sm'>
-            <GlobeIcon className='size-8' />
-            {state
-              && (active
-                ? 'Enter a web address to start.'
-                : 'Waiting for a page to open.')}
-          </div>
-        )}
+        {state.navigationError
+          ? (
+            <p role='alert' className='max-w-sm p-5 text-center text-sm wrap-anywhere'>
+              {state.navigationError}
+            </p>
+          )
+          : state.sleeping && !active
+          ? <p>Waiting for this page to open.</p>
+          : !state.crashed && !state.sleeping && (
+            <BrowserSurface state={state} active={active} send={send} image={image} />
+          )}
       </div>
     </section>
   )
@@ -140,24 +140,19 @@ const viewportOptions = [
   { value: 'Follow', label: 'Follow sidebar' },
 ]
 
-type ViewportProps = {
-  state: BrowserState
-  send: Send
-  mode: string
-  setMode: (value: string) => void
-}
-
-function ViewportPicker({ state, send, mode, setMode }: ViewportProps) {
+function ViewportPicker({ state, send }: Pick<Controls, 'state' | 'send'>) {
   return (
     <Select
       items={viewportOptions}
-      value={mode}
+      value={state.mode}
       disabled={!state.url || !!state.navigationError}
       onValueChange={value => {
         if (!value) return
-        setMode(value)
-        const preset = viewports[value as keyof typeof viewports]
-        if (preset) send({ action: 'resize', width: preset[0], height: preset[1] })
+        const mode = value as keyof typeof viewports | 'Fixed' | 'Follow'
+        const [width, height] = mode === 'Follow'
+          ? [state.width, state.height]
+          : viewports[mode === 'Fixed' ? 'Desktop' : mode]
+        send({ action: 'resize', width, height, mode })
       }}
     >
       <Select.Trigger aria-label='Browser viewport' variant='input' size='sm'>
@@ -174,39 +169,9 @@ function ViewportPicker({ state, send, mode, setMode }: ViewportProps) {
   )
 }
 
-function ControlBar({ grant, ...props }: ViewportProps & { grant: Grant }) {
-  const { state, send } = props
-  const active = state.controller === 'you'
-  return (
-    <div className='@container flex items-center justify-between gap-2'>
-      <div className='text-muted-foreground flex min-w-0 items-center gap-2 text-xs'>
-        {state.controller === 'you'
-          ? <ViewportPicker {...props} />
-          : <span role='status'>{labels[state.controller]}</span>}
-        <span className='hidden whitespace-nowrap @sm:inline'>
-          {state.width} × {state.height}
-        </span>
-      </div>
-      {grant.access === 'control' && (
-        <RippleButton
-          size='sm'
-          className='shrink-0'
-          title='The page stays visible to authorized viewers and agents.'
-          disabled={state.controller === 'member'}
-          onClick={() => send({ action: active ? 'release' : 'take' })}
-        >
-          {active
-            ? 'Return to agent'
-            : state.crashed
-            ? 'Restart browser'
-            : 'Take control'}
-        </RippleButton>
-      )}
-    </div>
-  )
-}
-
-function AddressBar({ state, send, active }: Controls) {
+export function AddressBar(
+  { state, send, active }: Omit<Controls, 'state'> & { state?: BrowserState },
+) {
   const [draft, setDraft] = useState<string>()
   const controls = [
     ['back', ArrowLeftIcon],
@@ -215,10 +180,12 @@ function AddressBar({ state, send, active }: Controls) {
   ] as const
   return (
     <form
-      className='flex items-center gap-1'
+      className={state
+        ? 'flex min-w-0 flex-1 items-center gap-1'
+        : 'mx-auto w-full max-w-lg p-6'}
       onSubmit={event => {
         event.preventDefault()
-        const address = (draft ?? state.url).trim()
+        const address = (draft ?? state?.url ?? '').trim()
         if (!address) return
         const local = /^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(address)
         const prefix = local ? 'http://' : 'https://'
@@ -229,11 +196,15 @@ function AddressBar({ state, send, active }: Controls) {
           field.reportValidity()
           return
         }
-        send({ action: 'navigate', url: url.href })
+        send(
+          state
+            ? { action: 'navigate', url: url.href }
+            : { action: 'open', url: url.href },
+        )
         setDraft(undefined)
       }}
     >
-      {controls.map(([action, Icon]) => (
+      {state && controls.map(([action, Icon]) => (
         <RippleButton
           key={action}
           aria-label={action}
@@ -247,11 +218,12 @@ function AddressBar({ state, send, active }: Controls) {
         </RippleButton>
       ))}
       <Input
-        size='sm'
-        aria-label='Browser address'
+        autoFocus={!state}
+        size={state ? 'sm' : undefined}
+        aria-label={state ? 'Browser address' : 'New tab address'}
         placeholder='Enter URL'
         readOnly={!active}
-        value={draft ?? state.url}
+        value={draft ?? state?.url ?? ''}
         onChange={event => {
           event.currentTarget.setCustomValidity('')
           setDraft(event.target.value)
@@ -261,29 +233,18 @@ function AddressBar({ state, send, active }: Controls) {
           setDraft(undefined)
         }}
       />
-      <RippleButton
-        aria-label='Close browser and clear cookies'
-        variant='stealth'
-        size='icon'
-        className='size-7 shrink-0'
-        disabled={!active}
-        onClick={() => send({ action: 'close' })}
-      >
-        <XIcon />
-      </RippleButton>
     </form>
   )
 }
 
 type SurfaceProps = Controls & {
   image: React.RefCallback<HTMLImageElement>
-  mode: string
 }
 
-function BrowserSurface({ image, state, active, send, mode }: SurfaceProps) {
+function BrowserSurface({ image, state, active, send }: SurfaceProps) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!box.current || !active || !state.url || mode !== 'Follow') return
+    if (!box.current || !active || !state.url || !state.following) return
     let timer: ReturnType<typeof setTimeout>
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
@@ -299,56 +260,58 @@ function BrowserSurface({ image, state, active, send, mode }: SurfaceProps) {
       clearTimeout(timer)
       observer.disconnect()
     }
-  }, [mode, active, send, state.url])
+  }, [state.following, active, send, state.url])
   return (
     <div
       ref={box}
       className='absolute inset-0 flex items-center justify-center overflow-hidden'
     >
-      <img
-        ref={image}
-        hidden={!state.url}
-        alt='Live browser page'
-        tabIndex={active ? 0 : -1}
-        draggable={false}
-        className='focus-visible:outline-primary max-h-full max-w-full select-none'
-        style={{
-          aspectRatio: state.width / state.height,
-          width: '100%',
-          objectFit: 'contain',
-        }}
-        onClick={event => {
-          if (!active) return
-          event.currentTarget.focus()
-          const point = browserPoint(event.clientX, event.clientY,
-            event.currentTarget.getBoundingClientRect(), state)
-          if (point) send({ action: 'click', ...point })
-        }}
-        onWheel={event => {
-          if (!active) return
-          const point = browserPoint(event.clientX, event.clientY,
-            event.currentTarget.getBoundingClientRect(), state)
-          if (point) {
-            send({ action: 'scroll', ...point, dx: event.deltaX, dy: event.deltaY })
-          }
-        }}
-        onPaste={event => {
-          if (active) {
-            const text = event.clipboardData.getData('text')
-            for (let i = 0; i < text.length; i += 8192) {
-              send({ action: 'type', text: text.slice(i, i + 8192) })
+      {state.native ? <NativeSurface token={state.native} /> : (
+        <img
+          ref={image}
+          hidden={!state.url}
+          alt='Live browser page'
+          tabIndex={active ? 0 : -1}
+          draggable={false}
+          className='focus-visible:outline-primary max-h-full max-w-full select-none'
+          style={{
+            aspectRatio: state.width / state.height,
+            width: '100%',
+            objectFit: 'contain',
+          }}
+          onClick={event => {
+            if (!active) return
+            event.currentTarget.focus()
+            const point = browserPoint(event.clientX, event.clientY,
+              event.currentTarget.getBoundingClientRect(), state)
+            if (point) send({ action: 'click', ...point })
+          }}
+          onWheel={event => {
+            if (!active) return
+            const point = browserPoint(event.clientX, event.clientY,
+              event.currentTarget.getBoundingClientRect(), state)
+            if (point) {
+              send({ action: 'scroll', ...point, dx: event.deltaX, dy: event.deltaY })
             }
-          }
-        }}
-        onKeyDown={event => {
-          if (!active) return
-          const input = keyboardInput(event.nativeEvent)
-          if (!input) return
-          event.preventDefault()
-          event.stopPropagation()
-          send(input)
-        }}
-      />
+          }}
+          onPaste={event => {
+            if (active) {
+              const text = event.clipboardData.getData('text')
+              for (let i = 0; i < text.length; i += 8192) {
+                send({ action: 'type', text: text.slice(i, i + 8192) })
+              }
+            }
+          }}
+          onKeyDown={event => {
+            if (!active) return
+            const input = keyboardInput(event.nativeEvent)
+            if (!input) return
+            event.preventDefault()
+            event.stopPropagation()
+            send(input)
+          }}
+        />
+      )}
     </div>
   )
 }

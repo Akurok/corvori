@@ -1,3 +1,4 @@
+import { browserUrl } from '@cv/core/browser'
 import { APP_NAME } from '@cv/core/const'
 import { app, BrowserWindow, dialog, screen, shell } from 'electron'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
@@ -109,7 +110,7 @@ export function workspace(
     if (new URL(url).origin !== origin) event.preventDefault()
   })
   contents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) {
+    if (browserUrl(url)) {
       void dialog.showMessageBox(win, {
         message: 'Open in your browser?',
         detail: url,

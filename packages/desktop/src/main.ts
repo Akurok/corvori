@@ -3,6 +3,7 @@ import { type DesktopPromptRequest, type Preferences, preferences } from '@cv/co
 import { app, BrowserWindow, dialog, ipcMain, shell, type Tray } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { connectBrowserHost, positionBrowser, stopBrowserHost } from './browser/host'
 import type { LauncherState } from './launcher'
 import { installMenu, trayHostAvailable } from './menu'
 import { loopback, remoteOrigin } from './policy'
@@ -30,6 +31,8 @@ let destination = saved.remote
 let stage = ''
 let launcherState: LauncherState | undefined
 
+app.commandLine.appendSwitch('disable-quic')
+app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp')
 app.setPath('userData', join(profile.root, app.isPackaged ? 'desktop' : 'desktop-dev'))
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
@@ -203,6 +206,7 @@ async function stop(snapshot = false) {
   try {
     await owned.stop(snapshot)
   } finally {
+    stopBrowserHost()
     if (owned === runner) runner = undefined
   }
 }
@@ -367,6 +371,9 @@ async function startLocal(lan?: boolean) {
     const ready = await launchRunner(lan)
     if (!ready) return
     if (ready.setup) background = false
+    if (ready.nativeBrowserToken && ready.sidecarPort) {
+      await connectBrowserHost(ready.sidecarPort, ready.nativeBrowserToken, ready.dataDir)
+    }
     local = ready
   }
 
@@ -454,6 +461,9 @@ async function handle(
   ...args: unknown[]
 ) {
   const sender = trustedSender(event)
+  if (action === 'browserView' && sender === 'workspace' && view) {
+    return positionBrowser(view, args[0])
+  }
   if (sender === 'launcher') {
     if (action === 'quit') return quit()
     if (action === 'settings') return show('', true)

@@ -1,3 +1,5 @@
+import type { Placement } from './browser-engine'
+
 export const SIDEBAR_COLLAPSED_WIDTH = 13 // Tailwind spacing units (4px each)
 export const TITLEBAR_HEIGHT = SIDEBAR_COLLAPSED_WIDTH * 4
 
@@ -5,6 +7,8 @@ export type RunnerEvent =
   | { type: 'progress'; stage: string }
   | {
     type: 'ready'
+    nativeBrowserToken?: string
+    sidecarPort?: number
     port: number
     key: string
     dataDir: string
@@ -55,6 +59,7 @@ export type DesktopPrompt = DesktopPromptRequest & {
 }
 
 export type DesktopBridge = {
+  browserView: (bounds?: Placement) => Promise<boolean>
   info(): Promise<DesktopInfo>
   preference(key: keyof Preferences, value: boolean): Promise<void>
   folder(): Promise<void>

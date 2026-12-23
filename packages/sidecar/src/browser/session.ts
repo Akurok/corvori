@@ -1,10 +1,14 @@
-import { type BrowserCommand, type BrowserObservation, browserSite, type BrowserState, browserUrl, type ViewerInput } from '@cv/core/browser'
+import { type BrowserCommand, type BrowserObservation, browserSite, type BrowserState, browserUrl, localTarget, type ViewerInput } from '@cv/core/browser'
 import { randomUUID } from 'node:crypto'
-import { agentAction, approvedOrigin, installBrowser, launchPage, type LivePage, navigate, type PagePolicy, viewerAction } from './page'
-import { BrowserStream, type Viewer } from './stream'
+import { installBrowser } from './page'
+import { Profiles } from './profiles'
+import { TabStore } from './storage'
+import type { Viewer } from './stream'
+import { Tab } from './tab'
 
 type AgentCall = {
   input: BrowserCommand
+  toolCallId?: string
   owner: string
   userId: string
   agentId: string
@@ -15,265 +19,284 @@ type Saved = Pick<AgentCall, 'owner' | 'userId' | 'agentId'> & {
   value: BrowserObservation
 }
 
+type CallTarget = Omit<AgentCall, 'sites' | 'once'>
+
+function approvalKey({ owner, userId, agentId, toolCallId }: CallTarget) {
+  return JSON.stringify([owner, userId, agentId, toolCallId])
+}
+
 export class BrowserSession {
-  private policy: PagePolicy = { human: false }
-  private live?: LivePage
+  private approvals = new Map<
+    string,
+    { id?: string; revision?: number; url?: string; expires: number }
+  >()
+  private store: TabStore
+  private profiles: Profiles
+  private tabs = new Map<string, Tab>()
   private viewers = new Set<Viewer>()
   private agents = new Map<AbortController, string>()
+  private selection = new Map<string, string>()
   private answers = new Map<string, Saved>()
-  private controller?: Viewer | 'paused'
-  private revision = 0
-  private queue = Promise.resolve()
-  private crashed = false
-  private setup = false
-  private installing = false
-  private pending = 0
   private closed = false
-  private stream = new BrowserStream(this.viewers)
-  private inspectAfterHandoff = false
+  private installing = false
 
-  get empty() {
-    return !this.pending && !this.live && !this.viewers.size
+  constructor(sessionId: string) {
+    this.store = new TabStore(sessionId)
+    this.profiles = new Profiles(this.store.root)
+    for (const entry of this.store.load()) this.add(entry.url, entry.id)
+  }
+  private add(url: string, id: string = randomUUID()) {
+    if (this.closed) throw new Error('Browser stopped')
+    this.store.check()
+    const tab = new Tab({ id, url, title: '' }, this.profiles, this.notify)
+    this.tabs.set(id, tab)
+    return tab
+  }
+  private current(viewer: Viewer) {
+    return this.tabs.get(viewer.selected ?? '')
   }
 
-  private serialize<T>(task: () => Promise<T>) {
-    this.pending++
-    const revision = this.revision
-    const next = this.queue.then(async () => {
-      await this.live?.navigation.settled
-      if (this.closed || revision !== this.revision) {
-        throw new Error('Control changed. Inspect the page again.')
-      }
-      return task()
-    })
-    const finished = () => {
-      this.pending--
-    }
-    this.queue = next.then(finished, finished)
-    return next
-  }
-
-  private sendState(viewer: Viewer, error?: string) {
-    const page = this.live?.page
-    const failure = this.live?.navigation.failure
-    const controller = this.controller === viewer
-      ? 'you'
-      : this.controller === 'paused'
-      ? 'paused'
-      : this.controller
-      ? 'member'
-      : 'agent'
+  private state(viewer: Viewer, error?: string) {
+    const tab = this.current(viewer)
     const state: BrowserState = {
-      url: failure?.url ?? browserUrl(page?.url() ?? '')?.href ?? '',
-      navigationError: failure?.message,
-      ...page?.viewportSize() ?? { width: 1280, height: 800 },
-      controller,
-      setup: this.setup,
-      crashed: this.crashed,
+      tabs: Array.from(this.tabs.values(), t => t.info),
+      selected: tab?.info.id,
+      url: tab?.info.url ?? '',
+      revision: tab?.revision ?? 0,
+      ...tab?.size ?? { width: 1280, height: 800 },
+      mode: tab?.mode ?? 'Fixed',
+      following: tab?.follower === viewer,
+      native: tab?.loaded ? viewer.native : undefined,
+      sleeping: !tab?.loaded,
+      pending: tab?.pending,
+      crashed: tab?.crashed,
+      setup: tab?.setup,
       installing: this.installing,
+      navigationError: tab?.failure,
       error,
     }
     viewer.socket.send(JSON.stringify(state))
   }
 
-  private notify(error?: string) {
-    for (const viewer of this.viewers) this.sendState(viewer, error)
+  private notify = (save = false) => {
+    if (this.closed) return
+    let error: string | undefined
+    if (save) {
+      try {
+        this.store.save(Array.from(this.tabs.values(), tab => tab.info))
+      } catch {
+        error = 'Could not save browser tabs.'
+      }
+    }
+    for (const viewer of this.viewers) this.state(viewer, error)
   }
-
-  private startStream(live: LivePage) {
-    void this.stream.start(live).catch(() =>
-      this.notify('Could not stream this page. Reopen the browser.')
-    )
-  }
-
   attach(viewer: Viewer) {
     this.viewers.add(viewer)
-    this.sendState(viewer)
-    if (!this.live) return
-    if (this.viewers.size === 1) this.startStream(this.live)
-    else this.stream.replay(viewer)
+    this.state(viewer)
   }
-
-  refreshDisplay() {
-    this.stream.refreshDisplay()
+  refreshDisplay(viewer: Viewer) {
+    this.current(viewer)?.stream.refreshDisplay()
   }
-
   detach(viewer: Viewer) {
+    this.current(viewer)?.detach(viewer)
     this.viewers.delete(viewer)
-    if (this.controller === viewer) this.handoff('paused')
-    if (!this.viewers.size) this.stream.stop()
   }
-
-  private handoff(controller?: Viewer | 'paused') {
-    this.revision++
-    this.controller = controller
-    if (this.live) {
-      this.live.snapshotId = ''
-      this.inspectAfterHandoff = !controller
+  private select(viewer: Viewer, tab?: Tab) {
+    this.current(viewer)?.detach(viewer)
+    if (viewer.native) viewer.native = randomUUID()
+    viewer.selected = tab?.info.id
+    this.state(viewer)
+    if (!viewer.hidden) tab?.attach(viewer)
+  }
+  private async remove(tab: Tab) {
+    this.tabs.delete(tab.info.id)
+    for (const [actor, id] of this.selection) {
+      if (id === tab.info.id) this.selection.delete(actor)
     }
-    this.policy.human = !!controller && controller !== 'paused'
-    if (this.policy.human) this.policy.blocked = undefined
-    this.notify()
-  }
-
-  private bind(live: LivePage) {
-    this.live = live
-    live.page.on('framenavigated', frame => {
-      if (this.live !== live) return
-      if (frame !== live.page.mainFrame()) return
-      const origin = browserUrl(frame.url())?.origin
-      if (this.policy.once !== origin) this.policy.once = undefined
-      live.snapshotId = ''
-      live.errors.length = 0
-      this.stream.clear()
-      this.notify()
-    })
-    this.stream.bind(live)
-    if (this.viewers.size) this.startStream(live)
-  }
-
-  private async open() {
-    if (this.live) return this.live
-    const policy = this.policy
-    const live = await launchPage(policy, () => {
-      if (this.policy === policy && this.live) {
-        this.crashed = true
-        this.reset()
+    for (const viewer of this.viewers) {
+      if (viewer.selected === tab.info.id) {
+        tab.detach(viewer)
+        viewer.selected = undefined
       }
-    }, () => this.notify()).catch(error => {
-      this.setup = String(error).includes("Executable doesn't exist")
-      this.notify(
-        this.setup
-          ? 'Install Chromium on the host.'
-          : 'Chromium could not start. Check host dependencies and sandbox support.',
-      )
-      throw error
-    })
-    if (this.closed || this.policy !== policy) {
-      await live.close()
-      throw new Error('Session closed.')
     }
-    this.crashed = false
-    this.setup = false
-    this.bind(live)
-    return live
+    this.notify(true)
+    await tab.close()
   }
 
-  private reset() {
-    this.live = undefined
-    this.inspectAfterHandoff = false
-    this.stream.stop()
-    this.answers.clear()
-    this.policy = { human: false }
-    this.handoff()
+  private async install() {
+    this.installing = true
+    this.notify()
+    try {
+      await installBrowser()
+    } finally {
+      this.installing = false
+      this.notify()
+    }
   }
 
-  async shutdown() {
-    this.closed = true
-    for (const controller of this.agents.keys()) controller.abort()
-    const live = this.live
-    for (const viewer of this.viewers) viewer.socket.close()
-    this.reset()
-    await live?.close()
-    await this.queue
-  }
-
-  input(viewer: Viewer, input: ViewerInput) {
-    return this.serialize(async () => {
-      if (viewer.access !== 'control' || !this.viewers.has(viewer)) return
-      if (input.action === 'take' && (!this.controller || this.controller === 'paused')) {
-        this.handoff(viewer)
-        if (this.crashed) {
-          await this.open()
-          this.notify()
+  async input(viewer: Viewer, input: ViewerInput, tabId?: string, revision?: number) {
+    if (this.closed || !this.viewers.has(viewer)) return
+    const control = viewer.access === 'control'
+    const check = () => {
+      if (!this.viewers.has(viewer) || this.closed || !control) {
+        throw new Error('Access expired')
+      }
+    }
+    try {
+      if (input.action === 'visibility') {
+        if (!!viewer.hidden === !input.visible) return
+        viewer.hidden = !input.visible
+        const current = this.current(viewer)
+        if (viewer.hidden) current?.detach(viewer)
+        else current?.attach(viewer)
+        this.state(viewer)
+        return
+      }
+      if (input.action === 'select') {
+        const target = this.tabs.get(input.tabId ?? '')
+        this.select(viewer, target)
+        if (target && !target.loaded && !target.crashed && control) {
+          await target.enqueue(() =>
+            target.navigate(target.info.url, viewer.admin, check, viewer.sites)
+          )
         }
         return
       }
-      if (this.controller !== viewer) return
-      if (input.action === 'release') return this.handoff()
-      if (input.action === 'close') {
-        const live = this.live
-        this.reset()
-        return live?.close()
+      if (!control) return
+      if (input.action === 'open') {
+        if (!viewer.admin && localTarget(new URL(input.url))) {
+          throw new Error('Restricted address')
+        }
+        const tab = this.add(input.url)
+        this.select(viewer, tab)
+        this.notify(true)
+        await tab.enqueue(() =>
+          tab.navigate(input.url, viewer.admin, check, viewer.sites)
+        )
+        return
       }
       if (input.action === 'install') {
-        if (!viewer.admin || !this.setup) return
-        this.installing = true
-        this.notify()
-        try {
-          await installBrowser()
-          this.setup = false
-        } catch {
-          this.installing = false
-          this.notify('Chromium installation failed. Check host connectivity.')
-          return
-        }
-        this.installing = false
-        this.notify()
-        if (this.controller !== viewer) return
+        if (viewer.admin) await this.install()
+        return
       }
-      const live = await this.open()
-      if (this.controller !== viewer) return
-      const target = input.action === 'navigate'
-        ? input.url
-        : input.action === 'reload' && live.navigation.failure?.url
-      if (input.action === 'resize') {
-        const size = live.page.viewportSize()
-        if (size?.width === input.width && size.height === input.height) return
-        this.stream.clear()
+      if (input.action === 'close') {
+        const tab = this.tabs.get(input.tabId)
+        if (tab) await this.remove(tab)
+        return
       }
-      if (target) await navigate(live, this.policy, target, viewer.admin)
-      else await viewerAction(live.page, input)
-      this.notify()
-    }).catch(() => {
-      if (this.live?.navigation.failure) return
-      this.sendState(viewer, this.setup
-        ? 'Install Chromium on the host.'
-        : 'Browser action failed. Check the URL, access and connection.')
+      const tab = this.current(viewer)
+      if (viewer.hidden || !tab || tabId !== tab.info.id || revision !== tab.revision) {
+        return
+      }
+      await tab.enqueue(() => tab.input(viewer, input, () => {
+        check()
+        if (this.current(viewer) !== tab) throw new Error('Selection changed')
+      }))
+    } catch {
+      if (this.viewers.has(viewer)) {
+        this.state(viewer,
+          'Could not open or update this page. Check access and the address.')
+      }
+    }
+  }
+  private describe(actor: string, sites: string[]) {
+    const tabs = Array.from(this.tabs.values(), tab => ({
+      id: tab.info.id,
+      selected: this.selection.get(actor) === tab.info.id,
+      ...tab.permitted(sites, actor)
+        ? tab.info
+        : { origin: browserUrl(tab.info.url)?.origin },
+    }))
+    return { text: JSON.stringify(tabs) }
+  }
+
+  /** Pin an approval to the document selected before the human was asked. */
+  prepare(call: CallTarget) {
+    const key = approvalKey(call)
+    if (this.approvals.has(key)) return
+    const actor = JSON.stringify([call.userId, call.agentId])
+    const id = call.input.tabId ?? this.selection.get(actor)
+    if (this.approvals.size >= 128) {
+      this.approvals.delete(this.approvals.keys().next().value!)
+    }
+    this.approvals.set(key, {
+      id,
+      revision: id ? this.tabs.get(id)?.revision : undefined,
+      url: call.input.url,
+      expires: Date.now() + 900000,
     })
   }
 
-  private async perform(
-    { input, sites, once }: AgentCall,
-    signal: AbortSignal,
-  ): Promise<BrowserObservation> {
-    signal.throwIfAborted()
-    const reading = ['inspect', 'errors', 'screenshot'].includes(input.action)
-    if (this.controller && !reading) {
-      return { text: 'Human control or paused. Wait for explicit release.' }
+  private async perform(call: AgentCall, signal: AbortSignal) {
+    const { input, sites, once } = call
+    const actor = JSON.stringify([call.userId, call.agentId])
+    if (input.action === 'list') return this.describe(actor, sites)
+    const key = approvalKey(call)
+    const pending = this.approvals.get(key)
+    this.approvals.delete(key)
+    const id = pending ? pending.id : input.tabId ?? this.selection.get(actor)
+    let tab = id ? this.tabs.get(id) : undefined
+    if (
+      pending
+      && (pending.expires < Date.now() || pending.url !== input.url
+        || pending.revision !== tab?.revision)
+    ) {
+      return { text: 'Tab changed while awaiting approval. Inspect the tab list again.' }
     }
-    if (!this.live && input.action !== 'navigate') {
-      return { text: 'Open a site using navigate first.' }
+    if (!pending && input.action === 'navigate' && once && call.toolCallId) {
+      return { text: 'Approval expired. Request navigation again.' }
     }
-    if (this.inspectAfterHandoff && !reading && input.action !== 'navigate') {
-      return { text: 'Control returned. Inspect the updated page before acting.' }
-    }
-    const live = await this.open()
-    signal.throwIfAborted()
-    this.policy.sites = sites
-    if (input.action === 'navigate') {
-      const origin = browserUrl(input.url ?? '')?.origin
-      if (!origin || (!once && !sites.includes(browserSite(origin)))) {
+    if (input.action === 'navigate' || input.action === 'open') {
+      const url = browserUrl(input.url ?? '')
+      if (!url || !once && !sites.includes(browserSite(url.origin))) {
         return { text: 'Site approval required.' }
       }
-      this.policy.once = once ? origin : undefined
-      await navigate(live, this.policy, input.url!, true, signal)
-    }
-    const failure = live.navigation.failure
-    const current = browserUrl(failure?.url ?? live.page.url())?.origin
-    if (!current || !approvedOrigin(this.policy, current)) {
-      return {
-        text: current
-          ? 'Use navigate to request access to ' + current
-          : 'Open an approved site first.',
+      if (input.action === 'open' || !tab && !input.tabId) {
+        tab = this.add(url.href)
+        this.selection.set(actor, tab.info.id)
+        this.notify(true)
       }
     }
-    if (failure) return { text: failure.message }
-    const result = await agentAction(live, input, signal)
-    if (!this.controller && ['inspect', 'navigate'].includes(input.action)) {
-      this.inspectAfterHandoff = false
+    if (!tab) {
+      return {
+        text: id ? 'Tab closed. List tabs again.' : 'Open a site using navigate first.',
+      }
+    }
+    if (input.action === 'select') {
+      this.selection.set(actor, tab.info.id)
+      return this.describe(actor, sites)
+    }
+    if (input.action === 'close') {
+      if (!tab.permitted(sites, actor)) return { text: 'Site approval required.' }
+      await this.remove(tab)
+      return this.describe(actor, sites)
+    }
+    if (input.action === 'navigate') this.selection.set(actor, tab.info.id)
+    const result = await tab.enqueue(() => tab.act(input, actor, sites, once, signal))
+    if (input.action === 'open' && result.text.startsWith('{')) {
+      result.text = JSON.stringify({ ...JSON.parse(result.text), tabId: tab.info.id })
     }
     return result
+  }
+
+  async agent(call: AgentCall, request: AbortSignal) {
+    const controller = new AbortController()
+    this.agents.set(controller, call.userId)
+    const signal = AbortSignal.any([controller.signal, request])
+    try {
+      const value = await this.perform(call, signal).catch(() => ({
+        text: 'Browser action failed. Check the tab and inspect again.',
+      }))
+      const id = randomUUID()
+      if (!this.closed && !signal.aborted) {
+        const { userId, agentId, owner } = call
+        this.answers.set(id, { userId, agentId, owner, value })
+        if (this.answers.size > 16) this.answers.delete(this.answers.keys().next().value!)
+      }
+      return { id }
+    } finally {
+      this.agents.delete(controller)
+    }
   }
 
   revoke(userId: string) {
@@ -282,40 +305,28 @@ export class BrowserSession {
     }
     for (const [controller, user] of this.agents) if (user === userId) controller.abort()
   }
-
-  agent(call: AgentCall, request: AbortSignal) {
-    const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, request])
-    this.agents.set(controller, call.userId)
-    return this.serialize(async () => {
-      const previous = this.live?.navigation.failure
-      const value = await this.perform(call, signal).catch(() => ({
-        text: this.setup
-          ? 'Install Chromium from the Browser panel.'
-          : 'Browser action failed. Check the page and selector before continuing.',
-      }))
-      const failure = this.live?.navigation.failure
-      if (failure && failure !== previous) value.text = failure.message
-      if (this.policy.blocked) {
-        value.text = 'Navigation blocked. Request approval with navigate for '
-          + this.policy.blocked
-        this.policy.blocked = undefined
-      }
-      const id = randomUUID()
-      if (signal.aborted || this.closed) return { id }
-      this.answers.set(id, {
-        owner: call.owner,
-        userId: call.userId,
-        agentId: call.agentId,
-        value,
-      })
-      if (this.answers.size > 16) this.answers.delete(this.answers.keys().next().value!)
-      return { id }
-    }).finally(() => this.agents.delete(controller))
-  }
-
   read({ key, owner, agentId }: { key: string; owner: string; agentId: string }) {
     const saved = this.answers.get(key)
     return saved?.owner === owner && saved.agentId === agentId ? saved.value : null
+  }
+
+  async revokeSite(origin: string) {
+    const site = browserSite(origin)
+    for (const viewer of this.viewers) {
+      viewer.sites = viewer.sites?.filter(value => value !== site)
+    }
+    for (const controller of this.agents.keys()) controller.abort()
+    this.answers.clear()
+    await Promise.all([...this.tabs.values()].map(tab => tab.revokeSite(site)))
+  }
+
+  async shutdown(preserveConnections = false) {
+    this.closed = true
+    for (const controller of this.agents.keys()) controller.abort()
+    if (!preserveConnections) { for (const viewer of this.viewers) viewer.socket.close() }
+    this.answers.clear()
+    this.viewers.clear()
+    await Promise.all([...this.tabs.values()].map(tab => tab.close()))
+    await this.profiles.close()
   }
 }

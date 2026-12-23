@@ -6,10 +6,24 @@ import { action, internalAction } from '../_generated/server'
 import { sessionArchiveValidator } from '../validators/sessionArchives'
 import { createSessionArgsValidator } from '../validators/sessions'
 
+export const clearBrowser = action({
+  args: { sessionId: v.id('sessions') },
+  handler: async (ctx, args): Promise<void> =>
+    (await import('../model/session/browserActions')).clear(ctx, args.sessionId),
+})
+
 export const browserTicket = action({
   args: { sessionId: v.id('sessions') },
   handler: async (ctx, args): Promise<{ ticket: string }> =>
     (await import('../model/session/browserActions')).ticket(ctx, args.sessionId),
+})
+
+export const _revokeBrowserSite = internalAction({
+  args: { sessionId: v.id('sessions'), site: v.string() },
+  handler: async (_ctx, args) => {
+    const { postSidecar } = await import('../model/sidecar')
+    await postSidecar('/browser/revoke-site', args)
+  },
 })
 
 export const _invalidateBrowser = internalAction({

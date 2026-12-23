@@ -1,12 +1,12 @@
-import { type BrowserCommand, type BrowserObservation, browserSite, browserUrl, localTarget, type ViewerInput } from '@cv/core/browser'
+import { type BrowserCommand, type BrowserObservation, browserUrl, type PageInput } from '@cv/core/browser'
+import { type Emit, NavigationPolicy, type Run } from '@cv/core/browser-engine'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { CDPSession, Locator, Page } from 'playwright'
-import { Navigation } from './navigation'
-import { browserProxy } from './network'
+import type { Navigation } from './navigation'
 
 let installing: Promise<unknown> | undefined
 let installation: AbortController | undefined
@@ -31,39 +31,6 @@ export async function installBrowser() {
   await installing
 }
 
-export type PagePolicy = {
-  local?: URL
-  sites?: string[]
-  once?: string
-  human: boolean
-  blocked?: string
-}
-
-export function approvedOrigin(policy: PagePolicy, origin: string) {
-  return policy.once === origin || policy.sites?.includes(browserSite(origin))
-}
-
-/** Intercept main-frame navigations, including redirects triggered by a click. */
-async function guardNavigation(cdp: CDPSession, policy: PagePolicy) {
-  const { frameTree } = await cdp.send('Page.getFrameTree')
-  cdp.on('Fetch.requestPaused', event => {
-    const { requestId, request, frameId } = event
-    const url = browserUrl(request.url)
-    const allowed = frameId !== frameTree.frame.id
-      || (url && (policy.human || approvedOrigin(policy, url.origin)))
-    if (frameId === frameTree.frame.id && allowed && policy.local) {
-      const current = browserSite(policy.local.origin)
-      policy.local = url && browserSite(url.origin) === current ? url : undefined
-    }
-    if (!allowed) policy.blocked = url?.origin ?? 'unsupported destination'
-    const result = allowed
-      ? cdp.send('Fetch.continueRequest', { requestId })
-      : cdp.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' })
-    void result.catch(() => {})
-  })
-  await cdp.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] })
-}
-
 function captureErrors(page: Page) {
   const errors: string[] = []
   const record = (message: string) => {
@@ -77,96 +44,7 @@ function captureErrors(page: Page) {
   return errors
 }
 
-export async function launchPage(
-  policy: PagePolicy,
-  crashed: () => void,
-  changed: () => void,
-) {
-  const { chromium } = await import('playwright')
-  const navigation = new Navigation(changed)
-  const proxy = await browserProxy(() => policy.local, navigation.record)
-  const browser = await chromium.launch({
-    chromiumSandbox: true,
-    env: Object.fromEntries(
-      [
-        'HOME',
-        'PATH',
-        'TMPDIR',
-        'TEMP',
-        'TMP',
-        'SystemRoot',
-        'LOCALAPPDATA',
-        'USERPROFILE',
-        'LANG',
-      ]
-        .flatMap(key => process.env[key] ? [[key, process.env[key]!]] : []),
-    ),
-    proxy: { server: 'http://127.0.0.1:' + proxy.port, bypass: '<-loopback>' },
-    args: ['--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
-  }).catch(error => {
-    proxy.close()
-    throw error
-  })
-  browser.on('disconnected', () => {
-    proxy.close()
-    crashed()
-  })
-  try {
-    const page = await browser.newPage({
-      serviceWorkers: 'block',
-      acceptDownloads: false,
-    })
-    page.setDefaultTimeout(5000)
-    page.setDefaultNavigationTimeout(15000)
-    page.context().on('page', popup => {
-      if (popup !== page) void popup.close().catch(() => {})
-    })
-    page.on('crash', () => void browser.close())
-    const cdp = await page.context().newCDPSession(page)
-    await guardNavigation(cdp, policy)
-    navigation.watch(page)
-    return {
-      navigation,
-      page,
-      cdp,
-      snapshotId: '',
-      errors: captureErrors(page),
-      close: () => browser.close(),
-    }
-  } catch (error) {
-    await browser.close()
-    throw error
-  }
-}
-export type LivePage = Awaited<ReturnType<typeof launchPage>>
-
-export async function navigate(
-  { page, navigation }: LivePage,
-  policy: PagePolicy,
-  target: string,
-  canUseLocal: boolean,
-  signal?: AbortSignal,
-) {
-  const url = browserUrl(target)
-  if (!url) throw new Error('Invalid browser address.')
-  if (localTarget(url) && !canUseLocal) {
-    throw new Error('Ask an admin to open this local app.')
-  }
-  policy.local = localTarget(url) ? url : undefined
-  policy.blocked = undefined
-  if (!policy.human && !navigation.failure && page.url() === url.href) return
-  const previous = navigation.failure
-  try {
-    await page.goto(url.href, { waitUntil: 'domcontentloaded', signal })
-  } catch (error) {
-    if (!signal?.aborted && !policy.blocked && navigation.failure === previous) {
-      navigation.fail(url.href, error)
-    }
-    throw error
-  }
-}
-
-export async function viewerAction(page: Page, input: ViewerInput) {
+export async function viewerAction(page: Page, input: PageInput) {
   switch (input.action) {
     case 'resize':
       return page.setViewportSize({ width: input.width, height: input.height })
@@ -241,8 +119,124 @@ export async function agentAction(
     return { text: JSON.stringify(result), image: bytes.toString('base64') }
   }
   if (action === 'errors') return { text: JSON.stringify({ ...result, errors }) }
-  const detail = action === 'inspect' || action === 'navigate'
+  const detail = action === 'inspect' || action === 'navigate' || action === 'open'
     ? element ? await attributes(element) : await inspect(live, signal)
     : {}
   return { text: JSON.stringify({ ...result, ...detail }) }
+}
+
+type LivePage = {
+  document: AbortController
+  page: Page
+  errors: string[]
+  snapshotId?: string
+  actor?: string
+}
+
+async function guard(cdp: CDPSession, policy: NavigationPolicy, emit: Emit) {
+  const { frameTree } = await cdp.send('Page.getFrameTree')
+  cdp.on('Fetch.requestPaused', event => {
+    const { requestId, request, frameId } = event
+    const allowed = frameId !== frameTree.frame.id || policy.allow(request.url)
+    if (!allowed) {
+      policy.target = undefined
+      emit({ kind: 'blocked', url: request.url })
+    }
+    const task = allowed
+      ? cdp.send('Fetch.continueRequest', { requestId })
+      : cdp.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' })
+    void task.catch(() => {})
+  })
+  await cdp.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] })
+}
+
+function watch(live: LivePage, policy: NavigationPolicy, emit: Emit, cdp: CDPSession) {
+  const { page } = live
+  page.on('framenavigated', frame => {
+    if (frame !== page.mainFrame() || !browserUrl(frame.url())) return
+    live.document.abort()
+    live.document = new AbortController()
+    policy.commit(frame.url())
+    live.snapshotId = undefined
+    live.errors.length = 0
+    emit({ kind: 'document', documentId: policy.documentId, url: frame.url() })
+  })
+  page.on('domcontentloaded', () => {
+    void page.title().then(title => emit({ kind: 'title', title })).catch(() => {})
+  })
+  page.on('crash', () => emit({ kind: 'crash' }))
+  page.on('close', () => emit({ kind: 'crash' }))
+  cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+    void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {})
+    const {
+      deviceWidth: width,
+      deviceHeight: height,
+      scrollOffsetX: x,
+      scrollOffsetY: y,
+    } = metadata
+    emit({ kind: 'frame', data, x, y, width, height })
+  })
+}
+
+export async function playwrightPage(
+  page: Page,
+  navigation: Navigation,
+  emit: Emit,
+  size: { width: number; height: number },
+) {
+  const context = page.context()
+  await page.setViewportSize(size)
+  const policy = new NavigationPolicy()
+  const live: LivePage = {
+    document: new AbortController(),
+    page,
+    errors: captureErrors(page),
+  }
+  const cdp = await context.newCDPSession(page)
+  navigation.watch(page)
+  watch(live, policy, emit, cdp)
+  await guard(cdp, policy, emit)
+  const run: Run = async command => {
+    if (command.kind === 'destroy') return page.close()
+    if (command.kind === 'policy') {
+      policy.access = command.policy
+      return
+    }
+    if (command.kind === 'cast') {
+      if (command.enabled) {
+        await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92 })
+      } else await cdp.send('Page.stopScreencast')
+      return
+    }
+    if (command.kind === 'still') {
+      const { x, y, scale } = command
+      const { data } = await cdp.send('Page.captureScreenshot', {
+        format: 'png',
+        clip: { ...page.viewportSize()!, x, y, scale },
+      })
+      return { text: '', image: data }
+    }
+    await navigation.settled
+    policy.assertCurrent(command)
+    if (command.kind === 'viewer') {
+      const { input } = command
+      if (input.action === 'navigate') {
+        policy.target = browserUrl(input.url)
+        try {
+          await page.goto(input.url, { waitUntil: 'domcontentloaded' })
+        } catch (error) {
+          if (policy.target && !navigation.failure) navigation.fail(input.url, error)
+        } finally {
+          policy.target = undefined
+        }
+      } else await viewerAction(page, input)
+    }
+    if (command.kind === 'agent') {
+      if (live.actor !== command.actor) live.snapshotId = undefined
+      live.actor = command.actor
+      return agentAction(live, command.input,
+        AbortSignal.any([live.document.signal, AbortSignal.timeout(10000)]))
+    }
+  }
+  return run
 }

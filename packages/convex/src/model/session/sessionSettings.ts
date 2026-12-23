@@ -125,6 +125,12 @@ export async function revokeApproval(
   const ownerId = await getApprovalSessionId(ctx, args.sessionId)
   if (ownerId !== args.sessionId) await requireAccess(ctx, ownerId, ctx.userId)
   await removeApproval(ctx, { ...args, sessionId: ownerId })
+  if (args.list === 'sites') {
+    await ctx.scheduler.runAfter(0, internal.actions.sessions._revokeBrowserSite, {
+      sessionId: ownerId,
+      site: args.value,
+    })
+  }
 }
 
 export async function setDisabled(

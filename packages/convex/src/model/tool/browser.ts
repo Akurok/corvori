@@ -16,12 +16,14 @@ async function authorize(
   input: BrowserCommand,
   id: string,
 ) {
-  const read = ['inspect', 'errors', 'screenshot'].includes(input.action)
+  const read = ['inspect', 'errors', 'screenshot', 'list'].includes(input.action)
   if (!read && await context.isPlanMode?.()) {
     throw new ToolError('Only inspection is available in plan mode.')
   }
   const sites = (await context.approvals?.())?.sites ?? []
-  if (input.action !== 'navigate') return { sites, once: false }
+  if (input.action !== 'navigate' && input.action !== 'open') {
+    return { sites, once: false }
+  }
   const origin = browserOrigin(input)
   if (!origin) throw new ToolError('Supply an HTTP or HTTPS address.')
   if (sites.includes(browserSite(origin))) return { sites, once: false }
@@ -38,11 +40,25 @@ export async function createBrowserTool(
   return tool({
     description: TOOL_DESCRIPTIONS[BROWSER_TOOL_NAME],
     inputSchema: browserToolSchema,
-    needsApproval: async input => {
-      if (input.action !== 'navigate') return false
+    needsApproval: async (input, { toolCallId }) => {
+      if (input.action !== 'navigate' && input.action !== 'open') return false
       const origin = browserOrigin(input)
-      return !!origin
+      const needed = !!origin
         && !(await context.approvals?.())?.sites?.includes(browserSite(origin))
+      if (
+        needed && input.action === 'navigate' && context.messageId && actor?.invokedBy
+        && actor.agentId
+      ) {
+        await postSidecar('/browser/prepare', {
+          sessionId: context.sessionId,
+          owner: context.messageId,
+          userId: actor.invokedBy,
+          agentId: actor.agentId,
+          input,
+          toolCallId,
+        })
+      }
+      return needed
     },
     execute: async (input, { toolCallId, abortSignal }) => {
       const policy = await authorize(context, input, toolCallId)
@@ -55,6 +71,7 @@ export async function createBrowserTool(
         userId: actor.invokedBy,
         agentId: actor.agentId,
         input,
+        toolCallId,
         ...policy,
       }, abortSignal)
     },

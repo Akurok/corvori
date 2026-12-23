@@ -44,6 +44,10 @@ const text = z.string().max(8192)
 
 export const browserToolSchema = z.object({
   action: z.enum([
+    'list',
+    'open',
+    'select',
+    'close',
     'navigate',
     'inspect',
     'click',
@@ -53,7 +57,10 @@ export const browserToolSchema = z.object({
     'screenshot',
     'errors',
   ]),
-  url: url.optional().describe('Required for navigate. Include http or https.'),
+  tabId: z.string().uuid().optional().describe(
+    'Tab from list. Defaults to your selected tab.',
+  ),
+  url: url.optional().describe('Required for open or navigate. Include http or https.'),
   selector: z.string().max(512).optional().describe(
     'Current @reference from inspect or a unique CSS selector for click, type or inspect.',
   ),
@@ -62,15 +69,17 @@ export const browserToolSchema = z.object({
 })
 export type BrowserCommand = z.infer<typeof browserToolSchema>
 
-export const viewerInput = z.discriminatedUnion('action', [
-  z.object({
-    action: z.enum(['take', 'release', 'close', 'back', 'forward', 'reload', 'install']),
-  }),
+export const viewportSize = z.object({
+  width: coordinate.min(240),
+  height: coordinate.min(240),
+})
+
+export const pageInput = z.discriminatedUnion('action', [
+  z.object({ action: z.enum(['back', 'forward', 'reload']) }),
   z.object({ action: z.literal('navigate'), url }),
-  z.object({
+  viewportSize.extend({
     action: z.literal('resize'),
-    width: coordinate.min(240),
-    height: coordinate.min(240),
+    mode: z.enum(['Fixed', 'Desktop', 'Mobile', 'Tablet', 'Follow']).optional(),
   }),
   z.object({ action: z.literal('click'), x: coordinate, y: coordinate }),
   z.object({
@@ -83,14 +92,32 @@ export const viewerInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('type'), text }),
   z.object({ action: z.literal('press'), text: z.string().max(64) }),
 ])
+export type PageInput = z.infer<typeof pageInput>
+const tab = z.string().uuid()
+export const viewerInput = z.union([
+  pageInput,
+  z.object({ action: z.literal('open'), url }),
+  z.object({ action: z.literal('select'), tabId: tab.optional() }),
+  z.object({ action: z.literal('visibility'), visible: z.boolean() }),
+  z.object({ action: z.literal('close'), tabId: tab }),
+  z.object({ action: z.enum(['allow', 'dismiss']), requestId: tab }),
+  z.object({ action: z.literal('install') }),
+])
 export type ViewerInput = z.infer<typeof viewerInput>
-
+export type BrowserTabInfo = { id: string; url: string; title: string }
 export type BrowserState = {
+  tabs: BrowserTabInfo[]
+  selected?: string
+  native?: string
+  revision: number
+  mode: string
+  following?: boolean
+  pending?: { origin: string; id: string }
   url: string
   width: number
   height: number
-  controller: 'agent' | 'you' | 'member' | 'paused'
   crashed?: boolean
+  sleeping?: boolean
   setup?: boolean
   installing?: boolean
   error?: string
@@ -102,4 +129,5 @@ export type BrowserGrant = {
   userId: string
   access: Exclude<BrowserAccess, 'none'>
   admin: boolean
+  sites?: string[]
 }

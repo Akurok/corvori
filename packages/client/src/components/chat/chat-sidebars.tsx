@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import { truncate } from '@cv/core/utils/strings'
 import { useQuery } from 'convex/react'
-import { lazy, memo, Suspense } from 'react'
+import { memo } from 'react'
 import { useLocation } from 'wouter'
 
 import type { SidebarShellProps } from '../ui/sidebar'
@@ -192,8 +192,6 @@ function LeftSidebarSessions() {
   )
 }
 
-const BrowserPanel = lazy(() => import('./browser/browser-panel'))
-
 const RightSidebar = memo(function RightSidebar() {
   const account = useAccountId()
   const session = useActiveSession()
@@ -208,14 +206,8 @@ const RightSidebar = memo(function RightSidebar() {
           save: width => setSidebarState(account, 'right', { width }),
         }}
         session={<SessionPanel />}
-        browser={grant && (
-          <Suspense fallback={null}>
-            <BrowserPanel
-              key={grant.sessionId + grant.userId + grant.access}
-              grant={grant}
-            />
-          </Suspense>
-        )}
+        key={grant ? grant.sessionId + grant.userId + grant.access : 'session'}
+        grant={grant ?? undefined}
         collapsed={<RightSidebarRail />}
       />
     </ChatSidebar>

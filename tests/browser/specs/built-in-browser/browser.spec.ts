@@ -2,12 +2,26 @@ import { type BrowserCommand, type BrowserObservation, browserPath } from '@cv/c
 import { attachBrowser, browserRoutes } from '@cv/sidecar/browser/host'
 import { expect, type Page, test } from '@playwright/test'
 import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, get, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import sharp from 'sharp'
 import { WebSocket, WebSocketServer } from 'ws'
 import { attachBrowserProxy } from '~/packages/client/server/browser'
 
 test.use({ deviceScaleFactor: 2 })
+const previous = process.env.CHAT_DATA_DIR
+let directory: string
+test.beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'browser-test-'))
+  process.env.CHAT_DATA_DIR = directory
+})
+test.afterEach(() => {
+  if (previous === undefined) delete process.env.CHAT_DATA_DIR
+  else process.env.CHAT_DATA_DIR = previous
+  rmSync(directory, { recursive: true, force: true, maxRetries: 3 })
+})
 
 async function listen(server: Server, host = '127.0.0.1') {
   server.listen(0, host)
@@ -23,8 +37,8 @@ async function post<T>(path: string, body: object) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       sessionId: 'session',
-      owner: 'turn',
-      userId: 'owner',
+      owner: path === 'ticket' ? true : 'turn',
+      userId: path === 'invalidate' ? undefined : 'owner',
       agentId: 'agent',
       ...body,
     }),
@@ -48,7 +62,7 @@ async function checkSidebarTabs(page: Page) {
   const width = () => panel.evaluate(node => node.getBoundingClientRect().width)
   const divider = page.getByRole('separator', { name: 'Resize sidebar' })
   const session = page.getByRole('tab', { name: 'Session' })
-  const browser = page.getByRole('tab', { name: 'Browser' })
+  const browser = page.getByRole('tab', { name: /127\.0\.0\.1/ })
 
   await expect(session).toHaveAttribute('aria-selected', 'true')
   await expect(divider).toHaveCount(0)
@@ -108,10 +122,8 @@ async function checkNavigationFailure(page: Page, url: string) {
   server.listen(port, '127.0.0.1')
   await once(server, 'listening')
   try {
-    await page.getByText('Take control').click()
     await page.getByLabel('reload').click()
     await expect(alert).toHaveCount(0)
-    await page.getByText('Return to agent').click()
     const result = await agent({ action: 'inspect' }, 'session', [local])
     expect(result.text).toContain('Recovery succeeded')
     const restricted = await agent({ action: 'navigate', url: 'http://localhost:3210' })
@@ -124,7 +136,7 @@ async function checkNavigationFailure(page: Page, url: string) {
   }
 }
 
-test('live sidebar and agent hand off the same page', async ({ page, baseURL }) => {
+test('live sidebar and agent share the same page', async ({ page, baseURL }) => {
   const host = createServer()
   const stop = attachBrowser(host)
   const frontend = createServer((req, res) => {
@@ -157,7 +169,6 @@ test('live sidebar and agent hand off the same page', async ({ page, baseURL }) 
     await agent({ action: 'click', selector })
     await page.goto(root + '/?fixture=built-in-browser')
     await checkSidebarTabs(page)
-    await expect(page.getByText('Agent in control')).toBeVisible()
     const frame = page.getByRole('img', { name: 'Live browser page' })
     await expect.poll(() => frame.evaluate((img: HTMLImageElement) => img.naturalWidth))
       .toBeGreaterThan(0)
@@ -169,41 +180,22 @@ test('live sidebar and agent hand off the same page', async ({ page, baseURL }) 
     const connect = () =>
       new WebSocket(root.replace('http:', 'ws:') + browserPath, { origin: root })
     const spectator = connect()
-    const states: string[] = []
-    spectator.on('message', (data, binary) => {
-      if (!binary) states.push(JSON.parse(data.toString()).controller)
-    })
     await once(spectator, 'open')
     spectator.send(JSON.stringify(ticket))
-    await expect.poll(() => states.at(-1)).toBe('agent')
+    const { tabs } = JSON.parse((await once(spectator, 'message'))[0].toString())
+    const tabId = tabs[0].id
+    spectator.send(JSON.stringify({ input: { action: 'select', tabId } }))
+    const { revision } = JSON.parse((await once(spectator, 'message'))[0].toString())
+    spectator.send(
+      JSON.stringify({ input: { action: 'click', x: 640, y: 400 }, tabId, revision }),
+    )
     const replay = connect()
     await once(replay, 'open')
     replay.send(JSON.stringify(ticket))
     const [event] = await Promise.race([once(replay, 'close'), once(replay, 'message')])
     expect(typeof event).toBe('number')
-    spectator.send(JSON.stringify({ action: 'take' }))
-    await page.getByText('Take control').click()
-    await expect(page.getByText('Return to agent')).toBeVisible()
-    await expect.poll(() => states.at(-1)).toBe('member')
-    expect(states).not.toContain('you')
     await post('invalidate', { userId: 'viewer' })
     await expect.poll(() => spectator.readyState).toBe(WebSocket.CLOSED)
-    expect((await agent({ action: 'click', selector: 'button' })).text).toContain('Wait')
-    const competitor = connect()
-    await once(competitor, 'open')
-    const competing = await post('ticket', {
-      admin: false,
-      access: 'control',
-      userId: 'other',
-    })
-    const observed: string[] = []
-    competitor.on('message', (data, binary) => {
-      if (!binary) observed.push(JSON.parse(data.toString()).controller)
-    })
-    competitor.send(JSON.stringify(competing))
-    await expect.poll(() => observed.at(-1)).toBe('member')
-    competitor.send(JSON.stringify({ action: 'take' }))
-    competitor.send(JSON.stringify({ action: 'click', x: 640, y: 400 }))
     const viewport = page.getByRole('combobox', { name: 'Browser viewport' })
     await viewport.click()
     await checkViewportAnchor(page)
@@ -212,7 +204,6 @@ test('live sidebar and agent hand off the same page', async ({ page, baseURL }) 
     await viewport.click()
     await page.getByRole('option', { name: 'Mobile' }).click()
     await expect(viewport).toHaveText('Mobile')
-    await expect(page.getByText('390 × 844')).toBeVisible()
     const divider = page.getByRole('separator', { name: 'Resize sidebar' })
     await divider.press('ArrowLeft')
     const box = (await divider.boundingBox())!
@@ -220,34 +211,41 @@ test('live sidebar and agent hand off the same page', async ({ page, baseURL }) 
     await page.mouse.down()
     await page.mouse.move(box.x + 70, box.y + 80)
     await page.mouse.up()
-    await expect(page.getByText('390 × 844')).toBeVisible()
     const imageSize = () =>
       frame.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])
     await expect.poll(imageSize).toEqual([780, 1688])
     await frame.click()
-    await page.getByText('Return to agent').click()
-    await expect(page.getByText('Agent in control')).toBeVisible()
-    await expect.poll(() => observed.at(-1)).toBe('agent')
-    expect(observed).not.toContain('you')
-    competitor.close()
-    expect((await agent({ action: 'click', selector })).text).toContain('Inspect')
+    await expect.poll(async () =>
+      JSON.parse((await agent({ action: 'inspect', selector: 'button' })).text).text
+    ).toBe('2')
     await agent({ action: 'inspect' })
     expect((await agent({ action: 'click', selector })).text).toContain('Stale')
     const result = await agent({ action: 'inspect', selector: 'button' })
     expect(JSON.parse(result.text).text).toBe('2')
     expect((await agent({ action: 'errors' })).text).toContain('test error')
     expect((await agent({ action: 'screenshot' })).image?.length).toBeGreaterThan(100)
-    await page.getByText('Take control').click()
-    await expect(page.getByText('Return to agent')).toBeVisible()
-    await post('invalidate', { userId: 'owner' })
-    await page.getByText('Reconnect browser').click()
-    await expect(page.getByText('Control paused')).toBeVisible()
-    expect((await agent({ action: 'click', selector: 'button' })).text).toContain('Wait')
-    await page.getByText('Take control').click()
-    await page.getByText('Return to agent').click()
-    await expect(page.getByText('Agent in control')).toBeVisible()
+    await page.getByRole('button', { name: 'New tab' }).click()
+    const address = page.getByRole('tabpanel', { name: 'New tab' }).getByLabel(
+      'New tab address',
+    )
+    await address.fill(url + '/status')
+    await address.press('Enter')
+    await expect(page.getByRole('tab', { name: /127/ })).toHaveCount(2)
     expect(JSON.parse((await agent({ action: 'inspect', selector: 'button' })).text).text)
       .toBe('2')
+    await page.getByRole('button', { name: /Close 127/ }).last().click()
+    await expect(page.getByRole('tab', { name: /127/ })).toHaveCount(1)
+    const link = page.getByRole('link', { name: 'Test link' })
+    await link.evaluate((a, url) => a.setAttribute('href', url), url + '/status')
+    await link.click()
+    await expect(page.getByLabel('Browser address', { exact: true })).toHaveValue(
+      url + '/status',
+    )
+    await page.getByRole('button', { name: /Close 127/ }).last().click()
+    await expect(page.getByRole('tab', { name: /127/ })).toHaveCount(1)
+    await post('invalidate', { userId: 'owner' })
+    await page.getByText('Reconnect browser').click()
+    await page.getByRole('tab', { name: /127/ }).click()
     const { id } = await post<{ id: string }>('agent', {
       sessionId: 'other',
       input: { action: 'inspect' },
@@ -265,11 +263,14 @@ test('live sidebar and agent hand off the same page', async ({ page, baseURL }) 
     const status = { action: 'navigate' as const, url: url + '/status' }
     expect((await agent(status)).text).toContain('signed in')
     expect((await agent(status, 'other')).text).toContain('guest')
-    await page.getByText('Take control').click()
-    await page.getByLabel('Close browser and clear cookies').click()
-    await expect(page.getByText('Agent in control')).toBeVisible()
-    expect((await agent(status)).text).toContain('guest')
     await checkNavigationFailure(page, url)
+    await post('clear', {})
+    await expect(page.getByRole('tab', { name: 'Session' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect(page.getByRole('tab')).toHaveCount(1)
+    expect((await agent(status)).text).toContain('guest')
   } finally {
     await page.close()
     await stop()
@@ -357,6 +358,8 @@ async function watch(endpoint: string, highDensity: boolean) {
   })
   await once(socket, 'open')
   socket.send(JSON.stringify({ ...ticket, highDensity }))
+  const { tabs } = JSON.parse((await once(socket, 'message'))[0].toString())
+  socket.send(JSON.stringify({ input: { action: 'select', tabId: tabs[0].id } }))
   return frames
 }
 
@@ -393,6 +396,64 @@ test('idle PNG follows the shared viewport and yields to live JPEGs on scroll', 
   } finally {
     await stop()
     host.close()
+    app.close()
+  }
+})
+
+test('saved tabs are lazy, ordered and scoped to one conversation', async () => {
+  let visits = 0
+  const app = createServer((req, res) => {
+    if (req.url === '/favicon.ico') return res.writeHead(204).end()
+    visits++
+    if (req.url === '/login') {
+      res.setHeader('set-cookie', 'fixture=yes; Max-Age=3600; HttpOnly; Path=/')
+    }
+    res.end(req.headers.cookie ? 'signed in' : 'guest')
+  })
+  const url = 'http://127.0.0.1:' + await listen(app)
+  const sites = [url.replace('127.0.0.1', 'localhost')]
+  const list = async () => JSON.parse((await agent({ action: 'list' })).text)
+  try {
+    const open = async (path: string) =>
+      JSON.parse((await agent({ action: 'open', url: url + path })).text)
+    const first = await open('/login')
+    const second = await open('/account')
+    expect(second.text).toBe('signed in')
+    await agent({ action: 'select', tabId: first.tabId })
+    const request = {
+      input: { action: 'navigate', url: url + '/other' },
+      toolCallId: 'call',
+    }
+    await post('prepare', request)
+    await agent({ action: 'navigate', url: url + '/changed' })
+    const result = await post<{ id: string }>('agent', {
+      ...request,
+      once: true,
+      sites: [],
+    })
+    const stale = await post<BrowserObservation>('result', { key: result.id })
+    expect(stale.text).toContain('Tab changed')
+    await post('revoke-site', { site: sites[0] })
+    expect((await agent({ action: 'inspect' })).text).toContain('request access')
+    expect((await list())[0]).toMatchObject({ id: first.tabId, selected: true })
+    await post('invalidate', {})
+    const before = visits
+    expect(await list()).toEqual(
+      [first, second].map(tab => ({ id: tab.tabId, origin: url, selected: false })),
+    )
+    const inspect = { action: 'inspect' as const, tabId: second.tabId }
+    expect((await agent(inspect)).text).toContain('request access')
+    expect(visits).toBe(before)
+    expect((await agent(inspect, 'session', sites)).text).toContain('signed in')
+    expect(visits).toBe(before + 1)
+    await agent({ action: 'close', tabId: second.tabId }, 'session', sites)
+    expect(await list()).toHaveLength(1)
+    await post('invalidate', {})
+    await post('clear', {})
+    expect(await list()).toEqual([])
+    expect((await open('/account')).text).toBe('guest')
+  } finally {
+    await post('invalidate', {})
     app.close()
   }
 })

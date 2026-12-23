@@ -1,8 +1,9 @@
 import { ContextMenu } from '@/components/ui/context-menu'
+import { DownloadIcon, ExternalLinkIcon, LinkIcon } from '@/components/ui/icons'
 import { downloadAttachment } from '@/lib/chat/attachment-download'
 import { writeClipboardText } from '@/lib/clipboard'
 import { toast, toastError } from '@/lib/notifications'
-import { DownloadIcon, LinkIcon } from '@/components/ui/icons'
+import { browserUrl } from '@cv/core/browser'
 
 export type MessageTarget = {
   attachment?: HTMLElement
@@ -16,17 +17,14 @@ export function resolveMessageTarget(
 ): MessageTarget | null {
   const attachment = target?.closest<HTMLElement>('[data-attachment-name]')
   if (attachment) {
-    const { attachmentName, attachmentUrl, attachmentShareUrl } =
-      attachment.dataset
-    const link =
-      attachmentShareUrl ??
-      (attachmentUrl && /^https?:\/\//i.test(attachmentUrl)
+    const { attachmentName, attachmentUrl, attachmentShareUrl } = attachment.dataset
+    const link = attachmentShareUrl
+      ?? (attachmentUrl && /^https?:\/\//i.test(attachmentUrl)
         ? attachmentUrl
         : undefined)
-    const download =
-      attachmentUrl && attachmentName
-        ? { url: attachmentUrl, filename: attachmentName }
-        : undefined
+    const download = attachmentUrl && attachmentName
+      ? { url: attachmentUrl, filename: attachmentName }
+      : undefined
     return { attachment, link, download }
   }
 
@@ -47,12 +45,21 @@ export function TargetActions({ target, onPreviewTarget }: TargetActionsProps) {
       {download && (
         <ContextMenu.Item
           onPreviewChange={onPreviewTarget}
-          onSelect={() =>
-            void downloadAttachment(download.url, download.filename)
-          }
+          onSelect={() => void downloadAttachment(download.url, download.filename)}
         >
           <DownloadIcon />
           Download
+        </ContextMenu.Item>
+      )}
+      {target.anchor && link && browserUrl(target.anchor.getAttribute('href') ?? '') && (
+        <ContextMenu.Item
+          onPreviewChange={onPreviewTarget}
+          onSelect={() => {
+            window.open(link, '_blank', 'noopener,noreferrer')
+          }}
+        >
+          <ExternalLinkIcon />
+          Open externally
         </ContextMenu.Item>
       )}
       {link && (

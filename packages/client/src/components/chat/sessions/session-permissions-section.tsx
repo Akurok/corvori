@@ -5,7 +5,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { RevokeSessionApprovalArgs } from '@cv/convex/validators/approvals'
 import { localSiteDescription, localTarget } from '@cv/core/browser'
-import { useMutation, useQuery } from 'convex/react'
+import { useAction, useMutation, useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { type ReactNode, useState } from 'react'
 
@@ -32,8 +32,54 @@ export function SessionPermissionsSection(
         <PermissionDialog sessionId={sessionId} kind='commands' />
         <PermissionDialog sessionId={sessionId} kind='paths' />
         <PermissionDialog sessionId={sessionId} kind='sites' />
+        <ClearBrowser sessionId={sessionId} />
       </Sidebar.Item>
     </Sidebar.Section>
+  )
+}
+
+function ClearBrowser({ sessionId }: Pick<PermissionListProps, 'sessionId'>) {
+  const grant = useQuery(api.sessions.browserAccess, { sessionId })
+  const clear = useAction(api.actions.sessions.clearBrowser)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (!grant?.owner) return null
+  async function confirm() {
+    setBusy(true)
+    try {
+      await clear({ sessionId })
+      setOpen(false)
+    } catch (error) {
+      toastError(error, 'Could not clear browser data')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger
+        render={<RippleButton variant='stealth' className='w-full justify-start' />}
+      >
+        <GlobeIcon />Clear browser data
+      </Dialog.Trigger>
+      <Dialog.Content>
+        <Dialog.Header>
+          <Dialog.Title>Clear browser data?</Dialog.Title>
+          <Dialog.Description>
+            This closes all tabs and removes saved sign-ins and site data for everyone in
+            this conversation. Site approvals stay in place.
+          </Dialog.Description>
+        </Dialog.Header>
+        <Dialog.Footer>
+          <RippleButton variant='stealth' onClick={() => setOpen(false)}>
+            Cancel
+          </RippleButton>
+          <RippleButton variant='destructive' disabled={busy} onClick={confirm}>
+            Clear data
+          </RippleButton>
+        </Dialog.Footer>
+      </Dialog.Content>
+    </Dialog>
   )
 }
 

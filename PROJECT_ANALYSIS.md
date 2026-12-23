@@ -30,20 +30,31 @@ unavailable prerequisite separately from a feature failure.
 
 ## Shared browser
 
-The right sidebar uses a fixed width for Session and remembers the last width
-used for Browser. The optional Browser agent tool shares one temporary Chromium
-page per root session with authorized members.
-Agents request approval for each new origin. A session grant covers localhost,
-127.0.0.1 and [::1] on the same scheme and port. One-time grants stay origin
-specific. For local previews, agents should launch a managed shell job with
-`wait: 0` and check readiness before navigating. Admin owners can give members
-view or control access. Taking control leaves the page visible
-and pauses agent input until someone returns control. Closing the page clears
-its temporary profile. Fixed viewports scale to fit by default.
+The right sidebar holds Session, shared page tabs and a local URL draft.
+Session has a fixed width. Pages remember the last sidebar width and fit a
+1280 × 800 viewport by default. Each viewer and agent selects independently.
+Members with control and agents can interact concurrently. Web links in
+messages open shared tabs by default for members with control.
 
-Convex checks membership and issues short-lived tickets. The frontend relays
-the live WebSocket to the sidecar, which runs Playwright and keeps observations
-in memory for the active turn. See [browser tests](tests/browser/specs/built-in-browser/browser.spec.ts).
+Convex verifies membership and issues short-lived viewer tickets. The sidecar
+owns tab selection, per-tab queues, approvals and in-memory tool observations.
+Agent access requires site approval. Human navigation does not grant it.
+Remembered loopback approvals cover localhost, 127.0.0.1 and [::1] on the
+same scheme and port. Use a managed shell job with `wait: 0` for dev servers
+and check readiness before navigating.
+
+When Electron starts the server, its main process owns sandboxed
+`WebContentsView` pages. A private authenticated connection carries typed
+commands from the sidecar. The trusted workspace places the selected view.
+Standalone hosts use Playwright. Remote and read-only clients receive the
+selected tab's shared JPEG stream and idle PNGs.
+
+The host saves ordered addresses and separate Electron and Playwright profiles
+under its browser directory per conversation. Loopback services are isolated by
+protocol and port. Reopening a conversation restores tabs without loading them.
+Closing tabs preserves saved sign-ins. Owner reset and conversation deletion
+clear browser data. See the [browser suite](tests/browser/specs/built-in-browser/browser.spec.ts)
+and [Electron test](tests/features/built-in-browser/browser/native.test.ts).
 
 ## Scheduled Tasks and Notifications
 

@@ -1,4 +1,3 @@
-import BrowserPanel from '@/components/chat/browser/browser-panel'
 import { RightSidebarPanel } from '@/components/chat/right-sidebar-panel'
 import { Sidebar } from '@/components/ui/sidebar'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -13,22 +12,21 @@ export default function BrowserFixture() {
   return (
     <ConvexProvider client={client}>
       <Sidebar.Shell className='min-h-dvh'>
-        <main className='flex-1'>Chat</main>
+        <main className='flex-1' data-slot='message-row'>
+          Chat <a href='https://example.test/'>Test link</a>
+        </main>
         <Sidebar side='right' width={80} defaultPinned defaultCollapsed={false}>
           <RightSidebarPanel
             resize={{ initial: 520, save: () => {} }}
             collapsed={null}
             session={<div>Session settings</div>}
-            browser={
-              <BrowserPanel
-                grant={{
-                  sessionId: 'session' as Id<'sessions'>,
-                  userId: 'owner' as Id<'users'>,
-                  access: 'control',
-                  admin: true,
-                }}
-              />
-            }
+            grant={{
+              sessionId: 'session' as Id<'sessions'>,
+              userId: 'owner' as Id<'users'>,
+              access: 'control',
+              admin: true,
+              owner: true,
+            }}
           />
         </Sidebar>
       </Sidebar.Shell>

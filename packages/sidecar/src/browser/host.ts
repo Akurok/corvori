@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { type WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
+import { acceptDesktop, desktopEnabled, desktopRunner, stopDesktop } from './native'
 import { cancelBrowserInstall } from './page'
 import { BrowserSession } from './session'
+import { profileRoot, purgeStorage } from './storage'
 import type { Viewer } from './stream'
 
 const sessionId = z.string().min(1)
@@ -13,6 +15,7 @@ const grant = z.object({
   sessionId,
   userId: z.string(),
   admin: z.boolean(),
+  sites: z.array(z.string()).optional(),
   access: z.enum(['view', 'control']),
 })
 const agent = z.object({
@@ -20,6 +23,7 @@ const agent = z.object({
   owner: z.string(),
   userId: z.string(),
   agentId: z.string(),
+  toolCallId: z.string().optional(),
   sites: z.array(z.string()),
   once: z.boolean(),
   input: browserToolSchema,
@@ -29,17 +33,67 @@ const tickets = new Map<string, BrowserGrant>()
 const connections = new Set<Viewer>()
 
 function getSession(id: string) {
+  if (clearing.has(id)) throw new Error('Clearing browser')
   let session = sessions.get(id)
-  if (!session) sessions.set(id, session = new BrowserSession())
+  if (!session) sessions.set(id, session = new BrowserSession(id))
   return session
 }
 
+const clearing = new Set<string>()
+export async function clearBrowser(sessionId: string, reset = false) {
+  if (clearing.has(sessionId)) throw new Error('Already clearing browser')
+  clearing.add(sessionId)
+  try {
+    for (const [ticket, g] of tickets) {
+      if (g.sessionId === sessionId) tickets.delete(ticket)
+    }
+    const session = sessions.get(sessionId)
+    sessions.delete(sessionId)
+    await session?.shutdown(reset)
+    if (desktopEnabled) {
+      await desktopRunner(randomUUID())({
+        kind: 'clear',
+        profile: profileRoot(sessionId),
+      })
+    }
+    await purgeStorage(sessionId)
+    if (reset && session) {
+      const replacement = new BrowserSession(sessionId)
+      sessions.set(sessionId, replacement)
+      for (const viewer of connections) {
+        if (viewer.sessionId !== sessionId || viewer.socket.readyState !== 1) continue
+        viewer.selected = undefined
+        replacement.attach(viewer)
+      }
+    }
+  } catch (error) {
+    for (const viewer of connections) {
+      if (viewer.sessionId === sessionId) viewer.socket.terminate()
+    }
+    throw error
+  } finally {
+    clearing.delete(sessionId)
+  }
+}
 export const browserRoutes = new Hono()
+  .post('/clear', async c => {
+    const args = z.object({ sessionId }).parse(await c.req.json())
+    await clearBrowser(args.sessionId, true)
+    return c.json(null)
+  })
   .post('/ticket', async c => {
     const ticket = randomUUID()
     tickets.set(ticket, grant.parse(await c.req.json()))
     setTimeout(() => tickets.delete(ticket), 15000).unref()
     return c.json({ ticket })
+  })
+  .post('/revoke-site', async c => {
+    const { sessionId: id, site } = z.object({ sessionId, site: z.string() }).parse(
+      await c.req.json(),
+    )
+    for (const [key, grant] of tickets) if (grant.sessionId === id) tickets.delete(key)
+    await sessions.get(id)?.revokeSite(site)
+    return c.json(null)
   })
   .post('/invalidate', async c => {
     const args = z.object({ sessionId, userId: z.string().optional() }).parse(
@@ -56,6 +110,11 @@ export const browserRoutes = new Hono()
       sessions.delete(args.sessionId)
       await session?.shutdown()
     }
+    return c.json(null)
+  })
+  .post('/prepare', async c => {
+    const args = agent.omit({ sites: true, once: true }).parse(await c.req.json())
+    getSession(args.sessionId).prepare(args)
     return c.json(null)
   })
   .post('/agent', async c => {
@@ -89,7 +148,6 @@ function accept(socket: WebSocket) {
     connections.delete(viewer)
     const session = sessions.get(viewer.sessionId)
     session?.detach(viewer)
-    if (session?.empty) sessions.delete(viewer.sessionId)
   })
   socket.on('message', data => {
     let message
@@ -105,17 +163,27 @@ function accept(socket: WebSocket) {
       lease = setTimeout(() => socket.terminate(), 60000)
       const highDensity = message.highDensity === true
       if (viewer) {
+        viewer.sites = auth.sites
         if (viewer.highDensity === highDensity) return
         viewer.highDensity = highDensity
-        return sessions.get(viewer.sessionId)?.refreshDisplay()
+        return sessions.get(viewer.sessionId)?.refreshDisplay(viewer)
       }
-      viewer = { ...auth, socket, highDensity }
+      const native =
+        desktopEnabled && message.native === true && auth.access === 'control'
+          ? randomUUID()
+          : undefined
+      viewer = { ...auth, socket, highDensity, native }
       connections.add(viewer)
-      return getSession(auth.sessionId).attach(viewer)
+      try {
+        return getSession(auth.sessionId).attach(viewer)
+      } catch {
+        return socket.terminate()
+      }
     }
-    const input = viewerInput.safeParse(message)
+    const input = viewerInput.safeParse(message?.input)
     if (!viewer || !input.success) return socket.terminate()
-    void sessions.get(viewer.sessionId)?.input(viewer, input.data)
+    void sessions.get(viewer.sessionId)?.input(viewer, input.data, message.tabId,
+      message.revision)
   })
 }
 
@@ -126,7 +194,9 @@ function sameIdentity(a: BrowserGrant, b: BrowserGrant) {
 
 export function attachBrowser(server: Server) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
+  const desktop = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 })
   server.on('upgrade', (req, socket, head) => {
+    if (acceptDesktop(desktop, req, socket, head)) return
     if (req.url !== browserPath) return socket.destroy()
     wss.handleUpgrade(req, socket, head, accept)
   })
@@ -137,5 +207,7 @@ export function attachBrowser(server: Server) {
     await Promise.allSettled([...sessions.values()].map(s => s.shutdown()))
     sessions.clear()
     tickets.clear()
+    stopDesktop()
+    desktop.close()
   }
 }

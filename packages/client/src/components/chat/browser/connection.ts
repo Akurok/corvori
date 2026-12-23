@@ -19,7 +19,9 @@ export function connectBrowser(options: ConnectionOptions) {
       const grant = await options.ticket()
       if (socket.readyState !== WebSocket.OPEN) return
       const highDensity = window.devicePixelRatio > 1
-      socket.send(JSON.stringify({ ...grant, highDensity }))
+      socket.send(
+        JSON.stringify({ ...grant, highDensity, native: !!window.corvori?.browserView }),
+      )
     } catch {
       socket.close()
     }
@@ -38,8 +40,15 @@ export function connectBrowser(options: ConnectionOptions) {
     if (!closed) options.offline()
   }
   return {
-    send(input: ViewerInput) {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(input))
+    send(
+      input: ViewerInput,
+      state: Pick<BrowserState, 'selected' | 'revision'> | undefined,
+    ) {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(
+          JSON.stringify({ input, tabId: state?.selected, revision: state?.revision }),
+        )
+      }
     },
     close() {
       closed = true
@@ -53,7 +62,7 @@ export function browserPoint(
   clientX: number,
   clientY: number,
   rect: DOMRect,
-  state: BrowserState,
+  state: Pick<BrowserState, 'width' | 'height'>,
 ) {
   const scale = Math.min(rect.width / state.width, rect.height / state.height)
   const left = rect.left + (rect.width - state.width * scale) / 2

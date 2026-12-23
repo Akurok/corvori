@@ -44,7 +44,8 @@ const loopbackLookup: LookupFunction = (_host, options, done) => {
 async function target(url: URL, allowed: () => URL | undefined) {
   const port = portOf(url)
   const current = allowed()
-  const local = !!current && localTarget(current) && current.host === url.host
+  const local = !!current && localTarget(current) && localTarget(url)
+    && portOf(current) === port
   const host = url.hostname.replace(/^\[|\]$/g, '')
   if (host === 'localhost') {
     checkAddress('127.0.0.1', local, port)

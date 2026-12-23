@@ -2,26 +2,12 @@ import { transitionActive } from '@cv/core/workspace/transition'
 import { lstat, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 
-import {
-  assertPlainPath,
-  copyTree,
-  dataRoot,
-  identifier,
-} from '../agent-files/storage'
+import { assertPlainPath, copyTree, dataRoot, identifier } from '../agent-files/storage'
 import { checkpoints } from '../checkpoints/manager'
 import { mcpRegistry } from '../mcp/external/registry'
-import {
-  lockWorkspaces,
-  unlockWorkspaces,
-  workspaceOperationActive,
-} from '../mcp/workspace/context'
+import { lockWorkspaces, unlockWorkspaces, workspaceOperationActive } from '../mcp/workspace/context'
 import { killSessionShellJobs, listShellJobs } from '../shell/registry'
-import {
-  assertSessionDirectoryLive,
-  ensurePlainDirectory,
-  sessionDirectory,
-  sessionTombstone,
-} from './storage'
+import { assertSessionDirectoryLive, ensurePlainDirectory, sessionDirectory, sessionTombstone } from './storage'
 import { missing } from './transfers'
 
 type Duplicate = {
@@ -53,8 +39,9 @@ export async function duplicateDirectory({
 
   const destination = await lstat(target).catch(missing)
   if (destination) {
-    if (!destination.isDirectory())
+    if (!destination.isDirectory()) {
       throw new Error('Invalid duplicate destination')
+    }
     return
   }
 
@@ -70,8 +57,9 @@ export async function duplicateDirectory({
     await rm(stage, { recursive: true, force: true })
     await copyTree(source, stage)
 
-    if (!transitionActive(token))
+    if (!transitionActive(token)) {
       throw new Error('Session duplication timed out')
+    }
 
     await assertSessionDirectoryLive(targetId)
     await assertPlainPath(target)
@@ -91,13 +79,18 @@ function duplicateStage(sessionId: string) {
 
 export async function removeDirectory(sessionId: string) {
   await ensurePlainDirectory(sessionTombstone(sessionId))
+  if (process.env.CHAT_DATA_DIR) {
+    const { clearBrowser } = await import('../browser/host')
+    await clearBrowser(sessionId)
+  }
   killSessionShellJobs(sessionId, true)
   await mcpRegistry.disconnectSessions([sessionId])
   if (
-    workspaceOperationActive(sessionId) ||
-    listShellJobs(sessionId).some((job) => job.status === 'running')
-  )
+    workspaceOperationActive(sessionId)
+    || listShellJobs(sessionId).some((job) => job.status === 'running')
+  ) {
     throw new Error('Waiting for session tools to stop')
+  }
 
   await checkpoints().removeSession(sessionId)
   const directory = sessionDirectory(sessionId)

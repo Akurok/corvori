@@ -6,6 +6,7 @@ import { error } from '../../errors'
 import { type AuthMutationCtx, type AuthQueryCtx, requireRole } from '../../functions'
 import type { BrowserAccessChange } from '../../validators/browser'
 import { getMembership, requireOwnerAccess } from './memberships'
+import { getApprovals } from './state'
 
 export async function browserAccess(
   ctx: QueryCtx,
@@ -26,7 +27,15 @@ export async function current(
   const userId = ctx.userId
   const access = await browserAccess(ctx, sessionId, { _id: userId, role: ctx.role })
   if (access === 'none') return null
-  return { sessionId, userId, access, admin: ctx.role === 'admin' }
+  return {
+    sessionId,
+    userId,
+    access,
+    owner: session.ownerId === userId,
+    ...(ctx.role === 'admin'
+      && { sites: (await getApprovals(ctx, sessionId)).sites ?? [] }),
+    admin: ctx.role === 'admin',
+  }
 }
 
 export async function change(
