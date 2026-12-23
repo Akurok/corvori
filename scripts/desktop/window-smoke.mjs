@@ -1,4 +1,4 @@
-/* global process,window,console,fetch,Response,Event,AbortSignal,navigator,document */
+/* global process,window,console,Response,Event,AbortSignal,navigator,document */
 import { _electron as electron, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -6,6 +6,7 @@ import { existsSync, statSync } from 'node:fs'
 import { mkdtemp, readFile, watch } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { captureLogs, dumpFailure, waitForBackend } from './startup-diagnostics.mjs'
 
 const backendPort = '19310'
 
@@ -54,34 +55,6 @@ async function checkBackgroundChangeServer(app, launcher) {
     .toBe(true)
 }
 
-function captureLogs(app) {
-  const lines = []
-  const attach = (stream, label) => {
-    let buffer = ''
-    stream?.on('data', chunk => {
-      const parts = (buffer + String(chunk)).split(/\r?\n/)
-      buffer = parts.pop() ?? ''
-      for (const line of parts) {
-        if (!line || line.startsWith('/tmp/appimage_extracted_')) continue
-        lines.push(`[${label}] ${line}`)
-        if (lines.length > 80) lines.shift()
-      }
-    })
-  }
-  const proc = app.process()
-  attach(proc.stdout, 'out')
-  attach(proc.stderr, 'err')
-  return () => lines.join('\n')
-}
-
-async function dumpFailure(app, logs) {
-  const message = await app.windows()[0]?.locator('#message').textContent()
-    .catch(() => null)
-  const output = logs()
-  if (message) console.error('Launcher message:', message)
-  if (output) console.error('Desktop process output:\n' + output)
-}
-
 async function interruptStartup() {
   const profile = await mkdtemp(join(tmpdir(), 'corvori-interrupted-'))
   const owner = join(profile, 'data.owner.json')
@@ -93,16 +66,7 @@ async function interruptStartup() {
     await expect(screen.locator('#message')).toHaveText('Starting up...')
     await checkBackgroundChangeServer(interrupted, screen)
     // Interrupt only once the runner has a live backend to clean up.
-    await expect.poll(async () => {
-      if (await screen.locator('#choice').isVisible()) {
-        throw new Error(
-          'Startup failed: ' + await screen.locator('#message').innerText(),
-        )
-      }
-      const response = await fetch('http://127.0.0.1:' + backendPort + '/version')
-        .catch(() => null)
-      return response?.ok
-    }, { timeout: 60000 }).toBe(true)
+    await waitForBackend(screen, backendPort)
     await expect(screen.locator('#message')).toHaveText('Starting up...')
     assert(existsSync(owner))
     const events = watch(profile, { signal: AbortSignal.timeout(60000) })
@@ -118,7 +82,7 @@ async function interruptStartup() {
     assert(!existsSync(owner))
     console.log('Interrupted startup released the workspace.')
   } catch (error) {
-    await dumpFailure(interrupted, logs)
+    await dumpFailure(interrupted, logs, profile)
     throw error
   } finally {
     await interrupted.close().catch(() => {})
@@ -367,7 +331,7 @@ try {
   await checkQuitFromTray(app, restored, home)
   console.log('Desktop launch, login, recovery and tray quit checks passed.')
 } catch (error) {
-  await dumpFailure(app, logs)
+  await dumpFailure(app, logs, home)
   throw error
 } finally {
   await app.close()
