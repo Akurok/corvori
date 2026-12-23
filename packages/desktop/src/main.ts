@@ -1,18 +1,24 @@
-import { type Preferences, preferences } from '@cv/core/desktop'
+import { APP_NAME } from '@cv/core/const'
+import { type DesktopPromptRequest, type Preferences, preferences } from '@cv/core/desktop'
 import { app, BrowserWindow, dialog, ipcMain, shell, type Tray } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { LauncherState } from './launcher'
-import { installMenu } from './menu'
+import { installMenu, trayHostAvailable } from './menu'
 import { loopback, remoteOrigin } from './policy'
+import { allowStopPrompt, createPromptManager, httpServerPrompt, switchServerPrompt, terminalRunningPrompt } from './prompts'
 import { type Ready, startRunner, StartupError } from './runner'
 import { info, profile, save, saved, setLogin } from './settings'
-import { configureTitlebar, titlebar } from './titlebar'
+import { configureLauncherWindow, launcherOptions } from './titlebar'
 import { check, update } from './updates'
-import { workspace } from './windows'
+import { restoreWindow, sameOriginUrl, workspace } from './windows'
+
+const LAUNCHER_WIDTH = 440
+const LAUNCHER_HEIGHT = 580
 
 const page = join(app.getAppPath(), 'renderer', 'index.html')
 let tray: Tray | undefined
+let canHideToTray = false
 let control: BrowserWindow
 let view: BrowserWindow | undefined
 let runner: ReturnType<typeof startRunner> | undefined
@@ -42,6 +48,10 @@ function open() {
   const win = control?.isVisible() ? control : view ?? control
   if (!win) return
   if (win.isDestroyed()) return
+  reveal(win)
+}
+
+function reveal(win: BrowserWindow) {
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
@@ -60,11 +70,14 @@ function show(message = '', settings = false) {
     destination,
     recovery: saved.pendingLan !== undefined,
   }
+  control.setTitle(settings ? 'Desktop settings' : `${APP_NAME} Launcher`)
   sendState()
-  if (!background || message || settings) {
-    control.show()
-    control.focus()
-  }
+  if (!background || message || settings) reveal(control)
+}
+
+function changeServer() {
+  background = false
+  show()
 }
 
 function close(win: BrowserWindow) {
@@ -77,18 +90,16 @@ function close(win: BrowserWindow) {
     }
     if (!preferences(saved).tray) return void quit()
     if (win === control && stage) background = true
-    if (!tray || process.platform === 'linux') win.minimize()
-    else win.hide()
+    if (canHideToTray) win.hide()
+    else win.minimize()
   })
 }
 
 async function createLauncher() {
-  control = new BrowserWindow({
-    ...titlebar(),
-    width: 528,
-    height: 626,
+  const win = new BrowserWindow({
+    ...launcherOptions(LAUNCHER_WIDTH, LAUNCHER_HEIGHT),
     show: false,
-    title: 'Corvori',
+    title: `${APP_NAME} Launcher`,
     webPreferences: {
       preload: join(app.getAppPath(), 'launcher.cjs'),
       sandbox: true,
@@ -97,24 +108,29 @@ async function createLauncher() {
       partition: 'launcher',
     },
   })
-  configureTitlebar(control, false)
-  close(control)
-  control.webContents.on('will-navigate', event => event.preventDefault())
-  control.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  ipcMain.handle('desktop', handle)
-  await control.loadFile(page)
-  control.webContents.on('did-finish-load', sendState)
+  configureLauncherWindow(win)
+  close(win)
+  win.webContents.on('will-navigate', event => event.preventDefault())
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('did-finish-load', () => {
+    if (control === win) sendState()
+  })
+  await win.loadFile(page)
+  return win
 }
 
 async function start() {
-  await createLauncher()
+  ipcMain.handle('desktop', handle)
+  control = await createLauncher()
+  const trayHost = await trayHostAvailable()
   tray = installMenu({
     open,
-    changeServer: () => show(),
+    changeServer,
     settings: () => show('', true),
     quit: () => void quit(),
   })
-  background = !!tray && saved.minimized === true && !!saved.mode
+  canHideToTray = !!tray && trayHost
+  background = saved.minimized === true && !!saved.mode
   void check().catch(() => {})
   if (saved.mode === 'local') await transition(() => startLocal())
   else if (saved.mode === 'remote' && destination) {
@@ -122,24 +138,49 @@ async function start() {
   } else show()
 }
 
-async function question(message: string, detail: string, action: string) {
+async function nativePrompt(request: DesktopPromptRequest) {
   const { response } = await dialog.showMessageBox({
-    message,
-    detail,
-    buttons: ['Cancel', action],
+    message: request.title,
+    detail: request.description,
+    buttons: [request.cancelText ?? 'Cancel', request.confirmText],
     cancelId: 0,
     defaultId: 0,
   })
   return response === 1
 }
 
-async function allowStop(action: string) {
+const prompts = createPromptManager(nativePrompt)
+
+type PromptSurface = 'launcher' | 'workspace'
+
+function promptTarget(preferred: PromptSurface) {
+  const activeView = preferred === 'workspace' && local ? view : undefined
+  if (activeView && !activeView.isDestroyed() && activeView.isVisible()) {
+    reveal(activeView)
+    return activeView
+  }
+  if (control && !control.isDestroyed()) {
+    background = false
+    if (!launcherState) show()
+    else reveal(control)
+    return control
+  }
+  return undefined
+}
+
+function ask(preferred: PromptSurface, request: DesktopPromptRequest) {
+  return prompts.ask(promptTarget(preferred), request)
+}
+
+async function allowStop(action: string, target: PromptSurface) {
   if (!runner) return true
   const busy = await runner.busy()
-  if (busy === false) return true
-  return question(busy ? 'Work is still running' : 'Could not check for active work',
-    'Stopping the local server may interrupt agents, commands or scheduled tasks and disconnect other devices.',
-    action + ' anyway')
+  return busy === false || ask(target, allowStopPrompt(busy, action))
+}
+
+async function confirmSwitchServer() {
+  if (!runner) return true
+  return ask('launcher', switchServerPrompt(await runner.busy()))
 }
 
 function discardView() {
@@ -151,12 +192,14 @@ function discardView() {
 }
 
 async function stop(snapshot = false) {
+  const showProgress = !quitting
+    || [control, view].some(win => win?.isVisible() && !win.isMinimized())
   discardView()
   local = undefined
   const owned = runner
   if (!owned) return
   stage = snapshot ? 'Backing up workspace…' : 'Shutting down...'
-  show()
+  if (showProgress) show()
   try {
     await owned.stop(snapshot)
   } finally {
@@ -169,6 +212,7 @@ let quitTask: Promise<void> | undefined
 function quit() {
   return quitTask ??= (async () => {
     quitting = true
+    prompts.cancelAll()
     try {
       await stop()
       app.quit()
@@ -185,20 +229,18 @@ function failure(error: unknown) {
   const previous = stage
   stage = ''
   background = false
-  const message = error instanceof Error ? error.message : 'Could not start Corvori.'
+  const message = error instanceof Error ? error.message : `Could not start ${APP_NAME}.`
   if (!control) {
-    dialog.showErrorBox('Corvori', message)
+    dialog.showErrorBox(APP_NAME, message)
     app.exit(1)
     return
   }
   show(previous ? previous + ' — ' + message : message)
   const address = error instanceof StartupError ? error.address : undefined
   if (address && /^http:\/\/127\.0\.0\.1:\d+$/.test(address)) {
-    void question('Corvori is running in a terminal', address, 'Open in browser').then(
-      ok => {
-        if (ok) void shell.openExternal(address)
-      },
-    )
+    void ask('launcher', terminalRunningPrompt(address)).then(ok => {
+      if (ok) void shell.openExternal(address)
+    })
   }
 }
 
@@ -214,9 +256,7 @@ async function transition(task: () => Promise<void>) {
   }
 }
 
-async function display(origin: string, key?: string) {
-  const win = workspace(origin, saved.bounds, key)
-  view = win
+function attachWorkspace(win: BrowserWindow, key?: string) {
   close(win)
   win.on('page-title-updated', event => {
     if (!key) event.preventDefault()
@@ -227,20 +267,60 @@ async function display(origin: string, key?: string) {
       failure(new Error('Workspace closed unexpectedly. Reconnect to continue.'))
     }
   })
+}
+
+async function recreateWorkspace(focus: boolean) {
+  const previous = view
+  if (!previous || previous.isDestroyed()) return
+  const origin = local ? loopback(local.port) : destination
+  if (!origin) return
+  const key = local?.key
+  const bounds = previous.getNormalBounds()
+  const state = {
+    visible: previous.isVisible(),
+    minimized: previous.isMinimized(),
+    maximized: previous.isMaximized(),
+  }
+  const next = workspace(origin, bounds, key, preferences(saved).nativeDecorations)
+  attachWorkspace(next, key)
+  try {
+    await next.loadURL(sameOriginUrl(previous.webContents.getURL(), origin))
+  } catch (error) {
+    next.destroy()
+    throw error
+  }
+  if (quitting || view !== previous) return next.destroy()
+  view = next
+  save({ bounds })
+  restoreWindow(next, state, focus)
+  if (!previous.isDestroyed()) previous.destroy()
+}
+
+async function applyDecorations(fromControl: boolean) {
+  await recreateWorkspace(!fromControl)
+  if (fromControl && control.isVisible() && !control.isMinimized()) {
+    control.focus()
+  }
+}
+
+async function display(origin: string, key?: string) {
+  const win = workspace(origin, saved.bounds, key, preferences(saved).nativeDecorations)
+  view = win
+  attachWorkspace(win, key)
   try {
     await win.loadURL(origin)
     if (view !== win || quitting) return
     stage = ''
     control.hide()
     if (!background) open()
-    else if (process.platform === 'linux') {
+    else if (!canHideToTray) {
       win.show()
       win.minimize()
     }
   } catch {
     if (view === win) discardView()
     throw new Error(
-      'Connection failed. Check the address and certificate, then retry or use this computer.',
+      'Connection failed. Check the address and certificate, then retry.',
     )
   }
 }
@@ -294,7 +374,7 @@ async function startLocal(lan?: boolean) {
   if (view) {
     save({
       mode: 'local',
-      lanEnabled: lan ?? preferences(saved).lanEnabled,
+      lanEnabled: local.lanEnabled,
       pendingLan: undefined,
     })
   }
@@ -303,23 +383,12 @@ async function startLocal(lan?: boolean) {
 async function connect(input?: string) {
   if (input === undefined) return startLocal()
   const origin = remoteOrigin(input)
-  if (origin.startsWith('http:')) {
-    const warning =
-      'Plain HTTP exposes passwords, sessions and conversations to anyone intercepting traffic. Desktop notifications may be unavailable.'
-    if (!await question('Connect to ' + origin + '?', warning, 'Connect anyway')) {
-      background = false
-      show()
-      return
-    }
+  if (origin.startsWith('http:') && !await ask('launcher', httpServerPrompt(origin))) {
+    background = false
+    show()
+    return
   }
-  if (runner) {
-    const confirmed = await question(
-      'Stop the local server?',
-      'Local tasks will stop and LAN clients will disconnect.',
-      'Switch server',
-    )
-    if (!confirmed || !await allowStop('Switch')) return
-  }
+  if (!await confirmSwitchServer()) return
   destination = origin
   await stop()
   if (quitting) return
@@ -329,19 +398,33 @@ async function connect(input?: string) {
   if (view) save({ mode: 'remote', remote: origin })
 }
 
-async function preference(key: keyof Preferences, value: boolean) {
+async function preference(
+  key: keyof Preferences,
+  value: boolean,
+  sender: 'launcher' | 'workspace',
+) {
   const known = typeof key === 'string' && Object.hasOwn(preferences({}), key)
   if (!known || typeof value !== 'boolean') {
     throw new Error('Invalid preference')
   }
   if (key === 'login') setLogin(value)
+  if (key === 'nativeDecorations') {
+    await transition(async () => {
+      save({ nativeDecorations: value })
+      await applyDecorations(sender === 'launcher')
+    })
+    return
+  }
   if (key !== 'lanEnabled') {
     save({ [key]: value })
     return
   }
   if (!local) throw new Error('Only available on this computer.')
+  if (local.publicDeployment) {
+    throw new Error('Network sharing is disabled when a public URL is configured.')
+  }
   await transition(async () => {
-    if (!await allowStop('Restart') || quitting) return
+    if (!await allowStop('Restart', sender) || quitting) return
     save({ pendingLan: value })
     await startLocal(value)
   })
@@ -359,8 +442,8 @@ function trustedSender(event: Electron.IpcMainInvokeEvent) {
   return 'workspace'
 }
 
-async function prepareUpdate() {
-  if (!await allowStop('Restart') || quitting) return false
+async function prepareUpdate(target: PromptSurface) {
+  if (!await allowStop('Restart', target) || quitting) return false
   await stop(true)
   return true
 }
@@ -370,7 +453,8 @@ async function handle(
   action: string,
   ...args: unknown[]
 ) {
-  if (trustedSender(event) === 'launcher') {
+  const sender = trustedSender(event)
+  if (sender === 'launcher') {
     if (action === 'quit') return quit()
     if (action === 'settings') return show('', true)
     if (action === 'cancel') {
@@ -390,16 +474,28 @@ async function handle(
       return
     }
     case 'preference':
-      return preference(args[0] as keyof Preferences, args[1] as boolean)
+      return preference(args[0] as keyof Preferences, args[1] as boolean, sender)
     case 'change':
-      return show()
+      return changeServer()
     case 'check':
       return check()
+    case 'prompt':
+      return prompts.current(event.sender)
+    case 'prompt:respond':
+      return prompts.respond(
+        event.sender,
+        args[0] as number,
+        args[1] as boolean,
+      )
     case 'update':
       return transition(() =>
-        update(prepareUpdate, () => {
-          quitting = true
-        })
+        update(
+          () => prepareUpdate(sender),
+          () => {
+            quitting = true
+          },
+          request => ask(sender, request),
+        )
       )
     default:
       throw new Error('Unknown desktop operation')

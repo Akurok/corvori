@@ -1,5 +1,6 @@
 import { readJson } from '@cv/core/atomic-json'
 import { preferences, type SavedPreferences } from '@cv/core/desktop'
+import { isLocalNetworkHostname } from '@cv/core/local-network'
 import { profilePaths } from '@cv/core/profile'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -15,8 +16,6 @@ export type PinnedVersions = {
 }
 
 export type RunnerOptions = {
-  trustAny: boolean
-  exposeUrl?: string
   filterLogs: boolean
   forceBuild: boolean
   install: boolean
@@ -57,13 +56,12 @@ export type RunnerConfig = {
   convexSiteUrl: string
   dataDir: string
   envFile: string
-  trustAny: boolean
-  exposeUrl?: string
   frontendHost: string
   frontendPort: number
   frontendDist: string
   frontendUrl: string
   instanceSecret?: string
+  lanEnabled: boolean
   logDir: string
   /** False when the user pointed the runner at their own Convex binary. */
   manageConvexBinary: boolean
@@ -74,6 +72,7 @@ export type RunnerConfig = {
   nodeBinary: string
   nodeVersion: string
   projectRoot: string
+  publicDeployment: boolean
   releaseTag: string
   rustLog: string
   sidecarRoot: string
@@ -94,6 +93,11 @@ function savedLan(file: string) {
   }
 }
 
+function isPublicOrigin(value: string) {
+  const hostname = URL.parse(value)?.hostname.replace(/^\[|\]$/g, '')
+  return !!hostname && !isLocalNetworkHostname(hostname)
+}
+
 /** Reads the pins from disk. An update swaps the file, so callers that run
  * after one must re-read rather than use {@link versions}. */
 export function readVersions(root: string = projectRoot): PinnedVersions {
@@ -112,7 +116,6 @@ export function parseRunnerOptions(args: string[]): RunnerOptions {
   }
 
   return {
-    ...parseExpose(args),
     filterLogs: !args.includes('--log-filters=off'),
     forceBuild: args.includes('--rebuild'),
     install: !args.includes('--no-install'),
@@ -124,22 +127,6 @@ export function parseRunnerOptions(args: string[]): RunnerOptions {
   }
 }
 
-function parseExpose(args: string[]) {
-  const arg = args.find(
-    (value) => value === '--expose' || value.startsWith('--expose='),
-  )
-  if (!arg) return { trustAny: false }
-
-  const value = arg.slice('--expose='.length)
-  if (arg === '--expose' || !value) return { trustAny: true }
-
-  try {
-    return { trustAny: false, exposeUrl: new URL(value).origin }
-  } catch {
-    throw new Error(`--expose value must be a valid URL, got "${value}"`)
-  }
-}
-
 export function getConfig(
   mode: RunnerMode,
   lan?: boolean,
@@ -147,8 +134,6 @@ export function getConfig(
 ): RunnerConfig {
   const { envFile, authDir, dataDir, settings } = profileFor(mode)
   const sidecarDataDir = join(dataDir, 'sidecar')
-  const share = lan ?? (mode === 'start' && savedLan(settings))
-  const host = share ? '0.0.0.0' : '127.0.0.1'
   const base = mode === 'dev' ? 4210 : 3210
   const frontendPort = numberEnv(
     'FRONTEND_PORT',
@@ -169,6 +154,11 @@ export function getConfig(
   const convexSiteUrl = process.env.CONVEX_SITE_URL
     ?? `http://localhost:${convexSitePort}`
   const frontendUrl = process.env.FRONTEND_URL ?? `http://localhost:${frontendPort}`
+  const publicDeployment = mode === 'start'
+    && [frontendUrl, convexSelfHostedUrl, convexSiteUrl].some(isPublicOrigin)
+  const requestedLan = lan ?? (mode === 'start' && savedLan(settings))
+  const lanEnabled = requestedLan && !publicDeployment
+  const host = lanEnabled ? '0.0.0.0' : '127.0.0.1'
   const binDir = resolve(projectRoot, 'bin')
   const clientRoot = resolve(projectRoot, 'packages/client')
   const convexRoot = projectRoot
@@ -193,8 +183,7 @@ export function getConfig(
     convexInterface: process.env.CONVEX_INTERFACE ?? host,
     convexInternalUrl,
     // This must stay above the stream engine's time window (see STREAM_WINDOW_MS)
-    convexNodeActionTimeoutSecs: process.env.NODE_ACTION_USER_TIMEOUT_SECS
-      ?? String(30 * 60),
+    convexNodeActionTimeoutSecs: process.env.ACTION_TIMEOUT_SECS ?? String(30 * 60),
     convexPort,
     convexRoot,
     convexSelfHostedAdminKey: process.env.CONVEX_SELF_HOSTED_ADMIN_KEY,
@@ -203,12 +192,12 @@ export function getConfig(
     convexSiteUrl,
     dataDir,
     envFile,
-    trustAny: false,
     frontendHost: process.env.FRONTEND_HOST ?? host,
     frontendPort,
     frontendDist: resolve(clientRoot, 'dist'),
     frontendUrl,
     instanceSecret: process.env.INSTANCE_SECRET,
+    lanEnabled,
     logDir: resolve(dataDir, 'logs'),
     manageConvexBinary: !process.env.CONVEX_BINARY,
     manageNodeBinary: !process.env.NODE_BINARY,
@@ -217,6 +206,7 @@ export function getConfig(
     nodeBinary: (!packaged && process.env.NODE_BINARY) || defaultNodeBinary(binDir),
     nodeVersion: process.env.RUNNER_NODE_VERSION ?? versions.node,
     projectRoot,
+    publicDeployment,
     releaseTag: process.env.RELEASE_TAG ?? versions.convexBackend,
     rustLog: process.env.RUST_LOG
       ?? (mode === 'start'
@@ -231,13 +221,12 @@ export function getConfig(
 export function browserOrigins(config: RunnerConfig): BrowserOrigins {
   const local = config.mode === 'dev'
 
-  // Dev mode is kept local
+  // Dev mode keeps the Convex endpoints on localhost.
   return {
     convexUrl: local
       ? `http://localhost:${config.convexPort}`
       : config.convexSelfHostedUrl,
-    frontendUrl: config.exposeUrl
-      ?? (local ? `http://localhost:${config.frontendPort}` : config.frontendUrl),
+    frontendUrl: config.frontendUrl,
     siteUrl: local
       ? `http://localhost:${config.convexSitePort}`
       : config.convexSiteUrl,

@@ -1,3 +1,4 @@
+import { APP_NAME } from '@cv/core/const'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
@@ -51,29 +52,11 @@ async function supervise(
   options: RunnerOptions,
   lock: ProfileLock,
 ) {
-  config.trustAny = options.trustAny
-  config.exposeUrl = options.exposeUrl
   process.env.RUST_LOG = config.rustLog
 
   if (!options.schemaValidation) {
     console.warn(
       'Starting with schema validation disabled (skipping migrations).',
-    )
-  }
-
-  if (config.trustAny || config.exposeUrl) {
-    console.log(
-      config.trustAny
-        ? 'Exposing auth to ANY origin (insecure).'
-        : `Exposing auth to external origin: ${config.exposeUrl}`,
-    )
-    console.log(
-      `Ensure these ports are reachable from the visitor (firewall/NAT): `
-        + `${config.frontendPort} (frontend), ${config.convexPort} (convex), `
-        + `${config.convexSitePort} (http actions).`,
-    )
-    console.log(
-      'Traffic is unencrypted unless using a TLS proxy. See docs/https.md.',
     )
   }
 
@@ -122,9 +105,10 @@ async function launch(
 ) {
   await assertPorts(config)
   console.log(
-    `Listening addresses: frontend ${config.frontendHost}, Convex ${config.convexInterface}. Explicit host settings override LAN sharing.`,
+    `Listening addresses: frontend ${config.frontendHost}, Convex ${config.convexInterface}.`,
   )
   notify({ type: 'progress', stage: 'Checking local files' })
+
   if (config.packaged) {
     for (const path of [
       config.nodeBinary,
@@ -134,7 +118,7 @@ async function launch(
       join(config.projectRoot, 'node_modules/convex/bin/main.js'),
     ]) {
       if (!existsSync(path)) {
-        throw new Error('Missing ' + path + '. Reinstall Corvori Desktop.')
+        throw new Error(`Missing ${path}. Reinstall ${APP_NAME} Desktop.`)
       }
     }
     process.env.PATH = dirname(config.nodeBinary) + delimiter + (process.env.PATH ?? '')
@@ -149,14 +133,18 @@ async function launch(
     await ensureConvexBinaries(config)
   }
   if (manager.stopping) return
+
   const mark = checkCompatibility(config)
   const setup = !existsSync(join(config.dataDir, 'convex.sqlite3'))
   await prepareEnvironment(config)
   const origins = browserOrigins(config)
+
   process.env.VITE_CONVEX_URL = origins.convexUrl
   process.env.VITE_CONVEX_SITE_URL = origins.siteUrl
+
   mark('pending')
   notify({ type: 'progress', stage: 'Starting local services' })
+
   if (config.mode === 'dev') await dev(config, manager, () => mark('complete'))
   else await start(config, manager, options, lock, setup, () => mark('complete'))
 }
@@ -177,22 +165,34 @@ async function start(
   if (!config.packaged) {
     await buildFrontendIfNeeded(manager, config, { force: options.forceBuild })
   }
+
   notify({ type: 'progress', stage: 'Opening workspace' })
+
   const key = randomBytes(32).toString('hex')
   const preview = await serveFrontend(manager, config, key)
   const port = config.frontendPort
   const url = 'http://127.0.0.1:' + port
+
   await waitForService(manager, preview, url, 30000)
   if (!await verifiedFrontend(port, key)) {
     throw new Error('Could not verify local frontend')
   }
+
   backend.finishStartup()
   complete()
   lock.ready(port, key)
-  console.log('Corvori ready at http://localhost:' + port)
-  const hosts = [config.frontendHost, config.convexInterface]
-  const overridden = !!(process.env.FRONTEND_HOST || process.env.CONVEX_INTERFACE)
-  notify({ type: 'ready', port, key, hosts, overridden, dataDir: config.dataDir, setup })
+
+  console.log(`${APP_NAME} ready at http://localhost:${port}`)
+  notify({
+    type: 'ready',
+    port,
+    key,
+    dataDir: config.dataDir,
+    setup,
+    lanEnabled: config.lanEnabled,
+    publicDeployment: config.publicDeployment,
+  })
+
   await manager.waitForAnyExit([sidecar, backend, preview])
 }
 
@@ -404,24 +404,17 @@ function printHelp() {
   console.log(`Usage: bun --no-env-file scripts/runner.ts [dev|start] [options]
 
 Modes:
-  dev      Start local Convex, dashboard, sidecar, convex dev, and Vite.
-  start    Use the same per-user workspace and LAN setting as Desktop.
+  dev      Start the servers in dev mode.
+  start    Build and run the production preview server.
 
 Options:
   --rebuild               Force a frontend production build in start mode.
   --no-install            Skip the automatic dependency install.
   --no-update             Skip the update check (same as AUTO_UPDATE=false).
-  --rollback              Restore the tree and database saved by the last update.
-  --expose[=<origin>]     Trust an external frontend origin for auth so a remote
-                          browser can sign in. With a value, e.g.
-                          --expose=https://app.example.com, only that origin is
-                          trusted. No value trusts any origin (insecure).
-  --log-filters=off       Show all child-process log lines in start mode.
-  --lan                   Bind frontend and Convex to all IPv4 interfaces once.
-                          Includes reachable VPNs. Restrict firewall access to
-                          trusted devices. Plain HTTP is unencrypted.
-  --local-only            Use loopback for this launch (the initial default).
-                          Explicit bind addresses override both flags.
+  --rollback              Restore data saved by the last update.
+  --log-filters=off       Show all logs in start mode.
+  --lan                   Allow access to devices on the local network.
+  --local-only            Use loopback for this launch (on by default).
   --no-schema-validation  Skip migrations and run without schema validation.
   -h, --help              Show this help.
 
@@ -431,8 +424,8 @@ Updates (releases only):
   UPDATE_FEED_URL         Release feed to check.
 
 Reverse proxy / HTTPS (see docs/https.md), set in .env.local:
-  FRONTEND_URL            Public frontend origin, e.g. https://chat.example.com
-  CONVEX_SELF_HOSTED_URL  Public backend origin, e.g. https://convex.example.com
+  FRONTEND_URL            Trusted frontend origin
+  CONVEX_SELF_HOSTED_URL  Public backend origin
   CONVEX_SITE_URL         Public HTTP actions origin
   CONVEX_INTERFACE        Backend bind address (set 127.0.0.1 behind a proxy)
   CONVEX_PORT             Backend port
@@ -440,10 +433,8 @@ Reverse proxy / HTTPS (see docs/https.md), set in .env.local:
   FRONTEND_PORT           Web client port
   SIDECAR_PORT            Local sidecar port
   FRONTEND_HOST           Frontend bind address (default 127.0.0.1)
-  NODE_ACTION_USER_TIMEOUT_SECS
-                          Backend Node action timeout in seconds
-                          (default: 1800; keep above the stream engine's
-                          5-minute handoff window)
+  ACTION_TIMEOUT_SECS     Backend Node action timeout in seconds
+                          (default: 1800; keep above 300)
 
 Start ports 4173/3210/3211/3212. Dev ports 5173/4210/4211/4212, dashboard 6791.
 Logs live under data/logs in the user profile or .data/logs in development.`)

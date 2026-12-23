@@ -1,11 +1,16 @@
+import { APP_ID, APP_NAME } from '@cv/core/const'
+import { REPO_OWNER } from '@cv/core/update/source'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import sharp from 'sharp'
 import { defaultNodeBinary, projectRoot } from '../runner/config'
 import { stage } from './stage'
 
 const base = join(projectRoot, 'build/desktop')
 const application = join(base, 'app')
+const applicationId = `com.${APP_ID}.desktop`
+const icon = join(application, 'icon.png')
 const source = join(projectRoot, 'packages/desktop/src')
 const manifest = await Bun.file(join(projectRoot, 'package.json')).json()
 const node = defaultNodeBinary(join(projectRoot, 'bin'))
@@ -41,15 +46,17 @@ async function build() {
     join(application, 'renderer'),
     '--emptyOutDir',
   ])
-  await copyFile(join(projectRoot, 'packages/client/public/favicon.png'),
-    join(application, 'icon.png'))
+  await sharp(join(projectRoot, 'packages/client/public/favicon.png'))
+    .resize(512, 512, { fit: 'contain', background: '#00000000' })
+    .toFile(icon)
   await writeFile(join(application, 'package.json'), JSON.stringify({
-    name: 'corvori-desktop',
-    productName: 'Corvori',
+    name: `${APP_ID}-desktop`,
+    productName: APP_NAME,
+    desktopName: `${applicationId}.desktop`,
     version: manifest.version,
     main: 'main.cjs',
-    author: 'Corvori',
-    description: 'Corvori workspace',
+    author: APP_NAME,
+    description: `${APP_NAME} workspace`,
   }))
 }
 
@@ -60,8 +67,8 @@ async function pack() {
   if (automatic) await writeFile(flag, 'enabled')
   else await rm(flag, { force: true })
   const config = {
-    appId: 'com.corvori.desktop',
-    productName: 'Corvori',
+    appId: applicationId,
+    productName: APP_NAME,
     electronVersion:
       (await Bun.file(join(projectRoot, 'node_modules/electron/package.json')).json())
         .version,
@@ -81,8 +88,8 @@ async function pack() {
         '!**/node_modules/**',
       ],
     }, ...(automatic ? [{ from: flag, to: 'automatic-updates' }] : [])],
-    publish: { provider: 'github', owner: 'danji6', repo: 'corvori' },
-    artifactName: 'Corvori-${version}-${os}-${arch}.${ext}',
+    publish: { provider: 'github', owner: REPO_OWNER, repo: APP_ID },
+    artifactName: `${APP_NAME}-\${version}-\${os}-\${arch}.\${ext}`,
     icon: join(application, 'icon.png'),
     win: { target: ['nsis'] },
     mac: {
@@ -90,7 +97,7 @@ async function pack() {
       category: 'public.app-category.productivity',
       notarize: signed,
     },
-    linux: { target: ['AppImage'], category: 'Office' },
+    linux: { target: ['AppImage'], category: 'Office', icon, syncDesktopName: true },
   }
   const file = join(base, 'builder.mjs')
   await writeFile(file,

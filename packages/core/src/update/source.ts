@@ -23,6 +23,12 @@ export const REPO_OWNER = 'danji6'
 export const DEFAULT_UPDATE_FEED_URL =
   `https://api.github.com/repos/${REPO_OWNER}/${APP_ID}/releases/latest`
 
+export function releaseTagUrl(tag: string): string {
+  return `https://github.com/${REPO_OWNER}/${APP_ID}/releases/tag/${
+    encodeURIComponent(tag)
+  }`
+}
+
 const CACHE_TTL_MS = 60 * 60 * 1000
 
 type CacheEntry = { at: number; value: ReleaseInfo | null }

@@ -4,7 +4,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkCompatibility } from '~/scripts/runner/compatibility'
-import { getConfig, parseRunnerOptions, projectRoot } from '~/scripts/runner/config'
+import {
+  browserOrigins,
+  getConfig,
+  parseRunnerOptions,
+  projectRoot,
+} from '~/scripts/runner/config'
 import { lockProfile, ProfileBusy } from '~/scripts/runner/lock'
 import { assertPorts } from '~/scripts/runner/ports'
 
@@ -18,8 +23,11 @@ beforeEach(() => {
     'FRONTEND_HOST',
     'CONVEX_INTERFACE',
     'FRONTEND_PORT',
+    'FRONTEND_URL',
     'CONVEX_PORT',
+    'CONVEX_SELF_HOSTED_URL',
     'CONVEX_SITE_PORT',
+    'CONVEX_SITE_URL',
     'SIDECAR_PORT',
   ]) delete process.env[name]
 })
@@ -42,6 +50,14 @@ test('keeps development and regular data, credentials and ports separate', () =>
     .toEqual([4173, 3210, 3211, 3212])
 })
 
+test('dev defaults to the local frontend and honors an explicit frontend origin', () => {
+  process.env.FRONTEND_PORT = '5174'
+  expect(browserOrigins(getConfig('dev')).frontendUrl).toBe('http://localhost:5174')
+
+  process.env.FRONTEND_URL = 'https://dev.example.com'
+  expect(browserOrigins(getConfig('dev')).frontendUrl).toBe('https://dev.example.com')
+})
+
 test('sharing defaults to loopback and stays private after an interrupted restart', () => {
   const profile = process.env.CORVORI_PROFILE_DIR!
   mkdirSync(profile)
@@ -52,6 +68,7 @@ test('sharing defaults to loopback and stays private after an interrupted restar
   expect(getConfig('start', options.lan).frontendHost).toBe('0.0.0.0')
   expect(getConfig('start').frontendHost).toBe('127.0.0.1')
   process.env.FRONTEND_HOST = '127.0.0.1'
+  process.env.FRONTEND_URL = 'http://192.168.1.10:4173'
   process.env.CONVEX_PORT = '6123'
   writeFileSync(settings, '{"lanEnabled":true}')
   expect(getConfig('start').frontendHost).toBe('127.0.0.1')
@@ -62,6 +79,38 @@ test('sharing defaults to loopback and stays private after an interrupted restar
     expect(getConfig('start').convexInterface).toBe('127.0.0.1')
     expect(getConfig('start', true).convexInterface).toBe('0.0.0.0')
   }
+})
+
+test('public deployment URLs disable LAN sharing even when previously enabled', () => {
+  const profile = process.env.CORVORI_PROFILE_DIR!
+  mkdirSync(profile)
+  writeFileSync(join(profile, 'settings.json'), '{"lanEnabled":true}')
+
+  process.env.FRONTEND_URL = 'https://app.example.com'
+  process.env.CONVEX_SELF_HOSTED_URL = 'https://srv.example.com'
+  process.env.CONVEX_SITE_URL = 'https://site.example.com'
+
+  for (const lan of [undefined, true]) {
+    expect(getConfig('start', lan)).toMatchObject({
+      publicDeployment: true,
+      lanEnabled: false,
+      frontendHost: '127.0.0.1',
+      convexInterface: '127.0.0.1',
+    })
+  }
+})
+
+test('explicit bind addresses take precedence for a public deployment', () => {
+  process.env.CONVEX_SITE_URL = 'https://site.example.com'
+  process.env.FRONTEND_HOST = '0.0.0.0'
+  process.env.CONVEX_INTERFACE = '0.0.0.0'
+
+  expect(getConfig('start')).toMatchObject({
+    publicDeployment: true,
+    lanEnabled: false,
+    frontendHost: '0.0.0.0',
+    convexInterface: '0.0.0.0',
+  })
 })
 
 test('locks the canonical directory across aliases and port changes', async () => {

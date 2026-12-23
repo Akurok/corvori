@@ -1,12 +1,15 @@
+import { DesktopPromptHost } from '@/components/desktop-prompt-host'
 import { AlertMessage } from '@/components/ui/alert-message'
 import { SettingsIcon } from '@/components/ui/icons'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LoadingIndicator } from '@/components/ui/loading-indicator'
+import { OverlayScrollArea } from '@/components/ui/overlay-scroll-area'
 import { RippleButton } from '@/components/ui/ripple-button'
 import '@/globals.css'
 import { installTitlebar } from '@/lib/desktop-titlebar'
 import { extractErrorMessage } from '@/lib/errors'
+import { APP_NAME } from '@cv/core/const'
 import { lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { LauncherState } from './launcher'
@@ -19,7 +22,11 @@ const DesktopPreferences = lazy(async () => {
 const host = window.launcher
 const root = createRoot(document.getElementById('root')!)
 const theme = matchMedia('(prefers-color-scheme: dark)')
-const applyTheme = () => document.documentElement.classList.toggle('dark', theme.matches)
+
+function applyTheme() {
+  document.documentElement.classList.toggle('dark', theme.matches)
+}
+
 applyTheme()
 installTitlebar()
 theme.addEventListener('change', applyTheme)
@@ -49,7 +56,8 @@ function ServerChoice({ state }: ScreenProps) {
         <Input
           id='address'
           name='address'
-          type='url'
+          type='text'
+          inputMode='url'
           variant='outline'
           required
           placeholder='https://app.example.com'
@@ -67,20 +75,24 @@ function ServerChoice({ state }: ScreenProps) {
 function Heading({ state }: ScreenProps) {
   const { stage, settings, message } = state
   return (
-    <header className='flex flex-col items-center gap-2 text-center'>
+    <header className='flex flex-col items-center gap-2 text-center select-none [app-region:drag]'>
       {stage
         ? <LoadingIndicator size={64} />
-        : <img className='size-14' src='../icon.png' alt='' draggable={false} />}
-      <h1 className='text-2xl font-semibold tracking-tight'>
-        {settings && !stage ? 'Desktop settings' : 'Corvori'}
-      </h1>
+        : !settings && (
+          <img className='size-14' src='../icon.png' alt='' draggable={false} />
+        )}
+      {!stage && (
+        <h1 className='text-2xl font-semibold tracking-tight'>
+          {settings ? 'Desktop settings' : APP_NAME}
+        </h1>
+      )}
       {message
         ? (
           <AlertMessage
             id='message'
             role='alert'
             dismissible={false}
-            className='w-full text-left wrap-anywhere'
+            className='w-full text-left wrap-anywhere select-text [app-region:no-drag]'
           >
             {message}
           </AlertMessage>
@@ -124,25 +136,46 @@ function Footer({ state }: ScreenProps) {
   )
 }
 
-function render(state: LauncherState) {
-  root.render(
-    <div className='flex h-dvh flex-col pt-(--bar-height)'>
-      <div className='flex flex-1 flex-col overflow-y-auto px-6'>
-        <main className='mx-auto my-auto flex w-full max-w-md flex-col gap-4 py-2'>
-          <Heading state={state} />
-          {!state.stage && (state.settings
-            ? (
-              <Suspense fallback={<p role='status'>Loading…</p>}>
-                <DesktopPreferences variant='inset' />
-              </Suspense>
-            )
-            : <ServerChoice state={state} />)}
-          <Footer state={state} />
-        </main>
-      </div>
-    </div>,
+function LauncherScreen({ state }: { state?: LauncherState }) {
+  return (
+    <>
+      {state && (
+        <div className='flex h-dvh flex-col'>
+          <div className='h-6 shrink-0 [app-region:drag]' />
+          <OverlayScrollArea
+            className='flex-1'
+            contentClassName='flex min-h-full flex-col px-6 pb-6'
+          >
+            <main className='mx-auto my-auto flex w-full max-w-md flex-col gap-4'>
+              <Heading state={state} />
+              {!state.stage && (state.settings
+                ? (
+                  <Suspense
+                    fallback={
+                      <div className='flex justify-center py-6'>
+                        <LoadingIndicator size={36} />
+                      </div>
+                    }
+                  >
+                    <DesktopPreferences variant='inset' />
+                  </Suspense>
+                )
+                : <ServerChoice state={state} />)}
+              <Footer state={state} />
+            </main>
+          </OverlayScrollArea>
+        </div>
+      )}
+      <DesktopPromptHost />
+    </>
   )
 }
+
+function render(state?: LauncherState) {
+  root.render(<LauncherScreen state={state} />)
+}
+
+render()
 
 window.addEventListener('unhandledrejection', event => {
   const message = extractErrorMessage(event.reason, 'Could not complete the operation.')

@@ -148,7 +148,6 @@ export async function setConvexEnvironment(config: RunnerConfig) {
   values.set('SIDECAR_SECRET', config.sidecarSecret)
   values.set('SITE_URL', origins.siteUrl)
   values.set('FRONTEND_URL', origins.frontendUrl)
-  values.set('TRUST_ALL_ORIGINS', config.trustAny ? 'true' : 'false')
   values.set('CORVORI_MODE', config.mode)
   values.set('SIDECAR_URL', `http://127.0.0.1:${config.sidecarPort}`)
 

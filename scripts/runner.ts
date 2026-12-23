@@ -15,7 +15,7 @@ try {
       type: 'failed',
       message: safe
         ? detail
-        : 'Startup failed. Check the local service logs or reinstall the application.',
+        : 'Startup failed. Check the service logs or try reinstalling the application.',
     })
   }
   console.error(detail)

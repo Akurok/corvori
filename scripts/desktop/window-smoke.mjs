@@ -3,7 +3,7 @@ import { _electron as electron, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
-import { mkdtemp, watch } from 'node:fs/promises'
+import { mkdtemp, readFile, watch } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -26,6 +26,34 @@ function launch(home) {
   })
 }
 
+async function closeToBackground(app, page) {
+  const win = await app.browserWindow(page)
+  const hidden = await win.evaluate(async win => {
+    await new Promise(resolve => {
+      win.once('close', resolve)
+      win.close()
+    })
+    const hidden = !win.isVisible()
+    // Xvfb has no tray host or window manager to honor minimize.
+    if (!hidden && !win.isMinimized()) win.hide()
+    return hidden
+  })
+  if (process.platform !== 'linux' || process.env.CORVORI_TEST_TRAY === '1') {
+    assert(hidden, 'Closing a window with a tray host should hide it')
+  }
+  return win
+}
+
+async function checkBackgroundChangeServer(app, launcher) {
+  const win = await closeToBackground(app, launcher)
+  await app.evaluate(({ Menu }) => {
+    const menu = Menu.getApplicationMenu().items[0].submenu
+    menu.items.find(item => item.label === 'Change server').click()
+  })
+  await expect.poll(() => win.evaluate(win => win.isVisible() && !win.isMinimized()))
+    .toBe(true)
+}
+
 async function interruptStartup() {
   const profile = await mkdtemp(join(tmpdir(), 'corvori-interrupted-'))
   const owner = join(profile, 'data.owner.json')
@@ -33,6 +61,8 @@ async function interruptStartup() {
   try {
     const screen = await interrupted.firstWindow()
     await screen.locator('#local').click()
+    await expect(screen.locator('#message')).toHaveText('Starting up...')
+    await checkBackgroundChangeServer(interrupted, screen)
     // Interrupt only once the runner has a live backend to clean up.
     await expect.poll(async () => {
       const response = await fetch('http://127.0.0.1:' + backendPort + '/version')
@@ -103,6 +133,15 @@ async function checkLauncherSettings(app, launcher, home) {
   await launcher.getByRole('button', { name: 'Change server' }).click()
 }
 
+async function showDesktopLayout(app, view) {
+  // The compositor can resize the workspace to a narrow window when it opens.
+  await view.locator('[data-slot="chat-area"]').waitFor()
+  const win = await app.browserWindow(view)
+  await expect.poll(() => win.evaluate(win => win.isVisible())).toBe(true)
+  await win.evaluate(win => win.maximize())
+  await view.waitForFunction(() => window.innerWidth >= 1024)
+}
+
 async function checkTitlebar(view) {
   await expect(view.locator('[data-slot="window-title"]')).toBeEmpty()
   const area = await view.evaluate(() =>
@@ -165,9 +204,35 @@ async function checkReconnect(app, view, launcher, home) {
   const opened = app.waitForEvent('window')
   await launcher.locator('#local').click()
   const restored = await opened
+  await showDesktopLayout(app, restored)
   await restored.getByRole('button', { name: 'Settings', exact: true }).first()
     .waitFor({ timeout: 20000 })
   assert.equal(statSync(owner).mtimeMs, before)
+  return restored
+}
+
+async function checkQuitFromTray(app, view, home) {
+  await closeToBackground(app, view)
+  const report = join(home, 'quit-windows.json')
+  const closed = app.waitForEvent('close', { timeout: 30000 })
+  await app.evaluate(({ app, BrowserWindow, Menu }, report) => {
+    const shown = []
+    for (const win of BrowserWindow.getAllWindows()) {
+      const record = () => shown.push(win.id)
+      win.on('show', record)
+      win.on('restore', record)
+    }
+    app.once('quit', () => {
+      const { writeFileSync } = process.getBuiltinModule('node:fs')
+      writeFileSync(report, JSON.stringify(shown))
+    })
+    const menu = Menu.getApplicationMenu().items[0].submenu
+    menu.items.find(item => item.label === 'Quit').click()
+  }, report)
+  await closed
+  const shown = JSON.parse(await readFile(report, 'utf8'))
+  assert.deepEqual(shown, [], 'Tray quit should keep windows hidden')
+  assert(!existsSync(join(home, 'data.owner.json')))
 }
 
 // The next launch also proves the interrupted runner released its ports.
@@ -226,6 +291,7 @@ try {
   await view.locator('#username').fill('testaccount')
   await view.locator('#password').fill(randomUUID())
   await view.getByRole('button', { name: 'Create account' }).click()
+  await showDesktopLayout(app, view)
   const settings = view.getByRole('button', { name: 'Settings', exact: true }).first()
   await settings.waitFor({ timeout: 20000 })
   await checkTitlebar(view)
@@ -259,8 +325,9 @@ try {
     ),
     true,
   )
-  await checkReconnect(app, view, launcher, home)
-  console.log('Desktop launch, DevTools, login, bridge, reload and recovery passed.')
+  const restored = await checkReconnect(app, view, launcher, home)
+  await checkQuitFromTray(app, restored, home)
+  console.log('Desktop launch, login, recovery and tray quit checks passed.')
 } finally {
   await app.close()
 }

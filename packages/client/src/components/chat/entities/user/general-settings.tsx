@@ -16,16 +16,10 @@ export function GeneralSettings({ dirty }: { dirty: boolean }) {
           <SettingsList.Switch
             label='Allow access from other devices'
             checked={info.lanEnabled}
-            disabled={dirty}
-            description={
-              <>
-                {info.network}
-                {info.addresses.map(address => (
-                  <span key={address} className='block select-text'>{address}</span>
-                ))}
-                {error}
-              </>
-            }
+            disabled={dirty || info.publicDeployment}
+            description={(error
+              ?? (info.publicDeployment && 'Disabled by public deployment settings.'))
+              || 'Whether other devices on the network can reach this instance.'}
             onCheckedChange={setPending}
           />
           <ConfirmDialog
@@ -35,8 +29,8 @@ export function GeneralSettings({ dirty }: { dirty: boolean }) {
             }}
             title={pending ? 'Allow network access?' : 'Turn off network access?'}
             description={pending
-              ? 'All reachable IPv4 networks, including VPNs, can connect. HTTP traffic is unencrypted. Restarting disconnects clients.'
-              : 'Restarting disconnects clients. Explicit host settings still apply.'}
+              ? 'A restart is required. Traffic will be unencrypted and sensitive data could be exposed to anyone intercepting it.'
+              : 'A restart is required.'}
             cancelText='Cancel'
             confirmText='Restart'
             onConfirm={() => {

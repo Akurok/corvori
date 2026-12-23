@@ -69,18 +69,14 @@ The launcher automatically downloads all the necessary dependencies on first run
 
 ## First setup
 
-After signing in, open Settings and add at least one model provider under
-Models. Then create or edit an agent and select a model for it.
-
-Workspace tools require an admin user and a bound workspace. The first created
-user is automatically made an admin. \
-You can then disable signups if you wish via `.env.local`:
+The first created user is automatically made an admin. You can then disable signups
+if you wish via `.env.local`:
 
 ```sh
 DISABLE_SIGNUP=true
 ```
 
-Profile locations:
+### Profile locations
 
 | Platform | Default profile                                   |
 | -------- | ------------------------------------------------- |
@@ -88,25 +84,18 @@ Profile locations:
 | Windows  | `%LOCALAPPDATA%\Corvori`                          |
 | Linux    | `$XDG_CONFIG_HOME/Corvori` or `~/.config/Corvori` |
 
-## Access from another device
+## Access from another LAN device
 
-In Desktop, turn on **Settings → General → Allow access from other devices**
-and confirm the restart. Desktop saves this preference. To enable sharing
-for one launch from a terminal, run `./start.sh --lan` or `.\start.ps1 --lan`.
+**Desktop:** Turn on **Settings → General → Allow access from other devices**
 
-Connect to `http://YOUR_HOST_LAN_IP:4173`. Allow TCP ports 4173 (frontend),
-3210 (Convex) and 3211 (sign-in and HTTP actions) through the host firewall
-only for trusted clients. Sharing listens on all IPv4 interfaces, including
-VPNs. Plain HTTP exposes passwords, sessions and conversations to interception.
-Keep the sidecar private. Explicit `FRONTEND_HOST` and `CONVEX_INTERFACE`
-settings override the sharing preference and command-line flags.
+**Terminal:** Run `./start.sh --lan` or `.\start.ps1 --lan`
+
+Make sure ports `4173`, `3210`, `3211` are exposed on your host machine, then
+connect to `http://<LAN IP>:4173` from your other device.
 
 ### Access from outside your network
 
-Use [HTTPS with a reverse proxy](docs/https.md). Pass the exact public frontend
-origin with `--expose=https://app.example.com` to configure origin trust.
-This flag is independent of LAN binding. Bare `--expose` trusts every origin
-and is unsafe for a public deployment.
+Set up [HTTPS with a reverse proxy](docs/https.md).
 
 ### Additional configuration
 
@@ -117,7 +106,7 @@ instance if you want to give your models access to the internet, see
 ### Maintenance
 
 Run `bun run prune` if your data folder ever grows too large. Add `--dev` to run
-it on the checkout's `.data` folder.
+it on the development data folder (i.e. the checkout's local `.data` folder).
 
 If you ever run into validation errors, you can temporarily disable schema
 validation by passing the flag `--no-schema-validation` to the `start.sh`
@@ -125,13 +114,8 @@ script (doesn't work with `dev.sh`).
 
 ## Updating
 
-In Desktop, use the sidebar update button or **Settings → General** to check
-for releases. Before a manual update, quit Corvori and back up your
-[profile](#first-setup). Unsigned macOS and Windows builds require manual
-installation.
-
-A downloaded source release will automatically update itself after confirmation.
-You can set an environment variable to control this behavior:
+Corvori has automatic update checking and installation.
+You can control this behavior in the profile's `.env.local`:
 
 ```sh
 AUTO_UPDATE=true    # install newer releases without asking
@@ -157,12 +141,16 @@ work. You'll have to use `git pull` to update if you manually cloned the repo.
 ./dev.sh
 ```
 
-Development uses the checkout's local `.data` and `.env.local` with frontend
-5173, Convex 4210, HTTP actions 4211 and sidecar 4212. Use `bun run desktop` to
-develop the Electron shell with the regular workspace and a separate browser profile.
+Development uses the checkout's local `.data` and `.env.local` and these ports:
 
-Development mode also starts the local Convex dashboard when Docker is
-available:
+- 5173: Frontend
+- 4210: Convex
+- 4211: HTTP actions
+- 4212: Sidecar
+
+`bun run desktop` starts the Electron app.
+
+Development mode also starts the Convex dashboard when Docker is available:
 
 ```text
 http://localhost:6791/

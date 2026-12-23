@@ -7,16 +7,18 @@ export function privateAddress(host: string) {
 }
 
 export function remoteOrigin(input: string) {
-  const invalid = new Error(
-    'Enter a server origin without a password, path, query or fragment.',
-  )
-  if (typeof input !== 'string' || !/^https?:\/\/[^/?#@\\\s]+\/?$/i.test(input.trim())) {
+  const invalid = new Error('Server address must only contain protocol and origin.')
+  if (typeof input !== 'string') throw invalid
+  const trimmed = input.trim()
+  const hasScheme = /^[a-z][a-z\d+.-]*:(?:\/\/|(?!\d+(?:\/|$)))/i.test(trimmed)
+  const candidate = trimmed && !hasScheme ? `https://${trimmed}` : trimmed
+  if (!/^https?:\/\/[^/?#@\\\s]+\/?$/i.test(candidate)) {
     throw invalid
   }
-  const url = new URL(input)
-  if (url.username || url.password || url.pathname !== '/') throw invalid
+  const url = URL.parse(candidate)
+  if (!url || url.username || url.password || url.pathname !== '/') throw invalid
   if (url.protocol === 'http:') {
-    const raw = input.trim().split('/')[2].split(':')[0]
+    const raw = candidate.split('/')[2].split(':')[0]
     if (raw !== url.hostname || !privateAddress(raw)) {
       throw new Error('Use HTTPS for public addresses and hostnames.')
     }

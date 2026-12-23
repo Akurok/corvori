@@ -20,6 +20,7 @@ const username = 'offlineuser'
 let sessionId
 let attachmentId
 const fixture = 'Offline desktop attachment'
+
 async function upload(client) {
   const session = await client.mutation(api.sessions.create, { title: 'Offline test' })
   sessionId = session.sessionId

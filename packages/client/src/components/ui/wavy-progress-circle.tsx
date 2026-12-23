@@ -127,6 +127,7 @@ function useWave(props: WavyProgressCircleProps) {
 
   const epoch = useRef<number | null>(null)
   const positionAt = useRef<(time: number) => number | undefined>(() => progress)
+
   useLayoutEffect(() => {
     const started = performance.now()
     epoch.current ??= started

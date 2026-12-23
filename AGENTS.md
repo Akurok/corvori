@@ -68,75 +68,79 @@ principles are important:
 ### Specific Instructions
 
 1. **Before writing code**
-   - Check existing patterns in the codebase
-   - Use existing libraries/utilities
-   - Suggest new libraries if they would improve the code
+  - Check existing patterns in the codebase
+  - Use existing libraries/utilities
+  - Suggest new libraries if they would improve the code
 
 2. **When refactoring**
-   - Identify distinct responsibilities
-   - Extract each to its own module with a descriptive name
-   - Move related logic together
-   - Before finishing, review the diff for compound conditions, deep nesting,
-     repeated policies, and duplicated actions. Simplify these using existing
-     domain helpers, and run the relevant behavior tests.
+  - Identify distinct responsibilities
+  - Extract each to its own module with a descriptive name
+  - Move related logic together
+  - Before finishing, review the diff for compound conditions, deep nesting,
+    repeated policies, and duplicated actions. Simplify these using existing
+    domain helpers, and run the relevant behavior tests.
 
 3. **When writing functions**
-   - Keep them small and focused
-   - Always extract repeated patterns into reusable helpers
+  - Keep them small and focused
+  - Always extract repeated patterns into reusable helpers
 
 4. **When writing comments**
-   - Aim for one-line JSDoc comments where it matters, use @tags when it makes sense
-   - If a line of code isn't obvious, comment what it does but keep the comment short
-   - Multiline comments are justified when the code is complex or needs important info/notes
-   - Comments must be easy to understand and convey essential context to the reader
-   - Function comments should explain what the function does, which usually means
-     starting with a verb
+  - Aim for one-line JSDoc comments where it matters, use @tags when it makes sense
+  - If a line of code isn't obvious, comment what it does but keep the comment short
+  - Multiline comments are justified when the code is complex or needs important info/notes
+  - Comments must be easy to understand and convey essential context to the reader
+  - Function comments should explain what the function does, which usually means
+    starting with a verb
 
 5. **React & UI**
-   - React components should be pure and reusable.
-   - Split large JSX into smaller self-contained components where possible.
-   - Always think outside of React before trying to implement a solution with it.
-   - Try to reuse existing primitives in the project, or create new reusable ones
-     when needed.
-   - Business logic should not be tied to React components. React is merely a
-     presentation layer.
-   - Keep UI logic separated from business logic.
-   - This project uses BaseUI instead of Radix. The key difference is the `render`
-     prop instead of `asChild`.
-   - Don't use `forwardRef`, just pass refs as props (React 19+).
-   - Prefer `RippleButton` over `Button` in most cases, save for very small buttons.
+  - React components should be pure and reusable.
+  - Split large JSX into smaller self-contained components where possible.
+  - Always think outside of React before trying to implement a solution with it.
+  - Try to reuse existing primitives in the project, or create new reusable ones
+    when needed.
+  - Business logic should not be tied to React components. React is merely a
+    presentation layer.
+  - Keep UI logic separated from business logic.
+  - This project uses BaseUI instead of Radix. The key difference is the `render`
+    prop instead of `asChild`.
+  - Don't use `forwardRef`, just pass refs as props (React 19+).
+  - Prefer `RippleButton` over `Button` in most cases, save for very small buttons.
+  - Do not use ugly plain text "Loading…" placeholders that can appear out of place
 
 6. **Convex**
-   - Use camelCase for Convex file names, otherwise they'll be rejected.
-   - Query, mutation, and action handlers should be thin wrappers around
-     business logic. Group related model modules in domain folders under
-     `model/`, including workflows that only actions call.
-   - On the client, always use query/mutation hooks and avoid non-reactive calls.
-   - Whenever possible, use Convex's Infer to infer types from validator objects
-     instead of rewriting a separate type.
-   - For handlers with more than 2 args, don't inline them; write a validator in
-     the appropriate domain module under `validators/`.
-   - Export inferred types next to their validators and import them directly
-     from the defining validator module. Keep model-specific shapes in the
-     owning domain.
-   - Use the `error()` utility function in `errors.ts` to throw server-side errors.
-   - Prefix all internal queries, mutations and actions with an underscore (e.g. \_save).
-   - Use dynamic imports in Convex actions (NOT queries/mutations) to avoid
-     memory carry-over errors.
-   - Register actions under `actions/` and preserve established function paths.
-     Keep Node-only helpers in separate model modules with `'use node'` and
-     load them dynamically from Node action handlers. Keep HTTP route
-     registrations in `http.ts` and their domain handlers compatible with the
-     default Convex runtime.
-   - We have `convex-helpers`, always check if it offers a solution to a complex
-     db-related issue before implementing your own.
-   - A schema change that an existing database can't satisfy needs a migration
-     listed in `releaseMigrations` (`model/migrations/release.ts`). Keep the
-     migration runner and launcher-facing registrations in `migrations.ts`.
+  - Use camelCase for Convex file names, otherwise they'll be rejected.
+  - Query, mutation, and action handlers should be thin wrappers around
+    business logic. Group related model modules in domain folders under
+    `model/`, including workflows that only actions call.
+  - On the client, always use query/mutation hooks and avoid non-reactive calls.
+  - Whenever possible, use Convex's Infer to infer types from validator objects
+    instead of rewriting a separate type.
+  - For handlers with more than 2 args, don't inline them; write a validator in
+    the appropriate domain module under `validators/`.
+  - Export inferred types next to their validators and import them directly
+    from the defining validator module. Keep model-specific shapes in the
+    owning domain.
+  - Use the `error()` utility function in `errors.ts` to throw server-side errors.
+  - Prefix all internal queries, mutations and actions with an underscore (e.g. \_save).
+  - Use dynamic imports in Convex actions (NOT queries/mutations) to avoid
+    memory carry-over errors.
+  - Register actions under `actions/` and preserve established function paths.
+    Keep Node-only helpers in separate model modules with `'use node'` and
+    load them dynamically from Node action handlers. Keep HTTP route
+    registrations in `http.ts` and their domain handlers compatible with the
+    default Convex runtime.
+  - We have `convex-helpers`, always check if it offers a solution to a complex
+    db-related issue before implementing your own.
+  - A schema change that an existing database can't satisfy needs a migration
+    listed in `releaseMigrations` (`model/migrations/release.ts`). Keep the
+    migration runner and launcher-facing registrations in `migrations.ts`.
 
 7. **Sidecar Server**
-   - The sidecar currently doesn't support hot-reloading. If you make changes to
-     it, remind the user to restart it.
+  - The sidecar currently doesn't support hot-reloading. If you make changes to
+    it, remind the user to restart it.
+
+8. **General rules**
+  - Prefer the APP_ID/APP_NAME constants over hardcoding them everywhere.
 
 <!-- BEGIN:convex-agent-rules -->
 

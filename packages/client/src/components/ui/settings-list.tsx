@@ -44,7 +44,7 @@ function SettingsListRoot({
       className={cn(
         'flex w-full flex-col',
         variant === 'inset'
-          ? 'gap-px [&>[data-slot=settings-list-item]]:rounded-2xl'
+          ? 'gap-px *:data-[slot=settings-list-item]:rounded-2xl'
           : 'divide-border/10 divide-y',
         className,
       )}

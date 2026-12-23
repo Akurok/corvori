@@ -6,7 +6,7 @@ receive traffic on ports 80 and 443.
 
 ## 1. Expose the ports
 
-A browser talks to three listeners:
+Corvori clients connect to three listeners:
 
 | Service          | Local port | Purpose                       |
 | ---------------- | ---------- | ----------------------------- |
@@ -36,7 +36,7 @@ changes or you are behind CGNAT, borrow a hostname instead:
 
 ## 2. Configure the app
 
-Edit `.env.local` in your [profile](../README.md#first-setup):
+Edit `.env.local` in your profile folder:
 
 ```sh
 # No trailing slash or port
@@ -126,11 +126,6 @@ the machine. A "local" or "internal" certificate in the log means the
 ```sh
 ./start.sh
 ```
-
-You do **not** need `--expose`. `FRONTEND_URL` already tells the backend which
-origin to trust. Never use `--expose` on a public deployment, it trusts every
-origin, which lets any website you visit make authenticated requests to your
-deployment.
 
 Open your frontend URL and sign in.
 

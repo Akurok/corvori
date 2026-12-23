@@ -1,6 +1,6 @@
 /* Electron supplies the free rectangle between the system window buttons. */
 html[data-desktop] {
-  --bar-height: max(46px, env(titlebar-area-height, 0px));
+  --bar-height: max(var(--bar-min-height, 0px), env(titlebar-area-height, 0px));
   --bar-left: 0px;
   --bar-right: max(0px, 100vw - env(titlebar-area-width, calc(100vw - 144px)));
   scroll-padding-top: var(--bar-height);
@@ -10,7 +10,10 @@ html[data-desktop] {
     --bar-right: 0px;
 
     /* The native inset already includes space after the traffic lights. */
-    [data-side='left'] [data-slot='sidebar-collapsed'] [data-slot='sidebar-toggle'] button {
+    [data-side='left']
+      [data-slot='sidebar-collapsed']
+      [data-slot='sidebar-toggle']
+      button {
       align-self: flex-start;
       width: 28px;
       height: 28px;
@@ -62,10 +65,6 @@ html[data-desktop] {
   [data-slot='sidebar-panel'][data-side] {
     z-index: 31;
 
-    &[data-collapsed='true'] {
-      border: 0;
-    }
-
     [data-slot='sidebar-collapsed'] {
       [data-slot='sidebar-header'] {
         padding-top: var(--bar-height);
@@ -74,7 +73,7 @@ html[data-desktop] {
       [data-slot='sidebar-toggle'] {
         position: fixed;
         top: 0;
-        width: calc(16 * var(--spacing));
+        width: var(--sidebar-collapsed-width);
         align-items: center;
       }
     }
@@ -87,11 +86,15 @@ html[data-desktop] {
       right: var(--bar-right);
     }
 
-    &[data-side='left'] [data-slot='sidebar-expanded'] [data-slot='sidebar-toggle'] {
+    &[data-side='left']
+      [data-slot='sidebar-expanded']
+      [data-slot='sidebar-toggle'] {
       padding-left: var(--bar-left);
     }
 
-    &[data-side='right'] [data-slot='sidebar-expanded'] [data-slot='sidebar-toggle'] {
+    &[data-side='right']
+      [data-slot='sidebar-expanded']
+      [data-slot='sidebar-toggle'] {
       padding-right: var(--bar-right);
     }
   }
@@ -100,7 +103,8 @@ html[data-desktop] {
     --bar-left: calc(4 * var(--spacing));
   }
 
-  [data-slot='chat-area']:has([data-side='right'][data-collapsed='false']) main {
+  [data-slot='chat-area']:has([data-side='right'][data-collapsed='false'])
+    main {
     --bar-right: 0px;
   }
 
@@ -128,7 +132,8 @@ html[data-desktop] {
 
   @media (width < 1024px) {
     [data-slot='window-title'] {
-      padding-inline: calc(var(--bar-left) + 56px) calc(var(--bar-right) + 136px);
+      padding-inline: calc(var(--bar-left) + 56px)
+        calc(var(--bar-right) + 136px);
     }
   }
 
@@ -137,11 +142,17 @@ html[data-desktop] {
     padding-top: var(--bar-height);
   }
 
-  /* A modal over the draggable strip must receive pointer events. */
-  [data-slot='dialog-overlay'],
-  [data-slot='drawer-overlay'],
-  [role='dialog'],
-  [role='alertdialog'] {
-    app-region: no-drag;
+  [data-slot='media-viewer'] [data-slot='lightbox-close'] {
+    top: calc((var(--bar-height) - 9 * var(--spacing)) / 2);
+    right: calc(var(--bar-right) + (var(--bar-height) - 9 * var(--spacing)) / 2);
   }
+}
+
+/* A modal over a draggable strip or frameless window must receive pointer events. */
+[data-slot='dialog-overlay'],
+[data-slot='alert-dialog-overlay'],
+[data-slot='drawer-overlay'],
+[role='dialog'],
+[role='alertdialog'] {
+  app-region: no-drag;
 }

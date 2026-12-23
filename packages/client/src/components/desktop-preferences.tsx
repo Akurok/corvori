@@ -1,7 +1,9 @@
+import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { SettingsCollapsible } from '@/components/ui/settings-collapsible'
 import { SettingsList } from '@/components/ui/settings-list'
 import { extractErrorMessage } from '@/lib/errors'
+import { APP_NAME } from '@cv/core/const'
 import type { DesktopInfo, Preferences, UpdateStatus } from '@cv/core/desktop'
 import { type ComponentProps, type ReactNode, useCallback, useEffect, useState } from 'react'
 
@@ -31,7 +33,13 @@ export function DesktopPreferences({
   const actions = useDesktopPreferences(onUpdateCheck)
   const { info, errors, change } = actions
   const loadError = actionError(errors.info)
-  if (!info) return loadError ?? <p role='status'>Loading…</p>
+  if (!info) {
+    return loadError ?? (
+      <div className='flex justify-center py-6'>
+        <LoadingIndicator size={36} />
+      </div>
+    )
+  }
 
   return (
     <div className='flex flex-col gap-2'>
@@ -46,6 +54,16 @@ export function DesktopPreferences({
             onCheckedChange={value => void change(key, value)}
           />
         ))}
+        <SettingsList.Switch
+          label='Use native window decorations'
+          disabled={dirty}
+          description={actionError(errors.nativeDecorations)
+            ?? (dirty
+              ? 'Save or discard changes before changing window decorations.'
+              : 'Use your system titlebar and window borders.')}
+          checked={info.nativeDecorations}
+          onCheckedChange={value => void change('nativeDecorations', value)}
+        />
         {networkSettings?.(
           info,
           enabled => void change('lanEnabled', enabled),
@@ -53,7 +71,11 @@ export function DesktopPreferences({
         )}
         <DesktopActions info={info} dirty={dirty} actions={actions} />
       </SettingsList>
-      <DataDirectory path={info.dataDir} onOpen={actions.openFolder} />
+      <DataDirectory
+        path={info.dataDir}
+        onOpen={actions.openFolder}
+        className={variant === 'default' ? 'mx-auto mt-1 w-[calc(100%-2rem)]' : undefined}
+      />
       {actionError(errors.folder)}
     </div>
   )
@@ -77,7 +99,7 @@ type DesktopActionsProps = {
 function DesktopActions({ info, dirty, actions }: DesktopActionsProps) {
   const server = dirty
     ? 'Save or discard changes before switching or restarting.'
-    : info.network && 'Using this computer'
+    : info.isLocal && 'Using this computer'
   return (
     <>
       <SettingsList.Item
@@ -95,7 +117,7 @@ function DesktopActions({ info, dirty, actions }: DesktopActionsProps) {
       </SettingsList.Item>
       <SettingsList.Item
         unclickable
-        label={'Corvori Desktop ' + info.version}
+        label={`${APP_NAME} Desktop ${info.version}`}
         description={
           <span role='status' className='wrap-anywhere'>{actions.updateStatus}</span>
         }
@@ -112,13 +134,18 @@ function DesktopActions({ info, dirty, actions }: DesktopActionsProps) {
   )
 }
 
-type DataDirectoryProps = { path: string; onOpen: () => void }
+type DataDirectoryProps = {
+  path: string
+  onOpen: () => void
+  className?: string
+}
 
-function DataDirectory({ path, onOpen }: DataDirectoryProps) {
+function DataDirectory({ path, onOpen, className }: DataDirectoryProps) {
   return (
     <SettingsCollapsible
       label='Data directory'
       labelClassName='text-sm font-medium'
+      className={className}
       actions={
         <RippleButton
           variant='surface'

@@ -1,4 +1,5 @@
 import { readJson, writeJson } from '@cv/core/atomic-json'
+import { APP_NAME } from '@cv/core/const'
 import { compareVersions, parseVersion } from '@cv/core/update/version'
 import { Database } from 'bun:sqlite'
 import { existsSync } from 'node:fs'
@@ -20,7 +21,7 @@ export function checkCompatibility(config: RunnerConfig) {
       throw new Error('Invalid database release state')
     }
     if (compareVersions(state.version, version) > 0) {
-      throw new Error('This database needs Corvori ' + state.version + ' or later.')
+      throw new Error(`This database needs ${APP_NAME} ${state.version} or later.`)
     }
     if (state.phase === 'complete' && !existsSync(db)) {
       throw new Error('Missing database. Restore the matching profile backup.')

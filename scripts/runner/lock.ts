@@ -1,4 +1,5 @@
 import { readJson, writeJson } from '@cv/core/atomic-json'
+import { APP_NAME } from '@cv/core/const'
 import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -17,7 +18,7 @@ function alive(pid: number) {
 export class ProfileBusy extends Error {
   constructor(private file: string) {
     super(
-      'Corvori is already running with this data folder. Stop it before trying again.',
+      `${APP_NAME} is already running with this data folder. Stop it before trying again.`,
     )
   }
   async address() {

@@ -8,6 +8,8 @@ describe('remote addresses', () => {
       expect(remoteOrigin(origin + '/')).toBe(origin)
     }
     expect(remoteOrigin('https://Example.com:443')).toBe('https://example.com')
+    expect(remoteOrigin('app.example.com')).toBe('https://app.example.com')
+    expect(remoteOrigin('app.example.com:8443/')).toBe('https://app.example.com:8443')
   })
   test('rejects credentials, unusual numeric forms and insecure names', () => {
     for (const host of [
@@ -24,6 +26,9 @@ describe('remote addresses', () => {
       expect(() => remoteOrigin('http://' + host)).toThrow()
     }
     for (const url of [
+      '',
+      '   ',
+      'app.example.com/path',
       'https://x:y@example.test',
       'file:///home',
       'javascript:alert(1)',

@@ -2,6 +2,7 @@ import { AuthGate } from '@/components/auth/auth-gate'
 import { ProfileGate } from '@/components/auth/profile-gate'
 import { Chat } from '@/components/chat/chat'
 import { NotificationProvider } from '@/components/chat/notifications/notification-provider'
+import { DesktopPromptHost } from '@/components/desktop-prompt-host'
 import { NavigationRouter } from '@/components/navigation-router'
 import { LightboxProvider } from '@/components/ui/lightbox'
 import { Toaster } from '@/components/ui/sonner'
@@ -34,6 +35,7 @@ export default function App() {
   return (
     <LightboxProvider>
       <Toaster />
+      <DesktopPromptHost />
       <AuthGate>
         {(subject) => (
           <ProfileGate key={subject} subject={subject}>

@@ -1,8 +1,44 @@
+import { APP_NAME } from '@cv/core/const'
 import { app, BrowserWindow, dialog, screen, shell } from 'electron'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { allowedRequest } from './policy'
-import { configureTitlebar, titlebar } from './titlebar'
+import { configureTitlebar, windowOptions } from './titlebar'
+
+export type WindowVisibility = {
+  visible: boolean
+  minimized: boolean
+  maximized?: boolean
+}
+
+export function restoreWindow(
+  win: BrowserWindow,
+  state: WindowVisibility,
+  focus: boolean,
+) {
+  if (!state.visible) return
+  if (state.minimized) {
+    win.showInactive()
+    win.minimize()
+    return
+  }
+  if (focus) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  } else {
+    win.showInactive()
+  }
+  if (state.maximized) win.maximize()
+}
+
+export function sameOriginUrl(currentUrl: string, origin: string) {
+  try {
+    return currentUrl && new URL(currentUrl).origin === origin ? currentUrl : origin
+  } catch {
+    return origin
+  }
+}
 
 export function windowBounds(saved?: Electron.Rectangle) {
   if (saved && [saved.x, saved.y, saved.width, saved.height].every(Number.isFinite)) {
@@ -19,17 +55,23 @@ export function windowBounds(saved?: Electron.Rectangle) {
   return { width: 1180, height: 810 }
 }
 
-export function workspace(origin: string, bounds?: Electron.Rectangle, key?: string) {
+export function workspace(
+  origin: string,
+  bounds?: Electron.Rectangle,
+  key?: string,
+  nativeDecorations = false,
+) {
   const partition = key
     ? 'persist:local'
     : 'persist:remote-' + createHash('sha256').update(origin).digest('hex')
+
   const win = new BrowserWindow({
     ...windowBounds(bounds),
-    ...titlebar(),
+    ...windowOptions(nativeDecorations),
     minWidth: 620,
     minHeight: 470,
     show: false,
-    title: 'Corvori',
+    title: APP_NAME,
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -38,13 +80,15 @@ export function workspace(origin: string, bounds?: Electron.Rectangle, key?: str
       preload: key ? join(app.getAppPath(), 'preload.cjs') : undefined,
     },
   })
-  configureTitlebar(win, !key)
+
+  configureTitlebar(win, nativeDecorations)
+
   const contents = win.webContents
   const session = contents.session
-  session.setPermissionCheckHandler(() => false)
-  session.setPermissionRequestHandler((_contents, _permission, callback) =>
-    callback(false)
-  )
+
+  session.setPermissionCheckHandler(() => false) // dprint-ignore
+  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+
   session.webRequest.onBeforeRequest((details, callback) => {
     // Electron loads its bundled inspector in a separate WebContents.
     const bundledDevTools = details.webContents?.getType() === 'remote'
@@ -58,7 +102,9 @@ export function workspace(origin: string, bounds?: Electron.Rectangle, key?: str
         : !allowedRequest(origin, details.url, main),
     })
   })
+
   if (key) verifyLocal(session, origin, key)
+
   contents.on('will-navigate', (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault()
   })
@@ -75,11 +121,17 @@ export function workspace(origin: string, bounds?: Electron.Rectangle, key?: str
     }
     return { action: 'deny' }
   })
+
   return win
 }
 
+const verifiedSessions = new WeakMap<Electron.Session, string>()
+
 /** Authenticate each local document and asset before Chromium can execute it. */
 function verifyLocal(session: Electron.Session, origin: string, key: string) {
+  const signature = `${origin}\0${key}`
+  if (verifiedSessions.get(session) === signature) return
+  verifiedSessions.set(session, signature)
   const expected = new Map<number, string>()
   const filter = { urls: [origin + '/*'] }
   const requests = session.webRequest

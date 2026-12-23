@@ -1,12 +1,20 @@
+import { APP_NAME } from '@cv/core/const'
+import { TITLEBAR_HEIGHT } from '@cv/core/desktop'
+import { isDesktop } from './utils'
+
+const desktopPattern = new RegExp(`\\b${APP_NAME}Desktop/(darwin|win32|linux)\\b`)
+
 /** Identify window chrome independently of the privileged local bridge. */
 export const desktopPlatform = typeof navigator === 'undefined'
   ? undefined
-  : /\bCorvoriDesktop\/(darwin|win32|linux)\b/.exec(navigator.userAgent)?.[1]
+  : desktopPattern.exec(navigator.userAgent)?.[1]
 
 export function installTitlebar() {
-  if (!desktopPlatform) return
+  if (!desktopPlatform && !isDesktop) return
   const root = document.documentElement
-  root.dataset.desktop = desktopPlatform
+  if (desktopPlatform) root.dataset.desktop = desktopPlatform
+
+  root.style.setProperty('--bar-min-height', `${TITLEBAR_HEIGHT}px`)
 
   // Match Electron's resize background and caption buttons to the app theme.
   const theme = document.createElement('meta')
