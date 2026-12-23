@@ -8,97 +8,16 @@ permissions:
   contents: write
 
 jobs:
-  helpers:
-    uses: ./.github/workflows/linux-sandbox-helpers.yml
-    permissions:
-      contents: read
-
   desktop:
-    needs: helpers
+    uses: ./.github/workflows/desktop-verification.yml
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        # macos-15 temporarily disabled due to GitHub runner queue timeouts.
-        os: [ubuntu-22.04, windows-2022]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - id: pins
-        shell: bash
-        run: echo "bun=$(node -p 'require("./versions.json").bun')" >> "$GITHUB_OUTPUT"
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ steps.pins.outputs.bun }}
-      - uses: actions/download-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: sandbox-helpers-x64
-          path: .data/sandbox-helpers
-      - run: bun install --frozen-lockfile
-      - run: bun run desktop:stage
-      - name: Package native app
-        run: bun run desktop:package --staged
-        env:
-          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CSC_LINK || runner.os == 'Windows' && secrets.WINDOWS_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CSC_PASSWORD || runner.os == 'Windows' && secrets.WINDOWS_CSC_PASSWORD || '' }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      - name: Test disk image
-        if: runner.os == 'macOS'
-        run: |
-          mount="$RUNNER_TEMP/corvori-dmg"
-          hdiutil attach build/desktop/release/*.dmg -readonly -nobrowse -mountpoint "$mount"
-          trap 'hdiutil detach "$mount"' EXIT
-          node scripts/desktop/native.mjs "$mount/Corvori.app/Contents/Resources/runtime"
-          node scripts/desktop/smoke.mjs "$mount/Corvori.app/Contents/Resources/runtime"
-          node scripts/desktop/window-smoke.mjs bun "$mount/Corvori.app/Contents/MacOS/Corvori"
-          # Older Windows launchers choose the first lowercase .zip.
-          cd build/desktop/release
-          for archive in *.zip; do
-            [ -f "$archive" ] || continue
-            mv "$archive" "${archive%.zip}.ZIP"
-            if [ -f "$archive.blockmap" ]; then mv "$archive.blockmap" "${archive%.zip}.ZIP.blockmap"; fi
-            sed -i '' 's/\.zip/.ZIP/g' latest-mac.yml
-          done
-      - name: Test executable AppImage
-        if: runner.os == 'Linux'
-        run: |
-          image=$(realpath build/desktop/release/*.AppImage)
-          chmod +x "$image"
-          (cd "$RUNNER_TEMP" && "$image" --appimage-extract >/dev/null)
-          node scripts/desktop/native.mjs "$RUNNER_TEMP/squashfs-root/resources/runtime"
-          node scripts/desktop/smoke.mjs "$RUNNER_TEMP/squashfs-root/resources/runtime"
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a node scripts/desktop/window-smoke.mjs bun "$image"
-      - name: Test installed Windows executable
-        if: runner.os == 'Windows'
-        run: |
-          $installer = (Get-ChildItem build/desktop/release/*.exe).FullName
-          $target = Join-Path $env:RUNNER_TEMP 'Corvori'
-          $install = Start-Process $installer -ArgumentList "/S /D=$target" -Wait -PassThru
-          if ($install.ExitCode) { throw 'Installation failed' }
-          node scripts/desktop/native.mjs "$target/resources/runtime"
-          if ($LASTEXITCODE) { throw 'Native verification failed' }
-          node scripts/desktop/smoke.mjs "$target/resources/runtime"
-          if ($LASTEXITCODE) { throw 'Runtime verification failed' }
-          node scripts/desktop/window-smoke.mjs bun "$target/Corvori.exe"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-${{ runner.os }}
-          if-no-files-found: error
-          path: |
-            build/desktop/release/Corvori-*
-            build/desktop/release/latest*.yml
+    with:
+      release: true
+    secrets: inherit
 
   release:
-    needs: [helpers, desktop]
+    needs: desktop
     runs-on: ubuntu-latest
 
     steps:
