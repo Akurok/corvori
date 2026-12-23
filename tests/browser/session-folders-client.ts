@@ -72,10 +72,9 @@ if (searchFixtures) {
   })
 }
 if (new URLSearchParams(location.search).has('longTitle')) {
-  sessions[0].title =
-    'Portfolio chat with a title that scrolls across the session row '
-      .repeat(4)
-      .trim()
+  sessions[0].title = 'Portfolio chat with a title that scrolls across the session row '
+    .repeat(4)
+    .trim()
 }
 if (new URLSearchParams(location.search).has('manySessions')) {
   sessions = [
@@ -86,7 +85,7 @@ if (new URLSearchParams(location.search).has('manySessions')) {
         title: `${folderId || 'Unfiled'} session ${index + 1}`,
         folderId,
         pinned: false,
-      })),
+      }))
     ),
     ...Array.from({ length: 30 }, (_, index) => ({
       _id: `pin-${index}`,
@@ -111,7 +110,7 @@ export function bumpFolderChatActivity() {
   sessions = sessions.map((session) =>
     session._id === 'unloaded-folder-chat'
       ? { ...session, lastMessageAt: Date.now() }
-      : session,
+      : session
   )
   update()
 }
@@ -160,9 +159,8 @@ function participants(session: FixtureSession): SessionParticipant[] {
     hidden: 'Hidden Agent',
   }
   const extraIndex = Number(session._id.match(/^extra-.*-(\d+)$/)?.[1] ?? -1)
-  const name =
-    agentNames[session._id] ??
-    (extraIndex >= 0 && extraIndex % 10 === 0 ? 'Rare Agent' : 'Ordinary Agent')
+  const name = agentNames[session._id]
+    ?? (extraIndex >= 0 && extraIndex % 10 === 0 ? 'Rare Agent' : 'Ordinary Agent')
   return [
     { id: 'viewer', kind: 'user', name: 'Jane' },
     { id: `agent-${session._id}`, kind: 'agent', name },
@@ -174,12 +172,13 @@ function sessionPage(args: Record<string, unknown>) {
   const search = parseSessionSearch(raw)
   const candidates = sessions.filter((session) => {
     if (session.hidden && !args.showHidden) return false
-    if (search.text)
+    if (search.text) {
       return session.title.toLowerCase().includes(search.text.toLowerCase())
+    }
     if (raw.trim() || args.groupKey === 'recents') return true
     return (
-      (session.pinned ? 'pinned' : session.folderId || 'ungrouped') ===
-      args.groupKey
+      (session.pinned ? 'pinned' : session.folderId || 'ungrouped')
+      === args.groupKey
     )
   })
   if (args.groupKey === 'recents') {
@@ -196,7 +195,7 @@ function sessionPage(args: Record<string, unknown>) {
         ? folderTrail(folders, session.folderId).map((f) => f.name)
         : [],
       participants: participants(session),
-    }),
+    })
   )
   return {
     page: page.map((session) => {
@@ -232,28 +231,32 @@ function query(name: string, args: Record<string, unknown>) {
     if (name === 'prompts:list') return []
     if (name === 'models:list') return { models: [] }
   }
-  if (name === 'users:getProfile')
+  if (name === 'users:getProfile') {
     return { _id: 'fixture-owner', role: 'admin' }
-  if (name === 'notifications:pendingPage')
+  }
+  if (name === 'notifications:pendingPage') {
     return { page: [], isDone: true, continueCursor: '' }
+  }
   if (name === 'sessionFolders:list') return folderViews()
-  if (name === 'sessionFolders:get')
+  if (name === 'sessionFolders:get') {
     return folderViews().find((folder) => folder._id === args.folderId) ?? null
+  }
   if (name === 'sessionFolders:page' || name === 'sessionFolders:picker') {
     const candidates = folderViews()
       .filter((folder) => {
         if (name === 'sessionFolders:page') {
           return args.groupKey === 'pinned'
             ? folder.pinned
-            : !folder.pinned &&
-                folder.parentId ===
-                  (args.groupKey === 'ungrouped' ? undefined : args.groupKey)
+            : !folder.pinned
+              && folder.parentId
+                === (args.groupKey === 'ungrouped' ? undefined : args.groupKey)
         }
         if (
-          folder._id === args.excludeBranchId ||
-          folder.ancestorIds.includes(String(args.excludeBranchId))
-        )
+          folder._id === args.excludeBranchId
+          || folder.ancestorIds.includes(String(args.excludeBranchId))
+        ) {
           return false
+        }
         return folder.folderPath
           .toLowerCase()
           .includes(String(args.search ?? '').toLowerCase())
@@ -261,7 +264,7 @@ function query(name: string, args: Record<string, unknown>) {
       .sort((a, b) =>
         args.groupKey === 'pinned'
           ? (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0)
-          : a.position - b.position,
+          : a.position - b.position
       )
     const { cursor, numItems } = args.paginationOpts as {
       cursor: string | null
@@ -275,10 +278,33 @@ function query(name: string, args: Record<string, unknown>) {
     }
   }
   if (
-    name === 'notifications:list' ||
-    name === 'streams:activeSessionIdsForSessions'
-  )
+    name === 'notifications:list'
+    || name === 'streams:activeSessionIdsForSessions'
+  ) {
     return []
+  }
+  if (name === 'sessions:sidebarItem') {
+    const session = sessions.find((entry) => entry._id === args.sessionId)
+    if (!session) return null
+    const trail = session.folderId ? folderTrail(folders, session.folderId) : []
+    const folder = folderViews().find((entry) => entry._id === session.folderId)
+    return {
+      item: {
+        ...session,
+        _creationTime: 0,
+        owned: true,
+        participants: participants(session),
+        folderId: session.folderId || undefined,
+        pinned: session.pinned || undefined,
+        folderName: folder?.name,
+        folderPath: folder?.folderPath,
+      },
+      folderTrail: trail.map((entry) => ({
+        id: entry._id,
+        pinned: entry.pinned || undefined,
+      })),
+    }
+  }
   if (name !== 'sessions:list') return null
   return sessionPage(args)
 }
@@ -298,16 +324,14 @@ const client = {
       localQueryResult() {
         if (!cache.has(key)) {
           if (
-            (slowSessions && name === 'sessions:list') ||
-            (slowFolders &&
-              (name === 'sessionFolders:page' ||
-                name === 'sessionFolders:picker' ||
-                name === 'sessionFolders:get'))
+            (slowSessions && name === 'sessions:list')
+            || (slowFolders
+              && (name === 'sessionFolders:page'
+                || name === 'sessionFolders:picker'
+                || name === 'sessionFolders:get'))
           ) {
             cache.set(key, undefined)
-            pendingSessionQueries.set(key, () =>
-              cache.set(key, query(name, args)),
-            )
+            pendingSessionQueries.set(key, () => cache.set(key, query(name, args)))
           } else {
             cache.set(key, query(name, args))
           }
@@ -327,17 +351,17 @@ const client = {
       folders = folders.map((folder) =>
         folder._id === args.folderId
           ? {
-              ...folder,
-              pinned: Boolean(args.pinned),
-              pinnedAt: args.pinned ? Date.now() : undefined,
-            }
-          : folder,
+            ...folder,
+            pinned: Boolean(args.pinned),
+            pinnedAt: args.pinned ? Date.now() : undefined,
+          }
+          : folder
       )
     } else if (name === 'sessionFolders:pin') {
       sessions = sessions.map((session) =>
         session._id === args.sessionId
           ? { ...session, pinned: Boolean(args.pinned) }
-          : session,
+          : session
       )
     } else if (!name.startsWith('notifications:')) {
       throw new Error(`Unsupported fixture mutation: ${name}`)
@@ -351,22 +375,24 @@ const client = {
     const name = getFunctionName(reference)
     if (name === 'actions/folders:change') {
       const command = args.command as Record<string, unknown>
-      if (command.kind !== 'move-session')
+      if (command.kind !== 'move-session') {
         throw new Error('Unsupported fixture command')
+      }
       sessions = sessions.map((session) =>
         session._id === command.sessionId
           ? {
-              ...session,
-              folderId: String(command.folderId ?? ''),
-              pinned: command.unpin ? false : session.pinned,
-            }
-          : session,
+            ...session,
+            folderId: String(command.folderId ?? ''),
+            pinned: command.unpin ? false : session.pinned,
+          }
+          : session
       )
       update()
       return
     }
-    if (name !== 'actions/folders:move')
+    if (name !== 'actions/folders:move') {
       throw new Error(`Unsupported fixture action: ${name}`)
+    }
     const input = args as {
       folderId: string
       parentId: string | null
@@ -377,7 +403,7 @@ const client = {
     const siblings = folders
       .filter((folder) => folder.parentId === (input.parentId ?? undefined))
       .sort((a, b) => a.position - b.position)
-    if (input.afterFolderId)
+    if (input.afterFolderId) {
       input.beforeFolderId = siblings.filter(
         (folder) => folder._id !== input.folderId,
       )[
@@ -385,14 +411,14 @@ const client = {
           .filter((folder) => folder._id !== input.folderId)
           .findIndex((folder) => folder._id === input.afterFolderId) + 1
       ]?._id
+    }
     if (input.direction) {
       const index = siblings.findIndex(
         (folder) => folder._id === input.folderId,
       )
-      input.beforeFolderId =
-        input.direction < 0
-          ? siblings[Math.max(0, index - 1)]?._id
-          : siblings[index + 2]?._id
+      input.beforeFolderId = input.direction < 0
+        ? siblings[Math.max(0, index - 1)]?._id
+        : siblings[index + 2]?._id
     }
     folders = projectFolderMove(folders, input)
     const moving = folders.find((folder) => folder._id === input.folderId)!
@@ -402,5 +428,4 @@ const client = {
   },
 }
 
-export const sessionFoldersFixtureClient =
-  client as unknown as ConvexReactClient
+export const sessionFoldersFixtureClient = client as unknown as ConvexReactClient

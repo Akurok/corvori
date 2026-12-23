@@ -4,7 +4,7 @@ import { scanInterpreterSyntax } from '@/lib/tiptap/interpreter-syntax'
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { Highlighter } from 'shiki'
+import type { HighlighterCore } from 'shiki/core'
 
 /** Syntax highlighting for interpreter directives in the prompt editor. */
 export const InterpreterHighlight = Extension.create({
@@ -13,6 +13,7 @@ export const InterpreterHighlight = Extension.create({
   addProseMirrorPlugins() {
     return [
       highlightPlugin('interpreterHighlight', {
+        lang: 'javascript',
         syntax: buildSyntax,
         colors: buildColors,
       }),
@@ -40,7 +41,7 @@ function buildSyntax(doc: Node): DecorationSet {
 }
 
 /** Shiki JS token colors overlaid on every code span. */
-function buildColors(doc: Node, hl: Highlighter): DecorationSet {
+function buildColors(doc: Node, hl: HighlighterCore): DecorationSet {
   const { text, positions } = collectDocText(doc)
   if (!hasDirectives(text)) return DecorationSet.empty
 

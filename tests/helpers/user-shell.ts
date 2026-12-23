@@ -1,6 +1,8 @@
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { getFunctionName } from 'convex/server'
 
+import { lifecycleDatabase } from './lifecycle-db'
+
 export type Part = Record<string, unknown>
 
 export const TOOL_CALL_ID = 'call-1'
@@ -35,7 +37,7 @@ export function mutationCtx(
   message: Record<string, unknown> = {},
   workspace = true,
 ) {
-  const doc: Record<string, unknown> = {
+  const doc: Part & { _id: string } = {
     _id: 'msg-1',
     sessionId: 'session-1',
     sender: { type: 'user', id: 'user-1' },
@@ -49,46 +51,22 @@ export function mutationCtx(
   const session = {
     _id: 'session-1',
     title: 'Session',
-    ...(workspace && { folderId: 'folder-1' }),
+    ...(workspace && { folderId: 'ws-1' }),
   }
-  const scheduled: unknown[] = []
-
-  const ctx = {
-    db: {
-      get: async (id: string) =>
-        id === 'msg-1'
-          ? doc
-          : id === 'session-1'
-            ? session
-            : id === 'folder-1'
-              ? {
-                  _id: 'ws-1',
-                  name: 'Test',
-                  revision: 0,
-                  sources: [{ id: 'root', path: '/repo', label: 'repo' }],
-                }
-              : null,
-      patch: async (id: string, fields: Record<string, unknown>) => {
-        Object.assign(id === 'row-1' ? row : doc, fields)
-      },
-      // The sender has no settings row, so their shell is the sidecar's default
-      query: (table: string) => ({
-        withIndex: () => ({
-          unique: async () => (table === 'settings' ? null : row),
-          collect: async () => [row],
-          order: () => ({ first: async () => null }),
-          first: async () => null,
-        }),
-      }),
-    },
-    scheduler: {
-      runAfter: async (_delay: number, ref: unknown) => {
-        scheduled.push(ref)
-      },
-    },
+  const folder = {
+    _id: 'ws-1',
+    name: 'Test',
+    revision: 0,
+    sources: [{ id: 'root', path: '/repo', label: 'repo' }],
   }
+  const { ctx, rows, scheduled } = lifecycleDatabase({
+    messages: [doc],
+    messageContents: [row],
+    sessions: [session],
+    sessionFolders: [folder],
+  })
 
-  return { ctx, doc, row, scheduled }
+  return { ctx, doc, row, rows, scheduled }
 }
 
 export function partOf(row: { parts: Part[] }): Part {

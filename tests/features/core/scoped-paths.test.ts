@@ -1,9 +1,6 @@
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { withAgentHome } from '@cv/core/workspace/personal'
-import {
-  createFileExistsHelper,
-  createFileHelper,
-} from '@cv/sidecar/eval/file-helper'
+import { createFileExistsHelper, createFileHelper } from '@cv/sidecar/eval/file-helper'
 import type { createApp } from '@cv/sidecar/main'
 import type * as WorkspaceFiles from '@cv/sidecar/mcp/workspace/workspace'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
@@ -35,8 +32,9 @@ beforeAll(async () => {
     path.join(project, 'sub'),
     path.join(home, 'skills/review'),
     path.join(project, '.git'),
-  ])
+  ]) {
     await mkdir(dir, { recursive: true })
+  }
   await writeFile(path.join(project, 'note'), 'project note')
   await writeFile(path.join(home, 'note'), 'personal note')
   await writeFile(path.join(outside, 'note'), 'external note')
@@ -134,7 +132,7 @@ test('bare file paths use session storage in a chat with only an agent folder', 
   }
   const expectedPath = 'session://note'
   const target = path.join(root, 'data', 'sessions', input.sessionId, 'note')
-  const checks = { ...input, paths: [input.filePath], literal: true }
+  const checks = { ...input, paths: [input.filePath] }
   expect(await files.checkFlaggedPaths(checks)).toMatchObject({
     complete: true,
     uncovered: [],
@@ -216,13 +214,10 @@ test('prefixes cannot escape through traversal or symlinks even with an external
       files.checkFlaggedPaths({
         ...context(),
         paths: [filePath],
-        literal: true,
         allowedPaths: [outside],
       }),
     ).rejects.toThrow()
-    expect(() =>
-      createFileHelper(project, [project, outside], home)(filePath),
-    ).toThrow()
+    expect(() => createFileHelper(project, [project, outside], home)(filePath)).toThrow()
   }
   await expect(
     files.readWorkspaceFile({
@@ -253,56 +248,37 @@ test('relative personal paths cannot escape the home or select a missing project
       files.readWorkspaceFile({ ...input, filePath }),
     ).rejects.toThrow()
     await expect(
-      files.checkFlaggedPaths({ ...input, paths: [filePath], literal: true }),
+      files.checkFlaggedPaths({ ...input, paths: [filePath] }),
     ).rejects.toThrow()
   }
 })
 
-test('approval paths use cwd, include cwd itself, and preserve the original grant base', async () => {
-  const input = context()
-  const local = await files.checkFlaggedPaths({
-    ...input,
-    cwd: 'workspace://sub',
-    paths: ['../note'],
-  })
-  expect(local.complete).toBe(true)
-  expect(local.resolved.map((item) => item.absolutePath)).toEqual([
-    path.join(project, 'sub'),
-    path.join(project, 'note'),
-  ])
-  const external = await files.checkFlaggedPaths({
-    ...input,
-    cwd: outside,
-    paths: [],
-  })
-  expect(external.uncovered).toContain(outside)
-  const allowed = await files.checkFlaggedPaths({
-    ...input,
-    cwd: outside,
-    paths: ['note'],
+test('the path endpoint checks literal files in their own scopes and rejects shell options', async () => {
+  const input = {
+    ...context(),
+    paths: ['workspace://note', 'agent://note', '../outside/note', 'fixture.key'],
     allowedPaths: ['../outside'],
+  }
+  const response = await request('/workspace/check-paths', input)
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({
+    complete: true,
+    uncovered: [path.join(project, 'fixture.key')],
+    resolved: [
+      { absolutePath: path.join(project, 'note') },
+      { path: 'agent://note', absolutePath: path.join(home, 'note') },
+      { outside: true, allowed: true, writeDirectory: outside },
+      { sensitive: true },
+    ],
   })
-  expect(allowed.complete).toBe(true)
-  expect(allowed.uncovered).toEqual([])
-  const protectedCwd = await files.checkFlaggedPaths({
-    ...input,
-    cwd: 'workspace://.git',
-    paths: [],
-  })
-  expect(protectedCwd.uncovered).toContain(path.join(project, '.git'))
-  const personal = await files.checkFlaggedPaths({
-    ...input,
-    paths: ['agent://note'],
-    literal: true,
-  })
-  expect(personal.resolved[0]?.path).toBe('agent://note')
+  const invalid = await request('/workspace/check-paths', { ...input, cwd: outside })
+  expect(invalid.status).toBe(400)
 })
 
 test('host shell start rejects sandbox-only fields, stale scope, and invalid directories', async () => {
   for (const extra of [
     { readOnlyWorkspace: true },
     { scope: 'agent' },
-    { cwd: outside },
     { cwd: 'workspace://note' },
     { cwd: 'agent://escape' },
   ]) {
@@ -360,14 +336,14 @@ test('every shell mode receives resolved cwd and authoritative root variables', 
   process.env.AGENT_DIR = 'stale-agent'
   process.env.WORKSPACE_DIR = 'stale-workspace'
   try {
-    const modes =
-      process.platform === 'linux' ? ['pipe', 'script', 'pty'] : ['pipe', 'pty']
+    const modes = process.platform === 'linux'
+      ? ['pipe', 'script', 'pty']
+      : ['pipe', 'pty']
     for (const mode of modes) {
       process.env.CHAT_JOB_MODE = mode
       const output = await shellOutput({
         cwd: 'agent://skills/review',
-        command:
-          'printf "%s\\n" "$PWD" "$AGENT_DIR" "$WORKSPACE_DIR" "agent://note"',
+        command: 'printf "%s\\n" "$PWD" "$AGENT_DIR" "$WORKSPACE_DIR" "agent://note"',
       })
       expect(output).toBe(
         `${home}/skills/review\n${home}\n${project}\nagent://note\n`,
@@ -429,7 +405,7 @@ test('parent and subagent calls resolve their own folders without leaking author
   ).rejects.toThrow()
 })
 
-test('real MCP tools agree with execution for prefixed files and external cwd approvals', async () => {
+test('real MCP tools agree with execution for prefixed files and external directory grants', async () => {
   let sandboxReady = true
   const server = Bun.serve({
     hostname: '127.0.0.1',
@@ -440,7 +416,7 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
           return Response.json({
             sandbox: {
               platform: process.platform,
-              automaticShellExecution: true,
+              availability: { status: 'available' },
             },
           })
         case '/shell/sandbox/check':
@@ -456,8 +432,9 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
   process.env.SIDECAR_SECRET = 'test-secret'
   try {
     const { createShellTool } = await import('@cv/convex/model/tool/shellTools')
-    const { createReadFileTool, createWriteFileTool } =
-      await import('@cv/convex/model/tool/files')
+    const { createReadFileTool, createWriteFileTool } = await import(
+      '@cv/convex/model/tool/files'
+    )
     const input = {
       ...context(),
       ownerId: 'scoped',
@@ -482,10 +459,12 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
       workspace: { ...workspace, sessionFiles: true },
       workspaceId,
     })
-    for (const [filePath, displayPath] of [
-      ['agent://note', 'agent://note'],
-      [path.join(home, 'note'), 'note'],
-    ] as const) {
+    for (
+      const [filePath, displayPath] of [
+        ['agent://note', 'agent://note'],
+        [path.join(home, 'note'), 'note'],
+      ] as const
+    ) {
       expect(await needs(personalRead, { path: filePath })).toBe(false)
       const personalOutput = await personalRead.execute!(
         { path: filePath },
@@ -514,35 +493,26 @@ test('real MCP tools agree with execution for prefixed files and external cwd ap
       messages: [],
       context: undefined as never,
     }
-    let approved = false
     const shell = await createShellTool({
       ...input,
       findShell: async () => null,
-      manuallyApproved: async ({ id }) =>
-        approved && id === execution.toolCallId,
     })
     const check = shell.needsApproval
     if (typeof check !== 'function') {
       throw new Error('Missing shell approval check')
     }
-    expect(await check({ cmd: 'pwd', cwd: 'workspace://sub' }, execution)).toBe(
-      false,
-    )
-    expect(await check({ cmd: 'pwd', cwd: 'workspace://.git' }, execution))
-      .toBe(true)
+    const inWorkspace = { cmd: 'pwd', cwd: 'workspace://sub' }
+    expect(await check(inWorkspace, execution)).toBe(false)
     const external = { cmd: 'pwd', cwd: outside }
-    expect(await check(external, execution)).toBe(true)
+    expect(await check(external, execution)).toBe(false)
+    expect(await check({ cmd: 'pwd', cwd: 'workspace://.git' }, execution)).toBe(false)
 
-    // A failed launch preflight requires approval for the host fallback.
     sandboxReady = false
-    expect(await check(external, execution)).toBe(true)
-    approved = true
-    const result = shell.execute!(external, execution) as AsyncIterable<
-      { text: string }
-    >
-    let text = ''
-    for await (const output of result) text += output.text
-    expect(text).toContain(outside)
+    await expect(check({ ...external, cmd: 'cat fixture.key' }, execution)).rejects
+      .toThrow(
+        'The workspace filesystem sandbox is unavailable',
+      )
+    expect(await check(inWorkspace, execution)).toBe(false)
   } finally {
     server.stop(true)
     if (url === undefined) delete process.env.SIDECAR_URL

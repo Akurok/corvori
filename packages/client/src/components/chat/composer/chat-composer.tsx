@@ -1,3 +1,5 @@
+import { MessageSquareWarningIcon } from '@/components/ui/icons'
+import { useAccountId } from '@/hooks/account-scope'
 import { useInvertSend } from '@/hooks/chat'
 import { type ComposerFileBatch, useComposerAttachments } from '@/hooks/chat/composer-attachments'
 import { useComposerCloseGuard } from '@/hooks/chat/composer-close-guard'
@@ -12,10 +14,9 @@ import type { PendingMessage } from '@/lib/chat'
 import type { CommandAvailabilityContext, CommandDefinition } from '@/lib/chat/commands'
 import { commandRegistry } from '@/lib/chat/commands'
 import { pasteComposerShellText, serializeComposerContent } from '@/lib/chat/composer-content'
-import { handleSelectAllDelete } from '@/lib/editor-clear'
+import { getReplyTargets, setReplyTargets } from '@/lib/chat/reply-target-store'
 import { isCovered } from '@/lib/focus-return'
 import { toast } from '@/lib/notifications'
-import { pasteCollapsedText } from '@/lib/tiptap/paste'
 import { cn } from '@/lib/utils'
 import { ATTACHMENT_CLIP_MAX_BYTES, isAttachmentClip } from '@cv/core/attachment-embedding'
 import { shouldAttachTextPaste } from '@cv/core/attachments'
@@ -23,7 +24,6 @@ import { truncate } from '@cv/core/utils/strings'
 import type { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import type { ChatStatus } from 'ai'
-import { MessageSquareWarningIcon } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 
 import type { DropZoneHandle, InputGroupProps } from '../../ui'
@@ -132,6 +132,7 @@ export function ChatComposer({
   style,
   ...props
 }: ChatComposerProps) {
+  const userId = useAccountId()
   const shortcuts = useChatShortcuts()
   const invertSend = useInvertSend()
   const fullscreen = useFullscreenView(COMPOSER_FULLSCREEN_ID)
@@ -141,8 +142,17 @@ export function ChatComposer({
 
   const { compact, layout, toolbarRef } = useMeasuredComposerLayout()
   const attachments = useComposerAttachments({ draftKey, editorRef })
+  const [activeDraftKey, setActiveDraftKey] = useState(draftKey)
   const [hideAttachmentExit, setHideAttachmentExit] = useState(false)
   const [attachmentChoice, setAttachmentChoice] = useState<AttachmentChoice | null>(null)
+  if (activeDraftKey !== draftKey) {
+    setActiveDraftKey(draftKey)
+    if (hideAttachmentExit) setHideAttachmentExit(false)
+    if (attachmentChoice) setAttachmentChoice(null)
+  }
+  useEffect(() => {
+    recoveredMessage.current = null
+  }, [draftKey])
   const shares = useComposerSharePaste(draftKey, attachments.addSharedFiles)
   if (!allowAttachmentEmbedding && attachmentChoice) setAttachmentChoice(null)
 
@@ -155,12 +165,13 @@ export function ChatComposer({
   } = useComposerSubmission(draftKey, onSubmit)
 
   const {
-    caret,
+    activeMention,
     clearEditor,
+    commandText,
     handleEditorReady,
     handleSurfaceMouseDown,
+    hasText,
     isShellMode,
-    message,
     isReady,
     restorePendingMessage,
     setEditorText,
@@ -168,7 +179,12 @@ export function ChatComposer({
     draftKey,
     editorRef,
     inputRef,
-    onRestoreMessage: attachments.restoreAttachments,
+    onRestoreMessage: (pending) => {
+      attachments.restoreAttachments(pending)
+      if (draftKey && pending.replyQuotes) {
+        setReplyTargets(userId, draftKey, pending.replyQuotes)
+      }
+    },
     onTyping,
     canInsertStarter: attachments.isRestored && attachments.fileParts.length === 0,
     onAddFiles: () => dropZoneRef.current?.open(),
@@ -178,7 +194,7 @@ export function ChatComposer({
   })
 
   const isProcessing = status === 'submitted' || status === 'streaming'
-  const hasContent = message.trim().length > 0 || attachments.fileParts.length > 0
+  const hasContent = hasText || attachments.fileParts.length > 0
   useComposerCloseGuard(hasContent)
 
   useEffect(() => {
@@ -205,7 +221,9 @@ export function ChatComposer({
     ) return
     if (!isReady || !attachments.isRestored || sending) return
     recoveredMessage.current = failed.message
-    const canRestore = !hasContent && !failed.message.role && !failed.message.silent
+    const hasReply = Boolean(getReplyTargets(userId, draftKey))
+    const canRestore = !hasContent && !hasReply && !failed.message.role
+      && !failed.message.silent
     if (canRestore && restorePendingMessage(failed.message)) {
       discardFailed(failed.message)
     }
@@ -215,6 +233,8 @@ export function ChatComposer({
     attachments.isRestored,
     sending,
     hasContent,
+    userId,
+    draftKey,
     restorePendingMessage,
     discardFailed,
   ])
@@ -228,16 +248,16 @@ export function ChatComposer({
   const canContinue = canContinueAgent && !isStop
 
   const availableCommands = commandRegistry.list(commandAvailability)
-  const isCommandMode = message.startsWith('/')
+  const isCommandMode = commandText !== null
   const commandName = isCommandMode
-    ? (message.slice(1).split(/\s+/)[0] ?? '')
+    ? (commandText.slice(1).split(/\s+/)[0] ?? '')
     : ''
-  const isTypingCommandName = isCommandMode && !/\s/.test(message.slice(1))
+  const isTypingCommandName = isCommandMode && !/\s/.test(commandText.slice(1))
   const matchedCommand = isCommandMode
     ? commandRegistry.get(commandName, commandAvailability)
     : undefined
   const commandArgument = isCommandMode
-    ? message.slice(1).slice(commandName.length).trim()
+    ? commandText.slice(1).slice(commandName.length).trim()
     : ''
 
   // Shell command runs in the workspace instead of being sent as a message
@@ -247,11 +267,11 @@ export function ChatComposer({
     && attachmentChoice.draftKey === draftKey && !props.inert
   const sendBlocked = sendDisabled || shellBlocked || attachments.processing
   const mentions = useComposerMentions({
-    caret,
+    activeMention,
     editorRef,
     enabled: Boolean(fileIndex?.enabled) && !isCommandMode,
     fileIndex,
-    message,
+    resetKey: draftKey,
   })
 
   function handleSubmit(silent = false) {
@@ -270,7 +290,7 @@ export function ChatComposer({
 
     const editor = editorRef.current
     const pending: PendingMessage = {
-      content: editor ? serializeComposerContent(editor) : message,
+      content: editor ? serializeComposerContent(editor) : '',
       files: attachments.fileParts,
       originalFiles: attachments.originalFiles,
       pastedText: attachments.pastedText,
@@ -314,9 +334,12 @@ export function ChatComposer({
     if (allowAttachmentEmbedding && hasOversizedClip) {
       toast.info('Audio and video files over 10 MiB stay local.')
     }
-    void send(pending, {
+    const replyQuotes = getReplyTargets(userId, draftKey)
+    const snapshot = replyQuotes ? { ...pending, replyQuotes } : pending
+    void send(snapshot, {
       restoreWhenEmpty: restoreFailedDraft,
       clearDraft: () => {
+        if (draftKey && replyQuotes) setReplyTargets(userId, draftKey)
         if (pending.files.length) setHideAttachmentExit(true)
         clearComposer()
         attachments.resetAttachments()
@@ -328,7 +351,8 @@ export function ChatComposer({
           if (!sameDocument || attachments.getRevision() !== clearedAttachments) {
             return false
           }
-          return restorePendingMessage(pending)
+          if (getReplyTargets(userId, draftKey)) return false
+          return restorePendingMessage(snapshot)
         }
       },
     })
@@ -350,10 +374,10 @@ export function ChatComposer({
     setEditorText(`/${command.name} `)
   }
 
-  function handleEditorKeyDown(e: KeyboardEvent): boolean {
-    const editor = editorRef.current
-    if (editor && handleSelectAllDelete(editor.view, e)) return true
-
+  function handleEditorKeyDown(
+    e: KeyboardEvent,
+    onInterpreterEnter: () => boolean,
+  ): boolean {
     if (mentions.handleKey(e)) return true
 
     // Escape stops an in-flight or debouncing agent turn if not fullscreen
@@ -376,6 +400,8 @@ export function ChatComposer({
     }
 
     if (e.key !== 'Enter') return false
+
+    if (!isShellMode && onInterpreterEnter()) return true
 
     const modifier = e.ctrlKey || e.metaKey
 
@@ -430,12 +456,13 @@ export function ChatComposer({
       void attachments.addLargeTextPaste(text, position)
       return true
     }
-    const pastedSlashCommand = !message && text.startsWith('/')
+    const isEmptyDoc = editor ? !editor.state.doc.textContent : !hasText
+    const pastedSlashCommand = isEmptyDoc && text.startsWith('/')
     if (editor && !commandMode && !pastedSlashCommand) {
       if (shares.pasteShareLinks(editor, e, slice)) return true
     }
 
-    return editor ? pasteCollapsedText(editor, e) : false
+    return false
   }
 
   function handleFilePick(picked: ComposerFileBatch) {
@@ -557,11 +584,13 @@ export function ChatComposer({
             >
               <Suspense fallback={null}>
                 <ComposerEditor
+                  interpreter
                   placeholder={placeholder}
                   autoFocus={focusOnMount}
                   editorClassName='pt-2 pr-6! group-data-[fullscreen]/fullscreen:pr-0!'
                   onReady={handleEditorReady}
-                  handleKeyDown={(_view, event) => handleEditorKeyDown(event)}
+                  handleKeyDown={(_view, event, onInterpreterEnter) =>
+                    handleEditorKeyDown(event, onInterpreterEnter)}
                   handlePaste={(_view, event, slice) => handleEditorPaste(event, slice)}
                 />
               </Suspense>

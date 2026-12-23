@@ -30,6 +30,20 @@ export type MessageEditSelectionOptions = {
   viewportTop?: number
 }
 
+/** Captures the selected text in this message before the menu takes focus. */
+export function captureMessageTextRange(messageId: string): Range | undefined {
+  const selection = document.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return
+  const range = selection.getRangeAt(0)
+  if (!range.toString().trim()) return
+
+  const start = closestElement(range.startContainer, '[data-message-id]')
+  const end = closestElement(range.endContainer, '[data-message-id]')
+  if (start?.dataset.messageId === messageId && end?.dataset.messageId === messageId) {
+    return range.cloneRange()
+  }
+}
+
 export function captureMessageEditSelection(
   messageId: string,
   x: number,
@@ -58,7 +72,7 @@ export function messageEditSelectionOptions(
   )
 }
 
-const normalizeOffset = (s: string) =>
+export const normalizeSelectionText = (s: string) =>
   s
     .replace(/\s+/g, '')
     .replace(/[\u2018\u2019]/g, "'")
@@ -98,7 +112,7 @@ function textCaretOffset(caret: CaretPoint): number | undefined {
   } catch {
     return undefined
   }
-  return normalizeOffset(before.toString()).length
+  return normalizeSelectionText(before.toString()).length
 }
 
 function codeCaretFromPoint(
@@ -215,7 +229,7 @@ function carriedSelectionInContainer(
   }
 
   const selectedText = range.toString().trim()
-  const strippedText = normalizeOffset(selectedText)
+  const strippedText = normalizeSelectionText(selectedText)
   if (!strippedText) return null
 
   const before = document.createRange()
@@ -226,8 +240,8 @@ function carriedSelectionInContainer(
     return null
   }
 
-  const caretOffset = normalizeOffset(before.toString()).length
-  const containerText = normalizeOffset(container.textContent ?? '')
+  const caretOffset = normalizeSelectionText(before.toString()).length
+  const containerText = normalizeSelectionText(container.textContent ?? '')
   if (!containerText.includes(strippedText)) return null
 
   let occurrenceIndex = 0

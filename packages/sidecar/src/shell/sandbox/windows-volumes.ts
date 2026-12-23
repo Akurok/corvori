@@ -50,5 +50,7 @@ export async function mountedVolumes() {
   const denied = stdout.split(/\r?\n/).map((line) => line.trim()).filter(
     (line) => MOUNT_POINT_PATTERN.test(line),
   )
-  return { drives: await cached.ntfs, denied }
+  const drives = await cached.ntfs
+  const allowed = new Set(drives.map((drive) => drive.toUpperCase()))
+  return { drives, denied: denied.filter((path) => !allowed.has(path.toUpperCase())) }
 }

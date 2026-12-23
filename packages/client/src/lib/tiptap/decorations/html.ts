@@ -1,10 +1,12 @@
 import { renderSanitizedHtml } from '@/lib/markdown/html'
 import { findHtmlSpans, isWholeHtml } from '@/lib/markdown/html-scan'
+import { containsPreviewRow, hidePreviewRows, mapPreviewSpans, multilinePreviews, type PreviewRows } from '@/lib/tiptap/decorations/preview-lines'
+import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import type { SourceSpan } from '@/lib/tiptap/inline-source'
 import { sourceCodeRanges } from '@/lib/tiptap/source-context'
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
-import type { Selection } from '@tiptap/pm/state'
+import type { EditorState, Selection } from '@tiptap/pm/state'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
@@ -36,6 +38,26 @@ export const HtmlDecoration = Extension.create({
           apply: (tr, prev, _old, state) => {
             if (!tr.docChanged && !tr.selectionSet) return prev
 
+            if (tr.docChanged && tr.getMeta(sourcePresentation)) {
+              const { spans, boundaryInserted } = mapPreviewSpans(
+                prev.spans,
+                tr.mapping,
+              )
+              const revealSig = revealSignature(spans, state.selection)
+              if (revealSig === prev.revealSig && !boundaryInserted) {
+                return {
+                  spans,
+                  revealSig,
+                  decorations: prev.decorations.map(tr.mapping, tr.doc),
+                }
+              }
+              return {
+                spans,
+                revealSig,
+                decorations: buildDecorations(state.doc, spans, state.selection),
+              }
+            }
+
             // Re-walk the doc only when its content changed
             const spans = tr.docChanged ? collectSpans(state.doc) : prev.spans
             const revealSig = revealSignature(spans, state.selection)
@@ -56,17 +78,39 @@ export const HtmlDecoration = Extension.create({
   },
 })
 
-type Span = { from: number; to: number; html: string; block: boolean }
+type Span = {
+  from: number
+  to: number
+  html: string
+  block: boolean
+  rows?: PreviewRows['rows']
+}
+
+/** Whether vertical navigation should enter this preview's source. */
+export function isHtmlPreviewBlock(state: EditorState, pos: number): boolean {
+  const node = state.doc.nodeAt(pos)
+  if (!node?.isTextblock) return false
+  return htmlKey.getState(state)?.spans.some((span) =>
+    span.block && containsPreviewRow(span, pos, node.nodeSize)
+  ) ?? false
+}
+
+const hasHtmlTrigger = (text: string) => text.includes('<')
 
 /** Walks the doc for every HTML span, independent of the current selection. */
 function collectSpans(doc: Node): Span[] {
-  const spans: Span[] = []
-  const code = sourceCodeRanges(doc)
+  const multiline = multilinePreviews(doc, findHtmlSpans, hasHtmlTrigger)
+  const spans: Span[] = multiline.map((span) => ({ ...span, block: true }))
+  const rows = multiline.length
+    ? new Set(multiline.flatMap((span) => span.rows.map(({ pos }) => pos)))
+    : null
+  let code: SourceSpan[] | undefined
 
   doc.descendants((node, pos) => {
     // Skip HTML inside code blocks
     if (node.type.spec.code) return false
-    if (!node.isBlock || !node.inlineContent) return
+    if (!node.isBlock || !node.inlineContent || rows?.has(pos)) return
+    if (!hasHtmlTrigger(node.textContent)) return false
 
     // A block that is entirely one element renders as a block preview
     const text = node.textBetween(0, node.content.size, '\n', '\n')
@@ -80,6 +124,7 @@ function collectSpans(doc: Node): Span[] {
       return false
     }
 
+    code ??= sourceCodeRanges(doc)
     for (const segment of inlineSegments(node, pos, code)) {
       for (const span of findHtmlSpans(segment.text)) {
         spans.push({
@@ -159,8 +204,8 @@ function isRevealed(span: Span, selection: Selection): boolean {
 
 function revealSignature(spans: Span[], selection: Selection): string {
   let sig = ''
-  for (const span of spans) {
-    if (isRevealed(span, selection)) sig += `${span.from}:${span.to},`
+  for (let i = 0; i < spans.length; i++) {
+    if (isRevealed(spans[i], selection)) sig += `${i},`
   }
   return sig
 }
@@ -177,7 +222,10 @@ function buildDecorations(
     // be hidden behind an empty preview
     const html = renderSanitizedHtml(span.html)
     if (!html) continue
-    decorations.push(hideSource(span.from, span.to))
+    const first = span.rows?.[0]
+    const end = first ? first.pos + first.size - 1 : span.to
+    if (end > span.from) decorations.push(hideSource(span.from, end))
+    decorations.push(...hidePreviewRows(span.rows))
     decorations.push(renderWidget(span, html))
   }
   return DecorationSet.create(doc, decorations)
@@ -188,9 +236,10 @@ function hideSource(from: number, to: number): Decoration {
 }
 
 function renderWidget(span: Span, html: string): Decoration {
+  const length = span.to - span.from
   return Decoration.widget(
     span.from,
-    (view) => {
+    (view, getPos) => {
       const dom = document.createElement('span')
       dom.className = span.block
         ? 'html-preview html-preview-block'
@@ -200,15 +249,19 @@ function renderWidget(span: Span, html: string): Decoration {
       // Clicking the preview drops the caret into the span to edit its source
       dom.addEventListener('mousedown', (event) => {
         event.preventDefault()
+        const pos = getPos()
+        if (pos == null) return
+        const live = htmlKey.getState(view.state)?.spans.find((item) => item.from === pos)
+        const target = live?.to ?? Math.min(pos + length, view.state.doc.content.size)
         view.dispatch(
           view.state.tr.setSelection(
-            TextSelection.create(view.state.doc, span.to),
+            TextSelection.create(view.state.doc, target),
           ),
         )
         view.focus()
       })
       return dom
     },
-    { side: -1, key: `${span.from}:${span.html}`, ignoreSelection: true },
+    { side: -1, key: `${span.block ? 'b' : 'i'}:${span.html}`, ignoreSelection: true },
   )
 }

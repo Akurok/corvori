@@ -1,8 +1,6 @@
 import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
-import {
-  type MessagePlacement,
-  messagePosition,
-} from '@cv/core/message-position'
+import { type MessagePlacement, messagePosition } from '@cv/core/message-position'
+import { preservePlanPresentationParts } from '@cv/core/utils/presented-plan'
 import { splitParts } from '@cv/core/utils/size'
 
 import type { Doc, Id } from '../_generated/dataModel'
@@ -10,23 +8,19 @@ import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { error } from '../errors'
 import type { TokenUsage } from '../validators/providers'
 import { assertPartsCap, assertSegmentFits } from './caps'
-import {
-  canGenerateLinkPreviews,
-  deleteLinkPreviewImages,
-  reconcileLinkPreviews,
-} from './linkPreviews/records'
+import { insertQuoteLinks } from './chat/quoteLinks'
+import { EMPTY_TRANSCRIPT_PARTS_SIZE, transcriptSegmentSize } from './chat/transcriptParts'
+import { canGenerateLinkPreviews, deleteLinkPreviewImages, reconcileLinkPreviews } from './linkPreviews/records'
 import { removeForMessage as removeMcpOperations } from './mcp/operations/records'
-import {
-  isContextEligible,
-  replaceEvaluationPlaceholders,
-  searchTextFromParts,
-} from './messages'
+import { isContextEligible, replaceEvaluationPlaceholders, searchTextFromParts } from './messages'
+import { removePresentationParts } from './planPresentationParts'
 import { releaseEvaluation } from './promptEvaluation/records'
 import { resolveAuthor } from './session/authorProfiles'
 import { advanceCompletedHistoryRevision } from './session/state'
 import { removeDeliveriesForMessage } from './shell/outputDeliveries'
 import { removeShellReferences } from './shell/references'
-import { collectToolOutputStorageIds } from './stream/toolOutput'
+import { clearStreamDeltas, hydrateSegmentDeltas } from './stream/deltas'
+import { collectToolOutputStorageIds, retainedMemorySnapshots } from './stream/toolOutput'
 import { removeExecResultsForMessage } from './workspaceExec/resultRecords'
 import { preserveStoredExecResults } from './workspaceExec/resultRefs'
 
@@ -45,6 +39,7 @@ type InsertMessageFields = {
   hidden?: boolean
   extra?: Doc<'messages'>['extra']
   replyTo?: Doc<'messages'>['replyTo']
+  replyQuotes?: Doc<'messages'>['replyQuotes']
   summaryBoundaryCreationTime?: number
   /** Bulk copies keep saved text without looking up its links. */
   skipLinkPreviews?: boolean
@@ -73,8 +68,7 @@ export function getSegmentRow(
       q
         .eq('messageId', messageId)
         .eq('version', version)
-        .eq('segmentIndex', segmentIndex),
-    )
+        .eq('segmentIndex', segmentIndex))
     .unique()
 }
 
@@ -94,13 +88,20 @@ export function queryMessageSegments(
 ) {
   return ctx.db
     .query('messageContents')
-    .withIndex('by_messageId_version_segment', (q) =>
-      q.eq('messageId', messageId).eq('version', version),
-    )
+    .withIndex('by_messageId_version_segment',
+      (q) => q.eq('messageId', messageId).eq('version', version))
 }
 
-export function listSelectedSegments(ctx: QueryCtx, message: Doc<'messages'>) {
-  return listSegments(ctx, message._id, message.selectedVersion)
+export async function listSelectedSegments(
+  ctx: QueryCtx,
+  message: Doc<'messages'>,
+) {
+  const segments = await listSegments(ctx, message._id, message.selectedVersion)
+  if (message.status !== 'processing' || segments.length === 0) return segments
+  const tail = segments[segments.length - 1]
+  const hydrated = await hydrateSegmentDeltas(ctx, tail)
+  if (!hydrated || hydrated === tail) return segments
+  return [...segments.slice(0, -1), hydrated]
 }
 
 /** Stable rows before a processing message's mutable tail. */
@@ -115,8 +116,7 @@ export function listSegmentsBefore(
       q
         .eq('messageId', message._id)
         .eq('version', message.selectedVersion)
-        .lt('segmentIndex', segmentIndex),
-    )
+        .lt('segmentIndex', segmentIndex))
     .collect()
 }
 
@@ -124,9 +124,8 @@ export function listSegmentsBefore(
 export function getActiveSegmentRow(ctx: QueryCtx, message: Doc<'messages'>) {
   return ctx.db
     .query('messageContents')
-    .withIndex('by_messageId_version_segment', (q) =>
-      q.eq('messageId', message._id).eq('version', message.selectedVersion),
-    )
+    .withIndex('by_messageId_version_segment',
+      (q) => q.eq('messageId', message._id).eq('version', message.selectedVersion))
     .order('desc')
     .first()
 }
@@ -135,9 +134,7 @@ export function getActiveSegmentRow(ctx: QueryCtx, message: Doc<'messages'>) {
 export function listAllRows(ctx: QueryCtx, messageId: Id<'messages'>) {
   return ctx.db
     .query('messageContents')
-    .withIndex('by_messageId_version_segment', (q) =>
-      q.eq('messageId', messageId),
-    )
+    .withIndex('by_messageId_version_segment', (q) => q.eq('messageId', messageId))
     .collect()
 }
 
@@ -150,25 +147,32 @@ export async function listVersionHeads(
     Array.from({ length: message.versionCount }, (_, index) =>
       ctx.db
         .query('messageContents')
-        .withIndex('by_messageId_version_segment', (q) =>
-          q.eq('messageId', message._id).eq('version', index + 1),
-        )
-        .first(),
-    ),
+        .withIndex('by_messageId_version_segment',
+          (q) => q.eq('messageId', message._id).eq('version', index + 1))
+        .first()),
   )
   return heads.filter((row) => row !== null)
 }
 
-/** The segment row a stream is writing to (falls back to the active one). */
+/** The raw segment row a stream writes to without folding pending deltas. */
+export async function getRawProcessingSegmentRow(
+  ctx: QueryCtx,
+  stream: Doc<'streams'>,
+) {
+  if (stream.state.processingContentId) {
+    return ctx.db.get(stream.state.processingContentId)
+  }
+  if (!stream.state.processingMessageId) return null
+  const message = await ctx.db.get(stream.state.processingMessageId)
+  return message ? getActiveSegmentRow(ctx, message) : null
+}
+
+/** The segment row a stream is writing to, with pending deltas folded in. */
 export async function getProcessingSegmentRow(
   ctx: QueryCtx,
   stream: Doc<'streams'>,
 ) {
-  if (stream.state.processingContentId)
-    return ctx.db.get(stream.state.processingContentId)
-  if (!stream.state.processingMessageId) return null
-  const message = await ctx.db.get(stream.state.processingMessageId)
-  return message ? getActiveSegmentRow(ctx, message) : null
+  return hydrateSegmentDeltas(ctx, await getRawProcessingSegmentRow(ctx, stream))
 }
 
 export async function withParts(
@@ -225,6 +229,7 @@ export async function insertMessage(
   })
   const message = await ctx.db.get(messageId)
   if (!message) error('Message missing after insertion', 500)
+  if (message.replyQuotes) await insertQuoteLinks(ctx, message)
 
   await ctx.db.patch(messageId, {
     position: messagePosition(message, placement),
@@ -280,12 +285,16 @@ async function insertSegment(
     version: 1,
     segmentIndex,
     parts,
+    ...(fields.status !== 'processing' && {
+      transcriptSizeBytes: transcriptSegmentSize({ parts }),
+    }),
     metadata: segmentIndex === 0 ? fields.metadata : undefined,
     // Hidden messages must not surface in message search
     searchText: fields.hidden ? undefined : searchTextFromParts(parts),
   })
-  if (generatePreviews)
+  if (generatePreviews) {
     await reconcileLinkPreviews(ctx, { _id: contentId }, parts)
+  }
   return contentId
 }
 
@@ -308,6 +317,7 @@ export async function addVersion(
     version,
     segmentIndex: 0,
     parts,
+    transcriptSizeBytes: transcriptSegmentSize({ parts }),
     searchText: searchTextFromParts(parts),
   })
 
@@ -336,6 +346,7 @@ export async function appendSegment(
     version: activeRow.version,
     segmentIndex,
     parts: [],
+    transcriptSizeBytes: EMPTY_TRANSCRIPT_PARTS_SIZE,
   })
   await ctx.db.patch(activeRow.messageId, { activeSegmentIndex: segmentIndex })
   return contentId
@@ -349,7 +360,11 @@ export async function patchSegmentParts(
   parts: unknown[],
 ) {
   parts = preserveStoredExecResults(row.parts, parts)
-  await ctx.db.patch(row._id, { parts })
+  parts = preservePlanPresentationParts(row.parts, parts)
+  await Promise.all([
+    ctx.db.patch(row._id, { parts, transcriptSizeBytes: undefined }),
+    clearStreamDeltas(ctx, row._id),
+  ])
   const contextEligible = row.segmentIndex > 0 || isContextEligible(parts)
   const message = await ctx.db.get(messageId)
   if (!message) return
@@ -357,11 +372,12 @@ export async function patchSegmentParts(
     await ctx.db.patch(messageId, { contextEligible })
   }
   if (message.status !== 'done') return
-  if (canGenerateLinkPreviews(message))
+  if (canGenerateLinkPreviews(message)) {
     await reconcileLinkPreviews(ctx, row, parts)
+  }
   if (
-    row.version === message.selectedVersion ||
-    message.contextEligible !== contextEligible
+    row.version === message.selectedVersion
+    || message.contextEligible !== contextEligible
   ) {
     await invalidatePartsChange(ctx, message, contextEligible)
   }
@@ -386,11 +402,18 @@ export async function sealSegment(
   metadata?: Doc<'messages'>['metadata'],
 ) {
   parts = preserveStoredExecResults(row.parts, parts)
-  await ctx.db.patch(row._id, {
-    parts,
-    searchText: searchTextFromParts(parts),
-    metadata,
-  })
+  parts = preservePlanPresentationParts(row.parts, parts)
+  const memorySnapshots = retainedMemorySnapshots(row.memorySnapshots, parts)
+  await Promise.all([
+    ctx.db.patch(row._id, {
+      parts,
+      transcriptSizeBytes: transcriptSegmentSize({ parts, memorySnapshots }),
+      memorySnapshots,
+      searchText: searchTextFromParts(parts),
+      metadata,
+    }),
+    clearStreamDeltas(ctx, row._id),
+  ])
 }
 
 type FinalizeTurnArgs = {
@@ -433,8 +456,10 @@ export async function reconcileFinishedLinkPreviews(
   segments?: Doc<'messageContents'>[],
 ) {
   if (!canGenerateLinkPreviews(message)) return
-  for (const segment of segments ??
-    (await listSelectedSegments(ctx, message))) {
+  for (
+    const segment of segments
+      ?? (await listSelectedSegments(ctx, message))
+  ) {
     await reconcileLinkPreviews(ctx, segment, segment.parts)
   }
 }
@@ -474,12 +499,17 @@ export async function replaceSelectedContent(
   await removeDeliveriesForMessage(ctx, message._id, message.selectedVersion)
 
   await releaseEvaluation(ctx, head.promptEvaluationId)
-  await ctx.db.patch(head._id, {
-    promptEvaluationId: undefined,
-    segmentIndex: 0,
-    parts,
-    searchText: searchTextFromParts(parts),
-  })
+  await Promise.all([
+    ctx.db.patch(head._id, {
+      promptEvaluationId: undefined,
+      memorySnapshots: undefined,
+      segmentIndex: 0,
+      parts,
+      transcriptSizeBytes: transcriptSegmentSize({ parts }),
+      searchText: searchTextFromParts(parts),
+    }),
+    clearStreamDeltas(ctx, head._id),
+  ])
   const collapsed = segments.slice(1)
   const generatePreviews = canGenerateLinkPreviews(message)
 
@@ -489,6 +519,7 @@ export async function replaceSelectedContent(
   for (const row of collapsed) {
     await releaseEvaluation(ctx, row.promptEvaluationId)
     if (!generatePreviews) await deleteLinkPreviewImages(ctx, row)
+    await clearStreamDeltas(ctx, row._id)
     await ctx.db.delete(row._id)
   }
 
@@ -505,24 +536,32 @@ export async function setSegmentParts(
   parts: unknown[],
   evaluationId?: Id<'promptEvaluations'>,
 ) {
-  if (row.promptEvaluationId && !evaluationId)
+  if (row.promptEvaluationId && !evaluationId) {
     parts = replaceEvaluationPlaceholders(parts, 'Prompt evaluation stopped')
+  }
   assertSegmentFits(parts)
 
-  if (row.promptEvaluationId !== evaluationId)
+  if (row.promptEvaluationId !== evaluationId) {
     await releaseEvaluation(ctx, row.promptEvaluationId)
+  }
 
-  await ctx.db.patch(row._id, {
-    parts,
-    searchText: message.hidden ? undefined : searchTextFromParts(parts),
-    promptEvaluationId: evaluationId,
-  })
+  const memorySnapshots = retainedMemorySnapshots(row.memorySnapshots, parts)
+  await Promise.all([
+    ctx.db.patch(row._id, {
+      parts,
+      transcriptSizeBytes: transcriptSegmentSize({ parts, memorySnapshots }),
+      memorySnapshots,
+      searchText: message.hidden ? undefined : searchTextFromParts(parts),
+      promptEvaluationId: evaluationId,
+    }),
+    clearStreamDeltas(ctx, row._id),
+  ])
 
-  const status =
-    row.version === message.selectedVersion ? message.status : 'done'
+  const status = row.version === message.selectedVersion ? message.status : 'done'
 
-  if (canGenerateLinkPreviews({ ...message, status }))
+  if (canGenerateLinkPreviews({ ...message, status })) {
     await reconcileLinkPreviews(ctx, row, parts)
+  }
 
   if (row.version !== message.selectedVersion) return
 
@@ -561,12 +600,15 @@ export async function deleteVersions(
   await removeMcpOperations(ctx, messageId)
   await removeExecResultsForMessage(ctx, messageId)
   const rows = await listAllRows(ctx, messageId)
+  const message = await ctx.db.get(messageId)
   for (const row of rows) {
+    if (message) await removePresentationParts(ctx, message, row.parts)
     await releaseEvaluation(ctx, row.promptEvaluationId)
     await deleteLinkPreviewImages(ctx, row)
     for (const storageId of collectToolOutputStorageIds(row.parts)) {
       await ctx.storage.delete(storageId).catch(() => {})
     }
+    await clearStreamDeltas(ctx, row._id)
     await ctx.db.delete(row._id)
   }
 }
@@ -580,6 +622,8 @@ export function mergeSegmentMetadata(
   let warnings: string[] | undefined
   let usage: TokenUsage | undefined
   let errorMessage: string | undefined
+  let recalledMemories: NonNullable<Doc<'messages'>['metadata']>['recalledMemories']
+  let replayRecalledMemories: true | undefined
 
   for (const { metadata } of rows) {
     if (!metadata) continue
@@ -593,10 +637,22 @@ export function mergeSegmentMetadata(
       warnings = [...new Set([...(warnings ?? []), ...metadata.warnings])]
     }
     if (metadata.usage !== undefined) usage = metadata.usage
+    if (!recalledMemories && metadata.recalledMemories) {
+      recalledMemories = metadata.recalledMemories
+      replayRecalledMemories = metadata.replayRecalledMemories
+    }
     if (metadata.error !== undefined) errorMessage = metadata.error
   }
 
-  const merged = { duration, toolErrors, warnings, usage, error: errorMessage }
+  const merged = {
+    ...(recalledMemories && { recalledMemories }),
+    ...(replayRecalledMemories && { replayRecalledMemories }),
+    duration,
+    toolErrors,
+    warnings,
+    usage,
+    error: errorMessage,
+  }
   return Object.values(merged).some((value) => value !== undefined)
     ? merged
     : undefined

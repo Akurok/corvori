@@ -3,7 +3,6 @@ import type { MutationCtx } from '../../_generated/server'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { latestAttachmentSend } from '../chat/attachmentSendRecords'
 import { resolveStreamSender } from '../chat/identities'
-import { injectModeNote } from '../chat/notes'
 import { injectDueReminders } from '../chat/reminders'
 import { getProcessingSegmentRow, insertMessage } from '../messageContents'
 import {
@@ -126,9 +125,6 @@ export async function claimFreshTurn(ctx: MutationCtx, stream: Doc<'streams'>) {
   if (stream.command.kind === 'invoke') {
     const session = await ctx.db.get(stream.sessionId)
     if (session) {
-      // Catch up a mode change nothing has announced yet (session created in
-      // plan mode, inherited by a sub-agent, flipped by an approved tool call)
-      await injectModeNote(ctx, session, stream.invokedBy)
       // Inject due reminders to include them in the next turn's context
       await injectDueReminders(ctx, session, stream.invokedBy)
     }

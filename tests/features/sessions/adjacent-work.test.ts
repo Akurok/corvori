@@ -25,8 +25,7 @@ type Options = {
 }
 
 function transcript(messages: UIMessage[], options: Options = {}) {
-  const getMessage = (id: string) =>
-    messages.find((msg) => msg.id === id) ?? null
+  const getMessage = (id: string) => messages.find((msg) => msg.id === id) ?? null
   const getMetadata = (id: string) => options.records?.[id] ?? agent
   const rows = buildRows(
     messages.map(({ id }) => id),
@@ -60,8 +59,8 @@ test('counts repeated call IDs per message and seeks to each original child', ()
   })
   expect(works).toHaveLength(1)
   const [summary] = works
-  expect(summary.combined?.summary).toEqual({
-    label: 'Ran 2 commands, thought for 5.9s',
+  expect(summary.combined?.summary).toMatchObject({
+    label: 'Ran 2 commands',
     running: true,
   })
   const open = project(new Set([summary.work.id]))
@@ -101,7 +100,7 @@ test('preserves expanded work as history loads and the continuation streams', ()
       .project(open)
       .filter((row) => row.kind === 'group')
       .map((row) => row.messageId),
-  ).toEqual(['first', 'second', 'last', 'last'])
+  ).toEqual(['first', 'second', 'last'])
   const split = transcript(
     [{ ...first, parts: [...first.parts, text()] }, second],
     { resolveWorkId },

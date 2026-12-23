@@ -1,11 +1,5 @@
 /// <reference types="bun-types" />
-import {
-  dropShellJob,
-  findShellJob,
-  getShellJobs,
-  retainShellJobs,
-  subscribeToShellJobs,
-} from '@/lib/chat/shell-jobs-store'
+import { dropShellJob, findShellJob, getShellJobs, retainShellJobs, retainShellPolling, subscribeToShellJobs } from '@/lib/chat/shell-jobs-store'
 import type { ShellJobSummary } from '@cv/core/types/tools'
 import { beforeEach, describe, expect, test } from 'bun:test'
 
@@ -114,6 +108,52 @@ describe('shell jobs store', () => {
     await settle()
 
     expect(getShellJobs().map((entry) => entry.jobId)).toEqual(['shell-9'])
+  })
+
+  test('passive consumer wakes up when active polling demand starts', async () => {
+    const source = recorder([])
+    const stop = retainShellJobs('session-idle', source.list, { active: false })
+    release.push(stop)
+    await settle()
+    expect(source.calls()).toBe(1)
+
+    const stopPolling = retainShellPolling('session-idle')
+    release.push(stopPolling)
+    await settle()
+    expect(source.calls()).toBe(2)
+  })
+
+  test('pauses polling while document is hidden and resumes on visibilitychange', async () => {
+    const originalDoc = globalThis.document
+    let visibilityState: DocumentVisibilityState = 'hidden'
+    const listeners = new Set<() => void>()
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        get visibilityState() {
+          return visibilityState
+        },
+        addEventListener: (_event: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_event: string, fn: () => void) => listeners.delete(fn),
+      },
+    })
+
+    try {
+      const source = recorder([job()])
+      retain('session-vis', source)
+      await settle()
+      expect(source.calls()).toBe(0)
+
+      visibilityState = 'visible'
+      listeners.forEach((fn) => fn())
+      await settle()
+      expect(source.calls()).toBe(1)
+    } finally {
+      Object.defineProperty(globalThis, 'document', {
+        configurable: true,
+        value: originalDoc,
+      })
+    }
   })
 })
 

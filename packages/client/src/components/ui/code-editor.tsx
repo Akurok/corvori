@@ -1,11 +1,7 @@
-import {
-  type CompletionSource,
-  useCodeCompletion,
-} from '@/hooks/code-completion'
+import { type CompletionSource, useCodeCompletion } from '@/hooks/code-completion'
 import { javascriptSource } from '@/lib/completion/javascript-source'
 import { handleSelectAllDelete } from '@/lib/editor-clear'
-import { getHighlighter } from '@/lib/shiki/core'
-import { theme, themeName } from '@/lib/shiki/theme'
+import { themeName } from '@/lib/shiki/theme'
 import { CodeEdit } from '@/lib/tiptap/extensions/code-edit'
 import { RevealInsert } from '@/lib/tiptap/extensions/reveal-insert'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
@@ -17,7 +13,7 @@ import { Placeholder } from '@tiptap/extension-placeholder'
 import type { Editor } from '@tiptap/react'
 import { useEditor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
-import { type VariantProps, cva } from 'class-variance-authority'
+import { cva, type VariantProps } from 'class-variance-authority'
 import type { MouseEvent } from 'react'
 import { useEffect, useMemo, useRef } from 'react'
 
@@ -31,8 +27,7 @@ export const codeEditorVariants = cva(
     variants: {
       variant: {
         default: null,
-        outline:
-          'focus-within:border-ring focus-within:ring-ring focus-within:ring-1',
+        outline: 'focus-within:border-ring focus-within:ring-ring focus-within:ring-1',
       },
     },
     defaultVariants: {
@@ -92,9 +87,9 @@ export function CodeEditor({
       CodeDocument,
       CodeBlockShiki.configure({
         themes: { light: themeName, dark: themeName },
-        customThemes: [theme],
-        highlighter: getHighlighter(),
+        highlighter: () => import('@/lib/shiki/core').then((mod) => mod.getHighlighter()),
         defaultLanguage: language,
+        exitOnArrowUp: false,
         exitOnArrowDown: false,
         exitOnTripleEnter: false,
         debounce: 60,
@@ -106,7 +101,6 @@ export function CodeEditor({
       SnippetStops,
       // CodeEdit already handles Tab, this guards odd selection states
       TabIndent,
-      // Mutually exclusive with the gutter (shared pre::before pseudo-element)
       ...(placeholder && !lineNumbers
         ? [Placeholder.configure({ placeholder })]
         : []),
@@ -162,7 +156,7 @@ export function CodeEditor({
   return (
     <FullscreenEditor id={fullscreenId}>
       <div
-        data-slot="code-editor-wrapper"
+        data-slot='code-editor-wrapper'
         className={cn(
           codeEditorVariants({ variant }),
           className,
@@ -171,7 +165,7 @@ export function CodeEditor({
         onMouseDown={focusEditor}
       >
         <EditorScrollArea
-          className="flex"
+          className='flex'
           editor={editor}
           toolbar={<FullscreenEditor.Toolbar />}
         />

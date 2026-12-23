@@ -1,10 +1,5 @@
 import type { WindowVirtualizerHandle } from 'virtua'
-import {
-  ACTION_ITEMS_LENGTH_CHANGE,
-  createListLayout,
-  createVirtualStore,
-  createWindowDriver,
-} from 'virtua/unstable_core'
+import { ACTION_ITEMS_LENGTH_CHANGE, createListLayout, createVirtualStore, createWindowDriver } from 'virtua/unstable_core'
 
 import type { RowTransition } from './row-expansion-state'
 import type { MessageRow } from './rows'
@@ -127,8 +122,12 @@ export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
     return layout.$getRange(Math.max(0, start), end)
   }
 
-  function visibleIndices(rows: readonly LayoutRow[], viewportStart?: number) {
-    const viewportSize = store.$getViewportSize()
+  function visibleIndices(
+    rows: readonly LayoutRow[],
+    viewportStart?: number,
+    viewportSizeOverride?: number,
+  ) {
+    const viewportSize = viewportSizeOverride ?? store.$getViewportSize()
     const [start, end] = viewportStart === undefined
       ? store.$getRange(TRANSCRIPT_OVERSCAN)
       : viewportRange(viewportStart, viewportSize)
@@ -226,8 +225,9 @@ function rebuildLayout(
   estimate: number | undefined,
   estimating: boolean,
 ): ListLayout {
-  if (!estimating)
+  if (!estimating) {
     return createListLayout(sizes.length, estimate, [sizes, estimate])
+  }
 
   // Retain the accumulated measurements while Virtua is still estimating.
   const layout: ListLayout = createListLayout(sizes.length, undefined, [
@@ -254,8 +254,9 @@ function needsReconciliation(
   previous: readonly LayoutRow[],
   next: readonly LayoutRow[],
 ) {
-  const [shorter, longer] =
-    previous.length <= next.length ? [previous, next] : [next, previous]
+  const [shorter, longer] = previous.length <= next.length
+    ? [previous, next]
+    : [next, previous]
   const sharedPrefix = shorter.every(
     (row, index) => row.key === longer[index]!.key,
   )

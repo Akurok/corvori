@@ -12,9 +12,9 @@ test.each(['agent_1', 'agent_2', undefined])(
       scheduler: { runAfter: async () => null },
       db: {
         get: async () => ({ _id: 'agent_1', ownerId: 'owner_1' }),
-        query: () => ({
+        query: (table: string) => ({
           withIndex: () => ({
-            unique: async () => settings,
+            unique: async () => (table === 'settings' ? settings : null),
             collect: async () => [],
             order: () => ({ collect: async () => [] }),
           }),
@@ -33,11 +33,11 @@ test.each(['agent_1', 'agent_2', undefined])(
     expect(patches).toEqual(
       recentAgentId === 'agent_1'
         ? [
-            {
-              id: 'settings_1',
-              patch: { recentAgentId: undefined },
-            },
-          ]
+          {
+            id: 'settings_1',
+            patch: { recentAgentId: undefined },
+          },
+        ]
         : [],
     )
     expect(deleted).toEqual(['agent_1'])

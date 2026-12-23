@@ -1,15 +1,19 @@
+import { replyQuotesFor } from '@cv/core/reply-quote'
+
 import type { Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import { type AuthMutationCtx } from '../../functions'
 import * as Attachments from '../attachments/files'
+import { replaceReplyQuotes } from '../chat/quoteLinks'
 import { remapReplyQuote } from '../chat/replies'
 import { insertMessage, withParts } from '../messageContents'
 import { finalizeMessageParts, notACommandChip } from '../messages'
+import { copyPresentationParts } from '../planPresentationParts'
 import { getBySession as getPlan, upsert as upsertPlan } from '../plans'
 import { portableContextExtra } from '../stream/contextNotes'
 import { duplicateAuthorProfiles } from './authorProfileLifecycle'
 import { assertSessionsIdle, sessionFamilies } from './folderTransitionSessions'
-import { getActiveStream, requireOwner } from './memberships'
+import { getActiveStream, grantMembership, requireOwner } from './memberships'
 import { getState, patchState } from './state'
 
 /**
@@ -46,8 +50,8 @@ export async function duplicate(
   }
 
   const now = Date.now()
-  const baseTitle =
-    title?.trim() || session.title || session.firstMessagePreview || 'New chat'
+  const baseTitle = title?.trim() || session.title || session.firstMessagePreview
+    || 'New chat'
   const newTitle = `${baseTitle} (copy)`
 
   const newSessionId = await ctx.db.insert('sessions', {
@@ -59,8 +63,6 @@ export async function duplicate(
     ...(session.model ? { model: session.model } : {}),
     reasoningEffort: session.reasoningEffort,
     mode: session.mode,
-    announcedMode: session.announcedMode,
-    modeNotePendingSend: session.modeNotePendingSend,
     // A copy starts enabled even when its source was disabled
     settings: session.settings
       ? { ...session.settings, disabled: undefined }
@@ -70,7 +72,7 @@ export async function duplicate(
     firstMessagePreview: session.firstMessagePreview,
   })
 
-  await ctx.db.insert('userSessions', {
+  await grantMembership(ctx, {
     sessionId: newSessionId,
     userId: ctx.userId,
     role: 'owner',
@@ -162,8 +164,8 @@ export async function duplicate(
       attachmentMap,
     )
 
-    const quote = await remapReplyQuote(ctx, message.replyTo, messageIdMap)
     const extra = portableContextExtra(message)
+    const plans = await copyPresentationParts(ctx, message, newSessionId, parts)
     const { messageId } = await insertMessage(
       ctx,
       {
@@ -175,16 +177,28 @@ export async function duplicate(
         status: 'done',
         skipLinkPreviews: true,
         hidden: message.hidden,
-        extra:
-          extra && 'event' in extra && extra.participant
-            ? { ...extra, participant: remapSender(extra.participant) }
-            : extra,
-        replyTo: quote && { ...quote, sender: remapSender(quote.sender) },
+        extra: extra && 'event' in extra && extra.participant
+          ? { ...extra, participant: remapSender(extra.participant) }
+          : extra,
         metadata: message.metadata,
       },
-      finalizeMessageParts(parts),
+      finalizeMessageParts(plans.parts),
     )
+    for (const id of plans.copied) await ctx.db.patch(id, { messageId })
     messageIdMap.set(message._id, messageId)
+  }
+
+  for (const message of copied) {
+    const quotes = replyQuotesFor(message)
+    if (!quotes.length) continue
+    const mapped = await Promise.all(quotes.map(async (quote) => ({
+      ...await remapReplyQuote(ctx, quote, messageIdMap),
+      sender: remapSender(quote.sender),
+    })))
+    await replaceReplyQuotes(ctx, {
+      _id: messageIdMap.get(message._id)!,
+      sessionId: newSessionId,
+    }, mapped)
   }
 
   for (const [oldId, newId] of messageIdMap) {

@@ -20,7 +20,7 @@ export function isWorkerAction(
     typeof action.userId === 'string' &&
     action.userId.length > 0 &&
     typeof action.notificationId === 'string' &&
-    ['read', 'show', 'allow', 'allow-session', 'deny'].includes(action.action)
+    (action.action === 'read' || action.action === 'show')
   )
 }
 

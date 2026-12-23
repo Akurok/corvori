@@ -28,6 +28,16 @@ const messageFields = {
   metadata: v.optional(messageMetaValidator),
 }
 
+const archiveQuoteValidator = v.object({
+  authorKey: v.string(),
+  senderName: v.union(v.string(), v.null()),
+  text: v.string(),
+  plainText: v.optional(v.literal(true)),
+  rendered: v.optional(v.literal(true)),
+  targetIndex: v.optional(v.number()),
+  targetPartIndex: v.optional(v.number()),
+})
+
 export const legacySessionArchiveValidator = v.object({
   version: v.literal(1),
   exportedAt: v.number(),
@@ -62,15 +72,8 @@ export const currentSessionArchiveValidator = v.object({
         ...messageFields,
         authorKey: v.string(),
         senderName: v.optional(v.union(v.string(), v.null())),
-        replyTo: v.optional(
-          v.object({
-            authorKey: v.string(),
-            senderName: v.union(v.string(), v.null()),
-            text: v.string(),
-            rendered: v.optional(v.literal(true)),
-            targetIndex: v.optional(v.number()),
-          }),
-        ),
+        replyTo: v.optional(archiveQuoteValidator),
+        replyQuotes: v.optional(v.array(archiveQuoteValidator)),
       }),
     ),
   }),

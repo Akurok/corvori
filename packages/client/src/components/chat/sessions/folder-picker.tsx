@@ -1,4 +1,4 @@
-import { type IconName, IconSvg } from '@/components/icon-picker/icon-picker'
+import { IconSvg } from '@/components/icon-picker'
 import { Combobox } from '@/components/ui/combobox'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { usePageShrink } from '@/hooks/chat/page-shrink'
@@ -7,14 +7,14 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { FolderView } from '@cv/convex/model/session/types'
 import { usePaginatedQuery, useQuery } from 'convex-helpers/react/cache/hooks'
-import { FolderIcon, XIcon } from 'lucide-react'
+import { FolderIcon, XIcon } from '@/components/ui/icons'
 import { useEffect, useRef, useState } from 'react'
 
 import { PaginationButtons } from './pagination-buttons'
 
 export function FolderIconView({ icon }: { icon?: string }) {
   return icon ? (
-    <IconSvg name={icon as IconName} className="size-4 shrink-0" />
+    <IconSvg name={icon} className="size-4 shrink-0" />
   ) : (
     <FolderIcon className="size-4 shrink-0" />
   )

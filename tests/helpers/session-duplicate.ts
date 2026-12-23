@@ -13,14 +13,17 @@ export function makeCtx() {
   const tables: Record<string, Row[]> = {
     sessions: [],
     sessionFolders: [],
+    sessionMembers: [],
     userSessions: [],
     sessionAgents: [],
     sessionAuthors: [],
     sessionProfiles: [],
+    displayProfiles: [],
     plans: [],
     sessionState: [],
     messages: [],
     messageContents: [],
+    streamDeltas: [],
     attachments: [],
     attachmentFiles: [],
     streams: [],
@@ -53,7 +56,7 @@ export function makeCtx() {
       },
       delete: async (id: string) => {
         const table = Object.entries(tables).find(([, rows]) =>
-          rows.some((row) => row._id === id),
+          rows.some((row) => row._id === id)
         )
         if (!table) return
         tables[table[0]] = table[1].filter((row) => row._id !== id)
@@ -78,8 +81,8 @@ export function makeCtx() {
                 // `undefined` eq matches absent fields, like real indexes
                 value === undefined
                   ? row[key] === undefined
-                  : row[key] === value,
-              ),
+                  : row[key] === value
+              )
             )
 
             const applyFilter = (fn: (q: unknown) => boolean) =>
@@ -88,13 +91,13 @@ export function makeCtx() {
                   field: (f: string) => row[f],
                   eq: (a: unknown, b: unknown) => a === b,
                   neq: (a: unknown, b: unknown) => a !== b,
-                }),
+                })
               )
             const sortBySegment = (rows: Row[], direction: string) =>
               [...rows].sort((a, b) =>
                 direction === 'desc'
                   ? (b.segmentIndex as number) - (a.segmentIndex as number)
-                  : (a.segmentIndex as number) - (b.segmentIndex as number),
+                  : (a.segmentIndex as number) - (b.segmentIndex as number)
               )
 
             let rows = indexed

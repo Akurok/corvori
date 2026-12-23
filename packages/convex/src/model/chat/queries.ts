@@ -1,11 +1,8 @@
-import {
-  MESSAGE_WINDOW_BUDGET_BYTES,
-  MESSAGE_WINDOW_MAX_ROWS,
-} from '@cv/core/const'
+import { MESSAGE_WINDOW_BUDGET_BYTES, MESSAGE_WINDOW_MAX_ROWS } from '@cv/core/const'
 import { attachmentReplyCount } from '@cv/core/reply-quote'
 import { serializedSize } from '@cv/core/utils/size'
-import { hideExecScriptPart, isSavedExecResult } from '@cv/core/workspace/exec'
-import { type IndexKey, getPage } from 'convex-helpers/server/pagination'
+import { isSavedExecResult } from '@cv/core/workspace/exec'
+import { getPage, type IndexKey } from 'convex-helpers/server/pagination'
 import type { PaginationOptions } from 'convex/server'
 
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -15,18 +12,16 @@ import type { TranscriptLinkPreview } from '../../validators/linkPreviews'
 import type { MessageWindowArgs } from '../../validators/messages'
 import { visibleMessageChangeSet } from '../changes/visibility'
 import { transcriptLinkPreviews } from '../linkPreviews/records'
-import {
-  getActiveSegmentRow,
-  getSegmentRow,
-  listSegmentsBefore,
-  listSelectedSegments,
-  withParts,
-} from '../messageContents'
+import { getActiveSegmentRow, getSegmentRow, listSegmentsBefore, listSelectedSegments, withParts } from '../messageContents'
 import { notATranscriptMarker, textFromParts } from '../messages'
 import { authorResolver } from '../session/authorProfiles'
 import * as Memberships from '../session/memberships'
+import { hydrateSegmentDeltas } from '../stream/deltas'
 import { hasOutputRef } from '../stream/toolOutput'
 import { activeStreamView } from '../stream/view'
+import { EMPTY_TRANSCRIPT_PARTS_SIZE, transcriptParts } from './transcriptParts'
+
+const SEGMENT_JOIN_BATCH_SIZE = 16
 
 /** One loaded segment of a window message. */
 export type WindowSegment = {
@@ -75,29 +70,28 @@ export async function processingMessageSegments(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ): Promise<ProcessingMessageSegment[]> {
-  const member = await Memberships.getMember(ctx, sessionId, ctx.userId)
-  if (!member) return []
+  const access = await Memberships.getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return []
 
   const messages = await ctx.db
     .query('messages')
-    .withIndex('by_sessionId_status_contextEligible', (q) =>
-      q.eq('sessionId', sessionId).eq('status', 'processing'),
-    )
+    .withIndex('by_sessionId_status_contextEligible',
+      (q) => q.eq('sessionId', sessionId).eq('status', 'processing'))
     .collect()
 
   const segments = await Promise.all(
     messages.map(async (message) => {
-      const row =
-        message.activeSegmentIndex === undefined
-          ? await getActiveSegmentRow(ctx, message)
-          : await getSegmentRow(
-              ctx,
-              message._id,
-              message.selectedVersion,
-              message.activeSegmentIndex,
-            )
+      const rawRow = message.activeSegmentIndex === undefined
+        ? await getActiveSegmentRow(ctx, message)
+        : await getSegmentRow(
+          ctx,
+          message._id,
+          message.selectedVersion,
+          message.activeSegmentIndex,
+        )
+      const row = await hydrateSegmentDeltas(ctx, rawRow)
       if (!row) return null
-      const parts = stripLinkSnapshotParts(row.parts)
+      const parts = transcriptParts(row)
       return {
         messageId: message._id,
         selectedVersion: message.selectedVersion,
@@ -127,13 +121,14 @@ export async function messagesWindow(
     range,
   }: MessageWindowArgs,
 ): Promise<MessagesWindowResult> {
-  const member = await Memberships.getMember(ctx, sessionId, ctx.userId)
-  if (!member) {
+  const access = await Memberships.getAccess(ctx, sessionId, ctx.userId)
+  if (!access) {
     return { page: [], hasOlder: false, hasNewer: false, atTail: true }
   }
 
-  if (range)
+  if (range) {
     return readWindowRange(ctx, sessionId, range, direction, limit, budgetBytes)
+  }
 
   const position = await resolveWindowPosition(ctx, sessionId, anchor)
   if (anchor && position === undefined) {
@@ -141,13 +136,13 @@ export async function messagesWindow(
   }
 
   const sessionPrefix: IndexKey = [sessionId]
-  const boundary: IndexKey | undefined =
-    position === undefined ? undefined : [sessionId, position]
+  const boundary: IndexKey | undefined = position === undefined
+    ? undefined
+    : [sessionId, position]
   const rowCap = Math.min(limit, MESSAGE_WINDOW_MAX_ROWS)
-  const budget =
-    budgetBytes === undefined
-      ? undefined
-      : Math.min(budgetBytes, MESSAGE_WINDOW_BUDGET_BYTES)
+  const budget = budgetBytes === undefined
+    ? undefined
+    : Math.min(budgetBytes, MESSAGE_WINDOW_BUDGET_BYTES)
 
   if (direction === 'older') {
     const result = await getPage(ctx, {
@@ -163,32 +158,27 @@ export async function messagesWindow(
     })
     // Rows arrive anchor-first (newest first); join outward, then restore
     // ascending order
-    const { messages, trimmed } = await joinSegmentsWithinBudget(
-      ctx,
-      result.page,
-      budget,
-      {
+    const [{ messages, trimmed }, newerBeyond] = await Promise.all([
+      joinSegmentsWithinBudget(ctx, result.page, budget, {
         direction: 'older',
         anchorSegment: anchorInclusive ? anchorSegment : undefined,
-      },
-    )
+      }),
+      boundary
+        ? messagesExistBeyond(
+          ctx,
+          sessionPrefix,
+          boundary,
+          'newer',
+          !anchorInclusive,
+        )
+        : Promise.resolve(false),
+    ])
     const page = messages.reverse()
-    const hasNewer =
-      (boundary
-        ? await messagesExistBeyond(
-            ctx,
-            sessionPrefix,
-            boundary,
-            'newer',
-            !anchorInclusive,
-          )
-        : false) ||
-      (page.at(-1)?.hasNewerSegments ?? false)
+    const hasNewer = newerBeyond || (page.at(-1)?.hasNewerSegments ?? false)
 
     return {
       page,
-      hasOlder:
-        result.hasMore || trimmed || (page[0]?.hasOlderSegments ?? false),
+      hasOlder: result.hasMore || trimmed || (page[0]?.hasOlderSegments ?? false),
       hasNewer,
       atTail: !hasNewer,
     }
@@ -205,28 +195,24 @@ export async function messagesWindow(
     endInclusive: true,
     absoluteMaxRows: rowCap,
   })
-  const { messages, trimmed } = await joinSegmentsWithinBudget(
-    ctx,
-    result.page,
-    budget,
-    {
+  const [{ messages, trimmed }, olderBeyond] = await Promise.all([
+    joinSegmentsWithinBudget(ctx, result.page, budget, {
       direction: 'newer',
       anchorSegment: anchorInclusive ? anchorSegment : undefined,
-    },
-  )
-  const hasOlder =
-    (boundary
-      ? await messagesExistBeyond(
-          ctx,
-          sessionPrefix,
-          boundary,
-          'older',
-          !anchorInclusive,
-        )
-      : false) ||
-    (messages[0]?.hasOlderSegments ?? false)
-  const hasNewer =
-    result.hasMore || trimmed || (messages.at(-1)?.hasNewerSegments ?? false)
+    }),
+    boundary
+      ? messagesExistBeyond(
+        ctx,
+        sessionPrefix,
+        boundary,
+        'older',
+        !anchorInclusive,
+      )
+      : Promise.resolve(false),
+  ])
+  const hasOlder = olderBeyond || (messages[0]?.hasOlderSegments ?? false)
+  const hasNewer = result.hasMore || trimmed
+    || (messages.at(-1)?.hasNewerSegments ?? false)
 
   return {
     page: messages,
@@ -254,9 +240,8 @@ async function readWindowRange(
 
   // A partial edge can have no segments in this version. Allow each
   // segmented edge to be skipped without consuming a returned row.
-  const boundaryRows =
-    Number((lower?.segmentIndex ?? 0) > 0) +
-    Number((upper?.segmentIndex ?? 0) > 0)
+  const boundaryRows = Number((lower?.segmentIndex ?? 0) > 0)
+    + Number((upper?.segmentIndex ?? 0) > 0)
 
   const result = await getPage(ctx, {
     table: 'messages',
@@ -287,31 +272,38 @@ async function readWindowRange(
   const last = page.at(-1)
   const hasMoreInRange = result.hasMore || trimmed
 
-  const hasOlder =
-    (older && hasMoreInRange) ||
-    (first?.hasOlderSegments ?? false) ||
-    ((first || lower) &&
-      (await messagesExistBeyond(
+  const needOlderCheck = !(older && hasMoreInRange)
+    && !(first?.hasOlderSegments ?? false)
+    && Boolean(first || lower)
+  const needNewerCheck = !(!older && hasMoreInRange)
+    && !(last?.hasNewerSegments ?? false)
+    && Boolean(last || upper)
+
+  const [olderBeyond, newerBeyond] = await Promise.all([
+    needOlderCheck
+      ? messagesExistBeyond(
         ctx,
         prefix,
         first ? [...prefix, first.position] : lowerKey,
         'older',
         !first && (lower?.segmentIndex ?? 0) > 0,
-      ))) ||
-    false
-
-  const hasNewer =
-    (!older && hasMoreInRange) ||
-    (last?.hasNewerSegments ?? false) ||
-    ((last || upper) &&
-      (await messagesExistBeyond(
+      )
+      : Promise.resolve(false),
+    needNewerCheck
+      ? messagesExistBeyond(
         ctx,
         prefix,
         last ? [...prefix, last.position] : upperKey,
         'newer',
         !last,
-      ))) ||
-    false
+      )
+      : Promise.resolve(false),
+  ])
+
+  const hasOlder = (older && hasMoreInRange) || (first?.hasOlderSegments ?? false)
+    || olderBeyond
+  const hasNewer = (!older && hasMoreInRange) || (last?.hasNewerSegments ?? false)
+    || newerBeyond
 
   return { page, hasOlder, hasNewer, atTail: !hasNewer, hasMoreInRange }
 }
@@ -337,10 +329,11 @@ function segmentBoundary(
   if (!edge || edge.position !== row.position) return undefined
   // A segment cursor within a previous version becomes a message boundary.
   if (
-    edge.selectedVersion !== undefined &&
-    edge.selectedVersion !== row.selectedVersion
-  )
+    edge.selectedVersion !== undefined
+    && edge.selectedVersion !== row.selectedVersion
+  ) {
     return 0
+  }
   return edge.segmentIndex
 }
 
@@ -351,50 +344,75 @@ type SegmentJoinOptions = {
   maxRows?: number
 }
 
-/**
- * Joins rows with their selected segments, stopping once the accumulated size
- * passes the budget. Always yields at least one segment.
- */
-export async function joinSegmentsWithinBudget(
+type SegmentCandidate =
+  | Doc<'messageContents'>
+  | {
+    messageId: Id<'messages'>
+    sessionId: Id<'sessions'>
+    version: number
+    segmentIndex: number
+    parts: unknown[]
+    transcriptSizeBytes?: number
+  }
+
+type PreparedRow = {
+  row: Doc<'messages'>
+  activeSegmentIndex: number | undefined
+  stableSegments: Doc<'messageContents'>[]
+  allSegments: SegmentCandidate[]
+  sliced: SegmentCandidate[]
+  ordered: SegmentCandidate[]
+  skip: boolean
+}
+
+type KeptRow = {
+  row: Doc<'messages'>
+  stableSegments: Doc<'messageContents'>[]
+  allSegments: SegmentCandidate[]
+  segments: WindowSegment[]
+}
+
+/** Loads segment rows and link preview URLs for one batch in parallel. */
+async function prepareSegmentBatch(
   ctx: AuthQueryCtx,
-  rows: Doc<'messages'>[],
-  budget: number | undefined,
-  { direction, anchorSegment, range, maxRows }: SegmentJoinOptions,
-): Promise<{ messages: WindowMessage[]; trimmed: boolean }> {
-  const messages: WindowMessage[] = []
-  let total = 0
-  let loadedCount = 0
+  batch: Doc<'messages'>[],
+  offset: number,
+  { direction, anchorSegment, range }: SegmentJoinOptions,
+) {
+  const loaded = await Promise.all(
+    batch.map((row) => {
+      const activeSegmentIndex = row.status === 'processing'
+        ? row.activeSegmentIndex
+        : undefined
+      return activeSegmentIndex === undefined
+        ? listSelectedSegments(ctx, row)
+        : listSegmentsBefore(ctx, row, activeSegmentIndex)
+    }),
+  )
 
-  const exhausted = () =>
-    budget !== undefined && loadedCount > 0 && total >= budget
-
-  for (const [index, row] of rows.entries()) {
-    if (exhausted()) return { messages, trimmed: true }
-
-    const activeSegmentIndex =
-      row.status === 'processing' ? row.activeSegmentIndex : undefined
-    const stableSegments =
-      activeSegmentIndex === undefined
-        ? await listSelectedSegments(ctx, row)
-        : await listSegmentsBefore(ctx, row, activeSegmentIndex)
-    const allSegments =
-      activeSegmentIndex === undefined
-        ? stableSegments
-        : [
-            ...stableSegments,
-            {
-              messageId: row._id,
-              sessionId: row.sessionId,
-              version: row.selectedVersion,
-              segmentIndex: activeSegmentIndex,
-              parts: [],
-            },
-          ]
+  const prepared: PreparedRow[] = batch.map((row, batchIndex) => {
+    const activeSegmentIndex = row.status === 'processing'
+      ? row.activeSegmentIndex
+      : undefined
+    const stableSegments = loaded[batchIndex]
+    const allSegments: SegmentCandidate[] = activeSegmentIndex === undefined
+      ? stableSegments
+      : [
+        ...stableSegments,
+        {
+          messageId: row._id,
+          sessionId: row.sessionId,
+          version: row.selectedVersion,
+          segmentIndex: activeSegmentIndex,
+          parts: [],
+          transcriptSizeBytes: EMPTY_TRANSCRIPT_PARTS_SIZE,
+        },
+      ]
 
     // The anchor message may enter the page mid message
     const lower = segmentBoundary(range?.lower, row)
     const upper = segmentBoundary(range?.upper, row)
-    const anchor = index === 0 ? anchorSegment : undefined
+    const anchor = offset + batchIndex === 0 ? anchorSegment : undefined
     const sliced = allSegments.filter(({ segmentIndex }) => {
       if (lower !== undefined && segmentIndex < lower) return false
       if (upper !== undefined && segmentIndex >= upper) return false
@@ -405,64 +423,69 @@ export async function joinSegmentsWithinBudget(
     })
 
     // A version change may leave a segment boundary outside the current version.
-    if (sliced.length === 0 && (lower !== undefined || upper !== undefined)) {
-      const includesEmptyMessage =
-        allSegments.length === 0 &&
-        (lower === undefined || lower === 0) &&
-        (upper === undefined || upper > 0)
-      if (!includesEmptyMessage) continue
-    }
-
-    if (maxRows !== undefined && messages.length >= maxRows)
-      return { messages, trimmed: true }
+    const outOfRange = sliced.length === 0 && (lower !== undefined || upper !== undefined)
+    const includesEmptyMessage = allSegments.length === 0
+      && (lower === undefined || lower === 0)
+      && (upper === undefined || upper > 0)
 
     const ordered = direction === 'older' ? [...sliced].reverse() : sliced
+    return {
+      row,
+      activeSegmentIndex,
+      stableSegments,
+      allSegments,
+      sliced,
+      ordered,
+      skip: outOfRange && !includesEmptyMessage,
+    }
+  })
 
-    // The message doc itself also counts towards the budget
-    total += serializedSize(row)
-
-    const loaded: WindowSegment[] = []
-    let partial = false
-    for (const segment of ordered) {
-      if (exhausted()) {
-        partial = true
-        break
+  const previewTargets: Doc<'messageContents'>[] = []
+  for (const item of prepared) {
+    if (item.skip) continue
+    for (const segment of item.ordered) {
+      if ('linkPreviews' in segment && segment.linkPreviews) {
+        previewTargets.push(segment)
       }
-      const parts = stripLinkSnapshotParts(segment.parts)
-      const linkPreviews =
-        'linkPreviews' in segment && segment.linkPreviews
-          ? await transcriptLinkPreviews(ctx, segment.linkPreviews)
-          : undefined
-      const sizeBytes = serializedSize(parts) + serializedSize(linkPreviews)
-      loaded.push({
-        segmentIndex: segment.segmentIndex,
-        parts,
-        sizeBytes,
-        ...(linkPreviews && { linkPreviews }),
-        ...(segment.segmentIndex === activeSegmentIndex && { live: true }),
-      })
-      total += sizeBytes
-      loadedCount++
     }
+  }
 
-    if (loaded.length === 0 && sliced.length > 0) {
-      // Budget ran out before any segment of this message fit
-      return { messages, trimmed: true }
+  const previewsBySegment = new Map<
+    SegmentCandidate,
+    TranscriptLinkPreview[] | undefined
+  >()
+  if (previewTargets.length > 0) {
+    const resolved = await Promise.all(
+      previewTargets.map((segment) => transcriptLinkPreviews(ctx, segment.linkPreviews)),
+    )
+    for (const [index, segment] of previewTargets.entries()) {
+      previewsBySegment.set(segment, resolved[index])
     }
+  }
 
-    const ascending = direction === 'older' ? loaded.reverse() : loaded
-    const segments =
-      ascending.length > 0
-        ? ascending
-        : [{ segmentIndex: 0, parts: [], sizeBytes: 0 }]
+  return { prepared, previewsBySegment }
+}
 
+/** Finalizes kept rows, resolving change-set visibility in parallel. */
+async function materializeKeptRows(
+  ctx: AuthQueryCtx,
+  kept: KeptRow[],
+): Promise<WindowMessage[]> {
+  const changeSets = await Promise.all(
+    kept.map(({ row }) =>
+      row.hasChanges
+        ? visibleMessageChangeSet(ctx, row._id, row.selectedVersion)
+        : Promise.resolve(null)
+    ),
+  )
+
+  return kept.map((item, index) => {
+    const { row, stableSegments, allSegments, segments } = item
     const minLoaded = segments[0].segmentIndex
     const maxLoaded = segments[segments.length - 1].segmentIndex
     // The stored flag can outlive a capture or refer to another version.
-    const changeSet = row.hasChanges
-      ? await visibleMessageChangeSet(ctx, row._id, row.selectedVersion)
-      : null
-    messages.push({
+    const changeSet = changeSets[index]
+    return {
       ...row,
       ...(row.hasChanges && { hasChanges: changeSet !== null }),
       segments,
@@ -476,61 +499,110 @@ export async function joinSegmentsWithinBudget(
       hasNewerSegments: allSegments.some(
         (segment) => segment.segmentIndex > maxLoaded,
       ),
-    })
-
-    if (partial) return { messages, trimmed: true }
-  }
-
-  return { messages, trimmed: false }
-}
-
-/** Strip link part snapshots before sending parts to clients. */
-function stripLinkSnapshotParts(parts: unknown[]): unknown[] {
-  // Preserve stored indices used by edits, replies, and deletions.
-  parts = parts.map(hideExecScriptPart)
-  if (
-    !parts.some(
-      (part) => isSnapshottedFileLink(part) || isSnapshottedPlanLink(part),
-    )
-  ) {
-    return parts
-  }
-  return parts.map((part) => {
-    if (isSnapshottedFileLink(part)) {
-      const { snapshot: _snapshot, ...rest } = part
-      return rest
     }
-    if (isSnapshottedPlanLink(part)) {
-      // Keep the status for the client, drop the plan content
-      return { ...part, snapshot: { status: part.snapshot.status } }
-    }
-    return part
   })
 }
 
-function isSnapshottedFileLink(
-  part: unknown,
-): part is { type: 'file-link'; snapshot?: unknown } {
-  return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: unknown }).type === 'file-link' &&
-    'snapshot' in part
-  )
-}
+/**
+ * Joins rows with their selected segments, stopping once the accumulated size
+ * passes the budget. Always yields at least one segment.
+ */
+export async function joinSegmentsWithinBudget(
+  ctx: AuthQueryCtx,
+  rows: Doc<'messages'>[],
+  budget: number | undefined,
+  options: SegmentJoinOptions,
+): Promise<{ messages: WindowMessage[]; trimmed: boolean }> {
+  const { direction, maxRows } = options
+  const messages: WindowMessage[] = []
+  let total = 0
+  let loadedCount = 0
 
-function isSnapshottedPlanLink(
-  part: unknown,
-): part is { type: 'plan-link'; snapshot: { status: string } } {
-  if (
-    typeof part !== 'object' ||
-    part === null ||
-    (part as { type?: unknown }).type !== 'plan-link'
-  ) {
-    return false
+  const exhausted = () => budget !== undefined && loadedCount > 0 && total >= budget
+
+  for (let offset = 0; offset < rows.length; offset += SEGMENT_JOIN_BATCH_SIZE) {
+    if (exhausted()) return { messages, trimmed: true }
+
+    const batch = rows.slice(offset, offset + SEGMENT_JOIN_BATCH_SIZE)
+    const { prepared, previewsBySegment } = await prepareSegmentBatch(
+      ctx,
+      batch,
+      offset,
+      options,
+    )
+
+    const kept: KeptRow[] = []
+    let trimmed = false
+
+    for (const item of prepared) {
+      if (exhausted()) {
+        trimmed = true
+        break
+      }
+      if (item.skip) continue
+      if (maxRows !== undefined && messages.length + kept.length >= maxRows) {
+        trimmed = true
+        break
+      }
+
+      // The message doc itself also counts towards the budget
+      total += serializedSize(item.row)
+
+      const loaded: WindowSegment[] = []
+      let partial = false
+      for (const segment of item.ordered) {
+        if (exhausted()) {
+          partial = true
+          break
+        }
+        const parts = transcriptParts(segment)
+        const linkPreviews = previewsBySegment.get(segment)
+        const partsBytes = segment.transcriptSizeBytes ?? serializedSize(parts)
+        const sizeBytes = partsBytes + (linkPreviews ? serializedSize(linkPreviews) : 0)
+        loaded.push({
+          segmentIndex: segment.segmentIndex,
+          parts,
+          sizeBytes,
+          ...(linkPreviews && { linkPreviews }),
+          ...(segment.segmentIndex === item.activeSegmentIndex && {
+            live: true,
+          }),
+        })
+        total += sizeBytes
+        loadedCount++
+      }
+
+      if (loaded.length === 0 && item.sliced.length > 0) {
+        // Budget ran out before any segment of this message fit
+        trimmed = true
+        break
+      }
+
+      const ascending = direction === 'older' ? loaded.reverse() : loaded
+      const segments = ascending.length > 0
+        ? ascending
+        : [{ segmentIndex: 0, parts: [], sizeBytes: 0 }]
+
+      kept.push({
+        row: item.row,
+        stableSegments: item.stableSegments,
+        allSegments: item.allSegments,
+        segments,
+      })
+
+      if (partial) {
+        trimmed = true
+        break
+      }
+    }
+
+    if (kept.length > 0) {
+      messages.push(...(await materializeKeptRows(ctx, kept)))
+    }
+    if (trimmed) return { messages, trimmed: true }
   }
-  const snapshot = (part as { snapshot?: unknown }).snapshot
-  return typeof snapshot === 'object' && snapshot !== null
+
+  return { messages, trimmed: false }
 }
 
 /** Check if any message sits beyond a boundary key. */
@@ -579,16 +651,15 @@ export async function searchMessages(
     paginationOpts: PaginationOptions
   },
 ) {
-  const member = await Memberships.getMember(ctx, sessionId, ctx.userId)
-  if (!member || !term.trim()) {
+  const access = await Memberships.getAccess(ctx, sessionId, ctx.userId)
+  if (!access || !term.trim()) {
     return { page: [], isDone: true, continueCursor: '' }
   }
 
   const result = await ctx.db
     .query('messageContents')
-    .withSearchIndex('search_contents', (q) =>
-      q.search('searchText', term).eq('sessionId', sessionId),
-    )
+    .withSearchIndex('search_contents',
+      (q) => q.search('searchText', term).eq('sessionId', sessionId))
     .paginate(paginationOpts)
 
   // Hits on non-selected versions are dropped (pages may run short)
@@ -629,7 +700,7 @@ export async function listFirstHumanMessage(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  await Memberships.requireMember(ctx, sessionId, ctx.userId)
+  await Memberships.requireAccess(ctx, sessionId, ctx.userId)
 
   const message = await ctx.db
     .query('messages')
@@ -641,7 +712,7 @@ export async function listFirstHumanMessage(
           q.eq(q.field('sender.type'), 'archived'),
           q.eq(q.field('role'), 'user'),
         ),
-      ),
+      )
     )
     .filter(notATranscriptMarker)
     .first()
@@ -656,8 +727,8 @@ export async function getActiveStream(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  const member = await Memberships.getMember(ctx, sessionId, ctx.userId)
-  if (!member) return null
+  const access = await Memberships.getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return null
   return activeStreamView(await Memberships.getActiveStream(ctx, sessionId))
 }
 
@@ -668,8 +739,8 @@ export async function getToolOutputUrl(
   const message = await ctx.db.get(messageId)
   if (!message) return null
 
-  const member = await Memberships.getMember(ctx, message.sessionId, ctx.userId)
-  if (!member) return null
+  const access = await Memberships.getAccess(ctx, message.sessionId, ctx.userId)
+  if (!access) return null
 
   const joined = await withParts(ctx, message)
   const part = joined.parts.find(

@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 import { isOutside } from '../../mcp/workspace/access'
 import type { ShellEnvironment } from '../launch'
-import { linuxPaths } from './preview-platform'
-import { systemTools } from './system-tools'
+import { linuxPaths, macosWorker } from './preview-platform'
+import { SandboxScopeError } from './scope-error'
 import { windowsWorker } from './windows-request'
 
 async function validateHostPaths(roots: string[]) {
@@ -20,7 +20,6 @@ async function validateHostPaths(roots: string[]) {
     '/usr/lib',
     '/usr/local/bin',
     '/opt/homebrew/bin',
-    ...(await systemTools()).reads,
   ]) {
     helpers.push(path, await realpath(path).catch(() => path))
   }
@@ -30,8 +29,9 @@ async function validateHostPaths(roots: string[]) {
       (path) => !isOutside(root, path) || !isOutside(path, root),
     )
     if (!isOutside(root, temporary) || overlapsHelper) {
-      throw new Error(
-        'A sandbox workspace overlaps a host tool or temporary directory',
+      throw new SandboxScopeError(
+        root,
+        'a host tool or the system temporary directory',
       )
     }
   }
@@ -50,6 +50,7 @@ function runtimePaths() {
     ...(moduleDirectories ?? []),
     ...Object.values(linux ?? {}),
     ...(process.platform === 'win32' ? [windowsWorker()] : []),
+    ...(process.platform === 'darwin' ? [macosWorker()] : []),
   ]
 }
 
@@ -82,10 +83,15 @@ export async function sandboxRoots(
   environment?: ShellEnvironment,
 ) {
   await validateHostPaths(paths)
+  await Promise.all(paths.map(async (path) => {
+    const resolved = await realpath(path)
+    if (isOutside(path, resolved) || isOutside(resolved, path)) {
+      throw new SandboxScopeError(path, 'a path that changed before launch')
+    }
+  }))
   const unique = [...new Set(paths)]
   const roots = unique.filter(
-    (root) =>
-      !unique.some((other) => other !== root && !isOutside(other, root)),
+    (root) => !unique.some((other) => other !== root && !isOutside(other, root)),
   )
   const personal = [environment?.SESSION_DIR, environment?.AGENT_DIR].filter(
     (path): path is string => !!path && unique.includes(path),

@@ -6,13 +6,10 @@ import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import type { AuthQueryCtx } from '../../functions'
 import { sharedSessionId } from '../../lib/subagent'
-import type {
-  shellOriginArgsValidator,
-  shellReferenceArgsValidator,
-} from '../../validators/shell'
+import type { shellOriginArgsValidator, shellReferenceArgsValidator } from '../../validators/shell'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { listSelectedSegments } from '../messageContents'
-import { getMembership } from '../session/memberships'
+import { getAccess } from '../session/memberships'
 import { ownsExecution } from '../stream/execution'
 
 type ReferenceArgs = Infer<typeof shellReferenceArgsValidator>
@@ -25,16 +22,14 @@ export function findReference(
   if (/^[1-9][0-9]*$/.test(jobId)) {
     return ctx.db
       .query('shellReferences')
-      .withIndex('by_sessionId_number', (q) =>
-        q.eq('sessionId', sessionId).eq('number', Number(jobId)),
-      )
+      .withIndex('by_sessionId_number',
+        (q) => q.eq('sessionId', sessionId).eq('number', Number(jobId)))
       .unique()
   }
   return ctx.db
     .query('shellReferences')
-    .withIndex('by_sessionId_jobId', (q) =>
-      q.eq('sessionId', sessionId).eq('jobId', jobId),
-    )
+    .withIndex('by_sessionId_jobId',
+      (q) => q.eq('sessionId', sessionId).eq('jobId', jobId))
     .unique()
 }
 
@@ -73,8 +68,7 @@ export async function launchedShell(
   if (!message) return null
   const ref = await ctx.db.query('shellReferences')
     .withIndex('by_messageId_version',
-      q =>
-        q.eq('messageId', message._id).eq('version', message.selectedVersion))
+      q => q.eq('messageId', message._id).eq('version', message.selectedVersion))
     .filter(q => q.eq(q.field('toolCallId'), args.toolCallId)).first()
   return ref ? { jobId: ref.jobId, jobNumber: ref.number, terminal: ref.terminal } : null
 }
@@ -85,19 +79,22 @@ export async function saveTerminal(
   sessionId: Id<'sessions'>,
   output: ShellToolOutput,
 ) {
-  if (!output.jobId || output.status === 'lost' || output.status === 'running')
+  if (!output.jobId || output.status === 'lost' || output.status === 'running') {
     return
+  }
   const ref = await findReference(ctx, { sessionId, jobId: output.jobId })
   if (!ref) return
   const previous = ref.terminal
   if (previous) {
-    if (previous.status !== 'background' && output.status === 'background')
+    if (previous.status !== 'background' && output.status === 'background') {
       return
+    }
     if (
-      previous.termOffset + previous.term.length >
-      output.termOffset + output.term.length
-    )
+      previous.termOffset + previous.term.length
+      > output.termOffset + output.term.length
+    ) {
       return
+    }
   }
   await ctx.db.patch(ref._id, {
     terminal: { ...output, text: '', range: undefined },
@@ -111,28 +108,29 @@ export async function transcriptReference(
   const session = await ctx.db.get(args.sessionId)
   if (!session) return null
   const sessionId = sharedSessionId(session)
-  const member =
-    (await getMembership(ctx, sessionId, ctx.userId)) ??
-    (await getMembership(ctx, session._id, ctx.userId))
-  if (!member) return null
+  const access = (await getAccess(ctx, sessionId, ctx.userId))
+    ?? (await getAccess(ctx, session._id, ctx.userId))
+  if (!access) return null
 
   const ref = await findReference(ctx, { ...args, sessionId })
   if (!ref) return null
   const message = await ctx.db.get(ref.messageId)
-  if (!message || message.hidden || ref.version !== message.selectedVersion)
+  if (!message || message.hidden || ref.version !== message.selectedVersion) {
     return null
-  if (message.sessionId !== args.sessionId && member.sessionId !== sessionId)
+  }
+  if (message.sessionId !== args.sessionId && access.sessionId !== sessionId) {
     return null
+  }
 
   const segments = await listSelectedSegments(ctx, message)
   const segment = segments.find(({ parts }) =>
     parts.some((part) => {
       const tool = part as { type?: string; toolCallId?: string } | null
       return (
-        tool?.type === ToolNames.SHELL_TOOL_PART_TYPE &&
-        tool.toolCallId === ref.toolCallId
+        tool?.type === ToolNames.SHELL_TOOL_PART_TYPE
+        && tool.toolCallId === ref.toolCallId
       )
-    }),
+    })
   )
   if (!segment) return null
 

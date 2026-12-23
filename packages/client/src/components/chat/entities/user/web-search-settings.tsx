@@ -11,7 +11,7 @@ import {
   SUPPORTED_WEB_SEARCH_ENGINES,
   type SearchEngineId,
 } from '@cv/core/types'
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import type { Control } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
 

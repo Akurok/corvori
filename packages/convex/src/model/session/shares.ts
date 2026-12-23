@@ -4,21 +4,18 @@ import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
 import { generateId } from '../../lib/utils'
 import type { SessionProfileChanges } from '../../validators/sessionAuthors'
 import { _create as createAvatar } from '../avatars'
-import {
-  type JoinAvatarFiles,
-  validateJoinAvatarFiles,
-} from '../avatars/joinStorage'
+import { type JoinAvatarFiles, validateJoinAvatarFiles } from '../avatars/joinStorage'
 import { getJoiningProfile, saveJoiningProfile } from './authorProfiles'
-import { getMember, getMembership, requireOwner } from './memberships'
+import { getAccess, getMembership, grantMembership, requireOwner } from './memberships'
 import { announcePresence } from './presence'
 
 export async function list(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  const member = await getMember(ctx, sessionId, ctx.userId)
-  if (!member) return []
-  if (member.membership.role !== 'owner') error('Forbidden', 403)
+  const access = await getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return []
+  if (access.role !== 'owner') error('Forbidden', 403)
   return ctx.db
     .query('sessionShares')
     .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
@@ -37,8 +34,9 @@ export async function createOrRotate(
     .collect()
 
   for (const share of existing) {
-    if (!share.revokedAt)
+    if (!share.revokedAt) {
       await ctx.db.patch(share._id, { revokedAt: Date.now() })
+    }
   }
 
   const token = generateId()
@@ -124,7 +122,7 @@ export async function redeemInvite(
     )
   }
 
-  await ctx.db.insert('userSessions', {
+  await grantMembership(ctx, {
     sessionId,
     userId: ctx.userId,
     role: 'member',
@@ -145,7 +143,6 @@ export async function redeemInvite(
 async function hashToken(token: string) {
   const bytes = new TextEncoder().encode(token)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
 }

@@ -1,17 +1,14 @@
 import { chmodSync, existsSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
-import {
-  dataDir,
-  defaultNodeBinary,
-  projectRoot,
-  sidecarDataDir,
-} from './runner/config'
+import { defaultNodeBinary, projectRoot } from './runner/config'
 
-const OUT_DIR = resolve(dataDir, 'build/sidecar')
+const buildRoot = resolve(
+  process.env.CORVORI_BUILD_ROOT ?? join(projectRoot, 'build/dev'),
+)
 const SIDECAR_ENTRY = resolve(projectRoot, 'packages/sidecar/src/main.ts')
 
-export function sidecarBuildEntry(root: string = dataDir): string {
+export function sidecarBuildEntry(root: string = buildRoot): string {
   return join(root, 'build/sidecar/main.js')
 }
 
@@ -38,8 +35,9 @@ function prepareMacPtyHelper() {
 }
 
 /** Bundles the sidecar to plain JS so it can run under Node. */
-export async function buildSidecar(): Promise<string> {
+export async function buildSidecar(root = buildRoot): Promise<string> {
   prepareMacPtyHelper()
+  const entry = sidecarBuildEntry(root)
   const result = await Bun.build({
     entrypoints: [
       SIDECAR_ENTRY,
@@ -47,10 +45,8 @@ export async function buildSidecar(): Promise<string> {
         projectRoot,
         'packages/sidecar/src/shell/sandbox/sandbox-check.ts',
       ),
-      resolve(
-        projectRoot,
-        'packages/sidecar/src/shell/sandbox/linux-preview.ts',
-      ),
+      resolve(projectRoot, 'packages/sidecar/src/shell/sandbox/macos-preview.ts'),
+      resolve(projectRoot, 'packages/sidecar/src/embedding-worker.ts'),
       resolve(projectRoot, 'packages/sidecar/src/eval/worker.ts'),
       resolve(projectRoot, 'packages/sidecar/src/exec/script-worker.ts'),
       resolve(
@@ -62,6 +58,7 @@ export async function buildSidecar(): Promise<string> {
     naming: '[name].[ext]',
     external: [
       '@hono/node-server',
+      '@huggingface/transformers',
       '@anthropic-ai/sandbox-runtime',
       '@anthropic-ai/sandbox-runtime/*',
       '@modelcontextprotocol/sdk',
@@ -79,14 +76,14 @@ export async function buildSidecar(): Promise<string> {
       'quickjs-emscripten',
     ],
     format: 'esm',
-    outdir: OUT_DIR,
+    outdir: dirname(entry),
     sourcemap: 'linked',
     target: 'node',
   })
   if (!result.success) {
     throw new AggregateError(result.logs, 'Sidecar build failed')
   }
-  return sidecarBuildEntry()
+  return entry
 }
 
 /** The embedded Node downloaded by the runner, or the system one. */
@@ -106,7 +103,11 @@ async function runSidecar() {
   const child = Bun.spawn({
     cmd: [resolveNodeBinary(), entry],
     cwd: projectRoot,
-    env: { ...process.env, CHAT_SIDECAR_DATA_DIR: sidecarDataDir },
+    env: {
+      ...process.env,
+      CHAT_SIDECAR_DATA_DIR: resolve(process.env.CHAT_DATA_DIR ?? '.data', 'sidecar'),
+      CORVORI_WORKER_DIR: dirname(entry),
+    },
     stderr: 'inherit',
     stdin: 'ignore',
     stdout: 'inherit',
@@ -120,11 +121,12 @@ async function runSidecar() {
 
 if (import.meta.main) {
   if (process.argv.includes('--check-sandbox')) {
-    await buildSidecar()
+    const workers = dirname(await buildSidecar())
     const vendor = join(projectRoot, 'packages/sidecar/vendor')
     const child = Bun.spawn(
-      [resolveNodeBinary(), join(OUT_DIR, 'sandbox-check.js'), vendor],
+      [resolveNodeBinary(), join(workers, 'sandbox-check.js'), vendor],
       {
+        env: { ...process.env, CORVORI_WORKER_DIR: workers },
         stdin: 'ignore',
         stdout: 'inherit',
         stderr: 'inherit',

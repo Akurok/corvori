@@ -58,6 +58,17 @@ export function hasVisiblePageContent(
   openWork: ReadonlySet<string>,
 ): boolean {
   return rows.some((row) => {
+    if (
+      row.kind === 'footer'
+      && row.notes?.messageIds.some((id) => {
+        const noteRecord = reader.getMessageMetadata(id)
+        return Boolean(
+          noteRecord && rowIsBeyondBoundary(row, noteRecord, edge, direction),
+        )
+      })
+    ) {
+      return true
+    }
     const record = reader.getMessageMetadata(row.messageId)
     if (!record || !rowIsBeyondBoundary(row, record, edge, direction)) {
       return false
@@ -70,6 +81,8 @@ export function hasVisiblePageContent(
       case 'context-reset':
       case 'presence':
       case 'reply':
+      case 'plan':
+      case 'changes':
         return true
       case 'footer':
         return Boolean(record.metadata?.error)
@@ -103,11 +116,12 @@ function rowIsBeyondBoundary(
   edge: PageBoundary,
   direction: PageDirection,
 ): boolean {
-  if (row.messageId === edge.id && row.kind !== 'group') return false
+  const hasSegment = row.kind === 'group' || row.kind === 'plan'
+  if (row.messageId === edge.id && !hasSegment) return false
   const position = {
     id: row.messageId,
     position: record.position,
-    segmentIndex: row.kind === 'group' ? row.segmentIndex : 0,
+    segmentIndex: hasSegment ? row.segmentIndex : 0,
   }
   return isBeyondBoundary(position, edge, direction)
 }

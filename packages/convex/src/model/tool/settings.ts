@@ -13,7 +13,9 @@ export type WebToolSettings = Pick<Doc<'settings'>, 'webSearchInstances'> | null
 export type ToolResources = {
   settings: Pick<
     Doc<'settings'>,
-    'webSearchInstances' | 'allowInteractiveShells'
+    'webSearchInstances'
+    | 'allowInteractiveShells'
+    | 'allowSandboxNetworkAccess'
   > | null
   mcpServers: McpServer[]
 }

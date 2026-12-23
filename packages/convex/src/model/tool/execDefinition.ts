@@ -1,15 +1,20 @@
 'use node'
 
+import { normalizeToolDescription } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
 import { TOOL_DESCRIPTIONS } from '@cv/core/types/tool-descriptions'
 import { EXEC_LIMITS } from '@cv/core/workspace/exec'
 import { z } from 'zod'
 
 import { ToolError } from '../../errors'
-import { providerToolName, type ToolDefinition } from './manifest'
+import { missingToolMessage, TOOL_RUNTIME_UNAVAILABLE, TOOL_UNAVAILABLE } from './lookupErrors'
+import { findToolName, providerToolName, type ToolDefinition } from './manifest'
 import type { SessionTools } from './sessionTools'
 
 const execInputSchema = z.strictObject({
+  desc: z.string().optional().describe(
+    'Short one-line summary of what the script does. Pass this first.',
+  ),
   code: z.string().min(1).max(EXEC_LIMITS.source),
   structured: z.boolean().optional(),
 })
@@ -46,8 +51,8 @@ const execWireDefinitions: ToolDefinition[] = [
   })),
 ]
 
-export function execDefinitions(frozen: ToolDefinition[]) {
-  return frozen.length ? [...frozen, ...execWireDefinitions] : frozen
+export function execDefinitions(frozen: ToolDefinition[], enabled = frozen.length > 0) {
+  return enabled ? [...frozen, ...execWireDefinitions] : frozen
 }
 
 /** Builds discovery handlers and the exec contract owned by the stream engine. */
@@ -58,7 +63,7 @@ export async function createExecTools(
   return {
     [ToolNames.EXEC_TOOL_NAME]: tool({
       description: TOOL_DESCRIPTIONS[ToolNames.EXEC_TOOL_NAME],
-      inputSchema: execInputSchema,
+      inputSchema: z.preprocess(normalizeToolDescription, execInputSchema),
     }),
     [ToolNames.LIST_TOOL_NAME]: tool({
       ...listTool,
@@ -86,23 +91,29 @@ export async function discoverExecTool(
   toolName: string,
   input: unknown,
 ) {
-  if (!runtime) throw new ToolError('Tool manifest is unavailable')
+  if (!runtime) throw new ToolError(TOOL_RUNTIME_UNAVAILABLE)
   const definitions = runtime.discovery ?? runtime.current.definitions ?? []
-  if (!definitions.length) throw new ToolError('No tools are enabled')
 
   if (toolName === ToolNames.LIST_TOOL_NAME) {
+    if (!definitions.length) throw new ToolError('No tools are enabled')
     listTool.inputSchema.parse(input)
     return definitions.map(({ name, description }) => ({
       name: providerToolName(name),
-      description: description?.split('\n')[0]?.slice(0, 240),
+      description,
     }))
   }
 
   const { name } = infoTool.inputSchema.parse(input)
-  const definition = definitions.find(entry =>
-    providerToolName(entry.name) === name
-  )
-  if (!definition) throw new ToolError('Unknown or disabled tool')
+  const definition = definitions.find(entry => providerToolName(entry.name) === name)
+  if (!definition) {
+    if (ToolNames.EXEC_TOOLS.some(tool => tool === name)) {
+      throw new ToolError('This tool has no discoverable definition.')
+    }
+    const message = findToolName(runtime.current, name)
+      ? TOOL_UNAVAILABLE
+      : missingToolMessage(name, runtime.frozen)
+    throw new ToolError(message)
+  }
   await runtime.assertAccess(definition.name)
   return {
     name,

@@ -1,4 +1,4 @@
-import { AlertCircle } from 'lucide-react'
+import { AlertCircleIcon as AlertCircle } from '@/components/ui/icons'
 
 import { CollapsibleBlock } from '../collapsible-block'
 
@@ -30,17 +30,20 @@ export function ChangeNotice({
           className={`${tone} size-3.5 shrink-0 -translate-y-px`}
         />
       }
-      fullWidth
       dense
-      bodyClassName="px-4 pt-1 pb-3"
-      className={`mt-3 rounded-md ${warning ? 'border-amber-500/15 bg-amber-500/5' : 'border-destructive/15 bg-destructive/5'}`}
+      bodyClassName='px-4 pt-1 pb-3'
+      className={`mt-3 rounded-md ${
+        warning
+          ? 'border-amber-500/15 bg-amber-500/5'
+          : 'border-destructive/15 bg-destructive/5'
+      }`}
     >
       <div
         className={`${tone} max-h-64 overflow-y-auto text-xs wrap-anywhere whitespace-pre-wrap select-text`}
       >
         <p>{message}</p>
         {details.map((detail, index) => (
-          <p key={index} className="mt-2 font-mono">
+          <p key={index} className='mt-2 font-mono'>
             {detail}
           </p>
         ))}

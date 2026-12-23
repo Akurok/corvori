@@ -1,7 +1,7 @@
 import { RippleButton, SearchableList, SettingsList } from '@/components/ui'
 import { generateId } from '@/lib/utils'
 import { mcpToolName } from '@cv/core/types'
-import { PlusIcon } from 'lucide-react'
+import { PlusIcon } from '@/components/ui/icons'
 import { useMemo } from 'react'
 import type { Control } from 'react-hook-form'
 import { useFieldArray } from 'react-hook-form'

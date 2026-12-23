@@ -1,8 +1,4 @@
-import {
-  editFileFields as editFileInput,
-  readFileFields as readFileInput,
-  writeFileFields as writeFileInput,
-} from '@cv/core/types/workspace-tools'
+import { editFileFields as editFileInput, readFileFields as readFileInput, writeFileFields as writeFileInput } from '@cv/core/types/workspace-tools'
 import { z } from 'zod'
 
 import { workspaceContextSchema } from './workspace/context'
@@ -11,6 +7,9 @@ const fileAccessFields = {
   requirePathGrant: z.literal(true).optional(),
   allowedPaths: z.array(z.string()).optional(),
   allowOutsideWorkspace: z.boolean().optional(),
+  approvedTarget: z.string().optional(),
+  approvedSensitivePath: z.string().optional(),
+  unrestrictedFiles: z.boolean().optional(),
 }
 
 const workspaceFields = {
@@ -43,15 +42,5 @@ export const shellFields = {
   cwd: z.string().optional(),
   allowedPaths: z.array(z.string()).optional(),
   timeout: z.number().optional(),
-} as const
-
-export const checkPathsFields = {
-  ...workspaceFields,
-  paths: z.array(z.string()),
-  allowedPaths: z.array(z.string()).optional(),
-  literal: z.boolean().optional(),
-  fileLoop: z.literal(true).optional(),
-  sessionPaths: z.array(z.string()).max(32).optional(),
-  shell: z.string().optional(),
-  cwd: z.string().optional(),
+  allowSandboxNetworkAccess: z.boolean().optional(),
 } as const

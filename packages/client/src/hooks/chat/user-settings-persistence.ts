@@ -112,6 +112,7 @@ export function useUserSettingsPersistence({
         codeBlockLineNumbers: values.codeBlockLineNumbers,
         shell: values.shell.trim(),
         allowInteractiveShells: values.allowInteractiveShells,
+        allowSandboxNetworkAccess: values.allowSandboxNetworkAccess,
         theme:
           themeColor && themeColor !== SOURCE_COLOR
             ? await snapshotTheme(themeColor)
@@ -145,7 +146,11 @@ export function useUserSettingsPersistence({
       )!
       return {
         ...row,
-        models: row.models.map((model) => ({ ...model, _savedId: model.id })),
+        models: row.models.map((model) => ({
+          ...model,
+          _savedId: model.id,
+          categoryEdit: null,
+        })),
         apiKey: undefined,
         hasKey: row.apiKey !== undefined ? !!row.apiKey : row.hasKey,
         connectionId: saved.providerId,

@@ -112,7 +112,7 @@ export function useTabPresence(userId: string, activeSessionId: string | null) {
   useEffect(() => announce(), [activeSessionId, announce])
 
   const surfaceFor = useCallback(
-    (sessionId: string): NotificationSurface => {
+    (sessionId: string, approvalSessionId?: string): NotificationSurface => {
       const now = Date.now()
 
       const own: Peer = {
@@ -129,7 +129,7 @@ export function useTabPresence(userId: string, activeSessionId: string | null) {
         ...[...peers.current.values()].filter((peer) => now - peer.at < 10_000),
       ]
 
-      return chooseNotificationSurface(live, own.tabId, sessionId)
+      return chooseNotificationSurface(live, own.tabId, sessionId, approvalSessionId)
     },
     [startedAt, tabId],
   )

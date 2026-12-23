@@ -1,5 +1,6 @@
 import type { api } from '@cv/convex/_generated/api'
 import { APP_ID } from '@cv/core/const'
+import { approvalReviewKey } from '@cv/core/notification-actions'
 import type { FunctionReturnType } from 'convex/server'
 
 export type NotificationItem = FunctionReturnType<
@@ -7,10 +8,10 @@ export type NotificationItem = FunctionReturnType<
 >[number]
 
 /** Formats the body shared by toast and desktop surfaces. */
-export function notificationBody(notification: NotificationItem): string {
+export function notificationBody(notification: NotificationItem): string | undefined {
   switch (notification.kind) {
     case 'approval_required':
-      return notification.preview || 'Approval required'
+      return notification.approval?.description
     case 'input_required':
       return (notification.preview || `${notification.actorName} has questions for you`) // prettier-ignore
     case 'task_succeeded':
@@ -30,6 +31,12 @@ export function notificationBody(notification: NotificationItem): string {
   }
 }
 
+export function notificationTitle(notification: NotificationItem) {
+  if (notification.kind === 'approval_required' && isPendingNotification(notification))
+    return `${notification.actorName} needs your approval`
+  return notification.actorName
+}
+
 /** Returns the stable Sonner identifier for one notification. */
 export function notificationToastId(notificationId: string) {
   return `notification:${notificationId}`
@@ -45,10 +52,21 @@ export function isPendingNotification(notification: NotificationItem) {
   return notification.requestState === 'pending'
 }
 
+/** Links only pending approvals to a specific invocation in its own session. */
+export function notificationApprovalTarget(notification: NotificationItem) {
+  const { approval } = notification
+  if (!approval || !isPendingNotification(notification)) return undefined
+  return {
+    sessionId: approval.sessionId ?? notification.sessionId,
+    key: approvalReviewKey(approval.toolCallId, approval.approvalId),
+  }
+}
+
 export function notificationRequestLabel(notification: NotificationItem) {
   if (notification.requestState === 'expired') return 'Expired'
-  if (!isPendingNotification(notification)) return undefined
-  return notification.kind === 'approval_required'
-    ? 'Approval needed'
-    : 'Answer needed'
+  if (notification.kind === 'approval_required') {
+    if (!isPendingNotification(notification)) return 'Approval request'
+  } else if (isPendingNotification(notification)) {
+    return 'Answer needed'
+  }
 }

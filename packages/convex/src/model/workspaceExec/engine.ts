@@ -8,6 +8,7 @@ import { postSidecar } from '../sidecar'
 import type { PreparedStreamStep } from '../stream/engineSetup'
 import { STEP_DEADLINE_REASON, watchForStop } from '../stream/engineWatchdog'
 import { isPendingSleep, nextSleepDeadline } from '../stream/sleep'
+import { missingToolMessage, TOOL_RUNTIME_UNAVAILABLE } from '../tool/lookupErrors'
 import { findToolName } from '../tool/manifest'
 import { liveToolRuntime } from '../tool/sessionTools'
 import { type ChildResult, discoverTools, runChild, unknownOutcome } from './children'
@@ -186,8 +187,11 @@ async function reserveChildCalls(
   if (!fresh.length) return
 
   const runtime = await liveToolRuntime(run.setup.toolRuntime)
-  await journal.reserve(fresh,
-    alias => runtime && findToolName(runtime.current, alias))
+  await journal.reserve(fresh, alias => {
+    if (!runtime) return { errorText: TOOL_RUNTIME_UNAVAILABLE }
+    const name = findToolName(runtime.current, alias)
+    return name ? { name } : { errorText: missingToolMessage(alias, runtime.frozen) }
+  })
 }
 
 function waitingForUser(

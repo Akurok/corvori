@@ -4,6 +4,7 @@ import {
   findModelSelection,
 } from '@cv/convex/model/provider/providers'
 import { modelReference, parseModelReference } from '@cv/core/model-reference'
+import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import { describe, expect, test } from 'bun:test'
 
 function responses(pages: unknown[]) {
@@ -44,6 +45,62 @@ describe('provider model discovery', () => {
     expect(headers.has('x-cache-id')).toBe(false)
     expect(fixture.requests[0].init?.redirect).toBe('error')
   })
+
+  test.each(['/v1/', '/v1/chat/completions', '/v1/responses/'])(
+    'finds the model list under the API base for %s',
+    async (path) => {
+      const fixture = responses([{ data: [{ id: 'remote-model' }] }])
+      const models = await discoverModels(
+        {
+          id: OPENAI_COMPATIBLE_PROVIDER_KEY,
+          baseURL: `https://gateway.test/openai${path}`,
+        },
+        fixture.request,
+      )
+      expect(models).toMatchObject([{ id: 'remote-model' }])
+      expect(fixture.requests[0].url.href).toBe(
+        'https://gateway.test/openai/v1/models',
+      )
+    },
+  )
+
+  test('uses the Other discovery override with connection headers', async () => {
+    const fixture = responses([{ data: [{ id: 'remote-model' }] }])
+    const modelDiscoveryURL = 'https://gateway.test/catalog?team=work'
+    await discoverModels(
+      {
+        id: OPENAI_COMPATIBLE_PROVIDER_KEY,
+        baseURL: 'https://gateway.test/v1',
+        modelDiscoveryURL,
+        apiKey: 'fixture-key',
+        extraHeaders: JSON.stringify({ 'X-Provider-Route': 'work' }),
+      },
+      fixture.request,
+    )
+    const [{ url, init }] = fixture.requests
+    expect(url.href).toBe(modelDiscoveryURL)
+    const headers = new Headers(init?.headers)
+    expect(headers.get('Authorization')).toBe('Bearer fixture-key')
+    expect(headers.get('X-Provider-Route')).toBe('work')
+    expect(init?.redirect).toBe('error')
+  })
+
+  test('rejects a discovery override on another origin before sending headers', async () => {
+    const fixture = responses([])
+    await expect(
+      discoverModels(
+        {
+          id: OPENAI_COMPATIBLE_PROVIDER_KEY,
+          baseURL: 'https://gateway.test/v1',
+          modelDiscoveryURL: 'http://gateway.test/catalog',
+          apiKey: 'fixture-key',
+        },
+        fixture.request,
+      ),
+    ).rejects.toThrow('same origin')
+    expect(fixture.requests).toHaveLength(0)
+  })
+
   test('uses the subscription schema and preserves account catalog ordering', async () => {
     const fixture = responses([
       {

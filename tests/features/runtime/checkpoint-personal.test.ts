@@ -60,6 +60,8 @@ test('prepares and dispatches a provider request while another same-agent captur
   const retry = getRateLimitRetryDelay({ statusCode: 429 }, 50)
   expect(retry).toBeGreaterThan(0)
   const prepared = (await requests.nextTurn('Follow up during the backoff'))!
+  expect(requests.rows('changeSets')).toHaveLength(0)
+  expect(await prepared.ensureChangesPrepared?.()).toBe(true)
   expect(requests.rows('changeSets')[0].phase).toBe('capturing')
   const errors: unknown[] = []
   const result = streamText({

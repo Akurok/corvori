@@ -11,6 +11,13 @@ export type CombinedWork = {
   summary: ReturnType<typeof summarizeWorkSources>
 }
 
+/** Returns the trailing work in the message the agent is currently processing. */
+export function activeWorkSource(row: WorkRow, processingId?: string) {
+  if (!row.trailing || !processingId) return
+  const tail = row.combined?.continuations.at(-1) ?? row
+  if (tail.messageId === processingId) return tail
+}
+
 type Options = Pick<MessageStore, 'getMessage' | 'getPartMetadata'> & {
   getMetadata: MessageStore['getMessageMetadata']
   resolveWorkId?: ResolveWorkId
@@ -37,7 +44,7 @@ function continuesWork(previous: WorkRow, next: WorkRow, options: Options) {
 function isEmptyFooter(row: MessageRow, options: Options) {
   if (row.kind !== 'footer') return false
   const meta = options.getMetadata(row.messageId)
-  return !meta?.type && !hasFooterContent(meta, row.duration)
+  return !meta?.type && !hasFooterContent(meta, row.duration, row.actions)
 }
 
 /** Joins contiguous work after shell reports have found their original calls. */
@@ -84,15 +91,6 @@ function appendRun(
 ) {
   const [first, ...rest] = sources
   const { work } = first
-  const loneThought = !rest.length
-    && !work.toolCallIds.length
-    && !work.reports?.length
-    && work.groups.length === 1
-  if (loneThought) {
-    result.push(...children.map((child) => inlineThought(child, first.grouped)))
-    return
-  }
-
   const ids = sources.map(({ work }) => work.id)
   const id = options.resolveWorkId?.('transcript', ids, claimed, work.id)
     ?? work.id
@@ -103,6 +101,7 @@ function appendRun(
     key: `w:${id}`,
     work: { ...work, id, partial },
     ...(rest.length > 0 && {
+      trailing: sources.at(-1)?.trailing,
       combined: {
         continuations: rest.map(({ messageId, work }) => ({ messageId, work })),
         summary: combinedSummary(sources, options),
@@ -114,17 +113,12 @@ function appendRun(
   }
 }
 
-function inlineThought(child: MessageRow, grouped?: boolean): MessageRow {
-  if (child.kind !== 'group') return child
-  const { workId: _, ...inline } = child
-  return grouped ? { ...inline, grouped: true } : inline
-}
-
 function combinedSummary(sources: Source[], options: Options) {
   return summarizeWorkSources(
     sources.map(({ messageId, work }) => {
       const message = options.getMessage(messageId)!
       return {
+        messageId,
         work,
         slices: segmentGroupsFor(message, options.getMetadata(messageId)),
         toolErrors: options.getPartMetadata(messageId)?.toolErrors,

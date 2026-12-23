@@ -1,6 +1,7 @@
 import { ChatSessionView } from '@/components/chat/chat-session-view'
 import { MessageEditProvider } from '@/components/chat/messages/editor'
 import { ChatSearchProvider } from '@/components/chat/search/chat-search-context'
+import { SessionPermissionsSection } from '@/components/chat/sessions/session-permissions-section'
 import { Toaster } from '@/components/ui/sonner'
 import '@/globals.css'
 import { AttachmentUrlProvider } from '@/hooks/chat/attachment-urls'
@@ -85,9 +86,16 @@ function Controls() {
 
 function Session() {
   const sessionId = useActiveSessionId()
+  const session = useActiveSession()
+  const showPermissions = new URLSearchParams(location.search).has('sessionPermissions')
   return (
     <>
       <Controls />
+      {showPermissions && session && (
+        <aside className="bg-background fixed top-20 right-0 z-30 w-56">
+          <SessionPermissionsSection sessionId={session._id} />
+        </aside>
+      )}
       <ChatMessagesProvider key={sessionId}>
         <StreamStoreProvider>
           <ChatSearchProvider>

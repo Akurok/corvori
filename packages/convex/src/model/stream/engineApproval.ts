@@ -1,19 +1,19 @@
 'use node'
 
-import type { PollResult } from '@cv/core/shell/job-protocol'
-import { shellRetry } from '@cv/core/shell/retry'
 import * as ToolNames from '@cv/core/tool-names'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 import { isPendingToolApproval } from '@cv/core/utils/tool-parts'
-import { pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
+import { canonicalApprovalPaths, pathApprovalStatus, type PathCheckResult } from '@cv/core/workspace/path-policy'
 import type { UIMessage } from 'ai'
 
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { fileToolPath, isFileTool, mergeToolApprovals } from '../../lib/tool/approval'
+import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
+import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
 import { postSidecar } from '../sidecar'
-import { checkShellToolPaths, checkToolPaths } from '../tool/paths'
+import { checkToolPaths } from '../tool/paths'
 import { type prepare } from './engineSetup'
 
 export function hasAwaitingApproval(parts: UIMessage['parts']) {
@@ -29,7 +29,6 @@ export type ApprovalContext = {
   sessionId: Id<'sessions'>
   workspaceId: string
   workspace?: FolderWorkspace
-  shell?: string
   allowedPaths?: string[]
 }
 
@@ -41,24 +40,30 @@ export async function attachApprovalPreviews(
   ctx: ActionCtx,
   setup: NonNullable<Awaited<ReturnType<typeof prepare>>>,
   parts: UIMessage['parts'],
+  runtime = setup.toolRuntime,
 ): Promise<UIMessage['parts']> {
   const workspaceId = setup.workspace?.workspaceId
   if (!workspaceId) return parts
 
   const [allowedPaths, approvalSessionRoot] = await Promise.all([
-    previewPaths(ctx, setup),
-    shellApprovalSessionRoot(setup, parts),
+    parts.some(isFileApproval) ? previewPaths(ctx, setup) : undefined,
+    workspaceApprovalSessionRoot(setup, parts),
   ])
   const context = {
     sessionId: setup.workspaceSessionId,
     workspaceId,
     workspace: setup.workspace,
-    shell: setup.toolRuntime?.current.shell,
     allowedPaths,
   }
   const result = await Promise.all(parts.map(async (part) => {
-    const preview = await withApprovalPreview(ctx, context, part)
-    return approvalSessionRoot && isShellApproval(part)
+    const review = 'toolCallId' in part
+      ? runtime?.shellPathReviews?.get(part.toolCallId)
+      : undefined
+    const host = 'toolCallId' in part
+      ? runtime?.shellHostReviews?.get(part.toolCallId)
+      : undefined
+    const preview = await withApprovalPreview(context, part, review, host)
+    return approvalSessionRoot && isFilesystemApproval(part)
       ? { ...preview, approvalSessionRoot }
       : preview
   }))
@@ -66,16 +71,20 @@ export async function attachApprovalPreviews(
   return result as UIMessage['parts']
 }
 
-function isShellApproval(part: UIMessage['parts'][number]) {
-  return part.type === ToolNames.SHELL_TOOL_PART_TYPE
-    && isPendingToolApproval(part)
+function isFileApproval(part: UIMessage['parts'][number]) {
+  return isPendingToolApproval(part) && isFileTool(part.type.replace(/^tool-/, ''))
 }
 
-async function shellApprovalSessionRoot(
+function isFilesystemApproval(part: UIMessage['parts'][number]) {
+  return isFileApproval(part)
+    || (part.type === ToolNames.SHELL_TOOL_PART_TYPE && isPendingToolApproval(part))
+}
+
+async function workspaceApprovalSessionRoot(
   setup: NonNullable<Awaited<ReturnType<typeof prepare>>>,
   parts: UIMessage['parts'],
 ) {
-  if (!setup.workspace?.sessionFiles || !parts.some(isShellApproval)) return
+  if (!setup.workspace?.sessionFiles || !parts.some(isFilesystemApproval)) return
 
   const location = await postSidecar<{ root: string }>('/session-files/root', {
     sessionId: setup.workspaceSessionId,
@@ -105,29 +114,15 @@ async function previewPaths(
 }
 
 async function withApprovalPreview(
-  ctx: ActionCtx,
   context: ApprovalContext,
   part: UIMessage['parts'][number],
+  review?: ShellPathReview,
+  host?: ShellHostReview,
 ) {
   if (!isPendingToolApproval(part)) return part
 
-  const retry = part.type === ToolNames.SHELL_TOOL_PART_TYPE
-    && shellRetry((part as { input?: unknown }).input)
-  if (retry) {
-    const ref = await ctx.runQuery(internal.shellJobs._findReference, {
-      sessionId: context.sessionId,
-      jobId: retry.jobId,
-    })
-    if (!ref) return part
-    const status = await postSidecar<PollResult>('/shell/poll', {
-      sessionId: context.sessionId,
-      jobId: ref.jobId,
-      offset: 0,
-      limit: 0,
-    }).catch(() => undefined)
-    return status?.sandboxDenials?.length
-      ? { ...part, sandboxDenials: status.sandboxDenials }
-      : part
+  if (host && part.type === ToolNames.SHELL_TOOL_PART_TYPE) {
+    return { ...part, approvalHostReview: host }
   }
 
   if (isFileTool(part.type.replace(/^tool-/, ''))) {
@@ -137,9 +132,15 @@ async function withApprovalPreview(
       : checked
   }
 
-  return part.type === ToolNames.SHELL_TOOL_PART_TYPE
-    ? withApprovalPaths(context, part)
-    : part
+  if (review && part.type === ToolNames.SHELL_TOOL_PART_TYPE) {
+    return {
+      ...part,
+      approvalPathStatus: 'forbidden' as const,
+      approvalSensitivePaths: review.sensitivePaths,
+      approvalShellReview: review,
+    }
+  }
+  return part
 }
 
 async function withFileApprovalPaths(
@@ -149,13 +150,29 @@ async function withFileApprovalPaths(
   const path = fileToolPath(part.type.replace(/^tool-/, ''),
     (part as { input?: unknown }).input)
   if (!path) return part
-  const result = await checkToolPaths(
-    [path],
-    context,
-    context.allowedPaths,
-    { literal: true },
-  )
-  return withPathApprovalResult(part, result)
+  const result = await checkToolPaths([path], context, context.allowedPaths)
+  const target = result?.resolved[0]
+  if (target?.sensitive) {
+    return {
+      ...part,
+      approvalPathStatus: 'forbidden' as const,
+      approvalSensitivePaths: [target.absolutePath],
+      approvalCheckPaths: [target.absolutePath],
+    }
+  }
+  const preview = withPathApprovalResult(part, result)
+  if (
+    part.type !== ToolNames.READ_FILE_TOOL_PART_TYPE
+    && target?.outside && !target.forbidden && target.writeDirectory
+  ) {
+    return {
+      ...preview,
+      approvalPaths: [target.writeDirectory],
+      approvalAgentPaths: undefined,
+      approvalWriteDirs: [target.writeDirectory],
+    }
+  }
+  return preview
 }
 
 type PreviewDiffInput = {
@@ -188,38 +205,18 @@ export async function withPreviewDiff(
   }
 }
 
-export async function withApprovalPaths(
-  context: ApprovalContext,
-  part: UIMessage['parts'][number],
-) {
-  const input = (part as { input?: { cmd?: string; cwd?: string } }).input
-  if (shellRetry(input)) return part
-  const command = input?.cmd
-  if (typeof command !== 'string') return part
-
-  const result = await checkShellToolPaths(
-    command,
-    context,
-    context.allowedPaths,
-    input?.cwd,
-  )
-
-  return withPathApprovalResult(part, result)
-}
-
 function withPathApprovalResult(
   part: UIMessage['parts'][number],
   result: PathCheckResult | null,
 ) {
-  // Keep the resolved targets for grants saved while this request was prepared.
-  const candidates = result?.complete
-    ? result.resolved.filter((item, index) => index === 0 || item.allowed)
-      .map((item) => item.absolutePath)
-    : []
+  // Keep the target for grants saved while this request was prepared.
+  const target = result?.complete && result.resolved[0]
+  const agentPaths = canonicalApprovalPaths(result)
   return {
     ...part,
     approvalPathStatus: pathApprovalStatus(result),
-    ...(candidates.length && { approvalCheckPaths: [...new Set(candidates)] }),
+    ...(agentPaths && { approvalAgentPaths: agentPaths }),
+    ...(target && { approvalCheckPaths: [target.absolutePath] }),
     ...(result?.complete && result.uncovered.length
       ? { approvalPaths: result.uncovered }
       : {}),

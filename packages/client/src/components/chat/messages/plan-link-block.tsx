@@ -1,4 +1,4 @@
-import { NotebookPenIcon } from 'lucide-react'
+import { NotebookPenIcon } from '@/components/ui/icons'
 
 import { CollapsibleBlock } from './collapsible-block'
 

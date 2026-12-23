@@ -1,15 +1,7 @@
 import { convexSiteUrl, getConvexToken } from '@/hooks/http'
 import type { ShellJobStatus, ShellJobSummary } from '@/lib/chat'
-import {
-  type ListShellJobs,
-  NO_JOBS,
-  dropShellJob,
-  findShellJob,
-  getShellJobs,
-  retainShellJobs,
-  subscribeToShellJobs,
-} from '@/lib/chat/shell-jobs-store'
-import { type SseFrame, readSse } from '@/lib/sse'
+import { dropShellJob, findShellJob, getShellJobs, type ListShellJobs, NO_JOBS, retainShellJobs, retainShellPolling, subscribeToShellJobs } from '@/lib/chat/shell-jobs-store'
+import { readSse, type SseFrame } from '@/lib/sse'
 import { sleep } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
@@ -30,15 +22,19 @@ export type SessionJobs = {
 export function useSessionJobs(
   sessionId: Id<'sessions'> | null,
   enabled = true,
+  active = true,
 ): SessionJobs {
   const list = useAction(api.actions.terminals.list) as ListShellJobs
-  const jobs = useSyncExternalStore(subscribeToShellJobs, () =>
-    enabled ? getShellJobs(sessionId) : NO_JOBS,
-  )
+  const jobs = useSyncExternalStore(subscribeToShellJobs,
+    () => enabled ? getShellJobs(sessionId) : NO_JOBS)
 
   useEffect(
-    () => retainShellJobs(enabled ? sessionId : null, list),
+    () => retainShellJobs(enabled ? sessionId : null, list, { active: false }),
     [sessionId, enabled, list],
+  )
+  useEffect(
+    () => retainShellPolling(enabled && active ? sessionId : null),
+    [sessionId, enabled, active],
   )
 
   return { jobs, dropJob: dropShellJob }
@@ -107,10 +103,9 @@ export function useJobTail(
     key: cacheKey,
     tail: tailCache.get(cacheKey) ?? EMPTY_TAIL,
   }))
-  const tail =
-    state.key === cacheKey
-      ? state.tail
-      : (tailCache.get(cacheKey) ?? EMPTY_TAIL)
+  const tail = state.key === cacheKey
+    ? state.tail
+    : (tailCache.get(cacheKey) ?? EMPTY_TAIL)
 
   if (state.key !== cacheKey) {
     setState({ key: cacheKey, tail })
@@ -133,12 +128,11 @@ export function useJobTail(
 
       // Other readers may have cached this output without updating this one.
       setState((prev) => {
-        const tailUnchanged =
-          prev.key === key &&
-          prev.tail.term === next.term &&
-          prev.tail.termOffset === next.termOffset &&
-          prev.tail.status === next.status &&
-          prev.tail.waiting === next.waiting
+        const tailUnchanged = prev.key === key
+          && prev.tail.term === next.term
+          && prev.tail.termOffset === next.termOffset
+          && prev.tail.status === next.status
+          && prev.tail.waiting === next.waiting
         return tailUnchanged ? prev : { key, tail: next }
       })
     }

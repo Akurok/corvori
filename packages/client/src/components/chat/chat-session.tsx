@@ -1,5 +1,6 @@
-import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useWorkspaceFileIndex } from '@/hooks/chat'
+import { ChatMessagesProvider, StreamStoreProvider, useAbortStream, useActiveSession, useActiveSessionId, useChatError, useChatStatus, useCompact, useEditMessage, useEditMessagePart, useMessageStore, useSendMessage, useSessionMode, useWorkspaceFileIndex } from '@/hooks/chat'
 import { useComposerSubmission } from '@/hooks/chat/composer-submission'
+import type { SubmitChatMessage } from '@/hooks/chat/send'
 import { useNavPadding } from '@/hooks/nav-padding'
 import type { PendingMessage } from '@/lib/chat'
 import { ChatError, ChatWarning, RateLimitError } from '@/lib/chat/errors'
@@ -25,9 +26,9 @@ type ChatSessionProps = Pick<ChatProps, 'width' | 'onError'> & {
   onInitialPositionSettled?: () => void
 }
 
-export function ChatSession({ sessionId, ...props }: ChatSessionProps) {
+export function ChatSession(props: ChatSessionProps) {
   return (
-    <ChatMessagesProvider key={sessionId}>
+    <ChatMessagesProvider>
       <StreamStoreProvider>
         <ChatSessionContent {...props} />
       </StreamStoreProvider>
@@ -35,7 +36,7 @@ export function ChatSession({ sessionId, ...props }: ChatSessionProps) {
   )
 }
 
-type ChatSessionContentProps = Omit<ChatSessionProps, 'sessionId'>
+type ChatSessionContentProps = ChatSessionProps
 
 type LocalError = { error: Error; revealDock: boolean }
 
@@ -60,6 +61,7 @@ function EvalCompletionNotifier({
 }
 
 function ChatSessionContent({
+  sessionId,
   pendingMessage,
   onPendingStarted,
   activeAgentName,
@@ -68,8 +70,10 @@ function ChatSessionContent({
   width,
   onError,
 }: ChatSessionContentProps) {
-  const session = useActiveSession()
-  const fileIndex = useWorkspaceFileIndex(session?._id, true)
+  const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
+  const currentSessionId = activeSessionId ?? (sessionId as Id<'sessions'>)
+  const session = useActiveSession() // dprint-ignore
+  const fileIndex = useWorkspaceFileIndex(session?._id ?? currentSessionId, true)
   const status = useChatStatus()
   const sendMessage = useSendMessage()
   const abort = useAbortStream()
@@ -77,7 +81,7 @@ function ChatSessionContent({
   const editMessagePart = useEditMessagePart()
   const messageStore = useMessageStore()
   const compact = useCompact()
-  const { toggleMode } = useSessionMode(session)
+  const { toggleMode } = useSessionMode(session, currentSessionId)
   const invokeAgent = useMutation(api.chat.invokeAgent)
   const resumeAgentMessage = useMutation(api.chat.resumeAgentMessage)
   const impersonate = useMutation(api.chat.impersonate)
@@ -85,13 +89,21 @@ function ChatSessionContent({
   const autoCompact = useMutation(api.chat.autoCompact)
   const resetContext = useMutation(api.chat.resetContext)
   const resetSessionCache = useMutation(api.chat.resetSessionCache)
-  const pendingProcessed = useRef(false)
+  const pendingProcessedRef = useRef<PendingMessage | null>(null)
   const [focusComposerOnMount] = useState(Boolean(pendingMessage))
+  const [trackedSessionId, setTrackedSessionId] = useState(currentSessionId)
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [dismissedKeys, setDismissedKeys] = useState(() => new Set<string>()) // dprint-ignore
   const [pendingEvalRequestIds, setPendingEvalRequestIds] = useState<string[]>([])
-  const streamError = useChatError(dismissedKeys)
   const [localError, setLocalError] = useState<LocalError | null>(null)
+  if (trackedSessionId !== currentSessionId) {
+    setTrackedSessionId(currentSessionId)
+    if (showShortcuts) setShowShortcuts(false)
+    if (dismissedKeys.size > 0) setDismissedKeys(new Set())
+    if (pendingEvalRequestIds.length > 0) setPendingEvalRequestIds([])
+    if (localError !== null) setLocalError(null)
+  }
+  const streamError = useChatError(dismissedKeys)
   const error = localError?.error ?? streamError
 
   const handleError = useCallback(
@@ -122,11 +134,11 @@ function ChatSessionContent({
     )
   }, [])
 
-  const handleSubmit = useCallback(
-    async (msg: PendingMessage) => {
+  const handleSubmit = useCallback<SubmitChatMessage>(
+    async (msg, onOptimisticSend) => {
       setLocalError(null)
       try {
-        return await sendMessage(msg)
+        return await sendMessage(msg, onOptimisticSend)
       } catch (error) {
         handleError(error)
         throw error
@@ -139,12 +151,24 @@ function ChatSessionContent({
 
   // EmptyChat creates the session first, then transfers its draft to this send.
   useEffect(() => {
-    if (!pendingMessage || pendingProcessed.current || !session) return
+    if (
+      !pendingMessage
+      || pendingProcessedRef.current === pendingMessage
+      || !session
+      || session._id !== currentSessionId
+    ) return
     if (isSending()) return
-    pendingProcessed.current = true
+    pendingProcessedRef.current = pendingMessage
     void send(pendingMessage, { restoreWhenEmpty: true })
     onPendingStarted()
-  }, [pendingMessage, onPendingStarted, send, isSending, session])
+  }, [
+    currentSessionId,
+    pendingMessage,
+    onPendingStarted,
+    send,
+    isSending,
+    session,
+  ])
 
   const handleAbort = useCallback(() => {
     abort()
@@ -201,8 +225,12 @@ function ChatSessionContent({
         case 'assistant':
           if (argument) {
             await sendMessage(
-              { content: argument, files: [], ...(silent && { silent: true }) },
-              name,
+              {
+                content: argument,
+                files: [],
+                role: name,
+                ...(silent && { silent: true }),
+              },
             ).catch(handleError)
           }
           break
@@ -275,7 +303,7 @@ function ChatSessionContent({
   )
 
   return (
-    <MessageEditProvider onEdit={handleEdit}>
+    <MessageEditProvider sessionId={currentSessionId} onEdit={handleEdit}>
       <ChatSessionView
         dockWidth={`min(95%, ${width ?? '800px'} - var(--spacing)*36)`}
         topPadding={useNavPadding()}

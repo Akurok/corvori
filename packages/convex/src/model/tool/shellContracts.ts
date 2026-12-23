@@ -1,4 +1,3 @@
-import type { ShellRetry } from '@cv/core/shell/retry'
 import type { ShellAnsiState, ShellOutputSpan } from '@cv/core/types/tools'
 import type { FolderWorkspace } from '@cv/core/types/workspace'
 
@@ -13,6 +12,7 @@ export type ShellJobContext = {
   workspace?: FolderWorkspace
   shell?: string
   allowInteractiveShells?: boolean
+  allowSandboxNetworkAccess?: boolean
   /** Tool call the job's terminal belongs to. */
   messageId?: string
   messageCreatedAt?: number
@@ -20,10 +20,10 @@ export type ShellJobContext = {
 }
 
 export type ShellJobInput = {
-  retry?: ShellRetry
+  escalate?: true
   cwd?: string
   cmd: string
-  /** Display-only summary of what the command does. */
+  /** Summary of the command, including the reason for any host request. */
   desc?: string
   wait?: number
 }
@@ -52,7 +52,9 @@ export type ShellJobOptions = {
   readOnlyWorkspace?: true
   sandbox?: true
   mixedPipelinePrefixes?: string[]
-  retry?: ShellRetry
+  trackShellStages?: true
+  sensitivePaths?: string[]
+  hostReview?: string
   abortSignal?: AbortSignal
   bindSessionDir?: true
   scopedPaths?: { alias: string; target: string }[]

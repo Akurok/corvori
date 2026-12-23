@@ -1,24 +1,16 @@
-import * as ToolNames from '@cv/core/tool-names'
+import type { IconComponent } from '@/components/ui/icons'
+import { BookOpenTextIcon, ChartNoAxesCombinedIcon, CircleHelpIcon, ClipboardListIcon, ClockIcon, CodeIcon, ForwardIcon, GlobeIcon, LibraryIcon, ListIcon, ListTodoIcon, NetworkIcon, PaperclipIcon, PencilIcon, PlugIcon, SearchIcon, SquareTerminalIcon } from '@/components/ui/icons'
 import type { BuiltinToolName } from '@cv/core/tool-capabilities'
-import type { LucideIcon } from 'lucide-react'
-import {
-  BookOpenTextIcon,
-  ChartNoAxesCombinedIcon,
-  CircleHelpIcon,
-  ClipboardListIcon,
-  ClockIcon,
-  ForwardIcon,
-  GlobeIcon,
-  LibraryIcon,
-  ListTodoIcon,
-  NetworkIcon,
-  PaperclipIcon,
-  PencilIcon,
-  PlugIcon,
-  SquareTerminalIcon,
-} from 'lucide-react'
+import * as ToolNames from '@cv/core/tool-names'
 
-const TOOL_ICONS: Record<BuiltinToolName, LucideIcon> = {
+type ToolIconName =
+  | BuiltinToolName
+  | typeof ToolNames.EXEC_TOOL_NAME
+  | typeof ToolNames.LIST_TOOL_NAME
+
+const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
+  [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: SearchIcon,
+  [ToolNames.UPDATE_MEMORY_TOOL_NAME]: PencilIcon,
   [ToolNames.WRITE_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.EDIT_FILE_TOOL_NAME]: PencilIcon,
   [ToolNames.READ_FILE_TOOL_NAME]: BookOpenTextIcon,
@@ -31,10 +23,9 @@ const TOOL_ICONS: Record<BuiltinToolName, LucideIcon> = {
   [ToolNames.SHELL_OUTPUT_TOOL_NAME]: SquareTerminalIcon,
   [ToolNames.KILL_SHELL_TOOL_NAME]: SquareTerminalIcon,
   [ToolNames.TASK_TOOL_NAME]: NetworkIcon,
+  [ToolNames.SEND_MESSAGE_TOOL_NAME]: ForwardIcon,
   [ToolNames.WRITE_PLAN_TOOL_NAME]: ClipboardListIcon,
   [ToolNames.EDIT_PLAN_TOOL_NAME]: ClipboardListIcon,
-  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: ClipboardListIcon,
-  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: ClipboardListIcon,
   [ToolNames.WRITE_TODO_TOOL_NAME]: ListTodoIcon,
   [ToolNames.EDIT_TODO_TOOL_NAME]: ListTodoIcon,
   [ToolNames.VISUALIZE_TOOL_NAME]: ChartNoAxesCombinedIcon,
@@ -47,11 +38,13 @@ const TOOL_ICONS: Record<BuiltinToolName, LucideIcon> = {
   [ToolNames.CALL_MCP_TOOL_NAME]: PlugIcon,
   [ToolNames.MCP_PROTOCOL_TOOL_NAME]: PlugIcon,
   [ToolNames.READ_MCP_OUTPUT_TOOL_NAME]: PlugIcon,
+  [ToolNames.EXEC_TOOL_NAME]: CodeIcon,
+  [ToolNames.LIST_TOOL_NAME]: ListIcon,
 }
 
 /** Renders a consistent decorative icon for a built-in tool. */
 export function ToolIcon({ name }: { name: string }) {
-  const icons: Partial<Record<string, LucideIcon>> = TOOL_ICONS
+  const icons: Partial<Record<string, IconComponent>> = TOOL_ICONS
   const Icon = Object.hasOwn(icons, name) ? icons[name] : undefined
   if (!Icon) return null
 

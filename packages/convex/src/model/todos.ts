@@ -4,7 +4,7 @@ import { extractErrorMessage } from '../errors'
 import type { AuthQueryCtx } from '../functions'
 import type { TodoItem, TodoStatus } from '../validators/todos'
 import { assertTodoItemsCap } from './caps'
-import { getMember } from './session/memberships'
+import { getAccess } from './session/memberships'
 import { getStepCount } from './session/state'
 
 export type TodoEdit = { task: string; status: TodoStatus }
@@ -34,7 +34,7 @@ export async function get(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  if (!(await getMember(ctx, sessionId, ctx.userId))) return null
+  if (!(await getAccess(ctx, sessionId, ctx.userId))) return null
   return getBySession(ctx, sessionId)
 }
 
@@ -104,7 +104,7 @@ export function applyTodoEdits(items: TodoItem[], edits: TodoEdit[]) {
   const next = [...items]
   for (const edit of edits) {
     const matches = next.flatMap((item, index) =>
-      item.content === edit.task ? [index] : [],
+      item.content === edit.task ? [index] : []
     )
     if (matches.length === 0) {
       throw new Error(

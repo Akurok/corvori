@@ -4,7 +4,7 @@ import type { ComposerHandle } from '@/hooks/chat/composer-editor'
 import { useView } from '@/hooks/view'
 import { resolveWelcomeView } from '@/lib/chat/empty-chat'
 import type { Doc } from '@cv/convex/_generated/dataModel'
-import { PlugZapIcon } from 'lucide-react'
+import { PlugZapIcon } from '@/components/ui/icons'
 import type { RefObject } from 'react'
 
 import { ChatPromptMessages } from '../chat-prompts'

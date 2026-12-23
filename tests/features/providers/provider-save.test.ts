@@ -12,13 +12,14 @@ import {
   getSavedModel,
 } from '@cv/convex/model/provider/providers'
 import { ensureConnection, saveProviders } from '@cv/convex/model/provider/save'
+import { list as listCategories } from '@cv/convex/model/userCategories'
 import { discoveryFingerprint } from '@cv/core/discovery-fingerprint'
 import { modelReference } from '@cv/core/model-reference'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import { expect, test } from 'bun:test'
 import { providerFixture } from '~/tests/helpers/provider-db'
 
-test('saving an edited model ID updates chat selections for that connection', async () => {
+test('saving an edited model ID updates chat selections and applies its category draft', async () => {
   const { ctx } = providerFixture()
   const models = [{ id: 'old' }]
   const id = await create(ctx, { key: 'openai', enabled: true, models })
@@ -52,7 +53,16 @@ test('saving an edited model ID updates chat selections for that connection', as
   const selected = await select(modelReference(id, 'old'))
   const otherSelection = await select(modelReference(other, 'old'))
   const draft = providerForm((await list(ctx))[0])
-  draft.models[0] = { ...draft.models[0], id: 'new', label: 'New model' }
+  draft.models[0] = {
+    ...draft.models[0],
+    id: 'new',
+    label: 'New model',
+    categoryEdit: { action: 'createCategory', name: 'Work' },
+  }
+  draft.models.push({
+    id: 'another',
+    categoryEdit: { action: 'createCategory', name: 'work' },
+  })
 
   await saveProviders(ctx, {
     connections: [providerSaveInput(draft)],
@@ -69,6 +79,12 @@ test('saving an edited model ID updates chat selections for that connection', as
   expect((await ctx.db.get(recent))?.recentModel).toBe(
     modelReference(id, 'new'),
   )
+  const { model: { categories, items } } = await listCategories(ctx)
+  expect(categories).toMatchObject([{ name: 'Work' }])
+  expect(items).toEqual([
+    { ref: modelReference(id, 'new'), categoryId: categories[0].id },
+    { ref: modelReference(id, 'another'), categoryId: categories[0].id },
+  ])
 })
 
 test('global batch save preserves identities and credentials and accepts duplicate default names', async () => {
@@ -233,10 +249,11 @@ test('sign-in creates an idempotent identity independently of configuration and 
 test('preview adoption requires the same owner and exact network configuration, and expiry cannot remove a published catalog', async () => {
   const { ctx, find } = providerFixture()
   const connection = {
-    id: 'openrouter',
+    id: OPENAI_COMPATIBLE_PROVIDER_KEY,
     auth: 'apiKey' as const,
     apiKey: 'fixture-key',
     baseURL: 'https://router.test/v1',
+    modelDiscoveryURL: 'https://router.test/catalog',
   }
   const previewId = await storePreview(ctx, {
     ownerId: ctx.userId,
@@ -255,6 +272,7 @@ test('preview adoption requires the same owner and exact network configuration, 
     auth: connection.auth,
     apiKey: connection.apiKey,
     baseURL: connection.baseURL,
+    modelDiscoveryURL: connection.modelDiscoveryURL,
     enabled: true,
     clientId: 'draft',
     previewId,
@@ -273,6 +291,12 @@ test('preview adoption requires the same owner and exact network configuration, 
       removed: [],
     }),
   ).rejects.toThrow('Connection changed')
+  await expect(
+    saveProviders(ctx, {
+      connections: [{ ...input, modelDiscoveryURL: 'https://router.test/list' }],
+      removed: [],
+    }),
+  ).rejects.toThrow('Connection changed')
   const foreign = { ...ctx, userId: 'other' as typeof ctx.userId }
   await expect(
     saveProviders(foreign, { connections: [input], removed: [] }),
@@ -280,7 +304,9 @@ test('preview adoption requires the same owner and exact network configuration, 
   const saved = await saveProviders(ctx, { connections: [input], removed: [] })
   const id = saved[0].providerId
   expect((await ctx.db.get(id))?.discovery?.generation).toBe(previewId)
-  expect((await resolve(ctx, ctx.userId))[0].models[0]).toMatchObject({
+  const [resolved] = await resolve(ctx, ctx.userId)
+  expect(resolved.modelDiscoveryURL).toBe(input.modelDiscoveryURL)
+  expect(resolved.models[0]).toMatchObject({
     label: 'Custom',
     contextWindow: 128000,
     reasoning: { type: 'effort', efforts: ['low', 'high'] },
@@ -289,6 +315,28 @@ test('preview adoption requires the same owner and exact network configuration, 
   await deletePreview(ctx, { previewId })
   expect((await ctx.db.get(id))?.discovery?.generation).toBe(previewId)
   expect(find(previewId)).toBeUndefined()
+})
+
+test('clearing the discovery override invalidates the previously published list', async () => {
+  const { ctx } = providerFixture()
+  const providerId = await create(ctx, {
+    key: OPENAI_COMPATIBLE_PROVIDER_KEY,
+    baseURL: 'https://gateway.test/v1',
+    modelDiscoveryURL: 'https://gateway.test/catalog',
+    enabled: true,
+    models: [],
+  })
+  await ctx.db.patch(providerId, { discovery: { generation: 'previous' } })
+  const [saved] = await list(ctx)
+  const draft = { ...providerForm(saved), modelDiscoveryURL: undefined }
+  await saveProviders(ctx, {
+    connections: [providerSaveInput(draft)],
+    removed: [],
+  })
+
+  const provider = await ctx.db.get(providerId)
+  expect(provider?.modelDiscoveryURL).toBeUndefined()
+  expect(provider?.discovery).toBeUndefined()
 })
 
 test('explicit deletions check revision and duplicate save identities are rejected', async () => {

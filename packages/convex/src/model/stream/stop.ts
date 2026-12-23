@@ -67,7 +67,7 @@ export async function requestImmediateStop(
   if (stream.state.phase === 'stopping') return 'finalizing' as const
   const resumed =
     stream.command.kind === 'invoke' && stream.command.skipThresholdCompaction
-  if (!stream.state.processingMessageId && !resumed) {
+  if (!stream.state.processingMessageId && !resumed && !stream.reportToParent) {
     await settleStream(ctx, stream._id, 'cancelled')
     await cancelScheduledExecution(ctx, stream)
     await finishChanges(ctx, stream._id)

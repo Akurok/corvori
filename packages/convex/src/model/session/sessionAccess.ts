@@ -1,11 +1,11 @@
 import type { Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
-import { type AuthMutationCtx } from '../../functions'
+import { type AuthMutationCtx, type AuthQueryCtx } from '../../functions'
 import type { UpdateSessionArgs } from '../../validators/sessions'
 import { requireMember } from './memberships'
 
 export async function requireOwnedAgent(
-  ctx: AuthMutationCtx,
+  ctx: AuthQueryCtx,
   agentId: Id<'agents'>,
 ) {
   const agent = await ctx.db.get(agentId)
@@ -33,9 +33,8 @@ export async function requireLinkedAgent(
 ) {
   const link = await ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', sessionId).eq('agentId', agentId),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', sessionId).eq('agentId', agentId))
     .unique()
 
   if (!link) error('Agent is not linked to this session', 409)

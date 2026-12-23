@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronDownIcon } from 'lucide-react'
+import { ChevronDownIcon } from '@/components/ui/icons'
 import { useEffect, useState } from 'react'
 
 import { RippleButton, type RippleButtonProps } from './ripple-button'

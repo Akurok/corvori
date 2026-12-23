@@ -5,7 +5,7 @@ import {
   waitForOperation,
 } from '@cv/convex/model/mcp/operations/actions'
 import { pending, reserve } from '@cv/convex/model/mcp/operations/records'
-import { connected } from '@cv/convex/model/mcp/runtime'
+import { connected, updateStatus } from '@cv/convex/model/mcp/runtime'
 import { _getExecution } from '@cv/convex/model/mcp/servers'
 import { insertMessage } from '@cv/convex/model/messageContents'
 import {
@@ -44,7 +44,12 @@ async function fixture(drop?: string) {
     '/mcp-ext/operations',
     mcpOperationRoutes(() => result.sidecar.operations),
   )
-  app.post('/mcp-ext/connect', (c) => c.json(result.status))
+  app.post('/mcp-ext/connect', async (c) => {
+    const input = await c.req.json()
+    return c.json(
+      await result.sidecar.registry.connect(input.scope, input.connection, input),
+    )
+  })
   let dropped = false
   let requests = 0
   globalThis.fetch = Object.assign(
@@ -354,6 +359,51 @@ test('sidecar boot loss produces a terminal unknown outcome without starting the
   })
   expect(lost?.state).toBe('lost')
   expect(lost?.error).toContain('unknown')
+}, 10_000)
+
+test('a dispatched call never replays after its connection is replaced', async () => {
+  const f = await fixture()
+  const dispatchFile = path.join(f.sidecar.root, 'dispatches')
+  const args = { delay: 5000, dispatchFile }
+  const operation = await reserve(f.ctx, { ...f.args, args: JSON.stringify(args) })
+  await f.sidecar.operations.start({ ...f.sidecar.input, id: operation._id, args })
+  const { untilOperation } = await import('~/tests/helpers/mcp-operations')
+  await untilOperation(async () =>
+    (await readFile(dispatchFile, 'utf8').catch(() => '')) === '1\n'
+  )
+  await f.sidecar.registry.disconnect(operation.scope)
+  await updateStatus(f.ctx, {
+    runtimeId: operation.runtimeId,
+    key: operation.scope.key,
+    state: 'lost',
+    reason: 'Connection closed.',
+  })
+  const tool = await createExternalMcpTool(
+    {
+      name: f.args.name,
+      serverId: f.args.serverKey,
+      toolName: f.args.toolName,
+      inputSchema: '{"type":"object"}',
+    },
+    [],
+    () => _getExecution(f.ctx, { ...f.args, sessionId: f.sessionId, agentId: f.agentId }),
+    (runtimeId, key, bootId, generation) =>
+      connected(f.ctx, { runtimeId, key, bootId, generation }),
+    undefined,
+    undefined,
+    { ctx: f.action, execution: f.execution, messageId: f.messageId },
+  )
+  const options = { messages: [], context: {} }
+  await expect(tool.execute!({ dispatchFile }, { ...options, toolCallId: 'recovery' }))
+    .rejects.toThrow('This call was not sent')
+  expect(f.sidecar.registry.list()[0]?.scope.key).not.toBe(operation.scope.key)
+  await expect(tool.execute!(args, { ...options, toolCallId: operation.toolCallId }))
+    .rejects.toThrow('Outcome may be unknown')
+  expect(f.rows('mcpOperations')).toHaveLength(1)
+  expect(await readFile(dispatchFile, 'utf8')).toBe('1\n')
+
+  await tool.execute!({ dispatchFile }, { ...options, toolCallId: 'fresh' })
+  expect(await readFile(dispatchFile, 'utf8')).toBe('1\n1\n')
 }, 10_000)
 
 test('a lost acknowledgement response is retried from durable completion without another invocation', async () => {

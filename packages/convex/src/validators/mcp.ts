@@ -74,13 +74,6 @@ export const mcpCleanupArgsValidator = v.object({
 
 export type McpCleanupArgs = Infer<typeof mcpCleanupArgsValidator>
 
-export const mcpRuntimeControlArgsValidator = v.object({
-  ...mcpRuntimeArgsValidator.fields,
-  reconnect: v.boolean(),
-})
-
-export type McpRuntimeControlArgs = Infer<typeof mcpRuntimeControlArgsValidator>
-
 export const mcpRuntimeConnectedArgsValidator = v.object({
   ...mcpRuntimeArgsValidator.fields,
   key: v.string(),
@@ -89,9 +82,7 @@ export const mcpRuntimeConnectedArgsValidator = v.object({
   initialization: v.optional(v.string()),
 })
 
-export type McpRuntimeConnectedArgs = Infer<
-  typeof mcpRuntimeConnectedArgsValidator
->
+export type McpRuntimeConnectedArgs = Infer<typeof mcpRuntimeConnectedArgsValidator>
 
 export const mcpRuntimeStatusArgsValidator = v.object({
   ...mcpRuntimeArgsValidator.fields,
@@ -99,6 +90,7 @@ export const mcpRuntimeStatusArgsValidator = v.object({
   state: v.string(),
   reason: v.optional(v.string()),
   startupStderr: v.optional(v.string()),
+  expectedUpdatedAt: v.optional(v.number()),
 })
 
 export type McpRuntimeStatusArgs = Infer<typeof mcpRuntimeStatusArgsValidator>
@@ -115,12 +107,16 @@ export const mcpRuntimeInspectArgsValidator = v.object({
   scope: mcpScopeValidator,
 })
 
-export const mcpRuntimeListArgsValidator = v.object({
-  serverKey: v.string(),
-  paginationOpts: paginationOptsValidator,
+export const mcpRuntimeInspectBatchArgsValidator = v.object({
+  scopes: v.array(mcpScopeValidator),
 })
 
-export type McpRuntimeListArgs = Infer<typeof mcpRuntimeListArgsValidator>
+export const mcpRuntimeUnstartedArgsValidator = v.object({
+  ...mcpRuntimeArgsValidator.fields,
+  key: v.string(),
+})
+
+export type McpRuntimeUnstartedArgs = Infer<typeof mcpRuntimeUnstartedArgsValidator>
 
 export const mcpRuntimePageArgsValidator = v.object({
   state: v.string(),

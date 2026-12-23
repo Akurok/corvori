@@ -7,7 +7,7 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 
-import { TERMINAL_BOX, TerminalOutputLoading } from './terminal'
+import { registerTerminalSelection, TERMINAL_BOX, TerminalOutputLoading } from './terminal'
 
 export type TerminalHandle = {
   write: (data: string) => void
@@ -112,6 +112,8 @@ export function TerminalView({
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(container)
+    const unregisterSelection = registerTerminalSelection(container,
+      () => term.getSelection())
 
     let lastWidth = -1
     let lastHeight = -1
@@ -168,6 +170,7 @@ export function TerminalView({
       resizeObserver.disconnect()
       unobserveTheme()
       detachTouch()
+      unregisterSelection()
       term.dispose()
       termRef.current = null
       fitRef.current = null
@@ -185,14 +188,14 @@ export function TerminalView({
   return (
     <div
       ref={containerRef}
-      data-slot="terminal"
+      data-slot='terminal'
       className={cn(
         TERMINAL_BOX,
         'group/terminal relative aria-busy:[&>.xterm]:opacity-0',
         className,
       )}
     >
-      <TerminalOutputLoading className="absolute hidden group-aria-busy/terminal:block" />
+      <TerminalOutputLoading className='absolute hidden group-aria-busy/terminal:block' />
     </div>
   )
 }
@@ -205,10 +208,9 @@ function readMonoFont(element: HTMLElement): string | undefined {
 }
 
 const CHROME_VARS = [
-  '--surface-container-lowest',
   '--on-surface',
   '--primary',
-  '--surface-container-low',
+  '--terminal-bg',
   '--outline-variant',
 ] as const
 
@@ -243,10 +245,10 @@ function readTerminalTheme(element: HTMLElement): ITheme {
   ) as Pick<ITheme, (typeof ANSI_THEME_KEYS)[number]>
 
   return {
-    background: colors.get('--surface-container-lowest'),
+    background: colors.get('--terminal-bg'),
     foreground: colors.get('--on-surface'),
     cursor: colors.get('--primary'),
-    cursorAccent: colors.get('--surface-container-low'),
+    cursorAccent: colors.get('--terminal-bg'),
     selectionBackground: colors.get('--outline-variant'),
     ...ansi,
   }
@@ -259,8 +261,7 @@ function resolveColors(
 ): Map<string, string | undefined> {
   const unique = [...new Set(variables)]
   const probe = document.createElement('div')
-  probe.style.cssText =
-    'position:absolute;visibility:hidden;pointer-events:none'
+  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none'
 
   const spans = unique.map((variable) => {
     const span = document.createElement('span')

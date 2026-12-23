@@ -1,6 +1,5 @@
-import { buildApprovalActions } from '@/lib/chat/tool-approval-policy'
 import { createOpenAI } from '@ai-sdk/openai'
-import { alwaysLabel, approvalHold } from '@cv/convex/lib/tool/approvalPolicy'
+import { approvalHold, toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
 import { rememberApproval } from '@cv/convex/model/chat/approvalMemory'
 import { patchToolApproval } from '@cv/convex/model/chat/approvals'
 import { getSessionWithWorkspace } from '@cv/convex/model/session/folderContext'
@@ -11,35 +10,19 @@ import { buildProviderHistory } from '@cv/convex/model/stream/history'
 import { OFFLOAD_THRESHOLD } from '@cv/convex/model/stream/toolOutput'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
 import { replayLanguageModel } from '@cv/convex/model/tool/dispatchTransport'
-import {
-  createEditFileTool,
-  createReadFileTool,
-  createWriteFileTool,
-} from '@cv/convex/model/tool/files'
+import { createEditFileTool, createReadFileTool, createWriteFileTool } from '@cv/convex/model/tool/files'
 import { callMcpTool } from '@cv/convex/model/tool/mcp'
 import type { ToolApprovals } from '@cv/core/types'
 import { withAgentHome } from '@cv/core/workspace/personal'
-import {
-  FILE_IMAGE_MAX_BYTES,
-  type FileImageOutput,
-  isFileImageOutput,
-} from '@cv/core/workspace/read-image'
-import { type UIMessage, streamText } from 'ai'
+import { FILE_IMAGE_MAX_BYTES, type FileImageOutput, isFileImageOutput } from '@cv/core/workspace/read-image'
+import { streamText, type UIMessage } from 'ai'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { Hono } from 'hono'
 import { createHash } from 'node:crypto'
-import {
-  mkdir,
-  readFile,
-  rm,
-  symlink,
-  truncate,
-  writeFile,
-} from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
 import type { ZodType } from 'zod'
-import { SELF, providerData, stored } from '~/tests/helpers/provider-history'
+import { providerData, SELF, stored } from '~/tests/helpers/provider-history'
 import { captureStreamFetch } from '~/tests/helpers/provider-middleware'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
@@ -63,8 +46,8 @@ beforeAll(async () => {
   await writeFile(path.join(outside, 'note'), 'external note')
   await symlink(outside, path.join(project, 'external'))
   process.env.CHAT_SIDECAR_DATA_DIR = path.join(root, 'data')
-  const { handleMcpRequest } = await import('@cv/sidecar/mcp/mcp')
-  const app = new Hono().all('/mcp', handleMcpRequest)
+  const { createApp } = await import('@cv/sidecar/main')
+  const app = createApp(async (_c, next) => next())
   server = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) })
   process.env.SIDECAR_URL = `http://127.0.0.1:${server.port}`
   context = {
@@ -96,7 +79,7 @@ async function needsApproval(tool: unknown, input: unknown) {
   ).needsApproval(input)
 }
 
-test('once-approved file calls read, write and edit outside without remembering access', async () => {
+test('allows external reads and requires approval for external edits', async () => {
   const read = await createReadFileTool(context)
   let approved = false
   const mutationContext = {
@@ -115,19 +98,25 @@ test('once-approved file calls read, write and edit outside without remembering 
     edits: [{ oldText: 'first', newText: 'second' }],
   }
 
-  for (const [tool, input] of [
-    [read, readInput],
-    [write, writeInput],
-    [edit, editInput],
-  ] as const) {
+  for (
+    const [tool, input] of [
+      [read, readInput],
+      [write, writeInput],
+      [edit, editInput],
+    ] as const
+  ) {
     const schema = tool.inputSchema as ZodType
     expect(schema.safeParse(input).success).toBe(true)
+    const scoped = (path: string) => schema.parse({ ...input, path })
+    expect(scoped('workspace://note')).toMatchObject({ path: 'workspace://note' })
+    expect(() => scoped('workspace:///tmp/note')).toThrow('relative')
+    expect(() => scoped('session://../note')).toThrow('escapes')
     expect(
       schema.safeParse({ ...input, allowOutsideWorkspace: true }).success,
     ).toBe(false)
   }
 
-  expect(await needsApproval(read, readInput)).toBe(true)
+  expect(await needsApproval(read, readInput)).toBe(false)
   expect(await needsApproval(write, writeInput)).toBe(true)
   expect(await needsApproval(edit, editInput)).toBe(true)
   await expect(write.execute!(writeInput, options)).rejects.toThrow('escapes')
@@ -139,7 +128,7 @@ test('once-approved file calls read, write and edit outside without remembering 
   expect(await readFile(writeInput.path, 'utf8')).toBe('second version')
 
   expect(approvals).toEqual({})
-  expect(await needsApproval(read, readInput)).toBe(true)
+  expect(await needsApproval(read, readInput)).toBe(false)
   expect(await needsApproval(write, writeInput)).toBe(true)
   expect(await needsApproval(edit, editInput)).toBe(true)
   await expect(
@@ -150,6 +139,38 @@ test('once-approved file calls read, write and edit outside without remembering 
       path: writeInput.path,
     }),
   ).rejects.toThrow('Path escapes the configured workspace')
+})
+
+test('direct sensitive reads require their own approval even with a write directory grant', async () => {
+  const credential = path.join(outside, '.env.synthetic')
+  const template = path.join(outside, '.env.example')
+  await writeFile(credential, 'TEST_KEY=fixture')
+  await writeFile(template, 'TEST_KEY=')
+  const granted = { ...context, approvals: async () => ({ paths: [outside] }) }
+  const read = await createReadFileTool(granted)
+  const write = await createWriteFileTool(granted)
+  expect(await needsApproval(read, { path: template })).toBe(false)
+  expect(await needsApproval(read, { path: credential })).toBe(true)
+  expect(await needsApproval(write, { path: credential, content: 'different' })).toBe(
+    true,
+  )
+  await expect(read.execute!({ path: credential }, options)).rejects.toThrow(
+    'requires approval',
+  )
+
+  const approved = await createReadFileTool({
+    ...granted,
+    pathPolicy: async () => ({
+      manuallyApproved: true,
+      approvedFilePath: credential,
+      sensitivePaths: [credential],
+    }),
+  })
+  const result = await approved.execute!({ path: credential }, options)
+  expect(JSON.parse(result as string).content).toBe('TEST_KEY=fixture')
+  const alias = path.join(project, 'ordinary-alias')
+  await symlink(credential, alias)
+  expect(await needsApproval(read, { path: alias })).toBe(true)
 })
 
 test('a workspace edit cannot follow a path changed to protected Git metadata', async () => {
@@ -392,7 +413,7 @@ test('checks access before decoding images and rejects invalid image reads', asy
   const corrupt = Buffer.from('89504e470d0a1a0a', 'hex')
   await writeFile(path.join(outside, 'corrupt.png'), corrupt)
   const external = { path: 'external/corrupt.png' }
-  expect(await needsApproval(read, external)).toBe(true)
+  expect(await needsApproval(read, external)).toBe(false)
   await expect(
     callMcpTool('read_file', {
       sessionId: context.sessionId,
@@ -432,11 +453,13 @@ test('read_file applies JPEG orientation and reads WebP and animated GIF', async
     .toBuffer()
 
   const read = await createReadFileTool(context)
-  for (const [name, bytes, width, height] of [
-    ['rotated.jpg', jpeg, 2, 4],
-    ['photo.webp', webp, 4, 2],
-    ['animated.gif', gif, 2, 1],
-  ] as const) {
+  for (
+    const [name, bytes, width, height] of [
+      ['rotated.jpg', jpeg, 2, 4],
+      ['photo.webp', webp, 4, 2],
+      ['animated.gif', gif, 2, 1],
+    ] as const
+  ) {
     await writeFile(path.join(project, name), bytes)
     const output = await read.execute!({ path: name }, options)
     expect(output).toMatchObject({
@@ -492,11 +515,11 @@ async function sessionApprovalFixture(scope: 'project' | 'personal') {
   const workspace = hasProject
     ? context.workspace!
     : withAgentHome(undefined, {
-        agentId: 'agent',
-        ownerId: 'owner',
-        path: project,
-        revision: 0,
-      })
+      agentId: 'agent',
+      ownerId: 'owner',
+      path: project,
+      revision: 0,
+    })
   return {
     ...database,
     session: session!,
@@ -510,40 +533,34 @@ async function sessionApprovalFixture(scope: 'project' | 'personal') {
   }
 }
 
-test('a retry request cannot grant persistent shell or path approval', async () => {
+test('a host request without a review cannot grant shell or path access', async () => {
   const fixture = await sessionApprovalFixture('project')
   const matched = {
     toolName: 'shell',
-    input: { cmd: 'touch report', retry: { jobId: '1', unexpected: true } },
+    input: { cmd: 'touch report', desc: 'Write the report', escalate: true },
     paths: [outside],
   }
-  await rememberApproval(fixture.ctx, fixture.session, matched, 'patterns')
-  await rememberApproval(fixture.ctx, fixture.session, matched, 'paths')
+  for (const scope of ['patterns', 'paths'] as const) {
+    await expect(rememberApproval(fixture.ctx, fixture.session, matched, scope))
+      .rejects.toThrow('no longer available')
+  }
   expect(await fixture.liveApprovals()).toEqual({})
 })
 
 test.each([
-  ['read_file', 'project'],
   ['write_file', 'project'],
   ['edit_file', 'project'],
-  ['shell', 'project'],
-  ['read_file', 'personal'],
+  ['edit_file', 'personal'],
 ] as const)(
-  '%s approval remembers the external path without broadening access (%s)',
+  '%s approval remembers the external write directory (%s)',
   async (toolName, scope) => {
     const fixture = await sessionApprovalFixture(scope)
-    const folderApproval = toolName === 'shell'
-    const filePath =
-      scope === 'personal'
-        ? path.join(project, 'external/note')
-        : 'external/note'
-    const input = folderApproval
-      ? { cmd: 'ls', cwd: outside }
-      : { path: filePath }
-    const grant = folderApproval ? outside : path.join(outside, 'note')
-    const unapprovedPath = folderApproval
-      ? path.join(root, 'outside-sibling', 'note')
-      : path.join(outside, 'sibling')
+    const filePath = scope === 'personal'
+      ? path.join(project, 'external/note')
+      : 'external/note'
+    const input = { path: filePath }
+    const grant = outside
+    const unapprovedPath = path.join(root, 'outside-sibling', 'note')
     const setup = {
       stream: { sessionId: context.sessionId },
       workspaceSessionId: context.sessionId,
@@ -568,35 +585,33 @@ test.each([
     }
     expect(request.approvalPaths).toEqual([grant])
     const hold = approvalHold(toolName, input, undefined, request.approvalPathStatus) // prettier-ignore
-    const choices = buildApprovalActions(true, alwaysLabel(toolName, input, {}), hold) // prettier-ignore
-    const remembered = choices.find((choice) => choice.remember)
+    const remembered = toolRememberOption({
+      toolName,
+      input,
+      hold,
+      paths: request.approvalPaths,
+    })
     expect(remembered?.remember).toBe('paths')
 
     const { matched } = patchToolApproval(parts, {
       toolCallId: options.toolCallId,
       approved: true,
     })
-    await rememberApproval(fixture.ctx, fixture.session, matched, remembered!.remember!) // prettier-ignore
+    await rememberApproval(fixture.ctx, fixture.session, matched, remembered!.remember)
     expect(await fixture.liveApprovals()).toEqual({
       paths: [grant],
     })
-    for (const tool of await Promise.all([
-      createReadFileTool(fixture.toolContext),
-      createWriteFileTool(fixture.toolContext),
-      createEditFileTool(fixture.toolContext),
-    ])) {
+    for (
+      const tool of await Promise.all([
+        createWriteFileTool(fixture.toolContext),
+        createEditFileTool(fixture.toolContext),
+      ])
+    ) {
       expect(await needsApproval(tool, { path: filePath })).toBe(false)
       expect(await needsApproval(tool, { path: unapprovedPath })).toBe(true)
-      if (folderApproval) {
-        expect(
-          await needsApproval(tool, { path: path.join(outside, 'new/note') }),
-        ).toBe(false)
-        expect(
-          await needsApproval(tool, {
-            path: path.join(outside, '.git/config'),
-          }),
-        ).toBe(true)
-      }
+      expect(await needsApproval(tool, { path: path.join(outside, 'new/note') })).toBe(
+        false,
+      )
     }
   },
 )

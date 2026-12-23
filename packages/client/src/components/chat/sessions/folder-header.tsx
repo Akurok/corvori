@@ -1,33 +1,23 @@
-import {
-  Accordion,
-  AnimatedToolbar,
-  ContextMenu,
-  RippleButton,
-  Tooltip,
-  useOptionalSidebar,
-} from '@/components/ui'
+import { Accordion, AnimatedToolbar, ContextMenu, RippleButton, Tooltip, useOptionalSidebar } from '@/components/ui'
+import { ChevronsDownUpIcon, PinIcon, SquarePenIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { startPath } from '@/lib/chat/paths'
 import { setSelectedSessionFolder } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
 import type { FolderView } from '@cv/convex/model/session/types'
 import { useDraggable } from '@dnd-kit/core'
-import { ChevronsDownUpIcon, PinIcon, SquarePenIcon } from 'lucide-react'
 import { memo, useCallback, useRef } from 'react'
 import { useLocation } from 'wouter'
 
 import { FolderDropTargets } from './folder-drop-targets'
-import {
-  FolderContextMenu,
-  type FolderMenuActions,
-  FolderOptionsMenu,
-} from './folder-menu'
+import { FolderContextMenu, type FolderMenuActions, FolderOptionsMenu } from './folder-menu'
 import { FolderIconView } from './folder-picker'
 
 type FolderHeaderProps = FolderMenuActions & {
   groupKey: string
   folder?: FolderView
   collapsed: boolean
+  semiCollapsed?: boolean
   toggle: () => void
   onCollapseAll: () => void
   pending: boolean
@@ -37,17 +27,17 @@ export const FolderHeader = memo(function FolderHeader({
   groupKey,
   folder,
   collapsed,
+  semiCollapsed = false,
   toggle,
   onCollapseAll,
   pending,
   ...actions
 }: FolderHeaderProps) {
-  const { setNodeRef, setActivatorNodeRef, attributes, listeners } =
-    useDraggable({
-      id: groupKey,
-      data: { kind: 'folder' },
-      disabled: !folder || pending,
-    })
+  const { setNodeRef, setActivatorNodeRef, attributes, listeners } = useDraggable({
+    id: groupKey,
+    data: { kind: 'folder' },
+    disabled: !folder || pending,
+  })
   const toggleRef = useRef<HTMLButtonElement>(null)
   const setToggleRef = useCallback(
     (element: HTMLButtonElement | null) => {
@@ -89,8 +79,8 @@ export const FolderHeader = memo(function FolderHeader({
             ref={setToggleRef}
             {...(folder ? attributes : {})}
             {...(folder ? listeners : {})}
-            variant="stealth"
-            className="col-span-full row-start-1 grid h-9 w-full min-w-0 grid-cols-subgrid rounded-md px-2 text-sm"
+            variant='stealth'
+            className='col-span-full row-start-1 grid h-9 w-full min-w-0 grid-cols-subgrid rounded-md px-2 text-sm'
             onClick={() => {
               selectFolder()
               toggle()
@@ -98,29 +88,27 @@ export const FolderHeader = memo(function FolderHeader({
             aria-expanded={!collapsed}
             title={folder?.folderPath}
           >
-            <span className="flex min-w-0 items-center gap-1.5">
+            <span className='flex min-w-0 items-center gap-1.5'>
               <Accordion.Icon
                 isExpanded={!collapsed}
-                className="size-3"
+                className='size-3'
                 aria-hidden
               />
-              {folder ? (
-                <FolderIconView icon={folder.icon} />
-              ) : (
-                <PinIcon className="size-4" />
-              )}
-              <span className="truncate">{name}</span>
+              {folder
+                ? <FolderIconView icon={folder.icon} />
+                : <PinIcon className='size-4' />}
+              <span className='truncate'>{name}</span>
             </span>
           </RippleButton>
           {folder && (
-            <AnimatedToolbar className="relative z-10 col-start-2 row-start-1">
+            <AnimatedToolbar className='relative z-10 col-start-2 row-start-1'>
               <Tooltip>
                 <Tooltip.Trigger
                   render={
                     <RippleButton
-                      variant="stealth"
-                      size="icon"
-                      className="text-muted-foreground hover:text-foreground focus-visible:text-foreground size-8 shrink-0"
+                      variant='stealth'
+                      size='icon'
+                      className='text-muted-foreground hover:text-foreground focus-visible:text-foreground size-8 shrink-0'
                       aria-label={`Compose in ${name}`}
                       onClick={compose}
                     >
@@ -130,14 +118,14 @@ export const FolderHeader = memo(function FolderHeader({
                 />
                 <Tooltip.Content>Compose</Tooltip.Content>
               </Tooltip>
-              <AnimatedToolbar.Item visible={!collapsed}>
+              <AnimatedToolbar.Item visible={!collapsed || semiCollapsed}>
                 <Tooltip>
                   <Tooltip.Trigger
                     render={
                       <RippleButton
-                        variant="stealth"
-                        size="icon"
-                        className="text-muted-foreground hover:text-foreground focus-visible:text-foreground size-8 shrink-0"
+                        variant='stealth'
+                        size='icon'
+                        className='text-muted-foreground hover:text-foreground focus-visible:text-foreground size-8 shrink-0'
                         aria-label={`Collapse ${name} and subfolders`}
                         onClick={() => {
                           onCollapseAll()

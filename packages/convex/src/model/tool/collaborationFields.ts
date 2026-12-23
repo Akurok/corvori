@@ -99,6 +99,7 @@ export const taskFields = {
     ),
   title: z
     .string()
-    .optional()
-    .describe('Short task title (3-6 words), shown to the user'),
+    .trim()
+    .min(1)
+    .describe('Short task name (3-6 words), shown to the user'),
 } as const

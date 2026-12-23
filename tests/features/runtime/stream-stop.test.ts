@@ -1,5 +1,6 @@
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import { consumeProviderStep } from '@cv/convex/model/stream/engineStep'
+import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { expect, test } from 'bun:test'
 import { getFunctionName } from 'convex/server'
@@ -14,8 +15,45 @@ function setupStep(languageModel: MockLanguageModelV4) {
     output: { _id: 'message', role: 'assistant', parts: [] },
     messages: [{ role: 'user', content: 'Hello' }],
     resolved: { languageModel },
+    requestLog: {},
+    clipWarnings: [],
   } as unknown as Step[2]
 }
+
+test('a length stop during reasoning retains usage and flags truncation', async () => {
+  const model = new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: simulateReadableStream<LanguageModelV4StreamPart>({
+        chunks: [
+          { type: 'stream-start', warnings: [] },
+          { type: 'reasoning-start', id: 'r' },
+          { type: 'reasoning-delta', id: 'r', delta: 'Thinking' },
+          { type: 'reasoning-end', id: 'r' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'length', raw: 'length' },
+            usage: {
+              inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+              outputTokens: { total: 5, text: 0, reasoning: 5 },
+            },
+          },
+        ],
+      }),
+    }),
+  })
+  const ctx = {
+    runMutation: async () => true,
+    runQuery: async () => true,
+  } as unknown as Step[0]
+  const result = await consumeProviderStep(
+    ctx, execution, setupStep(model), Date.now() + 5000,
+  )
+  expect(result).toMatchObject({
+    truncated: true,
+    shouldContinue: false,
+    usage: { totalTokens: 15 },
+  })
+})
 
 test('aborts the provider when an output patch loses stream ownership', async () => {
   let signal: AbortSignal | undefined

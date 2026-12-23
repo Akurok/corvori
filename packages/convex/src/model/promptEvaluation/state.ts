@@ -6,27 +6,15 @@ import { modelOverrideView } from '../agent/modelOverride'
 import { segmentCapError } from '../caps'
 import { resolve as resolveMcpServers } from '../mcp/servers'
 import { getProcessingSegmentRow, setSegmentParts } from '../messageContents'
-import {
-  isEvaluationPlaceholder,
-  partsHaveScript,
-  replaceEvaluationPlaceholders,
-  scheduleTitle,
-} from '../messages'
+import { isEvaluationPlaceholder, partsHaveScript, replaceEvaluationPlaceholders, scheduleTitle } from '../messages'
 import { findOverride } from '../session/authorProfiles'
 import { getSessionWithWorkspace } from '../session/folderContext'
-import {
-  countParticipants,
-  getActiveStream,
-  getMembership,
-} from '../session/memberships'
+import { countParticipants, getActiveStream, getMembership } from '../session/memberships'
 import { getState, patchState } from '../session/state'
 import { getByOwnerId } from '../settings'
 import { agentWithHome } from '../skills/homes'
 import { ownsExecution } from '../stream/execution'
-import {
-  replaysProcessingMessage,
-  resolveHistoryBoundary,
-} from '../stream/historyBoundary'
+import { replaysProcessingMessage, resolveHistoryBoundary } from '../stream/historyBoundary'
 import { listItems, listPending } from './records'
 
 type Evaluation = Doc<'promptEvaluations'>
@@ -36,10 +24,12 @@ type EvaluationId = Id<'promptEvaluations'>
 export async function current(ctx: QueryCtx, evaluation: Evaluation) {
   const { target, _id } = evaluation
 
-  if (target.kind === 'snapshot')
+  if (target.kind === 'snapshot') {
     return (await ctx.db.get(target.cacheId))?.promptEvaluationId === _id
-  if (target.kind === 'operation')
+  }
+  if (target.kind === 'operation') {
     return (await ctx.db.get(target.streamId))?.promptEvaluationId === _id
+  }
 
   return (await ctx.db.get(target.contentId))?.promptEvaluationId === _id
 }
@@ -53,9 +43,9 @@ export async function shellAllowed(ctx: QueryCtx, evaluation: Evaluation) {
     if (target.origin === 'userSend') {
       const invoker = await ctx.db.get(invokedBy)
       if (
-        !invoker ||
-        invoker._id !== ownerId ||
-        !minRole(invoker.role, 'admin')
+        !invoker
+        || invoker._id !== ownerId
+        || !minRole(invoker.role, 'admin')
       ) {
         return false
       }
@@ -71,11 +61,11 @@ export async function shellAllowed(ctx: QueryCtx, evaluation: Evaluation) {
   ])
 
   return !!(
-    invoker &&
-    owner &&
-    agent?.ownerId === owner._id &&
-    minRole(invoker.role, 'admin') &&
-    minRole(owner.role, 'admin')
+    invoker
+    && owner
+    && agent?.ownerId === owner._id
+    && minRole(invoker.role, 'admin')
+    && minRole(owner.role, 'admin')
   )
 }
 
@@ -84,8 +74,7 @@ export async function readState(ctx: QueryCtx, { id }: { id: EvaluationId }) {
   if (!evaluation || !(await current(ctx, evaluation))) return null
   return {
     evaluation,
-    allowed:
-      evaluation.state === 'pending' && (await shellAllowed(ctx, evaluation)),
+    allowed: evaluation.state === 'pending' && (await shellAllowed(ctx, evaluation)),
   }
 }
 
@@ -94,8 +83,8 @@ export async function readInput(ctx: QueryCtx, { id }: { id: EvaluationId }) {
   if (!state || state.evaluation.state !== 'pending') return null
 
   const { sessionId, agentId, ownerId, invokedBy } = state.evaluation
-  const [agent, session, invoker, invokerSettings, counts, vars, items] =
-    await Promise.all([
+  const [agent, session, invoker, invokerSettings, counts, vars, items] = await Promise
+    .all([
       agentId ? agentWithHome(ctx, agentId) : null,
       getSessionWithWorkspace(ctx, sessionId),
       ctx.db.get(invokedBy),
@@ -111,9 +100,14 @@ export async function readInput(ctx: QueryCtx, { id }: { id: EvaluationId }) {
   const configured = !message || 'promptId' in target
   if (configured && (!agent || !(await ctx.db.get(ownerId)))) return null
 
-  const [ownerSettings, mcpServers, model, userOverride, agentOverride] =
-    await Promise.all([
-      agent ? getByOwnerId(ctx, agent.ownerId) : null,
+  const sameOwner = agent?.ownerId === invokedBy
+  const [ownerSettings, mcpServers, model, userOverride, agentOverride] = await Promise
+    .all([
+      agent
+        ? sameOwner
+          ? invokerSettings
+          : getByOwnerId(ctx, agent.ownerId)
+        : null,
       message && agent ? resolveMcpServers(ctx, agent.ownerId) : [],
       message && agent?.modelOverride
         ? modelOverrideView(ctx, agent.ownerId, agent.modelOverride)
@@ -167,8 +161,9 @@ export async function stageItem(
   },
 ) {
   const evaluation = await ctx.db.get(id)
-  if (evaluation?.state !== 'pending' || !(await current(ctx, evaluation)))
+  if (evaluation?.state !== 'pending' || !(await current(ctx, evaluation))) {
     return
+  }
 
   const item = await ctx.db.get(itemId)
   if (item?.evaluationId === id && 'content' in item.item) {
@@ -177,23 +172,34 @@ export async function stageItem(
   }
 }
 
+type StagedItem = {
+  itemId: Id<'promptEvaluationItems'>
+  content: string
+}
+
 type Completion = {
   id: EvaluationId
   parts?: unknown[]
+  items?: StagedItem[]
   writes?: Record<string, unknown>
   error?: string
 }
 
 export async function finishEvaluation(ctx: MutationCtx, args: Completion) {
   const evaluation = await ctx.db.get(args.id)
-  if (evaluation?.state !== 'pending' || !(await current(ctx, evaluation)))
+  if (evaluation?.state !== 'pending' || !(await current(ctx, evaluation))) {
     return false
+  }
 
   if (
-    evaluation.target.kind === 'message' &&
-    !(await publishMessage(ctx, evaluation.target, args))
+    evaluation.target.kind === 'message'
+    && !(await publishMessage(ctx, evaluation.target, args))
   ) {
     return false
+  }
+
+  if (!args.error && args.items?.length) {
+    await applyStagedItems(ctx, args.id, args.items)
   }
 
   if (!args.error && args.writes && Object.keys(args.writes).length) {
@@ -211,10 +217,26 @@ export async function finishEvaluation(ctx: MutationCtx, args: Completion) {
   })
 
   const { target, sessionId } = evaluation
-  if (target.kind === 'message' && target.origin === 'userSend')
+  if (target.kind === 'message' && target.origin === 'userSend') {
     await maybeScheduleTitle(ctx, sessionId, target.messageId)
+  }
 
   return true
+}
+
+async function applyStagedItems(
+  ctx: MutationCtx,
+  id: EvaluationId,
+  items: StagedItem[],
+) {
+  const rows = await Promise.all(items.map(({ itemId }) => ctx.db.get(itemId)))
+  await Promise.all(
+    items.map(({ itemId, content }, index) => {
+      const row = rows[index]
+      if (row?.evaluationId !== id || !('content' in row.item)) return
+      return ctx.db.patch(itemId, { item: { ...row.item, content } })
+    }),
+  )
 }
 
 type MessageTarget = Extract<Evaluation['target'], { kind: 'message' }>
@@ -253,8 +275,8 @@ function messageResultParts(
   const parts = configured
     ? (args.parts ?? [])
     : row.parts.map((part, index) =>
-        isEvaluationPlaceholder(part) ? (args.parts?.[index] ?? part) : part,
-      )
+      isEvaluationPlaceholder(part) ? (args.parts?.[index] ?? part) : part
+    )
   const capError = segmentCapError(parts)
 
   return capError
@@ -294,14 +316,20 @@ export async function pendingHistory(
 
 type HistoryBoundary = Awaited<ReturnType<typeof resolveHistoryBoundary>>
 
-export async function historyEvaluationStatus(
+export type HistoryEvaluationInputs = {
+  pending: Evaluation[]
+  failed: Evaluation[]
+  processingRow: Doc<'messageContents'> | null
+}
+
+/** Loads pending/failed evaluations and active segment for history readiness checks. */
+export async function readHistoryEvaluationInputs(
   ctx: QueryCtx,
   stream: Doc<'streams'>,
-  boundary: HistoryBoundary,
-) {
+  preloadedRow?: Doc<'messageContents'> | null,
+): Promise<HistoryEvaluationInputs> {
   const live = replaysProcessingMessage(stream.command)
-
-  const [pending, failed, row] = await Promise.all([
+  const [pending, failed, processingRow] = await Promise.all([
     listPending(ctx, stream.sessionId),
     ctx.db
       .query('promptEvaluations')
@@ -309,12 +337,25 @@ export async function historyEvaluationStatus(
         q
           .eq('sessionId', stream.sessionId)
           .eq('state', 'failed')
-          .gte('finishedAt', stream._creationTime),
-      )
+          .gte('finishedAt', stream._creationTime))
       .collect(),
-    live ? getProcessingSegmentRow(ctx, stream) : null,
+    !live
+      ? null
+      : preloadedRow !== undefined
+      ? preloadedRow
+      : getProcessingSegmentRow(ctx, stream),
   ])
 
+  return { pending, failed, processingRow }
+}
+
+/** Evaluates history readiness from preloaded evaluation inputs and boundary. */
+export async function evaluateHistoryStatus(
+  ctx: QueryCtx,
+  stream: Doc<'streams'>,
+  boundary: HistoryBoundary,
+  { pending, failed, processingRow }: HistoryEvaluationInputs,
+) {
   let error: string | undefined
   let waiting = false
 
@@ -334,8 +375,19 @@ export async function historyEvaluationStatus(
   return {
     waiting,
     error,
-    needsLiveEvaluation: Boolean(row && partsHaveScript(row.parts)),
+    needsLiveEvaluation: Boolean(
+      processingRow && partsHaveScript(processingRow.parts),
+    ),
   }
+}
+
+export async function historyEvaluationStatus(
+  ctx: QueryCtx,
+  stream: Doc<'streams'>,
+  boundary: HistoryBoundary,
+) {
+  const inputs = await readHistoryEvaluationInputs(ctx, stream)
+  return evaluateHistoryStatus(ctx, stream, boundary, inputs)
 }
 
 function inProviderHistory(
@@ -344,22 +396,22 @@ function inProviderHistory(
   boundary: HistoryBoundary,
 ) {
   const current = stream.state.processingMessageId
-  if (current && current === message._id)
+  if (current && current === message._id) {
     return replaysProcessingMessage(stream.command)
+  }
 
   if (!message.contextEligible) return false
   if (message.type === 'mcp' && message.sender.id !== stream.agentId) return false // prettier-ignore
   if (message._id === boundary.summary?._id) return true
   if (message._creationTime <= boundary.floor) return false
 
-  const anchored =
-    current &&
-    message.extra &&
-    'anchorMessageId' in message.extra &&
-    message.extra.anchorMessageId === current
+  const anchored = current
+    && message.extra
+    && 'anchorMessageId' in message.extra
+    && message.extra.anchorMessageId === current
 
   return (
-    Boolean(anchored) ||
-    (message.status === 'done' && message._creationTime <= boundary.upper)
+    Boolean(anchored)
+    || (message.status === 'done' && message._creationTime <= boundary.upper)
   )
 }

@@ -52,12 +52,12 @@ export function shellToolDescription(shell?: string): string {
   const where = shell ? ` with ${shellLabel(shell)}` : ''
   return inline`
     Run a shell command${where} in cwd. The default is the primary workspace source
-    or the session:// directory when no project is bound. For scripts, you can
-    use the WORKSPACE_DIR, SESSION_DIR, and AGENT_DIR environment variables when
-    available. Returns recent output after at most wait seconds. A job still
-    running at the deadline continues in the background and reports when it exits.
-    Pass desc whenever the command isn't self-explanatory, so the user can review
-    it at a glance.`
+    or the session:// directory when no project is bound. Prefer passing cwd over
+    leading cd commands. Include desc before cmd for approvals. After a failure, check
+    what succeeded and run only the remaining work. You can use the WORKSPACE_DIR,
+    SESSION_DIR, and AGENT_DIR environment variables when available. Returns
+    recent output after at most wait seconds. A job still running at the deadline
+    continues in the background and reports when it exits.`
 }
 
 const shellOutput = inline`
@@ -75,14 +75,6 @@ const editPlan = inline`
   Edit the session plan using exact, unique replacements. Pass the changes as
   \`edits: [{ oldText, newText }]\` (array of objects). Use one call with
   multiple edits for parallel changes in different places.`
-
-const enterPlanMode = inline`
-  Enter plan mode. Use this when the task is large or ambiguous enough that
-  researching and agreeing on a plan first would help.`
-
-const exitPlanMode = inline`
-  Present the current plan for user approval. Call this once the plan is
-  complete.`
 
 const writeTodo = inline`
   Create or replace the session todo list. Use it for substantial tasks of 3+
@@ -110,7 +102,8 @@ const _yield = inline`
 const task = [
   inline`
     Delegate a task to a sub-agent that works in its own separate session in the
-    background. This call returns immediately with an acknowledgment; the
+    background. Give each task a short title. Duplicate titles are numbered.
+    Use the exact name returned by this call for send_message. The
     sub-agent keeps working and its final report arrives later as a separate
     message in this conversation. You can keep working meanwhile. To wait for a
     report, simply stop responding to the user and end your turn.`,
@@ -169,8 +162,9 @@ const readMcpOutput = inline`
   complete JSON.`
 
 const exec = inline`
-  Run an async JavaScript function and return its JSON result. Call tools with
-  await tools.tool_name(args) or await tools[name](args). Use Promise.all or
+  Run an async JavaScript function and return its JSON result. Pass desc before
+  code to show the user a short summary as work starts. Call tools with await
+  tools.tool_name(args) or await tools[name](args). Use Promise.all or
   Promise.allSettled for independent operations. try/catch can catch tool errors
   as Error objects with a defined message. By default, tool outputs are objects.
   MCP output includes structuredContent when the server supplies it and it
@@ -202,12 +196,18 @@ const exec = inline`
 
 const list = 'List all the available tools.'
 
-const info =
-  'Get the full current input schema and description of an enabled tool.'
+const info = 'Get the full current input schema and description of an enabled tool.'
 
 const sleep = inline`
   Wait for the specified number of seconds before continuing. Independent tool
   calls can continue during the wait.`
+
+const searchMemories = inline`Search your persistent memory bank for facts,
+  preferences or past decisions. Returns IDs and revisions for corrections.`
+
+const updateMemories = inline`Remember important information, decisions and useful
+  facts across conversations. To correct a memory, use search_memories first to
+  get its ID and current revision.`
 
 export const TOOL_DESCRIPTIONS = {
   [ToolNames.EXEC_TOOL_NAME]: exec,
@@ -225,8 +225,6 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.KILL_SHELL_TOOL_NAME]: killShell,
   [ToolNames.WRITE_PLAN_TOOL_NAME]: writePlan,
   [ToolNames.EDIT_PLAN_TOOL_NAME]: editPlan,
-  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: enterPlanMode,
-  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: exitPlanMode,
   [ToolNames.WRITE_TODO_TOOL_NAME]: writeTodo,
   [ToolNames.EDIT_TODO_TOOL_NAME]: editTodo,
   [ToolNames.ASK_TOOL_NAME]: ask,
@@ -234,10 +232,17 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.SLEEP_TOOL_NAME]: sleep,
   [ToolNames.YIELD_TOOL_NAME]: _yield,
   [ToolNames.TASK_TOOL_NAME]: task,
+  [ToolNames.SEND_MESSAGE_TOOL_NAME]: inline`
+    Send an instruction to an existing task by its exact assigned title.
+    Steer a running sub-agent at its next safe step or resume an idle one
+    with its conversation intact. A final report arrives here later.
+    Asking it to stop is cooperative and also wakes an idle sub-agent.`,
   [ToolNames.LIST_SKILLS_TOOL_NAME]: skills,
   [ToolNames.READ_SKILL_TOOL_NAME]: readSkill,
   [ToolNames.SEARCH_MCP_TOOLS_NAME]: searchMcpTools,
   [ToolNames.CALL_MCP_TOOL_NAME]: callMcpTool,
   [ToolNames.MCP_PROTOCOL_TOOL_NAME]: mcpProtocol,
   [ToolNames.READ_MCP_OUTPUT_TOOL_NAME]: readMcpOutput,
+  [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: searchMemories,
+  [ToolNames.UPDATE_MEMORY_TOOL_NAME]: updateMemories,
 } as const

@@ -1,4 +1,4 @@
-import type { ShellDenial } from '@cv/core/shell/retry'
+import type { ShellDenial } from '@cv/core/shell/diagnostics'
 import { execFile } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
@@ -38,18 +38,19 @@ export function seatbeltDenial(record: {
   return { tag, denial }
 }
 
+export type TaggedShellDenial = { tag: string; denial: ShellDenial }
+
 /** Collect evidence from each sandboxed stage under its own native tag. */
-export async function readJobDenials(
+export async function readTaggedJobDenials(
   jobTags: string[],
   started: number,
-): Promise<ShellDenial[]> {
+): Promise<TaggedShellDenial[]> {
   const tags = new Set(jobTags.filter((tag) => SEATBELT_TAG_PATTERN.test(tag)))
   if (!tags.size) return []
 
   const tagPredicate = [...tags].map((tag) => `eventMessage ENDSWITH "${tag}"`)
     .join(' OR ')
-  const predicate =
-    '(processID == 0 OR processImagePath == "/usr/libexec/sandboxd")'
+  const predicate = '(processID == 0 OR processImagePath == "/usr/libexec/sandboxd")'
     + ` AND (${tagPredicate})`
 
   // Seatbelt can commit an event to the unified log after the child exits.
@@ -80,7 +81,7 @@ export async function readJobDenials(
 }
 
 function parseJobDenials(output: string, tags: Set<string>) {
-  const denials = new Map<string, ShellDenial>()
+  const events: TaggedShellDenial[] = []
   for (const line of output.split('\n')) {
     if (!line.startsWith('{')) continue
     let event
@@ -90,9 +91,19 @@ function parseJobDenials(output: string, tags: Set<string>) {
       continue
     }
     if (!event || !tags.has(event.tag)) continue
-    const { denial } = event
+    events.push(event)
+  }
+  return events
+}
+
+export function uniqueShellDenials(events: TaggedShellDenial[]) {
+  const denials = new Map<string, ShellDenial>()
+  for (const { denial } of events) {
     denials.set(denial.operation + '\0' + (denial.target ?? ''), denial)
   }
-
   return [...denials.values()]
+}
+
+export async function readJobDenials(tags: string[], started: number) {
+  return uniqueShellDenials(await readTaggedJobDenials(tags, started))
 }

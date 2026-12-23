@@ -3,19 +3,20 @@ import type { ActiveAgent } from '@/hooks/chat/agent'
 import { useActiveAgent } from '@/hooks/chat/agent'
 import { useUserProfile } from '@/hooks/chat/profile'
 import { useActiveSession } from '@/hooks/chat/session'
-import { generateId } from '@/lib'
 import { normalizeBrowserUrl } from '@/lib/auth/site-url'
 import type { MessageRole, PendingMessage } from '@/lib/chat'
 import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
 import { type FileToUpload, startAttachmentSend } from '@/lib/chat/attachment-send-job'
 import type { StagedAttachment } from '@/lib/chat/attachment-send-previews'
 import { createOptimisticMessageId, hasMessageSend } from '@/lib/chat/message-uploads'
-import type { SharedAttachment } from '@/lib/chat/types'
+import type { ReplyTarget, SharedAttachment } from '@/lib/chat/types'
 import { uploadAttachmentBlob } from '@/lib/chat/upload-attachment-blob'
+import { generateId } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { MessageSender, ReplyQuote } from '@cv/convex/validators/messages'
 import { parseFileMentions } from '@cv/core/mentions/parse'
+import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand, unescapeShellPrefix } from '@cv/core/shell/command'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import type { FileUIPart } from 'ai'
@@ -46,6 +47,11 @@ type ResolveFileLinks = (args: {
   paths: string[]
 }) => Promise<ResolvedFileLink[]>
 
+export type SubmitChatMessage = (
+  message: PendingMessage,
+  onOptimisticSend?: (id: string) => void,
+) => Promise<Id<'messages'>>
+
 export function useSendMessage() {
   const account = useAccountId()
   const session = useActiveSession()
@@ -61,14 +67,13 @@ export function useSendMessage() {
   const renew = useMutation(api.chat.renewAttachmentSend)
   const discard = useMutation(api.chat.discardAttachmentSend)
 
-  return useCallback(
-    async (pending: PendingMessage, role?: MessageRole) => {
+  return useCallback<SubmitChatMessage>(
+    async (pending, onOptimisticSend) => {
       if (!session) throw new Error('Chat session is unavailable')
 
       const prepared = await prepareSend({
         pending,
         sessionId: session._id,
-        role,
         profile,
         agent,
         user,
@@ -94,7 +99,10 @@ export function useSendMessage() {
           fileLinks: await links.read(),
         })
 
-      if (!files.length) return deliver([])
+      if (!files.length) {
+        onOptimisticSend?.(createOptimisticMessageId(args.clientSendId))
+        return deliver([])
+      }
       return startAttachmentSend({
         account,
         optimistic: optimisticUpload(prepared),
@@ -141,7 +149,6 @@ export function useSendMessage() {
 type SendSnapshotOptions = {
   pending: PendingMessage
   sessionId: Id<'sessions'>
-  role?: MessageRole
   profile: Doc<'users'> | null
   agent: ActiveAgent | null
   user?: string | null
@@ -151,17 +158,19 @@ type SendSnapshotOptions = {
 async function prepareSend(options: SendSnapshotOptions) {
   const { pending, sessionId, profile, agent, user, assistant } = options
   const clientSendId = generateId()
-  const role = options.role ?? pending.role ?? 'user'
-  const reply = pending.replyTo?.target
+  const role = pending.role ?? 'user'
+  const { replyQuotes } = pending
   const args: SendArgs = {
     sessionId,
     clientSendId,
     content: pending.content.trim(),
     ...(role !== 'user' && { role }),
     ...(pending.silent && { silent: true }),
-    ...(reply && {
-      replyToId: reply.id,
-      ...(reply.part && { replyToPart: reply.part }),
+    ...(replyQuotes?.length && {
+      replyReferences: replyQuotes.map(({ target, selection }) => ({
+        messageId: target.id,
+        ...(selection ? { selection } : target.part && { part: target.part }),
+      })),
     }),
   }
   const id = createOptimisticMessageId(clientSendId)
@@ -178,7 +187,7 @@ async function prepareSend(options: SendSnapshotOptions) {
         parts,
         { sender, senderName },
         id,
-        pending.replyTo,
+        replyQuotes,
       ),
   }
 }
@@ -320,7 +329,7 @@ function buildOptimisticMessage(
   fileParts: MessageFile[],
   attribution: Pick<WindowMessage, 'sender' | 'senderName'>,
   id: Id<'messages'>,
-  replyTo?: ReplyQuote,
+  replyQuotes?: readonly ReplyTarget[],
 ) {
   const content = unescapeShellPrefix(args.content).trim()
   if (!content && fileParts.length === 0) return
@@ -328,6 +337,9 @@ function buildOptimisticMessage(
   const role = args.role ?? 'user'
   // `$ <command>` renders as a shell block
   const command = role === 'user' ? parseShellCommand(args.content) : null
+  const quotes: ReplyQuote[] = command ? [] : (
+    replyQuotes?.map(({ selection: _selection, ...snapshot }) => snapshot) ?? []
+  )
 
   const parts = command
     ? [
@@ -349,7 +361,7 @@ function buildOptimisticMessage(
     role,
     ...attribution,
     // Shell commands run in place and never carry a quote
-    ...(replyTo && !command && { replyTo }),
+    ...replyQuoteFields(quotes),
     status: command ? 'processing' : 'done',
     selectedVersion: 1,
     versionCount: 1,

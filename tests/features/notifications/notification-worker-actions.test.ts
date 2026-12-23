@@ -1,8 +1,4 @@
 import { drainPendingWorkerActions } from '@/lib/notification-worker-actions'
-import {
-  type NotificationApprovalOption,
-  desktopApprovalActions,
-} from '@cv/core/notification-actions'
 import { expect, mock, test } from 'bun:test'
 
 function pendingCache(value: unknown) {
@@ -19,13 +15,15 @@ function pendingCache(value: unknown) {
   }
 }
 
-test('queued session approval survives a failed attempt and retains its selected action', async () => {
+test('queued review survives a failed attempt and retains its destination', async () => {
+  const approvalTarget = { sessionId: 'child', key: 'target' }
   const cache = pendingCache({
     type: 'corvori:notification-action',
-    action: 'allow-session',
+    action: 'show',
     userId: 'owner',
     notificationId: 'notification',
     sessionId: 'session',
+    approvalTarget,
   })
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches')
@@ -54,7 +52,7 @@ test('queued session approval survives a failed attempt and retains its selected
     expect(cache.entries.size).toBe(1)
     cache.entries.set('https://example.test/__notification_actions__/second', {
       type: 'corvori:notification-action',
-      action: 'allow-session',
+      action: 'read',
       userId: 'owner',
       notificationId: 'second',
       sessionId: 'session',
@@ -71,7 +69,7 @@ test('queued session approval survives a failed attempt and retains its selected
     const apply = mock(async () => undefined)
     await drainPendingWorkerActions('owner', apply)
     expect(apply).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'allow-session' }),
+      expect.objectContaining({ action: 'show', approvalTarget }),
     )
     expect(cache.entries.size).toBe(0)
   } finally {
@@ -82,22 +80,4 @@ test('queued session approval survives a failed attempt and retains its selected
       Object.defineProperty(globalThis, 'caches', previousCaches)
     else Reflect.deleteProperty(globalThis, 'caches')
   }
-})
-
-test('desktop actions respect platform limits and prioritize the requested allow choices', () => {
-  const options: NotificationApprovalOption[] = [
-    { action: 'allow', label: 'Allow' },
-    { action: 'allow-session', label: 'Allow for this session' },
-    { action: 'deny', label: 'Deny' },
-  ]
-  expect(desktopApprovalActions(options, 0)).toEqual([])
-  expect(desktopApprovalActions(options, 1)).toEqual([
-    { action: 'allow', title: 'Allow' },
-  ])
-  expect(
-    desktopApprovalActions(options, 2).map((action) => action.title),
-  ).toEqual(['Allow', 'Allow for this session'])
-  expect(
-    desktopApprovalActions(options, 3).map((action) => action.title),
-  ).toEqual(['Allow', 'Allow for this session', 'Deny'])
 })

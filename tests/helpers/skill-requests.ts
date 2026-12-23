@@ -2,23 +2,19 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx } from '@cv/convex/_generated/server'
 import { prepareChanges } from '@cv/convex/model/changes/sets'
 import { reserveStream } from '@cv/convex/model/chat/reserve'
-import { servers as namedMcpServers } from '@cv/convex/model/mcp/brokerAccess'
+import { contextState as mcpBrokerContext, servers as namedMcpServers } from '@cv/convex/model/mcp/brokerAccess'
 import { activeRuntimes } from '@cv/convex/model/mcp/catalogs/records'
+import { toolChange } from '@cv/convex/model/memory/access'
 import { reserveStreamEvaluation } from '@cv/convex/model/promptEvaluation/reserve'
 import * as PromptEval from '@cv/convex/model/promptEvaluation/state'
 import { _save, removeForSession } from '@cv/convex/model/session/cache'
-import {
-  assignedSkillAccess,
-  prepareSkillContext,
-  projectSkillAccess,
-} from '@cv/convex/model/skills/context'
+import { getMode } from '@cv/convex/model/session/sessionQueries'
+import { assignedSkillAccess, prepareSkillContext, projectSkillAccess } from '@cv/convex/model/skills/context'
 import { assignments } from '@cv/convex/model/skills/endpoints'
 import { prepareCapabilities } from '@cv/convex/model/stream/capabilities'
-import {
-  prepareMcpContext,
-  prepareWorkspaceContext,
-} from '@cv/convex/model/stream/contextNotes'
+import { prepareMcpContext, prepareSandboxContext, prepareWorkspaceContext } from '@cv/convex/model/stream/contextNotes'
 import { prepare } from '@cv/convex/model/stream/engineSetup'
+import { _getStepModel } from '@cv/convex/model/stream/modelSettings'
 import { _getProviderHistorySnapshot } from '@cv/convex/model/stream/providerHistory'
 import { _getContext, _getProviderHistory } from '@cv/convex/model/stream/reads'
 import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
@@ -27,28 +23,18 @@ import { availableToolkits } from '@cv/convex/model/toolkits/access'
 import { executionToolkits } from '@cv/convex/model/toolkits/execution'
 import { observe } from '@cv/convex/model/toolkits/observation'
 import { skillAccess, skillContext } from '@cv/convex/model/toolkits/skills'
-import type {
-  PrepareContextNoteArgs,
-  StreamExecutionArgs,
-} from '@cv/convex/validators/streams'
+import type { memoryToolChangeArgs } from '@cv/convex/validators/memoryTools'
+import type { PrepareContextNoteArgs, StreamExecutionArgs } from '@cv/convex/validators/streams'
+import type { SandboxAvailability } from '@cv/core/shell/job-protocol'
 import { skillMetadata } from '@cv/sidecar/agent-files/catalog'
-import {
-  projectSkillReadSchema,
-  readProjectSkill,
-} from '@cv/sidecar/agent-files/read-project-skill'
-import {
-  assignedSkillReadSchema,
-  readAssignedSkill,
-} from '@cv/sidecar/agent-files/read-skill'
+import { projectSkillReadSchema, readProjectSkill } from '@cv/sidecar/agent-files/read-project-skill'
+import { assignedSkillReadSchema, readAssignedSkill } from '@cv/sidecar/agent-files/read-skill'
 import { catalogSchema } from '@cv/sidecar/agent-files/schemas'
-import {
-  toolkitCatalogSchema,
-  toolkitSkillCatalog,
-} from '@cv/sidecar/toolkits/catalog'
+import { toolkitCatalogSchema, toolkitSkillCatalog } from '@cv/sidecar/toolkits/catalog'
 import { inspectToolkit } from '@cv/sidecar/toolkits/manifest'
 import { readToolkitSkill, toolkitReadSchema } from '@cv/sidecar/toolkits/read'
 import { getFunctionName } from 'convex/server'
-import { type Value, convexToJson, jsonToConvex } from 'convex/values'
+import { convexToJson, type Infer, jsonToConvex, type Value } from 'convex/values'
 
 import { skillsDatabase } from './skills-db'
 
@@ -86,6 +72,20 @@ export function skillRequests(root: string) {
   }
   rows('agents').push(agent)
   rows('sessions').push(session)
+  rows('modelProviders').push({
+    _id: 'provider',
+    ownerId: agent.ownerId,
+    key: 'openai',
+    enabled: true,
+    models: [{ id: session.model.id }],
+  })
+  rows('credentials').push({
+    _id: 'fixture-credential',
+    ownerId: agent.ownerId,
+    ref: 'provider',
+    scope: 'provider',
+    apiKey: 'fixture',
+  })
   rows('userSessions').push({
     _id: 'membership',
     sessionId: session._id,
@@ -96,8 +96,7 @@ export function skillRequests(root: string) {
   rows('sessionFolders').push(folder)
   let clock = 0
   const insert = db.insert
-  db.insert = (table, fields) =>
-    insert(table, { ...fields, _creationTime: ++clock })
+  db.insert = (table, fields) => insert(table, { ...fields, _creationTime: ++clock })
   const execution = { streamId: 'stream', generation: 1 } as StreamExecutionArgs
   rows('prompts').push({
     _id: 'system-prompt',
@@ -143,23 +142,16 @@ export function skillRequests(root: string) {
             fixture.ctx,
             args as StreamExecutionArgs,
           )
-          return (
-            data &&
-            convexRoundTrip({
-              ...data,
-              modelProviders: [
-                {
-                  id: 'openai',
-                  enabled: true,
-                  apiKey: 'fixture',
-                  models: [{ id: 'fixture-model' }],
-                },
-              ],
-            })
-          )
+          return convexRoundTrip(data)
         }
+        case 'streams:_getStepModel':
+          return convexRoundTrip(
+            await _getStepModel(fixture.ctx, args as StreamExecutionArgs),
+          )
         case 'streams:_assertToolAccess':
           return assertToolAccess(fixture.ctx, args as never)
+        case 'sessions:_getMode':
+          return getMode(fixture.ctx, (args as { sessionId: Id<'sessions'> }).sessionId)
         case 'promptEvaluations:_input':
           return PromptEval.readInput(fixture.ctx, args as never)
         case 'promptEvaluations:_get':
@@ -174,6 +166,8 @@ export function skillRequests(root: string) {
           return _getProviderHistory(fixture.ctx, args as StreamExecutionArgs)
         case 'streams:_getFilesystemContext':
           return filesystemToolContext(fixture.ctx, args as StreamExecutionArgs)
+        case 'mcpBroker:_context':
+          return mcpBrokerContext(fixture.ctx, args as StreamExecutionArgs)
         case 'mcpCatalogs:_activeRuntimes':
           return activeRuntimes(fixture.ctx, args as StreamExecutionArgs)
         case 'toolkits:_execution':
@@ -205,33 +199,52 @@ export function skillRequests(root: string) {
       args: unknown,
     ) => {
       args = convexRoundTrip(args)
-      if (getFunctionName(reference) === 'promptEvaluations:_reserve')
+      if (getFunctionName(reference) === 'memories:_toolChange') {
+        const { execution, callId, change } = args as Infer<typeof memoryToolChangeArgs>
+        return toolChange(fixture.ctx, execution, callId, change)
+      }
+      if (getFunctionName(reference) === 'promptEvaluations:_reserve') {
         return reserveStreamEvaluation(fixture.ctx, args as never)
-      if (getFunctionName(reference) === 'promptEvaluations:_pin')
+      }
+      if (getFunctionName(reference) === 'promptEvaluations:_pin') {
         return PromptEval.pinInstance(fixture.ctx, args as never)
-      if (getFunctionName(reference) === 'promptEvaluations:_stage')
+      }
+      if (getFunctionName(reference) === 'promptEvaluations:_stage') {
         return PromptEval.stageItem(fixture.ctx, args as never)
-      if (getFunctionName(reference) === 'promptEvaluations:_finish')
+      }
+      if (getFunctionName(reference) === 'promptEvaluations:_finish') {
         return PromptEval.finishEvaluation(fixture.ctx, args as never)
-      if (getFunctionName(reference) === 'toolkits:_observe')
+      }
+      if (getFunctionName(reference) === 'toolkits:_observe') {
         return observe(fixture.ctx, args as never)
-      if (getFunctionName(reference) === 'streams:_prepareCapabilities')
+      }
+      if (getFunctionName(reference) === 'streams:_prepareCapabilities') {
         return prepareCapabilities(fixture.ctx, args as never)
-      if (getFunctionName(reference) === 'chat:_prepareChanges')
+      }
+      if (getFunctionName(reference) === 'chat:_prepareChanges') {
         return prepareChanges(fixture.ctx, args as never)
-      if (getFunctionName(reference) === 'streams:_prepareSkillContext')
+      }
+      if (getFunctionName(reference) === 'streams:_prepareSkillContext') {
         return prepareSkillContext(fixture.ctx, args as PrepareContextNoteArgs)
-      if (getFunctionName(reference) === 'mcpBroker:_servers')
+      }
+      if (getFunctionName(reference) === 'mcpBroker:_servers') {
         return namedMcpServers(fixture.ctx, args as StreamExecutionArgs)
-      if (getFunctionName(reference) === 'streams:_prepareMcpContext')
+      }
+      if (getFunctionName(reference) === 'streams:_prepareMcpContext') {
         return prepareMcpContext(fixture.ctx, args as PrepareContextNoteArgs)
-      if (getFunctionName(reference) === 'streams:_prepareWorkspaceContext')
+      }
+      if (getFunctionName(reference) === 'streams:_prepareSandboxContext') {
+        return prepareSandboxContext(fixture.ctx, args as PrepareContextNoteArgs)
+      }
+      if (getFunctionName(reference) === 'streams:_prepareWorkspaceContext') {
         return prepareWorkspaceContext(
           fixture.ctx,
           args as PrepareContextNoteArgs,
         )
-      if (getFunctionName(reference) === 'streams:_saveSessionCache')
+      }
+      if (getFunctionName(reference) === 'streams:_saveSessionCache') {
         return _save(fixture.ctx, args as never)
+      }
       throw new Error(`Unexpected mutation ${getFunctionName(reference)}`)
     },
   } as unknown as ActionCtx
@@ -282,6 +295,7 @@ export function skillRequests(root: string) {
       status: 'processing',
       contextEligible: false,
       selectedVersion: 1,
+      versionCount: 1,
       sender: { type: 'agent', id: agent._id },
       role: 'assistant',
     })
@@ -301,6 +315,10 @@ export function skillRequests(root: string) {
     return prepare(action, execution)
   }
 
+  const sandbox = {
+    platform: 'linux',
+    availability: { status: 'unavailable', detail: 'fixture' } as SandboxAvailability,
+  }
   const originalFetch = globalThis.fetch
   const secret = process.env.SIDECAR_SECRET
   process.env.SIDECAR_SECRET = 'fixture-secret'
@@ -318,10 +336,12 @@ export function skillRequests(root: string) {
     if (String(url).endsWith('/eval/operations/acknowledge')) {
       return Response.json({ ok: true })
     }
-    if (String(url).endsWith('/shell/info'))
-      return Response.json({ shell: '/bin/bash' })
-    if (String(url).endsWith('/checkpoints/begin'))
+    if (new URL(String(url)).pathname === '/shell/info') {
+      return Response.json({ shell: '/bin/bash', selectedShell: '/bin/bash', sandbox })
+    }
+    if (String(url).endsWith('/checkpoints/begin')) {
       return Response.json({ queued: false })
+    }
     if (String(url).endsWith('/toolkits/inspect')) {
       const input = JSON.parse(String(init?.body))
       return Response.json(await inspectToolkit(input.root))
@@ -333,36 +353,42 @@ export function skillRequests(root: string) {
         ),
       )
     }
-    if (String(url).endsWith('/agent-files/status'))
-      return Response.json({ exists: true })
+    if (String(url).endsWith('/agent-files/status')) {
+      const input = JSON.parse(String(init?.body)) as { path?: string }
+      return Response.json({ exists: true, path: input.path })
+    }
     if (String(url).endsWith('/agent-files/home')) {
       const input = JSON.parse(String(init?.body))
       return Response.json(input)
     }
-    if (String(url).endsWith('/agent-files/metadata'))
+    if (String(url).endsWith('/agent-files/metadata')) {
       return Response.json(
         await skillMetadata(
           catalogSchema.parse(JSON.parse(String(init?.body))),
         ),
       )
-    if (String(url).endsWith('/agent-files/read-skill'))
+    }
+    if (String(url).endsWith('/agent-files/read-skill')) {
       return Response.json(
         await readAssignedSkill(
           assignedSkillReadSchema.parse(JSON.parse(String(init?.body))),
         ),
       )
-    if (String(url).endsWith('/agent-files/read-project-skill'))
+    }
+    if (String(url).endsWith('/agent-files/read-project-skill')) {
       return Response.json(
         await readProjectSkill(
           projectSkillReadSchema.parse(JSON.parse(String(init?.body))),
         ),
       )
-    if (String(url).endsWith('/toolkits/read'))
+    }
+    if (String(url).endsWith('/toolkits/read')) {
       return Response.json(
         await readToolkitSkill(
           toolkitReadSchema.parse(JSON.parse(String(init?.body))),
         ),
       )
+    }
     throw new Error(`Unexpected fetch ${String(url)}`)
   }) as typeof fetch
 
@@ -370,6 +396,8 @@ export function skillRequests(root: string) {
     ...fixture,
     folder,
     agent,
+    sandbox,
+    session,
     action,
     execution,
     nextTurn,

@@ -7,17 +7,7 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import { ConvexProvider } from 'convex/react'
 import { useState } from 'react'
 
-import {
-  failNextSkillCheck,
-  failNextSkillOperation,
-  latestSkillOperation,
-  removeFixtureHome,
-  restoreFixtureSkillData,
-  setFixtureHome,
-  shareFixtureHome,
-  skillsFixtureClient,
-  toggleBusySkillAgent,
-} from './skills-client'
+import { failNextSkillCheck, failNextSkillOperation, latestSkillOperation, removeFixtureHome, restoreFixtureSkillData, setFixtureHome, shareFixtureHome, skillsFixtureClient, toggleBusySkillAgent } from './skills-client'
 
 /** Production settings components with an isolated reactive backend fixture. */
 export function SkillsFixture() {
@@ -28,11 +18,11 @@ export function SkillsFixture() {
   const [operation, setOperation] = useState('')
   return (
     <ConvexProvider client={skillsFixtureClient}>
-      <main className="mx-auto max-w-3xl p-6">
-        <h1 className="text-xl font-semibold">
+      <main className='mx-auto max-w-3xl p-6'>
+        <h1 className='text-xl font-semibold'>
           Personal agent files — browser fixture
         </h1>
-        <nav className="flex gap-4 py-4">
+        <nav className='flex gap-4 py-4'>
           <button
             onClick={() => {
               setAgentId('fixture-agent' as Id<'agents'>)
@@ -73,42 +63,43 @@ export function SkillsFixture() {
         <button onClick={() => setSkillAccessEnabled((enabled) => !enabled)}>
           Toggle Skills tool
         </button>
-        <output aria-label="Last operation">{operation}</output>
-        {view === 'agent' ? (
-          <>
-            <button onClick={() => setTab('skills')}>Skills</button>
-            <button onClick={() => setTab('files')}>Files</button>
-            {tab === 'files' ? (
-              <AgentFiles agentId={agentId} />
-            ) : (
-              <SettingsTabs
-                value="skills"
-                className="h-[min(60svh,500px)] min-h-0"
-              >
-                <SettingsTabs.Content
-                  value="skills"
-                  title="Skills"
-                  className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+        <output aria-label='Last operation'>{operation}</output>
+        {view === 'agent'
+          ? (
+            <>
+              <button onClick={() => setTab('skills')}>Skills</button>
+              <button onClick={() => setTab('files')}>Files</button>
+              {tab === 'files' ? <AgentFiles agentId={agentId} /> : (
+                <SettingsTabs
+                  value='skills'
+                  className='h-[min(60svh,500px)] min-h-0'
                 >
-                  <AgentSkills
-                    agentId={agentId}
-                    skillAccessEnabled={skillAccessEnabled}
-                  />
-                </SettingsTabs.Content>
-              </SettingsTabs>
-            )}
-          </>
-        ) : (
-          <SettingsTabs value="skills" className="h-[min(60svh,500px)] min-h-0">
-            <SettingsTabs.Content
-              value="skills"
-              title="Skills"
-              className="flex min-h-0 min-w-0 flex-col overflow-hidden"
-            >
-              <SkillLibrary />
-            </SettingsTabs.Content>
-          </SettingsTabs>
-        )}
+                  <SettingsTabs.Content
+                    value='skills'
+                    title='Skills'
+                    className='flex min-h-0 min-w-0 flex-col overflow-hidden'
+                  >
+                    <AgentSkills
+                      agentId={agentId}
+                      skillAccessEnabled={skillAccessEnabled}
+                      onEnableSkillAccess={() => setSkillAccessEnabled(true)}
+                    />
+                  </SettingsTabs.Content>
+                </SettingsTabs>
+              )}
+            </>
+          )
+          : (
+            <SettingsTabs value='skills' className='h-[min(60svh,500px)] min-h-0'>
+              <SettingsTabs.Content
+                value='skills'
+                title='Skills'
+                className='flex min-h-0 min-w-0 flex-col overflow-hidden'
+              >
+                <SkillLibrary />
+              </SettingsTabs.Content>
+            </SettingsTabs>
+          )}
       </main>
     </ConvexProvider>
   )

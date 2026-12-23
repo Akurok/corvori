@@ -3,7 +3,7 @@ import { useActiveSession } from '@/hooks/chat/session'
 import { cn } from '@/lib/utils'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { MessageSender } from '@cv/convex/validators/messages'
-import { EllipsisIcon, PencilIcon, XIcon } from 'lucide-react'
+import { EllipsisIcon, PencilIcon, XIcon } from '@/components/ui/icons'
 import { type ReactNode, useState } from 'react'
 
 import { EditSessionProfile } from './edit-session-profile'

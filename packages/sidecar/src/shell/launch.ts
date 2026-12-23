@@ -14,6 +14,8 @@ export type PreparedShell = ShellInvocation & {
   /** A backend that owns the job's terminal directly. */
   terminal?: (columns: number, rows: number) => Promise<ShellJobProcess>
   pipeOnly?: true
+  /** Prefer pipe transport unless a caller explicitly forces another mode. */
+  preferPipe?: true
   env: NodeJS.ProcessEnv
   cwd?: string
 }
@@ -49,10 +51,9 @@ export function prepareShellLaunch(
     }
     // util-linux script takes a shell string. Quote each word of the already prepared native invocation.
     const words = [file, ...args].map(shellWord)
-    const sized =
-      `stty cols ${terminal.cols} rows ${terminal.rows} 2>/dev/null; exec ${
-        words.join(' ')
-      }`
+    const sized = `stty cols ${terminal.cols} rows ${terminal.rows} 2>/dev/null; exec ${
+      words.join(' ')
+    }`
     return {
       file: '/usr/bin/script',
       args: ['-qefc', sized, '/dev/null'],

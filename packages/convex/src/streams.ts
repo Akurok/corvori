@@ -6,10 +6,11 @@ import { internalMutation, internalQuery } from './_generated/server'
 import { authQuery } from './functions'
 import { prepareSkillContext } from './model/skills/context'
 import { prepareCapabilities } from './model/stream/capabilities'
-import { prepareMcpContext, prepareWorkspaceContext } from './model/stream/contextNotes'
+import { prepareMcpContext, prepareSandboxContext, prepareWorkspaceContext } from './model/stream/contextNotes'
 import * as StreamLifecycle from './model/stream/lifecycle'
 import * as StreamMeta from './model/stream/lifecycleMeta'
 import { _startManualCompaction as startManualCompaction } from './model/stream/manualCompaction'
+import { _getStepModel as getStepModel } from './model/stream/modelSettings'
 import * as ProviderHistory from './model/stream/providerHistory'
 import * as ProviderRequests from './model/stream/providerRequests'
 import * as StreamReads from './model/stream/reads'
@@ -17,7 +18,7 @@ import { wakeSleep } from './model/stream/sleep'
 import * as StreamSubagents from './model/stream/subagents'
 import { startScriptTask } from './model/stream/subagentTasks'
 import { _compactAtThreshold as compactAtThreshold } from './model/stream/thresholdCompaction'
-import { executionApprovals } from './model/tool/executionApprovals'
+import { claimHostShell, executionApprovals } from './model/tool/executionApprovals'
 import { attachmentFilesystemContext, filesystemToolContext } from './model/tool/filesystemContext'
 import { assertToolAccess } from './model/tool/liveAccess'
 import { readDecisions } from './model/workspaceExec/approval'
@@ -73,6 +74,16 @@ export const _getContext = internalQuery({
   handler: StreamReads._getContext,
 })
 
+export const _getStepPreflight = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: StreamReads._getStepPreflight,
+})
+
+export const _getStepModel = internalQuery({
+  args: V.streamExecutionArgsValidator.fields,
+  handler: getStepModel,
+})
+
 export const _getProviderHistory = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: ProviderHistory._getProviderHistory,
@@ -103,6 +114,11 @@ export const _patchMessage = internalMutation({
   handler: StreamLifecycle._patchMessage,
 })
 
+export const _appendDelta = internalMutation({
+  args: V.appendStreamDeltaArgsValidator.fields,
+  handler: StreamLifecycle._appendDelta,
+})
+
 export const _continue = internalMutation({
   args: V.streamExecutionArgsValidator.fields,
   handler: StreamLifecycle._continue,
@@ -126,6 +142,11 @@ export const _recordStep = internalMutation({
 export const _saveMeta = internalMutation({
   args: saveStreamMetaArgsValidator.fields,
   handler: StreamLifecycle._saveMeta,
+})
+
+export const _finishStep = internalMutation({
+  args: V.finishStreamStepArgsValidator.fields,
+  handler: StreamLifecycle._finishStep,
 })
 
 export const _saveSessionCache = internalMutation({
@@ -199,7 +220,10 @@ export const _trackOffloadedOutput = internalMutation({
 })
 
 export const pruneOrphanedOutputs = internalMutation({
-  args: {},
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    cutoff: v.optional(v.number()),
+  },
   handler: StreamLifecycle.pruneOrphanedOutputs,
 })
 
@@ -228,6 +252,11 @@ export const _prepareWorkspaceContext = internalMutation({
   handler: prepareWorkspaceContext,
 })
 
+export const _prepareSandboxContext = internalMutation({
+  args: V.prepareContextNoteArgsValidator.fields,
+  handler: prepareSandboxContext,
+})
+
 export const _prepareMcpContext = internalMutation({
   args: V.prepareContextNoteArgsValidator.fields,
   handler: prepareMcpContext,
@@ -241,6 +270,11 @@ export const _getFilesystemContext = internalQuery({
 export const _getAttachmentFilesystemContext = internalQuery({
   args: V.streamExecutionArgsValidator.fields,
   handler: attachmentFilesystemContext,
+})
+
+export const _claimHostShell = internalMutation({
+  args: V.claimHostShellArgsValidator.fields,
+  handler: claimHostShell,
 })
 
 export const _getExecutionApprovals = internalQuery({
@@ -271,11 +305,6 @@ export const _saveProviderContinuity = internalMutation({
 export const _clearProviderContinuity = internalMutation({
   args: V.streamExecutionArgsValidator.fields,
   handler: ProviderRequests.clearProviderContinuity,
-})
-
-export const _recordCacheDiagnostic = internalMutation({
-  args: V.recordCacheDiagnosticArgsValidator.fields,
-  handler: ProviderRequests.recordCacheDiagnostic,
 })
 
 export const _getPathRecheck = internalQuery({

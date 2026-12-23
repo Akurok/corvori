@@ -1,27 +1,36 @@
-import * as ToolNames from '@cv/core/tool-names'
+import type { ApprovalHold } from '@cv/core/approval-presentation'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
-
 import { acceptsExecApproval, hasRunnableScriptDecision } from '@cv/core/workspace/exec'
+import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
+
 import type { Doc } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
+import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
+import { projectKey, type ShellPathReview } from '../../lib/tool/shellPathApproval'
 import type { ApproveToolArgs } from '../../validators/messages'
 import { getProcessingSegmentRow, patchSegmentParts } from '../messageContents'
 import { settleRequest } from '../notifications/requests'
-import { applyModeTransition } from '../plans'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import * as Memberships from '../session/memberships'
 import { APPROVAL_LEASE_MS } from '../stream/lifecycle'
 import { resumeIfSettled } from '../stream/subagents'
 import { sessionToolEnabled } from '../tool/selection'
 import { publishReview } from '../workspaceExec/approval'
-import { type ApprovedTool, rememberApproval } from './approvalMemory'
+import { type ApprovedTool, rememberAgentApproval, rememberApproval } from './approvalMemory'
 import { recheckChatPaths } from './pendingPathApprovals'
 
 type ApprovalResponse = Pick<
   ApproveToolArgs,
-  'toolCallId' | 'approved' | 'reason' | 'note'
+  | 'toolCallId'
+  | 'approvalId'
+  | 'approved'
+  | 'reason'
+  | 'note'
+  | 'remember'
+  | 'rememberAgent'
 >
 
 type ApprovalPart = {
@@ -29,7 +38,14 @@ type ApprovalPart = {
   input?: unknown
   state?: string
   approvalRecheck?: string
+  approvalRecheckHold?: ApprovalHold
   approvalPaths?: string[]
+  approvalAgentPaths?: string[]
+  approvalPathStatus?: PathApprovalStatus
+  approvalSessionRoot?: string
+  approvalHostReview?: ShellHostReview
+  approvalShellReview?: ShellPathReview
+  approvalSensitivePaths?: string[]
   approval?: { id?: string; reason?: string; approved?: boolean; note?: string }
 }
 
@@ -63,7 +79,7 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     row.parts,
     args,
   )
-
+  const paths = await rememberToolDecision(ctx, session, stream, matched, args)
   await patchSegmentParts(ctx, message._id, row, parts)
   if (stream.execApprovalPending) {
     await publishReview(ctx, stream, row, parts)
@@ -75,24 +91,8 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
     toolCallId: args.toolCallId,
   })
 
-  const agent = await ctx.db.get(stream.agentId)
-  const approvedEnabledTool = args.approved && agent
-    && await sessionToolEnabled(
-      ctx,
-      session._id,
-      agent,
-      stream.invokedBy,
-      matched.toolName,
-    )
-  if (approvedEnabledTool) {
-    await applyPlanModeTransition(ctx, stream, matched.toolName)
-  }
-  if (approvedEnabledTool && args.remember) {
-    const paths = await rememberApproval(ctx, session, matched, args.remember)
-    if (paths?.length) {
-      await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id,
-        paths)
-    }
+  if (paths?.length) {
+    await recheckChatPaths(ctx, session.parent?.sessionId ?? session._id, paths)
   }
 
   if (!parked) {
@@ -114,22 +114,61 @@ export async function approveTool(ctx: AuthMutationCtx, args: ApproveToolArgs) {
   await resumeIfSettled(ctx, stream, parts)
 }
 
-/**
- * Locks the plan and returns the session to normal mode if approving
- * exit_plan_mode. Does the inverse if approving enter_plan_mode.
- */
-export async function applyPlanModeTransition(
+async function rememberToolDecision(
   ctx: AuthMutationCtx,
+  session: Awaited<ReturnType<typeof resolveApprovalSession>>,
   stream: Doc<'streams'>,
-  toolName: string,
+  matched: ApprovedTool,
+  { approvalId, approved, remember, rememberAgent }: ApproveToolArgs,
 ) {
   if (
-    toolName !== ToolNames.ENTER_PLAN_MODE_TOOL_NAME
-    && toolName !== ToolNames.EXIT_PLAN_MODE_TOOL_NAME
-  ) {
+    rememberAgent
+    && (!approved || remember || !approvalId || rememberAgent.agentId !== stream.agentId)
+  ) error('This approval option is no longer available', 409)
+
+  const hostRequest = matched.toolName === 'shell' && requestsHostShell(matched.input)
+  if (approved && hostRequest) {
+    const root = session.parent ? await ctx.db.get(session.parent.sessionId) : session
+    if (
+      !approvalId || !matched.hostReview || !root || root.mode === 'plan'
+      || matched.hostReview.workspace !== projectKey(session.workspace)
+    ) {
+      error('This shell access request has changed. Request approval again.', 409)
+    }
+  }
+
+  if (approved && (remember || rememberAgent) && matched.sensitivePaths?.length) {
+    error('Sensitive file approvals apply to this request only', 409)
+  }
+
+  if (!approved || (!remember && !rememberAgent)) return
+  const agent = await ctx.db.get(stream.agentId)
+  const enabled = agent && await sessionToolEnabled(
+    ctx,
+    session._id,
+    agent,
+    stream.invokedBy,
+    matched.toolName,
+  )
+  if (!enabled) {
+    if (hostRequest || rememberAgent) {
+      error('This approval option is no longer available', 409)
+    }
     return
   }
-  await applyModeTransition(ctx, stream.sessionId, toolName, stream._id)
+  if (rememberAgent) {
+    return rememberAgentApproval(ctx, session, matched, agent, rememberAgent)
+  }
+  if (remember) return rememberApproval(ctx, session, matched, remember)
+}
+
+function shellPathAccess(part: ApprovalPart, args: ApprovalResponse) {
+  const review = part.approvalShellReview
+  if (!review || !args.approved) return
+  const eligible = part.type === 'tool-shell' && !part.approvalRecheckHold
+    && review.sensitivePaths?.length && !args.remember && !args.rememberAgent
+  if (!eligible) error('This approval option is no longer available', 409)
+  return review
 }
 
 export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
@@ -144,19 +183,28 @@ export function patchToolApproval(parts: unknown[], args: ApprovalResponse) {
 
     if (typed.state !== 'approval-requested') return part
     if (!typed.approval?.id) return part
+    if (args.approvalId && typed.approval.id !== args.approvalId) return part
     if (typed.approvalRecheck && args.approved) {
       error('Approval is being rechecked', 409)
     }
 
+    const shellAccess = shellPathAccess(typed, args)
     matched = {
       toolName: typed.type?.replace(/^tool-/, '') ?? '',
       input: typed.input,
       paths: typed.approvalPaths,
+      sensitivePaths: typed.approvalSensitivePaths,
+      agentPaths: typed.approvalAgentPaths,
+      pathStatus: typed.approvalPathStatus,
+      recheckHold: typed.approvalRecheckHold,
+      sessionRoot: typed.approvalSessionRoot,
+      hostReview: typed.approvalHostReview,
     }
     const note = args.note?.trim()
     const { approvalRecheck: _checking, ...answered } = typed
     return {
       ...answered,
+      ...(shellAccess && { shellAccess }),
       state: args.approved ? 'approval-responded' : 'output-denied',
       approval: {
         id: typed.approval.id,

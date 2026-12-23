@@ -9,11 +9,7 @@ import { bindPaths } from '@cv/convex/model/mcp/operations/reservations'
 import { connected, updateStatus } from '@cv/convex/model/mcp/runtime'
 import { _getExecution, replaceAll } from '@cv/convex/model/mcp/servers'
 import { getApprovals } from '@cv/convex/model/session/state'
-import {
-  _continue,
-  _heartbeat,
-  _patchMessage,
-} from '@cv/convex/model/stream/lifecycle'
+import { _continue, _heartbeat, _patchMessage } from '@cv/convex/model/stream/lifecycle'
 import { _trackOffloadedOutput } from '@cv/convex/model/stream/lifecycleCleanup'
 import { filesystemToolContext } from '@cv/convex/model/tool/filesystemContext'
 import { trackStreamOutputArgsValidator } from '@cv/convex/validators/streams'
@@ -176,6 +172,7 @@ export async function mcpBackendFixture(fixture?: URL) {
       }
       if (reference.startsWith('mcpBroker:')) {
         const handlers = {
+          _context: BrokerAccess.contextState,
           _target: BrokerAccess.target,
           _server: BrokerAccess.server,
           _output: BrokerAccess.output,
@@ -191,16 +188,17 @@ export async function mcpBackendFixture(fixture?: URL) {
         _available: CatalogAccess.available,
         _definitionAccess: CatalogAccess.definitionAccess,
       }
-      if (reference.startsWith('mcpCatalogs:'))
+      if (reference.startsWith('mcpCatalogs:')) {
         return catalogQueries[
           reference.split(':')[1] as keyof typeof catalogQueries
         ](ctx, input as never)
+      }
       if (getFunctionName(ref) === 'streams:_isActive') {
         const requested = input as typeof execution
         const stream = await db.get(requested.streamId)
         return (
-          stream?.generation === requested.generation &&
-          (stream.state as { phase: string }).phase === 'streaming'
+          stream?.generation === requested.generation
+          && (stream.state as { phase: string }).phase === 'streaming'
         )
       }
       const name = getFunctionName(ref).split(
@@ -233,18 +231,21 @@ export async function mcpBackendFixture(fixture?: URL) {
         _fail: Catalogs.fail,
         _expire: Catalogs.expire,
       }
-      if (reference.startsWith('mcpCatalogs:'))
+      if (reference.startsWith('mcpCatalogs:')) {
         return catalogMutations[
           reference.split(':')[1] as keyof typeof catalogMutations
         ](ctx, input as never)
+      }
       const name = getFunctionName(ref).split(':')[1]
       if (name === '_saveLog') return true
-      if (name === '_heartbeat')
+      if (name === '_heartbeat') {
         return _heartbeat(ctx, input as typeof execution)
+      }
       if (name === '_patchMessage') return _patchMessage(ctx, input as never)
       if (name === '_trackOffloadedOutput') {
-        if (!validate(trackStreamOutputArgsValidator, input))
+        if (!validate(trackStreamOutputArgsValidator, input)) {
           throw new Error('Invalid offloaded output arguments')
+        }
         return _trackOffloadedOutput(ctx, input)
       }
       return (

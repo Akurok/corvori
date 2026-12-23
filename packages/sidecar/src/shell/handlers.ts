@@ -1,7 +1,9 @@
 import { MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
-import { MIXED_PIPELINE_VERSION } from '@cv/core/shell/job-protocol'
+import { sha256 } from '@cv/core/sha256'
+import { MIXED_PIPELINE_VERSION, type SandboxLaunchCheck, SHELL_STAGE_DIAGNOSTICS_VERSION } from '@cv/core/shell/job-protocol'
 import { shellLabel } from '@cv/core/shell/name'
 import { SHELL_PAGE_CHARS, SHELL_TERM_TAIL_CHARS } from '@cv/core/shell/output-page'
+import { stableStringify } from '@cv/core/stable-json'
 import type { Context, Handler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z, ZodError } from 'zod'
@@ -13,15 +15,14 @@ import { sameScopes } from '../checkpoints/scope'
 import { withWorkspaceOperation, workspaceContextSchema } from '../mcp/workspace/context'
 import { resolveShellDirectory, sandboxDirectoryScope, shellWriteScopes } from './directory'
 import { qualifiedPipelineEngines } from './pipeline-qualification'
-import { backgroundShellJob, checkShellRetry, killSessionShellJobs, killShellJob, listShellJobs, pollShellJob, resizeShellJob, shellJobPids, type ShellJobStream, startShellJob, subscribeShellJob, terminalShellEvidence, writeStdin } from './registry'
-import { windowsDockerFallback } from './sandbox/docker-preview'
-import { previewAvailable } from './sandbox/preview-platform'
+import { backgroundShellJob, killSessionShellJobs, killShellJob, listShellJobs, pollShellJob, resizeShellJob, shellJobPids, type ShellJobStream, startShellJob, subscribeShellJob, terminalShellEvidence, writeStdin } from './registry'
+import { directSensitivePaths } from './sandbox/direct-access'
 import { privateShellPaths } from './sandbox/private-paths'
-import { sandboxReady, sandboxSetupDetail } from './sandbox/readiness'
+import { sandboxAvailability, sandboxReady } from './sandbox/readiness'
 import { sandboxRoots } from './sandbox/roots'
 import { resolveShellCommand } from './scoped-command'
 import { pumpShellJobStream } from './stream'
-import { canBindSessionDir, shellPath } from './system-shell'
+import { canBindSessionDir, isAbsoluteShellPath, shellPath } from './system-shell'
 
 const jobFields = {
   sessionId: z.string(),
@@ -39,6 +40,7 @@ const startSchema = z.strictObject({
   command: z.string().min(1), // dprint-ignore
   scopedPaths: z.array(z.object({ alias: z.string(), target: z.string() })).optional(),
   bindSessionDir: z.literal(true).optional(),
+  hostReview: z.string().optional(),
   cwd: z.string().optional(),
   allowedPaths: z.array(z.string()).optional(),
   background: z.boolean().optional(),
@@ -50,9 +52,11 @@ const startSchema = z.strictObject({
 
 const sandboxStartSchema = startSchema.extend({
   readOnlyWorkspace: z.literal(true).optional(),
+  allowSandboxNetworkAccess: z.boolean().optional(),
   mixedPipelinePrefixes: z.array(z.string()).max(MAX_APPROVAL_PATTERNS)
     .optional(),
-  retry: z.strictObject({ jobId: z.string().min(1) }).optional(),
+  trackShellStages: z.literal(true).optional(),
+  sensitivePaths: z.array(z.string()).optional(),
 })
 
 const pollSchema = z.object({
@@ -95,25 +99,30 @@ const killSessionSchema = z.object({
   includeBackground: z.boolean().optional(),
 })
 
-/** What an unconfigured shell resolves to on this host. */
+export const sandboxStatus: Handler = async (c) => c.json(await sandboxAvailability())
+
+/** Reports the default shell and resolves an optional configured shell. */
 export const shellInfo: Handler = async (c) => {
   try {
-    const ready = await sandboxReady()
-    const docker = !!windowsDockerFallback()
+    const availability = await sandboxAvailability()
+    const ready = availability.status === 'available'
     const shell = shellPath()
+    const configured = c.req.query('shell')
+    const selected = configured ? shellPath(configured) : shell
     return c.json({
       shell,
+      ...(isAbsoluteShellPath(selected) && { selectedShell: selected }),
       label: shellLabel(shell),
       sandbox: {
-        automaticShellExecution: ready,
         platform: process.platform,
-        ...(docker && { backend: 'docker' }),
-        ...(ready && !docker
+        availability,
+        ...(ready
           && {
             mixedPipelineVersion: MIXED_PIPELINE_VERSION,
-            pipelineEngines: await qualifiedPipelineEngines(),
+            ...(process.platform !== 'win32'
+              && { stageDiagnosticsVersion: SHELL_STAGE_DIAGNOSTICS_VERSION }),
+            pipelineEngines: await qualifiedPipelineEngines(configured),
           }),
-        detail: ready ? undefined : sandboxSetupDetail(),
       },
     })
   } catch (err: unknown) {
@@ -123,10 +132,11 @@ export const shellInfo: Handler = async (c) => {
 
 type StartRequest = z.infer<typeof sandboxStartSchema>
 
-async function resolveLaunch(input: StartRequest, sandbox: boolean) {
+async function resolveLaunch(input: StartRequest, sandbox: boolean, checking = false) {
   const directory = await resolveShellDirectory(input)
   const expectedCwd = input.scopedPaths?.find(({ alias }) => alias === input.cwd)?.target
-  if (expectedCwd && expectedCwd !== directory.cwd) {
+  const changedCwd = expectedCwd && expectedCwd !== directory.cwd
+  if (changedCwd) {
     throw new Error('Shell working directory changed before launch')
   }
 
@@ -134,7 +144,6 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
     ...new Set([
       ...(await workspaceRoots(input.sessionId, input.workspace)),
       ...directory.roots,
-      directory.cwd,
     ]),
   ]
 
@@ -142,9 +151,24 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
     ? await sandboxDirectoryScope(input, directory)
     : { grantedPaths: [] }
 
+  const aliases = new Set<string>()
+  const command = await resolveShellCommand(input, aliases)
+  const sensitivePaths = sandbox
+    ? await directSensitivePaths(command, directory.cwd, directory.environment, aliases)
+    : []
+  if (
+    sandbox && !checking
+    && stableStringify(sensitivePaths) !== stableStringify(input.sensitivePaths ?? [])
+  ) {
+    throw new Error('Direct access to a sensitive file requires approval')
+  }
   const launch = {
     ...input,
-    command: await resolveShellCommand(input, sandbox && !!windowsDockerFallback()),
+    command,
+    // Keep an attributed stage identical to the text reviewed by the user.
+    trackShellStages: command === input.command && 'trackShellStages' in input
+      ? input.trackShellStages
+      : undefined,
     sandbox: sandbox ? (true as const) : undefined,
     ...scope,
     agentId: input.workspace.agentHome?.agentId,
@@ -154,9 +178,7 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
       input.workspace.folderId,
       input.workspace.agentHome?.revision,
       [...roots].sort(),
-      [...(input.allowedPaths ?? [])]
-        .filter((path) => path !== directory.cwd)
-        .sort(),
+      [...scope.grantedPaths].sort(),
       input.allowInteractiveShells ?? false,
       directory.environment,
     ]),
@@ -167,10 +189,18 @@ async function resolveLaunch(input: StartRequest, sandbox: boolean) {
       : undefined,
   }
 
-  return { launch, roots }
+  if (input.hostReview) {
+    if (
+      sandbox
+      || input.hostReview !== await hostLaunchKey(launch)
+    ) {
+      throw new Error('Shell command, mode or working directory changed after approval')
+    }
+  }
+  return { launch, roots, sensitivePaths }
 }
 
-type LaunchMode = 'host' | 'sandbox' | 'retry-check'
+type LaunchMode = 'host' | 'sandbox'
 
 async function shellLaunch(c: Context, mode: LaunchMode) {
   try {
@@ -182,24 +212,13 @@ async function shellLaunch(c: Context, mode: LaunchMode) {
       input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId,
       () =>
         withWorkspaceOperation(input.sessionId, async () => {
-          const { launch, roots } = await resolveLaunch(input, sandbox)
-          if (mode === 'retry-check') {
-            if (!previewAvailable()) {
-              throw new Error('Shell sandbox preview is unavailable')
-            }
-            if (input.cwd !== launch.cwd) {
-              throw new Error(
-                'Use the absolute working directory of the failed job',
-              )
-            }
-            checkShellRetry(launch).request(launch)
-            return { cwd: launch.cwd }
-          }
-          if (launch.sandbox && !launch.retry && launch.readOnlyWorkspace) {
+          const initial = await resolveLaunch(input, sandbox)
+          const { launch, roots } = initial
+          if (launch.sandbox && launch.readOnlyWorkspace) {
             return startShellJob(launch, roots, { scopes: [], groupId: null },
               c.req.raw.signal)
           }
-          return queueShellLaunch(input, { launch, roots }, sandbox, c.req.raw.signal)
+          return queueShellLaunch(input, initial, sandbox, c.req.raw.signal)
         }),
     )
 
@@ -217,27 +236,35 @@ async function queueShellLaunch(
 ) {
   const { launch, roots } = initial
   const scopes = shellWriteScopes(roots, launch.environment, launch.grantedPaths)
-  const staged = sandbox && !launch.retry && !!windowsDockerFallback()
-  const writes = staged ? [] : scopes
+  const writes = scopes
   const manager = checkpoints()
   return manager.write(input.sessionId, writes, async (writer) => {
-    const current = await resolveLaunch(input, sandbox)
-    const resolved = current.launch
-    const currentScopes = shellWriteScopes(current.roots, resolved.environment,
-      resolved.grantedPaths)
-    if (
-      resolved.authority !== launch.authority || resolved.cwd !== launch.cwd
-      || resolved.command !== launch.command || !sameScopes(scopes, currentScopes)
-    ) {
-      throw new Error('Shell workspace changed while waiting to launch')
+    let current = initial
+    if (writer.waited) {
+      current = await resolveLaunch(input, sandbox)
+      const currentScopes = shellWriteScopes(
+        current.roots,
+        current.launch.environment,
+        current.launch.grantedPaths,
+      )
+      if (
+        current.launch.authority !== launch.authority
+        || current.launch.cwd !== launch.cwd
+        || current.launch.command !== launch.command
+        || !sameScopes(scopes, currentScopes)
+      ) {
+        throw new Error('Shell workspace changed while waiting to launch')
+      }
     }
-    if (!staged && resolved.environment.AGENT_DIR) {
+    const resolved = current.launch
+    if (resolved.environment.AGENT_DIR) {
       await writer.reserveDirectory(resolved.environment.AGENT_DIR)
     }
     signal.throwIfAborted()
     const started = await startShellJob(resolved, current.roots, {
       scopes: writes,
       groupId: writer.groupId,
+      trackStage: (pid) => manager.trackProcess(writer.groupId, writes, pid),
       finish: (pids) => manager.finishJob(input.sessionId, ...pids),
     }, signal)
     try {
@@ -251,36 +278,73 @@ async function queueShellLaunch(
   }, { signal })
 }
 
+async function hostLaunchKey(
+  launch: Awaited<ReturnType<typeof resolveLaunch>>['launch'],
+) {
+  return sha256(JSON.stringify([
+    launch.workspaceId,
+    launch.revision,
+    launch.authority,
+    launch.cwd,
+    launch.command,
+    launch.boundSessionDir,
+    shellPath(launch.shell),
+  ]))
+}
+
+export const reviewHostShell: Handler = async (c) => {
+  try {
+    const input = startSchema.parse(await c.req.json())
+    const { launch } = await withAgentFiles(
+      input.workspace.agentHome?.homeId ?? input.workspace.agentHome?.agentId,
+      () => withWorkspaceOperation(input.sessionId, () => resolveLaunch(input, false)),
+    )
+    return c.json({
+      cwd: launch.cwd,
+      shell: shellPath(launch.shell),
+      key: await hostLaunchKey(launch),
+    })
+  } catch (error) {
+    return jobError(c, error)
+  }
+}
+
 export const startShell: Handler = (c) => shellLaunch(c, 'host')
+
 export const checkSandboxLaunch: Handler = async (c) => {
   try {
     const input = startSchema.parse(await c.req.json())
-    if (!(await sandboxReady())) return c.json({ ready: false })
-    const { launch, roots } = await resolveLaunch(input, true)
+    if (!(await sandboxReady())) return c.json<SandboxLaunchCheck>({ ready: false })
+    const { launch, roots, sensitivePaths } = await resolveLaunch(input, true, true)
     const scope = await sandboxRoots(
       [...roots, ...launch.grantedPaths],
       launch.environment,
     )
-    await privateShellPaths(
-      [...scope.roots, ...scope.personal],
-      launch.environment,
-    )
-    return c.json({ ready: true })
-  } catch {
-    return c.json({ ready: false })
+    await privateShellPaths([...scope.roots, ...scope.personal], launch.environment)
+    return c.json<SandboxLaunchCheck>({
+      ready: true,
+      cwd: launch.cwd,
+      sensitivePaths,
+    })
+  } catch (error) {
+    return c.json<SandboxLaunchCheck>({
+      ready: false,
+      scopeError: error instanceof Error
+        ? error.message
+        : 'Unable to resolve shell access',
+    })
   }
 }
 
 export const startSandboxShell: Handler = async (c) => {
   if (!(await sandboxReady())) {
     return c.json( // dprint-ignore
-      { error: 'Shell sandbox unavailable. Request the command again for approval.' },
+      { error: 'Shell sandbox unavailable. Retry the sandboxed command after it recovers.' },
       409,
     )
   }
   return shellLaunch(c, 'sandbox')
 }
-export const inspectShellRetry: Handler = (c) => shellLaunch(c, 'retry-check')
 
 export const pollShell: Handler = async (c) => {
   try {

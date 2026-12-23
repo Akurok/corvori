@@ -2,28 +2,24 @@ import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { type AuthMutationCtx, requireRole } from '../../functions'
-import type { ApprovalMode } from '../../validators/approvals'
+import type { ApprovalMode, RevokeSessionApprovalArgs } from '../../validators/approvals'
 import type { SessionMode } from '../../validators/sessionModes'
 import type { UpdateSessionArgs } from '../../validators/sessions'
-import { demoteToDraft } from '../plans'
+import { demoteToDraft, dismissPlanReview } from '../plans'
 import { ensureForUser as ensureSettingsForUser } from '../settings'
 import { stopForSession } from '../stream/lifecycle'
 import { syncTitle } from '../userSessions'
-import {
-  requireMember,
-  requireNonBlockingStream,
-  requireOwner,
-} from './memberships'
+import { requireAccess, requireMember, requireNonBlockingStream, requireOwnerAccess } from './memberships'
 import { resolveSessionModel } from './models'
 import { requireActiveAgentOwner } from './sessionAccess'
 import { requireLinkedAgent } from './sessionAccess'
-import { patchState, setApprovalMode as setStateApprovalMode } from './state'
+import { getApprovalSessionId, patchState, removeApproval, setApprovalMode as setStateApprovalMode } from './state'
 
 export async function update(
   ctx: AuthMutationCtx,
   { sessionId, ...patch }: UpdateSessionArgs,
 ) {
-  await requireOwner(ctx, sessionId, ctx.userId)
+  await requireOwnerAccess(ctx, sessionId, ctx.userId)
 
   if ('activeAgentId' in patch) {
     await requireNonBlockingStream(ctx, sessionId)
@@ -33,6 +29,9 @@ export async function update(
   }
 
   const session = await ctx.db.get(sessionId)
+  if (session?.parent && patch.title !== undefined && patch.title !== session.title) {
+    error('Sub-agent task names cannot be changed', 409)
+  }
 
   await ctx.db.patch(sessionId, {
     ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
@@ -99,15 +98,12 @@ export async function setMode(
 ) {
   const { session } = await requireMember(ctx, sessionId, ctx.userId)
   const next = mode === 'plan' ? mode : undefined
-  const pending = (next ?? 'normal') !== (session.announcedMode ?? 'normal')
-
-  await ctx.db.patch(sessionId, {
-    mode: next,
-    modeNotePendingSend: pending ? true : undefined,
-  })
+  if (session.mode === next) return
+  await ctx.db.patch(sessionId, { mode: next })
 
   // Re-entering plan mode reopens an approved plan for revision
   if (mode === 'plan') await demoteToDraft(ctx, sessionId)
+  else await dismissPlanReview(ctx, sessionId)
 }
 
 export async function setApprovalMode(
@@ -115,15 +111,26 @@ export async function setApprovalMode(
   { sessionId, mode }: { sessionId: Id<'sessions'>; mode: ApprovalMode },
 ) {
   requireRole(ctx.role, 'admin')
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
   await setStateApprovalMode(ctx, sessionId, mode)
+}
+
+export async function revokeApproval(
+  ctx: AuthMutationCtx,
+  args: RevokeSessionApprovalArgs,
+) {
+  requireRole(ctx.role, 'admin')
+  await requireAccess(ctx, args.sessionId, ctx.userId)
+  const ownerId = await getApprovalSessionId(ctx, args.sessionId)
+  if (ownerId !== args.sessionId) await requireAccess(ctx, ownerId, ctx.userId)
+  await removeApproval(ctx, { ...args, sessionId: ownerId })
 }
 
 export async function setDisabled(
   ctx: AuthMutationCtx,
   { sessionId, disabled }: { sessionId: Id<'sessions'>; disabled: boolean },
 ) {
-  await requireOwner(ctx, sessionId, ctx.userId)
+  await requireOwnerAccess(ctx, sessionId, ctx.userId)
   const session = await ctx.db.get(sessionId)
   await ctx.db.patch(sessionId, {
     settings: { ...session?.settings, disabled },

@@ -3,6 +3,18 @@ import { TOOL_DESCRIPTIONS } from '@cv/core/types'
 
 import { taskFields } from './collaborationFields'
 
+export async function createSendMessageTool() {
+  const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
+
+  return tool({
+    description: TOOL_DESCRIPTIONS[ToolNames.SEND_MESSAGE_TOOL_NAME],
+    inputSchema: z.object({
+      task: z.string().trim().min(1).describe('Exact assigned task name'),
+      message: z.string().trim().min(1),
+    }),
+  })
+}
+
 /**
  * Delegates a task to a spawnable sub-agent. The engine spawns a hidden
  * background child session and settles the tool part with a started

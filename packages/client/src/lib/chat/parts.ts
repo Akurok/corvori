@@ -3,14 +3,15 @@ import type { Id } from '@cv/convex/_generated/dataModel'
 import type { DeleteMessageAttachmentArgs } from '@cv/convex/validators/messages'
 import * as ToolNames from '@cv/core/tool-names'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
+import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { collapseToolError } from '@cv/core/utils/tool-errors'
 import type { FileUIPart, ToolUIPart, UIMessage } from 'ai'
-import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from 'ai'
+import { isFileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart } from './ui-parts'
 
 export type PartGroup =
   | { type: 'single'; part: UIMessage['parts'][number]; index: number }
   | { type: 'files'; parts: FileUIPart[]; startIndex: number }
-  | { type: 'tools'; toolName: string; parts: ToolUIPart[]; startIndex: number }
+  | { type: 'tools'; parts: ToolUIPart[]; startIndex: number }
 
 /**
  * A `@path/to/file` workspace reference. The optional snapshot (text/directory
@@ -25,9 +26,9 @@ export type FileLinkPart = {
 
 export function isFileLinkPart(part: unknown): part is FileLinkPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: string }).type === 'file-link'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'file-link'
   )
 }
 
@@ -39,9 +40,9 @@ export type PlanLinkPart = {
 
 export function isPlanLinkPart(part: unknown): part is PlanLinkPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: string }).type === 'plan-link'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'plan-link'
   )
 }
 
@@ -62,9 +63,9 @@ export function isSubagentReportPart(
   part: unknown,
 ): part is SubagentReportPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: string }).type === 'subagent-report'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'subagent-report'
   )
 }
 
@@ -83,19 +84,11 @@ export type ShellReportPart = {
 
 export function isShellReportPart(part: unknown): part is ShellReportPart {
   return (
-    typeof part === 'object' &&
-    part !== null &&
-    (part as { type?: string }).type === 'shell-report'
+    typeof part === 'object'
+    && part !== null
+    && (part as { type?: string }).type === 'shell-report'
   )
 }
-
-// Tools whose consecutive calls collapse into a single grouped block
-const GROUPED_TOOLS = new Set([
-  ToolNames.READ_FILE_TOOL_NAME,
-  ToolNames.READ_ATTACHMENT_TOOL_NAME,
-  ToolNames.SHELL_TOOL_NAME,
-  ToolNames.TASK_TOOL_NAME,
-])
 
 export function groupParts(parts: UIMessage['parts']): PartGroup[] {
   const groups: PartGroup[] = []
@@ -115,8 +108,7 @@ export function groupParts(parts: UIMessage['parts']): PartGroup[] {
       continue
     }
 
-    const toolName = groupableToolName(parts[i])
-    if (toolName) {
+    if (parts[i].type === ToolNames.TASK_TOOL_PART_TYPE) {
       const startIndex = i
       const toolParts: ToolUIPart[] = []
 
@@ -124,8 +116,8 @@ export function groupParts(parts: UIMessage['parts']): PartGroup[] {
         toolParts.push(parts[i] as ToolUIPart)
         const next = nextContentIndex(parts, i + 1)
         if (
-          next >= parts.length ||
-          groupableToolName(parts[next]) !== toolName
+          next >= parts.length
+          || parts[next].type !== ToolNames.TASK_TOOL_PART_TYPE
         ) {
           i++
           break
@@ -133,7 +125,7 @@ export function groupParts(parts: UIMessage['parts']): PartGroup[] {
         i = next
       }
 
-      groups.push({ type: 'tools', toolName, parts: toolParts, startIndex })
+      groups.push({ type: 'tools', parts: toolParts, startIndex })
       continue
     }
 
@@ -164,6 +156,8 @@ export function groupKey(group: PartGroup): string {
   }
 
   const { part, index } = group
+  const presentation: unknown = part
+  if (isPlanPresentationPart(presentation)) return `plan:${presentation.presentationId}`
   if (isToolUIPart(part)) return `tool:${part.toolCallId}`
   // Other parts have no id
   return `${part.type}:${index}`
@@ -187,6 +181,7 @@ export function isRenderablePartGroup(group: PartGroup): boolean {
   }
 
   const { part } = group
+  if (isPlanPresentationPart(part)) return true
   if (isFileLinkPart(part) || isPlanLinkPart(part)) return true
   if (isSubagentReportPart(part) || isShellReportPart(part)) return true
   if (isTextUIPart(part) || isReasoningUIPart(part)) {
@@ -254,8 +249,8 @@ export function fromAddressForGroup(
 
 export function isPreliminary(part: ToolUIPart): boolean {
   return (
-    part.state === 'output-available' &&
-    Boolean((part as { preliminary?: boolean }).preliminary)
+    part.state === 'output-available'
+    && Boolean((part as { preliminary?: boolean }).preliminary)
   )
 }
 
@@ -289,8 +284,8 @@ export function isToolInFlight(part: ToolUIPart): boolean {
 
 export function hasToolFailed(part: ToolUIPart, forceError = false): boolean {
   return (
-    part.state !== 'output-denied' &&
-    (forceError || getToolStatus(part) === 'error')
+    part.state !== 'output-denied'
+    && (forceError || getToolStatus(part) === 'error')
   )
 }
 
@@ -312,8 +307,8 @@ export function buildFileItemFromPart(
   const isPlaceholder = part.url.startsWith('attachment:')
   const isDataUrl = part.url.startsWith('data:')
 
-  const isKnownUrl =
-    isDataUrl || part.url.startsWith('http') || part.url.startsWith('blob:')
+  const isKnownUrl = isDataUrl || part.url.startsWith('http')
+    || part.url.startsWith('blob:')
 
   let type = part.mediaType ?? 'application/octet-stream'
   if (isDataUrl && !part.mediaType) {
@@ -324,8 +319,8 @@ export function buildFileItemFromPart(
   const url = isPlaceholder
     ? (previewUrl ?? originalUrl ?? part.url)
     : isKnownUrl
-      ? part.url
-      : `data:${type};base64,${part.url}`
+    ? part.url
+    : `data:${type};base64,${part.url}`
 
   let filename = part.filename
   if (!filename) {
@@ -345,16 +340,6 @@ export function buildFileItemFromPart(
     byteLength,
     file: new File([], filename, { type }),
   }
-}
-
-function groupableToolName(
-  part: UIMessage['parts'][number],
-): string | undefined {
-  if (!part.type.startsWith('tool-')) return undefined
-  const name = part.type.slice('tool-'.length)
-  if (name === ToolNames.WRITE_FILE_TOOL_NAME || name === ToolNames.EDIT_FILE_TOOL_NAME)
-    return 'file_change'
-  return GROUPED_TOOLS.has(name) ? name : undefined
 }
 
 function nextContentIndex(parts: UIMessage['parts'], from: number): number {

@@ -1,17 +1,9 @@
 import { Dialog, RippleButton } from '@/components/ui'
+import { ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, EyeIcon, EyeOffIcon, FolderIcon, HomeIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { useWorkspaceBrowser } from '@/hooks/chat'
 import { rememberDirectory } from '@/lib/chat/recent-directory-store'
 import { cn } from '@/lib/utils'
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ArrowUpIcon,
-  EyeIcon,
-  EyeOffIcon,
-  FolderIcon,
-  HouseIcon,
-} from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { WorkspacePathInput } from './workspace-path-input'
@@ -89,12 +81,11 @@ export function WorkspacePickerDialog({
 
   function move(delta: number) {
     if (rows.length === 0) return
-    const next =
-      activeIndex < 0
-        ? delta > 0
-          ? 0
-          : rows.length - 1
-        : Math.min(rows.length - 1, Math.max(0, activeIndex + delta))
+    const next = activeIndex < 0
+      ? delta > 0
+        ? 0
+        : rows.length - 1
+      : Math.min(rows.length - 1, Math.max(0, activeIndex + delta))
     setActiveIndex(next)
     const el = rowRefs.current[next]
     el?.focus()
@@ -124,41 +115,41 @@ export function WorkspacePickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <Dialog.Content className="sm:max-w-2xl" initialFocus={listRef}>
+      <Dialog.Content className='sm:max-w-2xl' initialFocus={listRef}>
         <Dialog.Header>
           <Dialog.Title>{title}</Dialog.Title>
         </Dialog.Header>
-        <div className="flex flex-col gap-3 py-2">
-          <div className="flex items-center gap-1">
+        <div className='flex flex-col gap-3 py-2'>
+          <div className='flex items-center gap-1'>
             <RippleButton
-              size="icon"
-              variant="input"
+              size='icon'
+              variant='input'
               disabled={!canGoBack || busy}
               onClick={goBack}
-              aria-label="Back"
-              title="Back"
+              aria-label='Back'
+              title='Back'
             >
               <ArrowLeftIcon />
             </RippleButton>
             <RippleButton
-              size="icon"
-              variant="input"
+              size='icon'
+              variant='input'
               disabled={busy || !list?.parent}
               onClick={goUp}
-              aria-label="Up"
-              title="Up"
+              aria-label='Up'
+              title='Up'
             >
               <ArrowUpIcon />
             </RippleButton>
             <RippleButton
-              size="icon"
-              variant="input"
+              size='icon'
+              variant='input'
               disabled={busy}
               onClick={goHome}
-              aria-label="Home"
-              title="Home"
+              aria-label='Home'
+              title='Home'
             >
-              <HouseIcon />
+              <HomeIcon />
             </RippleButton>
             <WorkspacePathInput
               value={path}
@@ -167,19 +158,17 @@ export function WorkspacePickerDialog({
               errorId={pathError ? pathErrorId : undefined}
             />
             <RippleButton
-              size="icon"
-              variant="input"
+              size='icon'
+              variant='input'
               onClick={toggleShowHidden}
-              aria-label={
-                showHidden ? 'Hide hidden folders' : 'Show hidden folders'
-              }
+              aria-label={showHidden ? 'Hide hidden folders' : 'Show hidden folders'}
               title={showHidden ? 'Hide hidden folders' : 'Show hidden folders'}
             >
               {showHidden ? <EyeIcon /> : <EyeOffIcon />}
             </RippleButton>
             <RippleButton
-              size="icon"
-              variant="input"
+              size='icon'
+              variant='input'
               disabled={busy || !path.trim()}
               onClick={() => navigate(path.trim())}
             >
@@ -189,8 +178,8 @@ export function WorkspacePickerDialog({
           {pathError && (
             <p
               id={pathErrorId}
-              role="alert"
-              className="text-destructive px-3 text-xs"
+              role='alert'
+              className='text-destructive px-3 text-xs'
             >
               {pathError}
             </p>
@@ -198,10 +187,10 @@ export function WorkspacePickerDialog({
           <div
             ref={listRef}
             tabIndex={-1}
-            role="listbox"
-            aria-label="Directories"
+            role='listbox'
+            aria-label='Directories'
             onKeyDown={handleKeyDown}
-            className="border-border/50 h-72 overflow-auto rounded-md border outline-none"
+            className='border-border/50 h-72 overflow-auto rounded-md border outline-none'
           >
             {rows.map((row, index) => (
               <DirectoryRow
@@ -215,25 +204,25 @@ export function WorkspacePickerDialog({
               />
             ))}
             {list && list.entries.length === 0 && (
-              <p className="text-muted-foreground flex h-full items-center justify-center p-3 text-xs">
+              <p className='text-muted-foreground flex h-full items-center justify-center p-3 text-xs'>
                 Empty
               </p>
             )}
           </div>
         </div>
-        <Dialog.Footer className="flex-row">
+        <Dialog.Footer className='flex-row'>
           <RippleButton
-            variant="input"
+            variant='input'
             onClick={() => onOpenChange(false)}
-            className="ml-auto w-32"
+            className='ml-auto w-32'
           >
             Cancel
           </RippleButton>
           <RippleButton
-            variant="primary"
+            variant='primary'
             disabled={busy || !path.trim()}
             onClick={() => void handleSelect()}
-            className="w-32"
+            className='w-32'
           >
             Use this folder
           </RippleButton>
@@ -257,8 +246,8 @@ function DirectoryRow({
   return (
     <button
       ref={ref}
-      type="button"
-      role="option"
+      type='button'
+      role='option'
       title={name}
       aria-selected={active}
       className={cn(
@@ -267,8 +256,8 @@ function DirectoryRow({
       )}
       onClick={onClick}
     >
-      <FolderIcon className="size-3.5 shrink-0" />
-      <span className="truncate font-mono">{name}</span>
+      <FolderIcon className='size-3.5 shrink-0' />
+      <span className='truncate font-mono'>{name}</span>
     </button>
   )
 }

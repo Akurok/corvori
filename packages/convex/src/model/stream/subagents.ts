@@ -1,7 +1,7 @@
 import * as ToolNames from '@cv/core/tool-names'
 import { hasPendingQuestions, isPendingAskPart } from '@cv/core/utils/ask'
 import { hasPendingToolApprovals } from '@cv/core/utils/tool-parts'
-import { hasPendingYield } from '@cv/core/utils/yield'
+import { failYieldParts, hasPendingYield } from '@cv/core/utils/yield'
 import { hasRunnableScriptDecision, pendingExecScript } from '@cv/core/workspace/exec'
 import { scheduleProbe } from '../workspaceExec/lifecycle'
 
@@ -10,10 +10,10 @@ import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { pendingTaskParts, type SubagentReportPart, type SubagentReportStatus } from '../../lib/subagent'
 import type { SuspendStreamStepArgs } from '../../validators/streams'
-import { resolveSpawnableAgents } from '../agent/subagents'
 import { queuePathRecheck } from '../chat/pendingPathApprovals'
 import { getProcessingSegmentRow, insertMessage, patchSegmentParts } from '../messageContents'
 import { notifyQuestions, notifyToolApprovals } from '../notifications/records'
+import { getStreamPresentation } from '../planPresentationParts'
 import { withModelParts } from '../promptEvaluation/messageParts'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { getActiveStream } from '../session/memberships'
@@ -25,27 +25,25 @@ import { APPROVAL_LEASE_MS, reserveInvokeTurn } from './lifecycle'
 import { _recordStep, isApprovedToolAwaitingExecution } from './lifecycleProgress'
 import { finishDirectSleeps, nextSleepDeadline, parkSleep, scheduleSleepWake } from './sleep'
 import { honorSoftStop } from './stop'
-import { spawnChildForTask } from './subagentTasks'
+import { dispatchTasks } from './subagentTasks'
 import { requestYield } from './yieldRequest'
 
 /** Reports stay under the segment split budget. The full transcript lives in the child session. */
 const REPORT_MAX_CHARS = 32 * 1024
 
-export type SuspendStepResult = 'suspended' | 'continue' | 'abort'
+export type SuspendStepResult = 'suspended' | 'continue' | 'abort' | 'plan-ready'
 
 /**
  * Handles a step with pending tasks, questions, approvals, timers, or a handoff.
  *
- * Parent sessions: spawns a background child session for a valid task call
- * and settles the part right away with a started acknowledgment that the
- * model sees (invalid ones settle as errors). The child reports back later
- * via deliverChildReport. A timer parks the stream once no script can run.
+ * Launches and messages settle with an acknowledgment or error.
+ * The child reports back later via deliverChildReport.
  *
  * Sub-agent approvals park the child while the parent session collects responses.
  */
 export async function _suspendStep(
   ctx: MutationCtx,
-  { streamId, generation, execBlocked }: SuspendStreamStepArgs,
+  { streamId, generation, execBlocked, finishPlanReview }: SuspendStreamStepArgs,
 ): Promise<SuspendStepResult> {
   const stream = await ctx.db.get(streamId)
   if (!ownsExecution(stream, { streamId, generation })) return 'abort'
@@ -58,22 +56,7 @@ export async function _suspendStep(
   let parts = row.parts
   const pending = pendingTaskParts(parts).filter(part => !('scriptId' in part))
   if (!session.parent && pending.length > 0) {
-    const agent = await ctx.db.get(stream.agentId)
-    const tools = agent
-      ? await sessionToolNames(ctx, session._id, agent, stream.invokedBy)
-      : []
-    const spawnable = agent && tools.includes(ToolNames.TASK_TOOL_NAME)
-      ? await resolveSpawnableAgents(ctx, agent)
-      : []
-    for (const part of pending) {
-      parts = await spawnChildForTask(ctx, {
-        stream,
-        session,
-        spawnable,
-        parts,
-        part,
-      })
-    }
+    parts = await dispatchTasks(ctx, stream, session, parts, pending)
     await patchSegmentParts(ctx, stream.state.processingMessageId, row, parts)
   }
 
@@ -100,11 +83,21 @@ export async function _suspendStep(
   const wakeAt = nextSleepDeadline(parts)
   const execPending = parts.some(pendingExecScript)
   const approvedCallPending = parts.some(isApprovedToolAwaitingExecution)
-  if (
-    wakeAt === undefined && !session.parent && hasPendingYield(parts)
+  const canSettle = wakeAt === undefined && !session.parent
     && !execPending && !approvedCallPending
     && !hasPendingQuestions(parts) && !hasPendingToolApprovals(parts)
-  ) {
+  const yieldPending = hasPendingYield(parts)
+  const savedPlan = canSettle && finishPlanReview
+    ? await getStreamPresentation(ctx, streamId, row)
+    : null
+  if (savedPlan) {
+    if (yieldPending) {
+      const settled = failYieldParts(parts, 'The plan is ready for user review.')
+      await patchSegmentParts(ctx, stream.state.processingMessageId, row, settled)
+    }
+    return 'plan-ready'
+  }
+  if (canSettle && yieldPending) {
     const outcome = await requestYield(ctx, { stream, session, row, parts })
     if (outcome.parked) return 'suspended'
     parts = outcome.parts
@@ -191,7 +184,7 @@ export async function deliverChildReport(
   childStream: Doc<'streams'>,
   outcome: ChildOutcome,
 ) {
-  if (childStream.suppressReport) return
+  if (!childStream.reportToParent || childStream.suppressReport) return
 
   const childSession = await ctx.db.get(childStream.sessionId)
   const parent = childSession?.parent
@@ -247,7 +240,6 @@ async function resolveReport(
 
   const command = childStream.command
   const interruptedSummary = command.kind === 'compact'
-    && command.thresholdResume
   const report = interruptedSummary
     ? ''
     : truncateReport(await childReportText(ctx, childStream))

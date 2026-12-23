@@ -1,35 +1,37 @@
 import type { WorkspaceFileIndex } from '@/hooks/chat/workspace'
 import type { MentionEntry } from '@/lib/chat/file-mentions'
 import { filterMentions } from '@/lib/chat/file-mentions'
-import { getActiveMention, mentionToken } from '@cv/core/mentions/parse'
+import { type ActiveMention, mentionToken } from '@cv/core/mentions/parse'
 import type { Editor } from '@tiptap/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 const MENTION_KEYS = new Set(['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'Escape'])
 
 type UseComposerMentionsOptions = {
-  caret: number
+  activeMention: ActiveMention | null
   editorRef: RefObject<Editor | null>
   enabled: boolean
   fileIndex?: WorkspaceFileIndex
-  message: string
+  resetKey?: string
 }
 
 /** Owns workspace mention matching, navigation, and index refresh effects. */
 export function useComposerMentions({
-  caret,
+  activeMention: candidate,
   editorRef,
   enabled,
   fileIndex,
-  message,
+  resetKey,
 }: UseComposerMentionsOptions) {
   const [dismissedMention, setDismissedMention] = useState<string | null>(null)
+  const [activeResetKey, setActiveResetKey] = useState(resetKey)
+  if (activeResetKey !== resetKey) {
+    setActiveResetKey(resetKey)
+    if (dismissedMention !== null) setDismissedMention(null)
+  }
 
-  const activeMention = useMemo(
-    () => (enabled ? getActiveMention(message, caret) : null),
-    [caret, enabled, message],
-  )
+  const activeMention = enabled ? candidate : null
 
   const matches = useMemo(
     () =>
@@ -55,6 +57,10 @@ export function useComposerMentions({
   const refreshFiles = fileIndex?.refresh
   const mentionStart = activeMention?.start ?? null
   const lastRefreshedMentionStart = useRef<number | null>(null)
+
+  useEffect(() => {
+    lastRefreshedMentionStart.current = null
+  }, [resetKey])
 
   useEffect(() => {
     if (mentionStart === null) {

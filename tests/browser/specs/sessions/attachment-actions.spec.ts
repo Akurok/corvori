@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
 const fixture = '/?fixture=notes&id=notes&composer&ungrouped&attachmentActions'
 const fileRow =
@@ -26,8 +26,7 @@ test.beforeEach(async ({ page }) => {
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOh0AAAAASUVORK5CYII=',
         'base64',
       ),
-    }),
-  )
+    }))
 })
 
 async function attachmentLayout(strip: Locator) {
@@ -61,9 +60,7 @@ async function measuredAttachmentLayout(strip: Locator, lines: number) {
   return attachmentLayout(strip)
 }
 
-test('loads large text in portions and starts fresh when reopened', async ({
-  page,
-}) => {
+test('loads large text in portions and starts fresh when reopened', async ({ page }) => {
   const pageBytes = 64 * 1024
   const first = 'const start = 1\n/*\n'
   const prefix = first.padEnd(pageBytes - 2, 'build output\n')
@@ -161,9 +158,7 @@ test('loads large text in portions and starts fresh when reopened', async ({
   }
 })
 
-test('remeasures wrapped attachments after resizing and removal', async ({
-  page,
-}) => {
+test('remeasures wrapped attachments after resizing and removal', async ({ page }) => {
   const preview = Promise.withResolvers<void>()
   await page.route(
     'https://storage.example.test/first-preview.png',
@@ -172,9 +167,8 @@ test('remeasures wrapped attachments after resizing and removal', async ({
       await route.fallback()
     },
   )
-  await page.route('https://storage.example.test/report.pdf', (route) =>
-    route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' }),
-  )
+  await page.route('https://storage.example.test/report.pdf',
+    (route) => route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' }))
 
   const strip = page.locator(fileRow).locator('[data-slot="file-block"]')
   const image = strip.getByRole('img', { name: 'first.png' })
@@ -194,8 +188,7 @@ test('remeasures wrapped attachments after resizing and removal', async ({
   await expect(image).toBeVisible()
   await expect.poll(() => attachmentLayout(strip)).toEqual(wide)
 
-  const narrowColumn =
-    '.chat-transcript-column { max-width: 280px !important; }'
+  const narrowColumn = '.chat-transcript-column { max-width: 280px !important; }'
   const widthLimit = await page.addStyleTag({ content: narrowColumn })
   const narrow = await measuredAttachmentLayout(strip, 2)
   expect(narrow.rowHeight).toBeGreaterThan(wide.rowHeight)
@@ -209,6 +202,7 @@ test('remeasures wrapped attachments after resizing and removal', async ({
   await page.addStyleTag({ content: narrowColumn })
   await expect.poll(() => attachmentLayout(strip)).toEqual(narrow)
   await image.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
   await page.getByRole('menuitem', { name: 'Delete Attachment' }).click()
   await page
     .getByRole('alertdialog')
@@ -224,9 +218,7 @@ test('remeasures wrapped attachments after resizing and removal', async ({
   )
 })
 
-test('a guest can reply to an attachment-only message from every menu surface', async ({
-  page,
-}) => {
+test('a guest can reply to an attachment-only message from every menu surface', async ({ page }) => {
   await page.goto(`${fixture}&attachmentGuest`)
   const row = page.locator(fileRow)
   const first = row.getByRole('img', { name: 'first.png' })
@@ -244,8 +236,7 @@ test('a guest can reply to an attachment-only message from every menu surface', 
     .locator('[data-slot="message-row"][data-message-id="file-message"]')
     .locator('[data-slot="avatar"]')
   await sender.click({ button: 'right' })
-  await expect(menu.getByRole('menuitem')).toHaveText(['Reply'])
-  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
 
   await row.click({ button: 'right', position: { x: 350, y: 48 } })
   await expect(menu.getByRole('menuitem')).toHaveText(['Reply'])
@@ -290,13 +281,13 @@ test('a guest can reply to an attachment-only message from every menu surface', 
   }
 
   await quote.click()
+  await page.getByRole('dialog', { name: 'Reply preview' })
+    .getByRole('button', { name: 'Jump to message' }).click()
   await expect(page.locator('[data-slot="message-highlight"]')).toBeVisible()
   await expect(first).toBeInViewport()
 })
 
-test('the gap between a caption and its attachments opens the whole message menu', async ({
-  page,
-}) => {
+test('the gap between a caption and its attachments opens the whole message menu', async ({ page }) => {
   await page.goto(fixture)
   const caption = page.getByText('Keep this caption', { exact: true })
   const textRow = caption.locator('xpath=ancestor::*[@data-slot="message-row"]')
@@ -325,9 +316,7 @@ test('the gap between a caption and its attachments opens the whole message menu
   )
 })
 
-test('a text-block reply shows the first file when the original is outside the loaded window', async ({
-  page,
-}) => {
+test('a text-block reply shows the first file when the original is outside the loaded window', async ({ page }) => {
   await page.goto(`${fixture}&unloadedReplyTarget`)
   await page.getByText('Keep this caption').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Reply' }).click()
@@ -363,9 +352,10 @@ for (const filename of ['first.png', 'second.png']) {
     const dialog = page.getByRole('alertdialog')
 
     await selected.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
     await expect(
-      page.getByRole('menuitem', { name: 'Delete Message' }),
-    ).toHaveCount(0)
+      page.getByRole('menuitem', { name: 'Delete Message', exact: true }),
+    ).toBeVisible()
     await deleteAttachment.click()
     await expect(dialog).toContainText('Delete attachment?')
     await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -373,6 +363,7 @@ for (const filename of ['first.png', 'second.png']) {
     await expect(sibling).toBeVisible()
 
     await selected.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
     await deleteAttachment.click()
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
     try {
@@ -386,14 +377,13 @@ for (const filename of ['first.png', 'second.png']) {
   })
 }
 
-test('restores a message containing only an attachment when deletion fails', async ({
-  page,
-}) => {
+test('restores a message containing only an attachment when deletion fails', async ({ page }) => {
   const completeDeletion = await holdAttachmentDeletion(page)
   const row = page.locator('[data-message-id="single-attachment"]')
   const attachment = row.locator('[data-attachment-name="archive.pdf"]')
   const dialog = page.getByRole('alertdialog')
   await attachment.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
   await page.getByRole('menuitem', { name: 'Delete Attachment' }).click()
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
   try {
@@ -408,9 +398,7 @@ test('restores a message containing only an attachment when deletion fails', asy
   await expect(alert).toBeInViewport()
 })
 
-test('opens the message menu just beyond the bottom and side of its highlight', async ({
-  page,
-}) => {
+test('opens the message menu just beyond the bottom and side of its highlight', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await page.goto(fixture)
   const row = page.locator(singleRow)
@@ -441,9 +429,7 @@ test('opens the message menu just beyond the bottom and side of its highlight', 
   await expect(menu).toHaveCount(0)
 })
 
-test('the full-message highlight and menu reach the background edges', async ({
-  page,
-}) => {
+test('the full-message highlight and menu reach the background edges', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await page.goto(`${fixture}&backgrounds`)
   const background = page.locator(
@@ -474,9 +460,7 @@ test('the full-message highlight and menu reach the background edges', async ({
   }
 })
 
-test('uses the attachment action for a sole file, even without a download URL', async ({
-  page,
-}) => {
+test('uses the attachment action for a sole file, even without a download URL', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 })
   await page.goto(fixture)
   const row = page.locator(singleRow)
@@ -508,6 +492,7 @@ test('uses the attachment action for a sole file, even without a download URL', 
 
   const dialog = page.getByRole('alertdialog')
   await preview.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
   await page.getByRole('menuitem', { name: 'Delete Attachment' }).click()
   await expect(dialog).toContainText('Delete attachment?')
   await expect(dialog).toContainText(

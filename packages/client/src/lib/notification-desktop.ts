@@ -1,10 +1,5 @@
-import {
-  type NotificationItem,
-  notificationBody,
-  notificationTag,
-} from '@/lib/chat/notification-ui'
+import { notificationApprovalTarget, notificationBody, type NotificationItem, notificationTag, notificationTitle } from '@/lib/chat/notification-ui'
 import { APP_ID, APP_NAME } from '@cv/core/const'
-import { desktopApprovalActions } from '@cv/core/notification-actions'
 import { markdownPlainText } from '@cv/core/utils/markdown-preview'
 
 /** Shows a native notification when browser permission allows it. */
@@ -19,14 +14,14 @@ export async function showDesktopNotification(
   const registration = await registerNotificationWorker()
   if (!isCurrent()) return
 
-  const maxActions =
-    (Notification as typeof Notification & { maxActions?: number })
-      .maxActions ?? 2
+  const approval = notification.kind === 'approval_required'
+  const body = notificationBody(notification)
+  const approvalTarget = notificationApprovalTarget(notification)
 
   const options: NotificationOptions & {
     actions: Array<{ action: string; title: string }>
   } = {
-    body: markdownPlainText(notificationBody(notification)),
+    body: body && (approval ? body : markdownPlainText(body)),
     requireInteraction: notification.requestState === 'pending',
     icon: '/favicon.png',
     tag: notificationTag(userId, notification._id),
@@ -35,13 +30,12 @@ export async function showDesktopNotification(
       notificationId: notification._id,
       sessionId: notification.sessionId,
       taskRunId: notification.taskRunId,
+      approvalTarget,
     },
-    actions: notification.approvalActions?.length
-      ? desktopApprovalActions(notification.approvalActions, maxActions)
-      : [{ action: 'dismiss', title: 'Dismiss' }],
+    actions: approval ? [] : [{ action: 'dismiss', title: 'Dismiss' }],
   }
 
-  const title = `${APP_NAME} · ${notification.actorName}`
+  const title = `${APP_NAME} · ${notificationTitle(notification)}`
   await registration.showNotification(title, options)
   return true
 }
@@ -134,9 +128,9 @@ export async function closeInactiveDesktopNotifications(
   for (const notification of notifications ?? []) {
     if (notification.data?.userId !== userId) continue
     const id = notification.data?.notificationId
-    const viewed =
-      viewedSessionId !== null &&
-      notification.data?.sessionId === viewedSessionId
+    const viewed = viewedSessionId !== null
+      && (notification.data?.sessionId === viewedSessionId
+        || notification.data?.approvalTarget?.sessionId === viewedSessionId)
     const settled = typeof id === 'string' && !active.has(id)
     if (viewed || settled) notification.close()
   }

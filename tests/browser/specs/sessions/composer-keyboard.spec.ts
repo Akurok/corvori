@@ -1,6 +1,17 @@
 import { APP_ID } from '@cv/core/const'
-import { expect, type Locator, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import type { Editor } from '@tiptap/core'
+
+import { pasteExternalText } from '../editor/markdown-editor-fixtures'
+
+async function openComposer(page: Page) {
+  await page.goto('/?fixture=notes&id=notes&composer')
+  const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
+  await expect(page.locator('.chat-transcript-column').locator('..')).toHaveCSS('opacity', '1')
+  await editor.click()
+  await expect(editor).toBeFocused()
+  return editor
+}
 
 function setCaret(editor: Locator, position: number) {
   return editor.evaluate((element: HTMLElement & { editor: Editor }, pos) => {
@@ -21,23 +32,19 @@ test('Shift+Enter inserts newlines in an empty composer with an active agent', a
   await expect(composer.getByRole('button', { name: 'Send' })).toBeEnabled()
   await editor.click()
 
-  const newlines = editor.locator('br:not(.ProseMirror-trailingBreak)')
+  const paragraphs = editor.locator('p')
   for (const count of [1, 2]) {
     await page.keyboard.press('Shift+Enter')
-    await expect(newlines).toHaveCount(count)
+    await expect(paragraphs).toHaveCount(count + 1)
   }
-  await expect(page.locator('body')).not.toHaveAttribute('data-agent-invoked',
-    'true')
+  await expect(page.locator('body')).not.toHaveAttribute('data-agent-invoked', 'true')
 
   await page.keyboard.press('Enter')
-  await expect(page.locator('body')).toHaveAttribute('data-agent-invoked',
-    'true')
+  await expect(page.locator('body')).toHaveAttribute('data-agent-invoked', 'true')
 })
 
 test('Arrow keys move through every blank line in the composer', async ({ page }) => {
-  await page.goto('/?fixture=notes&id=notes&composer')
-  const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
-  await editor.click()
+  const editor = await openComposer(page)
   await page.keyboard.insertText('test')
   for (let count = 0; count < 8; count++) {
     await page.keyboard.press('Shift+Enter')
@@ -47,17 +54,17 @@ test('Arrow keys move through every blank line in the composer', async ({ page }
 
   await setCaret(editor, 3)
   const caret = () => readCaret(editor)
-  for (const pos of [6, 7, 8, 9, 10, 11, 12, 15, 18]) {
+  for (const pos of [7, 9, 11, 13, 15, 17, 19, 23, 27]) {
     await page.keyboard.press('ArrowDown')
     await expect.poll(caret).toBe(pos)
   }
-  for (const pos of [15, 12, 11, 10, 9, 8, 7, 6, 3]) {
+  for (const pos of [23, 19, 17, 15, 13, 11, 9, 7, 3]) {
     await page.keyboard.press('ArrowUp')
     await expect.poll(caret).toBe(pos)
   }
 
   await page.keyboard.press('Shift+ArrowDown')
-  await expect.poll(caret).toBe(6)
+  await expect.poll(caret).toBe(7)
   expect(
     await editor.evaluate((element: HTMLElement & { editor: Editor }) =>
       element.editor.state.selection.anchor
@@ -67,10 +74,8 @@ test('Arrow keys move through every blank line in the composer', async ({ page }
 
 test('Arrow Down follows wrapped text before moving onto a blank line', async ({ page }) => {
   await page.setViewportSize({ width: 650, height: 640 })
-  await page.goto('/?fixture=notes&id=notes&composer')
-  const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
+  const editor = await openComposer(page)
   const text = 'A soft-wrapped line of text. '.repeat(24).trim()
-  await editor.click()
   await page.keyboard.insertText(text)
   await page.keyboard.press('Shift+Enter')
   await page.keyboard.press('Shift+Enter')
@@ -84,7 +89,7 @@ test('Arrow Down follows wrapped text before moving onto a blank line', async ({
 
   await setCaret(editor, text.length + 1)
   await page.keyboard.press('ArrowDown')
-  await expect.poll(caret).toBe(text.length + 2)
+  await expect.poll(caret).toBe(text.length + 3)
 })
 
 test('preserves consecutive and trailing newlines when reloading a draft', async ({ page }) => {
@@ -120,7 +125,7 @@ test('preserves consecutive and trailing newlines when reloading a draft', async
     (element: HTMLElement & { editor: Editor }) => {
       const { editor } = element
       editor.commands.setTextSelection(editor.state.doc.content.size - 1)
-      editor.commands.setHardBreak()
+      editor.commands.splitBlock()
       return editor.getJSON()
     },
   )
@@ -161,14 +166,8 @@ test('pasting dotted text replaces the selection without creating a link', async
   const editor = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
   await editor.click()
   await page.keyboard.insertText('replace me')
-  await editor.evaluate((element: HTMLElement & { editor: Editor }) => {
-    element.editor.commands.selectAll()
-    const clipboardData = new DataTransfer()
-    clipboardData.setData('text/plain', 'results.store')
-    element.dispatchEvent(
-      new ClipboardEvent('paste', { bubbles: true, clipboardData }),
-    )
-  })
+  await editor.press('ControlOrMeta+a')
+  await pasteExternalText(editor, 'results.store')
 
   await expect(editor).toHaveText('results.store')
   await expect(editor.locator('a')).toHaveCount(0)

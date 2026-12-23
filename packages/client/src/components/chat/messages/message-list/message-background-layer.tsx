@@ -6,7 +6,7 @@ import type { MessageRow } from '@/lib/chat/rows'
 import { useScopedAppearance } from '@/lib/chat/scoped-appearance'
 import { Fragment, memo, type RefObject, useMemo, useRef, useSyncExternalStore } from 'react'
 
-import { MessageHighlightLayer, useMessageHighlight, useMessageHighlightRef } from '../message-highlight-context'
+import { type HighlightSelection, type HighlightTarget, MESSAGE_HIGHLIGHT_PADDING, MessageHighlightLayer, useMessageHighlight, useMessageHighlightRef } from '../message-highlight-context'
 import { getRowSpacing } from './row-spacing'
 
 type MessageBackgroundLayerProps = {
@@ -37,28 +37,22 @@ export function MessageBackgroundLayer({
   const selection = target && 'messageIds' in target
     ? target.messageIds
     : undefined
-  const work = target && 'workId' in target ? target : undefined
   const selectionRanges = useRef<HTMLDivElement>(null)
   const ranges = useMemo(
     () => (showBackgrounds ? messageBackgroundRanges(rows) : []),
     [rows, showBackgrounds],
   )
   const { ranges: selectedRanges, detachedHeader } = useMemo(
-    () => messageSelectionSurfaces(rows, ranges, selection),
-    [rows, ranges, selection],
+    () => messageSelectionSurfaces(rows, ranges, selection, showBackgrounds),
+    [rows, ranges, selection, showBackgrounds],
   )
-  const messageId = target && 'messageId' in target && target.groupIndex === null
-    ? target.messageId
-    : undefined
-  const rowRange = useMemo(
-    () => work
-      ? workSelectionRange(rows, work.workId, ranges)
-      : noteSelectionRange(rows, ranges, messageId),
-    [rows, ranges, work, messageId],
+  const rowRanges = useMemo(
+    () => selectionRowRanges(rows, target, ranges),
+    [rows, target, ranges],
   )
   const firstVisible = visibleIndices[0]
   const lastVisible = visibleIndices.at(-1)
-  const showSurfaces = (showBackgrounds || selection || rowRange)
+  const showSurfaces = (showBackgrounds || selection || rowRanges.length > 0)
     && firstVisible !== undefined
     && lastVisible !== undefined
   const isVisible = ({ first, last }: { first: number; last: number }) =>
@@ -71,7 +65,7 @@ export function MessageBackgroundLayer({
           {ranges.filter(isVisible).map(renderRange)}
           <div ref={selectionRanges} className='invisible contents'>
             {selectedRanges.filter(isVisible).map(renderSelection)}
-            {rowRange && isVisible(rowRange) && renderSelection(rowRange)}
+            {rowRanges.filter(isVisible).map(renderSelection)}
           </div>
         </div>
       )}
@@ -91,6 +85,13 @@ export function MessageBackgroundLayer({
     flatStart = false,
     flatEnd = false,
   }: SelectionRange) {
+    const padding = showBackgrounds ? 0 : MESSAGE_HIGHLIGHT_PADDING
+    const insetInline = showBackgrounds
+      ? 'calc(-1 * var(--message-surface-outset))'
+      : `-${padding}px`
+    const insetInlineStart = !showBackgrounds && rows[first]?.kind === 'header'
+      ? `calc(-1 * var(--message-gutter) - ${padding}px)`
+      : undefined
     return (
       <div
         key={`selection:${rows[first]!.key}`}
@@ -98,12 +99,9 @@ export function MessageBackgroundLayer({
         data-flat-end={flatEnd || undefined}
         className='chat-message-highlight absolute'
         style={{
-          ...spanStyle(first, last, flatStart, flatEnd),
-          insetInline: 'calc(-1 * var(--message-surface-outset))',
-          ...(!showBackgrounds
-            && rows[first]?.kind === 'header' && {
-            insetInlineStart: 'calc(-1 * var(--message-gutter))',
-          }),
+          ...spanStyle(first, last, flatStart, flatEnd, padding),
+          insetInline,
+          ...(insetInlineStart && { insetInlineStart }),
         }}
       />
     )
@@ -152,13 +150,18 @@ export function MessageBackgroundLayer({
     last: number,
     flatStart: boolean,
     flatEnd: boolean,
+    padding = 0,
   ) {
     // Divide the shared background at the same midpoint as the gap menu.
-    const top = rowEdge(first, flatStart ? 2 : 1)
+    const start = rowEdge(first, flatStart ? 2 : 1)
     const end = flatEnd
       ? rowEdge(last + 1, 2)
       : `${getOffset(last) + getSize(last)}px`
-    return { top, bottom: `calc(100% - ${end})` }
+    const top = padding ? `calc(${start} - ${padding}px)` : start
+    const bottom = padding
+      ? `calc(100% - ${end} - ${padding}px)`
+      : `calc(100% - ${end})`
+    return { top, bottom }
   }
 
   function rowEdge(index: number, divisor: number) {
@@ -166,6 +169,68 @@ export function MessageBackgroundLayer({
     const gap = getRowSpacing(rows[index], rows[index - 1])
     return gap ? `calc(${offset} + ${gap} / ${divisor})` : offset
   }
+}
+
+function selectionRowRanges(
+  rows: readonly MessageRow[],
+  target: HighlightSelection | null | undefined,
+  backgrounds: readonly MessageBackgroundRange[],
+): SelectionRange[] {
+  if (
+    !target
+    || 'range' in target
+    || 'messageIds' in target
+    || 'attachment' in target
+    || 'link' in target
+  ) {
+    return []
+  }
+  if ('workId' in target) {
+    const range = workSelectionRange(rows, target.workId, backgrounds)
+    return range ? [range] : []
+  }
+  if ('targets' in target) {
+    return blockSelectionRanges(rows, target.targets, backgrounds)
+  }
+  if (target.groupIndex === null) {
+    const range = noteSelectionRange(rows, backgrounds, target.messageId)
+    return range ? [range] : []
+  }
+  return blockSelectionRanges(rows, [target], backgrounds)
+}
+
+/** Maps block targets inside message backgrounds to edge-aligned row slices. */
+function blockSelectionRanges(
+  rows: readonly MessageRow[],
+  targets: readonly HighlightTarget[],
+  backgrounds: readonly MessageBackgroundRange[],
+): SelectionRange[] {
+  if (!backgrounds.length) return []
+  const ranges: SelectionRange[] = []
+  for (const target of targets) {
+    if (
+      target.groupIndex === null
+      || target.surface === 'header'
+      || target.surface === 'thought'
+      || target.fit === 'surface'
+    ) {
+      return []
+    }
+    const segmentIndex = target.segmentIndex ?? 0
+    const index = rows.findIndex(
+      (row) =>
+        (row.kind === 'group' || row.kind === 'plan')
+        && row.messageId === target.messageId
+        && row.segmentIndex === segmentIndex
+        && row.groupIndex === target.groupIndex,
+    )
+    const range = index >= 0
+      ? alignToBackground({ first: index, last: index }, backgrounds)
+      : undefined
+    if (!range) return []
+    ranges.push(range)
+  }
+  return ranges
 }
 
 function workSelectionRange(
@@ -225,23 +290,39 @@ function messageSelectionSurfaces(
   rows: readonly MessageRow[],
   backgrounds: readonly MessageBackgroundRange[],
   selection?: ReadonlySet<string>,
+  showBackgrounds = false,
 ) {
   const ranges = selection
-    ? messageBackgroundRanges(rows, selection).map((range) =>
-      alignToBackground(range, backgrounds) ?? range
-    )
+    ? messageBackgroundRanges(rows, selection, {
+      includeHeaders: !showBackgrounds,
+    }).map((range) => alignToBackground(range, backgrounds) ?? range)
     : []
   if (selection?.size !== 1) return { ranges }
+
+  if (showBackgrounds) {
+    const header = rows.find(
+      (row): row is Extract<MessageRow, { kind: 'header' }> =>
+        row.kind === 'header'
+        && Boolean(row.reasoning?.some((item) => selection.has(item.messageId))),
+    )
+    const primary = header?.reasoning?.at(-1)
+    if (!primary) return { ranges }
+    return {
+      ranges,
+      detachedHeader: { ...primary, surface: 'header' as const },
+    }
+  }
 
   const isolated = ranges.find(
     ({ first, last }) => first === last && rows[first]?.kind === 'header',
   )
   const header = isolated && rows[isolated.first]
-  if (header?.kind !== 'header' || !header.reasoning) return { ranges }
+  const primary = header?.kind === 'header' ? header.reasoning?.at(-1) : undefined
+  if (!primary) return { ranges }
 
   return {
     ranges: ranges.filter((range) => range !== isolated),
-    detachedHeader: { ...header.reasoning, surface: 'header' as const },
+    detachedHeader: { ...primary, surface: 'header' as const },
   }
 }
 

@@ -14,7 +14,7 @@ import { useAccountSecurity } from '@/hooks/account-security'
 import { useFormDraft } from '@/hooks/chat/form-draft'
 import { useSettingsSave } from '@/hooks/chat/settings-save'
 import { USER_SETTINGS_DRAFT_KEY } from '@/lib/chat/editor-draft-store'
-import { UserIcon, WrenchIcon } from 'lucide-react'
+import { UserIcon, WrenchIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 

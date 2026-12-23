@@ -30,16 +30,16 @@ export function getRowSpacing(row?: MessageRow, previousRow?: MessageRow) {
   if (!row || row.kind === 'footer') return
 
   if (
-    previousRow &&
-    (isTranscriptDividerRow(row) || isTranscriptDividerRow(previousRow))
+    previousRow
+    && (isTranscriptDividerRow(row) || isTranscriptDividerRow(previousRow))
   ) {
     return 'var(--message-sender-gap)'
   }
 
   if (row.kind === 'hidden' && row.noteGroupId) {
-    // The group header's padding already separates it from the first note.
-    if (previousRow?.key === row.noteGroupId) return
-    return 'var(--note-group-row-gap)'
+    return previousRow?.key === row.noteGroupId
+      ? 'var(--work-header-gap)'
+      : 'var(--work-row-gap)'
   }
 
   const isSummary = row.kind === 'group' && row.summary
@@ -57,16 +57,19 @@ export function getRowSpacing(row?: MessageRow, previousRow?: MessageRow) {
       : 'var(--message-sender-gap)'
   }
 
-  if (isCollapsibleWorkDetail(row)) return 'var(--work-row-gap)'
+  if (isCollapsibleWorkDetail(row)) {
+    return previousRow?.kind === 'work'
+      ? 'var(--work-header-gap)'
+      : 'var(--work-row-gap)'
+  }
   if (!previousRow) return
   if (isSummary) return 'var(--message-compact-block-gap)'
 
   // Work summaries use header padding and any gap carried by the preceding details.
-  const stacksWorkSummaries =
-    row.kind === 'work' &&
-    (previousRow.kind === 'work' ||
-      previousRow.kind === 'footer' ||
-      isCollapsibleWorkDetail(previousRow))
+  const stacksWorkSummaries = row.kind === 'work'
+    && (previousRow.kind === 'work'
+      || previousRow.kind === 'footer'
+      || isCollapsibleWorkDetail(previousRow))
   if (stacksWorkSummaries) return
 
   if (previousRow.kind === 'header') return 'var(--message-header-gap)'

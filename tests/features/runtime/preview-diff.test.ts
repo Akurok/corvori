@@ -117,8 +117,7 @@ describe('previewWorkspaceDiff', () => {
   })
 
   test('builds a positioned unified diff for an edit', async () => {
-    const { root, workspaceId, workspace } =
-      await boundWorkspace('preview-edit')
+    const { root, workspaceId, workspace } = await boundWorkspace('preview-edit')
     await writeFile(path.join(root, 'file.txt'), 'a\nb\nc\nd\ne\nf\n', 'utf-8')
 
     const { diff } = await workspaceModule.previewWorkspaceDiff({
@@ -138,9 +137,32 @@ describe('previewWorkspaceDiff', () => {
     await rm(root, { recursive: true, force: true })
   })
 
+  test('fuzzy preview and write preserve unrelated text, BOM and CRLF', async () => {
+    const sessionId = 'preview-fuzzy'
+    const { root, workspaceId, workspace } = await boundWorkspace(sessionId)
+    const file = path.join(root, 'file.txt')
+    const original = '\uFEFFkeep ① —  \r\nvalue = “old”\r\n'
+    const input = {
+      sessionId,
+      workspaceId,
+      workspace,
+      filePath: 'file.txt',
+      edits: [{ oldText: '"old"', newText: '"new"' }],
+    }
+    try {
+      await writeFile(file, original)
+      const preview = await workspaceModule.previewWorkspaceDiff(input)
+      expect(await readFile(file, 'utf8')).toBe(original)
+      const result = await workspaceModule.editWorkspaceFile(input)
+      expect(result.diff).toBe(preview.diff)
+      expect(await readFile(file, 'utf8')).toBe(original.replace('“old”', '"new"'))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test('diffs new content against the existing file for a write', async () => {
-    const { root, workspaceId, workspace } =
-      await boundWorkspace('preview-write')
+    const { root, workspaceId, workspace } = await boundWorkspace('preview-write')
     await writeFile(path.join(root, 'greet.txt'), 'hello\nworld\n', 'utf-8')
 
     const { diff } = await workspaceModule.previewWorkspaceDiff({
@@ -158,8 +180,7 @@ describe('previewWorkspaceDiff', () => {
   })
 
   test('returns an empty diff when the edit cannot be applied', async () => {
-    const { root, workspaceId, workspace } =
-      await boundWorkspace('preview-miss')
+    const { root, workspaceId, workspace } = await boundWorkspace('preview-miss')
     await writeFile(path.join(root, 'file.txt'), 'alpha\nbeta\n', 'utf-8')
 
     const { diff } = await workspaceModule.previewWorkspaceDiff({
@@ -179,15 +200,14 @@ describe('previewWorkspaceDiff', () => {
     async (scope) => {
       const sessionId = `external-files-${scope}`
       const { root, workspace: project } = await boundWorkspace(sessionId)
-      const workspace =
-        scope === 'personal'
-          ? withAgentHome(undefined, {
-              ownerId: 'owner',
-              agentId: 'agent',
-              path: root,
-              revision: 0,
-            })
-          : project
+      const workspace = scope === 'personal'
+        ? withAgentHome(undefined, {
+          ownerId: 'owner',
+          agentId: 'agent',
+          path: root,
+          revision: 0,
+        })
+        : project
       const external = await createTempDirectory('external-files-')
       const filePath = path.join(external, 'file.txt')
       const args = {
@@ -269,8 +289,7 @@ describe('previewWorkspaceDiff', () => {
   )
 
   test('checkpoint restore rejects a replaced external target symlink', async () => {
-    const { root, workspaceId, workspace } =
-      await boundWorkspace('external-symlink')
+    const { root, workspaceId, workspace } = await boundWorkspace('external-symlink')
     const external = await createTempDirectory('external-checkpoint-')
     const filePath = path.join(external, 'file.txt')
     const untouched = path.join(external, 'untouched.txt')
@@ -304,8 +323,7 @@ describe('previewWorkspaceDiff', () => {
   })
 
   test('workspace writes cannot follow a symlink past a directory grant', async () => {
-    const { root, workspaceId, workspace } =
-      await boundWorkspace('write-symlink')
+    const { root, workspaceId, workspace } = await boundWorkspace('write-symlink')
     const external = await createTempDirectory('write-symlink-')
     try {
       await mkdir(path.join(root, 'src'))
@@ -328,13 +346,12 @@ describe('previewWorkspaceDiff', () => {
       await rm(external, { recursive: true, force: true })
     }
   })
-  test('the actual MCP route carries grants and literal checks to file tools', async () => {
-    const { Hono } = await import('hono')
-    const { handleMcpRequest } = await import('@cv/sidecar/mcp/mcp')
+  test('the internal endpoint checks literal paths and only file operations use MCP', async () => {
+    const { createApp } = await import('@cv/sidecar/main')
     const { callMcpTool } = await import('@cv/convex/model/tool/mcp')
     const { root, workspaceId, workspace } = await boundWorkspace('mcp-grants')
     const external = await createTempDirectory('mcp-external-')
-    const app = new Hono().all('/mcp', handleMcpRequest)
+    const app = createApp(async (_c, next) => next())
     const server = Bun.serve({ port: 0, fetch: app.fetch })
     const previous = process.env.SIDECAR_URL
     process.env.SIDECAR_URL = `http://localhost:${server.port}`
@@ -346,16 +363,21 @@ describe('previewWorkspaceDiff', () => {
       allowedPaths: [external],
     }
     try {
-      const checked = JSON.parse(
-        await callMcpTool('check_paths', {
-          ...args,
-          paths: [filePath],
-          literal: true,
-        }),
-      )
-      expect(checked.complete).toBe(true)
-      expect(checked.resolved[0].allowed).toBe(true)
-      expect(checked.resolved[0].absolutePath).toBe(filePath)
+      const { checkToolPaths } = await import('@cv/convex/model/tool/paths')
+      await writeFile(path.join(external, 'literal-match.txt'), 'other')
+      const checked = await checkToolPaths([filePath], {
+        ...args,
+        sessionId: args.sessionId as never,
+      }, args.allowedPaths)
+      expect(checked).toMatchObject({
+        complete: true,
+        uncovered: [],
+        resolved: [{ allowed: true, absolutePath: filePath }],
+      })
+      await expect(callMcpTool('check_paths', {
+        ...args,
+        paths: [filePath],
+      })).rejects.toThrow(/not found|unknown tool/i)
       await callMcpTool('write_file', {
         ...args,
         path: filePath,
@@ -387,8 +409,7 @@ describe('previewWorkspaceDiff', () => {
     }
   })
   test('multiple sources keep relative paths primary and allow absolute secondary paths', async () => {
-    const { root, workspaceId, workspace } =
-      await boundWorkspace('multi-source')
+    const { root, workspaceId, workspace } = await boundWorkspace('multi-source')
     const secondary = await createTempDirectory('chat-secondary-')
     let capture: Awaited<ReturnType<typeof workspaceCheckpoint>> | undefined
     try {
@@ -416,8 +437,7 @@ describe('previewWorkspaceDiff', () => {
           })
         ).content,
       ).toBe('secondary')
-      const { listWorkspaceFiles } =
-        await import('@cv/sidecar/mcp/workspace/files')
+      const { listWorkspaceFiles } = await import('@cv/sidecar/mcp/workspace/files')
       expect((await listWorkspaceFiles(input)).files.sort()).toEqual(
         [path.join(secondary, 'same.txt'), 'same.txt'].sort(),
       )
@@ -454,8 +474,7 @@ describe('previewWorkspaceDiff', () => {
   })
 
   test('source roots do not grant access to escaping symlinks or git internals', async () => {
-    const { root, workspaceId, workspace } =
-      await boundWorkspace('source-boundaries')
+    const { root, workspaceId, workspace } = await boundWorkspace('source-boundaries')
     const outside = await createTempDirectory('chat-outside-')
     try {
       await writeFile(path.join(outside, 'secret.txt'), 'outside')
@@ -469,8 +488,7 @@ describe('previewWorkspaceDiff', () => {
           filePath: 'escape/secret.txt',
         }),
       ).rejects.toThrow()
-      const { checkPaths } =
-        await import('@cv/sidecar/mcp/workspace/check-paths')
+      const { checkPaths } = await import('@cv/sidecar/mcp/workspace/check-paths')
       const checked = await checkPaths(
         root,
         { paths: ['.git/config'], literal: true },
@@ -496,16 +514,14 @@ describe('previewWorkspaceDiff', () => {
       const child = path.join(root, 'child')
       await mkdir(child)
       await writeFile(path.join(child, 'file.txt'), 'text')
-      const { validateSources } =
-        await import('@cv/sidecar/mcp/workspace/context')
+      const { validateSources } = await import('@cv/sidecar/mcp/workspace/context')
       workspace.sources.push(
         { id: 'duplicate', path: root + '/.', label: 'duplicate' },
         { id: 'child', path: child, label: 'child' },
       )
       workspace.sources = await validateSources({ sources: workspace.sources })
       expect(workspace.sources).toHaveLength(2)
-      const { listWorkspaceFiles } =
-        await import('@cv/sidecar/mcp/workspace/files')
+      const { listWorkspaceFiles } = await import('@cv/sidecar/mcp/workspace/files')
       expect(
         (
           await listWorkspaceFiles({
@@ -521,8 +537,9 @@ describe('previewWorkspaceDiff', () => {
   })
 
   test('source transitions reject in-flight operations and fence new operations until unlocked', async () => {
-    const { lockWorkspaces, unlockWorkspaces, withWorkspaceOperation } =
-      await import('@cv/sidecar/mcp/workspace/context')
+    const { lockWorkspaces, unlockWorkspaces, withWorkspaceOperation } = await import(
+      '@cv/sidecar/mcp/workspace/context'
+    )
     const input = {
       sessionIds: ['locked-session'],
       token: `${Date.now() + 60000}:test`,

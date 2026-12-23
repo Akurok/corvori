@@ -148,7 +148,7 @@ describe('_finishUserShell', () => {
   }
 
   test('settles the part and the turn', async () => {
-    const { ctx, doc, row } = mutationCtx([
+    const { ctx, doc, row, rows } = mutationCtx([
       shellPart({ state: 'output-available', preliminary: true }),
     ])
 
@@ -159,6 +159,9 @@ describe('_finishUserShell', () => {
     expect(partOf(row).preliminary).toBeUndefined()
     expect(doc.status).toBe('done')
     expect(doc.metadata).toMatchObject({ duration: 1200 })
+    expect(rows('sessionState')).toMatchObject([
+      { sessionId: 'session-1', completedHistoryRevision: 1 },
+    ])
   })
 
   test('turns a runner failure into a tool error', async () => {

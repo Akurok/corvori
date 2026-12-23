@@ -1,15 +1,6 @@
-import { accumulateSessionUsage } from '@cv/convex/model/stream/lifecycleMeta'
-import {
-  clearProviderContinuity,
-  prepareProviderRequest,
-  recordCacheDiagnostic,
-  saveProviderContinuity,
-} from '@cv/convex/model/stream/providerRequests'
+import { clearProviderContinuity, prepareProviderRequest, saveProviderContinuity } from '@cv/convex/model/stream/providerRequests'
 import { activeStreamView } from '@cv/convex/model/stream/view'
-import type {
-  CacheDiagnostic,
-  ProviderContinuityScope,
-} from '@cv/convex/validators/providerRequests'
+import type { ProviderContinuityScope } from '@cv/convex/validators/providerRequests'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import { describe, expect, test } from 'bun:test'
 
@@ -38,29 +29,6 @@ function fixture() {
       },
     ],
   })
-}
-
-function diagnostic(id: string): CacheDiagnostic {
-  return {
-    id,
-    streamId: 'stream',
-    messageId: 'message',
-    generation: 1,
-    attempt: 0,
-    startedAt: 1,
-    firstInTurn: true,
-    resetReason: 'new-turn',
-    requestHash: 'hash',
-    cacheKeyHash: 'hash',
-    instructionsHash: 'hash',
-    toolsHash: 'hash',
-    configurationHash: 'hash',
-    inputHash: 'hash',
-    inputItems: 1,
-    continuityAvailable: false,
-    requestedModel: 'model',
-    outcome: 'pending',
-  } as CacheDiagnostic
 }
 
 describe('provider continuity lifecycle', () => {
@@ -122,11 +90,12 @@ describe('provider continuity lifecycle', () => {
     await prepareProviderRequest(ctx, args)
     await saveProviderContinuity(ctx, { ...args, value, reset: false })
     const next = { ...scope, [field]: changed }
-    if (field === 'messageId')
+    if (field === 'messageId') {
       rows('streams')[0].state = {
         phase: 'streaming',
         processingMessageId: changed,
       }
+    }
     expect(
       await prepareProviderRequest(ctx, { ...args, scope: next }),
     ).toMatchObject({ value: undefined, resetReason: reason })
@@ -176,53 +145,5 @@ describe('provider continuity lifecycle', () => {
       scope: { ...scope, messageId: 'child-message' as never },
     })
     expect(child.value).toBeUndefined()
-    expect(child.previous).toBeUndefined()
   })
-})
-
-test('keeps 50 diagnostic requests, updates idempotently and correlates saved zero/missing/nonzero usage', async () => {
-  const { ctx, rows } = fixture()
-  for (let index = 0; index < 52; index++) {
-    await recordCacheDiagnostic(ctx, {
-      ...execution,
-      diagnostic: diagnostic(String(index)),
-    })
-  }
-  const latest = {
-    ...diagnostic('51'),
-    outcome: 'completed' as const,
-    completedAt: 2,
-  }
-  await recordCacheDiagnostic(ctx, { ...execution, diagnostic: latest })
-  await recordCacheDiagnostic(ctx, { ...execution, diagnostic: latest })
-  await recordCacheDiagnostic(ctx, {
-    ...execution,
-    diagnostic: { ...diagnostic('0'), outcome: 'completed' },
-  })
-  await recordCacheDiagnostic(ctx, {
-    ...execution,
-    generation: 0,
-    diagnostic: diagnostic('stale'),
-  })
-  for (const cache of [
-    { readTokens: 0, inputTokens: 100 },
-    undefined,
-    { readTokens: 80, inputTokens: 100 },
-  ]) {
-    await accumulateSessionUsage(
-      ctx,
-      'session' as never,
-      { inputTokens: 100, outputTokens: 1, totalTokens: 101, cache },
-      '51',
-    )
-    const history = rows('sessionState')[0]
-      .cacheDiagnostics as CacheDiagnostic[]
-    expect(history).toHaveLength(50)
-    expect(history[0].id).toBe('2')
-    expect(history.at(-1)).toMatchObject({
-      inputTokens: 100,
-      cacheReadTokens: cache?.readTokens,
-    })
-    expect(history.at(-1)?.usageSavedAt).toBeNumber()
-  }
 })

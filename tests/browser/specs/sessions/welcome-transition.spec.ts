@@ -39,7 +39,7 @@ for (const prompts of [false, true]) {
       name: 'Choose another agent',
     })
     await page.getByRole('button', { name: /^Agent 3 / }).click()
-    const toolbar = page.getByRole('combobox', { name: 'Select agent' })
+    const toolbar = page.getByRole('button', { name: 'Select agent' })
     await expect(toolbar).toContainText('Agent 3')
     await expect(chooser).toBeVisible()
     await expect(

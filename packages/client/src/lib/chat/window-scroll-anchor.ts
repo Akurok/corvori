@@ -7,7 +7,16 @@ export type WindowScrollAnchor = readonly RowAnchor[]
 
 /** Returns the content node without the virtualized item's inter-message spacing. */
 export function scrollAnchorElement(item: HTMLElement): Element {
-  return item.lastElementChild ?? item
+  let element: Element = item.lastElementChild ?? item
+  // Unwrap display:contents wrappers (e.g. ContextMenu.Trigger) whose box rect is empty.
+  while (
+    element.firstElementChild
+    && (element.hasAttribute('data-context-menu-trigger')
+      || getComputedStyle(element).display === 'contents')
+  ) {
+    element = element.firstElementChild
+  }
+  return element
 }
 
 /** Captures visible content, preferring body rows over movable sender headers. */
@@ -50,17 +59,15 @@ function sameContent(before: MessageRow, after: MessageRow): boolean {
   if (before.kind === 'work' && after.kind === 'work') {
     const source = workForMessage(after, before.messageId)
     if (!before.work.toolCallIds.length) return before.work.id === after.work.id
-    return before.work.toolCallIds.some((id) =>
-      source?.toolCallIds.includes(id),
-    )
+    return before.work.toolCallIds.some((id) => source?.toolCallIds.includes(id))
   }
   if (before.messageId !== after.messageId || before.kind !== after.kind) {
     return false
   }
   if (before.kind === 'group' && after.kind === 'group') {
     return (
-      before.segmentIndex === after.segmentIndex &&
-      before.groupIndex === after.groupIndex
+      before.segmentIndex === after.segmentIndex
+      && before.groupIndex === after.groupIndex
     )
   }
   return before.key === after.key

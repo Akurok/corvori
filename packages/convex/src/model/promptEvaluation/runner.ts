@@ -1,13 +1,13 @@
 'use node'
 
-import * as ToolNames from '@cv/core/tool-names'
 import type { EvaluationResult } from '@cv/core/interpreter/request'
+import * as ToolNames from '@cv/core/tool-names'
 
 import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
 import { isUnevaluatedTextPart } from '../messages'
-import { postSidecar } from '../sidecar'
+import { postSidecar, sidecarSandboxAvailability } from '../sidecar'
 import { resolvePersonalWorkspace } from '../skills/runtime'
 import { buildEvalContext } from '../stream/evalContext'
 import { resolveToolManifest } from '../tool/manifest'
@@ -17,8 +17,7 @@ const api = internal.promptEvaluations
 const route = '/eval/operations'
 const pollMs = 250
 const requestTimeoutMs = 10_000
-const lost =
-  'Prompt evaluation was interrupted. The command outcome is unknown.'
+const lost = 'Prompt evaluation was interrupted. The command outcome is unknown.'
 
 type EvaluationId = Id<'promptEvaluations'>
 
@@ -30,6 +29,8 @@ type Options = {
   model?: { id: string; label?: string }
   active?: () => Promise<boolean>
   heartbeat?: () => Promise<unknown>
+  workspaceResolved?: boolean
+  resolvedWorkspace?: NonNullable<EvaluationInput>['session']['workspace']
 }
 
 type Status =
@@ -134,8 +135,7 @@ async function watch(
 
     const grant = status.call === undefined
       ? undefined
-      : await shellGrant(ctx, state.evaluation.sessionId, status.call,
-        state.allowed)
+      : await shellGrant(ctx, state.evaluation.sessionId, status.call, state.allowed)
     if (!grant) await sleep(pollMs)
 
     status = await request<Status>('status', { ...ref, grant })
@@ -190,7 +190,9 @@ async function sidecarInput(
   const sessionWorkspace = session.workspace
 
   if (agent && data.invoker.role === 'admin') {
-    session.workspace = await resolvePersonalWorkspace(agent, session.workspace)
+    session.workspace = options.workspaceResolved
+      ? options.resolvedWorkspace
+      : await resolvePersonalWorkspace(agent, session.workspace)
   }
 
   const toolNames = options.toolNames
@@ -230,11 +232,11 @@ async function sidecarInput(
       : undefined,
     authorizedWorkDir: canReadFiles ? context.workDir : undefined,
     authorizedWorkDirs: canReadFiles ? context.workDirs : undefined,
-    ...shellInput(data, userSend, sessionWorkspace),
+    ...await shellInput(data, userSend, sessionWorkspace),
   }
 }
 
-function shellInput(
+async function shellInput(
   data: NonNullable<EvaluationInput>,
   userSend: boolean,
   sessionWorkspace: NonNullable<EvaluationInput>['session']['workspace'],
@@ -242,14 +244,22 @@ function shellInput(
   if (!data.allowed) return {}
 
   const { session, agent, invokerSettings, ownerSettings } = data
+  const plan = session.mode === 'plan'
+  const availability = plan || data.unrestrictedShell
+    ? undefined
+    : await sidecarSandboxAvailability()
+  const unrestricted = !plan
+    && (data.unrestrictedShell || availability?.status === 'unsupported')
   const workspace = filesystemWorkspace(userSend
     ? { ...session, workspace: sessionWorkspace }
     : session)
 
   return {
     shell: {
-      ...(session.mode === 'plan' && { readOnlyWorkspace: true as const }),
-      ...(data.unrestrictedShell && { unrestricted: true as const }),
+      ...(plan && { readOnlyWorkspace: true as const }),
+      ...(unrestricted && { unrestricted: true as const }),
+      allowSandboxNetworkAccess: (userSend ? invokerSettings : ownerSettings)
+        ?.allowSandboxNetworkAccess,
       sessionId: session.parent?.sessionId ?? session._id,
       workspaceId: workspace.workspaceId,
       workspace,
@@ -291,28 +301,24 @@ async function publish(
         ? { ...part, text: texts[index++], evaluationRendered: true }
         : part
     )
-    if (!parts) await stageItems(ctx, id, data.items, texts)
-    await ctx.runMutation(api._finish, { id, parts, writes })
+    const items = parts ? undefined : buildStagedItems(data.items, texts)
+    await ctx.runMutation(api._finish, { id, parts, items, writes })
   }
   await request('acknowledge', ref).catch(() => {})
 }
 
-async function stageItems(
-  ctx: ActionCtx,
-  id: EvaluationId,
+function buildStagedItems(
   items: NonNullable<EvaluationInput>['items'],
   texts: string[],
 ) {
+  const staged: { itemId: Id<'promptEvaluationItems'>; content: string }[] = []
   let index = 0
   for (const { _id, item } of items) {
     if ('content' in item && item.enabled) {
-      await ctx.runMutation(api._stage, {
-        id,
-        itemId: _id,
-        content: texts[index++],
-      })
+      staged.push({ itemId: _id, content: texts[index++]! })
     }
   }
+  return staged
 }
 
 function request<T>(action: string, input: unknown) {

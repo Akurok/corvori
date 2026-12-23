@@ -3,11 +3,13 @@ import { capApprovalPaths } from '@cv/core/workspace/path-policy'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
-import type { ApprovalMode } from '../../validators/approvals'
+import type { ApprovalMode, ExactShellDetails, RevokeSessionApprovalArgs } from '../../validators/approvals'
 import { assertEnvironmentCap } from '../caps'
 import { getSessionWithWorkspace, workspaceKey } from './folderContext'
 
 export type SessionState = Doc<'sessionState'>
+
+const MAX_EXACT_SHELL_DETAILS_BYTES = 128 * 1024
 
 export type SessionStatePatch = Partial<
   Omit<SessionState, '_id' | '_creationTime' | 'sessionId' | 'updatedAt'>
@@ -86,7 +88,7 @@ export async function patchState(
 }
 
 /** Resolves the main session that owns approvals for the whole task. */
-async function getApprovalSessionId(ctx: QueryCtx, sessionId: Id<'sessions'>) {
+export async function getApprovalSessionId(ctx: QueryCtx, sessionId: Id<'sessions'>) {
   let session = await ctx.db.get(sessionId)
   while (session?.parent) {
     sessionId = session.parent.sessionId
@@ -105,23 +107,88 @@ export async function setApprovalMode(
   const { mode: _current, ...remembered } = approvals
 
   await patchState(ctx, sessionId, {
-    toolApprovals:
-      mode === 'unrestricted' ? { ...remembered, mode } : remembered,
+    toolApprovals: mode === 'unrestricted' ? { ...remembered, mode } : remembered,
   })
 }
 
-/** Reads the shared approval policy, ignoring legacy child snapshots. */
-export async function getApprovals(
-  ctx: QueryCtx,
-  sessionId: Id<'sessions'>,
-): Promise<NonNullable<SessionState['toolApprovals']>> {
-  const ownerId = await getApprovalSessionId(ctx, sessionId)
-  const state = await getState(ctx, ownerId)
-  const session = await getSessionWithWorkspace(ctx, ownerId)
+/** Filters path approvals when the session workspace has changed. */
+export function resolveApprovals(
+  state: SessionState | null,
+  workspace: Parameters<typeof workspaceKey>[0],
+) {
   const approvals = state?.toolApprovals ?? {}
-  return state?.pathApprovalRevision === workspaceKey(session?.workspace)
+  return state?.pathApprovalRevision === workspaceKey(workspace)
     ? approvals
     : { ...approvals, paths: undefined }
+}
+
+export async function getApprovalState(ctx: QueryCtx, sessionId: Id<'sessions'>) {
+  const ownerId = await getApprovalSessionId(ctx, sessionId)
+  const state = await getState(ctx, ownerId)
+  const approvals = state?.toolApprovals?.paths !== undefined
+    ? resolveApprovals(
+      state,
+      (await getSessionWithWorkspace(ctx, ownerId))?.workspace,
+    )
+    : (state?.toolApprovals ?? {})
+  return {
+    ownerId,
+    approvals,
+    exactShellDetails: state?.exactShellDetails,
+  }
+}
+
+/** Reads the shared approval policy, ignoring legacy child snapshots. */
+export async function getApprovals(ctx: QueryCtx, sessionId: Id<'sessions'>) {
+  return (await getApprovalState(ctx, sessionId)).approvals
+}
+
+/** Removes a grant from its owning session without refreshing the workspace revision. */
+export async function removeApproval(
+  ctx: MutationCtx,
+  { sessionId, list, value }: RevokeSessionApprovalArgs,
+) {
+  const state = await getState(ctx, sessionId)
+  const approvals = state?.toolApprovals
+  const values = approvals?.[list]
+  if (!state || !values?.includes(value)) return
+
+  const patch: SessionStatePatch = {
+    toolApprovals: { ...approvals, [list]: values.filter(entry => entry !== value) },
+  }
+  if (list === 'shellExact' && state.exactShellDetails) {
+    const { [value]: _removed, ...details } = state.exactShellDetails
+    patch.exactShellDetails = Object.keys(details).length ? details : undefined
+  }
+
+  await ctx.db.patch(state._id, { ...patch, updatedAt: Date.now() })
+}
+
+/** Saves a verified exact grant and keeps its display details within the row budget. */
+export async function rememberExactShellCommand(
+  ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
+  key: string,
+  details: ExactShellDetails,
+) {
+  const { ownerId, approvals, exactShellDetails = {} } = await getApprovalState(
+    ctx,
+    sessionId,
+  )
+  const keys = approvals.shellExact ?? []
+  const saved = keys.includes(key)
+  if (saved && exactShellDetails[key]) return
+  if (!saved && keys.length >= MAX_APPROVAL_PATTERNS) return
+
+  const nextDetails = { ...exactShellDetails, [key]: details }
+  const bytes = new TextEncoder().encode(JSON.stringify(nextDetails)).length
+  const fits = bytes <= MAX_EXACT_SHELL_DETAILS_BYTES
+  if (saved && !fits) return
+
+  await patchState(ctx, ownerId, {
+    toolApprovals: { ...approvals, shellExact: saved ? keys : [...keys, key] },
+    ...(fits && { exactShellDetails: nextDetails }),
+  })
 }
 
 type ApprovalList = 'tools' | 'shell' | 'paths'
@@ -167,10 +234,9 @@ export async function setApprovals(
     ),
     toolApprovals: {
       ...approvals,
-      [list]:
-        list === 'paths'
-          ? capApprovalPaths(values)
-          : values.slice(0, approvalCap(list)),
+      [list]: list === 'paths'
+        ? capApprovalPaths(values)
+        : values.slice(0, approvalCap(list)),
     },
   })
 }

@@ -48,7 +48,13 @@ export async function readSkillResource(
     byteOffset: input.offset,
     maxBytes: input.length,
   })
-  return { ...result, size: info.size, untrusted: true, readOnly: true }
+  return {
+    ...result,
+    description: metadata.description,
+    size: info.size,
+    untrusted: true,
+    readOnly: true,
+  }
 }
 
 /** Holds the home read lock for the duration of the bounded read. */

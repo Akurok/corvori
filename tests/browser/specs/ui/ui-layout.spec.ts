@@ -5,35 +5,22 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const streaming of [false, true]) {
-  test(`opening a thinking block near the bottom reveals its start (streaming=${streaming})`, async ({
+  test(`opening a thinking block near the bottom keeps the trigger in place (streaming=${streaming})`, async ({
     page,
   }) => {
     if (streaming)
       await page.getByRole('button', { name: 'Stream off' }).click()
     const trigger = page.getByRole('button', { name: 'Thinking' })
+    const before = (await trigger.boundingBox())!
     await trigger.click()
-    await expect
-      .poll(async () => {
-        const box = await trigger.boundingBox()
-        return Math.abs((box?.y ?? -1) - 64)
-      })
-      .toBeLessThan(2)
-    if (!streaming) return
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
     await expect(
-      page.getByText('Reasoning line 30', { exact: true }),
+      page.getByText(streaming ? 'Reasoning line 30' : 'Reasoning line 20', {
+        exact: true,
+      }),
     ).toBeAttached()
-    expect(Math.abs((await trigger.boundingBox())!.y - 64)).toBeLessThan(2)
+    const after = (await trigger.boundingBox())!
+    expect(Math.abs(after.y - before.y)).toBeLessThan(2)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
   })
 }
-
-test('wheel input cancels revealing a streaming block', async ({ page }) => {
-  await page.getByRole('button', { name: 'Stream off' }).click()
-  const trigger = page.getByRole('button', { name: 'Thinking' })
-  await trigger.click()
-  await page.mouse.move(400, 300)
-  await page.mouse.wheel(0, -100)
-  await expect(
-    page.getByText('Reasoning line 60', { exact: true }),
-  ).toBeAttached()
-  expect((await trigger.boundingBox())!.y).toBeGreaterThan(300)
-})

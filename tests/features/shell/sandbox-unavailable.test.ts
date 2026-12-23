@@ -1,4 +1,5 @@
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
+import { reviewSandboxLaunch } from '@cv/convex/model/tool/shellLaunchPolicy'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { MIXED_PIPELINE_VERSION } from '@cv/core/shell/job-protocol'
 import { expect, mock, spyOn, test } from 'bun:test'
@@ -23,12 +24,27 @@ const execution = {
   context: undefined as never,
 }
 
+test('requires a resolved directory and sensitive paths from the sidecar review', async () => {
+  const fetch = spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({ ready: true }),
+  )
+  try {
+    await expect(reviewSandboxLaunch(input, workspace))
+      .rejects.toThrow('incomplete shell access review')
+  } finally {
+    fetch.mockRestore()
+  }
+})
+
 test('an unavailable filesystem sandbox blocks workspace shell execution', async () => {
   const fetch = spyOn(globalThis, 'fetch')
     .mockRejectedValue(new Error('Unexpected sidecar request'))
     .mockResolvedValueOnce(
       Response.json({
-        sandbox: { platform: 'win32', automaticShellExecution: false },
+        sandbox: {
+          platform: 'win32',
+          availability: { status: 'unavailable', detail: 'fixture' },
+        },
       }),
     )
   const manuallyApproved = mock(async () => true)
@@ -45,41 +61,37 @@ test('an unavailable filesystem sandbox blocks workspace shell execution', async
   }
 })
 
-test('a pending host launch approval cannot carry over into Plan mode', async () => {
-  const fetch = spyOn(globalThis, 'fetch')
-    .mockRejectedValue(new Error('Unexpected sidecar request'))
-    .mockResolvedValueOnce(
-      Response.json({
-        sandbox: { platform: 'win32', automaticShellExecution: true },
-      }),
-    )
-    .mockResolvedValueOnce(Response.json({ ready: false }))
-  let planMode = false
-  const manuallyApproved = mock(async () => true)
-  try {
-    const shell = await createShellTool({
-      ...workspace,
-      manuallyApproved,
-      isPlanMode: async () => planMode,
-    })
-    expect(typeof shell.needsApproval).toBe('function')
-    if (typeof shell.needsApproval !== 'function') return
-    expect(await shell.needsApproval(input, execution)).toBe(true)
-    planMode = true
-    const output = shell.execute!(input, execution)
-    await expect(
-      Array.fromAsync(output as AsyncIterable<unknown>),
-    ).rejects.toThrow('Plan mode requires a read-only workspace sandbox')
-    expect(fetch).toHaveBeenCalledTimes(2)
-    expect(manuallyApproved).not.toHaveBeenCalled()
-  } finally {
-    fetch.mockRestore()
-  }
-})
+test.each(['unavailable', 'unsupported'] as const)(
+  'distinguishes confirmed lack of support from startup failure (%s)',
+  async (status) => {
+    const fetch = spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({
+        sandbox: { platform: 'win32', availability: { status, detail: 'fixture' } },
+      }))
+      .mockResolvedValueOnce(Response.json({ jobId: 'fixture', mode: 'pipe' }))
+    try {
+      const tool = await createShellTool(workspace)
+      const output = tool.execute!({ ...input, wait: 0 }, execution)
+      const result = Array.fromAsync(output as AsyncIterable<unknown>)
+      if (status === 'unsupported') {
+        await result
+        expect(String(fetch.mock.calls[1]?.[0])).toEndWith('/shell/start')
+        expect(fetch).toHaveBeenCalledTimes(2)
+      } else {
+        await expect(result).rejects.toThrow(
+          'The workspace filesystem sandbox is unavailable',
+        )
+        expect(fetch).toHaveBeenCalledTimes(1)
+      }
+    } finally {
+      fetch.mockRestore()
+    }
+  },
+)
 
 const nativeCapability = {
   platform: 'win32',
-  automaticShellExecution: true,
+  availability: { status: 'available' },
   mixedPipelineVersion: MIXED_PIPELINE_VERSION,
 }
 
@@ -88,7 +100,6 @@ test.each([
   { reason: 'older sidecar', mixedPipelineVersion: undefined },
   { reason: 'unknown protocol version', mixedPipelineVersion: 999 },
   { reason: 'PowerShell', shell: 'pwsh.exe' },
-  { reason: 'Docker fallback', backend: 'docker' },
   { reason: 'Plan mode', plan: true },
   { reason: 'interactive shells', interactive: true },
 ])('negotiates stage-specific permissions with $reason', async (entry) => {

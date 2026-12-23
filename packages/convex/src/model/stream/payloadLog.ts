@@ -2,8 +2,7 @@ const MIN_BASE64_BINARY_CHARS = 1024
 const BASE64_CHAR = '[A-Za-z0-9+/_-]'
 
 // V8 can exhaust its regex stack on large runs matched with {1024,}.
-const BASE64_PAYLOAD =
-  `${BASE64_CHAR}{${MIN_BASE64_BINARY_CHARS}}${BASE64_CHAR}*={0,2}`
+const BASE64_PAYLOAD = `${BASE64_CHAR}{${MIN_BASE64_BINARY_CHARS}}${BASE64_CHAR}*={0,2}`
 const DATA_URL_BASE64_PATTERN = new RegExp(
   `(data:[^,;]+(?:;[^,;]+)*;base64,)(${BASE64_PAYLOAD})`,
   'g',
@@ -30,14 +29,19 @@ export function omitLargeStrings(value: unknown): unknown {
 }
 
 function omitAudioPayload(value: unknown) {
-  if (value && typeof value === 'object' && 'data' in value
-    && typeof value.data === 'string') {
+  if (
+    value && typeof value === 'object' && 'data' in value
+    && typeof value.data === 'string'
+  ) {
     return { ...value, data: formatBinaryOmission(value.data.length) }
   }
   return omitLargeStrings(value)
 }
 
 function omitBinaryData(value: string) {
+  if (value.length < MIN_BASE64_BINARY_CHARS && !value.startsWith('data:')) {
+    return value
+  }
   return value
     .replace(
       CLIP_DATA_URL_PATTERN,
@@ -63,13 +67,18 @@ function formatBinaryOmission(length: number) {
   return `[omitted binary data ${length} chars]`
 }
 
+/** Serializes a redacted diagnostic payload as compact JSON. */
+export function serializePayloadLog(value: unknown) {
+  return JSON.stringify(omitLargeStrings(value))
+}
+
 /** Writes a redacted diagnostic log without interrupting the provider step. */
 export async function writePayloadLog(
   value: unknown,
   write: (body: string) => void | Promise<void>,
 ) {
   try {
-    await write(JSON.stringify(omitLargeStrings(value), null, 2))
+    await write(serializePayloadLog(value))
   } catch {
     console.warn('Could not write provider payload log')
   }

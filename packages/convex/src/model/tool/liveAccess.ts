@@ -1,6 +1,6 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { stableStringify } from '@cv/core/stable-json'
 import { TOOL_CAPABILITIES } from '@cv/core/tool-capabilities'
+import * as ToolNames from '@cv/core/tool-names'
 import { MCP_BROKER_TOOLS } from '@cv/core/types/mcp-catalog'
 import { withAgentHome } from '@cv/core/workspace/personal'
 
@@ -10,6 +10,7 @@ import { minRole } from '../../lib/roles'
 import type { AssertToolAccessArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
 import { resolve as resolveMcpServers } from '../mcp/servers'
+import { memoryReady } from '../memory/vectors'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { requireEnabled } from '../session/memberships'
 import { getByOwnerId } from '../settings'
@@ -63,10 +64,10 @@ type ToolActor = Awaited<ReturnType<typeof invocationActor>>
 
 function requireToolRole(name: string, role: ToolActor['invoker']['role']) {
   const capability = TOOL_CAPABILITIES.find((entry) =>
-    (entry.tools as readonly string[]).includes(name),
+    (entry.tools as readonly string[]).includes(name)
   )
-  const requiresAdmin =
-    capability && 'requiresAdmin' in capability && capability.requiresAdmin
+  const requiresAdmin = capability && 'requiresAdmin' in capability
+    && capability.requiresAdmin
   if (requiresAdmin && !minRole(role, 'admin')) error('Forbidden', 403)
 }
 
@@ -81,6 +82,8 @@ async function currentManifest(
   const needsMcp =
     external || (MCP_BROKER_TOOLS as readonly string[]).includes(args.name)
 
+  const needsRoster = args.name === ToolNames.TASK_TOOL_NAME
+    || args.name === ToolNames.SEND_MESSAGE_TOOL_NAME
   const mcpServers = needsMcp
     ? await resolveMcpServers(ctx, agent.ownerId, {
         agentId: agent._id,
@@ -94,12 +97,10 @@ async function currentManifest(
     session: { ...session, workspace: personalWorkspace(actor) },
     settings,
     resources: { settings, mcpServers },
-    spawnableAgents:
-      args.name === ToolNames.TASK_TOOL_NAME
-        ? await resolveSpawnableAgents(ctx, agent)
-        : [],
+    spawnableAgents: needsRoster ? await resolveSpawnableAgents(ctx, agent) : [],
     defaultShell: args.manifest.shell,
     availability: {
+      memories: ToolNames.isMemoryTool(args.name) && await memoryReady(ctx, agent),
       skills:
         args.manifest.names.includes(ToolNames.LIST_SKILLS_TOOL_NAME) ||
         args.manifest.names.includes(ToolNames.READ_SKILL_TOOL_NAME),

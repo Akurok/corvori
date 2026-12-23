@@ -1,5 +1,5 @@
 import type { Element } from 'hast'
-import type { ShikiTransformer } from 'shiki'
+import type { ShikiTransformer } from 'shiki/types'
 
 /** Add a dedicated gutter cell so it can remain sticky while code scrolls. */
 export function gutterElement(value?: string): Element {

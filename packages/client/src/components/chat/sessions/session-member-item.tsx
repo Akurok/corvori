@@ -1,6 +1,6 @@
 import type { SessionMember } from '@/lib/chat'
 import { capitalize } from '@cv/core/utils/strings'
-import { UserIcon } from 'lucide-react'
+import { UserIcon } from '@/components/ui/icons'
 
 import { ParticipantRow } from './participant-row'
 

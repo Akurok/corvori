@@ -1,13 +1,10 @@
-import * as ToolNames from '@cv/core/tool-names'
-import { applyEdits } from '@cv/core/workspace/edit'
-
 import type { Id } from '../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
-import { extractErrorMessage } from '../errors'
+import { error } from '../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
 import type { PlanStatus } from '../validators/plans'
-import { assertPlanContentCap, planContentCapError } from './caps'
-import { getMember, requireMember } from './session/memberships'
+import { assertPlanContentCap } from './caps'
+import { getAccess, requireAccess } from './session/memberships'
 
 export type PlanEdit = { oldText: string; newText: string }
 
@@ -42,7 +39,11 @@ export async function upsert(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
   content: string,
-  patch?: { status?: PlanStatus; dirty?: boolean },
+  patch?: {
+    status?: PlanStatus
+    dirty?: boolean
+    currentPresentationId?: Id<'planPresentations'>
+  },
 ) {
   assertPlanContentCap(content)
   const existing = await getBySession(ctx, sessionId)
@@ -58,45 +59,16 @@ export async function upsert(
     content,
     status: patch?.status ?? 'draft',
     dirty: patch?.dirty,
+    currentPresentationId: patch?.currentPresentationId,
     updatedAt,
   })
 }
 
-export async function setStatus(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-  status: PlanStatus,
-) {
-  const existing = await getBySession(ctx, sessionId)
-  if (existing && existing.status !== status) {
-    await ctx.db.patch(existing._id, { status })
+export async function dismissPlanReview(ctx: MutationCtx, sessionId: Id<'sessions'>) {
+  const plan = await getBySession(ctx, sessionId)
+  if (plan?.currentPresentationId) {
+    await ctx.db.patch(plan._id, { currentPresentationId: undefined })
   }
-}
-
-export async function applyModeTransition(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-  toolName: typeof ToolNames.ENTER_PLAN_MODE_TOOL_NAME | typeof ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
-  streamId?: Id<'streams'>,
-) {
-  const mode = toolName === ToolNames.ENTER_PLAN_MODE_TOOL_NAME ? 'plan' : undefined
-  if (mode) await demoteToDraft(ctx, sessionId)
-  else await setStatus(ctx, sessionId, 'approved')
-
-  await ctx.db.patch(sessionId, { mode, modeNotePendingSend: undefined })
-
-  const stream = streamId
-    ? await ctx.db.get(streamId)
-    : await ctx.db
-        .query('streams')
-        .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-        .first()
-  if (!stream) return
-
-  const command = stream.command
-  const supportsPlanMode = command.kind === 'invoke' || command.kind === 'retry'
-  if (supportsPlanMode)
-    await ctx.db.patch(stream._id, { command: { ...command, mode } })
 }
 
 /** Demotes the plan to a revisable draft that needs approval again. */
@@ -104,7 +76,10 @@ export async function demoteToDraft(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
 ) {
-  await setStatus(ctx, sessionId, 'draft')
+  const plan = await getBySession(ctx, sessionId)
+  if (plan?.status === 'approved') {
+    await ctx.db.patch(plan._id, { status: 'draft' })
+  }
 }
 
 export async function remove(ctx: MutationCtx, sessionId: Id<'sessions'>) {
@@ -116,8 +91,11 @@ export async function get(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  if (!(await getMember(ctx, sessionId, ctx.userId))) return null
-  return getBySession(ctx, sessionId)
+  if (!(await getAccess(ctx, sessionId, ctx.userId))) return null
+  const plan = await getBySession(ctx, sessionId)
+  const review = plan?.currentPresentationId
+    && await ctx.db.get(plan.currentPresentationId)
+  return plan && { ...plan, reviewRevision: review?.revision }
 }
 
 /** Used for user manual edits. Marks the plan as dirty for re-injection. */
@@ -125,7 +103,10 @@ export async function update(
   ctx: AuthMutationCtx,
   { sessionId, content }: { sessionId: Id<'sessions'>; content: string },
 ) {
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
+  if ((await getBySession(ctx, sessionId))?.currentPresentationId) {
+    error('This plan has changed. Reopen it and try again.', 409)
+  }
   await upsert(ctx, sessionId, content, { dirty: true })
 }
 
@@ -133,57 +114,6 @@ export async function removePlan(
   ctx: AuthMutationCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
   await remove(ctx, sessionId)
-}
-
-/**
- * Used for a full plan rewrite by the agent. Clears the dirty flag since
- * the tool's own output already carries the full new content, therefore
- * re-injection isn't needed.
- */
-export async function _write(
-  ctx: MutationCtx,
-  { sessionId, content }: { sessionId: Id<'sessions'>; content: string },
-) {
-  await upsert(ctx, sessionId, content, { dirty: false })
-}
-
-export type PlanEditResult =
-  | { ok: true; content: string }
-  | { ok: false; error: string; content: string | null }
-
-/**
- * Scoped edits by the agent, applied against the current row. Preserves
- * the dirty flag. Returns the current content on a failed match.
- */
-export async function _edit(
-  ctx: MutationCtx,
-  { sessionId, edits }: { sessionId: Id<'sessions'>; edits: PlanEdit[] },
-): Promise<PlanEditResult> {
-  const existing = await getBySession(ctx, sessionId)
-  if (!existing) {
-    return {
-      ok: false,
-      error: 'No plan exists yet. Create one with write_plan first.',
-      content: null,
-    }
-  }
-
-  try {
-    const content = applyEdits(existing.content, edits, 'the plan')
-    const capError = planContentCapError(content)
-    if (capError) {
-      return { ok: false, error: capError, content: existing.content }
-    }
-
-    await ctx.db.patch(existing._id, { content, updatedAt: Date.now() })
-    return { ok: true, content }
-  } catch (error) {
-    return {
-      ok: false,
-      error: extractErrorMessage(error),
-      content: existing.content,
-    }
-  }
 }

@@ -2,17 +2,14 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error, sanitizeChatError } from '../../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
-import type {
-  DeferredCommandName,
-  QueuedCommand,
-} from '../../validators/commands'
+import type { DeferredCommandName, QueuedCommand } from '../../validators/commands'
 import { deleteVersions, insertMessage } from '../messageContents'
+import { removeForSession as removeSessionCache } from '../session/cache'
 import * as Memberships from '../session/memberships'
 import { getState, patchState } from '../session/state'
 import { insertCommandChip, markCommandChip } from './commandChips'
 import { findQueuedCompaction, startQueuedCompaction } from './compactionQueue'
 import { executeEval } from './controls'
-import { refreshHistoryContext } from './notes'
 import { executeCompact, executeImpersonate, executeResume } from './send'
 
 /** How many commands a session may keep waiting for an idle moment. */
@@ -76,7 +73,7 @@ export async function isCommandQueued(
   ctx: AuthQueryCtx,
   { sessionId, requestId }: { sessionId: Id<'sessions'>; requestId: string },
 ) {
-  await Memberships.requireMember(ctx, sessionId, ctx.userId)
+  await Memberships.requireAccess(ctx, sessionId, ctx.userId)
   const queue = (await getState(ctx, sessionId))?.commandQueue ?? []
 
   return queue.some(
@@ -114,12 +111,12 @@ async function invokeCommand(
 
   const messageId = needsCommandChip(command.name, defer)
     ? await insertCommandChip(
-        ctx,
-        sessionId,
-        ctx.userId,
-        command,
-        defer ? 'queued' : 'ran',
-      )
+      ctx,
+      sessionId,
+      ctx.userId,
+      command,
+      defer ? 'queued' : 'ran',
+    )
     : undefined
   const entry: QueuedCommand = {
     ...command,
@@ -217,7 +214,7 @@ async function executeContextReset(
   invokedBy: Id<'users'>,
   queuedChipId?: Id<'messages'>,
 ) {
-  await refreshHistoryContext(ctx, sessionId)
+  await removeSessionCache(ctx, sessionId)
   if (queuedChipId) {
     await deleteVersions(ctx, queuedChipId)
     await ctx.db.delete(queuedChipId)

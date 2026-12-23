@@ -1,17 +1,7 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  done as finishCleanup,
-  get as getCleanup,
-} from '@cv/convex/model/mcp/cleanup'
-import {
-  authorizeRuntime,
-  connected,
-  control,
-  isAuthorized,
-  retireCurrent,
-  revoke,
-  updateStatus,
-} from '@cv/convex/model/mcp/runtime'
+import { done as finishCleanup, get as getCleanup } from '@cv/convex/model/mcp/cleanup'
+import { reconcileAgentSelection } from '@cv/convex/model/mcp/policyRevocation'
+import { authorizeRuntime, connected, isAuthorized, pruneInactive, retireCurrent, revoke, updateStatus } from '@cv/convex/model/mcp/runtime'
 import { _getExecution, list, replaceAll } from '@cv/convex/model/mcp/servers'
 import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { expect, test } from 'bun:test'
@@ -171,7 +161,7 @@ test('stream authorization is checked against the actual child session', async (
   ).toBeNull()
 })
 
-test('revocation journals cleanup, fences late connection results, and requires explicit reconnect', async () => {
+test('revocation journals cleanup, fences late connection results, and reconnects on the next authorized use', async () => {
   const { ctx, rows, input } = await fixture()
   const first = await authorizeRuntime(ctx, input)
   const ack = {
@@ -184,37 +174,43 @@ test('revocation journals cleanup, fences late connection results, and requires 
   await revoke(ctx, { sessionId: input.sessionId }, 'Session deleted')
   expect(rows('mcpCleanups')[0].scope).toEqual(first.scope)
   expect(await connected(ctx, ack)).toBe(false)
-  await expect(authorizeRuntime(ctx, input)).rejects.toThrow('reconnect')
-  await control(ctx, { runtimeId: first.runtimeId, reconnect: true })
   const next = await authorizeRuntime(ctx, input)
   expect(next.scope.key).not.toBe(first.scope.key)
   expect(next.bootId).toBeUndefined()
   expect(await connected(ctx, ack)).toBe(false)
 })
 
-test.each(['lost', 'disconnected'])(
-  '%s runtime errors retain a bounded diagnostic without pointing at unavailable settings',
-  async (state) => {
-    const { ctx, db, input } = await fixture()
-    const runtime = await authorizeRuntime(ctx, input)
-    await db.patch(runtime.runtimeId, {
-      state,
-      reason: `Sidecar restarted. ${'detail'.repeat(1000)}`,
-    })
-    let message = ''
-    try {
-      await authorizeRuntime(ctx, input)
-    } catch (cause) {
-      const { extractErrorMessage } = await import('@cv/convex/errors')
-      message = extractErrorMessage(cause)
-    }
-    expect(message).toContain(`MCP session is ${state}`)
-    expect(message).toContain('Sidecar restarted.')
-    expect(message).toContain('reconnect')
-    expect(message).not.toContain('in MCP settings')
-    expect(message.length).toBeLessThan(650)
-  },
-)
+test('agent selection changes preserve runtimes with remaining access', async () => {
+  const { ctx, db, rows, input, agentId } = await fixture()
+  const first = await authorizeRuntime(ctx, input)
+  const tools = (await ctx.db.get(agentId))!.tools!
+  await db.patch(agentId, { tools: [...tools, 'web_search'] })
+  await reconcileAgentSelection(ctx, agentId)
+  expect((await authorizeRuntime(ctx, input)).scope.key).toBe(first.scope.key)
+  expect(rows('mcpCleanups')).toHaveLength(0)
+  await db.patch(agentId, { tools: [] })
+  await reconcileAgentSelection(ctx, agentId)
+  expect(rows('mcpCleanups')[0]?.scope).toEqual(first.scope)
+  expect((await ctx.db.get(first.runtimeId))?.state).toBe('disconnected')
+})
+
+test('pruning expires inactive runtime rows and retains newer runtime identities', async () => {
+  const { ctx, db, rows, input } = await fixture()
+  const first = await authorizeRuntime(ctx, input)
+  await db.patch(first.runtimeId, {
+    state: 'lost',
+    updatedAt: Date.now() - 25 * 60 * 60_000,
+  })
+  await pruneInactive(ctx)
+  expect(await ctx.db.get(first.runtimeId)).toBeNull()
+  expect(rows('mcpCleanups')[0]?.scope).toEqual(first.scope)
+
+  const next = await authorizeRuntime(ctx, input)
+  await pruneInactive(ctx)
+  expect(await ctx.db.get(next.runtimeId)).not.toBeNull()
+  expect(next.scope.epoch).toBeGreaterThanOrEqual(first.scope.epoch!)
+  expect(next.scope.key).not.toBe(first.scope.key)
+})
 
 test('disable and transport changes invalidate all active connection identities', async () => {
   const { ctx, rows, input } = await fixture()
@@ -292,7 +288,7 @@ test.each(['disabled', 'locked'] as const)(
 test('late status updates and teardown cannot affect a replacement runtime', async () => {
   const { ctx, input, rows } = await fixture()
   const first = await authorizeRuntime(ctx, input)
-  await control(ctx, { runtimeId: first.runtimeId, reconnect: true })
+  await revoke(ctx, { sessionId: input.sessionId }, 'Revoked')
   const next = await authorizeRuntime(ctx, input)
   const cleanupCount = rows('mcpCleanups').length
   await updateStatus(ctx, {

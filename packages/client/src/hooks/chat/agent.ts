@@ -1,11 +1,6 @@
 import { useAccountId } from '@/hooks/account-scope'
-import type { Prompt } from '@/lib/chat'
-import type {
-  MathMode,
-  ScrollMode,
-  ThemeSnapshot,
-  UpdateAgentArgs,
-} from '@/lib/chat'
+import { useCachedQuery } from '@/hooks/convex-cache'
+import type { MathMode, Prompt, ScrollMode, ThemeSnapshot } from '@/lib/chat'
 import { getEditingAgentId, isNewAgent } from '@/lib/chat/agent-editor-store'
 import { mergePrompts } from '@/lib/chat/prompts'
 import { uiSettingsStore } from '@/lib/ui-settings'
@@ -14,8 +9,7 @@ import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { EvalContext } from '@cv/core/interpreter/types'
 import type { AgentModelOverride, UIModel } from '@cv/core/types'
 import { toDisplayName } from '@cv/core/utils/names'
-import { useQuery as useCachedQuery } from 'convex-helpers/react/cache/hooks'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 
 import { useAgentHomeStatus } from './agent-home-status'
@@ -55,7 +49,7 @@ export type AgentSummary = {
 }
 
 export function useOwnedAgents(): AgentSummary[] | undefined {
-  return useQuery(api.agents.list)
+  return useCachedQuery(api.agents.list)
 }
 
 /**
@@ -72,22 +66,33 @@ export function useOwnedAgent(
 }
 
 function useLinkedAgentsQuery(sessionId?: Id<'sessions'>) {
-  return useQuery(api.sessionAgents.list, sessionId ? { sessionId } : 'skip')
+  return useCachedQuery(
+    api.sessionAgents.list,
+    sessionId ? { sessionId } : 'skip',
+  )
 }
 
-export function useLinkedAgents(): LinkedAgent[] {
-  const linked = useLinkedAgentsQuery(useActiveSession()?._id)
-  return useMemo(
+export function useLinkedAgentsState() {
+  const sessionId = useActiveSessionId() as Id<'sessions'> | null
+  const linked = useLinkedAgentsQuery(sessionId ?? undefined)
+  const agents = useMemo(
     () => (linked ?? []).flatMap((agent) => (agent ? [agent] : [])),
     [linked],
   )
+  return { agents, loading: linked === undefined }
+}
+
+export function useLinkedAgents(): LinkedAgent[] {
+  return useLinkedAgentsState().agents
 }
 
 /** Returns undefined while the selected agent's details are still loading. */
 export function useActiveAgentQuery(): ActiveAgent | null | undefined {
   const sessionId = useActiveSessionId()
   const session = useActiveSession()
-  const linked = useLinkedAgentsQuery(session?._id)
+  const linked = useLinkedAgentsQuery(
+    (sessionId as Id<'sessions'> | null) ?? undefined,
+  )
   const settings = useSettings()
 
   const activeId = sessionId ? session?.activeAgentId : settings?.recentAgentId
@@ -122,7 +127,7 @@ export function useAgentPrompts(workDir?: string) {
   const ownRows = usePromptRows('own', agent?._id)
   const libraryRows = usePromptRows('library')
 
-  const home = useQuery(
+  const home = useCachedQuery(
     api.skills.getHome,
     isAdmin && agent ? { agentId: agent._id } : 'skip',
   )
@@ -151,12 +156,12 @@ export function useAgentPrompts(workDir?: string) {
   const data = useMemo(() => {
     const merged = agent
       ? mergePrompts(
-          {
-            prompts: ownPrompts,
-            promptOrder: agent.promptOrder,
-          },
-          libraryPrompts,
-        ).items.map((m) => m.item)
+        {
+          prompts: ownPrompts,
+          promptOrder: agent.promptOrder,
+        },
+        libraryPrompts,
+      ).items.map((m) => m.item)
       : []
 
     const context: EvalContext = {
@@ -176,8 +181,8 @@ export function useAgentPrompts(workDir?: string) {
     const messages = merged
       .filter(
         (prompt): prompt is Prompt =>
-          'visible' in prompt &&
-          (sessionId
+          'visible' in prompt
+          && (sessionId
             ? prompt.visible && !prompt.starter
             : prompt.visible || prompt.starter === true),
       )
@@ -234,18 +239,15 @@ export function useAgentPrompts(workDir?: string) {
 /** The id of the agent being edited. */
 export function useEditingAgentId(): Id<'agents'> | null {
   const userId = useAccountId()
-  const id = useSyncExternalStore(uiSettingsStore(userId).subscribe, () =>
-    getEditingAgentId(userId),
-  )
+  const id = useSyncExternalStore(uiSettingsStore(userId).subscribe,
+    () => getEditingAgentId(userId))
   return id as Id<'agents'> | null
 }
 
 /** Whether the editor holds a new agent that has not finished saving. */
 export function useNewAgent(): boolean {
   const userId = useAccountId()
-  return useSyncExternalStore(uiSettingsStore(userId).subscribe, () =>
-    isNewAgent(userId),
-  )
+  return useSyncExternalStore(uiSettingsStore(userId).subscribe, () => isNewAgent(userId))
 }
 
 /** The picked agent that's being edited, `undefined` while it loads. */
@@ -255,7 +257,7 @@ export function useEditingAgent(): Doc<'agents'> | null | undefined {
 
 export function useAgentUpdate() {
   return useMutation(api.agents.update).withOptimisticUpdate(
-    (localStore, { agentId, unset, ...patch }: UpdateAgentArgs) => {
+    (localStore, { agentId, unset, categoryEdit: _categoryEdit, ...patch }) => {
       const apply = <T extends object>(agent: T): T => {
         const next = { ...agent, ...patch } as Record<string, unknown>
         for (const key of unset ?? []) delete next[key]
@@ -295,8 +297,7 @@ export function useSelectAgent() {
     },
   )
   return useCallback(
-    (agentId: string | null) =>
-      select({ agentId: agentId as Id<'agents'> | null }),
+    (agentId: string | null) => select({ agentId: agentId as Id<'agents'> | null }),
     [select],
   )
 }

@@ -44,7 +44,7 @@ export function createTextTerminal(
 
   const commit = (parent: HTMLElement, output: StagedOutput) => {
     const viewport = elements.scroll()
-    const pinned = isPinned(viewport)
+    const pinned = !replace && isPinned(viewport)
     if (replace || output.fragment.childElementCount >= SCROLLBACK_LINES) {
       parent.replaceChildren(output.fragment)
     } else {
@@ -53,7 +53,10 @@ export function createTextTerminal(
       trim(parent)
     }
     openLine = output.line
-    if (pinned && viewport) viewport.scrollTop = viewport.scrollHeight
+    if (viewport) {
+      if (replace) viewport.scrollTop = 0
+      else if (pinned) viewport.scrollTop = viewport.scrollHeight
+    }
   }
 
   const finish = () => {

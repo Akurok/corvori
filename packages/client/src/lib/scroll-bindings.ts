@@ -1,14 +1,5 @@
-import {
-  type ScrollMovement,
-  observeScrollContent,
-  observeScrollInput,
-  observeScrollMovement,
-} from './scroll-observers'
-import {
-  type ScrollTarget,
-  WindowScrollTarget,
-  patchWindowScroll,
-} from './scroll-target'
+import { observeScrollContent, observeScrollInput, observeScrollMovement, type ScrollMovement } from './scroll-observers'
+import { patchWindowScroll, type ScrollTarget, WindowScrollTarget } from './scroll-target'
 
 const suppressors = new Set<() => boolean>()
 
@@ -16,6 +7,7 @@ type ScrollCallbacks = {
   ownsScroll(): boolean
   intersect(): void
   content(heightShrank?: boolean): void
+  viewportResize(): void
   movement(value: ScrollMovement): void
   start(target: EventTarget | null): void
   end(): void
@@ -40,10 +32,21 @@ export class ScrollBindings {
     }
     this.setBottomInset(bottomInset)
     this.cleanups = [
-      observeScrollContent(target, content, sentinel, callbacks.content),
+      observeScrollContent(
+        target,
+        content,
+        sentinel,
+        callbacks.content,
+        callbacks.viewportResize,
+      ),
       observeScrollMovement(target, callbacks.movement),
       observeScrollInput(target, callbacks),
     ]
+    if (target instanceof WindowScrollTarget) {
+      const onResize = () => callbacks.viewportResize()
+      window.addEventListener('resize', onResize, { passive: true })
+      this.cleanups.push(() => window.removeEventListener('resize', onResize))
+    }
   }
 
   setBottomInset(px: number) {

@@ -49,6 +49,7 @@ describe('_suspendStep', () => {
       'sessions',
       'sessionTaskDirectories',
       'userSessions',
+      'sessionMembers',
       'sessionAgents',
       'messages',
       'messageContents',
@@ -64,7 +65,7 @@ describe('_suspendStep', () => {
     const childStream = inserts.find(({ table }) => table === 'streams')
     expect(childStream?.fields).toMatchObject({
       invokedBy: owner,
-      suppressFollowUp: true,
+      reportToParent: true,
       command: { kind: 'invoke' },
       state: { phase: 'reserved' },
     })
@@ -132,11 +133,11 @@ describe('_suspendStep', () => {
     ).toMatchObject([{ state: 'output-error' }])
   })
 
-  test('a plan-mode parent spawns plan-mode children', async () => {
+  test('children inherit live plan mode even when the parent started in normal mode', async () => {
+    const docs = parentDocs([taskPart()])
+    Object.assign(docs[1]!, { mode: 'plan' })
     const { ctx, inserts } = fakeCtx({
-      docs: parentDocs([taskPart()], {
-        command: { kind: 'invoke', mode: 'plan' },
-      }),
+      docs,
       agents: [parentAgent, explorer],
     })
 
@@ -194,7 +195,7 @@ describe('_suspendStep', () => {
 
   test('settles unknown agent names as errors and continues', async () => {
     const part = taskPart({
-      input: { agent_name: 'Nope', prompt: 'Do something' },
+      input: { agent_name: 'Nope', title: 'Unknown', prompt: 'Do something' },
     })
     const { ctx, patches, inserts } = fakeCtx({
       docs: parentDocs([part]),

@@ -1,9 +1,11 @@
+import { compatibleModelsURL } from '@cv/core/compatible-endpoint'
 import { modelMetadata, usableContextWindow } from '@cv/core/discovered-model'
 import { limitError } from '@cv/core/limit-errors'
 import { MAX_PROVIDER_MODELS } from '@cv/core/limits'
 import { parseModelExtraParameters } from '@cv/core/model-parameters'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
 import {
+  OPENAI_COMPATIBLE_PROVIDER_KEY,
   providerDefinition,
   providerFeatures,
 } from '@cv/core/provider-registry'
@@ -23,6 +25,17 @@ export function validateConnection(args: CreateModelProviderArgs) {
   requireProviderKey(args.key)
   if (!providerDefinition(args.key).authentication[auth])
     error('Provider does not support this authentication method', 400)
+
+  if (args.modelDiscoveryURL?.trim()) {
+    if (args.key !== OPENAI_COMPATIBLE_PROVIDER_KEY) {
+      error('Model Discovery URL is only available for Other providers', 400)
+    }
+    try {
+      compatibleModelsURL(args)
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'Invalid discovery URL')
+    }
+  }
 
   const features = providerFeatures(args.key, auth)
   if (features.fixedEndpoint && (args.baseURL || args.extraHeaders))
@@ -118,20 +131,21 @@ export async function validateCatalogModels(
   const ids = new Set(rows.map((row) => row.model.id))
 
   return models.map((model) => {
-    const alreadyConfigured = provider.models.some(
+    const saved = provider.models.find(
       (current) => current.id === model.id && current.source === 'discovered',
     )
     const requiresDiscovery =
-      model.source === 'discovered' && !ids.has(model.id) && !alreadyConfigured
+      model.source === 'discovered' && !ids.has(model.id) && !saved
     if (requiresDiscovery) {
       error('Refresh discovery before enabling this model', 400)
     }
 
     const discovered = rows.find((row) => row.model.id === model.id)?.model
+    const available = generation ? ids.has(model.id) : saved?.available
 
     return {
       ...model,
-      available: model.source === 'discovered' ? ids.has(model.id) : undefined,
+      available: model.source === 'discovered' ? available : undefined,
       ...(discovered ? { discovered: modelMetadata(discovered) } : {}),
     }
   })

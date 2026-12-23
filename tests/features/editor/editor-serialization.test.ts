@@ -1,8 +1,6 @@
 /// <reference types="bun-types" />
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
-import type { SliceSerializeOptions } from '@/lib/tiptap/serialize'
 import {
-  serializeBlocksToMarkdown,
   serializeDocumentToMarkdown,
   serializeSliceToMarkdown,
 } from '@/lib/tiptap/serialize'
@@ -153,6 +151,41 @@ describe('editor markdown block spacing', () => {
     expect(roundTrip('first line\nsecond line')).toBe('first line\nsecond line')
   })
 
+  test('keeps prose directly beside a heading on either side', () => {
+    const source = 'Intro\n## Heading\nBody'
+    expect(roundTrip(source)).toBe(source)
+  })
+
+  test('keeps the separator required to end a literal HTML block before a heading', () => {
+    const source = '<div>\nHello\n</div>\n\n## Heading'
+    const e = open(source)
+    const { children } = e.state.doc
+    const headingIndex = children.findIndex((node) => node.type.name === 'heading')
+    const blank = children[headingIndex - 1]
+    const headingStart = children.slice(0, headingIndex)
+      .reduce((pos, node) => pos + node.nodeSize, 0)
+    expect(blank.textContent).toBe('')
+    e.commands.deleteRange({ from: headingStart - blank.nodeSize, to: headingStart })
+
+    expect(e.state.doc.child(headingIndex - 1).type.name).toBe('heading')
+    expect(serializeDocumentToMarkdown(e)).toBe(source)
+  })
+
+  test('keeps a list directly below a paragraph', () => {
+    expect(roundTrip('Intro\n- one\n- two')).toBe('Intro\n- one\n- two')
+    expect(roundTrip('Intro\n1. one\n2. two')).toBe('Intro\n1. one\n2. two')
+  })
+
+  test('keeps the separator required for a list starting above 1', () => {
+    const source = 'Intro\n\n3. three'
+    editor = open(source)
+    const start = editor.state.doc.child(0).nodeSize
+    const end = start + editor.state.doc.child(1).nodeSize
+    editor.commands.deleteRange({ from: start, to: end })
+    expect(editor.state.doc.child(1).type.name).toBe('orderedList')
+    expect(serializeDocumentToMarkdown(editor)).toBe(source)
+  })
+
   test('an unprefixed line ends the quote at the corresponding depth', () => {
     const e = open('> > Inner\n> Outer\nOutside\n> Another quote')
     const doc = e.state.doc
@@ -160,8 +193,8 @@ describe('editor markdown block spacing', () => {
     expect(doc.firstChild?.firstChild?.type.name).toBe('blockquote')
     expect(doc.firstChild?.firstChild?.textContent).toBe('Inner')
     expect(doc.firstChild?.lastChild?.textContent).toBe('Outer')
-    expect(doc.child(1).type.name).toBe('paragraph')
-    expect(doc.child(1).textContent).toBe('Outside')
+    expect(doc.child(2).type.name).toBe('paragraph')
+    expect(doc.child(2).textContent).toBe('Outside')
     expect(doc.lastChild?.textContent).toBe('Another quote')
   })
 
@@ -185,10 +218,7 @@ describe('editor markdown block spacing', () => {
     expect(roundTrip('a\n\n\n\nb')).toBe('a\n\n\n\nb')
   })
 
-  // Chat input maps Enter to a newline, so it collapses block spacing.
-  test('block serialization still collapses paragraph breaks', () => {
-    expect(serializeBlocksToMarkdown(open('a\n\nb'))).toBe('a\nb')
-  })
+
 })
 
 describe('editor interpreter directives', () => {
@@ -223,9 +253,7 @@ describe('editor markdown trailing whitespace', () => {
   test('strips whitespace left at the end of a line', () => {
     expect(roundTrip('lorem ipsum   \n\ndolor')).toBe('lorem ipsum\n\ndolor')
     expect(roundTrip('- one  \n- two\t')).toBe('- one\n- two')
-    expect(serializeBlocksToMarkdown(open('lorem   \n\ndolor  '))).toBe(
-      'lorem\ndolor',
-    )
+
   })
 
   test('writes hard breaks as plain newlines', () => {
@@ -239,12 +267,12 @@ describe('editor markdown trailing whitespace', () => {
   // ProseMirror rebuilds every edited block from the DOM, turning the newlines
   // in it into hard break nodes. Serializing those as `  \n` grew two spaces
   // per line that were never typed and could not be deleted.
-  test('does not grow spaces when a block is re-read from the dom', () => {
-    const source = '<example>\nLorem ipsum\n</example>'
+  test('uses a paragraph per imported line after a DOM round trip', () => {
+    const source = 'one\n\ntwo\nthree'
     const reopened = reopenFromDom(open(source))
 
-    const inline = reopened.getJSON().content?.[0]?.content ?? []
-    expect(inline.some((node) => node.type === 'hardBreak')).toBe(true)
+    expect(reopened.state.doc.content.content.map((node) => node.textContent))
+      .toEqual(['one', '', 'two', 'three'])
     expect(serializeDocumentToMarkdown(reopened)).toBe(source)
   })
 
@@ -268,18 +296,17 @@ function selectAll(source: Editor): Editor {
 }
 
 /** Serializes the current selection the way a copy writes it out. */
-function copy(source: Editor, options?: SliceSerializeOptions): string {
+function copy(source: Editor): string {
   return serializeSliceToMarkdown(
     source,
     source.state.selection.content(),
-    options,
   )
 }
 
 describe('clipboard text', () => {
   test('copies blocks as single newlines, hard breaks included', () => {
-    const e = selectAll(open('first\n\nsecond'))
-    expect(copy(e, { collapseBlocks: true })).toBe('first\nsecond')
+    const e = selectAll(open('first\nsecond'))
+    expect(copy(e)).toBe('first\nsecond')
   })
 
   test('copies blocks with the blank line between them', () => {
@@ -319,11 +346,11 @@ describe('clipboard text', () => {
     expect(copy(e)).toBe('ipsum ')
   })
 
-  test('drops a trailing line break rather than the spaces it writes', () => {
+  test('copies a trailing hard break as a newline', () => {
     const e = open('first')
     e.commands.focus('end')
     e.commands.setHardBreak()
-    expect(copy(selectAll(e), { collapseBlocks: true })).toBe('first')
+    expect(copy(selectAll(e))).toBe('first\n')
   })
 
   test('copies code inside a code block verbatim', () => {

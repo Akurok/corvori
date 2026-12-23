@@ -1,5 +1,7 @@
 import { type Infer, v } from 'convex/values'
 
+import { itemCategoryEdit } from './userCategories'
+
 export const reasoningTierValidator = v.union(
   v.literal('low'),
   v.literal('medium'),
@@ -36,6 +38,7 @@ export const providerAuthValidator = v.union(
 const connectionFields = {
   name: v.optional(v.string()),
   auth: v.optional(providerAuthValidator),
+  modelDiscoveryURL: v.optional(v.string()),
 }
 
 const modelSelectionFields = {
@@ -134,6 +137,7 @@ export const updateModelProviderArgsValidator = v.object({
   configRevision: v.optional(v.number()),
   apiKey: v.optional(v.string()),
   baseURL: v.optional(v.string()),
+  modelDiscoveryURL: connectionFields.modelDiscoveryURL,
   extraHeaders: v.optional(v.string()),
   enabled: v.optional(v.boolean()),
   models: v.optional(v.array(modelEntryValidator)),
@@ -175,6 +179,9 @@ export const saveProvidersArgsValidator = v.object({
       previewId: v.optional(v.id('discoveryPreviews')),
       modelRenames: v.optional(
         v.array(v.object({ from: v.string(), to: v.string() })),
+      ),
+      modelCategoryEdits: v.optional(
+        v.array(v.object({ modelId: v.string(), edit: itemCategoryEdit })),
       ),
     }),
   ),

@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { mergeProps } from '@base-ui/react'
-import { CircleHelpIcon } from 'lucide-react'
+import { CircleHelpIcon } from '@/components/ui/icons'
 import * as React from 'react'
 
 import { Dialog } from './dialog'
@@ -59,7 +59,7 @@ export function HelpDialogButton({
             <Dialog.Title>{title}</Dialog.Title>
           </Dialog.Header>
         )}
-        <div className="h-full flex-1 overflow-y-auto">{children}</div>
+        <div className="h-full flex-1 overflow-y-auto pe-3">{children}</div>
       </Dialog.Content>
     </Dialog>
   )

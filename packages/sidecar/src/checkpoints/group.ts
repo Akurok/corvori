@@ -90,9 +90,49 @@ export function capturedByDirectory(group: CaptureGroup, target: string) {
 
 /** Keeps the original before-state when an added source overlaps a prior root. */
 export function mergeBaseline(group: CaptureGroup, files: Snapshot) {
+  const explicit = new Set(group.explicit)
+  const scopes = captureScopes(group).filter(
+    (scope) => !explicit.has(scope.path),
+  )
+  if (!scopes.length) {
+    for (const [target, state] of Object.entries(files)) {
+      if (!group.baseline[target] && !explicit.has(target)) {
+        group.baseline[target] = state
+      }
+    }
+    return
+  }
+
+  const excludedByScope = scopes.map((scope) =>
+    group.excluded.filter((entry) => contains(scope, entry))
+  )
   for (const [target, state] of Object.entries(files)) {
-    if (group.baseline[target] || group.explicit.includes(target)) continue
-    if (!capturedByDirectory(group, target)) group.baseline[target] = state
+    if (group.baseline[target] || explicit.has(target)) continue
+    const covered = scopes.some(
+      (scope, index) =>
+        contains(scope, target)
+        && !excludedByScope[index]!.some((entry) => !isOutside(entry, target)),
+    )
+    if (!covered) group.baseline[target] = state
+  }
+}
+
+/** Shallow-clones mutable group containers without copying immutable FileState entries. */
+export function cloneGroup(group: CaptureGroup): CaptureGroup {
+  return {
+    ...group,
+    roots: [...group.roots],
+    scopes: group.scopes?.map((scope) => ({
+      path: scope.path,
+      ...(scope.excludes && { excludes: [...scope.excludes] }),
+    })),
+    participants: group.participants.map((participant) => ({ ...participant })),
+    baseline: { ...group.baseline },
+    explicit: [...group.explicit],
+    excluded: [...group.excluded],
+    ...(group.unavailable && { unavailable: [...group.unavailable] }),
+    issues: [...group.issues],
+    ...(group.shellPids && { shellPids: [...group.shellPids] }),
   }
 }
 
@@ -133,12 +173,14 @@ export function displayFile(group: CaptureGroup, target: string) {
   for (const participant of group.participants) {
     if (participant.workspace.sessionFiles) {
       const root = sessionDirectory(participant.sessionId)
-      if (!isOutside(root, target))
+      if (!isOutside(root, target)) {
         return `session://${path.relative(root, target).split(path.sep).join('/')}`
+      }
     }
     const home = participant.workspace.agentHome
-    if (home && !isOutside(home.path, target))
+    if (home && !isOutside(home.path, target)) {
       return `agent://${path.relative(home.path, target).split(path.sep).join('/')}`
+    }
   }
   const root = group.participants[0]?.workspace.path
   return root && !isOutside(root, target)
@@ -150,9 +192,12 @@ export function displayFile(group: CaptureGroup, target: string) {
 export async function collectBlobs(
   storage: CheckpointStorage,
   groups: Iterable<CaptureGroup>,
+  checkpoints?: readonly Checkpoint[],
 ) {
   const referenced = new Set<string>()
-  for (const checkpoint of await storage.records<Checkpoint>('checkpoints')) {
+  const activeCheckpoints = checkpoints
+    ?? (await storage.records<Checkpoint>('checkpoints'))
+  for (const checkpoint of activeCheckpoints) {
     for (const file of checkpoint.files) {
       if (file.before) referenced.add(file.before.hash)
       if (file.after) referenced.add(file.after.hash)

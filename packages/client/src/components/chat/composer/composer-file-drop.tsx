@@ -1,7 +1,7 @@
 import type { DropZoneHandle } from '@/components/ui/file-picker'
 import { Overlay } from '@/components/ui/overlay'
 import { fromEvent } from 'file-selector'
-import { UploadIcon } from 'lucide-react'
+import { UploadIcon } from '@/components/ui/icons'
 import { useEffect, useEffectEvent, useState } from 'react'
 import type { RefObject } from 'react'
 
@@ -34,8 +34,11 @@ function hasFiles(event: DragEvent): boolean {
 }
 
 function dropTarget(event: DragEvent, input: HTMLInputElement | null) {
-  const target = event.target
-  if (!(target instanceof Element)) return 'blocked'
+  // A drag over editor text can target the text node itself.
+  const node = event.target
+  if (!(node instanceof Node)) return 'blocked'
+  const target = node instanceof Element ? node : node.parentElement
+  if (!target) return 'blocked'
 
   const picker = target.closest(FILE_PICKER)
   if (picker && !picker.contains(input)) return 'local'

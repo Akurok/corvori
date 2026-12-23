@@ -1,6 +1,6 @@
 import { list } from '@cv/convex/model/session/sessionQueries'
 import { expect, test } from 'bun:test'
-import { type Row, makeCtx } from '~/tests/setup/query-rows'
+import { makeCtx, type Row } from '~/tests/setup/query-rows'
 
 function fixture() {
   const tables: Record<string, Row[]> = {
@@ -85,7 +85,9 @@ test('filter-only searches span every group in activity order', async () => {
     'child',
     'root',
   ])
-  expect(f.queries).toContain('userSessions:by_userId_hidden_lastMessageAt')
+  expect(f.queries).toContain(
+    'userSessions:by_userId_hidden_userHidden_lastMessageAt',
+  )
   expect(f.queries).not.toContain('userSessions:search_title')
 })
 
@@ -158,9 +160,7 @@ test('folder clauses use ancestor names and personal folders for shared sessions
   personal.groupKey = 'design'
 
   expect(
-    (await f.search('folder:Project folder:Design')).page.map((item) =>
-      String(item._id),
-    ),
+    (await f.search('folder:Project folder:Design')).page.map((item) => String(item._id)),
   ).toEqual(['shared'])
   expect((await f.search('folder:Secret')).page).toEqual([])
 })

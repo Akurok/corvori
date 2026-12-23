@@ -1,5 +1,164 @@
 import { DEFAULT_TITLE_SYSTEM_PROMPT } from '@cv/core/title-generation'
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
+
+async function openSavedModelEditor(page: Page) {
+  await page.goto('/?fixture=provider-connections')
+  await page.getByRole('button', { name: 'Cancel settings' }).click()
+  await page.getByRole('button', { name: 'Expand Personal API' }).press('Enter')
+  const model = page.getByRole('button', { name: /expand same model/i })
+  await model.press('Enter')
+  await expect(model).toHaveAttribute('aria-expanded', 'true')
+  return page.getByRole('combobox', { name: 'Category', exact: true })
+}
+
+async function createCategory(page: Page, picker: Locator, name: string) {
+  await picker.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+  await picker.click()
+  const search = page.getByRole('combobox', { name: 'Search or create categories' })
+  await expect(search).toBeFocused()
+  await page.keyboard.insertText(name)
+  await page.getByRole('button', { name: `Create ${name}`, exact: true }).click()
+  await expect(picker).toHaveText(name)
+  await expect(page.getByPlaceholder('Search or create categories…', { exact: true }))
+    .toHaveCount(0)
+}
+
+async function saveSettings(page: Page) {
+  await page.getByRole('button', { name: 'Save global settings' }).click()
+  await expect(page.getByLabel('Settings draft dirty')).toHaveText('false')
+}
+
+test('model category creation and assignment follow the settings draft', async ({ page }) => {
+  const category = await openSavedModelEditor(page)
+  const discard = page.getByRole('button', { name: 'Cancel settings' })
+  const dirty = page.getByLabel('Settings draft dirty')
+  await expect(category).toHaveText('Uncategorized')
+  await page.getByPlaceholder('e.g. model-id', { exact: true }).fill('draft-id')
+  await createCategory(page, category, 'Daily work')
+  await expect(dirty).toHaveText('true')
+  await expect(page.getByLabel('Global saved value')).toBeEmpty()
+
+  await discard.click()
+  await expect(
+    page.getByPlaceholder('e.g. model-id', { exact: true }),
+  ).toHaveValue('same')
+  await expect(category).toHaveText('Uncategorized')
+  await createCategory(page, category, 'Daily work')
+  await saveSettings(page)
+
+  await expect(category).toHaveText('Daily work')
+  await category.click()
+  await page.getByRole('option', { name: 'Uncategorized', exact: true }).click()
+  await expect(category).toHaveText('Uncategorized')
+  await expect(dirty).toHaveText('true')
+  await discard.click()
+  await expect(category).toHaveText('Daily work')
+
+  await category.click()
+  await page.getByRole('option', { name: 'Uncategorized', exact: true }).click()
+  await saveSettings(page)
+  await category.click()
+  await page.getByRole('option', { name: 'Daily work', exact: true }).click()
+  await expect(category).toHaveText('Daily work')
+  await expect(dirty).toHaveText('true')
+  await discard.click()
+  await expect(category).toHaveText('Uncategorized')
+})
+
+test('renames and deletes a model category without selecting its row', async ({ page }) => {
+  const category = await openSavedModelEditor(page)
+  await createCategory(page, category, 'Daily work')
+  await saveSettings(page)
+
+  await category.click()
+  await expect(page.getByRole('combobox', { name: 'Search or create categories' }))
+    .toBeFocused()
+  const menu = page.getByRole('button', { name: 'Manage Daily work' })
+  await page.keyboard.press('Tab')
+  await expect(menu).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Rename category' }).press('Enter')
+  const rename = page.getByRole('dialog', { name: 'Rename category' })
+  const name = rename.getByRole('textbox', { name: 'New category name' })
+  await expect(name).toHaveValue('Daily work')
+  await name.fill('Projects')
+  await name.press('Enter')
+  await expect(category).toHaveText('Projects')
+  await expect(category).toBeFocused()
+
+  await category.click()
+  await page.getByRole('button', { name: 'Manage Projects' }).click()
+  await page.getByRole('menuitem', { name: 'Delete category' }).click()
+  const remove = page.getByRole('dialog', { name: 'Delete category' })
+  await expect(remove).toContainText('Its items will move to Uncategorized.')
+  await remove.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('[data-slot=dialog-content]')).toHaveCount(0)
+  await expect(category).toBeFocused()
+  await expect(category).toHaveText('Projects')
+
+  await category.click()
+  await page.getByRole('button', { name: 'Manage Projects' }).click()
+  await page.getByRole('menuitem', { name: 'Delete category' }).click()
+  await remove.getByRole('button', { name: 'Delete category' }).click()
+  await expect(category).toHaveText('Uncategorized')
+  await category.click()
+  await expect(page.getByRole('option', { name: 'Projects', exact: true })).toHaveCount(0)
+})
+
+test('category search offers creation beside partial matches and resets on reopen', async ({ page }) => {
+  const category = await openSavedModelEditor(page)
+  const search = page.getByRole('combobox', { name: 'Search or create categories' })
+  await createCategory(page, category, 'Daily work')
+  await saveSettings(page)
+  await createCategory(page, category, 'Review')
+  await saveSettings(page)
+  await category.click()
+  await expect(search).toBeFocused()
+  await expect(page.getByRole('option', { name: 'Review', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Create / })).toBeHidden()
+  await search.fill('missing')
+  await expect(page.getByRole('option')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Create missing', exact: true }))
+    .toBeInViewport()
+  await search.fill('dAily WORK')
+  await expect(page.getByRole('button', { name: /^Create / })).toBeHidden()
+  await search.fill('DAILY')
+  await expect(page.getByRole('option', { name: 'Review', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Manage Review' })).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Manage Daily work' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create DAILY', exact: true }))
+    .toBeVisible()
+  await search.press('Enter')
+  await expect(category).toHaveText('Daily work')
+  await category.click()
+  await expect(search).toHaveValue('')
+})
+
+test('keeps the Create action visible and reachable while categories scroll', async ({ page }) => {
+  const category = await openSavedModelEditor(page)
+  for (const suffix of ['Daily', 'Review', 'Writing', 'Research', 'Drafts', 'Notes']) {
+    await createCategory(page, category, `Work ${suffix}`)
+    await saveSettings(page)
+  }
+
+  await category.click()
+  await page.getByRole('combobox', { name: 'Search or create categories' }).fill('Work')
+  const list = page.getByRole('listbox', { name: 'Categories' })
+  const create = page.getByRole('button', { name: 'Create Work', exact: true })
+  await expect(create).toBeInViewport()
+  const scrolled = await list.evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+    return element.scrollTop
+  })
+  expect(scrolled).toBeGreaterThan(0)
+  await expect(create).toBeInViewport()
+  await list.getByRole('button', { name: /^Manage Work / }).last().focus()
+  await page.keyboard.press('Tab')
+  await expect(create).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(category).toHaveText('Work')
+  await expect(list).toBeHidden()
+})
 
 for (const titleModel of [false, true]) {
   test(`model search matches display names and ignores opaque references (title=${titleModel})`, async ({
@@ -310,7 +469,7 @@ test('global cancel discards new providers and unsaved edits', async ({
   await expect(page.getByText('Personal API', { exact: true })).toBeVisible()
 })
 
-test('Other connections save and reopen with one editable provider name', async ({
+test('Other connections refresh and save with a custom discovery URL', async ({
   page,
 }) => {
   await page.goto('/?fixture=provider-connections')
@@ -321,8 +480,23 @@ test('Other connections save and reopen with one editable provider name', async 
   const name = page.getByRole('textbox', { name: 'Provider name' })
   await expect(name).toHaveAttribute('placeholder', 'OpenAI-compatible')
   const baseURL = page.getByPlaceholder('https://api.example.com/v1')
+  const refresh = page.getByRole('button', { name: 'Refresh models' })
+  await expect(refresh).toBeDisabled()
   const endpoint = 'https://opencode.ai/inference/openai/v1/chat/completions'
   await baseURL.fill(endpoint)
+  const catalogURL = page.getByRole('textbox', { name: 'Model Discovery URL' })
+  const catalog = 'https://opencode.ai/catalog'
+  await catalogURL.fill(catalog)
+  await refresh.click()
+  const discovered = page.getByRole('button', {
+    name: 'Enable New discovered model',
+  })
+  await expect(discovered).toBeVisible()
+  const updatedCatalog = `${catalog}?scope=work`
+  await catalogURL.fill(updatedCatalog)
+  await expect(discovered).toBeHidden()
+  await refresh.click()
+  await discovered.click()
   await expect(name).toHaveAttribute('placeholder', 'opencode.ai')
   await name.fill('OpenCode Work')
   await page.getByRole('button', { name: 'Save global settings' }).click()
@@ -339,6 +513,7 @@ test('Other connections save and reopen with one editable provider name', async 
   await expect(type).toHaveText('Other…')
   await expect(type).toBeDisabled()
   await expect(baseURL).toHaveValue(endpoint)
+  await expect(catalogURL).toHaveValue(updatedCatalog)
   await page
     .locator('[data-slot="help-label"]')
     .filter({ hasText: 'Base URL' })
@@ -372,6 +547,33 @@ test('new ChatGPT connections expose sign-in before saving and stay expanded', a
   await page.getByRole('button', { name: 'Cancel settings' }).click()
   await expect(page.getByLabel('Saved connection count')).toHaveText('2')
   await expect(page.getByText('OpenAI', { exact: true }).first()).toBeVisible()
+})
+
+test('discovery search matches typos and ranks models by name or ID', async ({
+  page,
+}) => {
+  await page.goto('/?fixture=provider-connections&discoverySearch')
+  await page.getByText('Personal API', { exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Search discovered models' })
+  const results = page.getByRole('button', { name: /^Enable / })
+  await expect(results).toHaveText([
+    'New discovered model',
+    'Claude Sonnet 4.5',
+    'Claude Sonnet 4.6',
+  ])
+
+  await search.fill('dscovered')
+  await expect(results).toHaveText(['New discovered model'])
+  await search.fill('claude sonnet 4.6')
+  await expect(results).toHaveText(['Claude Sonnet 4.6', 'Claude Sonnet 4.5'])
+  await search.fill('  ANTHROPIC/CLAUDE-SONNET-4-5  ')
+  await expect(results.first()).toHaveText('Claude Sonnet 4.5')
+
+  await search.fill('zzqq')
+  await expect(results).toHaveCount(0)
+  await expect(page.getByText('No matching models.')).toBeVisible()
+  await search.clear()
+  await expect(results.first()).toHaveText('New discovered model')
 })
 
 test('discovered rows show model IDs and display names are editable', async ({

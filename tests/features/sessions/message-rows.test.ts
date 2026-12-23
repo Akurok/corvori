@@ -1,6 +1,8 @@
 /// <reference types="bun-types" />
 import { buildRows, findToolRow } from '@/lib/chat'
+import { findPartRow } from '@/lib/chat/rows'
 import type { MessageRecord } from '@/lib/chat/types'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import type { UIMessage } from 'ai'
 import { describe, expect, test } from 'bun:test'
 
@@ -94,8 +96,8 @@ describe('message rows', () => {
         .filter((row) => row.messageId === 'reply')
         .map((row) => row.kind)
 
-    expect(kinds(false)).toEqual(['header', 'reply', 'group'])
-    expect(kinds(true)).toEqual(['reply', 'group'])
+    expect(kinds(false)).toEqual(['header', 'reply', 'group', 'footer'])
+    expect(kinds(true)).toEqual(['reply', 'group', 'footer'])
   })
 
   test('skips non-renderable step boundary parts', () => {
@@ -180,8 +182,12 @@ describe('message rows', () => {
 
     expect(rows.map((row) => row.key)).toEqual([
       'h:message-1',
-      'g:message-1:s0:tools:call-1',
+      'g:message-1:s0:tool:call-1',
+      'f:message-1',
     ])
+    const footer = rows.at(-1)
+    expect(footer).toMatchObject({ kind: 'footer', actions: true })
+    expect(footer?.kind === 'footer' ? footer.duration : null).toBeUndefined()
   })
 
   test('a headerless message with nothing to render keeps its footer row', () => {
@@ -208,8 +214,7 @@ describe('message rows', () => {
 })
 
 describe('segment rows', () => {
-  const part = (text: string) =>
-    ({ type: 'text', text }) as UIMessage['parts'][number]
+  const part = (text: string) => ({ type: 'text', text }) as UIMessage['parts'][number]
 
   const meta = (
     segments: Array<{ index: number; partCount: number }>,
@@ -240,6 +245,7 @@ describe('segment rows', () => {
       'g:message-1:s0:text:0',
       'g:message-1:s0:text:1',
       'g:message-1:s1:text:0',
+      'f:message-1',
     ])
   })
 
@@ -298,7 +304,7 @@ describe('segment rows', () => {
     expect(complete[0]).toMatchObject({
       kind: 'header',
       key: 'h:message-1',
-      reasoning: { messageId: 'message-1', segmentIndex: 0, groupIndex: 0 },
+      reasoning: [{ messageId: 'message-1', segmentIndex: 0, groupIndex: 0 }],
     })
 
     const partial = buildRows(
@@ -310,11 +316,14 @@ describe('segment rows', () => {
     expect(partial[0]).toMatchObject({
       kind: 'header',
       key: 'h:message-1',
-      reasoning: { messageId: 'message-1', segmentIndex: 1, groupIndex: 0 },
+      reasoning: [{ messageId: 'message-1', segmentIndex: 1, groupIndex: 0 }],
     })
+    const address = { segmentIndex: 1, partIndex: 0 }
+    const source = message([reasoning, part('answer')])
+    expect(findPartRow(partial, source, named(true), address)).toBe(partial[0])
     expect(partial.slice(1)).toMatchObject([
-      { kind: 'group', segmentIndex: 1, groupIndex: 0 },
       { kind: 'group', segmentIndex: 1, groupIndex: 1 },
+      { kind: 'footer', messageId: 'message-1', actions: true },
     ])
   })
 })
@@ -370,7 +379,26 @@ describe('sender grouping', () => {
     expect(rows.at(-1)).toMatchObject({ duration: 2 })
   })
 
-  test('waits for the grouped continuation to finish across a hidden note', () => {
+  test('keeps the header on a reply that used recalled memories', () => {
+    const withRecall: MessageRecord = {
+      ...agentMeta,
+      metadata: {
+        recalledMemories: [{
+          id: 'memory' as Id<'agentMemories'>,
+          text: 'An excerpt',
+          revision: 1,
+        }],
+      },
+    }
+    const rows = rowsFor({ first: agentMeta, recalled: withRecall }, true)
+
+    expect(rows.filter((row) => row.kind === 'header').map((row) => row.messageId))
+      .toEqual(['first', 'recalled'])
+    expect(rows.filter((row) => row.kind === 'footer').map((row) => row.duration))
+      .toEqual([1, 1])
+  })
+
+  test('reserves the group footer while a continuation runs across a hidden note', () => {
     const ids = ['message-1', 'note', 'message-2']
     const getMetadata = (id: string) =>
       id === 'note'
@@ -391,26 +419,18 @@ describe('sender grouping', () => {
         { groupBySender: true },
       )
 
-    const processing = rowsAt('processing')
-    expect(processing.filter((row) => row.kind === 'footer')).toEqual([
-      {
-        kind: 'footer',
-        key: 'f:message-2',
-        messageId: 'message-2',
-        senderGroupId: 'message-1',
-      },
-    ])
-
-    const completed = rowsAt('done')
-    expect(completed.filter((row) => row.kind === 'footer')).toEqual([
-      {
-        kind: 'footer',
-        key: 'f:message-2',
-        messageId: 'message-2',
-        senderGroupId: 'message-1',
-        duration: 10300,
-      },
-    ])
+    const footer = {
+      kind: 'footer' as const,
+      key: 'f:message-2',
+      messageId: 'message-2',
+      senderGroupId: 'message-1',
+      duration: 10300,
+      actions: true,
+    }
+    expect(rowsAt('processing').filter((row) => row.kind === 'footer'))
+      .toEqual([{ ...footer, pending: true }])
+    expect(rowsAt('done').filter((row) => row.kind === 'footer'))
+      .toEqual([footer])
   })
 
   test('preserves message-specific footer controls inside a group', () => {
@@ -430,6 +450,7 @@ describe('sender grouping', () => {
         messageId: 'message-2',
         senderGroupId: 'message-1',
         duration: 2,
+        actions: true,
       },
     ])
   })
@@ -466,6 +487,21 @@ describe('sender grouping', () => {
     expect(rows.map((row) => row.key)).toContain('h:message-1')
   })
 
+  test('groups an unnamed sender with the fallback display name', () => {
+    const unnamed = { ...agentMeta, senderName: null } as MessageRecord
+    const explicitFallback = {
+      ...agentMeta,
+      senderName: 'Anonymous',
+    } as MessageRecord
+
+    const rows = rowsFor(
+      { 'message-1': unnamed, 'message-2': explicitFallback },
+      true,
+    )
+
+    expect(rows.map((row) => row.key)).not.toContain('h:message-2')
+  })
+
   test('a sender change breaks the group', () => {
     const rows = rowsFor(
       { 'message-1': agentMeta, 'message-2': otherAgentMeta },
@@ -478,7 +514,7 @@ describe('sender grouping', () => {
     ).toEqual([1, 1])
   })
 
-  test('hidden messages render a single chip row', () => {
+  test('trailing hidden note folds into the preceding message footer', () => {
     const hiddenMeta = {
       ...agentMeta,
       hidden: true,
@@ -489,15 +525,14 @@ describe('sender grouping', () => {
       false,
     )
 
-    expect(rows.filter((row) => row.messageId === 'message-2')).toEqual([
-      {
-        kind: 'hidden',
-        key: 'hid:message-2',
-        messageId: 'message-2',
-        placement: 'inline',
-        noteSurfaceId: 'message-1',
+    expect(rows.filter((row) => row.messageId === 'message-2')).toEqual([])
+    expect(rows.find((row) => row.kind === 'footer')).toMatchObject({
+      messageId: 'message-1',
+      notes: {
+        key: 'notes:message-2',
+        messageIds: ['message-2'],
       },
-    ])
+    })
   })
 
   test('grouping stays stable across a hidden chip', () => {
@@ -597,16 +632,30 @@ describe('tool rows', () => {
     return findToolRow(rows, target, record, toolCallId)
   }
 
-  test('consecutive shell calls share the row they render in', () => {
-    const parts = [shell('call-1'), shell('call-2')]
+  const read = (toolCallId: string) =>
+    ({
+      type: 'tool-read_file',
+      toolCallId,
+      state: 'output-available',
+      input: { path: `${toolCallId}.ts` },
+      output: '',
+    }) as unknown as UIMessage['parts'][number]
 
-    // Grouped tools collapse into one row, so the row alone can't tell the
-    // blocks apart: the seek falls back to the block's own element
-    expect(locate(parts, undefined, 'call-1')?.key).toBe(
-      'g:message-1:s0:tools:call-1',
+  test('consecutive shell calls and reads each resolve to their own row', () => {
+    const shells = [shell('call-1'), shell('call-2')]
+    expect(locate(shells, undefined, 'call-1')?.key).toBe(
+      'g:message-1:s0:tool:call-1',
     )
-    expect(locate(parts, undefined, 'call-2')?.key).toBe(
-      'g:message-1:s0:tools:call-1',
+    expect(locate(shells, undefined, 'call-2')?.key).toBe(
+      'g:message-1:s0:tool:call-2',
+    )
+
+    const reads = [read('read-1'), read('read-2')]
+    expect(locate(reads, undefined, 'read-1')?.key).toBe(
+      'g:message-1:s0:tool:read-1',
+    )
+    expect(locate(reads, undefined, 'read-2')?.key).toBe(
+      'g:message-1:s0:tool:read-2',
     )
   })
 
@@ -619,7 +668,7 @@ describe('tool rows', () => {
 
     // The segment break splits the run, so the second call rows on its own
     expect(locate(parts, record, 'call-2')).toMatchObject({
-      key: 'g:message-1:s1:tools:call-2',
+      key: 'g:message-1:s1:tool:call-2',
       segmentIndex: 1,
       groupIndex: 0,
     })

@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import { BlockOpeners } from '@/lib/tiptap/extensions/block-openers'
 import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
-import { LineBreaks } from '@/lib/tiptap/extensions/line-breaks'
+import { BlockNewline } from '@/lib/tiptap/extensions/line-breaks'
 import { Markdown } from '@/lib/tiptap/extensions/markdown'
 import { collectDocText } from '@/lib/tiptap/interpreter-doc'
 import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
@@ -220,7 +220,7 @@ describe('#if scaffolding', () => {
     ['#eval', '#end'],
   ])('Enter after %s only inserts a line before %s', (opener, boundary) => {
     const e = new Editor({
-      extensions: [...extensions, LineBreaks],
+      extensions: [...extensions, BlockNewline],
       content: paragraphs(opener, 'original body', boundary),
     })
     caretAfter(e, opener)

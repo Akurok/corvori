@@ -1,76 +1,43 @@
-import type {
-  ApprovalHold,
-  PlanApprovalMeta,
-} from '@cv/core/approval-presentation'
-import { approvalRememberOption } from '@cv/core/approval-presentation'
-import type { RememberScope } from '@cv/core/types/tools'
+import { APPROVAL_ACTION_LABELS } from '@cv/core/approval-presentation'
 
 export type ApprovalAction = {
   id: string
   label: string
   shortcut: string
-  remember?: RememberScope
   approved: boolean
   abort?: boolean
 }
 
 export function buildApprovalActions(
   enabled: boolean,
-  rememberLabel: string | null,
-  hold: ApprovalHold,
-  planApproval?: PlanApprovalMeta,
-  onceLabel?: string,
+  canStop = true,
 ): ApprovalAction[] {
   if (!enabled) return []
-
-  let key = 1
-  const getKey = () => String(key++)
 
   const items: ApprovalAction[] = [
     {
       id: 'approve',
-      label: onceLabel ?? planApproval?.approveLabel ?? 'Allow',
-      shortcut: getKey(),
+      label: 'Allow',
+      shortcut: '1',
       approved: true,
+    },
+    {
+      id: 'deny',
+      label: APPROVAL_ACTION_LABELS.decline,
+      shortcut: '2',
+      approved: false,
     },
   ]
 
-  if (planApproval) {
+  if (canStop) {
     items.push({
-      id: 'deny',
-      label: planApproval.denyLabel,
-      shortcut: getKey(),
+      id: 'abort',
+      label: APPROVAL_ACTION_LABELS.stop,
+      shortcut: '3',
       approved: false,
-      abort: planApproval.denyAborts,
-    })
-    return items
-  }
-
-  const remembered = approvalRememberOption(hold, rememberLabel)
-  if (remembered) {
-    items.push({
-      id: `remember-${remembered.remember}`,
-      label: remembered.label,
-      shortcut: getKey(),
-      approved: true,
-      remember: remembered.remember,
+      abort: true,
     })
   }
-
-  items.push({
-    id: 'deny',
-    label: 'Deny',
-    shortcut: getKey(),
-    approved: false,
-  })
-
-  items.push({
-    id: 'abort',
-    label: 'Abort',
-    shortcut: getKey(),
-    approved: false,
-    abort: true,
-  })
 
   return items
 }

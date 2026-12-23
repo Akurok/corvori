@@ -4,7 +4,7 @@ import { acceptsExecApproval } from '@cv/core/workspace/exec'
 import type { Id } from '../../_generated/dataModel'
 import type { AuthQueryCtx } from '../../functions'
 import { getProcessingSegmentRow } from '../messageContents'
-import { getActiveStream, requireMember } from '../session/memberships'
+import { getActiveStream, requireAccess } from '../session/memberships'
 import { getApprovals } from '../session/state'
 
 /** Lists child approval requests for members of the main session. */
@@ -12,7 +12,7 @@ export async function pendingApprovals(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
   const children = await ctx.db
     .query('sessions')
     .withIndex('by_parentSessionId', (q) => q.eq('parent.sessionId', sessionId))
@@ -32,6 +32,7 @@ export async function pendingApprovals(
       const agent = await ctx.db.get(stream.agentId)
       return {
         sessionId: child._id,
+        agentId: stream.agentId,
         title: child.title,
         agentName: agent?.name ?? 'Sub-agent',
         mode: child.mode,

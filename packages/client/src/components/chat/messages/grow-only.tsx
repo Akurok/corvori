@@ -1,12 +1,6 @@
 import { createOptionalContext } from '@/hooks/context'
 import { cn } from '@/lib/utils'
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 type GrowOnlyValue = {
   /** Allow the wrapper to shrink, tracking the content down as it settles. */
@@ -114,7 +108,7 @@ export function GrowOnly({
     release()
   }, [growKey, release])
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const el = contentRef.current
     if (!el) return
 
@@ -127,10 +121,9 @@ export function GrowOnly({
       if (followingRef.current || shrinkOperationsRef.current.size) return
 
       const rect = el.getBoundingClientRect()
-      const width =
-        widthElement === el
-          ? rect.width
-          : widthElement.getBoundingClientRect().width
+      const width = widthElement === el
+        ? rect.width
+        : widthElement.getBoundingClientRect().width
       const widthChanged = lastWidth !== undefined
         && Math.abs(width - lastWidth) > 0.5
       lastWidth = width
@@ -147,8 +140,9 @@ export function GrowOnly({
     })
 
     observer.observe(el)
-    if (widthElement !== el)
+    if (widthElement !== el) {
       observer.observe(widthElement, { box: 'border-box' })
+    }
 
     return () => {
       observer.disconnect()
@@ -166,7 +160,7 @@ export function GrowOnly({
   return (
     <GrowOnlyContext.Provider value={value}>
       <div className={cn('w-full', className)} style={{ minHeight }} {...rest}>
-        <div ref={contentRef} className="w-full">
+        <div ref={contentRef} className='w-full'>
           {children}
         </div>
       </div>

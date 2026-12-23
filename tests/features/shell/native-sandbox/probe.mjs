@@ -1,173 +1,90 @@
-import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
+/* global process, console */
 import { readJobDenials } from '@cv/sidecar/shell/sandbox/denials'
-import { prepareShellLaunch } from '@cv/sidecar/shell/launch'
-import { ShellRetryAuthorization } from '@cv/sidecar/shell/sandbox/retry'
+import { prepareProbeCommand } from '@cv/sidecar/shell/sandbox/diagnostic-command'
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
-import console from 'node:console'
 import { randomUUID } from 'node:crypto'
-import {
-  copyFile,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import process from 'node:process'
-import { promisify } from 'node:util'
+import { delimiter, dirname, join, resolve } from 'node:path'
 
-import {
-  initializeBackend,
-  offlinePolicy,
-  prepareProbeCommand,
-} from './policy.mjs'
-
-const execute = promisify(execFile)
 const windows = process.platform === 'win32'
-const temporary = process.platform === 'linux'
-  ? process.env.RUNNER_TEMP || tmpdir()
-  : tmpdir()
-const workspace = await realpath(
-  await mkdtemp(join(temporary, 'corvori-sandbox-')),
-)
-const originalCwd = process.cwd()
-const samples = ['first', 'second']
-const ids = samples.map(() => randomUUID())
+process.env.CHAT_DATA_DIR = resolve('.data')
+process.env.PATH = dirname(process.execPath) + delimiter + process.env.PATH
 
-// Use fixed commands and fixture-only operands. Resolve node through a known PATH.
-async function run(command, commandId) {
-  const shell = windows ? 'cmd.exe' : '/bin/bash'
-  const { filesystem } = await offlinePolicy(workspace)
+const root = await realpath(await mkdtemp(join(tmpdir(), 'corvori-native-')))
+const workspace = join(root, 'workspace')
+const outside = join(root, 'outside')
+const home = join(root, 'home')
+// MXC builds its temporary directory from the host LOCALAPPDATA.
+const cache = windows
+  ? join(home, '.bun', 'install', 'cache')
+  : process.platform === 'darwin'
+  ? join(home, 'Library', 'Caches')
+  : join(home, '.custom-cache')
+
+async function run(command) {
   const launch = await prepareProbeCommand({
     command,
-    commandId,
+    commandId: randomUUID(),
     cwd: workspace,
-    shell,
-    filesystem,
+    shell: windows ? 'cmd.exe' : '/bin/bash',
   })
   const started = Date.now()
-  const result = await launch()
-  return {
-    status: result.status,
-    output: result.stdout.trim(),
-    diagnostic: result.stderr.trim(),
-    tag: result.tag,
-    started,
-  }
-}
-
-async function checkChildren() {
-  const results = await Promise.all(
-    samples.map((name, index) =>
-      run('node workload.mjs child ' + name + '.private', ids[index]),
-    ),
-  )
-  for (const result of results) {
-    assert.equal(result.output, 'read denied', JSON.stringify(result))
-    assert.equal(result.status, 42)
-  }
-  console.log('Protected reads denied in both child processes')
-  if (process.platform === 'darwin') {
-    for (const [index, result] of results.entries()) {
-      const expected = join(workspace, samples[index] + '.private')
-      const other = join(workspace, samples[1 - index] + '.private')
-      // Both jobs have exited. Query the log for one tag at a time so both
-      // denials are in the query window without competing log processes.
-      assert(result.tag, 'Missing job tag')
-      const denials = await readJobDenials([result.tag], result.started)
-      assert(
-        denials.some(event => event.target === expected && event.operation === 'file-read-data'),
-        'Missing job-attributed read denial for ' + expected + ': ' + JSON.stringify(denials),
-      )
-      assert(!denials.some(event => event.target === other))
-    }
-    console.log('Both read denials attributed to the correct job')
-  }
-  // A process can also handle an optional denial and exit successfully.
-  const tolerated = await run(
-    'node workload.mjs optional first.private',
-    randomUUID(),
-  )
-  assert.equal(tolerated.status, 0)
-  assert.equal(tolerated.output, 'handled')
-  const failed = await run(
-    'node workload.mjs unexplained first.private',
-    randomUUID(),
-  )
-  assert.equal(failed.status, 42)
-  assert.equal(failed.output, '')
-  assert.equal(failed.diagnostic, '')
-  assert.equal(await readFile('starts', 'utf8'), 'x')
-  console.log('Unexplained failure returned once, optional denial succeeded')
-}
-
-/** Exercise the approved host launch after the Windows backend denies the first run. */
-async function checkOutsideRetry() {
-  const server = createServer((_request, response) => response.end('fixture'))
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  try {
-    const jobId = randomUUID()
-    const command =
-      'node workload.mjs retry first.private ' + server.address().port
-    const job = {
-      cwd: workspace,
-      command,
-      shell: 'cmd.exe',
-      sessionId: jobId,
-      workspaceId: workspace,
-      revision: 1,
-    }
-    const failed = await run(command, jobId)
-    assert.equal(failed.status, 42, JSON.stringify(failed))
-    assert.equal(failed.output, 'file=false network=false')
-    const approval = new ShellRetryAuthorization(job)
-    const replay = {
-      ...job,
-      toolCallId: randomUUID(),
-      retry: { jobId },
-    }
-    approval.request(replay)
-    assert.equal(await readFile('retry-starts', 'utf8'), 'x')
-    approval.consume(replay)
-    const { file, args, cwd, env } = prepareShellLaunch(replay)
-    const { stdout } = await execute(file, args, {
-      cwd,
-      env,
-      timeout: 10000,
-    })
-    assert.equal(stdout.trim(), 'file=true network=true')
-    assert.throws(() => approval.consume(replay), /already used/)
-    assert.equal(await readFile('retry-starts', 'utf8'), 'xx')
-  } finally {
-    await new Promise((resolve) => server.close(resolve))
-  }
+  return { ...await launch(), started }
 }
 
 try {
-  process.chdir(workspace)
-  await execute('git', ['init', '--quiet'], { cwd: workspace })
-  await copyFile(join(originalCwd, 'workload.mjs'), 'workload.mjs')
-  await writeFile('.gitignore', '*.private\n')
-  const backend = await initializeBackend(await offlinePolicy(workspace))
-  console.log('Selected native backend:', backend)
-  // Created AFTER manager initialization. The next invocation must snapshot both files.
-  for (const name of samples)
-    await writeFile(name + '.private', 'fixture value')
-  const result = await run('node workload.mjs write output.txt', randomUUID())
-  assert.equal(result.status, 0, JSON.stringify(result))
-  assert.equal(await readFile('output.txt', 'utf8'), 'workspace output')
-  console.log('Ordinary workspace I/O succeeded')
-  await checkChildren()
-  if (windows) await checkOutsideRetry()
-} finally {
-  try {
-    await SandboxManager.reset()
-  } finally {
-    process.chdir(originalCwd)
-    await rm(workspace, { recursive: true, force: true })
+  process.env.HOME = home
+  process.env.USERPROFILE = home
+  process.env.XDG_CACHE_HOME = cache
+  await Promise.all([
+    mkdir(workspace),
+    mkdir(outside),
+    mkdir(cache, { recursive: true }),
+  ])
+  await writeFile(join(workspace, '.gitignore'), 'ignored/\n')
+  await writeFile(join(outside, 'sample'), 'external')
+  await symlink(outside, join(workspace, 'external'), windows ? 'junction' : 'dir')
+  await writeFile(join(workspace, 'probe.cjs'), `
+    const assert = require('node:assert/strict')
+    const fs = require('node:fs')
+    const path = require('node:path')
+    const os = require('node:os')
+    const denied = fn => assert.throws(fn, { code: /^(EACCES|EPERM|EROFS)$/ })
+    const cache = ${JSON.stringify(cache)}
+    assert.equal(os.homedir(), ${JSON.stringify(home)})
+    assert.equal(fs.readFileSync('external/sample', 'utf8'), 'external')
+    if (process.argv[2] === 'write') {
+      // Keep a single intentional denial per job for log attribution.
+      denied(() => fs.writeFileSync('external/sample', 'changed'))
+      fs.mkdirSync('ignored')
+      fs.writeFileSync('ignored/marker', 'workspace')
+      fs.writeFileSync(path.join(cache, 'marker'), 'cache')
+      fs.writeFileSync(path.join(os.tmpdir(), 'marker'), 'temporary')
+      process.exit(23)
+    }
+    denied(() => fs.writeFileSync(path.join(process.env.HOME, 'external-write'), 'outside cache'))
+    assert.equal(fs.readFileSync('ignored/marker', 'utf8'), 'workspace')
+    assert.equal(fs.readFileSync(path.join(cache, 'marker'), 'utf8'), 'cache')
+    assert.equal(fs.existsSync(path.join(os.tmpdir(), 'marker')), false)
+  `)
+  const write = await run('node probe.cjs write')
+  assert.equal(write.status, 23, JSON.stringify(write))
+  if (process.platform === 'darwin') {
+    assert(write.tag)
+    const denials = await readJobDenials([write.tag], write.started)
+    assert(
+      denials.some(event => event.target === join(outside, 'sample')),
+      JSON.stringify(denials),
+    )
   }
+  const read = await run('node probe.cjs read')
+  assert.equal(read.status, 0, JSON.stringify(read))
+  assert.equal(await readFile(join(workspace, 'ignored', 'marker'), 'utf8'), 'workspace')
+  assert.equal(await readFile(join(outside, 'sample'), 'utf8'), 'external')
+  console.log(
+    'Native write boundaries, home, cache and ignored file persistence verified',
+  )
+} finally {
+  await rm(root, { recursive: true, force: true })
 }

@@ -1,9 +1,11 @@
 import { messageFileKey } from './attachments'
+import { isPlanPresentationPart } from './utils/presented-plan'
 
 /** Identifies a displayed part across transcript projection and tool finalization. */
 export function transcriptPartKey(part: unknown): string {
   const file = messageFileKey(part)
   if (file !== undefined) return file
+  if (isPlanPresentationPart(part)) return `plan:${part.presentationId}`
   if (!part || typeof part !== 'object') return JSON.stringify(part) ?? ''
   const { type, toolCallId, text, path, jobId, sessionId } = part as Record<
     string,

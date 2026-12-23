@@ -1,12 +1,7 @@
 import type { agentModelOverrideValidator } from '@cv/convex/validators'
 import type { Infer } from 'convex/values'
 
-import type {
-  Prompt,
-  PromptItem,
-  PromptOrdering,
-  ReminderPrompt,
-} from './prompts'
+import type { Prompt, PromptItem, PromptOrdering, ReminderPrompt } from './prompts'
 import type { ContextOptions, ReasoningEffort } from './providers'
 import type { ThemeSnapshot } from './theme'
 
@@ -55,33 +50,35 @@ export type AgentSubAgents<AgentId extends string = string> = {
  * separate tables.
  */
 export type AgentMutableFields<AgentId extends string = string> =
-  PromptOrdering &
-    ContextOptions &
-    OverridableFields & {
-      /** Names of the tools the agent may call. */
-      tools?: string[]
-      description?: string
-      libraryReminderIds?: string[]
-      autoApprove?: AgentAutoApprove
-      modelOverride?: AgentModelOverride
-      subAgents?: AgentSubAgents<AgentId>
-    }
+  & PromptOrdering
+  & ContextOptions
+  & OverridableFields
+  & {
+    /** Names of the tools the agent may call. */
+    tools?: string[]
+    memoriesEnabled?: boolean
+    description?: string
+    libraryReminderIds?: string[]
+    autoApprove?: AgentAutoApprove
+    modelOverride?: AgentModelOverride
+    subAgents?: AgentSubAgents<AgentId>
+  }
 
-export type CreateAgentArgs<AgentId extends string = string> = Partial<
-  AgentMutableFields<AgentId>
-> & {
-  name: string
-  prompts?: PromptItem[]
-  reminderPrompts?: ReminderPrompt[]
-  compactionPrompts?: Prompt[]
-  impersonationPrompts?: Prompt[]
-}
+export type CreateAgentArgs<AgentId extends string = string> =
+  & Partial<AgentMutableFields<AgentId>>
+  & {
+    name: string
+    prompts?: PromptItem[]
+    reminderPrompts?: ReminderPrompt[]
+    compactionPrompts?: Prompt[]
+    impersonationPrompts?: Prompt[]
+  }
 
-export type UpdateAgentArgs<AgentId extends string = string> = Partial<
-  AgentMutableFields<AgentId>
-> & {
-  agentId: AgentId
-  name?: string
-  /** Field names to clear and inherit. */
-  unset?: (keyof AgentMutableFields<AgentId>)[]
-}
+export type UpdateAgentArgs<AgentId extends string = string> =
+  & Partial<AgentMutableFields<AgentId>>
+  & {
+    agentId: AgentId
+    name?: string
+    /** Field names to clear and inherit. */
+    unset?: (keyof AgentMutableFields<AgentId>)[]
+  }

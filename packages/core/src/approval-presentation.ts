@@ -1,5 +1,5 @@
 import { mcpExecutionAlias } from './mcp-tool-selection'
-import { shellRetry } from './shell/retry'
+import { requestsHostShell } from './shell/access-request'
 import * as ToolNames from './tool-names'
 import type { RememberScope } from './types/tools'
 
@@ -9,58 +9,44 @@ export type ApprovalHold =
   | 'plan'
   | 'paths'
   | 'analysis'
-  | 'sandbox'
-  | 'retry'
+  | 'host'
   | null
 
 export const HOLD_HINTS: Record<NonNullable<ApprovalHold>, string> = {
-  sandbox: 'The sandbox could not verify this launch.',
-  retry: 'This command requires broader system access in order to run.',
+  host: 'Allowing this command will run it outside the sandbox.',
   forbidden: 'This command is trying to access a forbidden path.',
   plan: 'Plan mode requires read-only operations.',
-  paths: 'This accesses git-ignored files or paths outside the workspace.',
+  paths: 'This requests permission to change files outside the workspace.',
   analysis: "This command's file paths cannot be automatically verified.",
 }
 
-type RememberOption = { remember: RememberScope; label: string }
+export const APPROVAL_ACTION_LABELS = {
+  once: 'Allow once',
+  session: 'Allow for session',
+  decline: 'Decline',
+  stop: 'Stop turn',
+} as const
 
-/** Selects the remember scope only when it can remove the current approval hold. */
-export function approvalRememberOption(
-  hold: ApprovalHold,
-  label: string | null,
-): RememberOption | undefined {
-  if (hold === 'paths') {
-    return {
-      remember: 'paths',
-      label: 'Allow access and edits to these paths for this session',
-    }
-  }
-  if (hold === null && label) return { remember: 'patterns', label }
+export type ApprovalGrantDetails = {
+  description: string
+  values?: string[]
 }
 
-/** Describes plan transitions consistently across approval surfaces. */
-export const PLAN_APPROVALS: Record<string, PlanApprovalMeta> = {
-  [ToolNames.EXIT_PLAN_MODE_TOOL_NAME]: {
-    heading: 'The agent wants to start implementing the plan.',
-    approveLabel: 'Approve plan',
-    denyLabel: 'Keep planning',
-    denyAborts: true,
-  },
-  [ToolNames.ENTER_PLAN_MODE_TOOL_NAME]: {
-    heading: 'The agent wants to plan before making changes.',
-    approveLabel: 'Enter plan mode',
-    denyLabel: 'Decline',
-  },
+export type ApprovalRememberOption = {
+  remember: RememberScope
+  details: ApprovalGrantDetails
 }
 
-export type PlanApprovalMeta = {
-  heading: string
-  approveLabel: string
-  denyLabel: string
-  denyAborts?: boolean
+/** Normalizes the legacy tool description before strict input validation. */
+export function normalizeToolDescription(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input
+  if (!('description' in input) || 'desc' in input) return input
+
+  const { description, ...fields } = input
+  return { ...fields, desc: description }
 }
 
-/** Reads a nonblank tool description, including the legacy shell field. */
+/** Reads a nonblank tool description, including the legacy field. */
 export function getDescription(
   input: unknown,
   field: 'desc' | 'description' = 'desc',
@@ -91,14 +77,16 @@ export function summarizeInput(toolName: string, input: unknown): string {
 }
 
 /** Describes one approval without exposing file contents in notifications. */
-export function approvalSummary(toolName: string, input: unknown): string {
-  const plan = PLAN_APPROVALS[toolName]
-  if (plan) return plan.heading
-  const retry = toolName === ToolNames.SHELL_TOOL_NAME ? shellRetry(input) : undefined
-  if (retry) {
-    return `${retry.label} · Job ${retry.jobId}. ${HOLD_HINTS.retry} Agent’s reason: ${
-      getDescription(input) ?? ''
-    }`
+export function approvalSummary(
+  toolName: string,
+  input: unknown,
+  resolvedCwd?: string,
+): string {
+  if (toolName === ToolNames.SHELL_TOOL_NAME && requestsHostShell(input)) {
+    const command = getCommand(input)
+    const reason = getDescription(input)
+    return ['Run outside the sandbox', command, resolvedCwd, reason]
+      .filter(Boolean).join(' · ')
   }
   if (toolName === ToolNames.SHELL_TOOL_NAME) {
     return getDescription(input) ?? 'Run a shell command'

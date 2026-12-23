@@ -1,10 +1,11 @@
+import { literalLines } from '@/lib/tiptap/lines'
 import {
   leafText,
-  serializeBlocksToMarkdown,
+  serializeDocumentToMarkdown,
   setEditorMarkdown,
 } from '@/lib/tiptap/serialize'
 import { SHELL_PREFIX, parseShellCommand } from '@cv/core/shell/command'
-import { Fragment, type Node, type Schema, Slice } from '@tiptap/pm/model'
+import { type Node, Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 
 /** Reads a shell invocation, including its prefix, from a leading paragraph. */
@@ -19,7 +20,7 @@ export function composerShellText(doc: Node): string | null {
 /** Preserves the shell source when sending messages. */
 export function serializeComposerContent(editor: Editor): string {
   return (
-    composerShellText(editor.state.doc) ?? serializeBlocksToMarkdown(editor)
+    composerShellText(editor.state.doc) ?? serializeDocumentToMarkdown(editor)
   )
 }
 
@@ -31,12 +32,8 @@ export function setComposerContent(editor: Editor, content: string): void {
   }
 
   const { schema } = editor
-  const paragraph = schema.nodes.paragraph.create(
-    null,
-    literalLines(schema, content),
-  )
-  const doc = schema.topNodeType.create(null, paragraph)
-  editor.chain().setMeta('preventAutolink', true).setContent(doc).run()
+  const doc = schema.topNodeType.create(null, literalLines(schema, content))
+  editor.chain().setMeta('preventAutolink', true).setMeta('literalSource', true).setContent(doc).run()
 }
 
 /** Inserts clipboard text literally if the resulting message is a shell command. */
@@ -52,21 +49,10 @@ export function pasteComposerShellText(editor: Editor, text: string): boolean {
     return false
   }
 
-  const slice = new Slice(literalLines(schema, text), 0, 0)
+  const slice = new Slice(literalLines(schema, text), 1, 1)
   const tr = editor.state.tr.replaceSelection(slice)
   if (!tr.docChanged || composerShellText(tr.doc) === null) return false
 
-  editor.view.dispatch(tr.setMeta('preventAutolink', true).scrollIntoView())
+  editor.view.dispatch(tr.setMeta('preventAutolink', true).setMeta('literalSource', true).scrollIntoView())
   return true
-}
-
-/** Converts clipboard line breaks to editable breaks while keeping other text. */
-function literalLines(schema: Schema, text: string): Fragment {
-  const lines = text.split(/\r\n?|\n/)
-  const nodes: Node[] = []
-  lines.forEach((line, index) => {
-    if (index > 0) nodes.push(schema.nodes.hardBreak.create())
-    if (line) nodes.push(schema.text(line))
-  })
-  return Fragment.fromArray(nodes)
 }

@@ -1,29 +1,20 @@
 import { useMathMode } from '@/hooks/chat'
 import { normalizeMathDelimiters } from '@/lib/markdown/helpers'
-import {
-  MentionDecoration,
-  QuotedTextDecoration,
-  setEditorMathMode,
-} from '@/lib/tiptap/decorations'
-import { ParagraphLines } from '@/lib/tiptap/decorations/paragraph-lines'
-import {
-  collectSourceSpans,
-  sourceDelimiterRanges,
-} from '@/lib/tiptap/inline-source'
-import { editorKit } from '@/lib/tiptap/kit'
-import { pasteTextLines } from '@/lib/tiptap/paste'
-import { serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
+import { MentionDecoration, QuotedTextDecoration, setEditorMathMode } from '@/lib/tiptap/decorations'
+import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
+import { readMarkdownDocument, serializeDocumentToMarkdown } from '@/lib/tiptap/serialize'
 import { cn } from '@/lib/utils'
 import type { Node } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
-import { EditorContent, useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/react'
-import { useEffect, useRef } from 'react'
+import { EditorContent, useEditor } from '@tiptap/react'
+import { useCallback, useEffect, useRef } from 'react'
 
-import { ExitFinalBlock } from './exit-final-block'
+import { normalizeSelectionText } from '../message-edit-selection'
 import { KeepCaretVisible } from './keep-caret-visible'
 import { EditorContextMenu } from './menu/editor-context-menu'
 import type { EditCaret, PendingSelection } from './message-edit-context'
+import { buildTextPositions } from './text-positions'
 
 export type RichTextEditorProps = {
   initialMarkdown: string
@@ -55,49 +46,35 @@ export function InlineEditor({
   handlePaste,
 }: RichTextEditorProps) {
   const mathMode = useMathMode()
-  const content =
-    mathMode === 'off'
-      ? initialMarkdown
-      : normalizeMathDelimiters(initialMarkdown)
+  const content = mathMode === 'off'
+    ? initialMarkdown
+    : normalizeMathDelimiters(initialMarkdown)
   const editorRef = useRef<Editor | null>(null)
   const initialDocumentRef = useRef<Node | null>(null)
   const initialMarkdownRef = useRef(initialMarkdown)
-  const onChangeRef = useRef(onChange)
-  const onSaveRef = useRef(onSave)
-  const handleKeyDownRef = useRef(handleKeyDown)
-  const handlePasteRef = useRef(handlePaste)
-
-  useEffect(() => {
-    onChangeRef.current = onChange
-    onSaveRef.current = onSave
-    handleKeyDownRef.current = handleKeyDown
-    handlePasteRef.current = handlePaste
-  })
-
-  function publishDraft(editor: Editor) {
-    const unchanged = initialDocumentRef.current?.eq(editor.state.doc)
-    onChangeRef.current(
+  const publishDraft = useCallback((editor: Editor) => {
+    const unchanged = initialDocumentRef.current?.eq(readMarkdownDocument(editor))
+    onChange(
       unchanged
         ? initialMarkdownRef.current
         : serializeDocumentToMarkdown(editor),
     )
-  }
+  }, [onChange])
+
+  const sharedProps = markdownEditorProps({
+    attributes: { class: cn('chat-markdown', editorClassName) },
+    handleKeyDown,
+    handlePaste,
+  })
 
   const editor = useEditor({
-    extensions: [
-      ...editorKit({
-        math: mathMode,
-        tables: true,
-        sourceLinks: true,
-        trailingLines: false,
-        placeholder,
-      }),
-      ParagraphLines,
-      ExitFinalBlock,
-      KeepCaretVisible,
-      QuotedTextDecoration,
-      MentionDecoration,
-    ],
+    extensions: editorKit({
+      math: mathMode,
+      tables: true,
+      trailingLines: false,
+      placeholder,
+      extraExtensions: [KeepCaretVisible, QuotedTextDecoration, MentionDecoration],
+    }),
     content,
     contentType: 'markdown',
     immediatelyRender: false,
@@ -105,34 +82,22 @@ export function InlineEditor({
       publishDraft(e)
     },
     editorProps: {
-      attributes: {
-        'data-slot': 'editor',
-        class: cn('chat-markdown', editorClassName),
-      },
-      handleKeyDown: (view, event) => {
-        if (
-          onSaveRef.current &&
-          event.key.toLowerCase() === 's' &&
-          (event.metaKey || event.ctrlKey)
-        ) {
-          event.preventDefault()
-          if (editorRef.current) publishDraft(editorRef.current)
-          onSaveRef.current()
-          return true
-        }
-        return handleKeyDownRef.current?.(view, event) ?? false
-      },
-      handlePaste: (view, event) => {
-        if (handlePasteRef.current?.(view, event)) return true
-        const current = editorRef.current
-        return current ? pasteTextLines(current, event) : false
+      ...sharedProps,
+      handleKeyDown(view, event) {
+        const save = event.key.toLowerCase() === 's' && !event.shiftKey
+          && (event.metaKey || event.ctrlKey)
+        if (!onSave || !save) return sharedProps.handleKeyDown?.(view, event) ?? false
+        event.preventDefault()
+        if (editorRef.current) publishDraft(editorRef.current)
+        onSave()
+        return true
       },
     },
   })
 
   useEffect(() => {
     editorRef.current = editor
-    initialDocumentRef.current = editor?.state.doc ?? null
+    initialDocumentRef.current = editor ? readMarkdownDocument(editor) : null
     return () => {
       if (editorRef.current === editor) editorRef.current = null
     }
@@ -165,42 +130,6 @@ function restoreEditSelection(editor: Editor, selection: PendingSelection) {
   if (caret && placeEditCaret(editor, caret)) return
   if (caretOffset != null && placeCaret(editor, caretOffset)) return
   editor.commands.selectAll()
-}
-
-/**
- * Maps each non-whitespace character of the doc to its ProseMirror position,
- * applying the same normalization the rendered markdown uses.
- */
-function buildTextPositions(editor: Editor): {
-  docText: string
-  posMap: number[]
-} {
-  const { doc } = editor.state
-  const spans = editor.markdown ? collectSourceSpans(doc, editor.markdown) : []
-  const hiddenPositions = new Set<number>()
-  for (const range of sourceDelimiterRanges(spans)) {
-    for (let pos = range.from; pos < range.to; pos++) hiddenPositions.add(pos)
-  }
-  let docText = ''
-  const posMap: number[] = []
-
-  doc.descendants((node, pos) => {
-    if (node.isText && node.text) {
-      for (let i = 0; i < node.text.length; i++) {
-        const char = node.text[i]
-        if (!/\s/.test(char) && !hiddenPositions.has(pos + i)) {
-          let normChar = char
-          // Undo smart quoting from the markdown renderer
-          if (char === '\u2018' || char === '\u2019') normChar = "'"
-          else if (char === '\u201C' || char === '\u201D') normChar = '"'
-          docText += normChar
-          posMap.push(pos + i)
-        }
-      }
-    }
-  })
-
-  return { docText, posMap }
 }
 
 function placeCaret(editor: Editor, caretOffset: number): boolean {
@@ -248,13 +177,7 @@ function findAndSelect(
   occurrenceIndex: number,
 ): boolean {
   if (!text) return false
-  const normalize = (s: string) =>
-    s
-      .replace(/\s+/g, '')
-      .replace(/[\u2018\u2019]/g, "'")
-      .replace(/[\u201C\u201D]/g, '"')
-
-  const strippedText = normalize(text)
+  const strippedText = normalizeSelectionText(text)
   if (!strippedText) return false
 
   const { docText, posMap } = buildTextPositions(editor)

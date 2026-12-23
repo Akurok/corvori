@@ -356,6 +356,12 @@ function prepareItem(scope: PromptScope, item: PromptItem): PromptItem {
   if (!isPrompt(item) && scope !== 'own') {
     error('Only agent prompts can contain markers', 400)
   }
+  if (scope === 'reword' && isPrompt(item)) {
+    const name = item.name.trim()
+    const content = item.content.trim()
+    if (!name || !content) error('A title and prompt are required', 400)
+    item = normalizeOperationPrompt({ ...item, name, content, role: 'user' })
+  }
   assertItemWithinCaps(item)
   return isPrompt(item) && (scope === 'compaction' || scope === 'impersonation')
     ? normalizeOperationPrompt(item)

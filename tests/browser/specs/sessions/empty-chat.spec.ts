@@ -43,8 +43,22 @@ test('shows the unrestricted-access toggle before creating a chat without a work
   await page.goto('/?fixture=empty-chat')
   const ask = page.getByRole('button', { name: /allow unrestricted access/ })
   const unrestricted = page.getByRole('button', { name: /require approvals/ })
+  await ask.evaluate((button) => {
+    const observer = new MutationObserver(() => {
+      const ripple = button.querySelector(':scope > span')
+      if (!ripple) return
+      observer.disconnect()
+      const { transform } = getComputedStyle(ripple)
+      const scale = new DOMMatrixReadOnly(transform).a
+      button.setAttribute('data-ripple-start-scale', String(scale))
+    })
+    observer.observe(button, { childList: true })
+  })
+
   await ask.click()
   await expect(unrestricted).toHaveAttribute('aria-pressed', 'true')
+  const scale = await unrestricted.getAttribute('data-ripple-start-scale')
+  expect(Number.parseFloat(scale ?? '')).toBeLessThan(1)
   await unrestricted.click()
   await expect(ask).toHaveAttribute('aria-pressed', 'false')
 })
@@ -440,8 +454,27 @@ test('creates an empty session with the selected settings and carries its unsent
   await page.goBack()
   await expect(page).toHaveURL(/folder=workspace&failCreate$/)
   await expect(editor).toHaveText('')
+  await editor.fill('Separate new-session draft')
   await page.goForward()
   await expect(editor).toHaveText('Keep this as a draft')
+  await page.goBack()
+  await expect(editor).toHaveText('Separate new-session draft')
+})
+
+test('carries plan mode into the first turn of a standalone chat', async ({ page }) => {
+  await page.goto('/?fixture=empty-chat&createSession')
+  const planIndicator = page.getByRole('button', { name: 'Disable plan mode' })
+  await page.getByRole('button', { name: 'Make a plan' }).click()
+  await expect(planIndicator).toBeVisible()
+  const editor = page.locator('[data-slot="editor"]')
+  await editor.fill('Help me plan a garden.')
+  await editor.press('Enter')
+
+  await expect(page.getByLabel('Opening message')).toHaveText('Help me plan a garden.')
+  const calls = JSON.parse(await page.getByLabel('Session create calls').innerText())
+  expect(calls).toHaveLength(1)
+  expect(calls[0].args).toMatchObject({ mode: 'plan' })
+  expect(calls[0].args).not.toHaveProperty('folderId')
 })
 
 test('confirms attachment embedding before creating a session and hands off the choice', async ({ page }) => {
@@ -652,4 +685,25 @@ test('welcome and expanded agent cards fit narrow and short viewports', async ({
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true)
+})
+
+test('short mobile welcome keeps its content within the scrollable area', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/?fixture=empty-chat')
+  const chooseAgent = page.getByRole('button', { name: 'Choose another agent' })
+  const lastStarter = page.getByRole('button', { name: 'Make a plan' })
+  await expect(chooseAgent).toBeVisible()
+  const scroller = page.locator('[data-slot="chat-layout"] .overflow-y-auto').first()
+  expect((await scroller.boundingBox())!.y).toBeGreaterThanOrEqual(72)
+
+  const initialTop = (await chooseAgent.boundingBox())!.y
+  await scroller.evaluate((element, offset) => {
+    element.scrollTop += offset
+  }, initialTop - 30)
+  await chooseAgent.scrollIntoViewIfNeeded()
+  const top = await chooseAgent.boundingBox()
+  expect(top!.y).toBeGreaterThanOrEqual(72)
+
+  await lastStarter.scrollIntoViewIfNeeded()
+  await expect(lastStarter).toBeInViewport()
 })

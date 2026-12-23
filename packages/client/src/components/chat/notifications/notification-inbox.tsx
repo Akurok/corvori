@@ -4,9 +4,8 @@ import {
   isPendingNotification,
 } from '@/lib/chat/notification-ui'
 import { cn } from '@/lib/utils'
-import { BellIcon, BroomIcon, MailOpenIcon } from 'lucide-react'
+import { BellIcon, BroomIcon, MailOpenIcon } from '@/components/ui/icons'
 
-import { NotificationApprovalActions } from './notification-approval-actions'
 import { NotificationAvatar } from './notification-avatar'
 import { NotificationMessage } from './notification-message'
 import { useNotifications } from './notification-provider'
@@ -175,7 +174,7 @@ function NotificationRow({
   notification: NotificationItem
   unread: boolean
 }) {
-  const { openSession, markRead, respondApproval } = useNotifications()
+  const { openSession, markRead } = useNotifications()
 
   return (
     <div
@@ -197,14 +196,6 @@ function NotificationRow({
           inbox
         />
       </div>
-      {notification.approvalActions.length > 0 && (
-        <div className="order-last w-full px-2 pb-2 pl-12">
-          <NotificationApprovalActions
-            options={notification.approvalActions}
-            onRespond={(action) => respondApproval(notification, action)}
-          />
-        </div>
-      )}
       {unread && !isPendingNotification(notification) && (
         <RippleButton
           variant="stealth"

@@ -1,4 +1,3 @@
-import { isWholeHtml } from '@/lib/markdown/html-scan'
 import type { JSONContent, MarkdownToken } from '@tiptap/core'
 import type { MarkdownManager } from '@tiptap/markdown'
 
@@ -13,7 +12,7 @@ const LINE_MARKS = new Set(['em', 'strong', 'del'])
 export function keepMarksOnOneLine(target: MarkdownManager): void {
   const parser = target as unknown as InlineParser
   const parseInlineTokens = parser.parseInlineTokens
-  parser.parseInlineTokens = function (tokens) {
+  parser.parseInlineTokens = function(tokens) {
     const lines = tokens.flatMap((token) => {
       if (!LINE_MARKS.has(token.type ?? '') || !token.raw?.includes('\n')) {
         return [token]
@@ -29,54 +28,50 @@ export function keepMarksOnOneLine(target: MarkdownManager): void {
   }
 }
 
-/** Represents paragraph separators as real blank lines the caret can occupy. */
-export function editableMarkdownLines(
-  doc: JSONContent,
-  collapseBlocks: boolean,
-): JSONContent {
-  return { ...doc, content: joinParagraphs(doc.content ?? [], collapseBlocks) }
+const normalizedDocs = new WeakSet<JSONContent>()
+
+/** Splits legacy prose breaks without changing marks or the first paragraph ID. */
+export function normalizeParagraphLines(doc: JSONContent): JSONContent
+export function normalizeParagraphLines(doc?: JSONContent): JSONContent | undefined
+export function normalizeParagraphLines(doc?: JSONContent): JSONContent | undefined {
+  if (!doc) return doc
+  if (normalizedDocs.has(doc)) return doc
+  const normalized = normalizeBlock(doc)[0]
+  normalizedDocs.add(normalized)
+  return normalized
 }
 
-/** Joins adjacent prose paragraphs with their double newline markdown separator. */
-function joinParagraphs(
-  nodes: JSONContent[],
-  collapseBlocks: boolean,
-): JSONContent[] {
-  const result: JSONContent[] = []
-  for (const node of nodes) {
-    const previous = result.at(-1)
-    if (!isProse(node)) {
-      result.push(node)
-    } else if (previous && isProse(previous)) {
-      previous.content = [
-        ...(previous.content ?? []),
-        { type: 'hardBreak' },
-        ...(!collapseBlocks ? [{ type: 'hardBreak' }] : []),
-        ...explicitBreaks(node.content ?? []),
-      ]
+function normalizeBlock(node: JSONContent): JSONContent[] {
+  if (!node.content) return [node]
+  if (node.type !== 'paragraph') {
+    let changed = false
+    const content: JSONContent[] = []
+    for (const child of node.content) {
+      const next = normalizeBlock(child)
+      if (next.length !== 1 || next[0] !== child) changed = true
+      content.push(...next)
+    }
+    return changed ? [{ ...node, content }] : [node]
+  }
+
+  const lines: JSONContent[][] = [[]]
+  for (const child of node.content) {
+    if (child.type === 'hardBreak') {
+      lines.push([])
+    } else if (child.type === 'text' && child.text) {
+      child.text.split(/\r\n?|\n/).forEach((text, index) => {
+        if (index) lines.push([])
+        if (text) lines.at(-1)!.push({ ...child, text })
+      })
     } else {
-      result.push({ ...node, content: explicitBreaks(node.content ?? []) })
+      lines.at(-1)!.push(child)
     }
   }
-  return result
-}
 
-/** Leaves standalone HTML previews in their own block. */
-function isProse(node: JSONContent): boolean {
-  if (node.type !== 'paragraph') return false
-  const text = (node.content ?? []).map((child) => child.text ?? '\n').join('')
-  return !isWholeHtml(text)
-}
-
-/** Gives parsed newlines the same document representation as pressing Enter. */
-function explicitBreaks(nodes: JSONContent[]): JSONContent[] {
-  return nodes.flatMap((node) => {
-    if (node.type !== 'text' || !node.text?.includes('\n')) return [node]
-    return node.text
-      .split('\n')
-      .flatMap((text, index) => [
-        ...(index ? [{ type: 'hardBreak' }] : []),
-        ...(text ? [{ ...node, text }] : []),
-      ])
-  })
+  if (lines.length === 1) return [node]
+  return lines.map((content, index) => ({
+    ...node,
+    ...(index > 0 && node.attrs?.uid && { attrs: { ...node.attrs, uid: null } }),
+    content,
+  }))
 }

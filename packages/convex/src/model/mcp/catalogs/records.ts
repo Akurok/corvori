@@ -4,28 +4,16 @@ import type { MutationCtx, QueryCtx } from '@cv/convex/_generated/server'
 import { error } from '@cv/convex/errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '@cv/convex/functions'
 import { minRole } from '@cv/convex/lib/roles'
-import type {
-  McpCatalogActiveArgs,
-  McpCatalogActiveFailureArgs,
-  McpCatalogAppendArgs,
-  McpCatalogBeginArgs,
-  McpCatalogFailureArgs,
-  McpCatalogIdArgs,
-  McpCatalogPageArgs,
-  McpCatalogPublishArgs,
-} from '@cv/convex/validators/mcpCatalogs'
+import type { McpCatalogActiveArgs, McpCatalogActiveFailureArgs, McpCatalogAppendArgs, McpCatalogBeginArgs, McpCatalogFailureArgs, McpCatalogIdArgs, McpCatalogPageArgs, McpCatalogPublishArgs } from '@cv/convex/validators/mcpCatalogs'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import { MAX_MCP_STDERR_CHARS } from '@cv/core/types/mcp'
-import {
-  MAX_MCP_CATALOG_BYTES,
-  MAX_MCP_CATALOG_TOOLS,
-} from '@cv/core/types/mcp-catalog'
+import { MAX_MCP_CATALOG_BYTES, MAX_MCP_CATALOG_TOOLS } from '@cv/core/types/mcp-catalog'
 
 import { launchConnection } from '../launch'
 import { assertUniquePublishedNames } from '../nameConflicts'
 import { revokeRestrictedTargets } from '../policyRevocation'
-import { isAuthorized, runtimeScope } from '../runtime'
-import { available } from './access'
+import { isAuthorized } from '../runtime'
+import { activeRuntimesFromRows, available, listSessionRuntimes } from './access'
 import { hasPins } from './pins'
 
 /** Reports automatic refresh failures without changing the published revision. */
@@ -51,10 +39,12 @@ export async function ownedServer(
   serverId: Id<'mcpServers'>,
 ) {
   const server = await ctx.db.get(serverId)
-  if (!server || server.ownerId !== ctx.userId)
+  if (!server || server.ownerId !== ctx.userId) {
     error('MCP server not found', 404)
-  if (server.transport === 'stdio' && !minRole(ctx.role, 'admin'))
+  }
+  if (server.transport === 'stdio' && !minRole(ctx.role, 'admin')) {
     error('Forbidden', 403)
+  }
   return server
 }
 
@@ -119,8 +109,9 @@ export async function launch(ctx: QueryCtx, args: McpCatalogIdArgs) {
   const server = (await ctx.db.get(catalog.serverId))!
   if (server.toolkitId && !catalog.runtimeId) {
     const owner = await ctx.db.get(server.ownerId)
-    if (!server.enabled || !minRole(owner?.role, 'admin'))
+    if (!server.enabled || !minRole(owner?.role, 'admin')) {
       error('Toolkit connection check was revoked', 403)
+    }
   }
   return launchConnection(ctx, server, {
     allowWorkspaceTemplate: !!catalog.runtimeId,
@@ -130,16 +121,20 @@ export async function launch(ctx: QueryCtx, args: McpCatalogIdArgs) {
 async function staging(ctx: QueryCtx, id: Id<'mcpCatalogs'>) {
   const catalog = await ctx.db.get(id)
 
-  if (!catalog || catalog.state !== 'staging')
+  if (!catalog || catalog.state !== 'staging') {
     error('MCP catalog refresh is no longer active', 409)
-  if (Date.now() - catalog.createdAt > 30 * 60_000)
+  }
+  if (Date.now() - catalog.createdAt > 30 * 60_000) {
     error('MCP catalog refresh expired', 409)
+  }
 
   const server = await ctx.db.get(catalog.serverId)
-  if (!server || server.pendingCatalogId !== id)
+  if (!server || server.pendingCatalogId !== id) {
     error('MCP catalog refresh was superseded', 409)
-  if ((server.revision ?? 0) !== catalog.configRevision)
+  }
+  if ((server.revision ?? 0) !== catalog.configRevision) {
     error('MCP configuration changed during discovery', 409)
+  }
 
   return catalog
 }
@@ -154,14 +149,12 @@ export async function append(ctx: MutationCtx, args: McpCatalogAppendArgs) {
   for (const tool of args.tools) {
     const previous = await ctx.db
       .query('mcpCatalogTools')
-      .withIndex('by_catalogId_order', (q) =>
-        q.eq('catalogId', catalog._id).eq('order', tool.order),
-      )
+      .withIndex('by_catalogId_order',
+        (q) => q.eq('catalogId', catalog._id).eq('order', tool.order))
       .unique()
     if (previous) {
-      const pageIdentityChanged =
-        previous.definitionRef !== tool.definitionRef ||
-        previous.name !== tool.name
+      const pageIdentityChanged = previous.definitionRef !== tool.definitionRef
+        || previous.name !== tool.name
       if (pageIdentityChanged) error('MCP catalog page identity changed', 409)
       continue
     }
@@ -169,17 +162,17 @@ export async function append(ctx: MutationCtx, args: McpCatalogAppendArgs) {
     if (tool.order !== count) error('MCP catalog page is out of sequence', 409)
     const duplicate = await ctx.db
       .query('mcpCatalogTools')
-      .withIndex('by_catalogId_name', (q) =>
-        q.eq('catalogId', catalog._id).eq('name', tool.name),
-      )
+      .withIndex('by_catalogId_name',
+        (q) => q.eq('catalogId', catalog._id).eq('name', tool.name))
       .unique()
     if (duplicate) error('Duplicate MCP tool name', 400)
 
     count++
     bytes += tool.bytes
 
-    if (count > MAX_MCP_CATALOG_TOOLS || bytes > MAX_MCP_CATALOG_BYTES)
+    if (count > MAX_MCP_CATALOG_TOOLS || bytes > MAX_MCP_CATALOG_BYTES) {
       error('MCP catalog capacity exceeded', 413)
+    }
 
     await ctx.db.insert('mcpCatalogTools', {
       ...tool,
@@ -192,11 +185,12 @@ export async function append(ctx: MutationCtx, args: McpCatalogAppendArgs) {
     .withIndex('by_ownerId', (q) => q.eq('ownerId', catalog.ownerId))
     .collect()
 
-  const retainedBytes =
-    retained.reduce((sum, row) => sum + row.bytes, 0) - catalog.bytes + bytes
+  const retainedBytes = retained.reduce((sum, row) => sum + row.bytes, 0) - catalog.bytes
+    + bytes
 
-  if (retainedBytes > 256 * 1024 * 1024)
+  if (retainedBytes > 256 * 1024 * 1024) {
     error('MCP retained definition storage capacity reached', 413)
+  }
 
   await ctx.db.patch(catalog._id, { count, bytes })
 }
@@ -211,9 +205,8 @@ export async function publish(ctx: MutationCtx, args: McpCatalogPublishArgs) {
     ? await ctx.db.get(catalog.previousId)
     : null
 
-  const unchangedDefinitions =
-    previous?.fingerprint === args.fingerprint &&
-    previous.configRevision === catalog.configRevision
+  const unchangedDefinitions = previous?.fingerprint === args.fingerprint
+    && previous.configRevision === catalog.configRevision
 
   const servers = await ctx.db
     .query('mcpServers')
@@ -277,8 +270,8 @@ export async function fail(ctx: MutationCtx, args: McpCatalogFailureArgs) {
 /** Reads bounded catalog summaries; complete definitions use storage references. */
 export async function page(ctx: AuthQueryCtx, args: McpCatalogPageArgs) {
   const server = await ownedServer(ctx, args.serverId)
-  const cursorRevisionChanged =
-    args.paginationOpts.cursor && args.catalogId !== server.catalogId
+  const cursorRevisionChanged = args.paginationOpts.cursor
+    && args.catalogId !== server.catalogId
 
   if (!server.catalogId || cursorRevisionChanged) {
     return {
@@ -297,9 +290,7 @@ export async function page(ctx: AuthQueryCtx, args: McpCatalogPageArgs) {
   }
   const result = await ctx.db
     .query('mcpCatalogTools')
-    .withIndex('by_catalogId_order', (q) =>
-      q.eq('catalogId', server.catalogId!),
-    )
+    .withIndex('by_catalogId_order', (q) => q.eq('catalogId', server.catalogId!))
     .paginate(paginationOpts)
 
   return {
@@ -319,8 +310,8 @@ export async function definitionUrl(
   const tool = await ctx.db.get(args.toolId)
   if (!tool) return null
 
-  const currentTarget =
-    tool.serverId === server._id && tool.catalogId === server.catalogId
+  const currentTarget = tool.serverId === server._id
+    && tool.catalogId === server.catalogId
   if (!currentTarget) return null
 
   return ctx.storage.getUrl(tool.definitionRef)
@@ -368,9 +359,7 @@ export async function catalogRows(ctx: QueryCtx, server: Doc<'mcpServers'>) {
   if (!server.catalogId) return []
   return ctx.db
     .query('mcpCatalogTools')
-    .withIndex('by_catalogId_order', (q) =>
-      q.eq('catalogId', server.catalogId!),
-    )
+    .withIndex('by_catalogId_order', (q) => q.eq('catalogId', server.catalogId!))
     .collect()
 }
 
@@ -385,25 +374,8 @@ export async function references(ctx: QueryCtx, args: McpCatalogIdArgs) {
 
 export async function activeRuntimes(ctx: QueryCtx, args: StreamExecutionArgs) {
   const { stream, servers } = await available(ctx, args)
-  const rows = await ctx.db
-    .query('mcpRuntimes')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', stream.sessionId))
-    .collect()
-
-  return rows
-    .filter(
-      (row) =>
-        row.agentId === stream.agentId &&
-        row.state === 'connected' &&
-        servers.some((server) => server.id === row.serverKey),
-    )
-    .map((row) => ({
-      scope: runtimeScope(row),
-      initialization: row.initialization,
-      bootId: row.bootId,
-      generation: row.generation,
-      serverId: servers.find((server) => server.id === row.serverKey)!.recordId,
-    }))
+  const rows = await listSessionRuntimes(ctx, stream.sessionId, stream.agentId)
+  return activeRuntimesFromRows(rows, servers)
 }
 
 /** Schedules a stale active catalog refresh only at an authorized provider boundary. */
@@ -425,8 +397,7 @@ export async function beginActive(
       q
         .eq('sessionId', stream.sessionId)
         .eq('agentId', stream.agentId)
-        .eq('serverKey', server.key),
-    )
+        .eq('serverKey', server.key))
     .unique()
 
   if (!runtime) return
@@ -441,8 +412,9 @@ export async function beginActive(
     runtimeId: runtime._id,
     runtimeKey: runtime.key,
   })
-  if (args.immediate)
+  if (args.immediate) {
     return { catalogId, runtimeId: runtime._id, key: runtime.key }
+  }
   await ctx.scheduler.runAfter(0, internal.actions.mcpCatalogs._refreshActive, {
     catalogId,
     runtimeId: runtime._id,
@@ -456,12 +428,15 @@ async function assertRuntimeCurrent(
 ) {
   if (catalog.runtimeId) {
     const runtime = await ctx.db.get(catalog.runtimeId)
-    if (!runtime || runtime.key !== catalog.runtimeKey)
+    if (!runtime || runtime.key !== catalog.runtimeKey) {
       error('MCP catalog runtime was replaced', 409)
-    if (runtime.state !== 'connected')
+    }
+    if (runtime.state !== 'connected') {
       error('MCP catalog runtime was replaced', 409)
-    if (!(await isAuthorized(ctx, runtime)))
+    }
+    if (!(await isAuthorized(ctx, runtime))) {
       error('MCP catalog runtime was revoked', 403)
+    }
   }
 }
 
@@ -472,6 +447,7 @@ function assertActiveCapacity(
   const otherCount = servers
     .filter((server) => server._id !== catalog.serverId)
     .reduce((sum, server) => sum + (server.catalogCount ?? 0), 0)
-  if (otherCount + catalog.count > 5_000)
+  if (otherCount + catalog.count > 5_000) {
     error('MCP active catalog capacity reached for this owner', 413)
+  }
 }

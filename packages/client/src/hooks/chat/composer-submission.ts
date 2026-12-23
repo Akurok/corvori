@@ -1,3 +1,4 @@
+import { useAccountId } from '@/hooks/account-scope'
 import type { PendingMessage } from '@/lib/chat/types'
 import { toastError } from '@/lib/notifications'
 import { useCallback, useState, useSyncExternalStore } from 'react'
@@ -40,8 +41,9 @@ export function useComposerSubmission(
   draftKey: string | undefined,
   submit: Submit,
 ) {
+  const userId = useAccountId()
   const [fallbackKey] = useState(() => Symbol('composer'))
-  const key = draftKey ?? fallbackKey
+  const key = draftKey === undefined ? fallbackKey : JSON.stringify([userId, draftKey])
   const state = useSyncExternalStore(
     subscribe,
     () => read(key),

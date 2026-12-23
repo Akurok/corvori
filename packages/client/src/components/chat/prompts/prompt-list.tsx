@@ -19,8 +19,8 @@ import {
   EllipsisVerticalIcon,
   GripVerticalIcon,
   PencilIcon,
-  Trash2Icon,
-} from 'lucide-react'
+  TrashIcon as Trash2Icon,
+} from '@/components/ui/icons'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 

@@ -1,22 +1,8 @@
 /// <reference types="bun-types" />
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { AuthQueryCtx } from '@cv/convex/functions'
-import {
-  clearRead,
-  discardSession,
-  list,
-  markAllRead,
-  markManyRead,
-  markRead,
-  markSessionRead,
-  notificationPreview,
-  notificationPreviewFromParts,
-  notifyAgentEvent,
-  notifyUserMessage,
-  removeForMembership,
-  removeForSession,
-} from '@cv/convex/model/notifications/records'
-import { insertUnreadNotification } from '@cv/convex/model/notifications/retention'
+import { clearRead, discardSession, list, markAllRead, markManyRead, markRead, markSessionRead, notificationPreview, notificationPreviewFromParts, notifyAgentEvent, notifyUserMessage, removeForMembership, removeForSession } from '@cv/convex/model/notifications/records'
+import { insertUnreadNotification, pruneUnreadNotifications } from '@cv/convex/model/notifications/retention'
 import { MAX_UNREAD_NOTIFICATIONS } from '@cv/core/limits'
 import { describe, expect, test } from 'bun:test'
 import { fakeCtx } from '~/tests/setup/notifications'
@@ -53,11 +39,24 @@ describe('notification previews', () => {
     expect(notificationPreview('x'.repeat(200), 'fallback')).toHaveLength(140)
   })
 
-  test('reads only text parts and uses a textless fallback', () => {
+  test('shortens text inside emphasis and links without losing their delimiters', () => {
+    expect(notificationPreview('**Title**\n\n*A long subtitle*', '', 17)).toBe(
+      '**Title**\n\n*A long subt…*',
+    )
+    const reference = 'Read [this long title][doc]\n\n[doc]: https://example.com'
+    expect(notificationPreview(reference, '', 16)).toBe(
+      'Read [this long…][doc]\n\n[doc]: https://example.com',
+    )
+  })
+
+  test('uses the last nonblank text part and a textless fallback', () => {
     expect(
       notificationPreviewFromParts([
         { type: 'reasoning', text: 'secret' },
+        { type: 'text', text: 'working on it' },
         { type: 'text', text: 'final\nanswer' },
+        { type: 'tool-shell', text: 'tool details' },
+        { type: 'text', text: '   ' },
       ]),
     ).toBe('final\nanswer')
     expect(notificationPreviewFromParts([{ type: 'tool-shell' }])).toBe(
@@ -129,7 +128,7 @@ describe('notification fan-out', () => {
     expect(rows('notifications')).toHaveLength(2)
   })
 
-  test('unread fan-out prunes older rows to 100', async () => {
+  test('unread fan-out skips inline eviction while list stays capped and background pruning trims to 100', async () => {
     const notifications = Array.from(
       { length: MAX_UNREAD_NOTIFICATIONS - 1 },
       (_, index) => ({
@@ -159,28 +158,34 @@ describe('notification fan-out', () => {
       })
 
     await send('fills inbox')
-    const count = rows('notificationUnreadCounts')[0]
-    expect(count.count).toBe(MAX_UNREAD_NOTIFICATIONS)
+    expect(rows('notificationUnreadCounts')).toHaveLength(0)
     expect(rows('notifications')).toHaveLength(MAX_UNREAD_NOTIFICATIONS)
-    expect(rows('notifications')[0]._id).toBe(notifications[0]._id)
 
     await send('newest')
-    expect(count.count).toBe(MAX_UNREAD_NOTIFICATIONS)
-    expect(rows('notifications')).toHaveLength(MAX_UNREAD_NOTIFICATIONS)
+    expect(rows('notificationUnreadCounts')).toHaveLength(0)
+    expect(rows('notifications')).toHaveLength(MAX_UNREAD_NOTIFICATIONS + 1)
+
     const inbox = await list(
       { ...(ctx as AuthQueryCtx), userId: 'user_2' as Id<'users'> },
       { status: 'unread' },
     )
+    expect(inbox).toHaveLength(MAX_UNREAD_NOTIFICATIONS)
     expect(inbox.slice(0, 2).map((row) => row.preview)).toEqual([
       'newest',
       'fills inbox',
     ])
     expect(inbox.at(-1)?._id as string).toBe(notifications[1]._id)
+
+    await pruneUnreadNotifications(ctx, 'user_2' as Id<'users'>)
+    expect(rows('notifications')).toHaveLength(MAX_UNREAD_NOTIFICATIONS)
+    expect(
+      rows('notifications').some((row) => row._id === notifications[0]._id),
+    ).toBe(false)
   })
 })
 
 describe('notification read lifecycle', () => {
-  test('ordinary unread counts follow reads, discard and membership removal', async () => {
+  test('ordinary unread lifecycle follows reads, discard and membership removal without counter rows', async () => {
     const { ctx, rows } = fakeCtx()
     const sessionId = 'session_1' as Id<'sessions'>
     const recipientId = 'user_1' as Id<'users'>
@@ -208,30 +213,40 @@ describe('notification read lifecycle', () => {
     const [first, second] = rows('notifications').map(
       (row) => row._id as Id<'notifications'>,
     )
-    const counts = () =>
-      rows('notificationUnreadCounts').map((row) => row.count)
-    expect(counts()).toEqual([3, 1])
+    const ordinaryUnreadCounts = () =>
+      [recipientId, otherRecipient].map(
+        (id) =>
+          rows('notifications').filter(
+            (row) =>
+              row.recipientId === id
+              && row.status === 'unread'
+              && !row.attention,
+          ).length,
+      )
+    expect(ordinaryUnreadCounts()).toEqual([3, 1])
+    expect(rows('notificationUnreadCounts')).toHaveLength(0)
 
     await markRead(ctx, { notificationId: first })
     await markManyRead(ctx, { notificationIds: [first, second, second] })
-    expect(counts()).toEqual([1, 1])
+    expect(ordinaryUnreadCounts()).toEqual([1, 1])
 
     await add()
     await markSessionRead(ctx, { sessionId })
     await markAllRead(ctx)
-    expect(counts()).toEqual([0, 1])
+    expect(ordinaryUnreadCounts()).toEqual([0, 1])
 
     await add()
     await discardSession(ctx, { sessionId })
     expect(rows('notifications').filter((row) => row.attention)).toHaveLength(1)
-    expect(counts()).toEqual([0, 1])
+    expect(ordinaryUnreadCounts()).toEqual([0, 1])
 
     await add()
     await add(otherSession)
     await removeForMembership(ctx, recipientId, sessionId)
-    expect(counts()).toEqual([1, 1])
+    expect(ordinaryUnreadCounts()).toEqual([1, 1])
     await removeForSession(ctx, otherSession)
-    expect(counts()).toEqual([0, 0])
+    expect(ordinaryUnreadCounts()).toEqual([0, 0])
+    expect(rows('notificationUnreadCounts')).toHaveLength(0)
   })
 
   test('bulk marking keeps the newest read rows and leaves protected requests unread', async () => {

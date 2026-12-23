@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 import { insertedBelowCaret } from '@/lib/tiptap/extensions/reveal-insert'
+import { sourcePresentation } from '@/lib/tiptap/extensions/source-history'
 import { TextSelection } from '@tiptap/pm/state'
 import { Editor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
@@ -8,8 +9,7 @@ import { setupDom } from '~/tests/setup/dom'
 
 setupDom()
 
-const editor = () =>
-  new Editor({ extensions: [StarterKit], content: '<p>hello</p>' })
+const editor = () => new Editor({ extensions: [StarterKit], content: '<p>hello</p>' })
 
 describe('insertedBelowCaret', () => {
   test('ignores an edit made at the caret', () => {
@@ -41,6 +41,15 @@ describe('insertedBelowCaret', () => {
     const tr = e.state.tr.insertText('\nclose', 6)
     tr.setSelection(TextSelection.create(tr.doc, 6))
     expect(insertedBelowCaret(tr)).toBe(12)
+    e.destroy()
+  })
+
+  test('ignores presentation-only delimiter insertions below the caret', () => {
+    const e = editor()
+    const tr = e.state.tr.insertText('**', 6)
+    tr.setSelection(TextSelection.create(tr.doc, 3))
+    tr.setMeta(sourcePresentation, true)
+    expect(insertedBelowCaret(tr)).toBeNull()
     e.destroy()
   })
 })

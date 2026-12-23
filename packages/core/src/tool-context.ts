@@ -12,9 +12,7 @@ export function contextDependencies(
   names: readonly string[],
 ) {
   if (type === 'workspace') {
-    return names.filter((name) =>
-      SESSION_FILE_TOOL_NAMES.some((tool) => tool === name)
-    )
+    return names.filter((name) => SESSION_FILE_TOOL_NAMES.some((tool) => tool === name))
   }
   if (type === 'skills') {
     return names.filter((name) =>
@@ -58,6 +56,12 @@ export function canReplayToolContext(
   hasWorkspacePaths = hasSessionFileTools(names),
 ) {
   if (
+    note.type === 'sandbox'
+    && (!names.includes(ToolNames.SHELL_TOOL_NAME) || note.sender.id !== agentId)
+  ) {
+    return false
+  }
+  if (
     note.type === 'workspace'
     && note.extra
     && 'sessionFiles' in note.extra
@@ -66,7 +70,7 @@ export function canReplayToolContext(
   ) {
     return false
   }
-  if (contextId && isContextNote(note.type)) {
+  if (contextId && note.type !== 'mode' && isContextNote(note.type)) {
     return (
       note.sender.id === agentId
       && !!note.extra

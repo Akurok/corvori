@@ -1,6 +1,6 @@
+import { useAccountId } from '@/hooks/account-scope'
 import { useScrollMode } from '@/hooks/chat'
-import { useActiveSession, useActiveSessionStatus, useChatStatus, useMessageIds, useMessageRows, useMessageStore, useRunningShellSender, useStreamInvokedBy, useStreamProcessingMessageId, useUserProfile, useWindowControls, useWindowMetadata } from '@/hooks/chat'
-import { useDelayedVisibility } from '@/hooks/chat/message-list/delayed-visibility'
+import { useActiveSession, useActiveSessionId, useActiveSessionStatus, useChatStatus, useMessageIds, useMessageRows, useMessageStore, useRunningShellSender, useStreamInvokedBy, useStreamProcessingMessageId, useUserProfile, useWindowControls, useWindowMetadata } from '@/hooks/chat'
 import { useFollowEdges } from '@/hooks/chat/message-list/follow-edges'
 import { useInitialPosition } from '@/hooks/chat/message-list/initial-position'
 import { useMessageReveal } from '@/hooks/chat/message-list/message-reveal'
@@ -13,9 +13,11 @@ import { useVersionHold } from '@/hooks/chat/message-list/version-hold'
 import { useWindowSlide } from '@/hooks/chat/message-list/window-slide'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
 import { useScroller } from '@/hooks/scroller'
+import { hasMessageTarget } from '@/lib/chat/message-path'
 import { findPartRow, type MessageRow, omitReplyRow } from '@/lib/chat/rows'
+import { getSavedScroll } from '@/lib/chat/scroll-position-store'
 import { isOngoingStream } from '@/lib/chat/stream'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { WindowVirtualizerHandle } from 'virtua'
 
 import { PendingAgentRow } from '../../chat-countdowns'
@@ -28,8 +30,6 @@ import { MessageListContext } from './message-list-context'
 import { type MessageListHandle, useMessageListHandle } from './message-list-handle'
 
 export type { MessageListHandle } from './message-list-handle'
-
-const LOADING_INDICATOR_DELAY_MS = 150
 
 /** Failsafe in case a scroll restore never settles. */
 const REVEAL_TIMEOUT_MS = 5000
@@ -147,31 +147,50 @@ export function MessageList({
     onInitialPositionSettled?.()
   }, [onInitialPositionSettled])
 
-  const showLoadingIndicator = useDelayedVisibility(
-    !revealed && !isEmpty,
-    LOADING_INDICATOR_DELAY_MS,
-  )
+  // Yield one paint frame before mounting rows so session switches clear the
+  // prior transcript immediately and render rows in an interruptible transition.
+  const [contentReady, setContentReady] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    let timer: number | undefined
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        if (!cancelled) startTransition(() => setContentReady(true))
+      }, 0)
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [])
 
   const scrollMode = useScrollMode()
   // Allow overriding scroll mode to follow the stream on demand
   const [followOverride, setFollowOverride] = useState(false)
 
   // Sub-agent sessions open with autoscrolling enabled
+  const userId = useAccountId()
+  const activeSessionId = useActiveSessionId()
   const activeSession = useActiveSession()
-  const sessionId = activeSession?._id
-  const isSubagentSession = !!activeSession?.parent
-  const [subagentFollowReleased, setSubagentFollowReleased] = useState(false)
+  const sessionId = activeSession?._id ?? activeSessionId ?? undefined
+  const initialAlignBottom = useMemo(() => {
+    if (
+      typeof window !== 'undefined'
+      && hasMessageTarget(new URLSearchParams(window.location.search))
+    ) {
+      return false
+    }
+    const saved = sessionId ? getSavedScroll(userId, sessionId) : undefined
+    return !saved || saved.following
+  }, [sessionId, userId])
   const streamOngoing = isOngoingStream(status)
-  const subagentFollow = isSubagentSession && !subagentFollowReleased
-    && streamOngoing
-
-  const autoScroll = scrollMode === 'follow' || followOverride || subagentFollow
+  const autoScroll = scrollMode === 'follow' || followOverride
 
   const isEditing = !!editingId
 
   const releaseFollowOverride = useCallback(() => {
     setFollowOverride(false)
-    setSubagentFollowReleased(true)
   }, [])
 
   const reportScroll = useCallback(
@@ -267,7 +286,7 @@ export function MessageList({
     setFollowOverride,
   })
 
-  const { revealSentMessage } = useMessageReveal(deps, {
+  const { revealSentMessage, trackPendingSend } = useMessageReveal(deps, {
     returnToLatest,
     messageIds,
     messageStore,
@@ -275,15 +294,8 @@ export function MessageList({
     isLoading,
     isAtBottom,
     isAtLiveTail,
+    followToBottom: autoScroll ? followToBottom : undefined,
   })
-
-  const handleSentMessage = useCallback<MessageListHandle['revealSentMessage']>(
-    (id) => {
-      if (autoScroll) followToBottom()
-      else revealSentMessage(id)
-    },
-    [autoScroll, followToBottom, revealSentMessage],
-  )
 
   const { scrollByPage } = usePageScroll(deps, slide)
 
@@ -327,7 +339,8 @@ export function MessageList({
     {
       followToBottom,
       followToTop,
-      revealSentMessage: handleSentMessage,
+      revealSentMessage,
+      trackPendingSend,
       lockScroll,
       scrollByPage,
       revealCollapsedNote,
@@ -388,8 +401,8 @@ export function MessageList({
   )
 
   useInitialPosition(deps, {
-    isLoading,
-    rowCount: rows.length,
+    isLoading: isLoading || !contentReady,
+    rowCount: contentReady ? rows.length : 0,
     restoreScroll,
     markRevealed,
   })
@@ -400,10 +413,10 @@ export function MessageList({
 
   // Never leave the list hidden if a restore never settles
   useEffect(() => {
-    if (isLoading || revealed) return
+    if (isLoading || !contentReady || revealed) return
     const timer = setTimeout(markRevealed, REVEAL_TIMEOUT_MS)
     return () => clearTimeout(timer)
-  }, [isLoading, revealed, markRevealed])
+  }, [contentReady, isLoading, revealed, markRevealed])
 
   // Hold the scroll position while a turn's version is switched
   useVersionHold(deps, { messageIds, messageStore, autoScroll, status })
@@ -455,14 +468,15 @@ export function MessageList({
         <>
           <MessageListContent
             revealed={revealed}
+            contentReady={contentReady}
             isEmpty={isEmpty}
-            showLoadingIndicator={showLoadingIndicator}
             overlayInset={overlayInset}
             emptyStyle={innerStyle}
             messages={{
               rows,
               editingRowIndex,
               showBackgrounds,
+              initialAlignBottom: initialAlignBottom && !revealed,
               hasHeaderContainer,
               innerStyle,
               topPadding,

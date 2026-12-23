@@ -3,12 +3,12 @@
 import type { McpRuntimeStatus } from '@cv/core/types'
 import type { PaginationResult } from 'convex/server'
 
-import { api, internal } from '../../_generated/api'
+import { internal } from '../../_generated/api'
 import type { Doc } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
-import type { McpCleanupArgs, McpRuntimeArgs } from '../../validators/mcp'
+import type { McpCleanupArgs } from '../../validators/mcp'
 import { getSidecar, postSidecar } from '../sidecar'
-import { runtimeScope } from './runtime'
+import { runtimeScope, UNSTARTED_RETENTION_MS } from './runtime'
 
 type Runtime = Doc<'mcpRuntimes'>
 type Snapshot = { bootId: string; runtimes: McpRuntimeStatus[] }
@@ -18,16 +18,23 @@ type Reconciliation = {
   remaining: Map<string, McpRuntimeStatus>
 }
 
+const DISCONNECT_TIMEOUT_MS = 10_000
+
 /** Retries journaled revocation independently of the settings request. */
 export async function cleanup(ctx: ActionCtx, args: McpCleanupArgs) {
   const row = await ctx.runQuery(internal.mcp._cleanup, args)
   if (!row) return
-  await postSidecar('/mcp-ext/disconnect', { scope: row.scope })
+  await postSidecar(
+    '/mcp-ext/disconnect',
+    { scope: row.scope },
+    AbortSignal.timeout(DISCONNECT_TIMEOUT_MS),
+  )
   await ctx.runMutation(internal.mcp._cleanupDone, args)
 }
 
 /** Reconciles live processes with durable ownership and current configuration. */
 export async function reconcile(ctx: ActionCtx): Promise<void> {
+  await ctx.runMutation(internal.mcp._pruneInactiveRuntimes, {})
   await retryCleanups(ctx)
   const capturedAt = Date.now()
   const snapshot = await getSidecar<Snapshot>('/mcp-ext/runtimes')
@@ -40,23 +47,36 @@ export async function reconcile(ctx: ActionCtx): Promise<void> {
     ),
   }
 
-  for (const state of ['connecting', 'connected']) {
-    await reconcileState(ctx, state, reconciliation)
-  }
-  for (const status of reconciliation.remaining.values()) {
-    await postSidecar('/mcp-ext/disconnect', { scope: status.scope })
-  }
+  await Promise.all(
+    ['connecting', 'connected', 'closing', 'closed'].map((state) =>
+      reconcileState(ctx, state, reconciliation)
+    ),
+  )
+  await Promise.all(
+    [...reconciliation.remaining.values()].map((status) =>
+      postSidecar(
+        '/mcp-ext/disconnect',
+        { scope: status.scope },
+        AbortSignal.timeout(DISCONNECT_TIMEOUT_MS),
+      )
+    ),
+  )
 }
 
 async function retryCleanups(ctx: ActionCtx) {
   const pending = await ctx.runQuery(internal.mcp._pendingCleanups, {})
-  for (const row of pending) {
-    try {
-      await ctx.runAction(internal.actions.mcp._cleanup, { cleanupId: row._id })
-    } catch {
-      /* The next reconciliation retries teardown. */
-    }
-  }
+  if (pending.length === 0) return
+  await Promise.all(
+    pending.map(async (row) => {
+      try {
+        await ctx.runAction(internal.actions.mcp._cleanup, {
+          cleanupId: row._id,
+        })
+      } catch {
+        /* The next reconciliation retries teardown. */
+      }
+    }),
+  )
 }
 
 async function reconcileState(
@@ -70,8 +90,15 @@ async function reconcileState(
       internal.mcp._runtimePage,
       { state, paginationOpts: { cursor, numItems: 64 } },
     )
-    for (const row of page.page) {
-      await reconcileRuntime(ctx, row, reconciliation)
+    if (page.page.length > 0) {
+      const authorized = await ctx.runQuery(internal.mcp._inspectRuntimes, {
+        scopes: page.page.map((row) => runtimeScope(row)),
+      })
+      await Promise.all(
+        page.page.map((row) =>
+          reconcileRuntime(ctx, row, reconciliation, Boolean(authorized[row.key]))
+        ),
+      )
     }
     cursor = page.isDone ? null : page.continueCursor
   } while (cursor)
@@ -81,13 +108,10 @@ async function reconcileRuntime(
   ctx: ActionCtx,
   row: Runtime,
   reconciliation: Reconciliation,
+  allowed: boolean,
 ) {
   const status = reconciliation.remaining.get(row.key)
   reconciliation.remaining.delete(row.key)
-
-  const allowed = await ctx.runQuery(internal.mcp._inspectRuntime, {
-    scope: runtimeScope(row),
-  })
 
   if (!allowed) {
     await ctx.runMutation(internal.mcp._retireRuntime, {
@@ -97,22 +121,18 @@ async function reconcileRuntime(
     })
     return
   }
-  if (snapshotMissedConnection(row, status, reconciliation.capturedAt)) {
+  if (!status && row.updatedAt > reconciliation.capturedAt) return
+  if (!status && row.state === 'connecting' && !row.bootId) {
+    if (row.updatedAt <= reconciliation.capturedAt - UNSTARTED_RETENTION_MS) {
+      await ctx.runMutation(internal.mcp._pruneUnstartedRuntime, {
+        runtimeId: row._id,
+        key: row.key,
+      })
+    }
     return
   }
 
   await recordSnapshotStatus(ctx, row, status, reconciliation.bootId)
-}
-
-/** Defers loss detection for an unstarted connection or a newer backend acknowledgement. */
-function snapshotMissedConnection(
-  row: Runtime,
-  status: McpRuntimeStatus | undefined,
-  capturedAt: number,
-) {
-  if (status) return false
-  if (!row.bootId) return true
-  return row.updatedAt > capturedAt
 }
 
 async function recordSnapshotStatus(
@@ -121,37 +141,18 @@ async function recordSnapshotStatus(
   status: McpRuntimeStatus | undefined,
   bootId: string,
 ) {
-  const sidecarRestarted = row.bootId && row.bootId !== bootId
+  const replaced = row.bootId && row.bootId !== bootId
+  const live = status?.state === 'connected' || status?.state === 'connecting'
+  if (live && !replaced) return
+
+  const reason = replaced || !status
+    ? 'MCP connection lost. The previous server state is unavailable.'
+    : (status.reason ?? 'MCP connection lost.')
   await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
     runtimeId: row._id,
     key: row.key,
-    state: sidecarRestarted ? 'lost' : (status?.state ?? 'lost'),
-    reason:
-      sidecarRestarted || !status
-        ? 'MCP session lost; connect again'
-        : status.reason,
+    state: 'lost',
+    expectedUpdatedAt: row.updatedAt,
+    reason,
   })
-}
-
-export async function runtimeStatus(
-  ctx: ActionCtx,
-  args: McpRuntimeArgs,
-): Promise<McpRuntimeStatus | null> {
-  const row = await ctx.runQuery(api.mcp.runtime, args)
-
-  const status = await postSidecar<McpRuntimeStatus | null>('/mcp-ext/status', {
-    scope: runtimeScope(row),
-  })
-  if (!status && !row.bootId) return null
-
-  await ctx.runMutation(internal.mcp._updateRuntimeStatus, {
-    runtimeId: row._id,
-    key: row.key,
-    state: status?.state ?? 'lost',
-    reason:
-      status?.reason ??
-      (status ? undefined : 'MCP session lost; connect again'),
-  })
-
-  return status
 }

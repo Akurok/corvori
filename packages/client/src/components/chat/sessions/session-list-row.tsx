@@ -27,7 +27,10 @@ export const SessionListRow = memo(function SessionListRow({
 }: SessionListRowProps) {
   const flatList = row.key === 'search' || row.key === 'recents'
   const content = (
-    <div className={cn('py-0.5', !flatList && 'ps-3')}>
+    <div
+      data-session-row={row.id}
+      className={cn('py-0.5', !flatList && 'ps-3')}
+    >
       <SessionRow
         showFolder={showFolder}
         id={row.id}

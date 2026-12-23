@@ -1,4 +1,4 @@
-import { type ReactNode, createContext, useContext } from 'react'
+import { createContext, type ReactNode, useContext } from 'react'
 
 const AccountContext = createContext<string | null>(null)
 
@@ -14,6 +14,10 @@ export function AccountScope({
       {children}
     </AccountContext.Provider>
   )
+}
+
+export function useOptionalAccountId() {
+  return useContext(AccountContext)
 }
 
 export function useAccountId() {

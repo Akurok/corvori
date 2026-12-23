@@ -1,12 +1,10 @@
+import { normalizeBrowserUrl } from '@/lib/auth/site-url'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useQuery } from 'convex/react'
 import { useState } from 'react'
 
-import {
-  type CatalogDescriptionProps,
-  McpCatalogPage,
-} from './mcp-catalog-page'
+import { type CatalogDescriptionProps, McpCatalogPage } from './mcp-catalog-page'
 import { McpDefinitionDescription } from './mcp-definition-description'
 import type { McpToolMetaFormValues } from './settings-schema'
 
@@ -31,9 +29,7 @@ export function McpCatalog({ serverId, overrides = [], onChange }: Props) {
     setCursors([null])
   }
   if (!page) {
-    return (
-      <p className="text-muted-foreground px-3 text-xs">Loading catalog…</p>
-    )
+    return <p className='text-muted-foreground px-3 text-xs'>Loading catalog…</p>
   }
 
   return (
@@ -46,9 +42,7 @@ export function McpCatalog({ serverId, overrides = [], onChange }: Props) {
       hasNext={!page.isDone}
       onPrevious={() => setCursors(cursors.slice(0, -1))}
       onNext={() => setCursors([...cursors, page.continueCursor])}
-      renderDescription={(props) => (
-        <CatalogDescription {...props} serverId={serverId} />
-      )}
+      renderDescription={(props) => <CatalogDescription {...props} serverId={serverId} />}
     />
   )
 }
@@ -61,10 +55,11 @@ function CatalogDescription({
 }: CatalogDescriptionProps & {
   serverId: Id<'mcpServers'>
 }) {
-  const url = useQuery(api.mcpCatalogs.definitionUrl, {
+  const storageUrl = useQuery(api.mcpCatalogs.definitionUrl, {
     serverId,
     toolId: row._id as Id<'mcpCatalogTools'>,
   })
+  const url = storageUrl ? normalizeBrowserUrl(storageUrl) : storageUrl
   return (
     <McpDefinitionDescription
       name={row.name}

@@ -1,33 +1,14 @@
+import { useAccountId } from '@/hooks/account-scope'
+import { useCachedQueries, useCachedQuery, useHasQueryCache } from '@/hooks/convex-cache'
 import { hydrateLiveSegments } from '@/lib/chat/live-segments'
-import type {
-  MessageWindowMetadata,
-  WindowAnchor,
-  WindowControls,
-} from '@/lib/chat/message-store'
-import {
-  appendMessageUploads,
-  isOptimisticMessageId,
-  useMessageUploads,
-} from '@/lib/chat/message-uploads'
-import {
-  type WindowArgs,
-  type WindowPage,
-  type WindowRange,
-  type WindowResult,
-  flattenWindowPages,
-  rangeForPage,
-  rangeRequest,
-  updateWindowPages,
-  watchWindowPages,
-} from '@/lib/chat/message-window-pages'
+import type { MessageWindowMetadata, WindowAnchor, WindowControls } from '@/lib/chat/message-store'
+import { appendMessageUploads, isOptimisticMessageId, useMessageUploads } from '@/lib/chat/message-uploads'
+import { rememberLiveWindowRanges, restoreCachedLiveWindowPages } from '@/lib/chat/message-window-cache'
+import { flattenWindowPages, initialLiveWindowArgs, rangeForPage, rangeRequest, updateWindowPages, watchWindowPages, type WindowArgs, type WindowPage, type WindowRange, type WindowResult } from '@/lib/chat/message-window-pages'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  MESSAGE_PAGE_BUDGET_BYTES,
-  MESSAGE_WINDOW_BUDGET_BYTES,
-  MESSAGE_WINDOW_MAX_ROWS,
-} from '@cv/core/const'
-import { type RequestForQueries, useQueries, useQuery } from 'convex/react'
+import { MESSAGE_WINDOW_BUDGET_BYTES, MESSAGE_WINDOW_MAX_ROWS } from '@cv/core/const'
+import { type RequestForQueries, useConvex } from 'convex/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -51,11 +32,14 @@ export type MessageWindow = {
   controls: WindowControls
 }
 
-function initialState(session: State['session']): State {
+function initialState(
+  session: State['session'],
+  pages: WindowPage[] = [],
+): State {
   return {
     session,
     jump: { kind: 'live' },
-    pages: [],
+    pages,
     held: [],
     pageRevision: 0,
     resetKey: 0,
@@ -63,19 +47,17 @@ function initialState(session: State['session']): State {
 }
 
 function initialRequest(sessionId: Id<'sessions'>, jump: Jump): WindowArgs {
+  if (jump.kind === 'live') return initialLiveWindowArgs(sessionId)
   return {
     sessionId,
     anchor: jump.kind === 'seek' ? { messageId: jump.target._id } : null,
-    ...(jump.kind === 'seek' &&
-      jump.target.segmentIndex !== undefined && {
-        anchorSegment: jump.target.segmentIndex,
-      }),
-    direction: jump.kind === 'live' ? 'older' : 'newer',
+    ...(jump.kind === 'seek'
+      && jump.target.segmentIndex !== undefined && {
+      anchorSegment: jump.target.segmentIndex,
+    }),
+    direction: 'newer',
     limit: MESSAGE_WINDOW_MAX_ROWS,
-    budgetBytes:
-      jump.kind === 'live'
-        ? MESSAGE_PAGE_BUDGET_BYTES
-        : MESSAGE_WINDOW_BUDGET_BYTES,
+    budgetBytes: MESSAGE_WINDOW_BUDGET_BYTES,
   }
 }
 
@@ -114,11 +96,24 @@ function unavailableSeek(
 export function useMessageWindow(
   sessionId: Id<'sessions'> | null,
 ): MessageWindow {
-  const [stored, setState] = useState(() => initialState(sessionId))
-  const state = stored.session === sessionId ? stored : initialState(sessionId)
+  const convex = useConvex()
+  const accountId = useAccountId()
+  const hasQueryCache = useHasQueryCache()
+
+  const restorePages = (target: Id<'sessions'> | null): WindowPage[] =>
+    target && hasQueryCache
+      ? (restoreCachedLiveWindowPages(convex, accountId, target) ?? [])
+      : []
+
+  const [stored, setState] = useState(() =>
+    initialState(sessionId, restorePages(sessionId))
+  )
+  const state = stored.session === sessionId
+    ? stored
+    : initialState(sessionId, restorePages(sessionId))
   if (state !== stored) setState(state)
 
-  const bootstrap = useQuery(
+  const bootstrap = useCachedQuery(
     api.chat.messagesWindow,
     sessionId && state.pages.length === 0
       ? initialRequest(sessionId, state.jump)
@@ -134,23 +129,28 @@ export function useMessageWindow(
     }
     return queries
   }, [sessionId, state.pages, state.pending])
-  const results = useQueries(queries) as Record<
+  const results = useCachedQueries(queries) as Record<
     string,
     WindowResult | Error | undefined
   >
-  const liveSegments = useQuery(
+  const liveSegments = useCachedQuery(
     api.chat.processingMessageSegments,
     sessionId ? { sessionId } : 'skip',
   )
   const uploads = useMessageUploads(sessionId)
+
+  useEffect(() => {
+    if (!hasQueryCache || !sessionId || state.jump.kind !== 'live') return
+    rememberLiveWindowRanges(convex, accountId, sessionId, state.pages)
+  }, [hasQueryCache, convex, accountId, sessionId, state.jump.kind, state.pages])
 
   if (state === stored) {
     const pages = updateWindowPages(state.pages, results)
     if (pages !== state.pages) {
       setState({ ...state, pages })
     } else if (
-      !pages.length &&
-      bootstrap?.page.some((entry) => !isOptimisticMessageId(entry._id))
+      !pages.length
+      && bootstrap?.page.some((entry) => !isOptimisticMessageId(entry._id))
     ) {
       const confirmed = {
         ...bootstrap,
@@ -177,10 +177,9 @@ export function useMessageWindow(
         if (current.pending !== pending) return current
         return {
           ...current,
-          pages:
-            more instanceof Error
-              ? current.pages
-              : appendPage(current, pending.direction, more),
+          pages: more instanceof Error
+            ? current.pages
+            : appendPage(current, pending.direction, more),
           pending: undefined,
           pageRevision: current.pageRevision + 1,
         }
@@ -197,8 +196,7 @@ export function useMessageWindow(
   }, [bootstrap, state.pages, state.held])
 
   const hasFreshData = bootstrap !== undefined || state.pages.length > 0
-  const atTail =
-    hasFreshData && (data.at(-1)?.atTail ?? state.jump.kind === 'live')
+  const atTail = hasFreshData && (data.at(-1)?.atTail ?? state.jump.kind === 'live')
   const waitingForJump = !hasFreshData && state.held.length > 0
   const canLoadOlder = hasFreshData && (data[0]?.hasOlder ?? false)
   const canLoadNewer = hasFreshData && (data.at(-1)?.hasNewer ?? false)
@@ -213,18 +211,17 @@ export function useMessageWindow(
 
   const extend = useCallback(
     (direction: Direction) => {
-      const edge =
-        direction === 'older'
-          ? state.pages[0]?.range.lower
-          : state.pages.at(-1)?.range.upper
+      const edge = direction === 'older'
+        ? state.pages[0]?.range.lower
+        : state.pages.at(-1)?.range.upper
       const canLoad = direction === 'older' ? canLoadOlder : canLoadNewer
       if (!edge || !canLoad || state.pending) return false
       const range = direction === 'older' ? { upper: edge } : { lower: edge }
       setState((current) => {
         if (
-          current.session !== state.session ||
-          current.resetKey !== state.resetKey ||
-          current.pending
+          current.session !== state.session
+          || current.resetKey !== state.resetKey
+          || current.pending
         ) {
           return current
         }
@@ -268,22 +265,19 @@ export function useMessageWindow(
       pageRevision: state.pageRevision,
       navigationRevision: state.resetKey,
       isLoadingFirstPage: !hasFreshData && data.length === 0,
-      unavailableSeek:
-        state.jump.kind === 'seek'
-          ? unavailableSeek(
-              state.jump.target,
-              bootstrap ?? state.pages[0]?.data,
-            )
-          : undefined,
+      unavailableSeek: state.jump.kind === 'seek'
+        ? unavailableSeek(
+          state.jump.target,
+          bootstrap ?? state.pages[0]?.data,
+        )
+        : undefined,
       canLoadOlder,
       canLoadNewer,
       isAtLiveTail: atTail,
-      isLoadingOlder:
-        state.pending?.direction === 'older' ||
-        (waitingForJump && state.jump.kind === 'head'),
-      isLoadingNewer:
-        state.pending?.direction === 'newer' ||
-        (waitingForJump && state.jump.kind === 'live'),
+      isLoadingOlder: state.pending?.direction === 'older'
+        || (waitingForJump && state.jump.kind === 'head'),
+      isLoadingNewer: state.pending?.direction === 'newer'
+        || (waitingForJump && state.jump.kind === 'live'),
     }),
     [
       state,

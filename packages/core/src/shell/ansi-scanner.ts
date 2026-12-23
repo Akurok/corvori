@@ -1,12 +1,12 @@
-import {
-  ANSI_BACKGROUND_VAR,
-  ANSI_FOREGROUND_VAR,
-  ansiIndexColor,
-  matchEscape,
-} from './ansi'
+import { ANSI_BACKGROUND_VAR, ANSI_FOREGROUND_VAR, ansiIndexColor, matchEscape } from './ansi'
 
 const TAB_WIDTH = 8
-const ESC = '\u001b'
+const ESC_CODE = 0x1b
+const LF_CODE = 0x0a
+const CR_CODE = 0x0d
+const BS_CODE = 0x08
+const TAB_CODE = 0x09
+const EMPTY_STYLE: AnsiStyle = {}
 
 export type AnsiStyle = {
   fg?: string
@@ -54,61 +54,82 @@ export function ansiStyleKey(style: AnsiStyle): string {
 export function createAnsiScanner(): AnsiScanner {
   let carry = ''
   let sgr: SgrState = {}
+  let style: AnsiStyle = EMPTY_STYLE
   let line: AnsiLine[] = []
+  let lineLength = 0
   let cursor = 0
 
   const write = (text: string) => {
     if (!text) return
-    line = writeLines(line, cursor, text, resolveStyle(sgr))
+    line = writeLines(line, lineLength, cursor, text, style)
     cursor += text.length
+    if (cursor > lineLength) lineLength = cursor
   }
 
   const push = (chunk: string): AnsiScan => {
     const completed: AnsiLine[][] = []
-    const text = carry + chunk
+    const text = carry ? carry + chunk : chunk
     carry = ''
 
     let index = 0
-    let plain = ''
-    const flush = () => {
-      write(plain)
-      plain = ''
+    let plainStart = 0
+    const flushPlain = (end: number) => {
+      if (end > plainStart) write(text.slice(plainStart, end))
+      plainStart = end
     }
 
     while (index < text.length) {
-      const char = text[index] as string
+      const code = text.charCodeAt(index)
 
-      if (char === ESC) {
-        const escape = matchEscape(text, index)
-        if (!escape) {
-          carry = text.slice(index)
-          break
+      if (code <= ESC_CODE) {
+        if (code === ESC_CODE) {
+          const escape = matchEscape(text, index)
+          if (!escape) {
+            flushPlain(index)
+            carry = text.slice(index)
+            plainStart = text.length
+            break
+          }
+          flushPlain(index)
+          if (escape.final === 'm') {
+            sgr = applySgr(sgr, escape.params ?? '')
+            style = resolveStyle(sgr)
+          } else if (escape.final === 'K') {
+            const erased = eraseLine(line, lineLength, escape, cursor)
+            line = erased.lines
+            lineLength = erased.length
+          } else {
+            cursor = moveCursor(escape, cursor)
+          }
+          index += escape.length
+          plainStart = index
+          continue
         }
-        flush()
-        if (escape.final === 'm') sgr = applySgr(sgr, escape.params ?? '')
-        else if (escape.final === 'K') line = eraseLine(line, escape, cursor)
-        else cursor = moveCursor(escape, cursor)
-        index += escape.length
-        continue
+
+        if (
+          code === LF_CODE
+          || code === CR_CODE
+          || code === BS_CODE
+          || code === TAB_CODE
+        ) {
+          flushPlain(index)
+          if (code === LF_CODE) {
+            completed.push(mergeLines(line))
+            line = []
+            lineLength = 0
+            cursor = 0
+          } else if (code === CR_CODE) cursor = 0
+          else if (code === BS_CODE) cursor = Math.max(0, cursor - 1)
+          else write(' '.repeat(TAB_WIDTH - (cursor % TAB_WIDTH)))
+          index += 1
+          plainStart = index
+          continue
+        }
       }
 
-      if (CONTROL_CHARS.has(char)) {
-        flush()
-        if (char === '\n') {
-          completed.push(mergeLines(line))
-          line = []
-          cursor = 0
-        } else if (char === '\r') cursor = 0
-        else if (char === '\b') cursor = Math.max(0, cursor - 1)
-        else write(' '.repeat(TAB_WIDTH - (cursor % TAB_WIDTH)))
-        index += 1
-        continue
-      }
-
-      plain += char
       index += 1
     }
-    flush()
+    flushPlain(text.length)
 
     return { completed, current: mergeLines(line) }
   }
@@ -116,14 +137,14 @@ export function createAnsiScanner(): AnsiScanner {
   const reset = () => {
     carry = ''
     sgr = {}
+    style = EMPTY_STYLE
     line = []
+    lineLength = 0
     cursor = 0
   }
 
   return { push, reset }
 }
-
-const CONTROL_CHARS = new Set(['\n', '\r', '\b', '\t'])
 
 type Escape = { final?: string; params?: string }
 
@@ -149,13 +170,22 @@ function moveCursor(escape: Escape, cursor: number): number {
 /** `CSI K`: 0 erases to the end of the line, 1 to its start, 2 the whole line. */
 function eraseLine(
   lines: AnsiLine[],
+  length: number,
   escape: Escape,
   cursor: number,
-): AnsiLine[] {
+): { lines: AnsiLine[]; length: number } {
   const mode = escapeAmount(escape, 0)
-  if (mode === 2) return []
-  if (mode === 1) return writeLines(lines, 0, ' '.repeat(cursor), {})
-  return sliceLines(lines, 0, cursor)
+  if (mode === 2) return { lines: [], length: 0 }
+  if (mode === 1) {
+    return {
+      lines: writeLines(lines, length, 0, ' '.repeat(cursor), EMPTY_STYLE),
+      length: Math.max(length, cursor),
+    }
+  }
+  return {
+    lines: sliceLines(lines, 0, cursor),
+    length: Math.min(length, cursor),
+  }
 }
 
 type SgrState = AnsiStyle & { inverse?: boolean }
@@ -238,7 +268,7 @@ function readExtendedColor(codes: string[], index: number) {
   }
   if (mode === 2) {
     const [r, g, b] = [2, 3, 4].map((offset) =>
-      Number.parseInt(codes[index + offset] ?? '', 10),
+      Number.parseInt(codes[index + offset] ?? '', 10)
     )
     const valid = [r, g, b].every((value) => Number.isInteger(value))
     return {
@@ -249,8 +279,27 @@ function readExtendedColor(codes: string[], index: number) {
   return { index: index + 1, color: undefined }
 }
 
-function linesLength(lines: AnsiLine[]): number {
-  return lines.reduce((total, line) => total + line.text.length, 0)
+function sameStyle(a: AnsiStyle, b: AnsiStyle): boolean {
+  if (a === b) return true
+  return (
+    (a.fg ?? '') === (b.fg ?? '')
+    && (a.bg ?? '') === (b.bg ?? '')
+    && Boolean(a.bold) === Boolean(b.bold)
+    && Boolean(a.dim) === Boolean(b.dim)
+    && Boolean(a.italic) === Boolean(b.italic)
+    && Boolean(a.underline) === Boolean(b.underline)
+    && Boolean(a.strike) === Boolean(b.strike)
+  )
+}
+
+/** Appends a styled segment to the tail of `lines`, merging when styles match. */
+function appendSegment(lines: AnsiLine[], text: string, style: AnsiStyle) {
+  const last = lines.at(-1)
+  if (last && sameStyle(last.style, style)) {
+    lines[lines.length - 1] = { text: last.text + text, style: last.style }
+  } else {
+    lines.push({ text, style })
+  }
 }
 
 /** Extracts `[from, to)` of a line, preserving the style. */
@@ -274,34 +323,32 @@ function sliceLines(lines: AnsiLine[], from: number, to: number): AnsiLine[] {
 /** Overwrites `text` into the line at column `at`, padding any gap. */
 function writeLines(
   lines: AnsiLine[],
+  length: number,
   at: number,
   text: string,
   style: AnsiStyle,
 ): AnsiLine[] {
   if (!text) return lines
-  const length = linesLength(lines)
+  if (at >= length) {
+    if (at > length) {
+      appendSegment(lines, ' '.repeat(at - length), EMPTY_STYLE)
+    }
+    appendSegment(lines, text, style)
+    return lines
+  }
   const head = sliceLines(lines, 0, at)
-  if (length < at) head.push({ text: ' '.repeat(at - length), style: {} })
-  return [
-    ...head,
-    { text, style },
-    ...sliceLines(lines, at + text.length, length),
-  ]
+  appendSegment(head, text, style)
+  for (const tail of sliceLines(lines, at + text.length, length)) {
+    appendSegment(head, tail.text, tail.style)
+  }
+  return head
 }
 
 /** Collapses adjacent lines sharing a style so the DOM stays small. */
 function mergeLines(lines: AnsiLine[]): AnsiLine[] {
   const merged: AnsiLine[] = []
   for (const line of lines) {
-    const last = merged.at(-1)
-    if (last && ansiStyleKey(last.style) === ansiStyleKey(line.style)) {
-      merged[merged.length - 1] = {
-        text: last.text + line.text,
-        style: last.style,
-      }
-    } else {
-      merged.push(line)
-    }
+    appendSegment(merged, line.text, line.style)
   }
   return merged
 }

@@ -1,20 +1,16 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { useStableValue } from '@/hooks/stable-value'
 import type { SessionMember } from '@/lib/chat'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { OptimisticLocalStore } from 'convex/browser'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import { useCallback, useMemo } from 'react'
 
-import { useLinkedAgents, useOwnedAgents, useSelectAgent } from './agent'
 import type { AgentSummary } from './agent'
+import { useLinkedAgentsState, useOwnedAgents, useSelectAgent } from './agent'
 import { useUserProfile } from './profile'
-import {
-  optimisticallyPatchSession,
-  useActiveSession,
-  useActiveSessionId,
-  useActiveSessionStatus,
-} from './session'
+import { optimisticallyPatchSession, useActiveSession, useActiveSessionId, useActiveSessionStatus } from './session'
 import { useSettings } from './settings'
 
 export function useIsSessionOwner(): boolean {
@@ -24,11 +20,13 @@ export function useIsSessionOwner(): boolean {
 }
 
 export function useSessionMembers(): SessionMember[] {
-  const session = useActiveSession()
+  const activeSessionId = useActiveSessionId()
   return (
-    useQuery(
+    useCachedQuery(
       api.userSessions.list,
-      session ? { sessionId: session._id } : 'skip',
+      activeSessionId
+        ? { sessionId: activeSessionId as Id<'sessions'> }
+        : 'skip',
     ) ?? []
   )
 }
@@ -61,8 +59,7 @@ export function useActivateAgent() {
   const activate = useMutation(api.sessionAgents.activate).withOptimisticUpdate(
     (store, { sessionId, agentId }) => {
       const current = store.getQuery(api.sessions.get, { sessionId })
-      const activeAgentId =
-        current?.activeAgentId === agentId ? undefined : agentId
+      const activeAgentId = current?.activeAgentId === agentId ? undefined : agentId
       optimisticallyPatchSession(store, sessionId, { activeAgentId })
     },
   )
@@ -151,7 +148,7 @@ export function useAgentPicker() {
   const session = useActiveSession()
   const sessionStatus = useActiveSessionStatus()
   const owned = useOwnedAgents()
-  const linked = useLinkedAgents()
+  const { agents: linked, loading: linkedLoading } = useLinkedAgentsState()
   const settings = useSettings()
   const selectAgent = useSelectAgent()
   const activate = useActivateAgent()
@@ -170,13 +167,12 @@ export function useAgentPicker() {
   )
 
   const nextOptions = useMemo<AgentPickerOption[]>(() => {
-    const options =
-      owned?.map((agent) => ({
-        id: agent._id,
-        name: agent.name,
-        avatarId: agent.avatarId,
-        linked: linkedIds.has(agent._id),
-      })) ?? []
+    const options = owned?.map((agent) => ({
+      id: agent._id,
+      name: agent.name,
+      avatarId: agent.avatarId,
+      linked: linkedIds.has(agent._id),
+    })) ?? []
     const optionIds = new Set(options.map((option) => option.id))
 
     for (const agent of linked) {
@@ -218,7 +214,11 @@ export function useAgentPicker() {
     [inSession, selectAgent, session, linkedIds, link, activate],
   )
 
-  return { inSession, options, linkedIds, selectedId, select }
+  const loading = owned === undefined || (inSession
+    ? sessionStatus === 'loading' || Boolean(session && linkedLoading)
+    : settings === undefined)
+
+  return { inSession, options, linkedIds, selectedId, select, loading }
 }
 
 function optimisticallyLinkAgent(

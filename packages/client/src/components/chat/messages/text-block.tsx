@@ -35,7 +35,10 @@ export function TextBlock({
   return (
     <>
       <EditableText
-        data-slot="text-block"
+        data-slot='text-block'
+        data-quote-part={index === undefined
+          ? undefined
+          : `${segmentIndex ?? 0}:${index}`}
         part={part}
         segmentIndex={segmentIndex}
         index={index}

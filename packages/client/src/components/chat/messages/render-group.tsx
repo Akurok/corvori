@@ -1,22 +1,18 @@
 import type { PartMetadata, UIMessageType } from '@/lib/chat'
 import type { FileLinkPart, PartGroup, PlanLinkPart, ShellReportPart, SubagentReportPart } from '@/lib/chat/parts'
 import { isFileLinkPart, isPlanLinkPart, isShellReportPart, isSubagentReportPart } from '@/lib/chat/parts'
+import { isTextUIPart, isToolUIPart } from '@/lib/chat/ui-parts'
 import type { TranscriptLinkPreview } from '@cv/convex/validators/linkPreviews'
-import { isReasoningUIPart, isTextUIPart, isToolUIPart, type UIMessage } from 'ai'
+import type { UIMessage } from 'ai'
 import { memo } from 'react'
 
-import { READ_ATTACHMENT_TOOL_NAME, SHELL_TOOL_NAME, TASK_TOOL_NAME } from '@cv/core/tool-names'
 import { SubagentReportBlock } from '../subagents/subagent-report-block'
 import { FileBlock } from './file-block'
 import { FileLinkBlock } from './file-link-block'
 import { PlanLinkBlock } from './plan-link-block'
-import { ReasoningBlock } from './reasoning-block'
+import { ShellReportBlock } from './shell-report-block'
 import { SummaryBlock } from './summary-block'
 import { TextBlock } from './text-block'
-import { FileChangeGroupBlock } from './tools/file-change-group-block'
-import { ReadAttachmentBlock } from './tools/read-attachment-block'
-import { ReadFileBlock } from './tools/read-file-block'
-import { ShellGroupBlock } from './tools/shell-group-block'
 import { SubagentGroupBlock } from './tools/subagent-group-block'
 import { ToolPartBlock } from './tools/tool-part-block'
 
@@ -25,11 +21,7 @@ export type RenderGroupProps = {
   group: PartGroup
   /** The segment holding this group (part indices are intra-segment). */
   segmentIndex?: number
-  /** Position of this group within its segment, which addresses the block. */
-  groupIndex: number
-  inWorkGroup?: boolean
   type?: UIMessageType
-  version?: number
   attachmentIds?: Record<string, string>
   partMeta?: PartMetadata
   linkPreviews?: TranscriptLinkPreview[]
@@ -43,47 +35,10 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
   }
 
   if (group.type === 'tools') {
-    if (group.toolName === 'file_change') {
-      return (
-        <FileChangeGroupBlock
-          parts={group.parts}
-          messageId={props.message.id}
-          toolErrors={partMeta?.toolErrors}
-        />
-      )
-    }
-    if (group.toolName === SHELL_TOOL_NAME) {
-      return (
-        <ShellGroupBlock
-          parts={group.parts}
-          messageId={props.message.id}
-          toolErrors={partMeta?.toolErrors}
-          alwaysExpand={props.message.role === 'user'}
-        />
-      )
-    }
-    if (group.toolName === TASK_TOOL_NAME) {
-      return (
-        <SubagentGroupBlock
-          parts={group.parts}
-          messageId={props.message.id}
-          toolErrors={partMeta?.toolErrors}
-        />
-      )
-    }
-    if (group.toolName === READ_ATTACHMENT_TOOL_NAME) {
-      return (
-        <ReadAttachmentBlock
-          parts={group.parts}
-          messageId={props.message.id}
-          toolErrors={partMeta?.toolErrors}
-        />
-      )
-    }
     return (
-      <ReadFileBlock
-        parts={group.parts}
+      <SubagentGroupBlock
         messageId={props.message.id}
+        parts={group.parts}
         toolErrors={partMeta?.toolErrors}
       />
     )
@@ -105,22 +60,9 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
 
   if (isShellReportPart(part)) {
     return (
-      <ShellGroupBlock
-        parts={[part as ShellReportPart]}
+      <ShellReportBlock
+        part={part as ShellReportPart}
         messageId={props.message.id}
-      />
-    )
-  }
-
-  if (isReasoningUIPart(part)) {
-    return (
-      <ReasoningBlock
-        part={part}
-        messageId={props.message.id}
-        segmentIndex={props.segmentIndex ?? 0}
-        groupIndex={props.groupIndex}
-        inWorkGroup={props.inWorkGroup}
-        version={props.version}
       />
     )
   }
@@ -132,6 +74,7 @@ export const RenderGroup = memo(function RenderGroup(props: RenderGroupProps) {
         part={part}
         messageId={props.message.id}
         forceError={forceError}
+        alwaysExpand={props.message.role === 'user'}
       />
     )
   }

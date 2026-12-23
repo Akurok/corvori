@@ -15,15 +15,20 @@ export function changedFiles(
   before: Snapshot,
   after: Snapshot,
 ): CheckpointFile[] {
-  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-    .sort()
-    .filter((target) => !sameFile(before[target], after[target]))
-    .map((target) => ({
-      target,
-      path: target,
-      before: before[target],
-      after: after[target],
-    }))
+  const changed: string[] = []
+  for (const target of Object.keys(before)) {
+    if (!sameFile(before[target], after[target])) changed.push(target)
+  }
+  for (const target of Object.keys(after)) {
+    if (!(target in before)) changed.push(target)
+  }
+  changed.sort()
+  return changed.map((target) => ({
+    target,
+    path: target,
+    before: before[target],
+    after: after[target],
+  }))
 }
 
 /** Builds display data from complete snapshots, never from truncated tool output. */
@@ -76,23 +81,34 @@ export async function publication(
 }
 
 function fileDiff(filename: string, before: Buffer, after: Buffer) {
-  const binary = isBinary(before) || isBinary(after)
   const tooLarge = before.length + after.length > MAX_TEXT_BYTES
-
-  if (binary || tooLarge) {
+  if (tooLarge) {
+    const binary = hasNullByte(before) || hasNullByte(after)
     return {
       diff: binary ? 'Binary file changed.' : 'File is too large to preview.',
       additions: 0,
       deletions: 0,
       binary,
-      truncated: tooLarge,
+      truncated: true,
+    }
+  }
+
+  const beforeText = decodeText(before)
+  const afterText = beforeText === null ? null : decodeText(after)
+  if (beforeText === null || afterText === null) {
+    return {
+      diff: 'Binary file changed.',
+      additions: 0,
+      deletions: 0,
+      binary: true,
+      truncated: false,
     }
   }
 
   const diff = createUnifiedDiff(
     filename,
-    normalizeToLf(decoder.decode(before)),
-    normalizeToLf(decoder.decode(after)),
+    normalizeToLf(beforeText),
+    normalizeToLf(afterText),
   )
 
   const lines = diff.split('\n').slice(2)
@@ -106,17 +122,20 @@ function fileDiff(filename: string, before: Buffer, after: Buffer) {
       : diff || 'File bytes or metadata changed.',
     additions,
     deletions,
-    binary,
+    binary: false,
     truncated,
   }
 }
 
-function isBinary(bytes: Buffer) {
-  if (bytes.subarray(0, 8192).includes(0)) return true
+function hasNullByte(bytes: Buffer) {
+  return bytes.subarray(0, 8192).includes(0)
+}
+
+function decodeText(bytes: Buffer): string | null {
+  if (hasNullByte(bytes)) return null
   try {
-    decoder.decode(bytes)
-    return false
+    return decoder.decode(bytes)
   } catch {
-    return true
+    return null
   }
 }

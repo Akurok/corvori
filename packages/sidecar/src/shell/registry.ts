@@ -1,3 +1,5 @@
+import type { ShellDiagnostics } from '@cv/core/shell/diagnostics'
+
 import { finishCheckpointJob } from '../checkpoints/manager'
 import { type CheckpointScope, pathScopes } from '../checkpoints/scope'
 import { startWaitProbe } from './job-interaction'
@@ -12,8 +14,7 @@ import { type ShellJob } from './job-state'
 import { OutputRing } from './output-ring'
 import type { PtyMode, ShellJobProcess } from './pty'
 import { readJobDenials } from './sandbox/denials'
-import { publishWorkspaceChanges } from './sandbox/publish'
-import { ShellRetryAuthorization } from './sandbox/retry'
+import { failedSandboxStages } from './stage-diagnostics'
 import { ShellJobSubscriber } from './subscriber'
 
 export type { ShellJobStatus } from './job-protocol'
@@ -35,6 +36,10 @@ const SWEEP_INTERVAL_MS = 60 * 1000
 const EXIT_FLUSH_MS = 50
 
 const jobs = new Map<string, ShellJob>()
+
+export function hasRunningShellJobs() {
+  return [...jobs.values()].some(job => job.status === 'running')
+}
 
 let sweeper: ReturnType<typeof setInterval> | undefined
 
@@ -64,6 +69,7 @@ function runningSessionJobs(sessionId: string): ShellJob[] {
 type ShellCapture = {
   scopes: CheckpointScope[]
   groupId: string | null
+  trackStage?: (pid: number) => Promise<void>
   finish?: (pids: readonly number[]) => Promise<void>
 }
 
@@ -80,17 +86,14 @@ export async function startShellJob(
     )
   }
 
-  if (input.retry) checkShellRetry(input).consume(input)
-
-  const { proc, sandbox } = await launchShellJob(input, roots, undefined, signal)
+  const { proc, sandbox } = await launchShellJob(input, roots, {
+    signal,
+    trackStage: capture.trackStage,
+  })
 
   const job: ShellJob = {
     jobId: nextJobId(),
     sandboxed: sandbox !== undefined,
-    retryAuthorization: sandbox && sandbox.backend !== 'docker'
-      ? new ShellRetryAuthorization(input)
-      : undefined,
-    retryOf: input.retry?.jobId,
     agentId: input.agentId,
     homeId: input.homeId,
     sessionId: input.sessionId,
@@ -99,9 +102,8 @@ export async function startShellJob(
     messageCreatedAt: input.messageCreatedAt,
     toolCallId: input.toolCallId,
     workspaceId: input.workspaceId,
-    scopes: sandbox?.publish ? [] : capture.scopes,
+    scopes: capture.scopes,
     captureGroupId: capture.groupId,
-    publicationAbort: new AbortController(),
     command: input.command,
     proc,
     ring: new OutputRing(),
@@ -126,37 +128,27 @@ export async function startShellJob(
 
   proc.onExit((exitCode) => {
     job.processExited = true
-    if (exitCode && !job.endReason && sandbox?.tags.length) {
-      job.collectingDenials = readJobDenials(
-        sandbox.tags,
-        job.startedAt,
-      ).then((events) => {
-        job.sandboxDenials = events
-      })
+    if (sandbox?.ran) job.sandboxed = sandbox.ran()
+    if (sandbox && !job.endReason && exitCode !== null) {
+      const results = sandbox.stageResults
+      const failed = results && failedSandboxStages(results)
+      if (failed?.length) job.failedSandboxStages = failed
+      const tags = results
+        ? failed?.flatMap(({ index }) => results.tags.get(index) ?? [])
+        : exitCode && sandbox.failedInSandbox?.() !== false
+        ? sandbox.tags
+        : undefined
+      if (tags?.length) {
+        job.collectingDenials = readJobDenials(tags, job.startedAt).then((events) => {
+          job.sandboxDenials = events
+        })
+      }
     }
     clearInterval(job.waitProbe)
-    const publish = sandbox?.publish
     const finish = async () => {
-      try {
-        if (publish && exitCode === 0 && !job.endReason) {
-          await publishWorkspaceChanges(
-            input.sessionId,
-            job.captureGroupId,
-            publish,
-            job.publicationAbort.signal,
-          )
-        }
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : 'Unknown error'
-        job.ring.append(
-          `\r\nCould not publish Docker workspace edits: ${detail}\r\n`,
-        )
-        exitCode = 1
-      } finally {
-        await sandbox
-          ?.cleanup()
-          .catch(() => console.error('Failed to clean up sandbox job'))
-      }
+      await sandbox?.cleanup()
+        .catch(() => console.error('Failed to clean up sandbox job'))
+      await job.collectingDenials
       // Grace period after exit for the final output.
       setTimeout(() => completeShellJob(job, exitCode, capture.finish), EXIT_FLUSH_MS)
     }
@@ -178,7 +170,9 @@ function completeShellJob(
   job.exitedAt = Date.now()
   job.waiting = false
   if (job.status === 'running') job.status = job.endReason ?? 'done'
-  for (const sub of job.subscribers) sub.onEnd(job.status, job.exitCode)
+  for (const sub of job.subscribers) {
+    sub.onEnd(job.status, job.exitCode, shellDiagnostics(job))
+  }
   job.subscribers.clear()
   const pids = processIds(job.proc)
   const cleanup = finish ? finish(pids) : finishCheckpointJob(job.sessionId, ...pids)
@@ -195,20 +189,13 @@ function requireJob(jobId: string, sessionId: string): ShellJob {
   return job
 }
 
-export function checkShellRetry(input: StartShellJobInput) {
-  if (!input.sandbox || !input.retry) {
-    throw new Error('Sandbox retry unavailable')
+function shellDiagnostics(job: ShellJob): ShellDiagnostics & { sandboxed?: true } {
+  return {
+    ...(job.sandboxed && { sandboxed: true }),
+    ...(job.failedSandboxStages?.length
+      && { failedSandboxStages: job.failedSandboxStages }),
+    ...(job.sandboxDenials?.length && { sandboxDenials: job.sandboxDenials }),
   }
-  const job = requireJob(input.retry.jobId, input.sessionId)
-  if (job.status !== 'done' || job.exitCode === null || job.exitCode === 0) {
-    throw new Error(
-      'Only a failed shell job can be retried outside the sandbox',
-    )
-  }
-  if (!job.retryAuthorization) {
-    throw new Error('This job has no sandbox retry available')
-  }
-  return job.retryAuthorization
 }
 
 /** Wait for native evidence only when returning a completed failure over HTTP. */
@@ -239,16 +226,7 @@ export function pollShellJob(
     waiting: job.waiting,
     bufferEnd,
     ...(job.sandboxed && { sandboxed: true }),
-    ...(job.status === 'done'
-        && job.exitCode
-        && job.retryAuthorization?.available
-      ? {
-        retryCwd: job.retryAuthorization.cwd,
-        ...(job.sandboxDenials?.length && {
-          sandboxDenials: job.sandboxDenials,
-        }),
-      }
-      : {}),
+    ...shellDiagnostics(job),
     ...(tail && { term: tail.text, termOffset: tail.start }),
   }
 }
@@ -259,6 +237,7 @@ export type ShellJobStream = {
   exitCode: number | null
   background: boolean
   waiting: boolean
+  diagnostics: ReturnType<typeof shellDiagnostics>
   registered: boolean // false when the job already ended
   events: AsyncGenerator<ShellStreamEvent>
   unsubscribe: () => void
@@ -275,12 +254,11 @@ export function subscribeShellJob(
   offset: number,
 ): ShellJobStream {
   const job = requireJob(jobId, sessionId)
-  const sub = new ShellJobSubscriber(job.ring.read(offset).end)
+  const sub = new ShellJobSubscriber(job.ring.endOffset)
   const registered = job.status === 'running'
-  const { initial, unsubscribe: unsubRing } = job.ring.subscribe(
-    offset,
-    sub.onChunk,
-  )
+  const { initial, unsubscribe: unsubRing } = registered
+    ? job.ring.subscribe(offset, sub.onChunk)
+    : { initial: job.ring.read(offset), unsubscribe: () => {} }
   if (registered) job.subscribers.add(sub)
 
   return {
@@ -293,6 +271,7 @@ export function subscribeShellJob(
     exitCode: job.exitCode,
     background: job.background,
     waiting: job.waiting,
+    diagnostics: shellDiagnostics(job),
     registered,
     events: sub.events(),
     unsubscribe: () => {
@@ -341,7 +320,6 @@ export function listShellJobs(sessionId: string): ShellJobSummary[] {
     .filter((job) => job.sessionId === sessionId)
     .map((job) => ({
       jobId: job.jobId,
-      ...(job.retryOf && { retryOf: job.retryOf }),
       messageId: job.messageId,
       messageCreatedAt: job.messageCreatedAt,
       toolCallId: job.toolCallId,
@@ -402,7 +380,6 @@ export function killAllShellJobs() {
 
 function stopJob(job: ShellJob) {
   job.endReason = 'killed'
-  job.publicationAbort.abort()
   if (!job.processExited) job.proc.kill()
 }
 

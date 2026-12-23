@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { launchShellJob } from './job-launch'
 import type { StartShellJobInput } from './job-protocol'
-import { installedPipelineEngines, qualifiedEngines } from './pipeline-engines'
+import { installedPipelineEngines, pipelineEngine, qualifiedEngines } from './pipeline-engines'
 
 import { powerShellBytePipes } from './powershell/pipeline'
 
@@ -46,7 +46,7 @@ async function qualifyBytes(engine: PipelineEngine, input: StartShellJobInput) {
     ...input,
     command: 'node probe.cjs write | node probe.cjs read',
     mixedPipelinePrefixes: ['node probe.cjs write'],
-  }, [input.cwd], engine)
+  }, [input.cwd], { qualifying: engine })
   await expectOutput(job, '00ff800a')
 }
 
@@ -54,7 +54,6 @@ async function qualifyBytes(engine: PipelineEngine, input: StartShellJobInput) {
 async function qualify(engine: PipelineEngine) {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'corvori-pipe-')))
   try {
-    await writeFile(join(cwd, '.gitignore'), 'protected\n')
     await writeFile(join(cwd, 'protected'), 'qualified')
     const windows = process.platform === 'win32'
     const command = windows
@@ -71,7 +70,7 @@ async function qualify(engine: PipelineEngine) {
       workspaceId: 'qualification',
       mixedPipelinePrefixes: [grant],
     }
-    await expectOutput(await launchShellJob(input, [cwd], engine),
+    await expectOutput(await launchShellJob(input, [cwd], { qualifying: engine }),
       windows ? '9' : 'qualified')
     if (windows && powerShellBytePipes(engine.version)) {
       try {
@@ -90,12 +89,20 @@ async function qualify(engine: PipelineEngine) {
   }
 }
 
-export async function qualifiedPipelineEngines() {
-  const engines = await installedPipelineEngines()
+export async function qualifiedPipelineEngines(shell?: string) {
+  const [installed, selected] = await Promise.all([
+    installedPipelineEngines(),
+    shell ? pipelineEngine(shell) : undefined,
+  ])
+  const engines = selected && !installed.includes(selected)
+    ? [...installed, selected]
+    : installed
   const qualified = await Promise.all(engines.map(engine => {
     let checked = qualifications.get(engine)
     if (!checked) {
       checked = qualify(engine).catch((error: unknown) => {
+        // An incompatible engine must not block every subsequent shell lookup.
+        setTimeout(() => qualifications.delete(engine), 60_000).unref()
         console.warn('Pipeline qualification failed', engine.name,
           error instanceof Error
             ? error.message.slice(0, 2200)

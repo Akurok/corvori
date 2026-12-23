@@ -1,18 +1,16 @@
-import type { ShellDenial } from '@cv/core/shell/retry'
+import type { ShellDenial, ShellFailedStage } from '@cv/core/shell/diagnostics'
 
 import type { CheckpointScope } from '../checkpoints/scope'
 import { type ShellJobStatus } from './job-protocol'
 import { type OutputRing } from './output-ring'
 import { type ShellJobProcess } from './pty'
-import type { ShellRetryAuthorization } from './sandbox/retry'
 import { type ShellJobSubscriber } from './subscriber'
 
 export type ShellJob = {
   collectingDenials?: Promise<void>
   sandboxed: boolean
   sandboxDenials?: ShellDenial[]
-  retryAuthorization?: ShellRetryAuthorization
-  retryOf?: string
+  failedSandboxStages?: ShellFailedStage[]
   agentId?: string
   homeId?: string
   jobId: string
@@ -24,7 +22,6 @@ export type ShellJob = {
   workspaceId: string
   scopes: CheckpointScope[]
   captureGroupId: string | null
-  publicationAbort: AbortController
   processExited?: boolean
   command: string
   proc: ShellJobProcess

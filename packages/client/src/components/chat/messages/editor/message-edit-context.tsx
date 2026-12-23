@@ -2,14 +2,7 @@ import { AlertDialog } from '@/components/ui'
 import { createOptionalContext } from '@/hooks/context'
 import type { PartAddress } from '@/lib/chat/parts'
 import type { Editor } from '@tiptap/react'
-import {
-  startTransition,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 export type EditCaret =
   | { kind: 'text'; offset: number }
@@ -53,11 +46,13 @@ export type MessageEditDraftContextValue = {
   onDraftChange: (value: string) => void
 }
 
-export const [MessageEditContext, useMessageEdit] =
-  createOptionalContext<MessageEditContextValue>()
+export const [MessageEditContext, useMessageEdit] = createOptionalContext<
+  MessageEditContextValue
+>()
 
-export const [MessageEditDraftContext, useMessageEditDraft] =
-  createOptionalContext<MessageEditDraftContextValue>()
+export const [MessageEditDraftContext, useMessageEditDraft] = createOptionalContext<
+  MessageEditDraftContextValue
+>()
 
 type PendingRequest = {
   messageId: string
@@ -75,12 +70,15 @@ export type MessageEditChange = {
 export type MessageEditProviderProps = {
   children: React.ReactNode
   onEdit: (change: MessageEditChange) => void
+  sessionId?: string | null
 }
 
 export function MessageEditProvider({
   children,
   onEdit,
+  sessionId,
 }: MessageEditProviderProps) {
+  const [trackedSessionId, setTrackedSessionId] = useState(sessionId)
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editingAddress, setEditingAddress] = useState<PartAddress | null>(null)
   const [replyQuoteRemoved, setReplyQuoteRemoved] = useState(false)
@@ -90,6 +88,21 @@ export function MessageEditProvider({
   const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null) // prettier-ignore
   const [pendingRequest, setPendingRequest] = useState<PendingRequest | null>(null) // prettier-ignore
   const [completedEditRevision, setCompletedEditRevision] = useState(0)
+
+  if (trackedSessionId !== sessionId) {
+    setTrackedSessionId(sessionId)
+    if (editingMessageId !== null) setEditingMessageId(null)
+    if (editingAddress !== null) setEditingAddress(null)
+    if (replyQuoteRemoved) setReplyQuoteRemoved(false)
+    if (pendingSelection !== null) setPendingSelection(null)
+    if (pendingRequest !== null) setPendingRequest(null)
+  }
+
+  useEffect(() => {
+    draftRef.current = ''
+    originalContentRef.current = ''
+    addressRef.current = undefined
+  }, [sessionId])
 
   const latestRef = useRef({ editingMessageId, onEdit })
   useEffect(() => {
@@ -114,14 +127,14 @@ export function MessageEditProvider({
       setPendingSelection(
         opts && (opts.selectedText || opts.caret || opts.caretOffset != null)
           ? {
-              text: opts.selectedText ?? '',
-              occurrenceIndex: opts.occurrenceIndex ?? 0,
-              caret: opts.caret,
-              caretOffset: opts.caretOffset,
-              scrollY: opts.scrollY,
-              viewportTop: opts.viewportTop,
-              onEditorReady: opts.onEditorReady,
-            }
+            text: opts.selectedText ?? '',
+            occurrenceIndex: opts.occurrenceIndex ?? 0,
+            caret: opts.caret,
+            caretOffset: opts.caretOffset,
+            scrollY: opts.scrollY,
+            viewportTop: opts.viewportTop,
+            onEditorReady: opts.onEditorReady,
+          }
           : null,
       )
     },
@@ -131,8 +144,8 @@ export function MessageEditProvider({
   const startEditing = useCallback(
     (messageId: string, content: string, opts?: EditOptions) => {
       if (
-        latestRef.current.editingMessageId &&
-        latestRef.current.editingMessageId !== messageId
+        latestRef.current.editingMessageId
+        && latestRef.current.editingMessageId !== messageId
       ) {
         setPendingRequest({ messageId, content, opts })
         return
@@ -146,8 +159,7 @@ export function MessageEditProvider({
     const { editingMessageId: id, onEdit: edit } = latestRef.current
     if (!id) return false
     const content = draftRef.current.trim()
-    const quoteOnly =
-      replyQuoteRemoved && content === originalContentRef.current.trim()
+    const quoteOnly = replyQuoteRemoved && content === originalContentRef.current.trim()
     edit({
       id,
       content: quoteOnly ? undefined : content,
@@ -239,13 +251,12 @@ export function MessageEditProvider({
             <AlertDialog.Header>
               <AlertDialog.Title>Unsaved changes</AlertDialog.Title>
               <AlertDialog.Description>
-                You have unsaved changes in another message. What would you like
-                to do?
+                You have unsaved changes in another message. What would you like to do?
               </AlertDialog.Description>
             </AlertDialog.Header>
             <AlertDialog.Footer>
               <AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>
-              <AlertDialog.Action variant="destructive" onClick={finishSwitch}>
+              <AlertDialog.Action variant='destructive' onClick={finishSwitch}>
                 Discard
               </AlertDialog.Action>
               <AlertDialog.Action onClick={handleConfirmSave}>

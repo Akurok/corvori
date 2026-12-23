@@ -1,5 +1,6 @@
 import { md } from '@/components/markdown'
-import { CodeEditor, HelpPopoverLabel } from '@/components/ui'
+import { HelpPopoverLabel } from '@/components/ui'
+import { CodeEditor } from '@/components/ui/code-editor'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
 import { PROVIDER_PLACEHOLDERS } from '@cv/core/provider-placeholders'
 
@@ -25,22 +26,22 @@ export function ProviderExtraHeaders({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className='flex flex-col gap-1.5'>
       <HelpPopoverLabel
-        className="text-muted-foreground text-sm"
+        className='text-muted-foreground text-sm'
         help={md`Extra parameters merged into the request headers.${PLACEHOLDERS_GUIDE}`}
       >
-        Extra headers <span className="opacity-60">(optional)</span>
+        Extra headers <span className='opacity-60'>(optional)</span>
       </HelpPopoverLabel>
       <CodeEditor
         value={value}
         onChange={onChange}
         fullscreenId={`provider-extra-headers-${editorId}`}
-        language="json"
+        language='json'
         placeholder={'{\n  "HTTP-Referer": "https://example.com"\n}'}
-        className="h-28 flex-none"
+        className='h-28 flex-none'
       />
-      {error && <p className="text-destructive text-xs">{error}</p>}
+      {error && <p className='text-destructive text-xs'>{error}</p>}
     </div>
   )
 }

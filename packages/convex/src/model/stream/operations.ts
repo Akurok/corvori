@@ -4,17 +4,11 @@ import type { ModelMessage } from '@ai-sdk/provider-utils'
 
 import type { Doc } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
+import type { StreamExecutionArgs } from '../../validators/streams'
+import type { PrefetchedRecall } from '../memory/recall'
 import type { MessageWithParts } from '../messageContents'
-import {
-  buildExtraInstructions,
-  buildPromptMessages,
-  buildSystemPrompt,
-  mergePrompts,
-  removeStarterPrompts,
-  resolveCompactionPrompts,
-  resolveImpersonationPrompts,
-} from '../prompt/prompts'
 import type { PromptItem } from '../prompt/prompts'
+import { buildExtraInstructions, buildPromptMessages, buildSystemPrompt, mergePrompts, removeStarterPrompts, resolveCompactionPrompts, resolveImpersonationPrompts } from '../prompt/prompts'
 import type { ToolManifest } from '../tool/manifest'
 import type { ToolReplay } from '../tool/sessionTools'
 import type { ClipEmbedding } from './attachmentHistory'
@@ -71,10 +65,12 @@ function historyPresentation({ agent }: StreamContext) {
 
 function resolveOperationPrompts({ stream, prompts }: StreamContext) {
   const { command } = stream
-  if (command.kind === 'compact')
+  if (command.kind === 'compact') {
     return resolveCompactionPrompts(prompts.compaction)
-  if (command.kind === 'impersonate')
+  }
+  if (command.kind === 'impersonate') {
     return resolveImpersonationPrompts(prompts.impersonation)
+  }
   return []
 }
 
@@ -85,6 +81,8 @@ type PrefixOptions = {
   trimWindow?: number
   operationMessages?: ModelMessage[]
   historyRows?: MessageWithParts[]
+  recallExecution?: StreamExecutionArgs
+  prefetchedRecall?: PrefetchedRecall
   clips?: ClipEmbedding
 }
 
@@ -100,6 +98,8 @@ export async function buildProviderPrefix(
     trimWindow,
     operationMessages,
     historyRows,
+    recallExecution,
+    prefetchedRecall,
     clips,
   }: PrefixOptions,
 ) {
@@ -113,15 +113,17 @@ export async function buildProviderPrefix(
     manifestVersion: manifest.version ?? 1,
     contextId: manifest.contextId,
     historyRows,
+    recallExecution,
+    prefetchedRecall,
     trim: trimWindow
       ? {
-          contextWindow: trimWindow,
-          systemPrompt,
-          messages: operationMessages ?? [],
-          enforceContextWindow: operationMessages !== undefined,
-          tools: {},
-          toolReplay: replay,
-        }
+        contextWindow: trimWindow,
+        systemPrompt,
+        messages: operationMessages ?? [],
+        enforceContextWindow: operationMessages !== undefined,
+        tools: {},
+        toolReplay: replay,
+      }
       : undefined,
   })
   return { systemPrompt, messages, remainingPrompts }
@@ -132,8 +134,9 @@ export function buildOperationMessages(
   command: StreamContext['stream']['command'],
 ) {
   const messages = buildPromptMessages(items, (value) => value)
-  if (command.kind !== 'compact' && command.kind !== 'impersonate')
+  if (command.kind !== 'compact' && command.kind !== 'impersonate') {
     return messages
+  }
 
   const instructions = buildExtraInstructions(command.instructions)
   if (instructions) messages.push({ role: 'user', content: instructions })

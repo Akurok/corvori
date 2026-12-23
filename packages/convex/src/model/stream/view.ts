@@ -11,6 +11,7 @@ export function activeStreamView(
   if (state.phase === 'reserved') return null
   return {
     _id: stream._id,
+    agentId: stream.agentId,
     invokedBy: stream.invokedBy,
     status: acceptsExecApproval(stream) ? 'awaiting_approval' : state.phase,
     ...(stream.execInputPending && state.phase !== 'stopping'

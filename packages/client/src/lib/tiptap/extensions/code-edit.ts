@@ -25,6 +25,11 @@ export const CodeEdit = Extension.create({
       Tab: () => adjustIndent(this.editor, false),
       'Shift-Tab': () => adjustIndent(this.editor, true),
       Enter: () => newlineKeepIndent(this.editor),
+      'Shift-Enter': () => newlineKeepIndent(this.editor),
+      Home: () => moveToLineEdge(this.editor, 'start'),
+      End: () => moveToLineEdge(this.editor, 'end'),
+      'Shift-Home': () => moveToLineEdge(this.editor, 'start', true),
+      'Shift-End': () => moveToLineEdge(this.editor, 'end', true),
     }
   },
   addProseMirrorPlugins() {
@@ -34,7 +39,6 @@ export const CodeEdit = Extension.create({
         props: {
           handleKeyDown: (view, event) =>
             insertLineBelow(view, event) ||
-            deleteWordBackward(view, event) ||
             deletePair(view, event, inCodeBlock) ||
             backspaceIndent(view, event, inCodeBlock),
           handleTextInput: (view, from, to, text) => {
@@ -49,6 +53,32 @@ export const CodeEdit = Extension.create({
 })
 
 const WORD = /[\w$]/
+
+function codeLineBounds(text: string, offset: number) {
+  const start = offset === 0 ? 0 : text.lastIndexOf('\n', offset - 1) + 1
+  const nextBreak = text.indexOf('\n', offset)
+  return { start, end: nextBreak === -1 ? text.length : nextBreak }
+}
+
+/** Use code offsets since the browser can land before the preceding newline. */
+function moveToLineEdge(
+  editor: Editor,
+  edge: 'start' | 'end',
+  extend = false,
+): boolean {
+  const { doc, selection, tr } = editor.state
+  if (!(selection instanceof TextSelection)) return false
+
+  const { $head } = selection
+  if ($head.parent.type.name !== 'codeBlock') return false
+
+  const line = codeLineBounds($head.parent.textContent, $head.parentOffset)
+  const head = $head.start() + line[edge]
+  const anchor = extend ? selection.anchor : head
+  tr.setSelection(TextSelection.create(doc, anchor, head))
+  editor.view.dispatch(tr.scrollIntoView())
+  return true
+}
 
 /** Undo condition with word/token boundary awareness. */
 function shouldBreakHistory(
@@ -86,10 +116,8 @@ function insertLineBelow(view: EditorView, event: KeyboardEvent): boolean {
   event.stopPropagation()
 
   const text = $to.parent.textContent
-  const lineStart = text.slice(0, $to.parentOffset).lastIndexOf('\n') + 1
-  const nextLineBreak = text.indexOf('\n', $to.parentOffset)
-  const lineEnd = nextLineBreak === -1 ? text.length : nextLineBreak
-  const line = text.slice(lineStart, lineEnd)
+  const { start, end } = codeLineBounds(text, $to.parentOffset)
+  const line = text.slice(start, end)
   const indent = line.match(/^[ \t]*/)![0]
 
   const { indent: nextIndent } = applyIndentRules({
@@ -98,62 +126,13 @@ function insertLineBelow(view: EditorView, event: KeyboardEvent): boolean {
     indent,
   })
 
-  const insertAt = $to.start() + lineEnd
+  const insertAt = $to.start() + end
   const insert = '\n' + nextIndent
   const tr = closeHistory(state.tr.insertText(insert, insertAt))
 
   tr.setSelection(TextSelection.create(tr.doc, insertAt + insert.length))
   view.dispatch(tr.scrollIntoView())
   return true
-}
-
-const SPACE = /[ \t]/
-
-/**
- * Ctrl/Alt-Backspace deletion. We implement it ourselves because the
- * line-number gutter widget at the block start corrupts the browser's
- * native word deletion on the first line.
- */
-function deleteWordBackward(view: EditorView, event: KeyboardEvent): boolean {
-  if (event.key !== 'Backspace' || !(event.ctrlKey || event.altKey)) {
-    return false
-  }
-
-  const { state } = view
-  const { from, empty } = state.selection
-  if (!empty) return false
-
-  const $from = state.doc.resolve(from)
-  if ($from.parent.type.name !== 'codeBlock' || $from.parentOffset === 0) {
-    return false
-  }
-
-  const offset = $from.parentOffset
-  const before = $from.parent.textBetween(0, offset)
-  const cut = wordStart(before)
-  // Caret already at line start: let the default Backspace join the lines
-  if (cut >= offset) return false
-
-  view.dispatch(state.tr.delete(from - (offset - cut), from).scrollIntoView())
-  return true
-}
-
-/** Index where a word-backward deletion stops, confined to the current line. */
-function wordStart(text: string): number {
-  const lineStart = text.lastIndexOf('\n') + 1
-  let i = text.length
-  while (i > lineStart && SPACE.test(text[i - 1])) i--
-  if (i === lineStart) return lineStart
-
-  const word = WORD.test(text[i - 1])
-  while (
-    i > lineStart &&
-    !SPACE.test(text[i - 1]) &&
-    WORD.test(text[i - 1]) === word
-  ) {
-    i--
-  }
-  return i
 }
 
 /** What an indent rule sees about the line the caret sits on. */

@@ -4,13 +4,8 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectRoot } from '~/scripts/runner/config'
-import {
-  disableSchemaValidation,
-  linkMigrationDependencies,
-  migrationBootMode,
-  runMigrationDeployment,
-} from '~/scripts/runner/convex'
+import { parseRunnerOptions, projectRoot } from '~/scripts/runner/config'
+import { disableSchemaValidation, linkMigrationDependencies, migrationBootMode, parseDeployedReleaseState, runMigrationDeployment } from '~/scripts/runner/convex'
 
 test('resolves root and workspace dependencies from an external migration project', async () => {
   const root = await mkdtemp(join(tmpdir(), 'convex-migration-deps-'))
@@ -107,6 +102,30 @@ describe('migrationBootMode', () => {
     expect(migrationBootMode(undefined, 3)).toBe('migrate')
   })
 
+  test('bootstraps when a deployed query returns null and Convex prints no result', () => {
+    const state = parseDeployedReleaseState({ exitCode: 0, stdout: '', stderr: '' })
+    expect(migrationBootMode(state, 3)).toBe('migrate')
+  })
+
+  test('bootstraps a backend without a deployed release state query', () => {
+    const state = parseDeployedReleaseState({
+      exitCode: 1,
+      stdout: '',
+      stderr: "Could not find function for 'migrations:_getReleaseState'.",
+    })
+    expect(migrationBootMode(state, 3)).toBe('migrate')
+  })
+
+  test('reports failed release state queries instead of starting migration', () => {
+    expect(() =>
+      parseDeployedReleaseState({
+        exitCode: 1,
+        stdout: '',
+        stderr: 'Authentication failed',
+      })
+    ).toThrow('Could not read schema migration state: Authentication failed')
+  })
+
   test('uses only the strict deploy when the release is current', () => {
     expect(migrationBootMode(complete, 3)).toBe('strict')
   })
@@ -139,6 +158,25 @@ describe('disableSchemaValidation', () => {
   test('fails when the strict schema declaration drifts', () => {
     expect(() => disableSchemaValidation('export default true')).toThrow(
       'Could not locate the schema validation declaration',
+    )
+  })
+})
+
+describe('parseRunnerOptions', () => {
+  test('enables schema validation by default and allows disabling it in start mode', () => {
+    expect(parseRunnerOptions(['start']).schemaValidation).toBe(true)
+    expect(parseRunnerOptions(['dev']).schemaValidation).toBe(true)
+    expect(
+      parseRunnerOptions(['start', '--no-schema-validation']).schemaValidation,
+    ).toBe(false)
+  })
+
+  test('rejects --no-schema-validation outside start mode', () => {
+    expect(() => parseRunnerOptions(['dev', '--no-schema-validation'])).toThrow(
+      '--no-schema-validation is only supported in start mode',
+    )
+    expect(() => parseRunnerOptions(['--no-schema-validation'])).toThrow(
+      '--no-schema-validation is only supported in start mode',
     )
   })
 })

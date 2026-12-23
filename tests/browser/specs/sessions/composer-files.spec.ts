@@ -6,6 +6,10 @@ import { readFile } from 'node:fs/promises'
 const picker = (page: Page) => page.locator('input[type="file"][name="attachment"]')
 const viewer = (page: Page) => page.getByRole('dialog', { name: 'Media viewer' })
 const dropOverlay = (page: Page) => page.locator('[data-slot="composer-file-drop"]')
+const dropCursor = (page: Page) =>
+  page.locator(
+    '.prosemirror-dropcursor-block, .prosemirror-dropcursor-inline',
+  )
 const clipUrl = new URL('../../fixtures/media/clip.webm', import.meta.url)
 
 async function imageFile(page: Page) {
@@ -791,12 +795,9 @@ test('appends file drops from the chat and desktop sidebar and ignores link drag
     const { left, top } = element.getBoundingClientRect()
     return { clientX: left + 8, clientY: top + 2 }
   })
-  const dropCursor = page.locator(
-    '.prosemirror-dropcursor-block, .prosemirror-dropcursor-inline',
-  )
   await editor.dispatchEvent('dragover', { ...coords, dataTransfer })
   await expect(overlay).toBeVisible()
-  await expect(dropCursor).toHaveCount(0)
+  await expect(dropCursor(page)).toHaveCount(0)
   await editor.dispatchEvent('dragleave', { dataTransfer })
   await expect(overlay).toBeHidden()
 
@@ -806,7 +807,7 @@ test('appends file drops from the chat and desktop sidebar and ignores link drag
     return transfer
   })
   await editor.dispatchEvent('dragover', { ...coords, dataTransfer: text })
-  await expect(dropCursor).toBeVisible()
+  await expect(dropCursor(page)).toBeVisible()
   await expect(overlay).toBeHidden()
   await editor.dispatchEvent('dragleave', { dataTransfer: text })
 
@@ -838,6 +839,33 @@ test('appends file drops from the chat and desktop sidebar and ignores link drag
   expect(handled).toBe(false)
   await expect(dropOverlay(page)).toBeHidden()
   await expect(files).toHaveCount(3)
+})
+
+test('attaches files dropped directly on composer text', async ({ page }) => {
+  await page.goto('/?fixture=empty-chat')
+  const editor = composer(page).locator('[contenteditable="true"]')
+  await editor.fill('Keep this draft')
+  const dataTransfer = await textTransfer(page, ['over-text.txt'])
+  const paragraph = editor.locator('p').first()
+
+  const drag = (type: 'dragover' | 'drop') =>
+    paragraph.evaluate((element, { type, dataTransfer }) => {
+      const { left, top } = element.getBoundingClientRect()
+      element.firstChild!.dispatchEvent(new DragEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: left + 8,
+        clientY: top + 2,
+        dataTransfer,
+      }))
+    }, { type, dataTransfer })
+
+  await drag('dragover')
+  await expect(dropOverlay(page)).toBeVisible()
+  await expect(dropCursor(page)).toHaveCount(0)
+  await drag('drop')
+  await expect(page.getByRole('button', { name: 'Preview over-text.txt' })).toBeVisible()
+  await expect(editor).toHaveText('Keep this draft')
 })
 
 test('keeps attachment-only drafts and blocks drops only during review', async ({ page }) => {

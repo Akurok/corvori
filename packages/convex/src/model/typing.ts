@@ -3,7 +3,7 @@ import { toDisplayName } from '@cv/core/utils/names'
 import type { Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
-import { getMember, requireMember } from './session/memberships'
+import { getAccess, requireAccess } from './session/memberships'
 import { getByOwnerId as getSettings } from './settings'
 
 /** How long a typing heartbeat stays live before it is considered stale. */
@@ -16,9 +16,8 @@ async function getRow(
 ) {
   return ctx.db
     .query('typing')
-    .withIndex('by_sessionId_userId', (q) =>
-      q.eq('sessionId', sessionId).eq('userId', userId),
-    )
+    .withIndex('by_sessionId_userId',
+      (q) => q.eq('sessionId', sessionId).eq('userId', userId))
     .unique()
 }
 
@@ -26,7 +25,7 @@ export async function heartbeat(
   ctx: AuthMutationCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  await requireMember(ctx, sessionId, ctx.userId)
+  await requireAccess(ctx, sessionId, ctx.userId)
 
   const expiresAt = Date.now() + TYPING_TTL_MS
   const existing = await getRow(ctx, sessionId, ctx.userId)
@@ -50,7 +49,7 @@ export async function list(
   ctx: AuthQueryCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  if (!(await getMember(ctx, sessionId, ctx.userId))) return []
+  if (!(await getAccess(ctx, sessionId, ctx.userId))) return []
 
   const now = Date.now()
   const rows = await ctx.db

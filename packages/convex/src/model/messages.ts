@@ -1,10 +1,7 @@
 import { CONTEXT_NOTE_TYPES } from '@cv/core/context-notes'
 import { hasInterpolation, parse } from '@cv/core/interpreter/parse'
 import * as ToolNames from '@cv/core/tool-names'
-import {
-  limitPreview,
-  readMarkdownPreview,
-} from '@cv/core/utils/markdown-preview'
+import { limitPreview, readMarkdownPreview } from '@cv/core/utils/markdown-preview'
 import { settleUnansweredToolPart } from '@cv/core/utils/tool-parts'
 import type { UIMessage } from 'ai'
 import type { FilterBuilder, NamedTableInfo } from 'convex/server'
@@ -33,8 +30,9 @@ export async function scheduleTitle(
       '_scheduled_functions',
       session.titleGenerationJobId,
     )
-    if (job?.state.kind === 'pending' || job?.state.kind === 'inProgress')
+    if (job?.state.kind === 'pending' || job?.state.kind === 'inProgress') {
       return
+    }
   }
 
   const titleGenerationJobId = await ctx.scheduler.runAfter(
@@ -50,34 +48,59 @@ export function hasSavedTitle(session: Pick<Doc<'sessions'>, 'title'>) {
   return session.title !== undefined
 }
 
+type SyncActivityOptions = {
+  keepPreviewIfEmpty?: boolean
+  now?: number
+  session?: Pick<Doc<'sessions'>, 'lastMessagePreview' | 'firstMessagePreview'> | null
+  senderMembershipId?: Id<'userSessions'>
+  lastSendAt?: number
+}
+
 /** Updates session activity and returns the members for notification delivery. */
 export async function syncActivity(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
   content: unknown[] | string,
-  { keepPreviewIfEmpty = false } = {},
+  options: SyncActivityOptions = {},
 ) {
-  const now = Date.now()
+  const {
+    keepPreviewIfEmpty = false,
+    now = Date.now(),
+    senderMembershipId,
+    lastSendAt,
+  } = options
   const preview = messagePreview(content)
-  const session = await ctx.db.get(sessionId)
+  const session = options.session !== undefined
+    ? options.session
+    : await ctx.db.get(sessionId)
 
-  await ctx.db.patch(sessionId, {
-    lastMessageAt: now,
-    lastMessagePreview:
-      preview ?? (keepPreviewIfEmpty ? session?.lastMessagePreview : undefined),
-    ...(preview && !session?.firstMessagePreview
-      ? { firstMessagePreview: preview }
-      : {}),
-  })
+  const [members] = await Promise.all([
+    ctx.db
+      .query('userSessions')
+      .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
+      .collect(),
+    ctx.db.patch(sessionId, {
+      lastMessageAt: now,
+      lastMessagePreview: preview
+        ?? (keepPreviewIfEmpty ? session?.lastMessagePreview : undefined),
+      ...(preview && !session?.firstMessagePreview
+        ? { firstMessagePreview: preview }
+        : {}),
+    }),
+  ])
 
-  const members = await ctx.db
-    .query('userSessions')
-    .withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId))
-    .collect()
-
-  for (const member of members) {
-    await ctx.db.patch(member._id, { lastMessageAt: now })
-  }
+  await Promise.all(
+    members.map((member) =>
+      ctx.db.patch(member._id, {
+        lastMessageAt: now,
+        ...(senderMembershipId
+            && member._id === senderMembershipId
+            && lastSendAt !== undefined
+          ? { lastSendAt }
+          : {}),
+      })
+    ),
+  )
   return members
 }
 
@@ -111,9 +134,9 @@ export function isTextPart(
   part: unknown,
 ): part is { type: 'text'; text: string } {
   return (
-    isMessagePartRecord(part) &&
-    part.type === 'text' &&
-    typeof part.text === 'string'
+    isMessagePartRecord(part)
+    && part.type === 'text'
+    && typeof part.text === 'string'
   )
 }
 
@@ -172,9 +195,8 @@ export function finalizeMessageParts(parts: unknown[]) {
     if (settled !== part) return settled
 
     if (part.state === 'output-available' && isMessagePartRecord(part.output)) {
-      const waiting =
-        part.output.status === 'running' &&
-        typeof part.output.waitUntil === 'number'
+      const waiting = part.output.status === 'running'
+        && typeof part.output.waitUntil === 'number'
       if (waiting && part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE) {
         const { output: _output, preliminary: _preliminary, ...base } = part
         return {
@@ -194,10 +216,10 @@ export function finalizeMessageParts(parts: unknown[]) {
     }
 
     if (
-      typeof part.type === 'string' &&
-      part.type.startsWith('tool-') &&
-      part.state === 'output-available' &&
-      part.preliminary === true
+      typeof part.type === 'string'
+      && part.type.startsWith('tool-')
+      && part.state === 'output-available'
+      && part.preliminary === true
     ) {
       return {
         ...part,
@@ -221,8 +243,8 @@ export function removeEmptyAssistantMessages(messages: UIMessage[]) {
 
 export function isEmptyAssistantMessage(message: UIMessage) {
   return (
-    message.role === 'assistant' &&
-    message.parts.every((part) => {
+    message.role === 'assistant'
+    && message.parts.every((part) => {
       if (part.type === 'text' || part.type === 'reasoning') {
         return part.text.trim().length === 0
       }
@@ -249,8 +271,7 @@ type MessageFilter = FilterBuilder<NamedTableInfo<DataModel, 'messages'>>
  * Command chips are user-facing markers with no content. Turn logic must look
  * past them, or they read as an interjection that splits or extends a turn.
  */
-export const notACommandChip = (q: MessageFilter) =>
-  q.neq(q.field('type'), 'command')
+export const notACommandChip = (q: MessageFilter) => q.neq(q.field('type'), 'command')
 
 /** Skips transcript markers when looking for user input or interjections. */
 export const notATranscriptMarker = (q: MessageFilter) =>
@@ -284,9 +305,9 @@ export function isUnevaluatedTextPart(
   part: unknown,
 ): part is { type: 'text'; text: string } {
   return (
-    isTextPart(part) &&
-    !('evaluationRendered' in part && part.evaluationRendered === true) &&
-    hasMessageScript(part.text)
+    isTextPart(part)
+    && !('evaluationRendered' in part && part.evaluationRendered === true)
+    && hasMessageScript(part.text)
   )
 }
 
@@ -298,15 +319,15 @@ export function withoutUnevaluatedText(parts: unknown[]) {
 
 export function isEvaluationPlaceholder(part: unknown): boolean {
   return (
-    isTextPart(part) &&
-    'evaluationPending' in part &&
-    part.evaluationPending === true
+    isTextPart(part)
+    && 'evaluationPending' in part
+    && part.evaluationPending === true
   )
 }
 
 export function replaceEvaluationPlaceholders(parts: unknown[], text: string) {
   return parts.map((part) =>
-    isEvaluationPlaceholder(part) ? { type: 'text', text } : part,
+    isEvaluationPlaceholder(part) ? { type: 'text', text } : part
   )
 }
 

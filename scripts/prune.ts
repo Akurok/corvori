@@ -1,19 +1,17 @@
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 
 import { ensureConvexBinaries } from './runner/binaries'
-import {
-  type RunnerConfig,
-  defaultEnvFile,
-  getConfig,
-  projectRoot,
-} from './runner/config'
-import { convexBackendEnvironment, deriveAdminKey } from './runner/convex'
+import { checkCompatibility } from './runner/compatibility'
+import { getConfig, profileFor, projectRoot, type RunnerConfig } from './runner/config'
+import { deriveAdminKey, startBackend } from './runner/convex'
 import { loadEnvFile } from './runner/env-file'
-import { bunx } from './runner/processes'
+import { lockProfile, type ProfileLock } from './runner/lock'
+import { assertPorts } from './runner/ports'
+import { ProcessManager } from './runner/processes'
 import { rebuildDataDirectory } from './runner/prune-data'
 
 // This script prunes Convex's old data accumulated after every push. The flow:
@@ -29,8 +27,21 @@ const DOWN_TIMEOUT_MS = 30_000
 export async function pruneDeployment(args: string[]) {
   const skipConfirm = args.includes('--yes') || args.includes('-y')
 
-  await loadEnvFile(defaultEnvFile)
-  const config = getConfig('dev')
+  const mode = args.includes('--dev') ? 'dev' : 'start'
+  await loadEnvFile(profileFor(mode).envFile)
+  const config = getConfig(mode)
+  config.convexInterface = '127.0.0.1'
+  console.log('Pruning ' + config.dataDir)
+  const lock = lockProfile(config.dataDir)
+  try {
+    checkCompatibility(config)
+    await assertPorts(config, true)
+    await prune(config, skipConfirm, lock)
+  } finally {
+    lock.release()
+  }
+}
+async function prune(config: RunnerConfig, skipConfirm: boolean, lock: ProfileLock) {
   process.env.RUST_LOG = 'error'
   await ensureConvexBinaries(config)
 
@@ -42,26 +53,17 @@ export async function pruneDeployment(args: string[]) {
       'INSTANCE_SECRET is missing from the environment/.env.local.',
     )
   }
-  if (await isBackendUp(config.convexSelfHostedUrl)) {
-    throw new Error(
-      `A Convex backend is already running at ${config.convexSelfHostedUrl}. Stop the app before pruning.`,
-    )
-  }
-  const sidecarUrl = `http://127.0.0.1:${config.sidecarPort}`
-  if (await isServiceUp(`${sidecarUrl}/health`)) {
-    throw new Error(
-      `A sidecar is already running at ${sidecarUrl}. Stop it before pruning so skill files cannot change during the backup.`,
-    )
-  }
-
-  const adminKey = config.convexSelfHostedAdminKey ?? (await deriveAdminKey(config, config.instanceSecret)) // prettier-ignore
+  const adminKey = config.convexSelfHostedAdminKey
+    ?? (await deriveAdminKey(config, config.instanceSecret)) // prettier-ignore
   const before = await dirSize(join(config.dataDir, 'storage'))
   const beforeModules = await dirSize(
     join(config.dataDir, 'storage', 'modules'),
   )
 
   console.log(
-    `Storage before: ${formatBytes(before)} total, ${formatBytes(beforeModules)} in modules.`,
+    `Storage before: ${formatBytes(before)} total, ${
+      formatBytes(beforeModules)
+    } in modules.`,
   )
   if (!(await confirm(skipConfirm))) {
     console.log('Aborted.')
@@ -71,16 +73,16 @@ export async function pruneDeployment(args: string[]) {
   const tmp = await mkdtemp(join(tmpdir(), 'chat-prune-'))
   const snapshot = join(tmp, 'snapshot.zip')
   try {
-    await exportSnapshot(config, adminKey, snapshot)
-    await rebuildFromSnapshot(config, adminKey, snapshot)
+    await exportSnapshot(config, adminKey, snapshot, lock)
+    await rebuildFromSnapshot(config, adminKey, snapshot, lock)
   } finally {
     await rm(tmp, { recursive: true, force: true })
   }
 
   const after = await dirSize(join(config.dataDir, 'storage'))
   console.log(
-    `\nDone. Storage: ${formatBytes(before)} -> ${formatBytes(after)} ` +
-      `(reclaimed ${formatBytes(before - after)}).`,
+    `\nDone. Storage: ${formatBytes(before)} -> ${formatBytes(after)} `
+      + `(reclaimed ${formatBytes(before - after)}).`,
   )
 }
 
@@ -88,9 +90,10 @@ async function exportSnapshot(
   config: RunnerConfig,
   adminKey: string,
   snapshot: string,
+  lock: ProfileLock,
 ) {
   console.log('\nExporting snapshot...')
-  await withBackend(config, async () => {
+  await withBackend(config, lock, async () => {
     await runConvex(config, adminKey, [
       'export',
       '--include-file-storage',
@@ -104,12 +107,19 @@ async function rebuildFromSnapshot(
   config: RunnerConfig,
   adminKey: string,
   snapshot: string,
+  lock: ProfileLock,
 ) {
   const backup = await rebuildDataDirectory(config.dataDir, async () => {
-    await withBackend(config, async () => {
+    await withBackend(config, lock, async () => {
       // Deploy first to avoid table number collisions
       console.log('Deploying functions to install schema and components...')
-      await runConvex(config, adminKey, ['deploy', '--typecheck', 'disable'])
+      await runConvex(config, adminKey, [
+        'deploy',
+        '--typecheck',
+        'disable',
+        '--codegen',
+        'disable',
+      ])
       console.log('Importing snapshot...')
       await runConvex(config, adminKey, ['import', '--replace-all', '--yes', snapshot]) // prettier-ignore
     })
@@ -117,36 +127,26 @@ async function rebuildFromSnapshot(
   console.log(`\nBacked up ${rel(config.dataDir)} -> ${rel(backup)}`)
 }
 
-async function withBackend(config: RunnerConfig, fn: () => Promise<void>) {
-  await mkdir(join(config.dataDir, 'storage'), { recursive: true })
-  const backend = Bun.spawn({
-    cmd: [
-      config.convexBinary,
-      '--instance-name',
-      config.convexInstanceName,
-      '--instance-secret',
-      config.instanceSecret!,
-      '--local-storage',
-      join(config.dataDir, 'storage'),
-      join(config.dataDir, 'convex.sqlite3'),
-    ],
+async function withBackend(
+  config: RunnerConfig,
+  lock: ProfileLock,
+  fn: () => Promise<void>,
+) {
+  const manager = new ProcessManager({
     cwd: config.projectRoot,
-    env: {
-      ...process.env,
-      ...convexBackendEnvironment(config),
-    },
-    stdin: 'ignore',
-    stdout: 'ignore',
-    stderr: 'ignore',
+    env: process.env,
+    filterLogs: true,
+    logDir: config.logDir,
+    mode: config.mode,
+    track: lock.track,
   })
   try {
-    await waitForBackend(config.convexSelfHostedUrl, true, READY_TIMEOUT_MS)
+    await startBackend(manager, config, READY_TIMEOUT_MS)
+    await waitForBackend(config.convexInternalUrl, true, READY_TIMEOUT_MS)
     await fn()
   } finally {
-    backend.kill()
-    await backend.exited
-    // Wait for the sqlite lock to release before the caller touches `.data`
-    await waitForBackend(config.convexSelfHostedUrl, false, DOWN_TIMEOUT_MS)
+    await manager.stopAll()
+    await waitForBackend(config.convexInternalUrl, false, DOWN_TIMEOUT_MS)
   }
 }
 
@@ -156,14 +156,15 @@ async function runConvex(
   convexArgs: string[],
 ) {
   const proc = Bun.spawn({
-    cmd: bunx(
-      'convex',
+    cmd: [
+      config.nodeBinary,
+      join(config.projectRoot, 'node_modules/convex/bin/main.js'),
       ...convexArgs,
       '--url',
-      config.convexSelfHostedUrl,
+      config.convexInternalUrl,
       '--admin-key',
       adminKey,
-    ),
+    ],
     cwd: config.convexRoot,
     stdout: 'inherit',
     stderr: 'inherit',

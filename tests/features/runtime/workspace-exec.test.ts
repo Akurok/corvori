@@ -1,3 +1,4 @@
+import type { ShellHostReview } from '@cv/convex/lib/tool/shellHostApproval'
 import { patchToolApproval } from '@cv/convex/model/chat/approvals'
 import { operationPart } from '@cv/convex/model/mcp/operations/parts'
 import { postSidecar } from '@cv/convex/model/sidecar'
@@ -11,6 +12,7 @@ import { providerToolName } from '@cv/convex/model/tool/manifest'
 import { McpWatcherDetached } from '@cv/convex/model/tool/mcpOperation'
 import type { SessionTools } from '@cv/convex/model/tool/sessionTools'
 import { shellFields } from '@cv/convex/model/tool/shellFields'
+import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { createSleepTool } from '@cv/convex/model/tool/sleep'
 import { createVisualizeTool } from '@cv/convex/model/tool/visualize'
 import { createYieldTool } from '@cv/convex/model/tool/yieldTurn'
@@ -90,8 +92,7 @@ async function fixture(
       if (getFunctionName(ref) === 'streams:_patchMessage') {
         parts = jsonToConvex(
           convexToJson(
-            reserveDirectSleeps(parts,
-              mergeScriptDecisions(parts, args.parts!)) as Value,
+            reserveDirectSleeps(parts, mergeScriptDecisions(parts, args.parts!)) as Value,
           ),
         ) as ScriptPart[]
         snapshots.push(parts)
@@ -156,8 +157,7 @@ async function fixture(
     ...overrides,
   } as unknown as Setup
   const execution = { streamId: 'stream' as never, generation: 1 }
-  const result = await consumeProviderStep(ctx, execution, setup,
-    Date.now() + 30_000)
+  const result = await consumeProviderStep(ctx, execution, setup, Date.now() + 30_000)
   expect(result.shouldContinue).toBe(true)
   return {
     id,
@@ -288,6 +288,93 @@ test('streams normal children, parks and resumes independent decisions, and repl
   expect(JSON.stringify(replay.at(-1))).toContain('rejected')
 })
 
+test.each([false, true])('exec runs a fresh host command only after user approval (%s)',
+  async approved => {
+    const workspace = { workspaceId: 'workspace', label: 'Repo', path: '/fixture' }
+    const reviews = new Map<string, ShellHostReview>()
+    const launches: Record<string, unknown>[] = []
+    const original = globalThis.fetch
+    const fetch = spyOn(globalThis, 'fetch')
+    fetch.mockImplementation(
+      Object.assign(
+        async (
+          url: Parameters<typeof original>[0],
+          init?: Parameters<typeof original>[1],
+        ) => {
+          const path = new URL(String(url)).pathname
+          if (path === '/shell/info') {
+            return Response.json({
+              shell: '/bin/bash',
+              selectedShell: '/bin/bash',
+              sandbox: { platform: 'linux', availability: { status: 'available' } },
+            })
+          }
+          if (path === '/shell/host/review') {
+            return Response.json({
+              cwd: '/fixture/.test-elec',
+              shell: '/bin/bash',
+              key: 'host-review',
+            })
+          }
+          if (path === '/shell/start') {
+            launches.push(JSON.parse(String(init?.body)))
+            return Response.json({ jobId: 'host-job', mode: 'pipe' })
+          }
+          return original(url, init)
+        },
+        { preconnect: original.preconnect },
+      ),
+    )
+    try {
+      let reviewed = false
+      const shell = await createShellTool({
+        sessionId: 'session' as never,
+        ownerId: 'session' as never,
+        workspaceId: workspace.workspaceId,
+        workspace,
+        shellHostReviews: reviews,
+        findShell: async () => null,
+        pathPolicy: async call => ({
+          manuallyApproved: reviewed,
+          shellHostReview: call && reviews.get(call.id),
+        }),
+        claimHostShell: async () => reviewed,
+      })
+      const requested = {
+        cmd: 'npm install electron',
+        cwd: '.test-elec',
+        desc: 'Download fixture',
+        wait: 0,
+        escalate: true,
+      }
+      const f = await fixture(
+        'return await tools.shell(' + JSON.stringify(requested) + ')',
+        { shell } as unknown as ToolSet,
+        { workspace, workspaceSessionId: 'session' as never },
+      )
+      f.runtime.shellHostReviews = reviews
+      expect(await f.run()).toBe('blocked')
+      expect(f.parts().find(part => part.type === 'tool-shell')).toMatchObject({
+        state: 'approval-requested',
+        input: requested,
+        approvalHostReview: { cwd: '/fixture/.test-elec' },
+      })
+      expect(launches).toEqual([])
+      f.decide('shell', approved)
+      reviewed = approved
+      expect(await f.run()).toBe('settled')
+      expect(launches).toEqual(approved
+        ? [expect.objectContaining({
+          command: requested.cmd,
+          cwd: requested.cwd,
+          hostReview: 'host-review',
+        })]
+        : [])
+    } finally {
+      fetch.mockRestore()
+    }
+  })
+
 test('revocation and boot loss after approval do not dispatch or repeat a write', async () => {
   let writes = 0
   const tools = {
@@ -298,8 +385,7 @@ test('revocation and boot loss after approval do not dispatch or repeat a write'
     }),
   }
   for (const lost of [false, true]) {
-    const f = await fixture('return await tools.write_file({path:"test"})',
-      tools)
+    const f = await fixture('return await tools.write_file({path:"test"})', tools)
     expect(await f.run()).toBe('blocked')
     f.decide('write_file', true)
     if (lost) {
@@ -648,6 +734,33 @@ test('discovers and invokes an enabled non-workspace tool and enforces the host 
     ])
 })
 
+test('exec distinguishes inaccessible tools, unknown names, and a missing runtime', async () => {
+  const code = `
+    const calls = await Promise.allSettled([
+      tools.read_file({ path: "session://" }), tools.unknown_tool({}),
+    ])
+    return calls.map(call => call.reason.message)
+  `
+  const otherTool = tool({ inputSchema: z.object({}), execute: async () => true })
+  const f = await fixture(code, { other_tool: otherTool })
+  expect(await f.run()).toBe('settled')
+  const errors = [
+    'You cannot use this tool.',
+    "This tool doesn't exist.",
+  ]
+  expect(JSON.parse(String(f.script().output))).toEqual(errors)
+  expect(f.parts().filter(part => part.scriptId).map(part => part.errorText))
+    .toEqual(errors)
+
+  const unavailable = await fixture(code, { other_tool: otherTool })
+  unavailable.runtime.refreshLiveTools = async () => undefined
+  expect(await unavailable.run()).toBe('settled')
+  expect(JSON.parse(String(unavailable.script().output))).toEqual([
+    'Tool unavailable, try again later.',
+    'Tool unavailable, try again later.',
+  ])
+})
+
 test('queues yield while a timer, question, and approval settle independently', async () => {
   let writes = 0
   const f = await fixture(`
@@ -754,9 +867,7 @@ test('direct and nested timers coexist while independent work runs once', async 
   expect(f.providerRequests()).toBe(1)
   expect(await f.run()).toBe('blocked')
   expect(writes).toBe(1)
-  const nested = f.parts().find(part =>
-    part.scriptId && part.type === 'tool-sleep'
-  )
+  const nested = f.parts().find(part => part.scriptId && part.type === 'tool-sleep')
   expect(nested?.state).toBe('input-available')
   const wakeAt = nested!.sleepUntil!
   expect(wakeAt).toBeGreaterThan(directDeadline)
@@ -791,8 +902,9 @@ test('settles parallel direct calls and resumed approvals before processing queu
       return path
     },
   })
-  const f = await fixture('return await tools.read_file({ path: "script-1" })',
-    { read_file: worker }, {}, undefined, [
+  const f = await fixture('return await tools.read_file({ path: "script-1" })', {
+    read_file: worker,
+  }, {}, undefined, [
     { toolName: 'read_file', input: { path: 'first' } },
     { toolName: 'read_file', input: { path: 'second' } },
     { toolName: 'read_file', input: { path: 'approved' } },
@@ -912,7 +1024,10 @@ test('exposes native MCP JSON to scripts and keeps media in provider history', a
   const f = await fixture(code, tools)
   expect(await f.run()).toBe('settled')
   const output = String(f.script().output)
-  expect(JSON.parse(output)).toMatchObject({ page: definition, result: { structuredContent } })
+  expect(JSON.parse(output)).toMatchObject({
+    page: definition,
+    result: { structuredContent },
+  })
   expect(output).toContain('output-ref')
   expect(output).not.toContain('private-id')
   expect(output).not.toContain('Client only')
@@ -955,9 +1070,10 @@ test('resumes nested MCP calls from their durable result without redispatch', as
   )
   expect(await f.run()).toBe('handoff')
   const call = f.parts().find(part => part.type === 'tool-sketch_diagram')!
-  const output = mcpResult({
-    content: [{ type: 'text', text: 'Recovered diagram' }],
-  }, { serverId: 'private-id', name: 'diagram' })
+  const output = mcpResult({ content: [{ type: 'text', text: 'Recovered diagram' }] }, {
+    serverId: 'private-id',
+    name: 'diagram',
+  })
   f.projectOperation('sketch_diagram', {
     _id: 'operation',
     name: 'sketch_diagram',
@@ -999,7 +1115,7 @@ test('exec binds a colliding alias to the pending MCP approval', async () => {
     }
     expect(await f.run()).toBe('settled')
     if (replace) {
-      expect(f.script().errorText).toContain('Tool is no longer available')
+      expect(f.script().errorText).toContain('This tool changed before it could run.')
     } else {
       expect(f.script().output).toBe('"external shell"')
     }

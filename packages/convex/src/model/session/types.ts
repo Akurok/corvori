@@ -1,17 +1,10 @@
-import type {
-  SessionListItem as CoreSessionListItem,
-  SessionMember as CoreSessionMember,
-  SessionParticipant as CoreSessionParticipant,
-} from '@cv/core/types/sessions'
+import type { SessionListItem as CoreSessionListItem, SessionMember as CoreSessionMember, SessionParticipant as CoreSessionParticipant } from '@cv/core/types/sessions'
 import type { Infer } from 'convex/values'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { workspaceRefValidator } from '../../validators/workspaces'
 
-export type SessionMember = CoreSessionMember<
-  Doc<'userSessions'>,
-  Id<'avatars'>
->
+export type SessionMember = CoreSessionMember<Doc<'userSessions'>, Id<'avatars'>>
 
 export type SessionParticipant = CoreSessionParticipant<
   Id<'users'>,
@@ -37,6 +30,16 @@ export type SessionListItem = CoreSessionListItem<
   Id<'agents'>,
   Id<'avatars'>
 >
+
+export type SidebarFolderTrailEntry = {
+  id: Id<'sessionFolders'>
+  pinned?: boolean
+}
+
+export type SidebarSessionItem = {
+  item: SessionListItem
+  folderTrail: SidebarFolderTrailEntry[]
+}
 
 export type FolderView = Doc<'sessionFolders'> & {
   workspace: Session['workspace']

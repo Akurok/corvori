@@ -1,11 +1,11 @@
 import { workForMessage } from './adjacent-work'
 import type { MessageStore } from './message-store'
 import { groupHasToolCall } from './parts'
-import { type MessageRow, segmentGroupsFor } from './rows'
+import { type MessageRow, rowHasReasoning, segmentGroupsFor } from './rows'
 
 /** A content address that survives rebuilding rows after a reload. */
 export type ScrollRowAddress =
-  | { kind: 'group'; segmentIndex: number; groupIndex: number }
+  | { kind: 'group' | 'plan'; segmentIndex: number; groupIndex: number }
   | { kind: 'work'; segmentIndex: number; toolCallId: string }
 
 type MessageReader = Pick<MessageStore, 'getMessage' | 'getMessageMetadata'>
@@ -15,9 +15,9 @@ export function scrollRowAddress(
   row: MessageRow,
   reader: MessageReader,
 ): ScrollRowAddress | undefined {
-  if (row.kind === 'group') {
+  if (row.kind === 'group' || row.kind === 'plan') {
     return {
-      kind: 'group',
+      kind: row.kind,
       segmentIndex: row.segmentIndex,
       groupIndex: row.groupIndex,
     }
@@ -36,9 +36,7 @@ export function scrollRowAddress(
   const segment = segmentGroupsFor(
     message,
     reader.getMessageMetadata(row.messageId),
-  ).find((slice) =>
-    slice.groups.some((group) => groupHasToolCall(group, toolCallId)),
-  )
+  ).find((slice) => slice.groups.some((group) => groupHasToolCall(group, toolCallId)))
   if (!segment) return
 
   return { kind: 'work', segmentIndex: segment.segmentIndex, toolCallId }
@@ -50,20 +48,19 @@ export function findScrollContentRow(
   messageId: string,
   address: ScrollRowAddress,
 ): MessageRow | undefined {
+  if (address.kind === 'plan') {
+    return rows.find((row) =>
+      row.kind === 'plan' && row.messageId === messageId
+      && row.segmentIndex === address.segmentIndex
+      && row.groupIndex === address.groupIndex
+    )
+  }
   let enclosingWork: MessageRow | undefined
-  let reasoningHeader: MessageRow | undefined
 
   for (const row of rows) {
-    if (row.kind === 'header' && address.kind === 'group') {
-      const reasoning = row.reasoning
-      if (
-        reasoning?.messageId === messageId &&
-        reasoning.segmentIndex === address.segmentIndex &&
-        reasoning.groupIndex === address.groupIndex
-      ) {
-        reasoningHeader = row
-      }
-    }
+    const thought = address.kind === 'group'
+      && rowHasReasoning(row, messageId, address.segmentIndex, address.groupIndex)
+    if (thought) return row
     if (row.kind === 'work') {
       const source = workForMessage(row, messageId)
       if (!source) continue
@@ -72,8 +69,8 @@ export function findScrollContentRow(
       } else {
         const containsGroup = source.groups.some(
           (group) =>
-            group.segmentIndex === address.segmentIndex &&
-            group.groupIndex === address.groupIndex,
+            group.segmentIndex === address.segmentIndex
+            && group.groupIndex === address.groupIndex,
         )
         if (containsGroup) enclosingWork = row
       }
@@ -82,14 +79,13 @@ export function findScrollContentRow(
     if (row.messageId !== messageId) continue
 
     if (address.kind === 'group') {
-      const matchesGroup =
-        row.kind === 'group' &&
-        row.segmentIndex === address.segmentIndex &&
-        row.groupIndex === address.groupIndex
+      const matchesGroup = row.kind === 'group'
+        && row.segmentIndex === address.segmentIndex
+        && row.groupIndex === address.groupIndex
       if (matchesGroup) return row
       continue
     }
   }
 
-  return enclosingWork ?? reasoningHeader
+  return enclosingWork
 }

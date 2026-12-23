@@ -1,8 +1,8 @@
-import { type Locator, type Page, expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 
 import { expectAnchoredExpansion } from '../../transcript-expansion'
 
-test('reveals plain shell commands before coloring visible labels', async ({ page }) => {
+test('reveals plain shell commands before coloring expanded command headers', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 720 })
   const workerRequested = Promise.withResolvers<void>()
   const allowWorker = Promise.withResolvers<void>()
@@ -15,10 +15,11 @@ test('reveals plain shell commands before coloring visible labels', async ({ pag
   })
 
   const header = page.locator('[data-slot="work-block"]')
-  const groups = page.locator('[data-slot="shell-group"]')
-  const labels = groups.first().locator('[data-slot="shell-command"]')
-  const first = labels.first()
-  const offscreen = labels.last()
+  const blocks = page.locator('[data-slot="shell-block"]')
+  const firstTrigger = blocks.first().locator('[data-block-trigger]')
+  const firstCommand = blocks
+    .first()
+    .locator('[data-slot="shell-command-header"] [data-slot="shell-command"]')
   const opening =
     '[data-work-id] [data-slot="virtualized-row-transition"][data-state="opening"]'
 
@@ -40,49 +41,62 @@ test('reveals plain shell commands before coloring visible labels', async ({ pag
       }
     }, opening)
 
-    await expect(first).toContainText('Command 0')
-    await expect(first.locator('.line')).toHaveCount(0)
+    await expect(firstTrigger).toContainText('Command 0')
+    await expect(firstTrigger.locator('.shiki')).toHaveCount(0)
     expect(started).toBe(false)
     await page.locator(opening).evaluateAll((panels) => {
       for (const panel of panels) {
         for (const animation of panel.getAnimations()) animation.finish()
       }
     })
+    expect(started).toBe(false)
+
+    await firstTrigger.click()
+    await expect(firstCommand).toContainText('Command 0')
+    await expect(firstCommand.locator('.line')).toHaveCount(0)
     await workerRequested.promise
-    await expect(first).toBeInViewport()
-    const before = await first.boundingBox()
+    await blocks.first().evaluate(async (block) => {
+      await Promise.all(
+        block.getAnimations({ subtree: true }).map((animation) => animation.finished),
+      )
+    })
+    await expect(firstCommand).toBeInViewport()
+    const before = await firstCommand.boundingBox()
     allowWorker.resolve()
 
-    await expect(first.locator('.line')).toContainText('Command 0')
-    const after = await first.boundingBox()
+    await expect(firstCommand.locator('.line')).toContainText('Command 0')
+    const after = await firstCommand.boundingBox()
     expect(Math.abs(after!.y - before!.y)).toBeLessThanOrEqual(1)
     expect(Math.abs(after!.height - before!.height)).toBeLessThanOrEqual(1)
-    await expect(offscreen).toContainText('Command 19')
-    await expect(offscreen).not.toBeInViewport()
-    await expect(offscreen.locator('.line')).toHaveCount(0)
-    await offscreen.scrollIntoViewIfNeeded()
-    await expect(offscreen.locator('.line')).toContainText('Command 19')
   } finally {
     allowWorker.resolve()
   }
 })
 
-test('windows completed shell groups and opens a command reached by a deep seek', async ({ page }) => {
+test('windows standalone shell commands and opens a command reached by a deep seek', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 720 })
   await page.goto('/?fixture=notes&id=notes&largeWork=2000&shellWork')
   const header = page.locator('[data-slot="work-block"]')
+  await expect(header).toBeVisible()
+  await header.scrollIntoViewIfNeeded()
+  await page.mouse.move(550, 250)
+  await page.mouse.wheel(0, -120)
+  await expect.poll(() =>
+    page.evaluate(() =>
+      document.documentElement.scrollHeight - window.scrollY - window.innerHeight
+    )
+  ).toBeGreaterThan(30)
   const blocks = page.locator('[data-slot="shell-block"]')
   const last = blocks.filter({ hasText: 'Command 1999' })
-  await header.click()
-  await expect(page.getByText('1000 commands', { exact: true }).first())
-    .toBeVisible()
+  await header.evaluate((button: HTMLButtonElement) => button.click())
+  await expect(blocks.first()).toBeVisible()
   await expect.poll(() => blocks.count()).toBeLessThan(80)
   await expect(last).toHaveCount(0)
 
   const seek = page.getByRole('button', { name: 'Seek last work detail' })
   const drift = await seek.evaluate(async (button: HTMLButtonElement) => {
     button.click()
-    const selector =
-      '[data-slot="shell-block"][data-tool-call-id="shell-work-1999"]'
+    const selector = '[data-slot="shell-block"][data-tool-call-id="shell-work-1999"]'
     const deadline = performance.now() + 5000
     while (performance.now() < deadline) {
       await new Promise(requestAnimationFrame)
@@ -99,7 +113,13 @@ test('windows completed shell groups and opens a command reached by a deep seek'
   await expect(last.getByRole('button')).toBeInViewport()
   await expect(last.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
   await expect(last.locator('pre')).toHaveText('Command 1999')
-  await expect(last.locator('[data-slot="shell-command"] .line')).toBeInViewport()
+  await expect(last.locator('[data-block-trigger] .shiki')).toHaveCount(0)
+  await expect(
+    last.locator('[data-slot="shell-command-header"] [data-slot="shell-command"] .line'),
+  ).toBeInViewport()
+  await expect(
+    last.locator('[data-slot="shell-command-header"] [data-slot="shell-command"]'),
+  ).toContainText('Command 1999')
   await expect.poll(() => blocks.count()).toBeLessThan(80)
   await expect.poll(() => page.evaluate(() => {
     const before = window.scrollY
@@ -108,12 +128,11 @@ test('windows completed shell groups and opens a command reached by a deep seek'
   })).toBe(-8)
 })
 
-test('forwards input for a user shell without a wait signal', async ({
-  page,
-}) => {
+test('forwards input for a user shell without a wait signal', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&shellReports&interactiveShell')
   const shell = page.locator('[data-slot="shell-block"]').first()
   await expect(shell.locator('.xterm')).toBeVisible()
+  await expect(shell.locator('[data-block-trigger] .text-shimmer')).toBeVisible()
   await expect(shell.locator('.xterm-helper-textarea')).not.toBeFocused()
   await shell.locator('.xterm').click()
   await page.keyboard.insertText('dummy')
@@ -163,6 +182,54 @@ async function mockClosingShellStream(page: Page, output: string) {
   }, output)
 }
 
+test('copies the selected xterm output from the message menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 1200 })
+  await page.addInitScript(() => {
+    let clipboard = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value: string) => {
+          clipboard = value
+        },
+        readText: async () => clipboard,
+      },
+    })
+  })
+  await mockClosingShellStream(page, 'Test input: first line\r\nsecond line\r\n')
+  await page.goto('/?fixture=notes&id=notes&shellReports&interactiveShell')
+  const terminal = page.locator('[data-tool-call-id="user"] .xterm')
+  const rows = terminal.locator('.xterm-rows > div')
+  const first = rows.nth(0)
+  const second = rows.nth(1)
+  await expect(first).toHaveText('Test input: first line')
+  await expect(second).toHaveText('second line')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  await terminal.evaluate((element) => {
+    // Some browsers do not expose xterm's helper textarea selection to the page.
+    element.parentElement!.addEventListener('contextmenu', () => {
+      element.querySelector('textarea')?.setSelectionRange(0, 0)
+    })
+  })
+
+  const start = (await first.boundingBox())!
+  const end = (await second.boundingBox())!
+  const y = start.y + start.height / 2
+  await page.mouse.move(start.x + 2, y)
+  await page.mouse.down()
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await page.mouse.click(start.x + 12, y, { button: 'right' })
+
+  await expect(page.getByRole('menuitem', { name: 'Delete Message' })).toBeVisible()
+  const copy = page.getByRole('menuitem', { name: 'Copy Selection' })
+  await expect(copy).toBeVisible()
+  await copy.click()
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied).toMatch(/^Test input: first line\r?\nsecond line$/)
+})
+
 test('keeps the last live terminal snapshot when a job exits while collapsed', async ({ page }) => {
   const output = 'Test input: streamed log\r\n'
   await mockClosingShellStream(page, output)
@@ -198,7 +265,7 @@ async function showShellAtBottom(page: Page, height: number) {
       page.evaluate(() => {
         window.scrollTo(0, document.documentElement.scrollHeight)
         return document.documentElement.scrollHeight - scrollY - innerHeight
-      }),
+      })
     )
     .toBeLessThanOrEqual(1)
   await expect(trigger).toBeInViewport({ ratio: 1 })
@@ -206,9 +273,7 @@ async function showShellAtBottom(page: Page, height: number) {
 }
 
 for (const anchor of ['top', 'bottom'] as const) {
-  test(`opening a shell command preserves the viewport ${anchor}`, async ({
-    page,
-  }) => {
+  test(`opening a shell command preserves the viewport ${anchor}`, async ({ page }) => {
     const { shell, trigger } = await showShellAtBottom(page, 760)
     if (anchor === 'top') {
       await page.mouse.wheel(0, -60)
@@ -216,7 +281,7 @@ for (const anchor of ['top', 'bottom'] as const) {
         .poll(() =>
           page.evaluate(
             () => document.documentElement.scrollHeight - innerHeight - scrollY,
-          ),
+          )
         )
         .toBeGreaterThanOrEqual(50)
     }
@@ -272,9 +337,7 @@ test('keeps shell output visible as the panel collapses', async ({ page }) => {
   await expect(output).toHaveCount(0)
 })
 
-test('a live shell waiting for input opens and can receive focus when in view', async ({
-  page,
-}) => {
+test('a live shell waiting for input opens and can receive focus when in view', async ({ page }) => {
   let allowTerminal!: () => void
   let terminalRequested!: () => void
   const request = new Promise<void>((resolve) => {
@@ -353,9 +416,23 @@ test('keeps an agent shell and its footer open after an empty exit', async ({ pa
   await expect(shell.locator('[data-slot="terminal-wrapper"]')).toBeVisible()
 })
 
-test('loads offscreen shell output on approach and cancels replay on summary collapse', async ({
-  page,
-}) => {
+test('shows description in the header and full command inside the terminal when expanded', async ({ page }) => {
+  const { shell, trigger } = await showShellAtBottom(page, 760)
+  await expect(trigger).toHaveText('Verify file changes.', {
+    useInnerText: true,
+  })
+  await expect(trigger).not.toContainText('bun test')
+
+  await trigger.click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  const terminal = shell.locator('[data-slot="terminal-text"]')
+  await expect(
+    terminal.locator('[data-slot="shell-command-header"]'),
+  ).toContainText('bun test')
+  await expect(terminal).toContainText('All checks passed.')
+})
+
+test('unmounts offscreen standalone shells and cancels replay on summary collapse', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 500 })
   await page.goto('/?fixture=notes&id=notes&fileChanges&shellReplay')
   const work = page.locator('[data-slot="work-block"]')
@@ -369,13 +446,11 @@ test('loads offscreen shell output on approach and cancels replay on summary col
   await page.mouse.move(10, 250)
   await page.mouse.wheel(0, -3000)
   await scrollToTranscriptTop(page, work)
-  await trigger.evaluate((button) => (button as HTMLButtonElement).click())
-  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
-  await expect(shell.locator('[aria-busy="true"]')).toBeAttached()
-  await expect(shell.locator('[data-slot="terminal-text"]')).toHaveCount(0)
+  await expect(shell).toHaveCount(0)
 
   await page.mouse.wheel(0, 3000)
   await expect(trigger).toBeInViewport()
+  await trigger.click()
   await expect(
     shell.locator('[data-slot="terminal-text"] pre > :last-child'),
   ).toHaveText('Replay complete')
@@ -410,11 +485,12 @@ test('loads offscreen shell output on approach and cancels replay on summary col
   expect(interrupted).toBe(true)
   await expect(work).toHaveAttribute('aria-expanded', 'false')
   await work.click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await scrollToTranscriptTop(page, work)
   await expect(first.locator('[data-block-trigger]')).toHaveAttribute(
     'aria-expanded',
     'false',
   )
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
 })
 
 async function scrollToTranscriptTop(page: Page, work: Locator) {
@@ -510,7 +586,10 @@ test('pastes a URL into a shell command without adding a Markdown link', async (
   await expect(editor.getByRole('link')).toHaveCount(0)
   await composer.getByRole('button', { name: 'Send', exact: true }).click()
   const shell = page.locator('[data-message-id="submitted-shell"]')
-  await expect(shell.locator('[data-block-trigger] .shiki')).toHaveText(command)
+  await expect(shell.locator('[data-block-trigger]')).toHaveText(command, {
+    useInnerText: true,
+  })
+  await expect(shell.locator('[data-block-trigger] .shiki')).toHaveCount(0)
 })
 
 async function publishShellOutput(page: Page, { waiting = false } = {}) {
@@ -522,14 +601,10 @@ async function publishShellOutput(page: Page, { waiting = false } = {}) {
 }
 
 async function scrollToTerminal(terminal: Locator) {
-  await terminal.evaluate((element) =>
-    element.scrollIntoView({ block: 'center' }),
-  )
+  await terminal.evaluate((element) => element.scrollIntoView({ block: 'center' }))
 }
 
-test('a submitted shell still opens automatically when output arrives', async ({
-  page,
-}) => {
+test('a submitted shell still opens automatically when output arrives', async ({ page }) => {
   const { shell, trigger } = await submitShell(page)
   await publishShellOutput(page)
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
@@ -549,7 +624,7 @@ test('a submitted shell opens at its live height in Into View mode', async ({ pa
       return { y, height }
     })
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
-  await expect(terminal.getByText('Loading shell output…')).toBeVisible()
+  await expect(terminal.getByText('(waiting for output…)')).toBeVisible()
   await expect(kill).toBeDisabled()
   await expect(background).toBeDisabled()
   await expect(shell).toBeInViewport({ ratio: 1 })
@@ -567,6 +642,7 @@ test('a submitted shell opens at its live height in Into View mode', async ({ pa
   await exitSubmittedShell(page, true)
   await expect(kill).toBeDisabled()
   await expect(background).toBeDisabled()
+  await expect(terminal.getByText('(no output)')).toBeVisible()
   const exited = await measureShell()
   expect(exited.height).toBeCloseTo(live.height, 0)
   expect(exited.y).toBeCloseTo(live.y, 0)
@@ -587,9 +663,7 @@ test('follows a submitted shell as its terminal opens', async ({ page }) => {
 })
 
 for (const newerDraft of [false, true]) {
-  test(`a submitted waiting shell respects composer focus (newerDraft=${newerDraft})`, async ({
-    page,
-  }) => {
+  test(`a submitted waiting shell respects composer focus (newerDraft=${newerDraft})`, async ({ page }) => {
     const { editor, shell } = await submitShell(page)
     if (newerDraft) await editor.fill('Next message')
     await publishShellOutput(page, { waiting: true })
@@ -630,6 +704,7 @@ test('a submitted shell keeps its terminal when it finishes without output', asy
     .toBeDisabled()
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
   await expect(terminal.locator('[data-slot="terminal-text"]')).toBeVisible()
+  await expect(terminal.getByText('(no output)')).toBeVisible()
   expect(await terminalHeight()).toBe(initialHeight)
 })
 
@@ -656,9 +731,7 @@ test('a focused shell restores the hidden composer after an empty exit', async (
   ).toBeVisible()
 })
 
-test('a shell exit leaves focus on the control the user moved to', async ({
-  page,
-}) => {
+test('a shell exit leaves focus on the control the user moved to', async ({ page }) => {
   const { shell, trigger } = await submitShell(page)
   await publishShellOutput(page, { waiting: true })
   await scrollToTerminal(shell.locator('[data-slot="terminal-wrapper"]'))
@@ -672,20 +745,29 @@ test('a shell exit leaves focus on the control the user moved to', async ({
   await expect(trigger).toBeFocused()
 })
 
-test('shows only the scope for session and agent working directories', async ({
-  page,
-}) => {
+test('shows only the scope for session and agent working directories', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&shellReports&shellCwd')
+  await expect(
+    page
+      .locator('[data-tool-call-id="user"] [data-slot="shell-command-header"]')
+      .getByText('cwd: workspace://scripts/', { exact: true }),
+  ).toBeVisible()
   const work = page.getByRole('button', { name: /Expand work: Ran 2 commands/ })
   await work.click()
-  const sessionCommand = page.getByRole('button', { name: /printf agent1/ })
-  const agentCommand = page.getByRole('button', { name: /printf agent2/ })
-  await expect(sessionCommand.getByText('cwd: session://', { exact: true }))
-    .toBeVisible()
-  await expect(agentCommand.getByText('cwd: agent://', { exact: true }))
-    .toBeVisible()
-  await expect(page.getByText('cwd: workspace://scripts/', { exact: true }))
-    .toBeVisible()
+  const sessionBlock = page.locator('[data-tool-call-id="agent1"]')
+  const agentBlock = page.locator('[data-tool-call-id="agent2"]')
+  await sessionBlock.locator('[data-block-trigger]').click()
+  await agentBlock.locator('[data-block-trigger]').click()
+  await expect(
+    sessionBlock
+      .locator('[data-slot="shell-command-header"]')
+      .getByText('cwd: session://', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    agentBlock
+      .locator('[data-slot="shell-command-header"]')
+      .getByText('cwd: agent://', { exact: true }),
+  ).toBeVisible()
 })
 
 test('shows shell failures in the command status position', async ({ page }) => {
@@ -694,20 +776,24 @@ test('shows shell failures in the command status position', async ({ page }) => 
 
   const launch = page.locator('[data-tool-call-id="agent1"]')
   const background = page.locator('[data-tool-call-id="agent2"]')
-  const launchCommand = launch.locator('.chat-tool-list-label')
-  const backgroundCommand = background.locator('.chat-tool-list-label')
-  await expect(launchCommand.getByText('FAILED', { exact: true })).toBeVisible()
-  await expect(backgroundCommand).toContainText('#3')
-  await expect(backgroundCommand.getByText('FAILED', { exact: true }))
+  const launchTrigger = launch.locator('[data-block-trigger]')
+  const backgroundTrigger = background.locator('[data-block-trigger]')
+  await expect(launchTrigger.getByText('FAILED', { exact: true })).toBeVisible()
+  await expect(backgroundTrigger).not.toContainText('#3')
+  await expect(backgroundTrigger.getByText('FAILED', { exact: true }))
     .toBeVisible()
   await expect(background.getByText('BACKGROUND', { exact: true })).toHaveCount(0)
-  await expect(launch.locator('[data-block-trigger]')).not.toContainText('•')
-  await launch.getByRole('button').click()
+  await expect(launchTrigger).not.toContainText('•')
+  await launchTrigger.click()
+  await expect(
+    launch.locator('[data-slot="shell-command-header"]'),
+  ).toContainText('printf agent1')
   await expect(launch.getByText('Shell launch failed.', { exact: true }))
     .toBeVisible()
 })
 
 test('keeps the full-output button after loading shell output', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1200 })
   await page.route('**/fixture-shell-output.json',
     (route) => route.fulfill({ json: { text: 'Complete shell output' } }))
   await page.goto('/?fixture=notes&id=notes&shellReports&storedShellOutput')
@@ -725,11 +811,8 @@ test('keeps the full-output button after loading shell output', async ({ page })
 })
 
 for (const grouped of [true, false]) {
-  test(`shell commands and reports share shell groups (grouped=${grouped})`, async ({
-    page,
-    browserName,
-  }) => {
-    await page.setViewportSize({ width: 1280, height: 1200 })
+  test(`shell commands and reports render as standalone rows (grouped=${grouped})`, async ({ page, browserName }) => {
+    await page.setViewportSize({ width: 1280, height: 2000 })
     await page.goto(
       `/?fixture=notes&id=notes&shellReports${grouped ? '' : '&ungrouped'}`,
     )
@@ -751,19 +834,31 @@ for (const grouped of [true, false]) {
     ).toHaveCount(0)
     await expect(report.first()).toHaveAttribute('data-role', 'assistant')
 
-    const groups = page.locator('[data-slot="shell-group"]')
-    await expect(groups).toHaveCount(3)
-    await expect(groups.nth(0)).toContainText('Ran 1 command')
-    await expect(groups.nth(1)).toContainText('Ran 2 commands')
-    await expect(groups.nth(2)).toContainText('Ran 1 command')
-    const commandTriggers = groups.nth(1).locator('[data-block-trigger]')
-    await expect(commandTriggers.first().locator('.shiki .line')).toBeVisible()
-    await expect(commandTriggers.first()).toHaveText(/^printf agent1/)
-    await commandTriggers.first().focus()
+    await expect(page.locator('[data-slot="shell-group"]')).toHaveCount(0)
+    const userShell = page.locator('[data-tool-call-id="user"]')
+    const agent1 = page.locator('[data-tool-call-id="agent1"]')
+    const agent2 = page.locator('[data-tool-call-id="agent2"]')
+    const reportBlock = report.locator('[data-slot="shell-report-block"]')
+    const agent1Trigger = agent1.locator('[data-block-trigger]')
+    const agent2Trigger = agent2.locator('[data-block-trigger]')
+    await expect(agent1Trigger.locator('.shiki')).toHaveCount(0)
+    await expect(agent1Trigger.locator('.text-shimmer')).toHaveCount(0)
+    await expect(agent1Trigger).toHaveText(/^printf agent1/)
+    const userHeader = userShell.locator('[data-slot="shell-command-header"]')
+    const commandSelection = await userHeader.evaluate((header) => {
+      const prompt = header.querySelector('span[aria-hidden]')
+      const command = header.querySelector('[data-slot="shell-command"]')
+      return {
+        prompt: prompt ? getComputedStyle(prompt).userSelect : null,
+        command: command ? getComputedStyle(command).userSelect : null,
+      }
+    })
+    expect(commandSelection).toEqual({ prompt: 'none', command: 'text' })
+    await agent1Trigger.focus()
     // macOS WebKit uses Option-Tab to include buttons in keyboard navigation.
     const macWebKit = browserName === 'webkit' && process.platform === 'darwin'
     await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab')
-    await expect(commandTriggers.nth(1)).toBeFocused()
+    await expect(agent2Trigger).toBeFocused()
     const output = page.locator('[data-tool-call-id="poll"]')
     const nextOutput = page.locator('[data-tool-call-id="poll-next"]')
     await expect(output.getByRole('button')).toHaveText(
@@ -784,20 +879,20 @@ for (const grouped of [true, false]) {
     ).toHaveCount(0)
     await nextOutput.getByRole('button').click()
     await expect(nextOutput.getByText('Next command output')).toBeVisible()
-    await expect(groups.nth(0)).toContainText('user output')
-    await expect(groups.nth(2).getByText('Lint passed')).toBeHidden()
-    await expect(groups.nth(2).getByRole('button')).toHaveText(/^bun lint/)
-    await groups.nth(2).getByRole('button').click()
-    await expect(groups.nth(2).getByText('Lint passed')).toBeVisible()
+    await expect(userShell).toContainText('user output')
+    await expect(reportBlock.getByText('Lint passed')).toBeHidden()
+    await expect(reportBlock.getByRole('button')).toHaveText(/^Ran bun lint/)
+    await reportBlock.getByRole('button').click()
+    await expect(
+      reportBlock.locator('[data-slot="shell-command-header"]'),
+    ).toContainText('bun lint')
+    await expect(reportBlock.getByText('Lint passed')).toBeVisible()
     await work.first().click()
     if (grouped) {
-      await expect(
-        report.locator('[data-slot="shell-report-block"]'),
-      ).toHaveCount(0)
+      await expect(reportBlock).toHaveCount(0)
       await expect(work.first()).toContainText('Ran 2 commands')
       await page.getByRole('button', { name: 'Seek report' }).click()
       await expect(work.first()).toHaveAttribute('aria-expanded', 'true')
-      const reportBlock = report.locator('[data-slot="shell-report-block"]')
       await expect(reportBlock).toBeVisible()
       await expect(reportBlock.getByRole('button')).toHaveAttribute(
         'aria-expanded',
@@ -805,16 +900,13 @@ for (const grouped of [true, false]) {
       )
       await expect(nextOutput.getByText('Next command output')).toBeVisible()
     }
-    await expect(
-      page.locator(
-        '[data-slot="shell-block"]:not([data-slot="shell-group"] *)',
-      ),
-    ).toHaveCount(2)
+    await expect(page.locator('[data-slot="shell-block"]')).toHaveCount(5)
     if (grouped) {
-      await expect(page.locator('[data-slow="message-footer"]')).toHaveCount(1)
-      await expect(page.locator('[data-slow="message-footer"]')).toContainText(
-        '2m26s',
-      )
+      const durationFooter = page.locator('[data-slow="message-footer"]', {
+        hasText: 'Worked for',
+      })
+      await expect(durationFooter).toHaveCount(1)
+      await expect(durationFooter).toContainText('2m26s')
     }
   })
 }
@@ -860,12 +952,12 @@ for (const source of ['terminal widget', 'output row'] as const) {
 }
 
 for (const migrated of [false, true]) {
-  test(`an output read loads and opens its original command (migrated=${migrated})`, async ({
-    page,
-  }) => {
+  test(`an output read loads and opens its original command (migrated=${migrated})`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 })
     await page.goto(
-      `/?fixture=notes&id=notes&shellReports&unloadedShell${migrated ? '&migratedShell' : ''}`,
+      `/?fixture=notes&id=notes&shellReports&unloadedShell${
+        migrated ? '&migratedShell' : ''
+      }`,
     )
     await page.locator('[data-slot="work-block"]').click()
     const original = page.locator('[data-tool-call-id="agent2"]')
@@ -887,7 +979,7 @@ for (const migrated of [false, true]) {
     await expect(page.getByText('Command output', { exact: true })).toHaveCount(
       0,
     )
-    await expect(trigger).toContainText('#3')
+    await expect(trigger).not.toContainText('#3')
     await expect(original.getByText('Saved terminal output')).toBeVisible()
     const highlight = page.locator('[data-slot="message-highlight"]')
     await expect(highlight).toBeVisible()

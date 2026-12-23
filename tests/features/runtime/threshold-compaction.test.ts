@@ -1,36 +1,19 @@
 import type { ModelMessage } from '@ai-sdk/provider-utils'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx } from '@cv/convex/_generated/server'
-import {
-  autoCompact,
-  runScheduledEvent,
-  timeout,
-} from '@cv/convex/model/chat/scheduling'
+import { autoCompact, runScheduledEvent, timeout } from '@cv/convex/model/chat/scheduling'
 import { sendMessage } from '@cv/convex/model/chat/send'
+import * as ContextTokens from '@cv/convex/model/context'
 import { insertMessage } from '@cv/convex/model/messageContents'
 import { _stream } from '@cv/convex/model/stream/engine'
-import {
-  compactBeforeDispatch,
-  reachesCompactionThreshold,
-} from '@cv/convex/model/stream/engineCompaction'
+import { compactBeforeDispatch, reachesCompactionThreshold } from '@cv/convex/model/stream/engineCompaction'
 import * as EngineSetup from '@cv/convex/model/stream/engineSetup'
 import { _claim } from '@cv/convex/model/stream/lifecycleClaims'
 import { _saveMeta } from '@cv/convex/model/stream/lifecycleMeta'
-import {
-  _complete,
-  _fail,
-  _finalizeStopped,
-} from '@cv/convex/model/stream/lifecycleTerminal'
-import {
-  _getProviderHistory,
-  _getStopState,
-  _hasActiveMedia,
-} from '@cv/convex/model/stream/reads'
+import { _complete, _fail, _finalizeStopped } from '@cv/convex/model/stream/lifecycleTerminal'
+import { _getProviderHistory, _getStopState, _hasActiveMedia } from '@cv/convex/model/stream/reads'
 import { _compactAtThreshold } from '@cv/convex/model/stream/thresholdCompaction'
-import type {
-  StreamExecutionArgs,
-  ThresholdCompactionArgs,
-} from '@cv/convex/validators/streams'
+import type { StreamExecutionArgs, ThresholdCompactionArgs } from '@cv/convex/validators/streams'
 import { messagePosition } from '@cv/core/message-position'
 import { modelReference } from '@cv/core/model-reference'
 import { tool } from 'ai'
@@ -96,13 +79,59 @@ test('checks estimated input at 90% and includes textual tool payloads and schem
   ).toBe(true)
 })
 
+test('skips BPE tokenization when UTF-8 byte upper bound is below threshold and matches exact counts otherwise', async () => {
+  const estimate = spyOn(ContextTokens, 'estimateTokens')
+  try {
+    const shortRequest = {
+      systemPrompt: 'You are helpful.',
+      messages: [
+        { role: 'user', content: 'Hello 🌍 日本語' },
+      ] as ModelMessage[],
+      tools: {},
+      toolReplay: {
+        wireDefinitions: [
+          { name: 'read', description: 'Read a file', inputSchema: '{}' },
+        ],
+      },
+    }
+    expect(await reachesCompactionThreshold(shortRequest, 1000)).toBe(false)
+    expect(estimate).not.toHaveBeenCalled()
+
+    // Multi-byte UTF-8 whose byte length exceeds threshold (9) while exact token count is below it.
+    const multibyteBelow = {
+      systemPrompt: '你好世界', // 12 UTF-8 bytes, < 9 tokens in cl100k_base
+      messages: [] as ModelMessage[],
+      tools: {},
+      toolReplay: { wireDefinitions: [] },
+    }
+    expect(await reachesCompactionThreshold(multibyteBelow, contextWindow)).toBe(
+      false,
+    )
+    expect(estimate).toHaveBeenCalledTimes(1)
+
+    // Tool definitions are skipped when exact prefix + tool byte upper bound stays below threshold.
+    estimate.mockClear()
+    const toolSkipped = {
+      systemPrompt: 'hello world '.repeat(20), // 240 bytes >= 90, ~41 tokens
+      messages: [] as ModelMessage[],
+      tools: {},
+      toolReplay: {
+        wireDefinitions: [{ name: 't', description: 'tiny', inputSchema: '{}' }],
+      },
+    }
+    expect(await reachesCompactionThreshold(toolSkipped, 100)).toBe(false)
+    expect(estimate).toHaveBeenCalledTimes(1)
+  } finally {
+    estimate.mockRestore()
+  }
+})
+
 async function fixture({ withHistory = true, withMedia = false } = {}) {
   const state = skillsDatabase()
   const { db, ctx, rows } = state
   let clock = 10
   const insert = db.insert
-  db.insert = (table, fields) =>
-    insert(table, { _creationTime: clock++, ...fields })
+  db.insert = (table, fields) => insert(table, { _creationTime: clock++, ...fields })
   Object.assign(db, {
     normalizeId: (table: string, id: string) =>
       rows(table).some((row) => row._id === id) ? id : null,
@@ -128,17 +157,17 @@ async function fixture({ withHistory = true, withMedia = false } = {}) {
   })
   const prior = withHistory
     ? (
-        await insertMessage(
-          ctx,
-          {
-            sessionId,
-            sender: { type: 'agent', id: agentId },
-            role: 'assistant',
-            status: 'done',
-          },
-          [{ type: 'text', text: 'Earlier answer' }],
-        )
-      ).messageId
+      await insertMessage(
+        ctx,
+        {
+          sessionId,
+          sender: { type: 'agent', id: agentId },
+          role: 'assistant',
+          status: 'done',
+        },
+        [{ type: 'text', text: 'Earlier answer' }],
+      )
+    ).messageId
     : undefined
   const attachmentId = 'attachment' as Id<'attachments'>
   if (withMedia) {
@@ -248,18 +277,24 @@ test('preempts normal dispatch, consumes the one-shot, and resumes with unread m
         output: { parts: [] },
         systemPrompt: atThreshold,
         resolved: { languageModel: model },
-      }) as unknown as NonNullable<
-        Awaited<ReturnType<typeof EngineSetup.prepare>>
-      >,
+      }) as unknown as NonNullable<Awaited<ReturnType<typeof EngineSetup.prepare>>>,
   )
   const action = {
-    runQuery: (
+    runQuery: async (
       ref: Parameters<typeof getFunctionName>[0],
       args: StreamExecutionArgs,
     ) => {
-      if (getFunctionName(ref) === 'streams:_getStopState')
+      const name = getFunctionName(ref)
+      if (name === 'streams:_getStepPreflight') {
+        const stopState = await _getStopState(f.ctx, args)
+        if (stopState === 'stopped') return { status: 'stopped' }
+        if (stopState === 'requested') return { status: 'stop_requested' }
+        return { status: 'ready', context: undefined }
+      }
+      if (name === 'streams:_getStopState') {
         return _getStopState(f.ctx, args)
-      if (getFunctionName(ref) === 'shellJobs:_pendingWaits') return null
+      }
+      if (name === 'shellJobs:_pendingWaits') return null
       return []
     },
     runMutation: (
@@ -267,8 +302,9 @@ test('preempts normal dispatch, consumes the one-shot, and resumes with unread m
       args: ThresholdCompactionArgs,
     ) => {
       if (getFunctionName(ref) === 'streams:_claim') return _claim(f.ctx, args)
-      if (getFunctionName(ref) === 'streams:_compactAtThreshold')
+      if (getFunctionName(ref) === 'streams:_compactAtThreshold') {
         return _compactAtThreshold(f.ctx, args)
+      }
       throw new Error(`Unexpected mutation ${getFunctionName(ref)}`)
     },
   } as unknown as ActionCtx
@@ -422,9 +458,33 @@ test.each([false, true])(
   },
 )
 
+test('drops an unconsumed recall decision when the reply is repurposed as a summary', async () => {
+  const f = await fixture()
+  const claimed = (await _claim(f.ctx, f.execution))!
+  const replyId = claimed.state.processingMessageId!
+  const segmentId = claimed.state.processingContentId!
+  const metadata = {
+    recalledMemories: [],
+    replayRecalledMemories: true as const,
+    duration: 10,
+  }
+  await f.ctx.db.patch(replyId, { metadata })
+  await f.ctx.db.patch(segmentId, { metadata })
+
+  expect(await _compactAtThreshold(f.ctx, f.threshold)).toBe(true)
+  const summary = await f.ctx.db.get(replyId)
+  expect(summary?.type).toBe('summary')
+  for (const row of [summary, await f.ctx.db.get(segmentId)]) {
+    expect(row?.metadata?.recalledMemories).toBeUndefined()
+    expect(row?.metadata?.replayRecalledMemories).toBeUndefined()
+    expect(row?.metadata?.duration).toBe(10)
+  }
+})
+
 test('seals settled tool output into the summary and resumes without requiring new input', async () => {
   const f = await fixture({ withHistory: false })
   const parentId = await f.ctx.db.insert('sessions', { ownerId: userId })
+  await f.ctx.db.patch(f.execution.streamId, { reportToParent: true })
   await f.ctx.db.patch(sessionId, {
     parent: {
       sessionId: parentId,
@@ -535,8 +595,9 @@ test.each(['failure', 'timeout'] as const)(
       { anchor, kind: 'contextNote' },
     )
     expect((await f.ctx.db.get(noteId))!.position < anchor.position).toBe(true)
-    if (outcome === 'timeout')
+    if (outcome === 'timeout') {
       await timeout(f.ctx, { sessionId, duration: '0' })
+    }
     expect(await _compactAtThreshold(f.ctx, f.threshold)).toBe(true)
     const compact = await current(f)
     expect(compact.stream.state.processingMessageId).toBe(anchor._id)

@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { type VariantProps, cva } from 'class-variance-authority'
+import { cva, type VariantProps } from 'class-variance-authority'
 
 import { buttonVariants } from './button'
 import { RippleButton, type RippleButtonProps } from './ripple-button'
@@ -12,7 +12,7 @@ export const liquidButtonVariants = cva(
         primary:
           'text-m3-primary hover:text-m3-on-primary bg-background! [--liquid-button-color:var(--primary)]',
         outline:
-          'hover:border-input bg-background text-m3-primary hover:text-m3-on-primary border-input border [--liquid-button-color:var(--primary)] hover:bg-[unset] hover:ring-0',
+          'hover:border-input bg-background text-m3-primary hover:text-m3-on-primary border-input border [--liquid-button-color:var(--primary)] hover:bg-[unset]',
         secondary:
           'text-m3-primary hover:text-m3-on-secondary bg-background! [--liquid-button-color:var(--secondary)]',
       },

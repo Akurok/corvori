@@ -3,7 +3,7 @@
 import type { ModelMessage, ToolResultOutput } from '@ai-sdk/provider-utils'
 import type { ToolSet } from 'ai'
 
-import { estimateTokens } from '../context'
+import { estimateTokens, utf8ByteLength } from '../context'
 import type { ToolReplay } from '../tool/sessionTools'
 
 export type RequestToEstimate = {
@@ -11,6 +11,12 @@ export type RequestToEstimate = {
   messages: ModelMessage[]
   tools: ToolSet
   toolReplay?: ToolReplay
+}
+
+type TokenChunk = {
+  text: string
+  overhead: number
+  upper: number
 }
 
 export function contextThreshold(contextWindow: number) {
@@ -24,21 +30,57 @@ export async function estimateMessageTokens(message: ModelMessage) {
 export async function requestToolDefinitions(
   request: Pick<RequestToEstimate, 'toolReplay' | 'tools'>,
 ) {
+  if (request.toolReplay?.wireDefinitions) {
+    return request.toolReplay.wireDefinitions
+  }
   const { toolDefinitions } = await import('../tool/definitions')
-  return (
-    request.toolReplay?.wireDefinitions ??
-    (await toolDefinitions(request.tools))
-  )
+  return toolDefinitions(request.tools)
 }
 
 type ToolDefinition = Awaited<ReturnType<typeof requestToolDefinitions>>[number]
 
-export function estimateToolTokens({
-  name,
-  description,
-  inputSchema,
-}: ToolDefinition) {
-  return estimateTokens(`${name}\n${description ?? ''}\n${inputSchema}`)
+function formatToolDefinition({ name, description, inputSchema }: ToolDefinition) {
+  return `${name}\n${description ?? ''}\n${inputSchema}`
+}
+
+export function estimateToolTokens(tool: ToolDefinition) {
+  return estimateTokens(formatToolDefinition(tool))
+}
+
+function tokenChunk(text: string, overhead = 0): TokenChunk {
+  return { text, overhead, upper: overhead + utf8ByteLength(text) }
+}
+
+function sumUpper(chunks: TokenChunk[]) {
+  let total = 0
+  for (const item of chunks) total += item.upper
+  return total
+}
+
+async function countUntilThreshold(chunks: TokenChunk[], threshold: number) {
+  let tokens = 0
+  for (const item of chunks) {
+    if (tokens >= threshold) return tokens
+    tokens += item.overhead + (await estimateTokens(item.text))
+  }
+  return tokens
+}
+
+async function exceedsThreshold(
+  chunks: TokenChunk[],
+  threshold: number,
+  upperTotal: number,
+  initialTokens = 0,
+) {
+  let tokens = initialTokens
+  let remainingUpper = upperTotal
+  for (const item of chunks) {
+    if (tokens >= threshold) return true
+    if (tokens + remainingUpper < threshold) return false
+    tokens += item.overhead + (await estimateTokens(item.text))
+    remainingUpper -= item.upper
+  }
+  return tokens >= threshold
 }
 
 /** Estimates input as prepared, including the tool definitions sent by dispatch. */
@@ -47,18 +89,30 @@ export async function reachesCompactionThreshold(
   contextWindow: number,
 ) {
   const threshold = contextThreshold(contextWindow)
-  let tokens = await estimateTokens(request.systemPrompt ?? '')
-  for (const message of request.messages) {
-    if (tokens >= threshold) return true
-    tokens += await estimateMessageTokens(message)
-  }
-  if (tokens >= threshold) return true
+  const prefixChunks = [
+    tokenChunk(request.systemPrompt ?? ''),
+    ...request.messages.map((message) => tokenChunk(messageText(message), 5)),
+  ]
+  const prefixUpper = sumUpper(prefixChunks)
 
-  for (const tool of await requestToolDefinitions(request)) {
-    tokens += await estimateToolTokens(tool)
-    if (tokens >= threshold) return true
+  if (prefixUpper < threshold) {
+    const tools = (await requestToolDefinitions(request)).map((tool) =>
+      tokenChunk(formatToolDefinition(tool))
+    )
+    const totalUpper = prefixUpper + sumUpper(tools)
+    if (totalUpper < threshold) return false
+    return exceedsThreshold([...prefixChunks, ...tools], threshold, totalUpper)
   }
-  return false
+
+  const prefixTokens = await countUntilThreshold(prefixChunks, threshold)
+  if (prefixTokens >= threshold) return true
+
+  const tools = (await requestToolDefinitions(request)).map((tool) =>
+    tokenChunk(formatToolDefinition(tool))
+  )
+  const toolUpper = sumUpper(tools)
+  if (prefixTokens + toolUpper < threshold) return false
+  return exceedsThreshold(tools, threshold, toolUpper, prefixTokens)
 }
 
 function messageText(message: ModelMessage) {
@@ -105,11 +159,11 @@ function toolOutputText(output: ToolResultOutput) {
 
 function inlineFileText(data: unknown) {
   if (
-    data &&
-    typeof data === 'object' &&
-    'type' in data &&
-    data.type === 'text' &&
-    'text' in data
+    data
+    && typeof data === 'object'
+    && 'type' in data
+    && data.type === 'text'
+    && 'text' in data
   ) {
     return typeof data.text === 'string' ? data.text : ''
   }

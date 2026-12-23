@@ -18,8 +18,8 @@ import {
   CopyIcon,
   PencilIcon,
   PlusIcon,
-  Trash2Icon,
-} from 'lucide-react'
+  TrashIcon as Trash2Icon,
+} from '@/components/ui/icons'
 import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 

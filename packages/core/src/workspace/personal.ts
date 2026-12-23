@@ -68,7 +68,7 @@ export function selectFileWorkspace(
 
 /** Identifies a relative file reference without depending on the browser's host OS. */
 export function isRelativeFilePath(value: string): boolean {
-  return !/^(?:[\\/]|[a-z]:[\\/]|[a-z][a-z\d+.-]*:\/\/)/i.test(value)
+  return !/^(?:~[\\/]|[\\/]|[a-z]:[\\/]|[a-z][a-z\d+.-]*:\/\/)/i.test(value)
 }
 
 /** Requires explicit home selection even when a tool supplies an absolute path. */

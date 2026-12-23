@@ -13,6 +13,7 @@ export type DiscoveryConnection = {
   id: string
   auth?: 'apiKey' | 'chatgpt'
   baseURL?: string
+  modelDiscoveryURL?: string
   apiKey?: string
   extraHeaders?: string
 }

@@ -1,6 +1,7 @@
 import type { LanguageModelV3 } from '@ai-sdk/provider'
 import type { ModelMessage } from '@ai-sdk/provider-utils'
 import { getProviderOptions } from '@cv/convex/model/provider/options'
+import { serializePayloadLog } from '@cv/convex/model/stream/payloadLog'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import { jsonSchema, readUIMessageStream, streamText, tool, toUIMessageStream, type UIMessage } from 'ai'
 import { describe, expect, test } from 'bun:test'
@@ -34,7 +35,7 @@ describe('provider model middleware', () => {
       {
         fetch: captureStreamRequests(requests),
         onRequest: (body) => {
-          loggedRequest = JSON.parse(body)
+          loggedRequest = JSON.parse(serializePayloadLog(body))
         },
       },
     )
@@ -52,8 +53,10 @@ describe('provider model middleware', () => {
     expect(requests[0]?.url).toBe(url)
     const body = requests[0]?.body
     const responses = url.endsWith('/responses')
-    const loggedMessages = (responses ? loggedRequest?.input : loggedRequest?.messages) as
-      Array<{ content: unknown[] }>
+    const loggedMessages =
+      (responses ? loggedRequest?.input : loggedRequest?.messages) as Array<
+        { content: unknown[] }
+      >
     const loggedMedia = JSON.stringify(loggedMessages[0].content.slice(0, 2))
     expect(loggedMedia).not.toContain('AQID')
     expect(loggedMedia).toContain('[omitted binary data 4 chars]')
@@ -186,7 +189,12 @@ function mixedMediaPrompt(): ModelMessage[] {
     },
     {
       role: 'assistant',
-      content: [{ type: 'tool-call', toolName: 'lookup', toolCallId: 'lookup-1', input: {} }],
+      content: [{
+        type: 'tool-call',
+        toolName: 'lookup',
+        toolCallId: 'lookup-1',
+        input: {},
+      }],
     },
     {
       role: 'tool',

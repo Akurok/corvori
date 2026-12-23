@@ -23,26 +23,48 @@ export function createVariableStore(
     Object.create(null),
     initial,
   )
+  const entrySizes = new Map<string, number | null>()
+  let serializedCount = 0
+  let entriesBytes = 0
   let dirty = false
+
+  for (const [key, value] of Object.entries(data)) {
+    const size = entrySerializedSize(key, value)
+    entrySizes.set(key, size)
+    if (size !== null) {
+      serializedCount++
+      entriesBytes += size
+    }
+  }
 
   return {
     get(key) {
       return data[key]
     },
     set(key, value) {
-      const previous = data[key]
-      const had = key in data
-      data[key] = value
+      const had = entrySizes.has(key)
+      const nextKeyCount = had ? entrySizes.size : entrySizes.size + 1
+      if (nextKeyCount > MAX_ENVIRONMENT_KEYS) {
+        throw new Error(limitError('environmentKeys'))
+      }
+
+      const previousSize = entrySizes.get(key) ?? null
+      const nextSize = entrySerializedSize(key, value)
+      const nextCount = serializedCount
+        - (previousSize !== null ? 1 : 0)
+        + (nextSize !== null ? 1 : 0)
+      const nextBytes = entriesBytes - (previousSize ?? 0) + (nextSize ?? 0)
 
       // The evaluator catches this, so the expression yields nothing and the
       // rest of the message still renders
-      const capError = environmentCapError(data)
-      if (capError) {
-        if (had) data[key] = previous
-        else delete data[key]
-        throw new Error(capError)
+      if (objectSerializedSize(nextCount, nextBytes) > MAX_ENVIRONMENT_BYTES) {
+        throw new Error(limitError('environmentBytes'))
       }
 
+      data[key] = value
+      entrySizes.set(key, nextSize)
+      serializedCount = nextCount
+      entriesBytes = nextBytes
       dirty = true
     },
     toRecord() {
@@ -55,4 +77,14 @@ export function createVariableStore(
       dirty = false
     },
   }
+}
+
+function entrySerializedSize(key: string, value: unknown): number | null {
+  const encodedValue = JSON.stringify(value)
+  if (encodedValue === undefined) return null
+  return JSON.stringify(key).length + 1 + encodedValue.length
+}
+
+function objectSerializedSize(count: number, entriesBytes: number): number {
+  return count === 0 ? 2 : 2 + entriesBytes + (count - 1)
 }

@@ -1,11 +1,62 @@
-import { type Locator, expect, test } from '@playwright/test'
+import { expect, type Locator, test } from '@playwright/test'
 
 import { expectAnchoredExpansion } from '../../transcript-expansion'
+
+test('reviews a live plan, edits it inline, and deletes an older plan block', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 950 })
+  await page.goto('/?fixture=notes&id=notes&livePlan&composer&rejectPlanSave')
+  const cards = page.locator('[data-slot="plan-block"]')
+  const current = cards.last()
+  const approve = current.getByRole('button', { name: 'Approve', exact: true })
+  await expect(cards).toHaveCount(2)
+  await expect(current.getByText('Live draft', { exact: true })).toBeVisible()
+  await expect(approve).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('update-fixture-plan')))
+  await expect(cards).toHaveCount(2)
+  await expect(current.getByText('Updated draft', { exact: true })).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-fixture-plan')))
+  await expect(approve).toBeEnabled()
+
+  const composer = page.locator('[data-slot="chat-box"] [contenteditable="true"]')
+  await composer.fill('Please verify the details.')
+  await composer.press('Enter')
+  await expect(page.getByText('Please verify the details.', { exact: true }))
+    .toBeVisible()
+  await expect(approve).toBeEnabled()
+
+  await cards.first().getByRole('button', { name: 'Plan', exact: true }).locator('..')
+    .click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: 'Edit Plan' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).hover()
+  await page.getByRole('menuitem', { name: 'Delete Block', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true })
+    .click()
+  await expect(cards).toHaveCount(1)
+  await expect(page.getByText('Content for old-review')).toBeVisible()
+
+  await current.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Edit Plan' }).click()
+  await expect(approve).toBeDisabled()
+  const editor = current.locator('[contenteditable="true"]')
+  await editor.fill('Ready for implementation.')
+  const save = current.getByRole('button', { name: 'Save', exact: true })
+  await save.click()
+  await expect(page.getByText('Could not save the plan', { exact: true })).toBeVisible()
+  await expect(editor).toHaveText('Ready for implementation.')
+  await expect(approve).toBeDisabled()
+  await save.click()
+  await expect(current.getByText('Ready for implementation.')).toBeVisible()
+  await approve.click()
+  await expect(page.locator('body')).toHaveAttribute('data-approved-plan',
+    'Ready for implementation.')
+  await expect(approve).toHaveCount(0)
+  await expect(page.getByText('Content for implementation')).toBeVisible()
+})
 
 test('shows plan snapshots and the presented plan with work collapsed', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 950 })
   await page.goto('/?fixture=notes&id=notes&planTranscript&composer')
-  const work = page.getByRole('button', { name: 'Expand work: Read 1 file' })
+  const work = page.getByRole('button', { name: /^Expand work: Read 1 file/ })
   await expect(work).toHaveAttribute('aria-expanded', 'false')
   const prompt = page.getByText('Content for plan-request', { exact: true })
   const draft = page.getByText('Plan (draft)', { exact: true })
@@ -14,26 +65,76 @@ test('shows plan snapshots and the presented plan with work collapsed', async ({
   const mode = page.getByRole('button', { name: 'Plan mode', exact: true })
   await expect(draft).toBeVisible()
   await expect(prompt).toBeVisible()
+  await page.getByRole('button', { name: 'Expand 2 notes' }).click()
   await expect(mode).toBeVisible()
   expect((await mode.boundingBox())!.y).toBeGreaterThan(
     (await prompt.boundingBox())!.y,
   )
   await expect(page.getByRole('button', { name: 'Skills updated' }))
     .toBeVisible()
-  await expect(presented).toHaveText('Original plan')
+  await expect(presented.getByText('Original plan', { exact: true })).toBeVisible()
   await expect(presented).toBeVisible()
   await expect(approved).toBeVisible()
 })
 
-test('keeps old names in the transcript and search while avatars update', async ({
-  page,
-}) => {
+test('shows the draft plan while its presentation is awaiting approval', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&planTranscript&composer&planApproval')
+  const work = page.getByRole('button', { name: /^Expand work: Read 1 file/ })
+  await expect(work).toHaveAttribute('aria-expanded', 'false')
+  const plan = page.locator('[data-slot="plan-block"]')
+  await expect(plan.getByText('Original plan', { exact: true })).toBeVisible()
+  await expect(plan.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled()
+})
+
+test('keeps plan edits in work and presents the plan as a separate preview', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 950 })
+  await page.goto('/?fixture=notes&id=notes&planTranscript&composer&planWrites')
+  const work = page.locator('[data-slot="work-block"]')
+  const presented = page.locator('[data-slot="plan-block"]')
+  const header = presented.getByRole('button', { name: 'Plan', exact: true })
+  await expect(work).toHaveCount(2)
+  const bounds = await Promise.all(
+    [work.first(), presented, work.last()].map((item) => item.boundingBox()),
+  )
+  expect(bounds[0]!.y).toBeLessThan(bounds[1]!.y)
+  expect(bounds[1]!.y).toBeLessThan(bounds[2]!.y)
+  await expect(header).toHaveAttribute('aria-expanded', 'false')
+  const chevron = header.locator('svg').last()
+  await expect(chevron).toHaveCSS('opacity', '0')
+  await header.hover()
+  await expect(chevron).toHaveCSS('opacity', '1')
+
+  const expand = presented.getByRole('button', { name: 'Expand', exact: true })
+  const previewHeight = (await presented.boundingBox())!.height
+  await expand.click()
+  await expect(header).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(async () => (await presented.boundingBox())!.height)
+    .toBeGreaterThan(previewHeight)
+  await expect(presented.getByRole('button', { name: 'Collapse' })).toBeVisible()
+  await header.click()
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+
+  await work.first().click()
+  const thought = page.getByRole('button', { name: 'Toggle latest thinking' })
+  const failed = page.getByRole('button', { name: 'Planning failed' })
+  const saved = page.locator('[data-tool-call-id="plan-write"] [data-block-trigger]')
+  await expect(thought).toBeVisible()
+  await expect(page.locator('[data-tool-call-id="edit-plan"]')).toHaveText('Planning')
+  await expect(page.locator('[data-tool-call-id="after-plan"]')).toHaveCount(0)
+
+  const iconX = async (trigger: Locator) =>
+    (await trigger.locator('svg').first().boundingBox())!.x
+
+  expect(await iconX(saved)).toBeCloseTo(await iconX(failed), 0)
+})
+
+test('keeps old names in the transcript and search while avatars update', async ({ page }) => {
   await page.route('**/avatar-*.svg', (route) =>
     route.fulfill({
       contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="green"/></svg>',
-    }),
-  )
+      body:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="green"/></svg>',
+    }))
   await page.goto('/?fixture=notes&id=notes&liveAuthors')
 
   const header = page
@@ -51,9 +152,7 @@ test('keeps old names in the transcript and search while avatars update', async 
   await search.getByRole('textbox').fill('answer')
   await expect(search.getByText('Original author')).toBeVisible()
 
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('rename-fixture-author')),
-  )
+  await page.evaluate(() => window.dispatchEvent(new Event('rename-fixture-author')))
   await expect(search.getByText('Original author')).toBeVisible()
   await expect(search.locator('img')).toHaveAttribute(
     'src',
@@ -82,7 +181,7 @@ test('keeps old names in the transcript and search while avatars update', async 
   await expect(composer).toBeFocused()
   await options('Only in this session').waitFor()
   await page.evaluate(() =>
-    window.dispatchEvent(new Event('send-fixture-author-message')),
+    window.dispatchEvent(new Event('send-fixture-author-message'))
   )
   const newHeader = page
     .locator('[data-slot="message-header"]')
@@ -105,9 +204,7 @@ test('keeps old names in the transcript and search while avatars update', async 
   await expect(quote).toContainText('Original author')
 })
 
-test('the participant menu removes members and unlinks agents', async ({
-  page,
-}) => {
+test('the participant menu removes members and unlinks agents', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&liveAuthors')
 
   const guestOptions = page.getByRole('button', { name: 'Options for Guest' })
@@ -144,9 +241,9 @@ test('a long compaction summary grows downward at the bottom', async ({ page }) 
     .poll(() =>
       page.evaluate(
         () =>
-          scrollY > 0 &&
-          document.documentElement.scrollHeight - scrollY - innerHeight <= 1,
-      ),
+          scrollY > 0
+          && document.documentElement.scrollHeight - scrollY - innerHeight <= 1,
+      )
     )
     .toBe(true)
   expect((await summary.boundingBox())!.y).toBeGreaterThan(120)
@@ -159,9 +256,7 @@ test('a long compaction summary grows downward at the bottom', async ({ page }) 
   await expect(paragraphs.first()).toBeInViewport()
 })
 
-test('opens a lone thought directly from the sender header', async ({
-  page,
-}) => {
+test('opens a lone thought directly from the sender header', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&thinkingWork=single')
 
   const header = page.getByRole('button', { name: 'Toggle latest thinking' })
@@ -180,65 +275,35 @@ test('opens a lone thought directly from the sender header', async ({
   await expect(page.getByText('First thinking block.')).toBeVisible()
 })
 
-test('the avatar menu highlights the full sender group with backgrounds on and off', async ({
-  page,
-}) => {
+test('message headers and avatars do not open a message context menu', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.goto('/?fixture=notes&id=notes&groupedReply&backgrounds')
   const headers = page.locator('[data-slot="message-header"]')
   const avatar = headers.first().locator('[data-slot="avatar"]')
-  const backgrounds = page.locator('[data-slot="message-background"]')
+  const label = headers.first().locator('span[title]')
+  const menu = page.getByRole('menu')
   const highlight = page.locator('[data-slot="message-highlight"]')
-  const answer = page.getByText('Content for answer', { exact: true })
-  const followup = page.getByText('Content for followup', { exact: true })
   await expect(headers).toHaveCount(2)
-  await expect
-    .poll(() => bottomOf(backgrounds.first()))
-    .toBeGreaterThan(await bottomOf(followup))
 
   await avatar.click({ button: 'right' })
-  await expect(
-    page.getByRole('menuitem', { name: 'Copy Message' }),
-  ).toBeVisible()
-  await expect(highlight).toHaveCount(1)
-  await expect
-    .poll(() => bottomOf(highlight))
-    .toBeGreaterThanOrEqual(await bottomOf(answer))
-  const outline = (await highlight.boundingBox())!
-  const background = (await backgrounds.first().boundingBox())!
-  const body = (await answer.boundingBox())!
-  const avatarBox = (await avatar.boundingBox())!
-  expect(outline.x).toBeCloseTo(background.x, 0)
-  expect(outline.y).toBeCloseTo(background.y, 0)
-  expect(outline.width).toBeCloseTo(background.width, 0)
-  expect(outline.x).toBeGreaterThanOrEqual(avatarBox.x + avatarBox.width)
-  expect(outline.x + outline.width).toBeGreaterThanOrEqual(body.x + body.width)
-  expect(await bottomOf(highlight)).toBeGreaterThanOrEqual(
-    await bottomOf(followup),
-  )
-
-  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
   await expect(highlight).toHaveCount(0)
+
+  await label.click({ button: 'right' })
+  await expect(menu).toHaveCount(0)
+  await expect(highlight).toHaveCount(0)
+
   await page.getByText('Appearance', { exact: true }).click()
   await page.getByRole('switch', { name: 'Message backgrounds' }).click()
   await page.getByRole('button', { name: 'Save appearance' }).click()
-  await expect(backgrounds).toHaveCount(0)
+  await expect(page.locator('[data-slot="message-background"]')).toHaveCount(0)
 
   await avatar.click({ button: 'right' })
-  await expect
-    .poll(() => bottomOf(highlight))
-    .toBeGreaterThanOrEqual(await bottomOf(answer))
-  expect((await highlight.boundingBox())!.x).toBeLessThanOrEqual(
-    (await avatar.boundingBox())!.x + 1,
-  )
-  expect(await bottomOf(highlight)).toBeGreaterThanOrEqual(
-    await bottomOf(followup),
-  )
+  await expect(menu).toHaveCount(0)
+  await expect(highlight).toHaveCount(0)
 })
 
-test('leading, intervening and trailing chips share nearby message backgrounds', async ({
-  page,
-}) => {
+test('leading and intervening chips share surfaces while trailing notes fold into the footer', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 })
   await page.goto('/?fixture=notes&id=notes&groupedReply=notes&backgrounds')
 
@@ -249,49 +314,37 @@ test('leading, intervening and trailing chips share nearby message backgrounds',
   const nextSurface = surface('next')
   const chip = (id: string) =>
     page.locator(`[data-slot="hidden-chip"][data-message-id="${id}"]`)
-  const stack = page.locator('[data-slot="note-group-block"]')
+  const footer = page.locator(
+    '[data-slot="virtualized-item"][data-message-id="next"][data-row-kind="footer"]',
+  )
+  const footerSurface = footer.locator('[data-slot="footer-notes-surface"]')
+  const footerTrigger = footer.locator('[data-slot="footer-notes-trigger"]')
+
   await expect(surfaces).toHaveCount(2)
   await expectInsideSurface(chip('leading-note'), answerSurface)
   await expectInsideSurface(chip('middle-note'), answerSurface)
-  await expectInsideSurface(stack, nextSurface)
+  await expect(footerTrigger).toBeVisible()
+  await expect(footerTrigger).toContainText('2 notes')
+  await expect(footerSurface).toHaveAttribute('data-open', 'false')
 
-  const surfaceSelector = '[data-palette-message-id="next"]'
-  const opening = await sampleNoteGroupPadding(stack, surfaceSelector)
-  expect(opening.length).toBeGreaterThan(1)
-  expect(Math.min(...opening)).toBeGreaterThanOrEqual(opening[0]! - 1)
-  await expectInsideSurface(chip('trailing-note'), nextSurface)
-  await expectInsideSurface(chip('last-note'), nextSurface)
+  const nextBox = (await nextSurface.boundingBox())!
+  const triggerBox = (await footerTrigger.boundingBox())!
+  expect(triggerBox.y).toBeGreaterThanOrEqual(nextBox.y + nextBox.height)
+
+  await footerTrigger.click()
+  await expect(footerSurface).toHaveAttribute('data-open', 'true')
+  await expectInsideSurface(chip('trailing-note'), footerSurface)
+  await expectInsideSurface(chip('last-note'), footerSurface)
   await chip('last-note').getByRole('button').click()
   await expectInsideSurface(
     chip('last-note').getByText('Content for last-note'),
-    nextSurface,
+    footerSurface,
   )
 
-  const closing = await sampleNoteGroupPadding(stack, surfaceSelector)
-  expect(Math.min(...closing)).toBeGreaterThanOrEqual(opening[0]! - 1)
-  expect(closing.at(-1)).toBeCloseTo(opening[0]!, 0)
+  await footerTrigger.click()
+  await expect(footerSurface).toHaveAttribute('data-open', 'false')
   await expect(chip('last-note')).toHaveCount(0)
 })
-
-async function sampleNoteGroupPadding(trigger: Locator, surfaceSelector: string) {
-  return trigger.evaluate(async (element, selector) => {
-    const surface = document.querySelector(selector)!
-    const transcript = element.closest('[data-slot="transcript-window"]')!
-    const gap = () => surface.getBoundingClientRect().bottom
-      - element.getBoundingClientRect().bottom
-    const samples = [gap()]
-    ;(element as HTMLButtonElement).click()
-    do {
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => setTimeout(resolve, 0))
-      })
-      samples.push(gap())
-    } while (transcript.querySelector(
-      '[data-note-group-id] [data-slot="virtualized-row-transition"][data-state]',
-    ))
-    return samples
-  }, surfaceSelector)
-}
 
 async function expectInsideSurface(content: Locator, surface: Locator) {
   await expect(content).toBeVisible()
@@ -304,9 +357,7 @@ async function expectInsideSurface(content: Locator, surface: Locator) {
   }).toBe(true)
 }
 
-test('a gap within a sender group opens the nearest message menu', async ({
-  page,
-}) => {
+test('a gap within a sender group opens the nearest message menu', async ({ page }) => {
   await page.addInitScript(() => {
     let clipboard = ''
     Object.defineProperty(navigator, 'clipboard', {
@@ -334,8 +385,7 @@ test('a gap within a sender group opens the nearest message menu', async ({
     y: Math.round(answerEnd + gap / 4),
   }
   const lower = { x: upper.x + 5, y: Math.round(next.y - gap / 4) }
-  const openAt = ({ x, y }: typeof upper) =>
-    page.mouse.click(x, y, { button: 'right' })
+  const openAt = ({ x, y }: typeof upper) => page.mouse.click(x, y, { button: 'right' })
   const menu = page.getByRole('menu')
   const copy = menu.getByRole('menuitem', { name: 'Copy Message' })
   const highlight = page.locator('[data-slot="message-highlight"]')
@@ -350,7 +400,7 @@ test('a gap within a sender group opens the nearest message menu', async ({
       menu.evaluate(
         (popup, { x, y }) => popup.contains(document.elementFromPoint(x, y)),
         lower,
-      ),
+      )
     )
     .toBe(true)
   await openAt(lower)
@@ -392,68 +442,59 @@ test('a gap within a sender group opens the nearest message menu', async ({
   await expect(menu).toHaveCount(0)
 })
 
-test('the thinking header stays compact until Delete Message is previewed', async ({
-  page,
-}) => {
+test('header thinking toggle and expanded content expose thought-only actions with surface highlights', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&thinkingWork=single')
   const header = page.locator('[data-slot="message-header"]')
+  const name = header.locator('span[title]')
+  const surface = page.locator('[data-slot="reasoning-surface"]')
+  const thought = header.getByRole('button', { name: 'Toggle latest thinking' })
+  const menu = page.getByRole('menu')
   const highlight = page.locator('[data-slot="message-highlight"]')
-  const footer = page.locator('[data-slow="message-footer"]')
 
   await header.locator('[data-slot="avatar"]').click({ button: 'right' })
-  await expect(footer).toBeVisible()
-  await expect
-    .poll(() => bottomOf(highlight))
-    .toBeGreaterThanOrEqual(await bottomOf(footer))
-  await page.keyboard.press('Escape')
-  await expect(highlight).toHaveCount(0)
+  await expect(menu).toHaveCount(0)
 
-  const thought = header.getByRole('button', { name: 'Toggle latest thinking' })
-  const label = thought.locator('..')
-  const labelBox = (await label.boundingBox())!
-  const rowBox = (await header
-    .locator('xpath=ancestor::*[@data-slot="message-row"]')
-    .boundingBox())!
-  async function isCompact() {
-    const box = await highlight.boundingBox()
-    return Boolean(
-      box &&
-      box.x <= labelBox.x &&
-      box.x + box.width >= labelBox.x + labelBox.width &&
-      box.x + box.width < rowBox.x + rowBox.width,
-    )
-  }
+  await name.click({ button: 'right' })
+  await expect(menu).toHaveCount(0)
 
+  // Collapsed thought pill opens the thought menu and highlights only the pill, not the sender name.
   await thought.click({ button: 'right' })
-  const deleteMenu = page.getByRole('menuitem', { name: 'Delete', exact: true })
-  const deleteBlock = page.getByRole('menuitem', {
-    name: 'Delete Block',
-    exact: true,
-  })
-  const deleteMessage = page.getByRole('menuitem', {
-    name: 'Delete Message',
-    exact: true,
-  })
-  await expect(deleteMenu).toHaveAttribute('aria-expanded', 'false')
-  await expect(deleteBlock).toHaveCount(0)
-  await expect(deleteMessage).toHaveCount(0)
-  await expect.poll(isCompact).toBe(true)
-  await deleteMenu.click()
-  await expect(deleteBlock).toBeVisible()
-  await expect.poll(isCompact).toBe(true)
-  await deleteMessage.focus()
-  await expect
-    .poll(() => bottomOf(highlight))
-    .toBeGreaterThanOrEqual(await bottomOf(footer))
-  await deleteBlock.focus()
-  await expect.poll(isCompact).toBe(true)
-  await deleteMessage.focus()
-  await expect
-    .poll(() => bottomOf(highlight))
-    .toBeGreaterThanOrEqual(await bottomOf(footer))
-  await page.getByRole('menuitem', { name: 'Copy', exact: true }).hover()
-  await expect(deleteMenu).toHaveAttribute('aria-expanded', 'false')
-  await expect.poll(isCompact).toBe(true)
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Copy Block',
+    'Delete Block',
+  ])
+  await expect(highlight).toHaveCount(1)
+  const nameBox = (await name.boundingBox())!
+  const thoughtBox = (await thought.boundingBox())!
+  const collapsedHighlight = (await highlight.boundingBox())!
+  expect(collapsedHighlight.x).toBeGreaterThanOrEqual(
+    nameBox.x + nameBox.width - 1,
+  )
+  expect(collapsedHighlight.width).toBeGreaterThan(20)
+  expect(collapsedHighlight.width).toBeLessThanOrEqual(thoughtBox.width + 2)
+  await page.keyboard.press('Escape')
+
+  await thought.click()
+  const content = page.locator('[data-slot="reasoning-content"]')
+  await expect(content).toBeVisible()
+
+  // Expanded thought highlights outside the full reasoning card.
+  await content.click({ button: 'right' })
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Copy Block',
+    'Delete Block',
+  ])
+  await expect(highlight).toHaveCount(1)
+  const surfaceBox = (await surface.boundingBox())!
+  const expandedHighlight = (await highlight.boundingBox())!
+  expect(expandedHighlight.x).toBeLessThan(surfaceBox.x)
+  expect(expandedHighlight.y).toBeLessThan(surfaceBox.y)
+  expect(expandedHighlight.x + expandedHighlight.width).toBeGreaterThan(
+    surfaceBox.x + surfaceBox.width,
+  )
+  expect(expandedHighlight.y + expandedHighlight.height).toBeGreaterThan(
+    surfaceBox.y + surfaceBox.height,
+  )
 })
 
 async function bottomOf(locator: Locator) {
@@ -462,42 +503,50 @@ async function bottomOf(locator: Locator) {
 }
 
 for (const mixed of [false, true]) {
-  test(`work sums thinking durations and reveals every thinking block (mixed=${mixed})`, async ({
-    page,
-  }) => {
+  test(`only the header shows the thoughts and their combined duration (mixed=${mixed})`, async ({ page }) => {
     await page.goto(
       `/?fixture=notes&id=notes&thinkingWork${mixed ? '&mixedThinking' : ''}`,
     )
     const work = page.locator('[data-slot="work-block"]')
-    await expect(work).toHaveText(
-      mixed ? 'Read 1 file, thought for 1m12s' : 'Thought for 1m12s',
-      { useInnerText: true },
-    )
-    await expect(
-      page.locator('[data-slot="reasoning-highlight"]'),
-    ).toContainText('Thought for 1m2s')
+    const headerThought = page.locator('[data-slot="reasoning-highlight"]')
+    await expect(headerThought).toContainText('Thought for 1m12s')
     await expect(page.locator('[data-slow="message-footer"]')).toContainText(
       '2m26s',
     )
     const blocks = page.locator('[data-slot="reasoning-block"]')
     await expect(blocks).toHaveCount(0)
-    await work.click()
-    await expect(blocks).toHaveCount(2)
-    await expect(blocks.nth(0)).toContainText('Thought for 10.0s')
-    await expect(blocks.nth(1)).toContainText('Thought for 1m2s')
-    await blocks.nth(0).getByRole('button').click()
-    await blocks.nth(1).getByRole('button').click()
-    await expect(blocks.nth(0)).toContainText('First thinking block.')
-    await expect(blocks.nth(1)).toContainText('Second thinking block.')
-    await work.click()
-    await expect(blocks).toHaveCount(0)
-    await work.click()
-    await expect(blocks.nth(0).getByText('First thinking block.')).toBeVisible()
-    await expect(
-      blocks.nth(1).getByText('Second thinking block.'),
-    ).toBeVisible()
+
+    if (mixed) {
+      await expect(work).toHaveText('Read 1 file', { useInnerText: true })
+      await work.click()
+      await expect(page.locator('[data-tool-call-id="read"]')).toBeVisible()
+      await expect(blocks).toHaveCount(0)
+    } else await expect(work).toHaveCount(0)
+
+    await headerThought.click()
+    const contents = page.locator('[data-slot="reasoning-content"]')
+    await expect(contents).toHaveCount(2)
+    await expect(contents.nth(0)).toContainText('First thinking block.')
+    await expect(contents.nth(1)).toContainText('Second thinking block.')
+    await expect(page.locator('[data-slot="reasoning-timeline"]')).toHaveCount(0)
   })
 }
+
+test('summary reasoning expands independently of the text preview', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&compaction')
+  const preview = page.getByRole('button', { name: /^Summary\b/ })
+  const trigger = page.getByRole('button', { name: 'Toggle summary thinking' })
+  const content = page.getByText('Checking completed task status.')
+  await expect(content).toHaveCount(0)
+  await trigger.click()
+  await expect(content).toBeVisible()
+  await expect(preview).toHaveAttribute('aria-expanded', 'false')
+  await preview.click()
+  await expect(preview).toHaveAttribute('aria-expanded', 'true')
+  await trigger.click()
+  await expect(content).toHaveCount(0)
+  await expect(preview).toHaveAttribute('aria-expanded', 'true')
+})
 
 function headerGeometry(trigger: Locator) {
   return trigger.evaluate((button) => {
@@ -512,9 +561,7 @@ function headerGeometry(trigger: Locator) {
   })
 }
 
-test('expanding and collapsing todos keeps the header in place', async ({
-  page,
-}) => {
+test('expanding and collapsing todos keeps the header height steady', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&todoWork')
   await page.locator('[data-slot="work-block"]').click()
   const trigger = page.getByRole('button', { name: /^Update todos/ })
@@ -523,17 +570,18 @@ test('expanding and collapsing todos keeps the header in place', async ({
   const collapsed = await headerGeometry(trigger)
   await trigger.click()
   await expect(task).toBeVisible()
-  expect(await headerGeometry(trigger)).toEqual(collapsed)
+  await expect
+    .poll(async () => (await headerGeometry(trigger)).top)
+    .toBeGreaterThan(collapsed.top)
+  expect((await headerGeometry(trigger)).height).toBe(collapsed.height)
   const item = await page.getByRole('listitem').boundingBox()
   expect(item!.x).toBeGreaterThan((await trigger.boundingBox())!.x + 20)
   await trigger.click()
   await expect(task).toBeHidden()
-  expect(await headerGeometry(trigger)).toEqual(collapsed)
+  await expect.poll(() => headerGeometry(trigger)).toEqual(collapsed)
 })
 
-test('failed tools show a label and keep error details collapsed', async ({
-  page,
-}) => {
+test('failed tools show a label and keep error details collapsed', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&todoWork=malformed')
   await page.locator('[data-slot="work-block"]').click()
 
@@ -549,7 +597,7 @@ test('failed tools show a label and keep error details collapsed', async ({
       input: '"status": "constructor"',
     },
     {
-      name: 'missing.txt failed',
+      name: 'Read missing.txt failed',
       error: 'The file could not be read.',
     },
     {
@@ -559,12 +607,17 @@ test('failed tools show a label and keep error details collapsed', async ({
   ]
   for (const { name, error, input } of failures) {
     const trigger = page.getByRole('button', { name, exact: true })
-    const detail = page.getByText(error, { exact: true })
+    const block = trigger.locator('xpath=ancestor::*[@data-tool-call-id]')
+    const detail = block.getByText(error, { exact: true })
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
     await expect(detail).toBeHidden()
     await trigger.click()
     await expect(detail).toBeVisible()
-    if (input) await expect(page.getByText(input)).toBeVisible()
+    if (input) {
+      await block.getByRole('button', { name: 'Input', exact: true }).click()
+      await block.getByRole('tab', { name: 'Raw', exact: true }).click()
+      await expect(block.getByText(input)).toBeVisible()
+    }
     await trigger.click()
     await expect(detail).toBeHidden()
   }
@@ -572,21 +625,18 @@ test('failed tools show a label and keep error details collapsed', async ({
   await expect(page.getByText('The todo update failed.')).toBeVisible()
 })
 
-test('transcript chevrons reveal on hover and keyboard focus', async ({
-  page,
-}) => {
+test('transcript chevrons reveal on hover and keyboard focus', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&fileChanges')
   const work = page.locator('[data-slot="work-block"]')
-  const chevron = (trigger: Locator) =>
-    trigger.locator('.chat-collapsible-chevron')
+  const chevron = (trigger: Locator) => trigger.locator('.chat-collapsible-chevron')
   await expect(chevron(work)).toHaveCSS('opacity', '0')
   await expect(chevron(work)).toHaveCSS('transition-property', /opacity/)
   await work.hover()
   await expect(chevron(work)).toHaveCSS('opacity', '1')
   await work.click()
 
-  const first = page.getByRole('button', { name: 'first.ts', exact: true })
-  const second = page.getByRole('button', { name: 'second.ts' })
+  const first = page.getByRole('button', { name: 'Edited first.ts', exact: true })
+  const second = page.getByRole('button', { name: 'Wrote second.ts' })
   await first.hover()
   await expect(chevron(work)).toHaveCSS('opacity', '0')
   await expect(chevron(first)).toHaveCSS('opacity', '1')
@@ -618,26 +668,32 @@ test.describe('touch transcript', () => {
   })
 })
 
-test('file changes share a list with independent, persistent diff toggles', async ({
-  page,
-}) => {
-  await page.goto('/?fixture=notes&id=notes&fileChanges')
+test('file changes have individual rows and persistent diff toggles', async ({ page }) => {
+  await page.goto('/?fixture=notes&id=notes&fileChanges&longFilePath')
   const work = page.locator('[data-slot="work-block"]')
   await work.click()
   await expect(
     page.locator('[data-slot="virtualized-row-transition"][data-state]'),
   ).toHaveCount(0)
-  const group = page.locator('[data-slot="file-change-group"]')
-  await expect(group).toContainText('Changed 3 files')
-  const rows = group.getByRole('listitem')
+  const rows = page.locator('[data-slot="message-group"]').filter({
+    has: page.locator('[data-slot="file-change-block"]'),
+  })
   await expect(rows).toHaveCount(3)
   const first = rows.nth(0)
   const second = rows.nth(1)
-  const firstTrigger = first.getByRole('button', { name: 'first.ts' })
+  const firstTrigger = first.getByRole('button', { name: 'Edited first.ts' })
+  const secondTrigger = second.getByRole('button', { name: /^Wrote .*second\.ts$/ })
+  const path = secondTrigger.getByTitle(/second\.ts$/)
+  await expect.poll(() =>
+    path.evaluate((element) =>
+      element.scrollWidth > element.clientWidth
+      && getComputedStyle(element).textOverflow === 'ellipsis'
+    )
+  ).toBe(true)
   await expect(first.locator('[data-slot="code-container"]')).toBeHidden()
   await expect(second.locator('[data-slot="code-container"]')).toBeHidden()
   const failed = rows.nth(2)
-  const failedTrigger = failed.getByRole('button', { name: 'first.ts failed' })
+  const failedTrigger = failed.getByRole('button', { name: 'Edit first.ts failed' })
   await expect(failedTrigger).toHaveAttribute('aria-expanded', 'false')
   await expect(failed.getByText('Original text was not found')).toBeHidden()
 
@@ -654,7 +710,7 @@ test('file changes share a list with independent, persistent diff toggles', asyn
     'aria-expanded',
     'false',
   )
-  await second.getByRole('button', { name: 'second.ts' }).click()
+  await secondTrigger.click()
   await expect(second.locator('[data-slot="code-container"]')).toBeVisible()
   await expect(second).toContainText('newSecond')
   await firstTrigger.click()
@@ -669,7 +725,7 @@ test('file changes share a list with independent, persistent diff toggles', asyn
   )
 
   await work.click()
-  await expect(group).toBeHidden()
+  await expect(rows).toHaveCount(0)
   await work.click()
   await expect(second.getByRole('button')).toHaveAttribute(
     'aria-expanded',
@@ -687,7 +743,7 @@ test('work details grow upward at the bottom', async ({ page }) => {
     .poll(() =>
       page.evaluate(
         () => document.documentElement.scrollHeight - innerHeight - scrollY,
-      ),
+      )
     )
     .toBeLessThanOrEqual(1)
 
@@ -722,9 +778,7 @@ test('work details grow upward at the bottom', async ({ page }) => {
   expect(end).toBeGreaterThan(start + 20)
 })
 
-test('preparing a work summary keeps the existing reply visible in place', async ({
-  page,
-}) => {
+test('preparing a work summary keeps the existing reply visible in place', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 690 })
   await page.goto('/?fixture=notes&id=notes&tailWork')
   const work = page.locator('[data-slot="work-block"]')
@@ -790,9 +844,7 @@ async function samplePreparingWork(work: Locator, reply: Locator) {
 }
 
 for (const phase of ['preparing', 'opening', 'open'] as const) {
-  test(`collapsing work at the tail preserves position without bouncing (phase=${phase})`, async ({
-    page,
-  }) => {
+  test(`collapsing work at the tail preserves position without bouncing (phase=${phase})`, async ({ page }) => {
     await page.goto('/?fixture=notes&id=notes&tailWork&singleEdit')
     const work = page.locator('[data-slot="work-block"]')
     await expect(work).toBeVisible()
@@ -804,7 +856,7 @@ for (const phase of ['preparing', 'opening', 'open'] as const) {
           const bottom = document.documentElement.scrollHeight - innerHeight
           window.scrollTo(0, bottom)
           return bottom - scrollY
-        }),
+        })
       )
       .toBeLessThanOrEqual(1)
     await expect(work).toBeInViewport({ ratio: 1 })
@@ -827,10 +879,9 @@ async function collapseWorkAtPhase(
     const button = trigger as HTMLButtonElement
     const list = button.closest('[data-row-key]')!.parentElement!
     const selector = '[data-work-id] [data-slot="virtualized-row-transition"]'
-    const rowInPhase =
-      phase === 'open'
-        ? `${selector}:not([data-state])`
-        : `${selector}[data-state="${phase}"]`
+    const rowInPhase = phase === 'open'
+      ? `${selector}:not([data-state])`
+      : `${selector}[data-state="${phase}"]`
     const originalY = scrollY
     const frame = () => new Promise(requestAnimationFrame)
 
@@ -862,9 +913,7 @@ async function collapseWorkAtPhase(
   }, phase)
 }
 
-test('one summary expands both adjacent assistant messages', async ({
-  page,
-}) => {
+test('one summary expands both adjacent assistant messages', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&groupedWork')
   const work = page.locator('[data-slot="work-block"]')
   await expect(work).toHaveAccessibleName('Expand work: Read 1 file')
@@ -877,9 +926,7 @@ test('one summary expands both adjacent assistant messages', async ({
   await expect(details).toHaveCount(0)
 })
 
-test('the gap above the next work summary shrinks with the closing details', async ({
-  page,
-}) => {
+test('the gap above the next work summary shrinks with the closing details', async ({ page }) => {
   await page.goto('/?fixture=notes&id=notes&groupedWork=separated')
   const first = page.locator('[data-slot="work-block"]').first()
   const detail = page.locator('[data-work-id]')
@@ -916,17 +963,15 @@ function gapAfterWorkSummary(summary: Locator) {
   })
 }
 
-test('closing work at the expanded bottom waits for rows without a scroll jump', async ({
-  page,
-}) => {
+test('closing work at the expanded bottom waits for rows without a scroll jump', async ({ page }) => {
   await page.clock.install()
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/?fixture=notes&id=notes&tailWork&singleEdit')
   const work = page.locator('[data-slot="work-block"]')
   const rows = page.locator('[data-work-id]')
   await work.evaluate((button) => (button as HTMLButtonElement).click())
-  await expect(rows).toHaveCount(2)
-  await expect(rows.getByRole('button', { expanded: false })).toHaveCount(2)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.getByRole('button', { expanded: false })).toHaveCount(1)
   await expect(
     rows.locator('[data-slot="virtualized-row-transition"][data-state]'),
   ).toHaveCount(0)
@@ -936,7 +981,7 @@ test('closing work at the expanded bottom waits for rows without a scroll jump',
         const height = document.documentElement.scrollHeight
         window.scrollTo(0, height)
         return document.documentElement.scrollHeight - innerHeight - scrollY
-      }),
+      })
     )
     .toBeLessThanOrEqual(1)
   await expect(work).toBeInViewport({ ratio: 1 })
@@ -945,12 +990,11 @@ test('closing work at the expanded bottom waits for rows without a scroll jump',
     '[data-slot="virtualized-row-transition"][data-state="closing"]',
   )
   const paused = await pauseWorkCollapse(work)
-  expect(paused).toBe(2)
+  expect(paused).toBe(1)
   await page.clock.runFor(300)
-  await expect(closing).toHaveCount(2)
+  await expect(closing).toHaveCount(1)
 
-  const { removalY, settledY, distanceFromBottom } =
-    await finishWorkCollapse(closing)
+  const { removalY, settledY, distanceFromBottom } = await finishWorkCollapse(closing)
   expect(distanceFromBottom).toBeLessThanOrEqual(1)
   expect(removalY).toBeGreaterThanOrEqual(settledY - 1)
 })
@@ -991,15 +1035,12 @@ async function finishWorkCollapse(closing: Locator) {
     return {
       removalY,
       settledY: window.scrollY,
-      distanceFromBottom:
-        document.documentElement.scrollHeight - innerHeight - scrollY,
+      distanceFromBottom: document.documentElement.scrollHeight - innerHeight - scrollY,
     }
   })
 }
 
-test('searching is local and opening a result records its message link', async ({
-  page,
-}) => {
+test('searching is local and opening a result records its message link', async ({ page }) => {
   const session = '/?fixture=notes&id=notes&liveAuthors'
   await page.goto(session)
   await expect(

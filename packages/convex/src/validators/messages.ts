@@ -3,6 +3,7 @@ import { type Infer, v } from 'convex/values'
 import { rememberScopeValidator } from './approvals'
 import { commandExtraValidator } from './commands'
 import { linkPreviewRecord } from './linkPreviews'
+import { memoryExcerpt } from './memories'
 import { tokenUsageValidator } from './providers'
 import { sessionModeValidator } from './sessionModes'
 
@@ -31,6 +32,7 @@ export const messageTypeValidator = v.union(
   v.literal('skills'),
   v.literal('mcp'),
   v.literal('capabilities'),
+  v.literal('sandbox'),
   v.literal('command'),
   v.literal('mode'),
   v.literal('presence'),
@@ -42,6 +44,8 @@ export const messageStatusValidator = v.union(
 )
 
 export const messageMetaValidator = v.object({
+  recalledMemories: v.optional(v.array(memoryExcerpt)),
+  replayRecalledMemories: v.optional(v.literal(true)),
   duration: v.optional(v.number()),
   toolErrors: v.optional(v.array(v.string())),
   warnings: v.optional(v.array(v.string())),
@@ -81,14 +85,19 @@ export const skillsExtraValidator = v.object({
   fingerprint: v.string(),
   anchorMessageId: v.optional(v.id('messages')),
   anchorPartCount: v.optional(v.number()),
+  anchorVersion: v.optional(v.number()),
   contextId: v.optional(v.string()),
 })
 
 export const modeExtraValidator = v.object({
   from: sessionModeValidator,
   to: sessionModeValidator,
-  /** Keeps the note visible after the user message that released it. */
-  afterUserSend: v.optional(v.boolean()),
+  anchorMessageId: v.optional(v.id('messages')),
+  anchorPartCount: v.optional(v.number()),
+  anchorVersion: v.optional(v.number()),
+  contextId: v.optional(v.string()),
+  planTools: v.optional(v.boolean()),
+  canAsk: v.optional(v.boolean()),
 })
 
 export const shellReportExtraValidator = v.object({
@@ -115,6 +124,13 @@ export const partAddressValidator = v.object({
 
 export type PartAddress = Infer<typeof partAddressValidator>
 
+export const replySelectionValidator = v.object({
+  version: v.number(),
+  excerpts: v.array(v.object({ part: partAddressValidator, text: v.string() })),
+})
+
+export type ReplySelection = Infer<typeof replySelectionValidator>
+
 /** A snapshot of the message a reply quotes, taken at send time. */
 export const replyQuoteValidator = v.object({
   /** Absent once the quoted message is deleted or was not copied along. */
@@ -128,12 +144,29 @@ export const replyQuoteValidator = v.object({
   ),
   sender: messageSenderValidator,
   senderName: v.union(v.string(), v.null()),
-  /** Markdown excerpt or an attachment count for a file-only message. */
+  /** Excerpt text or an attachment count for a file-only message. */
   text: v.string(),
+  plainText: v.optional(v.literal(true)),
   rendered: v.optional(v.literal(true)),
 })
 
 export type ReplyQuote = Infer<typeof replyQuoteValidator>
+
+export const replyReferenceValidator = v.object({
+  messageId: v.id('messages'),
+  part: v.optional(partAddressValidator),
+  selection: v.optional(replySelectionValidator),
+})
+
+export type ReplyReference = Infer<typeof replyReferenceValidator>
+
+/** Indexed links for quotes in multi-reference messages. */
+export const messageQuoteLinkSchema = v.object({
+  messageId: v.id('messages'),
+  sessionId: v.id('sessions'),
+  sourceId: v.optional(v.id('messages')),
+  sender: messageSenderValidator,
+})
 
 export const messageExtraValidator = v.union(
   reminderExtraValidator,
@@ -191,6 +224,9 @@ export const sendMessageArgsValidator = v.object({
   replyToId: v.optional(v.id('messages')),
   /** A selected text block; absent for message-wide replies. */
   replyToPart: v.optional(partAddressValidator),
+  /** Highlighted text from one or more blocks in the quoted message. */
+  replyToSelection: v.optional(replySelectionValidator),
+  replyReferences: v.optional(v.array(replyReferenceValidator)),
   attachments: v.optional(
     v.array(
       v.union(
@@ -267,6 +303,7 @@ export const editMessagePartArgsValidator = v.object({
   segmentIndex: v.number(),
   partIndex: v.number(),
   text: v.string(),
+  rewriteSource: v.optional(v.object({ version: v.number(), text: v.string() })),
   removeReplyQuote: v.optional(v.literal(true)),
 })
 
@@ -326,9 +363,15 @@ export const approveToolArgsValidator = v.object({
   sessionId: v.id('sessions'),
   childSessionId: v.optional(v.id('sessions')),
   toolCallId: v.string(),
+  approvalId: v.optional(v.string()),
   approved: v.boolean(),
   reason: v.optional(v.string()),
   remember: v.optional(rememberScopeValidator),
+  rememberAgent: v.optional(v.object({
+    agentId: v.id('agents'),
+    list: v.union(v.literal('shell'), v.literal('paths')),
+    values: v.array(v.string()),
+  })),
   /** Note from the user, delivered to the agent alongside the response. */
   note: v.optional(v.string()),
 })
@@ -370,6 +413,7 @@ export const messageSchema = v.object({
   /** Extra payload keyed by `type` (see MessageExtra). */
   extra: v.optional(messageExtraValidator),
   replyTo: v.optional(replyQuoteValidator),
+  replyQuotes: v.optional(v.array(replyQuoteValidator)),
   /** Last transcript row represented by a completed summary. */
   summaryBoundaryCreationTime: v.optional(v.number()),
   selectedVersion: v.number(),
@@ -384,6 +428,12 @@ export const messageSchema = v.object({
 
 /** One segment of a message version's content (split by the byte cap). */
 export const messageContentSchema = v.object({
+  /** Previous text for the transcript only, kept with the tool's segment. */
+  memorySnapshots: v.optional(v.array(v.object({
+    callId: v.string(),
+    text: v.string(),
+  }))),
+  memoryWrites: v.optional(v.array(v.object({ callId: v.string(), id: v.string() }))),
   promptEvaluationId: v.optional(v.id('promptEvaluations')),
   messageId: v.id('messages'),
   /** Denormalized for the search index filter. */
@@ -393,6 +443,8 @@ export const messageContentSchema = v.object({
   /** This segment's index, starting from 0. Gaps allowed after part deletion. */
   segmentIndex: v.number(),
   parts: v.array(v.any()),
+  /** Cached serialized size of the segment's client-facing transcript parts. */
+  transcriptSizeBytes: v.optional(v.number()),
   /** Reserved store numbers keyed by exec cell and call sequence. */
   execResultReservations: v.optional(
     v.record(v.string(), v.record(v.string(), v.number())),

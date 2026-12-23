@@ -1,7 +1,7 @@
 import { useStep } from '@/hooks/step'
 import { clamp } from '@/lib/math'
 import { cn } from '@/lib/utils'
-import { MinusIcon, PlusIcon } from 'lucide-react'
+import { MinusIcon, PlusIcon } from '@/components/ui/icons'
 import {
   animate,
   motion,

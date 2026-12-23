@@ -58,6 +58,7 @@ export const overridableFieldsValidator = v.object(overridableFields)
 export const settingsMutableFields = {
   displayName: v.optional(v.string()),
   allowInteractiveShells: v.optional(v.boolean()),
+  allowSandboxNetworkAccess: v.optional(v.boolean()),
   titleModel: v.optional(v.string()),
   titleSystemPrompt: v.optional(v.string()),
   invertSend: v.optional(v.boolean()),
@@ -73,6 +74,7 @@ export const settingsMutableFields = {
   ...overridableFields,
   themeMode: v.optional(themeValidator),
   recentModel: v.optional(v.string()),
+  modelPickerGrouping: v.optional(v.union(v.literal('provider'), v.literal('custom'))),
   recentAgentId: v.optional(v.id('agents')),
   recentReasoning: v.optional(v.string()),
   recentWorkspaces: v.optional(v.array(v.string())),

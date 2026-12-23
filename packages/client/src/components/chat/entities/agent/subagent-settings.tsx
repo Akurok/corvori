@@ -1,4 +1,4 @@
-import { AlertMessage, SearchInput, SettingsList } from '@/components/ui'
+import { SearchInput, SettingsAlert, SettingsList } from '@/components/ui'
 import { useOwnedAgents } from '@/hooks/chat'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useState } from 'react'
@@ -12,9 +12,11 @@ import { SubagentModelPopover } from './subagent-model-popover'
 export function SubagentSettings({
   control,
   taskEnabled,
+  onEnableTask,
 }: {
   control: Control<AgentFormValues>
   taskEnabled: boolean
+  onEnableTask?: () => void
 }) {
   const agents = useOwnedAgents() ?? []
   const [search, setSearch] = useState('')
@@ -36,13 +38,10 @@ export function SubagentSettings({
 
   const query = search.trim().toLowerCase()
   const filteredAgents = agents.filter((agent) =>
-    `${agent.name} ${agent.description ?? ''}`.toLowerCase().includes(query),
+    `${agent.name} ${agent.description ?? ''}`.toLowerCase().includes(query)
   )
-  const spawnableCount = filteredAgents.filter((agent) =>
-    isSpawnable(agent._id),
-  ).length
-  const allOn =
-    filteredAgents.length > 0 && spawnableCount === filteredAgents.length
+  const spawnableCount = filteredAgents.filter((agent) => isSpawnable(agent._id)).length
+  const allOn = filteredAgents.length > 0 && spawnableCount === filteredAgents.length
 
   function toggleAll() {
     const next = new Set(listed)
@@ -55,79 +54,83 @@ export function SubagentSettings({
   }
 
   return (
-    <SettingsList>
+    <>
       {!taskEnabled && (
-        <AlertMessage
-          className="mx-4 mt-4"
-          variant="warning"
-          dismissible={false}
+        <SettingsAlert
+          variant='warning'
+          action={onEnableTask && (
+            <SettingsAlert.Action
+              aria-label='Enable Delegate tasks'
+              onClick={onEnableTask}
+            >
+              Enable
+            </SettingsAlert.Action>
+          )}
         >
-          Sub-agents are currently off for this agent. Enable Delegate tasks
-          in the Tools tab.
-        </AlertMessage>
+          Sub-agents are disabled.
+        </SettingsAlert>
       )}
-      <div className="px-4 py-3">
-        <SearchInput
-          aria-label="Search agents"
-          clearLabel="Clear agent search"
-          placeholder="Search agents…"
-          value={search}
-          onValueChange={setSearch}
-        />
-      </div>
+      <SettingsList>
+        <div className='px-4 py-3'>
+          <SearchInput
+            aria-label='Search agents'
+            clearLabel='Clear agent search'
+            placeholder='Search agents…'
+            value={search}
+            onValueChange={setSearch}
+          />
+        </div>
 
-      <SettingsList.Checkbox
-        label={
-          <span className="font-semibold">
-            {query ? 'All matching agents' : 'All agents'}
-          </span>
-        }
-        checked={allOn}
-        indeterminate={spawnableCount > 0 && !allOn}
-        disabled={filteredAgents.length === 0}
-        onCheckedChange={toggleAll}
-      />
-      {filteredAgents.map((agent) => (
         <SettingsList.Checkbox
-          key={agent._id}
-          className="pl-8"
           label={
-            <AgentItemLabel
-              agent={{
-                id: agent._id,
-                name: agent.name,
-                avatarId: agent.avatarId,
-              }}
-            />
+            <span className='font-semibold'>
+              {query ? 'All matching agents' : 'All agents'}
+            </span>
           }
-          description={
-            agent.description && (
-              <span className="line-clamp-1" title={agent.description}>
+          checked={allOn}
+          indeterminate={spawnableCount > 0 && !allOn}
+          disabled={filteredAgents.length === 0}
+          onCheckedChange={toggleAll}
+        />
+        {filteredAgents.map((agent) => (
+          <SettingsList.Checkbox
+            key={agent._id}
+            className='pl-8'
+            label={
+              <AgentItemLabel
+                agent={{
+                  id: agent._id,
+                  name: agent.name,
+                  avatarId: agent.avatarId,
+                }}
+              />
+            }
+            description={agent.description && (
+              <span className='line-clamp-1' title={agent.description}>
                 {agent.description}
               </span>
-            )
-          }
-          actions={
-            <SubagentModelPopover
-              control={control}
-              agent={agent}
-              open={openAgentId === agent._id}
-              onOpenChange={(open) =>
-                setOpenAgentId((current) =>
-                  open ? agent._id : current === agent._id ? null : current,
-                )
-              }
-            />
-          }
-          checked={isSpawnable(agent._id)}
-          onCheckedChange={() => toggle(agent._id)}
-        />
-      ))}
-      {query && filteredAgents.length === 0 && (
-        <p className="text-muted-foreground px-4 py-3 text-sm" role="status">
-          No agents match your search.
-        </p>
-      )}
-    </SettingsList>
+            )}
+            actions={
+              <SubagentModelPopover
+                control={control}
+                agent={agent}
+                open={openAgentId === agent._id}
+                onOpenChange={(open) =>
+                  setOpenAgentId((current) =>
+                    open ? agent._id : current === agent._id ? null : current
+                  )}
+              />
+            }
+            checked={isSpawnable(agent._id)}
+            onCheckedChange={() => toggle(agent._id)}
+          />
+        ))}
+        {query && filteredAgents.length === 0 && (
+          <p className='text-muted-foreground px-4 py-3 text-sm' role='status'>
+            No agents match your search.
+          </p>
+        )}
+      </SettingsList>
+    </>
   )
 }

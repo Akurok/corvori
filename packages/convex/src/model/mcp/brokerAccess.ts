@@ -3,22 +3,49 @@ import type { McpServer } from '@cv/core/types/mcp'
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import type {
-  McpBrokerOutputArgs,
-  McpBrokerQualifiedToolArgs,
-  McpBrokerSearchArgs,
-  McpBrokerServerArgs,
-  McpBrokerTargetArgs,
-} from '../../validators/mcpBroker'
+import type { McpBrokerOutputArgs, McpBrokerQualifiedToolArgs, McpBrokerSearchArgs, McpBrokerServerArgs, McpBrokerTargetArgs } from '../../validators/mcpBroker'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { assignName, bindToolAlias, findName } from './brokerNames'
-import {
-  available,
-  catalogStartupFailures,
-  target as catalogTarget,
-  search as searchCatalog,
-} from './catalogs/access'
+import { activeRuntimesFromRows, available, catalogStartupFailures, listSessionRuntimes, search as searchCatalog, startupFailuresFromRows, target as catalogTarget } from './catalogs/access'
 import { outputAccess, requireExecution } from './operations/access'
+
+/** Reads named servers and active runtimes without writing when all names exist. */
+export async function contextState(ctx: QueryCtx, args: StreamExecutionArgs) {
+  const { stream, servers, workspaceKey } = await available(ctx, args)
+  const [runtimeRows, nameRows] = await Promise.all([
+    listSessionRuntimes(ctx, stream.sessionId, stream.agentId),
+    servers.length
+      ? ctx.db
+        .query('mcpBrokerNames')
+        .withIndex('by_target',
+          (q) => q.eq('sessionId', stream.sessionId).eq('kind', 'server'))
+        .filter((q) => q.neq(q.field('alias'), true))
+        .collect()
+      : [],
+  ])
+
+  const runtimes = activeRuntimesFromRows(runtimeRows, servers)
+  const boundNames = new Map(nameRows.map((row) => [row.target, row.name]))
+  const allNamed = servers.every((server) => boundNames.has(server.recordId!))
+  if (!allNamed) {
+    return { needsAssign: true as const, servers: null, runtimes }
+  }
+
+  const startupFailures = startupFailuresFromRows(
+    runtimeRows,
+    workspaceKey,
+    servers,
+  )
+  return {
+    needsAssign: false as const,
+    servers: servers.map((server) => ({
+      ...server,
+      name: boundNames.get(server.recordId!)!,
+      startupError: startupFailures.get(server.id),
+    })),
+    runtimes,
+  }
+}
 
 /** Registers server names without launching their processes. */
 export async function servers(ctx: MutationCtx, args: StreamExecutionArgs) {
@@ -67,8 +94,8 @@ export async function selectServer(
   if (matches.length > 1) {
     const name = JSON.stringify(args.server)
     error(
-      `Ambiguous MCP server name ${name}. ` +
-        'Use search_mcp_tools({}) and choose the name for the intended server label.',
+      `Ambiguous MCP server name ${name}. `
+        + 'Use search_mcp_tools({}) and choose the name for the intended server label.',
       409,
     )
   }
@@ -98,8 +125,8 @@ async function boundServer(
 
 function unknownServer(name: string): never {
   error(
-    `Unknown or unavailable MCP server name ${JSON.stringify(name)}. ` +
-      'Use search_mcp_tools({}) and copy an available server name.',
+    `Unknown or unavailable MCP server name ${JSON.stringify(name)}. `
+      + 'Use search_mcp_tools({}) and copy an available server name.',
     404,
   )
 }
@@ -144,14 +171,13 @@ export async function bindQualifiedTool(
   }
   const tool = await ctx.db
     .query('mcpCatalogTools')
-    .withIndex('by_catalogId_name', (q) =>
-      q.eq('catalogId', catalogId).eq('name', args.nativeName),
-    )
+    .withIndex('by_catalogId_name',
+      (q) => q.eq('catalogId', catalogId).eq('name', args.nativeName))
     .unique()
   if (!tool) {
     error(
-      `Unknown MCP tool name ${JSON.stringify(args.tool)}. ` +
-        'Use search_mcp_tools with the server name to list its tools.',
+      `Unknown MCP tool name ${JSON.stringify(args.tool)}. `
+        + 'Use search_mcp_tools with the server name to list its tools.',
       404,
     )
   }
@@ -226,8 +252,7 @@ async function toolPage(
   }
   return {
     tools,
-    catalogRevision:
-      'catalogRevision' in page ? page.catalogRevision : undefined,
+    catalogRevision: 'catalogRevision' in page ? page.catalogRevision : undefined,
     total: 'total' in page ? page.total : undefined,
     diagnostic: 'diagnostic' in page ? page.diagnostic : undefined,
     nextCursor: page.nextCursor,

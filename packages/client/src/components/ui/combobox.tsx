@@ -1,15 +1,7 @@
+import { ChevronsUpDownIcon } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { mergeProps } from '@base-ui/react'
-import { ChevronsUpDownIcon } from 'lucide-react'
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useReducer,
-  useState,
-} from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState } from 'react'
 
 import { Command } from './command'
 import { Popover } from './popover'
@@ -43,7 +35,7 @@ interface ComboboxRootProps {
   value?: string
   onValueChange?: (value: string) => void
   open?: boolean
-  onOpenChange?: (open: boolean) => void
+  onOpenChange?: React.ComponentProps<typeof Popover>['onOpenChange']
   onOpenChangeComplete?: (open: boolean) => void
   defaultOpen?: boolean
   noDeselect?: boolean
@@ -65,10 +57,21 @@ function ComboboxRoot({
   const [searchValue, setSearchValue] = useState('')
   const open = openProp ?? openState
 
+  const handleOpenChange = useCallback<
+    NonNullable<React.ComponentProps<typeof Popover>['onOpenChange']>
+  >(
+    (newOpen, details) => {
+      setOpenState(newOpen)
+      onOpenChange?.(newOpen, details)
+      if (!newOpen) setSearchValue('')
+    },
+    [onOpenChange],
+  )
+
   const setOpen = useCallback(
     (newOpen: boolean) => {
       setOpenState(newOpen)
-      onOpenChange?.(newOpen)
+      ;(onOpenChange as ((open: boolean) => void) | undefined)?.(newOpen)
       if (!newOpen) setSearchValue('')
     },
     [onOpenChange],
@@ -119,7 +122,7 @@ function ComboboxRoot({
     <ComboboxContext.Provider value={contextValue}>
       <Popover
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={handleOpenChange}
         onOpenChangeComplete={onOpenChangeComplete}
       >
         {children}
@@ -141,7 +144,7 @@ function ComboboxTrigger({
 
   return (
     <Popover.Trigger
-      role="combobox"
+      role='combobox'
       aria-expanded={open}
       className={cn(
         'flex w-full items-center justify-between font-normal *:data-[slot=combobox-value]:block *:data-[slot=combobox-value]:min-w-0 *:data-[slot=combobox-value]:truncate',
@@ -155,15 +158,12 @@ function ComboboxTrigger({
       )}
     >
       {children}
-      <ChevronsUpDownIcon className="text-muted-foreground ml-2 size-4 shrink-0 opacity-50" />
+      <ChevronsUpDownIcon className='text-muted-foreground ml-2 size-4 shrink-0 opacity-50' />
     </Popover.Trigger>
   )
 }
 
-interface ComboboxValueProps extends Omit<
-  React.ComponentProps<'span'>,
-  'children'
-> {
+interface ComboboxValueProps extends Omit<React.ComponentProps<'span'>, 'children'> {
   placeholder?: React.ReactNode
   label?: React.ReactNode
   children?: React.ReactNode | ((value?: string) => React.ReactNode)
@@ -191,7 +191,7 @@ function ComboboxDisplayValue({
 
   return (
     <span
-      data-slot="combobox-value"
+      data-slot='combobox-value'
       className={cn(
         'block min-w-0 flex-1 text-left',
         content == null && 'text-muted-foreground',
@@ -205,6 +205,7 @@ function ComboboxDisplayValue({
 }
 
 type ComboboxContentProps = React.ComponentProps<typeof Popover.Content> & {
+  label?: string
   shouldFilter?: boolean
 }
 
@@ -212,6 +213,7 @@ function ComboboxContent({
   className,
   children,
   align = 'start',
+  label,
   shouldFilter,
   ...props
 }: ComboboxContentProps) {
@@ -221,7 +223,7 @@ function ComboboxContent({
       align={align}
       {...props}
     >
-      <Command shouldFilter={shouldFilter}>{children}</Command>
+      <Command label={label} shouldFilter={shouldFilter}>{children}</Command>
     </Popover.Content>
   )
 }
@@ -261,9 +263,9 @@ function ComboboxCustomItem() {
         setSearchValue('')
         setOpen(false)
       }}
-      className="text-muted-foreground italic"
+      className='text-muted-foreground italic'
     >
-      <span className="flex-1 truncate">Use &ldquo;{trimmed}&rdquo;</span>
+      <span className='flex-1 truncate'>Use &ldquo;{trimmed}&rdquo;</span>
     </Command.CommandItem>
   )
 }
@@ -311,17 +313,15 @@ function ComboboxItem({
 
   // Register label for the Value component
   useEffect(() => {
-    const val =
-      valueProp ?? (typeof children === 'string' ? children : undefined)
+    const val = valueProp ?? (typeof children === 'string' ? children : undefined)
     if (val) {
       return registerLabel(val, children)
     }
   }, [valueProp, children, registerLabel])
 
   const searchKeywords = useMemo(() => {
-    const base =
-      searchText ??
-      [valueProp, typeof children === 'string' ? children : undefined]
+    const base = searchText
+      ?? [valueProp, typeof children === 'string' ? children : undefined]
         .filter(Boolean)
         .join(' ')
     return [base, ...(keywords ?? [])].filter(Boolean)
@@ -334,12 +334,11 @@ function ComboboxItem({
       keywords={searchKeywords}
       onSelect={() => {
         if (valueProp) {
-          const newValue =
-            noDeselect && valueProp === selectedValue
-              ? valueProp
-              : valueProp === selectedValue
-                ? ''
-                : valueProp
+          const newValue = noDeselect && valueProp === selectedValue
+            ? valueProp
+            : valueProp === selectedValue
+            ? ''
+            : valueProp
           setOpen(false)
           onValueChange?.(newValue)
           onSelect?.(valueProp)
@@ -350,7 +349,7 @@ function ComboboxItem({
       data-checked={valueProp ? selectedValue === valueProp : false}
       className={className}
     >
-      <span className="flex-1 truncate">{children}</span>
+      <span className='flex-1 truncate'>{children}</span>
     </Command.CommandItem>
   )
 }
@@ -375,9 +374,9 @@ export const Combobox = Object.assign(ComboboxRoot, {
 })
 
 export type {
+  ComboboxContentProps,
+  ComboboxItemProps,
   ComboboxRootProps,
   ComboboxTriggerProps,
   ComboboxValueProps,
-  ComboboxContentProps,
-  ComboboxItemProps,
 }

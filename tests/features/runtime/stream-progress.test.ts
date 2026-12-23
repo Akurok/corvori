@@ -1,8 +1,4 @@
-import {
-  _continue,
-  _handoff,
-  _recordStep,
-} from '@cv/convex/model/stream/lifecycle'
+import { _continue, _handoff, _recordStep } from '@cv/convex/model/stream/lifecycle'
 import { MESSAGE_SPLIT_BUDGET_BYTES } from '@cv/core/const'
 import { describe, expect, test } from 'bun:test'
 import { fakeCtx } from '~/tests/helpers/stream-lifecycle'
@@ -320,55 +316,6 @@ describe('_recordStep', () => {
       patch: expect.objectContaining({ stepCount: 5 }),
     })
     expect(inserts).toEqual([])
-  })
-
-  test('injects the normal-mode note at a safe continuation', async () => {
-    const stream = {
-      _id: 'stream_1',
-      sessionId: 'session_1',
-      invokedBy: 'user_1',
-      command: { kind: 'invoke' },
-      state: { phase: 'streaming' },
-    }
-    const session = {
-      _id: 'session_1',
-      activeAgentId: 'agent_1',
-      announcedMode: 'plan',
-    }
-    const agent = {
-      _id: 'agent_1',
-      ownerId: 'owner_1',
-      name: 'Agent',
-      tools: ['plan'],
-    }
-    const state = {
-      _id: 'state_1',
-      sessionId: 'session_1',
-      stepCount: 2,
-      updatedAt: 1,
-    }
-    const { ctx, patches, inserts } = fakeCtx({
-      docs: [stream, session, agent, state],
-      settings: { _id: 'settings_1', ownerId: 'owner_1' },
-    })
-
-    await _recordStep(ctx, {
-      generation: 0,
-      streamId: stream._id as never,
-      interruptible: true,
-    })
-
-    expect(
-      inserts.find(({ table }) => table === 'messages')?.fields,
-    ).toMatchObject({
-      type: 'mode',
-      hidden: true,
-      extra: { from: 'plan', to: 'normal' },
-    })
-    expect(patches).toContainEqual({
-      id: 'session_1',
-      patch: { announcedMode: 'normal' },
-    })
   })
 
   test('does not count retry streams', async () => {

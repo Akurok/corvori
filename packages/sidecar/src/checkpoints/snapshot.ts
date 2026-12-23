@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 
 import { assertPlainPath, isMissing } from '../agent-files/storage'
 import { isOutside } from '../mcp/workspace/access'
+import { mapConcurrent, PlainPathCache } from './concurrency'
 import { type CheckpointScope, contains } from './scope'
 import { type CheckpointStorage } from './storage'
 import type { FileState, Snapshot } from './types'
@@ -22,15 +23,22 @@ const EXCLUDED = new Set([
 const MAX_FILES = 50_000
 const MAX_FILE_BYTES = 32 * 1024 * 1024
 const MAX_CAPTURE_BYTES = 512 * 1024 * 1024
+const CAPTURE_CONCURRENCY = 24
 
 type IgnoreSource = { root: string; rules: Ignore }
 type ScanContext = {
   storageRoot: string
+  plainPaths: PlainPathCache
   paths: Set<string>
   issues: string[]
   visited: number
   excluded: string[]
   unavailable: string[]
+}
+
+export type CaptureFileOptions = {
+  plainPaths?: PlainPathCache
+  deferDirSync?: boolean
 }
 
 export function excludedPath(target: string) {
@@ -43,8 +51,10 @@ export async function snapshot(
   roots: (string | CheckpointScope)[],
   explicit: string[] = [],
 ) {
+  const plainPaths = new PlainPathCache()
   const context: ScanContext = {
     storageRoot: storage.root,
+    plainPaths,
     paths: new Set(),
     issues: [],
     visited: 0,
@@ -56,7 +66,7 @@ export async function snapshot(
     const scope = typeof entry === 'string' ? { path: entry } : entry
     const root = scope.path
     try {
-      await assertPlainPath(root)
+      await plainPaths.assert(root)
       const indexed = await gitFiles(scope, context)
       if (!indexed) await walk(root, [], scope, context)
     } catch (error) {
@@ -68,26 +78,62 @@ export async function snapshot(
     context.paths.add(target)
   }
 
+  const targets = [...context.paths]
+    .filter((target) => isOutside(storage.root, target))
+    .sort()
+
   const files: Snapshot = {}
   const unavailable = context.unavailable
+  let estimatedBytes = 0
   let total = 0
-  for (const target of [...context.paths].sort()) {
-    if (!isOutside(storage.root, target)) continue
-    if (total > MAX_CAPTURE_BYTES) {
+
+  type Outcome =
+    | { kind: 'ok'; state?: FileState }
+    | { kind: 'skipped' }
+    | { kind: 'error'; error: unknown }
+
+  const outcomes = await mapConcurrent(
+    targets,
+    CAPTURE_CONCURRENCY,
+    async (target): Promise<Outcome> => {
+      if (estimatedBytes > MAX_CAPTURE_BYTES) return { kind: 'skipped' }
+      try {
+        const state = await captureFile(storage, target, {
+          plainPaths,
+          deferDirSync: true,
+        })
+        if (state) estimatedBytes += state.size
+        return { kind: 'ok', state }
+      } catch (error) {
+        return { kind: 'error', error }
+      }
+    },
+  )
+
+  await storage.syncPendingBlobs()
+
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i]!
+    const outcome = outcomes[i]!
+    if (outcome.kind === 'skipped' || total > MAX_CAPTURE_BYTES) {
       unavailable.push(target)
       continue
     }
-    try {
-      const state = await captureFile(storage, target)
-      if (!state) continue
-      total += state.size
-      if (total > MAX_CAPTURE_BYTES)
-        throw new Error('Snapshot byte budget exceeded')
-      files[target] = state
-    } catch (error) {
-      context.issues.push(`${target}: ${String(error)}`)
+    if (outcome.kind === 'error') {
+      context.issues.push(`${target}: ${String(outcome.error)}`)
       unavailable.push(target)
+      continue
     }
+    if (!outcome.state) continue
+    total += outcome.state.size
+    if (total > MAX_CAPTURE_BYTES) {
+      context.issues.push(
+        `${target}: ${String(new Error('Snapshot byte budget exceeded'))}`,
+      )
+      unavailable.push(target)
+      continue
+    }
+    files[target] = outcome.state
   }
 
   return {
@@ -98,8 +144,8 @@ export async function snapshot(
       .concat(
         context.issues.length > 100
           ? [
-              `${context.issues.length - 100} additional capture issues omitted.`,
-            ]
+            `${context.issues.length - 100} additional capture issues omitted.`,
+          ]
           : [],
       ),
     excluded: context.excluded,
@@ -112,10 +158,11 @@ async function walk(
   scope: CheckpointScope,
   scan: ScanContext,
 ) {
-  const sources = await readIgnore(root, parents)
+  const sources = await readIgnore(root, parents, scan.plainPaths)
   for (const entry of await readdir(root, { withFileTypes: true })) {
-    if (++scan.visited > MAX_FILES)
+    if (++scan.visited > MAX_FILES) {
       throw new Error('Snapshot file budget exceeded')
+    }
 
     const target = path.join(root, entry.name)
     if (!contains(scope, target)) continue
@@ -145,10 +192,14 @@ async function walk(
   }
 }
 
-async function readIgnore(root: string, parents: IgnoreSource[]) {
+async function readIgnore(
+  root: string,
+  parents: IgnoreSource[],
+  plainPaths: PlainPathCache,
+) {
   const filename = path.join(root, '.gitignore')
   try {
-    await assertPlainPath(filename)
+    await plainPaths.assert(filename)
     const rules = ignore().add(await readFile(filename, 'utf8'))
     return [...parents, { root, rules }]
   } catch (error) {
@@ -170,23 +221,25 @@ async function gitFiles(scope: CheckpointScope, scan: ScanContext) {
     // Explicit capture roots inside ignored directories use their own ignore rules
     if (await ignoredGitRoot(root, options)) return false
 
-    const { stdout } = await execute(
-      'git',
-      ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-      options,
-    )
-    const ignored = await execute(
-      'git',
-      [
-        'ls-files',
-        '--others',
-        '--ignored',
-        '--exclude-standard',
-        '--directory',
-        '-z',
-      ],
-      options,
-    )
+    const [{ stdout }, ignored] = await Promise.all([
+      execute(
+        'git',
+        ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+        options,
+      ),
+      execute(
+        'git',
+        [
+          'ls-files',
+          '--others',
+          '--ignored',
+          '--exclude-standard',
+          '--directory',
+          '-z',
+        ],
+        options,
+      ),
+    ])
     scan.excluded.push(
       ...ignored.stdout
         .split('\0')
@@ -201,8 +254,9 @@ async function gitFiles(scope: CheckpointScope, scan: ScanContext) {
       if (!contains(scope, target) || excludedPath(target) || checkpointStore) {
         continue
       }
-      if (scan.paths.size >= MAX_FILES)
+      if (scan.paths.size >= MAX_FILES) {
         throw new Error('Snapshot file budget exceeded')
+      }
       scan.paths.add(target)
     }
     return true
@@ -210,8 +264,9 @@ async function gitFiles(scope: CheckpointScope, scan: ScanContext) {
     const notRepository = (error as { stderr?: string }).stderr?.includes(
       'not a git repository',
     )
-    if (notRepository || (error as NodeJS.ErrnoException).code === 'ENOENT')
+    if (notRepository || (error as NodeJS.ErrnoException).code === 'ENOENT') {
       return false
+    }
     throw error
   }
 }
@@ -233,8 +288,12 @@ async function ignoredGitRoot(
 export async function captureFile(
   storage: CheckpointStorage,
   target: string,
+  options?: CaptureFileOptions,
 ): Promise<FileState | undefined> {
-  await assertPlainPath(path.dirname(target))
+  const parent = path.dirname(target)
+  if (options?.plainPaths) await options.plainPaths.assert(parent)
+  else await assertPlainPath(parent)
+
   let info
   try {
     info = await lstat(target)
@@ -243,42 +302,59 @@ export async function captureFile(
     throw error
   }
 
+  const blobOptions = options?.deferDirSync ? { deferDirSync: true } : undefined
+
   if (info.isSymbolicLink()) {
     const bytes = await readlink(target, { encoding: 'buffer' })
     const after = await lstat(target)
-    if (info.ino !== after.ino || info.ctimeMs !== after.ctimeMs)
+    if (info.ino !== after.ino || info.ctimeMs !== after.ctimeMs) {
       throw new Error('Symlink changed during snapshot')
+    }
     return {
-      hash: await storage.blob(bytes),
+      hash: await storage.blob(bytes, blobOptions),
       size: bytes.length,
       mode: 0o777,
       symlink: true,
     }
   }
 
-  if (!info.isFile() || info.nlink > 1)
+  if (!info.isFile() || info.nlink > 1) {
     throw new Error('Unsupported file type or hard link')
-  if (info.size > MAX_FILE_BYTES)
+  }
+  if (info.size > MAX_FILE_BYTES) {
     throw new Error('File exceeds snapshot byte budget')
+  }
 
+  const cachedHash = storage.lookupCachedHash(target, info)
+  if (cachedHash !== undefined) {
+    return {
+      hash: cachedHash,
+      size: info.size,
+      mode: info.mode & 0o777,
+    }
+  }
+
+  const observedAt = Date.now()
   const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const before = await file.stat()
-    if (before.size > MAX_FILE_BYTES)
+    if (before.size > MAX_FILE_BYTES) {
       throw new Error('File exceeds snapshot byte budget')
+    }
 
     const bytes = Buffer.alloc(before.size + 1)
     const { bytesRead } = await file.read(bytes, 0, bytes.length, 0)
     const after = await file.stat()
 
-    const changed =
-      before.size !== bytesRead ||
-      before.mtimeMs !== after.mtimeMs ||
-      before.ino !== info.ino
+    const changed = before.size !== bytesRead
+      || before.mtimeMs !== after.mtimeMs
+      || before.ino !== info.ino
     if (changed) throw new Error('File changed during snapshot')
 
+    const hash = await storage.blob(bytes.subarray(0, bytesRead), blobOptions)
+    storage.rememberFileStat(target, after, hash, observedAt)
     return {
-      hash: await storage.blob(bytes.subarray(0, bytesRead)),
+      hash,
       size: bytesRead,
       mode: before.mode & 0o777,
     }
@@ -289,8 +365,8 @@ export async function captureFile(
 
 export function sameFile(left?: FileState, right?: FileState) {
   return (
-    left?.hash === right?.hash &&
-    left?.mode === right?.mode &&
-    !!left?.symlink === !!right?.symlink
+    left?.hash === right?.hash
+    && left?.mode === right?.mode
+    && !!left?.symlink === !!right?.symlink
   )
 }

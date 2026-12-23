@@ -31,7 +31,9 @@ const client = {
     return {
       onUpdate: () => () => {},
       localQueryResult: () =>
-        getFunctionName(reference) === 'tools:list'
+        getFunctionName(reference) === 'memories:model'
+          ? { active: !location.search.includes('disabled') }
+          : getFunctionName(reference) === 'tools:list'
           ? new URLSearchParams(location.search).has('collision')
             ? [...metadata, collidingTool]
             : metadata

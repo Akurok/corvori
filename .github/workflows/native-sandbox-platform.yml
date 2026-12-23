@@ -45,6 +45,9 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
       - name: Build packaged diagnostic and native fixtures
+        env:
+          # The standalone probe loads its platform workers from the fixture data directory.
+          CORVORI_BUILD_ROOT: .data
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
         run: |
           bun scripts/sidecar.ts --build-only
@@ -73,43 +76,37 @@ jobs:
           else
             brew install fish
           fi
-      - name: Probe MXC before selecting the Windows CI backend
-        id: mxc
-        if: runner.os == 'Windows'
-        working-directory: ${{ steps.project.outputs.root || github.workspace }}
-        run: |
-          Get-Volume | Select-Object DriveLetter,DriveType,FileSystemType | Format-Table
-          node .data/build/sidecar/sandbox-check.js packages/sidecar/vendor --mxc-only
-          if ($LASTEXITCODE -eq 78 -and '${{ inputs.os }}' -ne 'windows-11-arm') {
-            "setup=true" >> $env:GITHUB_OUTPUT
-            exit 0
-          }
-          exit $LASTEXITCODE
       - name: Verify packaged sandbox startup
-        if: ${{ !cancelled() && (runner.os != 'Windows' || steps.mxc.outputs.setup != 'true') }}
+        id: sandbox
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
-        run: node .data/build/sidecar/sandbox-check.js packages/sidecar/vendor
-      - name: Qualify workspace isolation on Windows BaseContainer
-        working-directory: ${{ format('{0}/tests/features/shell/native-sandbox', steps.project.outputs.root || github.workspace) }}
-        if: ${{ !cancelled() && runner.os == 'Windows' && steps.mxc.outcome != 'skipped' && steps.mxc.outputs.setup != 'true' }}
-        run: node windows-workspace.mjs
+        shell: bash
+        run: |
+          status=0
+          node .data/build/sidecar/sandbox-check.js || status=$?
+          if [[ "$status" == 78 && '${{ inputs.os }}' == windows-latest ]]; then
+            echo "::notice::Windows Server lacks BaseContainer. Checking unsupported-host behavior."
+            echo "unsupported=true" >> "$GITHUB_OUTPUT"
+            bun --no-env-file test --path-ignore-patterns '**/browser/**' ./tests/features/shell/sandbox-unavailable.test.ts
+          else
+            exit "$status"
+          fi
       - name: Select a native Python runtime for Windows qualification
-        if: ${{ !cancelled() && runner.os == 'Windows' && steps.mxc.outcome != 'skipped' && steps.mxc.outputs.setup != 'true' }}
+        if: runner.os == 'Windows' && steps.sandbox.outputs.unsupported != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.13'
       - name: Verify workspace execution and denial attribution
-        working-directory: ${{ format('{0}/tests/features/shell/native-sandbox', steps.project.outputs.root || github.workspace) }}
-        if: ${{ !cancelled() && (runner.os != 'Windows' || steps.mxc.outputs.setup != 'true') }}
-        run: node ../../../../.data/native/probe.js
+        if: steps.sandbox.outputs.unsupported != 'true'
+        working-directory: ${{ steps.project.outputs.root || github.workspace }}
+        run: node .data/native/probe.js
       - name: Compare PowerShell pipeline values with the selected engine
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
         run: |
           $env:NODE_BINARY = (Get-Command node.exe).Source
           bun --no-env-file test --timeout 30000 --path-ignore-patterns '**/browser/**' ./tests/features/shell/powershell-pipeline.test.ts
-      - name: Verify mixed pipelines and agent-requested retries
-        if: ${{ !cancelled() && (runner.os != 'Windows' || steps.mxc.outputs.setup != 'true') }}
+      - name: Verify mixed pipelines and shell access requests
+        if: steps.sandbox.outputs.unsupported != 'true'
         working-directory: ${{ steps.project.outputs.root || github.workspace }}
         env:
           CORVORI_NATIVE_TEST: '1'
@@ -117,32 +114,4 @@ jobs:
           # The ARM runner's MXC container cannot start its managed engine.
           CORVORI_REQUIRED_PIPELINE_ENGINES: ${{ inputs.os == 'windows-11-arm' && 'pwsh' || runner.os == 'Windows' && 'powershell,pwsh' || 'dash,ksh,fish' }}
         run: |
-          node -e "require('node:child_process').execFileSync('bun',['--no-env-file','test','--timeout','60000','--path-ignore-patterns','**/browser/**','./tests/features/shell/sandbox-retry.test.ts','./tests/features/shell/mixed-pipeline.test.ts'],{stdio:'inherit',env:{...process.env,NODE_BINARY:process.execPath}})"
-      - name: Verify the projected workspace on Windows
-        if: runner.os == 'Windows'
-        working-directory: ${{ steps.project.outputs.root || github.workspace }}
-        run: bun --no-env-file test --path-ignore-patterns '**/browser/**' tests/features/shell/docker-sandbox.test.ts
-      - name: Release the Windows Docker engine named pipe
-        if: inputs.os == 'windows-latest' && steps.mxc.outputs.setup == 'true'
-        run: Stop-Service docker
-      - name: Start a Linux Docker engine on Windows
-        if: inputs.os == 'windows-latest' && steps.mxc.outputs.setup == 'true'
-        uses: wslkit/setup-skrog@cd2cba80924975b0c77217947c228da8aac17b1f # v2
-        with:
-          version: 0.12.0
-      - name: Verify automatic Docker fallback on Windows
-        if: inputs.os == 'windows-latest' && steps.mxc.outputs.setup == 'true'
-        working-directory: ${{ steps.project.outputs.root || github.workspace }}
-        env:
-          CORVORI_DOCKER_TEST_IMAGE: docker.io/library/node:24.22.3-bookworm
-        run: |
-          $docker = (Get-Command docker.exe).Source
-          $desktop = Join-Path $env:ProgramFiles 'Docker/Docker/resources/bin'
-          New-Item -ItemType Directory -Force $desktop | Out-Null
-          $dockerDesktopCLI = Join-Path $desktop 'docker.exe'
-          if ($docker -ne $dockerDesktopCLI) { Copy-Item $docker $dockerDesktopCLI }
-          Remove-Item Env:DOCKER_CONTEXT -ErrorAction SilentlyContinue
-          & $docker --host npipe:////./pipe/docker_engine pull $env:CORVORI_DOCKER_TEST_IMAGE
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:NODE_BINARY = (Get-Command node.exe).Source
-          bun --no-env-file test --path-ignore-patterns '**/browser/**' tests/features/shell/docker-sandbox.test.ts
+          node -e "require('node:child_process').execFileSync('bun',['--no-env-file','test','--timeout','60000','--path-ignore-patterns','**/browser/**','./tests/features/shell/shell-sandbox-policy.test.ts','./tests/features/shell/mixed-pipeline.test.ts'],{stdio:'inherit',env:{...process.env,NODE_BINARY:process.execPath}})"

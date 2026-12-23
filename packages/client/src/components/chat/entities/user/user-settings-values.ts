@@ -55,6 +55,7 @@ export function defaultSettingsValues() {
     codeBlockLineNumbers: DEFAULT_SETTINGS.codeBlockLineNumbers,
     shell: DEFAULT_SETTINGS.shell,
     allowInteractiveShells: DEFAULT_SETTINGS.allowInteractiveShells,
+    allowSandboxNetworkAccess: DEFAULT_SETTINGS.allowSandboxNetworkAccess,
     themeColor: SOURCE_COLOR,
     themeMode: DEFAULT_SETTINGS.themeMode,
     libraryPrompts: [],
@@ -144,6 +145,8 @@ export function loadedSettingsValues({
     codeBlockLineNumbers: settings.codeBlockLineNumbers,
     shell: settings.shell,
     allowInteractiveShells: settings.allowInteractiveShells,
+    allowSandboxNetworkAccess: settings.allowSandboxNetworkAccess
+      ?? DEFAULT_SETTINGS.allowSandboxNetworkAccess,
     themeColor: settings.theme?.source ?? SOURCE_COLOR,
     themeMode: settings.themeMode,
     libraryPrompts: libraryPrompts as SettingsFormValues['libraryPrompts'],

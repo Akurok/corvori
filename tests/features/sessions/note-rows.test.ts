@@ -24,8 +24,8 @@ function rowsFor(ids: string[], visible: string[] = [], groupBySender = true) {
         type: visible.includes(id)
           ? undefined
           : id === 'compaction'
-            ? 'command'
-            : types[ids.indexOf(id)],
+          ? 'command'
+          : types[ids.indexOf(id)],
         ...(id === 'compaction' && {
           extra: {
             name: 'autoCompact',
@@ -99,7 +99,7 @@ describe('note rows', () => {
   })
 
   test.each([true, false])(
-    'attaches leading, intervening and trailing chips (groupBySender=%s)',
+    'keeps leading chips standalone and attaches intervening and trailing chips (groupBySender=%s)',
     (groupBySender) => {
       const rows = rowsFor(
         ['start', 'before', 'middle', 'after', 'end'],
@@ -108,12 +108,12 @@ describe('note rows', () => {
       )
       const chips = rows.filter((row) => row.kind === 'hidden')
       expect(chips.map((row) => row.placement)).toEqual([
-        'inline',
+        'standalone',
         'inline',
         'inline',
       ])
       expect(chips.map((row) => row.noteSurfaceId)).toEqual([
-        'before',
+        undefined,
         'before',
         groupBySender ? 'before' : 'after',
       ])
@@ -166,5 +166,53 @@ describe('note rows', () => {
       projectNoteRows(rows, state.getSnapshot(), state.getTransitions()),
     ).toEqual([rows[0]])
     state.setOpen('notes:a', true)
+  })
+
+  test('folds trailing notes into a message footer while keeping compaction standalone', () => {
+    const ids = ['user', 'n1', 'n2', 'compaction', 'n3']
+    const rows = buildRows(
+      ids,
+      (id) => ({
+        id,
+        role: id === 'user' ? 'user' : 'system',
+        parts: [{ type: 'text', text: id }],
+      }),
+      (id) =>
+        ({
+          hidden: id !== 'user',
+          type: id === 'user'
+            ? undefined
+            : id === 'compaction'
+            ? 'command'
+            : 'skills',
+          ...(id === 'compaction' && {
+            extra: {
+              name: 'autoCompact',
+              source: 'contextWindow',
+              status: 'ran',
+            },
+          }),
+          sender: { type: 'user', id: 'owner' },
+        }) as MessageRecord,
+      undefined,
+      { groupBySender: true },
+    )
+
+    expect(rows.find((row) => row.kind === 'footer')).toMatchObject({
+      messageId: 'user',
+      notes: { key: 'notes:n1', messageIds: ['n1', 'n2'] },
+    })
+    expect(
+      rows
+        .filter((row) => row.kind === 'hidden' || row.kind === 'note-group')
+        .map((row) => ({
+          kind: row.kind,
+          messageId: row.messageId,
+          placement: row.kind === 'hidden' ? row.placement : undefined,
+        })),
+    ).toEqual([
+      { kind: 'hidden', messageId: 'compaction', placement: 'standalone' },
+      { kind: 'hidden', messageId: 'n3', placement: 'standalone' },
+    ])
   })
 })

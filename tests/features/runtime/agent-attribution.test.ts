@@ -2,23 +2,10 @@ import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import { quoteMessage } from '@cv/convex/model/chat/replies'
 import { insertMessage, withParts } from '@cv/convex/model/messageContents'
 import { updateProfile } from '@cv/convex/model/session/authorProfiles'
-import {
-  buildProviderHistory,
-  insertReplyQuote,
-  prefixSenderName,
-  representMessage,
-} from '@cv/convex/model/stream/history'
+import { buildProviderHistory, insertReplyQuote, prefixSenderName, representMessage } from '@cv/convex/model/stream/history'
 import type { UIMessage } from 'ai'
 import { describe, expect, test } from 'bun:test'
-import {
-  OTHER,
-  SELF,
-  USER,
-  agent,
-  note,
-  stored,
-  textAndToolParts,
-} from '~/tests/helpers/provider-history'
+import { agent, note, OTHER, SELF, stored, textAndToolParts, USER } from '~/tests/helpers/provider-history'
 import { skillsDatabase } from '~/tests/helpers/skills-db'
 
 describe('representMessage', () => {
@@ -109,6 +96,19 @@ describe('prefixSenderName', () => {
         ),
       ),
     ).toBe('Alice: hi')
+  })
+
+  test('uses the display name fallback when a shared sender has no name', () => {
+    const msg = stored({ type: 'user', id: USER }, 'user', null)
+    expect(
+      textOf(
+        prefixSenderName(
+          message(),
+          msg,
+          agent({ shareUserDisplayNames: true }),
+        ),
+      ),
+    ).toBe('Anonymous: hi')
   })
 
   test('prefixes other agent name only when shareAgentDisplayNames is on', () => {
@@ -223,6 +223,23 @@ describe('insertReplyQuote', () => {
     expect(texts(parts)).toEqual([
       '<file path="a.ts">\ncode\n</file>',
       '<reply to="Quoted">\nthe answer\n</reply>',
+      'Alice: why?',
+    ])
+  })
+
+  test('passes multiple quotes to the model in reference order', () => {
+    const first = reply({ type: 'agent', id: SELF }, 'First excerpt', 'Ada')
+    const second = reply({ type: 'user', id: USER }, 'Second excerpt', 'Ren')
+    const parts = insertReplyQuote(message(), {
+      ...first,
+      replyTo: undefined,
+      replyQuotes: [first.replyTo!, second.replyTo!],
+    })
+
+    expect(texts(parts)).toEqual([
+      '<file path="a.ts">\ncode\n</file>',
+      '<reply to="Ada">\nFirst excerpt\n</reply>',
+      '<reply to="Ren">\nSecond excerpt\n</reply>',
       'Alice: why?',
     ])
   })

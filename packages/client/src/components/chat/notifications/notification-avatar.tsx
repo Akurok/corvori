@@ -1,7 +1,7 @@
 import { SessionAvatar } from '@/components/chat/sessions/session-avatar'
 import type { AvatarProps } from '@/components/ui'
 import type { NotificationItem } from '@/lib/chat/notification-ui'
-import { BotIcon, UserIcon } from 'lucide-react'
+import { BotIcon, UserIcon } from '@/components/ui/icons'
 
 type NotificationAvatarProps = Pick<AvatarProps, 'className' | 'size'> & {
   notification: NotificationItem

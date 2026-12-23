@@ -3,34 +3,40 @@ import { addCacheUsage } from '@cv/core/cache-usage'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { TokenUsage } from '../../validators/providers'
-import type {
-  SaveStreamCacheArgs,
-  SaveStreamLogArgs,
-  SaveStreamMetaArgs,
-} from '../../validators/streams'
+import type { SaveStreamCacheArgs, SaveStreamLogArgs, SaveStreamMetaArgs } from '../../validators/streams'
 import { getProcessingSegmentRow, saveSegmentMeta } from '../messageContents'
 import { scheduleTitle } from '../messages'
 import { _save, findCache } from '../session/cache'
 import { _patchSessionLog } from '../session/sessionWorkspace'
 import { getState, patchState } from '../session/state'
 import { ownsExecution } from './execution'
+import type { RunningStream } from './types'
 
 export async function _saveMeta(
   ctx: MutationCtx,
+  args: SaveStreamMetaArgs,
+) {
+  const { streamId, generation } = args
+  const stream = await ctx.db.get(streamId)
+  if (!ownsExecution(stream, { streamId, generation })) return
+  await saveStepMeta(ctx, stream, args)
+}
+
+/** Saves per-step metrics, session usage, and title excerpt for an owned stream. */
+export async function saveStepMeta(
+  ctx: MutationCtx,
+  stream: RunningStream,
   {
-    streamId,
-    generation,
     duration,
     toolErrors,
     warnings,
     usage,
-    providerRequestId,
     titleText,
-  }: SaveStreamMetaArgs,
+  }: Pick<
+    SaveStreamMetaArgs,
+    'duration' | 'toolErrors' | 'warnings' | 'usage' | 'titleText'
+  >,
 ) {
-  const stream = await ctx.db.get(streamId)
-  if (!ownsExecution(stream, { streamId, generation })) return
-
   const row = await getProcessingSegmentRow(ctx, stream)
   if (row && stream.state.processingMessageId) {
     // Accumulate step deltas into the segment's slice and the turn total
@@ -44,13 +50,13 @@ export async function _saveMeta(
     })
   }
 
-  await accumulateSessionUsage(ctx, stream.sessionId, usage, providerRequestId)
+  await accumulateSessionUsage(ctx, stream.sessionId, usage)
 
   if (
-    stream.command.kind === 'invoke' &&
-    stream.command.skipThresholdCompaction
+    stream.command.kind === 'invoke'
+    && stream.command.skipThresholdCompaction
   ) {
-    await ctx.db.patch(streamId, {
+    await ctx.db.patch(stream._id, {
       command: { ...stream.command, skipThresholdCompaction: undefined },
     })
   }
@@ -86,7 +92,6 @@ export async function accumulateSessionUsage(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
   delta: TokenUsage,
-  providerRequestId?: string,
 ) {
   const state = await getState(ctx, sessionId)
   const prev = state?.usage ?? {
@@ -95,19 +100,7 @@ export async function accumulateSessionUsage(
     totalTokens: 0,
   }
 
-  const cacheDiagnostics = state?.cacheDiagnostics?.map((entry) =>
-    entry.id === providerRequestId
-      ? {
-          ...entry,
-          usageSavedAt: Date.now(),
-          inputTokens: delta.inputTokens,
-          cacheReadTokens: delta.cache?.readTokens,
-        }
-      : entry,
-  )
-
   await patchState(ctx, sessionId, {
-    ...(providerRequestId && cacheDiagnostics ? { cacheDiagnostics } : {}),
     usage: {
       inputTokens: prev.inputTokens + delta.inputTokens,
       outputTokens: prev.outputTokens + delta.outputTokens,

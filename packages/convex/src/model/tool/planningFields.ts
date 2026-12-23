@@ -15,8 +15,6 @@ export const writePlanFields = {
 
 export const editPlanFields = { edits: editFileFields.edits } as const
 
-export const planModeFields = {} as const
-
 export const writeTodoFields = {
   todos: z
     .array(z.string().min(1).max(MAX_TODO_CONTENT_CHARS))

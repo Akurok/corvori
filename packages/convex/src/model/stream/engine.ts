@@ -5,13 +5,17 @@ import type { ActionCtx } from '../../_generated/server'
 import { sanitizeChatError } from '../../errors'
 import type { StreamCommand, StreamExecutionArgs } from '../../validators/streams'
 import { waitForPendingHistory } from '../promptEvaluation/historyWait'
+import { createMcpDefinitionCache } from '../tool/mcpDefinition'
 import { compactBeforeDispatch } from './engineCompaction'
+import { saveSessionLog } from './engineLog'
 import { finishProviderStep, handoffStream, honorSoftStop } from './engineProgress'
 import { prepare, type PreparedStreamStep } from './engineSetup'
 import { consumeProviderStep, ProviderStreamFailure } from './engineStep'
 import { resumeToolBatch, resumeToolWaits } from './engineToolBatch'
+import type { ChangesTracker } from './engineTools'
 import type { ProviderHistorySnapshot } from './historySnapshot'
 import { getAutoCompactRetryDelay, getProviderRetryDelay, mediaRetryReason } from './retry'
+import type { StreamContext } from './types'
 
 // Max steps before the turn is handed off to a new action
 const MAX_STEPS = 50
@@ -55,11 +59,22 @@ async function runStreamSteps(
   run: StreamRun,
 ) {
   const history: ProviderHistorySnapshot = {}
+  const changes: ChangesTracker = {}
+  const mcpDefinitions = createMcpDefinitionCache()
   const { windowDeadline, command } = run
   for (let step = 0; step < MAX_STEPS; step++) {
-    if (!(await readyForStep(ctx, execution, windowDeadline))) return
+    const preflight = await readyForStep(ctx, execution, run)
+    if (!preflight.ready) return
 
-    const setup = await prepare(ctx, execution, history, windowDeadline)
+    const setup = await prepare(
+      ctx,
+      execution,
+      history,
+      windowDeadline,
+      preflight.context,
+      changes,
+      mcpDefinitions,
+    )
     if (!setup) return
     run.lastSetup = setup
 
@@ -67,9 +82,9 @@ async function runStreamSteps(
     if (batch === 'stop') return
     if (batch === 'reload') continue
     if (await compactBeforeDispatch(ctx, execution, setup)) return
+    if (setup.modeChanged) continue
 
-    const result = await consumeProviderStep(ctx, execution, setup,
-      windowDeadline)
+    const result = await consumeProviderStep(ctx, execution, setup, windowDeadline)
     if (result.shouldContinue === null) return
     run.hasGeneratedOutput ||= result.hasOutput.value
 
@@ -79,21 +94,60 @@ async function runStreamSteps(
     run.attempt = 0
   }
 
+  if (run.lastSetup) {
+    await saveSessionLog(ctx, execution, run.lastSetup.requestLog)
+  }
   await handoffStream(ctx, execution)
 }
+
+type StepReadiness = { ready: false } | { ready: true; context?: StreamContext }
 
 async function readyForStep(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
-  windowDeadline: number,
-) {
-  if (await honorSoftStop(ctx, execution)) return false
+  { command, windowDeadline, lastSetup }: StreamRun,
+): Promise<StepReadiness> {
   if (Date.now() >= windowDeadline) {
+    if (lastSetup) await saveSessionLog(ctx, execution, lastSetup.requestLog)
     await handoffStream(ctx, execution)
-    return false
+    return { ready: false }
   }
-  if (!(await resumeToolWaits(ctx, execution, windowDeadline))) return false
-  return waitForPendingHistory(ctx, execution, windowDeadline)
+
+  const preflight = await ctx.runQuery(
+    internal.streams._getStepPreflight,
+    execution,
+  )
+  switch (preflight.status) {
+    case 'stopped':
+      return { ready: false }
+    case 'stop_requested':
+      if (lastSetup) await saveSessionLog(ctx, execution, lastSetup.requestLog)
+      await ctx.runMutation(internal.streams._honorSoftStop, execution)
+      return { ready: false }
+    case 'waits': {
+      const resumed = await resumeToolWaits(
+        ctx,
+        execution,
+        windowDeadline,
+        command,
+        preflight,
+      )
+      if (!resumed) return { ready: false }
+      const ready = await waitForPendingHistory(ctx, execution, windowDeadline)
+      return { ready }
+    }
+    case 'pending_history': {
+      const ready = await waitForPendingHistory(
+        ctx,
+        execution,
+        windowDeadline,
+        preflight.history,
+      )
+      return { ready }
+    }
+    case 'ready':
+      return { ready: true, context: preflight.context }
+  }
 }
 
 async function recoverStreamFailure(

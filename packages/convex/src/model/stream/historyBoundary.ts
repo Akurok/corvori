@@ -10,8 +10,8 @@ type HistoryStream = Pick<
 /** Retry and resume write to a historical message with a fixed history ceiling. */
 export function isHistoricalTurn(command: StreamCommand) {
   return (
-    command.kind === 'retry' ||
-    (command.kind === 'invoke' && command.preserveContextBoundary === true)
+    command.kind === 'retry'
+    || (command.kind === 'invoke' && command.preserveContextBoundary === true)
   )
 }
 
@@ -21,23 +21,23 @@ export function replaysProcessingMessage(command: StreamCommand) {
 
 export function canCheckCompactionThreshold(command: StreamCommand) {
   return (
-    command.kind === 'invoke' &&
-    !isHistoricalTurn(command) &&
-    !command.skipThresholdCompaction
+    command.kind === 'invoke'
+    && !isHistoricalTurn(command)
+    && !command.skipThresholdCompaction
   )
 }
 
 /** Keeps the current input batch as the anchor after a threshold summary. */
 export function latestClaimAnchor(ctx: QueryCtx, stream: Doc<'streams'>) {
-  const resumed =
-    stream.command.kind === 'invoke' && stream.command.skipThresholdCompaction
+  const resumed = stream.command.kind === 'invoke'
+    && stream.command.skipThresholdCompaction
   return latestHistoryAnchor(ctx, stream.sessionId, undefined, !resumed)
 }
 
 export function historyUpperBound(stream: HistoryStream) {
   return (
-    stream.contextBoundaryCreationTime ??
-    (isHistoricalTurn(stream.command) ? 0 : Number.MAX_SAFE_INTEGER)
+    stream.contextBoundaryCreationTime
+      ?? (isHistoricalTurn(stream.command) ? 0 : Number.MAX_SAFE_INTEGER)
   )
 }
 
@@ -54,8 +54,7 @@ export function latestContextReset(
         .eq('sessionId', sessionId)
         .eq('type', 'contextReset')
         .eq('status', 'done')
-        .lte('_creationTime', upper),
-    )
+        .lte('_creationTime', upper))
     .order('desc')
     .first()
 }
@@ -105,7 +104,16 @@ export async function resolveHistoryBoundary(
 ) {
   const { sessionId, command } = stream
   const historical = isHistoricalTurn(command)
-  const upper = historyUpperBound(stream)
+  return readHistoryBoundary(ctx, sessionId, historyUpperBound(stream), historical)
+}
+
+/** Resolves the history floor at a creation-time ceiling. */
+export async function readHistoryBoundary(
+  ctx: QueryCtx,
+  sessionId: Id<'sessions'>,
+  upper: number,
+  historical: boolean,
+) {
   const reset = await latestContextReset(ctx, sessionId, upper)
   const resetAt = reset?._creationTime ?? 0
   const summary = await ctx.db
@@ -134,5 +142,5 @@ export async function resolveHistoryBoundary(
     .first()
 
   const floor = summary?.summaryBoundaryCreationTime ?? summary?._creationTime
-  return { upper, floor: floor ?? resetAt, summary }
+  return { upper, floor: floor ?? resetAt, resetAt, summary }
 }

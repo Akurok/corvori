@@ -1,10 +1,10 @@
 import { useMessageWindow } from '@/hooks/chat/message-window'
-import { useActiveSession } from '@/hooks/chat/session'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { useSettings } from '@/hooks/chat/settings'
 import { useChatStatus, useStreamProcessingMessageId, useStreamStore } from '@/hooks/chat/stream'
 import { createUsableContext } from '@/hooks/context'
 import { ChatError, ChatWarning, RateLimitError } from '@/lib/chat/errors'
-import { createMessageStore, type MessageStore, type MessageWindowMetadata, type WindowControls } from '@/lib/chat/message-store'
+import { createMessageStore, type MessageStore, type MessageStoreInput, type MessageWindowMetadata, type WindowControls } from '@/lib/chat/message-store'
 import { convertMessages, isVisibleMessage, runningShellSender } from '@/lib/chat/messages'
 import { projectNoteRows } from '@/lib/chat/note-rows'
 import { noteExpansion } from '@/lib/chat/note-state'
@@ -16,6 +16,7 @@ import type { UIMetadata } from '@/lib/chat/types'
 import { indexWorkRows } from '@/lib/chat/work-rows'
 import { isWaitingForegroundShell, type ShellRowSource, waitingShellsByRow } from '@/lib/chat/work-shells'
 import { workExpansion } from '@/lib/chat/work-state'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type { UIMessage } from 'ai'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -23,18 +24,23 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { useSessionJobs } from './terminals'
 import { useIsWorkspaceAdmin } from './tools'
 
-const [MessageStoreContext, useMessageStore] = createUsableContext<
-  MessageStore
->('MessageStore')
+const [MessageStoreContext, useMessageStore] = createUsableContext<MessageStore>(
+  'MessageStore',
+)
 
 export { useMessageStore }
 
-export function ChatMessagesProvider({ children }: { children: ReactNode }) {
-  const session = useActiveSession()
-  const settings = useSettings()
-  const [store] = useState(createMessageStore)
+function createSeededMessageStore(input: MessageStoreInput): MessageStore {
+  const store = createMessageStore()
+  store.sync(input)
+  return store
+}
 
-  const { messages, meta, controls } = useMessageWindow(session?._id ?? null)
+export function ChatMessagesProvider({ children }: { children: ReactNode }) {
+  const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
+  const settings = useSettings()
+
+  const { messages, meta, controls } = useMessageWindow(activeSessionId)
 
   const converted = useMemo(() => {
     const conversion = convertMessages(messages)
@@ -47,16 +53,32 @@ export function ChatMessagesProvider({ children }: { children: ReactNode }) {
   const groupBySender = settings?.groupBySender
     ?? DEFAULT_SETTINGS.groupBySender
 
-  useLayoutEffect(() => {
-    store.sync({
+  const storeInput = useMemo<MessageStoreInput>(
+    () => ({
       results: converted.messages,
       controls,
       meta,
       messageMetaByMessage: converted.byId,
       partMetaByMessage: converted.partMetaById,
       groupBySender,
-    })
-  }, [store, converted, controls, meta, groupBySender])
+    }),
+    [converted, controls, meta, groupBySender],
+  )
+
+  const [storeState, setStoreState] = useState(() => ({
+    sessionId: activeSessionId,
+    store: createSeededMessageStore(storeInput),
+  }))
+  const store = storeState.sessionId === activeSessionId
+    ? storeState.store
+    : createSeededMessageStore(storeInput)
+  if (store !== storeState.store) {
+    setStoreState({ sessionId: activeSessionId, store })
+  }
+
+  useLayoutEffect(() => {
+    store.sync(storeInput)
+  }, [store, storeInput])
 
   return (
     <MessageStoreContext.Provider value={store}>
@@ -91,7 +113,7 @@ export function useMessageRows(): MessageRow[] {
   )
   const waiting = useWaitingShells(rows, store)
   const index = useMemo(() => indexWorkRows(rows), [rows])
-  const sessionId = useActiveSession()?._id
+  const sessionId = useActiveSessionId() ?? undefined
   const previousIndex = useRef(index)
 
   useLayoutEffect(() => {
@@ -125,9 +147,15 @@ function finishStagedWork(shouldFinish: (id: string) => boolean) {
 }
 
 function useWaitingShells(rows: MessageRow[], store: MessageStore) {
-  const session = useActiveSession()
+  const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const isAdmin = useIsWorkspaceAdmin()
-  const { jobs } = useSessionJobs(session?._id ?? null, isAdmin)
+  const chatStatus = useChatStatus()
+  const runningShell = useSyncExternalStore(
+    store.subscribe,
+    () => runningShellSender(store) !== null,
+  )
+  const pollActive = isOngoingStream(chatStatus) || runningShell
+  const { jobs } = useSessionJobs(activeSessionId, isAdmin, pollActive)
 
   const source = useMemo(
     () => ({
@@ -145,7 +173,7 @@ function useWaitingShells(rows: MessageRow[], store: MessageStore) {
     () => waitingShellsByRow(messages ? rows : [], source),
     [messages, rows, source],
   )
-  useRevealShellPrompts(session?._id, source.jobs, waiting)
+  useRevealShellPrompts(activeSessionId ?? undefined, source.jobs, waiting)
   return waiting
 }
 
@@ -191,12 +219,18 @@ export function useUnseenTailActivity(isAtBottom: boolean): boolean {
   const store = useMessageStore()
   const ids = useSyncExternalStore(store.subscribe, store.getIds)
   const { isAtLiveTail } = useWindowMetadata()
-  const [unseen, setUnseen] = useState(false)
-  const seenRef = useRef<string | undefined>(undefined)
+  const [unseenState, setUnseenState] = useState({ store, unseen: false })
+  const seenRef = useRef<{ store: MessageStore; id: string | undefined }>({
+    store,
+    id: undefined,
+  })
+  const unseen = unseenState.store === store && unseenState.unseen
 
   useEffect(() => {
     const last = ids[ids.length - 1]
-    const seen = seenRef.current
+    const seen = seenRef.current.store === store
+      ? seenRef.current.id
+      : undefined
 
     const caughtUp = isAtBottom
       || !isAtLiveTail
@@ -204,12 +238,21 @@ export function useUnseenTailActivity(isAtBottom: boolean): boolean {
       || !store.getMessage(seen)
 
     if (caughtUp) {
-      seenRef.current = last
-      setUnseen(false)
+      seenRef.current = { store, id: last }
+      setUnseenState((current) =>
+        current.store === store && !current.unseen
+          ? current
+          : { store, unseen: false }
+      )
       return
     }
 
-    setUnseen(last !== undefined && last !== seen)
+    const nextUnseen = last !== undefined && last !== seen
+    setUnseenState((current) =>
+      current.store === store && current.unseen === nextUnseen
+        ? current
+        : { store, unseen: nextUnseen }
+    )
   }, [ids, isAtBottom, isAtLiveTail, store])
 
   return unseen
@@ -224,12 +267,9 @@ export function useAllMessages(): UIMessage[] {
 /** Granular single message hook. */
 export function useChatMessage(messageId: string) {
   const store = useMessageStore()
-  const message = useSyncExternalStore(store.subscribe,
-    () => store.getMessage(messageId))
-  const isLast = useSyncExternalStore(store.subscribe,
-    () => store.getIsLast(messageId))
-  const agentId = useSyncExternalStore(store.subscribe,
-    () => store.getagentId(messageId))
+  const message = useSyncExternalStore(store.subscribe, () => store.getMessage(messageId))
+  const isLast = useSyncExternalStore(store.subscribe, () => store.getIsLast(messageId))
+  const agentId = useSyncExternalStore(store.subscribe, () => store.getagentId(messageId))
   const messageMeta = useSyncExternalStore(store.subscribe,
     () => store.getMessageMetadata(messageId))
   const partMeta = useSyncExternalStore(store.subscribe,
@@ -247,8 +287,7 @@ export function useRunningShellSender(): string | null {
 /** Whether the session has messages newer than the given one. */
 export function useHasNewerMessages(messageId: string): boolean {
   const store = useMessageStore()
-  const isLast = useSyncExternalStore(store.subscribe,
-    () => store.getIsLast(messageId))
+  const isLast = useSyncExternalStore(store.subscribe, () => store.getIsLast(messageId))
   const { canLoadNewer } = useWindowMetadata()
   return !isLast || canLoadNewer
 }
@@ -300,76 +339,57 @@ export function useChatError(
     streamStore.getStreamId,
   )
   const store = useMessageStore()
-  const ids = useSyncExternalStore(store.subscribe, store.getIds)
+  const issues = useSyncExternalStore(store.subscribe, store.getMessageIssues)
 
-  // For error propagation
-  const metaByMessage = useSyncExternalStore(
-    store.subscribe,
-    store.getMessageMetaMap,
+  return useMemo(
+    () =>
+      resolveChatError(
+        rawStatus,
+        retryAt,
+        retryError,
+        attempt,
+        streamId,
+        issues,
+        dismissedKeys,
+      ),
+    [rawStatus, retryAt, retryError, attempt, streamId, issues, dismissedKeys],
   )
+}
 
-  return useMemo(() => {
-    if (rawStatus === 'retrying' && retryAt !== undefined) {
-      return new RateLimitError(0, attempt ?? 0, 0, retryAt)
+function resolveChatError(
+  rawStatus: ReturnType<ReturnType<typeof useStreamStore>['getRawStatus']>,
+  retryAt: number | undefined,
+  retryError: string | undefined,
+  attempt: number | undefined,
+  streamId: string | undefined,
+  issues: ReturnType<MessageStore['getMessageIssues']>,
+  dismissedKeys?: ReadonlySet<string>,
+): Error | null {
+  if (rawStatus === 'retrying' && retryAt !== undefined) {
+    return new RateLimitError(0, attempt ?? 0, 0, retryAt)
+  }
+  if (retryError) {
+    const key = `retry:${streamId}:${retryError}`
+    if (!dismissedKeys?.has(key)) {
+      return new ChatError(retryError, 500, key)
     }
-    if (retryError) {
-      const key = `retry:${streamId}:${retryError}`
-      if (!dismissedKeys?.has(key)) {
-        return new ChatError(retryError, 500, key)
-      }
-    }
+  }
 
-    const lastId = ids[ids.length - 1]
-    const error = lastId
-      ? metaByMessage.get(lastId)?.metadata?.error
-      : undefined
+  if (issues.tailError) {
+    const { messageId, error } = issues.tailError
+    const key = `error:${messageId}:${error}`
+    if (!dismissedKeys?.has(key)) return new ChatError(error, 500, key)
+  }
 
-    if (error) {
-      const key = `error:${lastId}:${error}`
-      if (!dismissedKeys?.has(key)) return new ChatError(error, 500, key)
-    }
+  for (const { messageId, index, warning } of issues.warnings) {
+    const key = `${messageId}:${index}:${warning}`
+    if (!dismissedKeys?.has(key)) return new ChatWarning(warning, key)
+  }
 
-    for (let index = ids.length - 1; index >= 0; index--) {
-      const id = ids[index]
-      const warnings = metaByMessage.get(id)?.metadata?.warnings ?? []
-
-      for (const [warningIndex, warning] of warnings.entries()) {
-        const key = `${id}:${warningIndex}:${warning}`
-        if (!dismissedKeys?.has(key)) return new ChatWarning(warning, key)
-      }
-    }
-
-    return null
-  }, [
-    rawStatus,
-    retryAt,
-    retryError,
-    attempt,
-    streamId,
-    ids,
-    metaByMessage,
-    dismissedKeys,
-  ])
+  return null
 }
 
 export function useChatMetadata(): UIMetadata | undefined {
   const store = useMessageStore()
-  const ids = useSyncExternalStore(store.subscribe, store.getIds)
-  const metaByMessage = useSyncExternalStore(
-    store.subscribe,
-    store.getMessageMetaMap,
-  )
-  const usage = findLatestUsage(ids, metaByMessage)
-
-  return usage ? { usage } : undefined
-}
-
-function findLatestUsage(
-  ids: string[],
-  metaByMessage: Map<string, { metadata?: { usage?: UIMetadata['usage'] } }>,
-): UIMetadata['usage'] | undefined {
-  for (let index = ids.length - 1; index >= 0; index--) {
-    const usage = metaByMessage.get(ids[index])?.metadata?.usage
-    if (usage) return usage
-  }
+  return useSyncExternalStore(store.subscribe, store.getLatestMetadata)
 }

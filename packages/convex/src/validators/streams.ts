@@ -1,6 +1,6 @@
 import { type Infer, v } from 'convex/values'
 
-import { cacheDiagnosticValidator, providerContinuityScopeValidator, providerContinuityValidator, providerContinuityValueValidator } from './providerRequests'
+import { providerContinuityScopeValidator, providerContinuityValidator, providerContinuityValueValidator } from './providerRequests'
 import { tokenUsageValidator } from './providers'
 import { sessionModeValidator } from './sessionModes'
 import { saveSessionCacheArgsValidator } from './sessions'
@@ -55,6 +55,7 @@ export type YieldRequestArgs = Infer<typeof yieldRequestArgsValidator>
 /** Exposes chat controls without coupling clients to persisted execution data. */
 export const activeStreamValidator = v.object({
   _id: v.id('streams'),
+  agentId: v.optional(v.id('agents')),
   invokedBy: v.id('users'),
   status: streamStatusValidator,
   generation: v.number(),
@@ -159,6 +160,7 @@ export type StreamExecutionArgs = Infer<typeof streamExecutionArgsValidator>
 export const suspendStreamStepArgsValidator = streamExecutionArgsValidator
   .extend({
     execBlocked: v.optional(v.boolean()),
+    finishPlanReview: v.optional(v.boolean()),
   })
 
 export type SuspendStreamStepArgs = Infer<typeof suspendStreamStepArgsValidator>
@@ -189,9 +191,51 @@ export const patchStreamMessageArgsValidator = v.object({
   parts: v.array(v.any()),
 })
 
-export type PatchStreamMessageArgs = Infer<
-  typeof patchStreamMessageArgsValidator
->
+export type PatchStreamMessageArgs = Infer<typeof patchStreamMessageArgsValidator>
+
+const deltaPartStateValidator = v.union(
+  v.literal('streaming'),
+  v.literal('done'),
+)
+
+/** One append-only mutation against an actively streaming segment row. */
+export const streamDeltaOpValidator = v.union(
+  v.object({
+    kind: v.literal('append_text'),
+    partIndex: v.number(),
+    delta: v.string(),
+    state: v.optional(deltaPartStateValidator),
+  }),
+  v.object({
+    kind: v.literal('append_reasoning'),
+    partIndex: v.number(),
+    delta: v.string(),
+    state: v.optional(deltaPartStateValidator),
+    duration: v.optional(v.number()),
+  }),
+  v.object({
+    kind: v.literal('push_part'),
+    part: v.any(),
+  }),
+)
+
+export type StreamDeltaOp = Infer<typeof streamDeltaOpValidator>
+
+/** Persisted append-only text/reasoning delta folded on read and compacted on seal. */
+export const streamDeltaSchema = v.object({
+  contentId: v.id('messageContents'),
+  streamId: v.id('streams'),
+  seq: v.number(),
+  ops: v.array(streamDeltaOpValidator),
+})
+
+export const appendStreamDeltaArgsValidator = v.object({
+  ...streamExecutionArgsValidator.fields,
+  baseLength: v.number(),
+  ops: v.array(streamDeltaOpValidator),
+})
+
+export type AppendStreamDeltaArgs = Infer<typeof appendStreamDeltaArgsValidator>
 
 export const recordStreamStepArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
@@ -221,11 +265,22 @@ export const saveStreamMetaArgsValidator = v.object({
   toolErrors: v.array(v.string()),
   warnings: v.array(v.string()),
   usage: tokenUsageValidator,
-  providerRequestId: v.optional(v.string()),
   titleText: v.optional(v.string()),
 })
 
 export type SaveStreamMetaArgs = Infer<typeof saveStreamMetaArgsValidator>
+
+export const finishStreamStepArgsValidator = v.object({
+  ...saveStreamMetaArgsValidator.fields,
+  truncated: v.optional(v.boolean()),
+  shouldContinue: v.boolean(),
+  checkModeChange: v.boolean(),
+  needsSuspension: v.boolean(),
+  completeImmediately: v.boolean(),
+  logStorageId: v.optional(v.id('_storage')),
+})
+
+export type FinishStreamStepArgs = Infer<typeof finishStreamStepArgsValidator>
 
 export const scheduleStreamRetryArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
@@ -233,9 +288,7 @@ export const scheduleStreamRetryArgsValidator = v.object({
   retryError: v.string(),
 })
 
-export type ScheduleStreamRetryArgs = Infer<
-  typeof scheduleStreamRetryArgsValidator
->
+export type ScheduleStreamRetryArgs = Infer<typeof scheduleStreamRetryArgsValidator>
 
 /** A leased background turn, including retries and deferred work. */
 export const streamSchema = v.object({
@@ -270,9 +323,12 @@ export const streamSchema = v.object({
   skillContextMessageId: v.optional(v.id('messages')),
   workspaceContextPrepared: v.optional(v.boolean()),
   workspaceContextMessageId: v.optional(v.id('messages')),
+  hostShellClaims: v.optional(v.array(v.string())),
   mcpContextFingerprint: v.optional(v.string()),
   mcpContextMessageId: v.optional(v.id('messages')),
   suppressFollowUp: v.optional(v.boolean()),
+  /** This turn owes the parent a final answer. Local child turns omit it. */
+  reportToParent: v.optional(v.boolean()),
   /** True for child (sub-agent) streams stopped from above. */
   suppressReport: v.optional(v.boolean()),
 })
@@ -291,9 +347,7 @@ export const compactAtThresholdArgsValidator = v.object({
   environment: v.optional(v.record(v.string(), v.any())),
 })
 
-export type ThresholdCompactionArgs = Infer<
-  typeof compactAtThresholdArgsValidator
->
+export type ThresholdCompactionArgs = Infer<typeof compactAtThresholdArgsValidator>
 
 export const saveStreamLogArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
@@ -311,9 +365,7 @@ export const prepareCapabilitiesArgsValidator = v.object({
   skillAvailability: v.optional(skillAvailabilityValidator),
 })
 
-export type PrepareCapabilitiesArgs = Infer<
-  typeof prepareCapabilitiesArgsValidator
->
+export type PrepareCapabilitiesArgs = Infer<typeof prepareCapabilitiesArgsValidator>
 
 export const assertToolAccessArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
@@ -334,27 +386,21 @@ export const prepareContextNoteArgsValidator = v.object({
   toolkitFingerprint: v.optional(v.string()),
 })
 
-export type PrepareContextNoteArgs = Infer<
-  typeof prepareContextNoteArgsValidator
->
+export type PrepareContextNoteArgs = Infer<typeof prepareContextNoteArgsValidator>
 
 export const resolveProviderCacheIdArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   prefixDigest: v.string(),
 })
 
-export type ResolveProviderCacheIdArgs = Infer<
-  typeof resolveProviderCacheIdArgsValidator
->
+export type ResolveProviderCacheIdArgs = Infer<typeof resolveProviderCacheIdArgsValidator>
 
 export const prepareProviderRequestArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
   scope: providerContinuityScopeValidator,
 })
 
-export type PrepareProviderRequestArgs = Infer<
-  typeof prepareProviderRequestArgsValidator
->
+export type PrepareProviderRequestArgs = Infer<typeof prepareProviderRequestArgsValidator>
 
 export const saveProviderContinuityArgsValidator = v.object({
   ...prepareProviderRequestArgsValidator.fields,
@@ -362,15 +408,10 @@ export const saveProviderContinuityArgsValidator = v.object({
   reset: v.boolean(),
 })
 
-export type SaveProviderContinuityArgs = Infer<
-  typeof saveProviderContinuityArgsValidator
->
+export type SaveProviderContinuityArgs = Infer<typeof saveProviderContinuityArgsValidator>
 
-export const recordCacheDiagnosticArgsValidator = v.object({
+export const claimHostShellArgsValidator = v.object({
   ...streamExecutionArgsValidator.fields,
-  diagnostic: cacheDiagnosticValidator,
+  call: v.object({ id: v.string(), name: v.string(), input: v.any() }),
+  reviewKey: v.string(),
 })
-
-export type RecordCacheDiagnosticArgs = Infer<
-  typeof recordCacheDiagnosticArgsValidator
->

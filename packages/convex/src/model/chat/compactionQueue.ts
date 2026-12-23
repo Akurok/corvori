@@ -93,7 +93,7 @@ export async function startQueuedCompaction(
 }
 
 /** Keeps unread input outside the summary so it can get its own reply. */
-async function followUpAfterCompaction(
+export async function followUpAfterCompaction(
   ctx: MutationCtx,
   source: Doc<'streams'>,
 ) {

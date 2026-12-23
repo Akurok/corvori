@@ -25,7 +25,7 @@ const { AnswerPickerBody, AnswerPickerFooter, AnswerPickerHeader } =
 const noop = () => undefined
 
 describe('answer picker content', () => {
-  test('keeps Tab targets to the choice list and one-row text input', () => {
+  test('keeps the picker controls in its managed Tab order', () => {
     const html = renderToStaticMarkup(
       <>
         <AnswerPickerHeader
@@ -33,6 +33,7 @@ describe('answer picker content', () => {
           questionCount={1}
           onNavigate={noop}
           onAbort={noop}
+          onHide={noop}
         />
         <AnswerPickerBody
           question={{
@@ -40,6 +41,7 @@ describe('answer picker content', () => {
             options: [{ label: 'A' }, { label: 'B' }],
             multiple: true,
           }}
+          optionOrder={[0, 1]}
           answer={{
             selectedOptionIndices: [0, 1],
             customAnswer: '',
@@ -59,6 +61,8 @@ describe('answer picker content', () => {
           lastQuestion
           allComplete
           submitting={false}
+          skipRef={createRef()}
+          advanceRef={createRef()}
           onToggleSkip={noop}
           onAdvance={noop}
         />
@@ -68,7 +72,7 @@ describe('answer picker content', () => {
     expect(html).toContain('rows="1"')
     expect(html).toContain('role="group"')
     expect(html.match(/role="checkbox"/g)).toHaveLength(2)
-    expect(html.match(/tabindex="-1"/g)).toHaveLength(8)
+    expect(html.match(/tabindex="-1"/g)).toHaveLength(10)
     expect(html).not.toContain('tabindex="0"')
   })
 })

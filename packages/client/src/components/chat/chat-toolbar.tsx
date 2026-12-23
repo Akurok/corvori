@@ -1,6 +1,6 @@
 import { AnimatedToolbar } from '@/components/ui/animated-toolbar'
 import { cn } from '@/lib/utils'
-import { ChevronDownIcon, KeyboardIcon, SaveIcon, XIcon } from 'lucide-react'
+import { ChevronDownIcon, KeyboardIcon, SaveIcon, XIcon } from '@/components/ui/icons'
 import { AnimatePresence } from 'motion/react'
 
 import { ChatPill, type ChatPillProps } from './chat-pill'

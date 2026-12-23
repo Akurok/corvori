@@ -3,6 +3,7 @@ import {
   discardSession,
   list,
   markAllRead,
+  markManyRead,
   markRead,
   markSessionRead,
   notifyUserMessage,
@@ -66,7 +67,7 @@ describe('durable notification queue', () => {
       })
     const protectedRequests = await summary(ctx)
     expect(protectedRequests.attentionCount).toBe(125)
-    expect(protectedRequests.pendingIds.map(String)).toEqual(
+    expect(protectedRequests.unviewedPendingIds.map(String)).toEqual(
       notifications.map((row) => row._id),
     )
     expect(await list(ctx, { status: 'unread' })).toHaveLength(100)
@@ -75,12 +76,39 @@ describe('durable notification queue', () => {
     await markSessionRead(ctx, { sessionId: 'session' as never })
     await discardSession(ctx, { sessionId: 'session' as never })
     await clearRead(ctx)
+    expect((await summary(ctx)).unviewedPendingIds).toEqual([])
     expect(rows('notifications')).toHaveLength(125)
     expect(
       rows('notifications').every(
         (row) => row.status === 'unread' && row.requestState === 'pending',
       ),
     ).toBe(true)
+  })
+
+  test('viewing a child stops only its popups and keeps requests in the inbox', async () => {
+    const root = notification(1)
+    const child = { ...notification(2), approval: { sessionId: 'child' } }
+    const sibling = { ...notification(3), approval: { sessionId: 'sibling' } }
+    const otherUser = notification(4, 'user_2')
+    const { ctx, rows } = fakeCtx({
+      notifications: [root, child, sibling, otherUser],
+      sessions: [{ _id: 'child', _creationTime: 0, parent: { sessionId: 'session' } }],
+    })
+
+    await markSessionRead(ctx, { sessionId: 'child' as never })
+    expect((await summary(ctx)).recent.map((row) => row._id))
+      .toEqual([sibling._id, root._id] as never)
+
+    await markManyRead(ctx, { notificationIds: [sibling._id, otherUser._id] as never })
+    expect((await summary(ctx)).unviewedPendingIds).toEqual([root._id] as never)
+    const inbox = await pendingPage(ctx, {
+      state: 'pending',
+      paginationOpts: { cursor: null, numItems: 25 },
+    })
+    expect(inbox.page.map((row) => String(row._id)))
+      .toEqual([root._id, child._id, sibling._id])
+    expect(rows('notifications').find((row) => row._id === otherUser._id)?.viewed)
+      .toBeUndefined()
   })
 
   test('pagination reaches every request oldest first, while summary returns newest candidates', async () => {
@@ -168,7 +196,7 @@ describe('durable notification queue', () => {
     expect(await summary(ctx)).toMatchObject({
       attentionCount: 1,
       pendingCount: 0,
-      pendingIds: [],
+      unviewedPendingIds: [],
     })
     await acknowledge(ctx, { notificationId: 'notification_user_1_1' as never })
     expect((await summary(ctx)).attentionCount).toBe(0)

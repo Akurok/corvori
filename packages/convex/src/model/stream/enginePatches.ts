@@ -11,6 +11,7 @@ export function createStreamPatcher(
   controller: AbortController,
 ) {
   let pending: Parts | undefined
+  let flushImmediate = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let inFlight: Promise<void> | undefined
   let lastStarted = -Infinity
@@ -34,8 +35,9 @@ export function createStreamPatcher(
   function start() {
     clearTimer()
     const parts = pending
-    if (!parts || controller.signal.aborted) return
+    if (!parts || inFlight || controller.signal.aborted) return
     pending = undefined
+    flushImmediate = false
     lastStarted = performance.now()
     inFlight = Promise.resolve()
       .then(() => write(parts))
@@ -50,6 +52,10 @@ export function createStreamPatcher(
       })
       .finally(() => {
         inFlight = undefined
+        if (pending && flushImmediate && !controller.signal.aborted) {
+          start()
+          return
+        }
         schedule()
       })
     return inFlight
@@ -59,13 +65,18 @@ export function createStreamPatcher(
     update(parts: Parts, immediate: boolean) {
       if (controller.signal.aborted) return
       pending = parts
-      if (immediate) return inFlight ? inFlight.then(start) : start()
-      if (!inFlight && remaining() <= 0) return start()
+      if (immediate) flushImmediate = true
+      if (inFlight) return
+      if (flushImmediate || remaining() <= 0) {
+        start()
+        return
+      }
       schedule()
     },
     /** The caller persists the terminal snapshot after any partial write. */
     async close() {
       pending = undefined
+      flushImmediate = false
       clearTimer()
       await inFlight
     },

@@ -5,7 +5,6 @@ import { Toaster } from '@/components/ui/sonner'
 import '@/globals.css'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { ConvexProvider } from 'convex/react'
-import { useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'wouter'
 
 import {
@@ -17,13 +16,11 @@ import {
   notificationsClient,
 } from './notifications-client'
 
-/** Exercises notification controls with observable pending and failure states. */
+const markdownPreview = '# A draft\n\n*An introduction…*\n\n---\n\n## Prologue'
+
+/** Exercises notification delivery and request state changes. */
 export function NotificationsFixture() {
   const [path, navigate] = useLocation()
-  const mutations = useSyncExternalStore(
-    notificationControls.subscribe,
-    notificationControls.snapshot,
-  )
   return (
     <ConvexProvider client={notificationsClient}>
       <NotificationProvider>
@@ -34,6 +31,11 @@ export function NotificationsFixture() {
             Notify other session
           </button>
           <button onClick={() => addActivity()}>Notify activity</button>
+          <button
+            onClick={() => addActivity(undefined, markdownPreview)}
+          >
+            Notify Markdown
+          </button>
           <button
             onClick={() =>
               addActivity('removed-run' as Id<'scheduledTaskRuns'>)
@@ -55,12 +57,6 @@ export function NotificationsFixture() {
           <button onClick={notificationControls.settle}>
             Resolve elsewhere
           </button>
-          <button onClick={notificationControls.failNext}>
-            Fail next approval
-          </button>
-          <button onClick={notificationControls.release}>
-            Complete response
-          </button>
           <button onClick={addQuestion}>Notify question</button>
           <button onClick={expireRequests}>Expire requests</button>
           <button
@@ -74,9 +70,6 @@ export function NotificationsFixture() {
             Resolve newest
           </button>
           <NotificationInboxButton />
-          <output aria-label="Approval mutations" className="sr-only">
-            {mutations}
-          </output>
         </main>
         {path.startsWith('/tasks/') && <TasksPage />}
         <Toaster />

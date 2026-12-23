@@ -3,7 +3,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Doc } from '@cv/convex/_generated/dataModel'
 import { scheduleLabel } from '@cv/core/task-schedule'
 import { usePaginatedQuery } from 'convex/react'
-import { BotIcon, CalendarClockIcon, PlusIcon } from 'lucide-react'
+import { BotIcon, CalendarClockIcon, PlusIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 import { Link, useLocation } from 'wouter'
 

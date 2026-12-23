@@ -27,18 +27,25 @@ interface SettingsListItemProps extends React.ComponentProps<'div'> {
   orientation?: 'horizontal' | 'vertical'
 }
 
+type SettingsListProps = {
+  children: React.ReactNode
+  className?: string
+  variant?: 'default' | 'inset'
+}
+
 function SettingsListRoot({
   children,
   className,
-}: {
-  children: React.ReactNode
-  className?: string
-}) {
+  variant = 'default',
+}: SettingsListProps) {
   return (
     <div
       data-slot="settings-list"
       className={cn(
-        'divide-border/10 flex w-full flex-col divide-y',
+        'flex w-full flex-col',
+        variant === 'inset'
+          ? 'gap-px *:data-[slot=settings-list-item]:rounded-2xl'
+          : 'divide-border/10 divide-y',
         className,
       )}
     >

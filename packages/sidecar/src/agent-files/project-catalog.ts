@@ -1,16 +1,21 @@
 import { isSkillName } from '@cv/core/skills/names'
 import { selectCatalog } from '@cv/core/skills/selection'
-import type {
-  SkillCatalogEntry,
-  SkillCatalogSlice,
-} from '@cv/core/skills/types'
+import type { SkillCatalogEntry, SkillCatalogSlice } from '@cv/core/skills/types'
 import { createHash } from 'node:crypto'
-import { opendir, stat } from 'node:fs/promises'
+import { opendir, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 
+import { mapConcurrent, PlainPathCache } from '../checkpoints/concurrency'
 import { readSkillCatalogMetadata } from './metadata'
-import { assertPlainPath, inside, isMissing } from './storage'
+import { inside, isMissing } from './storage'
+
+const PROJECT_SCAN_CONCURRENCY = 24
+
+type ProjectCatalogOptions = {
+  plainPaths?: PlainPathCache
+  includeCanonicalDirectory?: boolean
+}
 
 export const projectCatalogSchema = z.object({
   root: z.string().min(1),
@@ -26,22 +31,36 @@ export const projectCatalogSchema = z.object({
 /** Scans one enabled source, returning bounded entries and a complete digest. */
 export async function projectSkillCatalog(
   input: z.infer<typeof projectCatalogSchema>,
+  options?: ProjectCatalogOptions,
 ): Promise<SkillCatalogSlice> {
   const root = path.resolve(input.root, '.agents', 'skills')
   const selection = selectCatalog(input)
   const hash = createHash('sha256')
+  const plainPaths = options?.plainPaths ?? new PlainPathCache()
+  const includeCanonical = options?.includeCanonicalDirectory ?? false
 
   if (input.agentDir && inside(path.resolve(input.agentDir), root)) {
     return { entries: [], total: 0, fingerprint: hash.digest('hex') }
   }
 
   try {
-    await assertPlainPath(root)
+    await plainPaths.assert(root)
     const names = input.exactName
       ? [input.exactName]
       : await skillDirectories(root)
-    for (const name of names) {
-      const entry = await projectEntry(root, name, input.label)
+    const canonicalRoot = includeCanonical && names.length && !input.exactName
+      ? await realpath(root)
+      : undefined
+    const scanned = await mapConcurrent(
+      names,
+      PROJECT_SCAN_CONCURRENCY,
+      (name) =>
+        projectEntry(root, name, input.label, plainPaths, {
+          includeCanonical,
+          canonicalRoot,
+        }),
+    )
+    for (const entry of scanned) {
       if (!entry) continue
       hash.update(JSON.stringify(entry))
       selection.add(entry)
@@ -64,8 +83,9 @@ async function skillDirectories(root: string) {
   const names: string[] = []
   for await (const entry of await opendir(root)) {
     if (entry.isDirectory() || entry.isSymbolicLink()) names.push(entry.name)
-    if (names.length > 5000)
+    if (names.length > 5000) {
       throw new Error('Project skill directory capacity exceeds 5,000 entries')
+    }
   }
   return names.sort()
 }
@@ -74,18 +94,23 @@ async function projectEntry(
   root: string,
   name: string,
   label: string,
+  plainPaths: PlainPathCache,
+  canonical: { includeCanonical: boolean; canonicalRoot?: string },
 ): Promise<SkillCatalogEntry | null> {
   const directory = path.join(root, name)
   try {
-    await assertPlainPath(directory)
-    if (!(await stat(path.join(directory, 'SKILL.md'))).isFile()) {
-      throw new Error('SKILL.md must be a regular file')
-    }
-    const metadata = await readSkillCatalogMetadata(directory)
-    if (metadata.name !== name)
+    const metadata = await readSkillCatalogMetadata(directory, { plainPaths })
+    if (metadata.name !== name) {
       throw new Error('Skill name must match its directory')
+    }
+    const canonicalDirectory = canonical.includeCanonical
+      ? canonical.canonicalRoot
+        ? path.join(canonical.canonicalRoot, name)
+        : await realpath(directory)
+      : undefined
     return {
       ...metadata,
+      ...(canonicalDirectory && { canonicalDirectory }),
       path: path.join(directory, 'SKILL.md'),
       origin: `Project: ${label}`,
     }
@@ -101,10 +126,9 @@ function unavailable(
   label: string,
   error: unknown,
 ): SkillCatalogEntry {
-  const code =
-    error && typeof error === 'object' && 'code' in error
-      ? String(error.code)
-      : undefined
+  const code = error && typeof error === 'object' && 'code' in error
+    ? String(error.code)
+    : undefined
   return {
     name,
     description: '',
@@ -113,7 +137,7 @@ function unavailable(
     error: code
       ? `Skill files unavailable (${code})`
       : error instanceof Error
-        ? error.message.slice(0, 300)
-        : 'Skill unavailable',
+      ? error.message.slice(0, 300)
+      : 'Skill unavailable',
   }
 }

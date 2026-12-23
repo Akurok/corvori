@@ -40,7 +40,7 @@ export function YieldBlock(props: ToolRendererProps) {
       data-slot="yield-block"
       {...props}
       label={
-        <span className="text-foreground font-medium">
+        <span className="font-medium">
           {settledLabel(output)}
         </span>
       }

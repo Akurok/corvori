@@ -1,12 +1,21 @@
-import type { LinuxSandboxParams } from '@anthropic-ai/sandbox-runtime/dist/sandbox/linux-sandbox-utils.js'
+import type { wrapCommandWithSandboxMacOS } from '@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js'
 import { linuxSandboxHelpers } from '@cv/core/shell/linux-helpers'
+import { execFile } from 'node:child_process'
 import { accessSync, constants, existsSync } from 'node:fs'
-import { access, writeFile } from 'node:fs/promises'
+import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { previewWorker } from './worker'
 
 import type { PreparedShell } from '../launch'
 import { windowsWorker } from './windows-request'
+
+const execute = promisify(execFile)
+
+export function macosWorker() {
+  return previewWorker('macos')
+}
 
 let linuxRuntime: ReturnType<typeof findLinuxPaths>
 
@@ -31,7 +40,6 @@ function findLinuxPaths() {
   return {
     ...helpers,
     seccomp: join(sdk, 'vendor/seccomp', process.arch, 'apply-seccomp'),
-    worker: join(dataDir, 'build/sidecar/linux-preview.js'),
   }
 }
 
@@ -40,12 +48,16 @@ export function previewAvailable() {
   const override = process.env.CORVORI_SHELL_SANDBOX_PREVIEW
   // dprint-ignore
   if (override === '0' || (process.versions.bun && override !== '1')) return false
-  if (process.platform === 'darwin') return existsSync('/usr/bin/sandbox-exec')
+  if (process.platform === 'darwin') {
+    return existsSync('/usr/bin/sandbox-exec') && existsSync(macosWorker())
+  }
   if (process.platform === 'win32') return existsSync(windowsWorker())
-  if (process.platform !== 'linux') return false
+  if (
+    process.platform !== 'linux' || (process.versions.bun && !process.env.NODE_BINARY)
+  ) return false
 
   const paths = linuxPaths()
-  if (!paths || !existsSync(paths.worker)) return false
+  if (!paths) return false
 
   try {
     accessSync(paths.seccomp, constants.X_OK)
@@ -55,82 +67,54 @@ export function previewAvailable() {
   }
 }
 
-/** Expose the installed shell and runtime without opening host user directories. */
-export function runtimeReadPaths(runtime: string, shell: string) {
-  if (process.platform === 'win32') return [runtime]
-  const linux = linuxPaths()
-  const common = [
-    runtime,
-    shell,
-    '/bin',
-    '/usr/bin',
-    '/usr/lib',
-    '/usr/libexec',
-  ]
-  if (process.platform === 'darwin') {
-    return [
-      ...common,
-      '/System/Library',
-      '/private/etc/ssl/openssl.cnf',
-      '/private/etc/ssl/cert.pem',
-      '/private/var/select/sh',
-      ...['/opt/homebrew', '/usr/local'].flatMap((base) =>
-        ['bin', 'lib', 'Cellar', 'opt', 'share/terminfo'].map((dir) =>
-          join(base, dir)
-        )
-      ),
-      '/dev/null',
-      '/dev/urandom',
-      '/dev/random',
-      '/dev/tty',
-    ]
-  }
-  return [
-    ...common,
-    '/lib',
-    '/lib64',
-    '/usr/lib64',
-    '/sbin',
-    '/usr/sbin',
-    '/etc/ld.so.cache',
-    '/etc/ssl/certs',
-    '/usr/share/terminfo',
-    ...(linux ? [linux.seccomp] : []),
-  ]
+type PreviewPolicy = Parameters<typeof wrapCommandWithSandboxMacOS>[0] & {
+  privateWrites: string[]
+  writeExceptions: string[]
 }
 
-export async function wrapPreview(
-  policy: LinuxSandboxParams,
+let developerGit: Promise<string | undefined> | undefined
+
+async function findDeveloperGit() {
+  const result = await execute('/usr/bin/xcrun', ['--find', 'git'], {
+    cwd: '/',
+    env: { PATH: '/usr/bin:/bin' },
+    timeout: 2000,
+  }).catch(() => undefined)
+  const git = result?.stdout.trim()
+  if (git?.startsWith('/') && git !== '/usr/bin/git') return git
+}
+
+/** Skip Apple's cache-writing Git shim without shadowing earlier PATH entries. */
+async function prepareMacGit(temporary: string, env: NodeJS.ProcessEnv) {
+  const paths = env.PATH?.split(':') ?? []
+  const system = paths.indexOf('/usr/bin')
+  if (system < 0) return
+  const git = await (developerGit ??= findDeveloperGit())
+  if (!git) return
+
+  const bin = join(temporary, 'bin')
+  await mkdir(bin)
+  await symlink(git, join(bin, 'git'))
+  paths.splice(system, 0, bin)
+  env.PATH = paths.join(':')
+  return bin
+}
+
+export async function macosPreview(
+  policy: PreviewPolicy,
   temporary: string,
   runtime: string,
   env: NodeJS.ProcessEnv,
+  cwd: string,
 ): Promise<PreparedShell> {
-  if (process.platform === 'darwin') {
-    const { wrapCommandWithSandboxMacOS } = await import(
-      '@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js'
-    )
-    const command = wrapCommandWithSandboxMacOS({
-      ...policy,
-      readConfig: policy.readConfig,
-      writeConfig: policy.writeConfig,
-      allowPty: true,
-    })
-    return { file: '/bin/sh', args: ['-c', command], env }
-  }
-  const linux = linuxPaths()
-  if (!linux) throw new Error('Missing Linux sandbox helpers')
-  await access(linux.seccomp, constants.X_OK)
+  const gitBin = await prepareMacGit(temporary, env)
+  if (gitBin) policy.readConfig?.literalAllowWithinDeny?.push(gitBin)
   const file = join(temporary, 'policy.json')
-  await writeFile(
-    file,
-    JSON.stringify({
-      ...policy,
-      bwrapPath: linux.bwrap,
-      socatPath: linux.socat,
-      ripgrepConfig: { command: linux.ripgrep },
-      seccompConfig: { applyPath: linux.seccomp },
-    }),
-    { mode: 0o600 },
-  )
-  return { file: runtime, args: [linux.worker, file], env }
+  await writeFile(file, JSON.stringify(policy), { mode: 0o600 })
+  const { stdout } = await execute(runtime, [macosWorker(), file], {
+    cwd,
+    env: { PATH: '/usr/bin:/bin', HOME: env.HOME },
+    timeout: 5000,
+  })
+  return { file: '/usr/bin/env', args: JSON.parse(stdout), env }
 }

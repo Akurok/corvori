@@ -88,6 +88,16 @@ async function moveArgs(ctx: Parameters<typeof preview>[0], extra: Row) {
 }
 
 describe('nested session folders', () => {
+  test('new sessions can start in plan mode without a bound workspace', async () => {
+    const { ctx } = nested()
+    for (const folderId of [undefined, 'b' as never]) {
+      const { sessionId } = await createSession(ctx, { folderId, mode: 'plan' })
+      const session = await getSessionWithWorkspace(ctx, sessionId)
+      expect(session?.workspace).toBeUndefined()
+      expect(session).toMatchObject({ mode: 'plan' })
+    }
+  })
+
   test('new sessions can start in unrestricted mode without a bound workspace', async () => {
     const { ctx } = nested()
     for (const folderId of [undefined, 'b' as never]) {

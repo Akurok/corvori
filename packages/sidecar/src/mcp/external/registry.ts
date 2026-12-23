@@ -3,6 +3,7 @@ import type { McpProgress } from '@cv/core/types/mcp-operation'
 import type { McpProtocolRequest } from '@cv/core/types/mcp-protocol'
 import { mcpResult } from '@cv/core/types/mcp-result'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { createHash, randomUUID } from 'node:crypto'
 
@@ -10,9 +11,11 @@ import { assertToolkitRevision } from '../../toolkits/manifest'
 import { connectExternalClient } from './client'
 import { McpDiagnostics } from './diagnostics'
 import { discoverTools } from './discovery'
+import { sameRuntimeScope } from './operation-record'
 import { initializationContext, requestProtocol } from './protocol'
 
 type Entry = {
+  binding: string
   status: McpRuntimeStatus
   toolkitBinding?: McpConnection['toolkitBinding']
   fingerprint: string
@@ -35,7 +38,7 @@ export class McpStartupError extends Error {
   }
 }
 
-/** Owns persistent clients; a lost connection requires an explicit new scope key. */
+/** Owns persistent clients; a lost connection requires a new scope key. */
 export class McpRegistry {
   readonly bootId = randomUUID()
   private entries = new Map<string, Entry>()
@@ -68,14 +71,14 @@ export class McpRegistry {
     }
 
     this.fences.set(binding, { epoch, key: scope.key, at: Date.now() })
-    const older = this.list().filter(
-      (item) =>
-        item.scope.key !== scope.key && this.binding(item.scope) === binding,
-    )
+    const older: McpRuntimeScope[] = []
+    for (const entry of this.entries.values()) {
+      if (entry.status.scope.key !== scope.key && entry.binding === binding) {
+        older.push(entry.status.scope)
+      }
+    }
     await Promise.all(
-      older.map((item) =>
-        this.disconnect(item.scope, 'MCP connection replaced')
-      ),
+      older.map((item) => this.disconnect(item, 'MCP connection replaced')),
     )
     if (this.fences.get(binding)?.key !== scope.key) {
       throw new Error('MCP authorization was superseded')
@@ -85,14 +88,16 @@ export class McpRegistry {
   private assertExpected(entry: Entry | undefined, expected: Expectation) {
     if (expected.bootId && expected.bootId !== this.bootId) {
       throw new Error(
-        'MCP session lost after server restart; connect again. The previous outcome may be unknown.',
+        'MCP session lost after server restart. Previous server state and operation outcomes may be unknown.',
       )
     }
     if (
       expected.generation
       && expected.generation !== entry?.status.generation
     ) {
-      throw new Error('MCP connection generation changed; connect again')
+      throw new Error(
+        'MCP connection generation changed. Previous server state is unavailable.',
+      )
     }
   }
 
@@ -135,24 +140,29 @@ export class McpRegistry {
       await existing.connecting
       if (existing.status.state !== 'connected') {
         throw new Error(
-          existing.status.reason ?? 'MCP session lost; connect again',
+          existing.status.reason
+            ?? 'MCP session lost. Previous server state is unavailable.',
         )
       }
       return this.view(existing)
     }
 
-    const active = [...this.entries.values()].filter(
-      (entry) => !['lost', 'closed'].includes(entry.status.state),
-    )
-    if (active.length >= this.maxConnections) {
+    let active = 0
+    for (const entry of this.entries.values()) {
+      if (entry.status.state !== 'lost' && entry.status.state !== 'closed') {
+        active++
+      }
+    }
+    if (active >= this.maxConnections) {
       throw new Error(
-        'MCP connection capacity reached; disconnect an existing session',
+        'MCP connection capacity reached. Try again after an existing connection closes.',
       )
     }
 
     const entry: Entry = {
+      binding: this.binding(scope),
       status: {
-        scope: structuredClone(scope),
+        scope: { ...scope },
         bootId: this.bootId,
         generation: randomUUID(),
         state: 'connecting',
@@ -204,20 +214,17 @@ export class McpRegistry {
       }
 
       client.onclose = () => {
-        if (entry.status.state === 'connected') {
-          const detail = entry.diagnostic
-            ? ` Last MCP diagnostic: ${entry.diagnostic}`
-            : ''
-          entry.touchedAt = Date.now()
-          entry.status.state = 'lost'
-          entry.status.reason =
-            'MCP process or connection exited; analysis state was lost. '
-            + `Connect again.${detail}`
-        }
+        markLost(entry, 'MCP process or connection exited. Analysis state was lost.')
       }
 
       client.onerror = (error) => {
         if (entry.status.state !== 'connected') return
+        if (httpSessionExpired(client, error)) {
+          markLost(entry,
+            'The remote MCP session expired. Previous server state is unavailable.')
+          void client.close().catch(() => {})
+          return
+        }
         // SDK errors include nonfatal late responses and notification failures.
         // Transport closure and operation timeouts own session teardown.
         entry.diagnostic = entry.diagnostics
@@ -240,15 +247,19 @@ export class McpRegistry {
   }
 
   private view(entry: Entry): McpRuntimeStatus {
-    return structuredClone(entry.status)
+    return { ...entry.status, scope: { ...entry.status.scope } }
+  }
+
+  private assertScope(entry: Entry | undefined, scope: McpRuntimeScope) {
+    if (entry && !sameRuntimeScope(entry.status.scope, scope)) {
+      throw new Error('MCP connection scope mismatch')
+    }
   }
 
   status(scope: McpRuntimeScope): McpRuntimeStatus | null {
     const entry = this.entries.get(scope.key)
     if (!entry) return null
-    if (JSON.stringify(entry.status.scope) !== JSON.stringify(scope)) {
-      throw new Error('MCP connection scope mismatch')
-    }
+    this.assertScope(entry, scope)
     return this.view(entry)
   }
 
@@ -273,7 +284,7 @@ export class McpRegistry {
     const entry = this.entries.get(scope.key)
 
     this.assertExpected(entry, expected)
-    this.status(scope)
+    this.assertScope(entry, scope)
     if (!entry) {
       throw new Error('MCP connection missing; connect again')
     }
@@ -313,7 +324,7 @@ export class McpRegistry {
   ) {
     const entry = this.entries.get(scope.key)
     this.assertExpected(entry, expected)
-    this.status(scope)
+    this.assertScope(entry, scope)
     if (!entry) return
     if (entry.catalogChanges === changeToken) entry.status.catalogStale = false
   }
@@ -335,7 +346,7 @@ export class McpRegistry {
   ) {
     const entry = this.entries.get(scope.key)
     this.assertExpected(entry, expected)
-    this.status(scope)
+    this.assertScope(entry, scope)
     if (!entry) throw new Error('MCP connection missing; connect again')
 
     const operation = entry.queue
@@ -392,7 +403,7 @@ export class McpRegistry {
   quiesce(scope: McpRuntimeScope, reason: string) {
     const entry = this.entries.get(scope.key)
     if (!entry) return
-    this.status(scope)
+    this.assertScope(entry, scope)
     entry.status.state = 'closing'
     entry.status.reason = reason
   }
@@ -400,44 +411,50 @@ export class McpRegistry {
   async disconnect(
     scope: McpRuntimeScope,
     reason = 'MCP connection disconnected',
+    closeTimeoutMs?: number,
   ) {
     this.retired.set(scope.key, Date.now())
     const entry = this.entries.get(scope.key)
     if (!entry) return
-    this.status(scope)
+    this.assertScope(entry, scope)
     entry.status.state = 'closing'
     entry.status.reason = reason
     entry.startup.abort(new Error(reason))
     await entry.connecting.catch(() => {})
-    await entry.client?.close()
+    if (entry.client) await closeClient(entry.client, closeTimeoutMs)
     entry.status.state = 'closed'
     this.entries.delete(scope.key)
   }
 
   async disconnectSessions(sessionIds: string[]) {
+    const sessions = new Set(sessionIds)
+    const scopes: McpRuntimeScope[] = []
+    for (const entry of this.entries.values()) {
+      if (sessions.has(entry.status.scope.sessionId)) {
+        scopes.push(entry.status.scope)
+      }
+    }
     await Promise.all(
-      this.list()
-        .filter((item) => sessionIds.includes(item.scope.sessionId))
-        .map((item) =>
-          this.disconnect(item.scope, 'Workspace authority changed')
-        ),
+      scopes.map((scope) => this.disconnect(scope, 'Workspace authority changed')),
     )
   }
 
   hasActivity(sessionId: string) {
-    return this.list().some(
-      (item) =>
-        item.scope.sessionId === sessionId
-        && ['connecting', 'closing'].includes(item.state),
-    )
+    for (const entry of this.entries.values()) {
+      const active = entry.status.state === 'connecting'
+        || entry.status.state === 'closing'
+      if (entry.status.scope.sessionId === sessionId && active) return true
+    }
+    return false
   }
 
-  async close() {
+  async close(timeoutMs = 2_000) {
     this.shuttingDown = true
+    const scopes = [...this.entries.values()].map(
+      (entry) => entry.status.scope,
+    )
     const results = await Promise.allSettled(
-      this.list().map((item) =>
-        this.disconnect(item.scope, 'Server shutting down')
-      ),
+      scopes.map((scope) => this.disconnect(scope, 'Server shutting down', timeoutMs)),
     )
     const failures = results.filter((result) => result.status === 'rejected')
     if (failures.length) {
@@ -455,15 +472,57 @@ export class McpRegistry {
         this.entries.delete(key)
       }
     }
+    const activeBindings = new Set<string>()
+    for (const entry of this.entries.values()) {
+      activeBindings.add(entry.binding)
+    }
     for (const [binding, fence] of this.fences) {
-      const active = this.list().some(
-        (item) => this.binding(item.scope) === binding,
-      )
-      if (fence.at < cutoff && !active) this.fences.delete(binding)
+      if (fence.at < cutoff && !activeBindings.has(binding)) {
+        this.fences.delete(binding)
+      }
     }
     for (const [key, timestamp] of this.retired) {
       if (timestamp < cutoff) this.retired.delete(key)
     }
+  }
+}
+
+function markLost(entry: Entry, reason: string) {
+  if (entry.status.state !== 'connected') return
+  const detail = entry.diagnostic ? ` Last MCP diagnostic: ${entry.diagnostic}` : ''
+  entry.touchedAt = Date.now()
+  entry.status.state = 'lost'
+  entry.status.reason = reason + detail
+}
+
+/** A session-scoped HTTP 404 ends the old session without retrying its request. */
+function httpSessionExpired(client: Client, error: Error) {
+  const transport = client.transport
+  return transport instanceof StreamableHTTPClientTransport
+    && !!transport.sessionId
+    && error instanceof StreamableHTTPError
+    && error.code === 404
+}
+
+/** Closes an MCP client within an optional shutdown budget so slow remotes cannot stall exit. */
+async function closeClient(client: Client, timeoutMs?: number) {
+  const closing = client.close()
+  if (timeoutMs === undefined) {
+    await closing
+    return
+  }
+  void closing.catch(() => {})
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      closing,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+        timer.unref?.()
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
   }
 }
 

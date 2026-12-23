@@ -26,11 +26,3 @@ export const _reconcile = internalAction({
     await reconcile(ctx)
   },
 })
-
-export const runtimeStatus = action({
-  args: V.mcpRuntimeArgsValidator.fields,
-  handler: async (ctx, args) => {
-    const { runtimeStatus } = await import('../model/mcp/runtimeActions')
-    return runtimeStatus(ctx, args)
-  },
-})

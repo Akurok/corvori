@@ -1,5 +1,5 @@
+import { isFileUIPart } from '@/lib/chat/ui-parts'
 import type { UIMessage } from 'ai'
-import { isFileUIPart } from 'ai'
 import { useMemo } from 'react'
 
 /**

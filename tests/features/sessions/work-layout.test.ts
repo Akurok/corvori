@@ -1,9 +1,5 @@
-import {
-  buildRows,
-  findToolRow,
-  rowKeysEqual,
-  segmentGroupsFor,
-} from '@/lib/chat/rows'
+import { activeWorkSource } from '@/lib/chat/adjacent-work'
+import { buildRows, findToolRow, rowKeysEqual, segmentGroupsFor } from '@/lib/chat/rows'
 import { findScrollContentRow } from '@/lib/chat/scroll-address'
 import type { MessageRecord } from '@/lib/chat/types'
 import { buildWorkLayout, createWorkIdentity } from '@/lib/chat/work-layout'
@@ -11,18 +7,10 @@ import { projectWorkRows } from '@/lib/chat/work-rows'
 import { createWorkExpansionStore } from '@/lib/chat/work-state'
 import { summarizeWork } from '@/lib/chat/work-summary'
 import type { ShellJobSummary } from '@cv/core/types/tools'
+import type { PlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { describe, expect, test } from 'bun:test'
-import {
-  layout,
-  message,
-  meta,
-  project,
-  rows,
-  text,
-  thinking,
-  tool,
-} from '~/tests/helpers/work-layout'
 import type { Part } from '~/tests/helpers/work-layout'
+import { layout, message, meta, project, rows, text, thinking, tool } from '~/tests/helpers/work-layout'
 
 describe('work stretches', () => {
   test('text separates runs while empty text and step boundaries do not', () => {
@@ -51,7 +39,8 @@ describe('work stretches', () => {
       'group',
     ])
     expect(result.work[0].groups.map((group) => group.groupIndex)).toEqual([
-      1, 2, 5,
+      2,
+      5,
     ])
   })
 
@@ -59,10 +48,6 @@ describe('work stretches', () => {
     tool('visualize', 'graph'),
     tool('ask', 'q'),
     tool('task', 't'),
-    tool('write_plan', 'write'),
-    tool('edit_plan', 'edit'),
-    tool('enter_plan_mode', 'enter'),
-    tool('exit_plan_mode', 'exit'),
     { type: 'file', mediaType: 'image/png', url: 'attachment:image' } as Part,
     { type: 'plan-link', snapshot: { status: 'draft' } } as unknown as Part,
     { type: 'file-link', path: 'a.ts' } as unknown as Part,
@@ -76,6 +61,54 @@ describe('work stretches', () => {
       expect(result.groups[1].workId).toBeUndefined()
     },
   )
+
+  test('keeps plan changes in work and places the review between work runs', () => {
+    const presentation: PlanPresentationPart = {
+      type: 'plan-presentation',
+      presentationId: 'review',
+      afterToolCallId: 'exec',
+    }
+    const msg = message([
+      tool('write_plan', 'write'),
+      tool('shell', 'before-edit'),
+      tool('edit_plan', 'edit'),
+      thinking(),
+      presentation as unknown as Part,
+      tool('shell', 'after'),
+    ])
+    expect(layout(msg).work.map((work) => work.toolCallIds)).toEqual([
+      ['write', 'before-edit', 'edit'],
+      ['after'],
+    ])
+    const projected = project(msg)
+    expect(projected.map((row) => row.kind)).toEqual([
+      'header',
+      'work',
+      'plan',
+      'work',
+    ])
+    expect(projected.find((row) => row.kind === 'plan')).toMatchObject({
+      presentationId: presentation.presentationId,
+    })
+  })
+
+  test('a failed plan write stays in work', () => {
+    const messageWithFailure = message([
+      tool('shell', 'before'),
+      {
+        type: 'tool-write_plan',
+        toolCallId: 'failed-write',
+        state: 'output-error',
+        input: { content: '' },
+        errorText: 'The plan is empty.',
+      },
+      tool('shell', 'after'),
+    ])
+    expect(project(messageWithFailure).map((row) => row.kind)).toEqual([
+      'header',
+      'work',
+    ])
+  })
 
   test('keeps consecutive sub-agents visible between folded work across segments', () => {
     const msg = message([
@@ -120,21 +153,20 @@ describe('work stretches', () => {
     expect(project(msg).map((row) => row.kind)).toEqual(['header', 'group'])
   })
 
-  test('a lone thought stays inline when a later thought takes the header', () => {
+  test('groups all standalone thoughts into the header without leaving earlier thoughts inline', () => {
     const msg = message([thinking('old'), text(), thinking('latest')])
     const projected = project(msg)
-    expect(projected.map((row) => row.kind)).toEqual([
-      'header',
-      'group',
-      'group',
-    ])
+    expect(projected.map((row) => row.kind)).toEqual(['header', 'group'])
     expect(
       projected
         .filter((row) => row.kind === 'group')
         .map((row) => row.groupIndex),
-    ).toEqual([0, 1])
+    ).toEqual([1])
     expect(projected[0]).toMatchObject({
-      reasoning: { messageId: 'm', segmentIndex: 0, groupIndex: 2 },
+      reasoning: [
+        { messageId: 'm', segmentIndex: 0, groupIndex: 0 },
+        { messageId: 'm', segmentIndex: 0, groupIndex: 2 },
+      ],
     })
   })
 
@@ -144,7 +176,7 @@ describe('work stretches', () => {
       { type: 'reasoning', text: '', state: 'streaming' },
     ])
     expect(project(msg).map((row) => row.kind)).toEqual(['header', 'work'])
-    expect(rows(msg)[0]).toMatchObject({ reasoning: { groupIndex: 1 } })
+    expect(rows(msg)[0]).toMatchObject({ reasoning: [{ groupIndex: 1 }] })
   })
 
   test('joins segments without replacing original child addresses', () => {
@@ -159,7 +191,6 @@ describe('work stretches', () => {
     expect(result.work).toHaveLength(1)
     expect(result.work[0].partial).toBe(true)
     expect(result.work[0].groups).toEqual([
-      { segmentIndex: 3, groupIndex: 0 },
       { segmentIndex: 3, groupIndex: 1 },
       { segmentIndex: 4, groupIndex: 0 },
     ])
@@ -194,30 +225,93 @@ test('impersonated thinking appears only in the header while user tools stay inl
     'group',
     'group',
   ])
-  expect(rows(msg)[0]).toMatchObject({ reasoning: { groupIndex: 0 } })
+  expect(rows(msg)[0]).toMatchObject({ reasoning: [{ groupIndex: 0 }] })
   expect(layout(msg).groups.map((group) => group.groupIndex)).toEqual([1, 2])
   expect(layout(msg).work).toHaveLength(0)
 })
 
-test('typed messages without reasoning headers retain their body reasoning', () => {
+test('context summaries own their thoughts without extra rows', () => {
   const msg = message([thinking(), text()])
   const record = { type: 'summary' } as MessageRecord
-  expect(rows(msg, record).some((row) => row.kind === 'header')).toBe(false)
-  expect(layout(msg, record).groups.map((group) => group.groupIndex)).toEqual([
-    0, 1,
-  ])
+  const summary = rows(msg, record)
+  expect(summary).toMatchObject([{
+    kind: 'group',
+    groupIndex: 1,
+    summary: true,
+    reasoning: [{ messageId: msg.id, segmentIndex: 0, groupIndex: 0 }],
+  }])
+  expect(
+    findScrollContentRow(summary, msg.id, {
+      kind: 'group',
+      segmentIndex: 0,
+      groupIndex: 0,
+    }),
+  ).toBe(summary[0])
 })
 
 describe('work summaries', () => {
+  test('uses the newest nonblank exec description across grouped continuations', () => {
+    const first = message([
+      tool('exec', 'first', { desc: 'Read the files' }),
+    ], 'a')
+    const next = message([
+      tool('exec', 'next', { desc: '  check the results  ' }),
+      tool('exec', 'blank', { desc: '  ' }),
+      tool('shell', 'shell', { desc: 'List files' }),
+    ], 'b')
+    const record = { sender: { type: 'agent', id: 'agent' } } as MessageRecord
+    const grouped = buildRows(
+      [first.id, next.id],
+      (id) => id === first.id ? first : next,
+      () => record,
+      undefined,
+      { groupBySender: true },
+    )
+    const work = grouped.find((row) => row.kind === 'work')!
+    expect(work.combined?.summary).toMatchObject({
+      label: 'check the results',
+      running: true,
+      descriptions: [
+        { messageId: 'a', kind: 'exec', text: 'Read the files' },
+        { messageId: 'b', kind: 'exec', text: 'check the results' },
+        { messageId: 'b', kind: 'shell', text: 'List files' },
+      ],
+    })
+    expect(activeWorkSource(work, 'b')?.messageId).toBe('b')
+    expect(activeWorkSource(work, 'a')).toBeUndefined()
+  })
+
+  test('uses the latest shell description and excludes poll, raw command and partial input', () => {
+    const partial = {
+      ...tool('shell', 'partial', { desc: 'Still typ' }),
+      state: 'input-streaming',
+    }
+    const msg = message([
+      tool('shell', 'new', { desc: 'Scan files' }),
+      tool('shell', 'old', { description: '  Read results  ' }),
+      tool('shell', 'blank', { desc: ' ', cmd: 'pwd' }),
+      tool('shell_output', 'poll', { desc: 'Poll results' }),
+      partial as Part,
+      text('Done'),
+    ])
+    const work = rows(msg).find((row) => row.kind === 'work')!
+    const summary = summarizeWork(msg.id, work.work, segmentGroupsFor(msg, undefined))
+    expect(summary.label).toBe('Read results')
+    expect(summary.descriptions.map(({ text }) => text)).toEqual([
+      'Scan files',
+      'Read results',
+    ])
+    expect(activeWorkSource(work, msg.id)).toBeUndefined()
+  })
+
   test('labels skill listings once without counting them as other tools', () => {
     for (const count of [1, 3]) {
       const msg = message(
-        Array.from({ length: count }, (_, index) =>
-          tool('list_skills', `skills-${index}`, { search: 'game' }),
-        ),
+        Array.from({ length: count },
+          (_, index) => tool('list_skills', `skills-${index}`, { search: 'game' })),
       )
       expect(
-        summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+        summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
           .label,
       ).toBe('Listed skills')
     }
@@ -228,12 +322,12 @@ describe('work summaries', () => {
       tool('custom', 'other'),
     ])
     expect(
-      summarizeWork(layout(mixed).work[0], segmentGroupsFor(mixed, undefined))
+      summarizeWork(mixed.id, layout(mixed).work[0], segmentGroupsFor(mixed, undefined))
         .label,
-    ).toBe('Read 1 file, listed skills, 1 other tool call')
+    ).toBe('Read 1 file, listed skills, ran 1 tool')
   })
 
-  test('deduplicates file paths per category, combines writes/edits, and excludes output polls', () => {
+  test('deduplicates file paths per category and counts output polls as tools', () => {
     const msg = message([
       tool('read_file', 'r1', { path: 'a' }),
       tool('read_file', 'r2', { path: 'a', offset: 10 }),
@@ -245,11 +339,12 @@ describe('work summaries', () => {
       tool('custom', 'c'),
     ])
     const result = summarizeWork(
+      msg.id,
       layout(msg).work[0],
       segmentGroupsFor(msg, undefined),
     )
-    expect(result).toEqual({
-      label: 'Read 1 file, edited 2 files, ran 1 command, 1 other tool call',
+    expect(result).toMatchObject({
+      label: 'Read 1 file, edited 2 files, ran 1 command, ran 2 tools',
       running: true,
     })
   })
@@ -263,8 +358,8 @@ describe('work summaries', () => {
       } as Part,
     ])
     expect(
-      summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined)),
-    ).toEqual({ label: 'Ran 1 command', running: false })
+      summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined)),
+    ).toMatchObject({ label: 'Ran 1 command', running: false })
     expect(project(msg).map((row) => row.kind)).toEqual(['header', 'work'])
   })
 
@@ -273,12 +368,12 @@ describe('work summaries', () => {
     const [work] = layout(pending).work
     const groups = segmentGroupsFor(pending, undefined)
 
-    expect(summarizeWork(work, groups)).toEqual({
-      label: '1 other tool call',
+    expect(summarizeWork(pending.id, work, groups)).toMatchObject({
+      label: 'Ran 1 tool',
       running: true,
     })
-    expect(summarizeWork(work, groups, ['e'])).toEqual({
-      label: '1 other tool call',
+    expect(summarizeWork(pending.id, work, groups, ['e'])).toMatchObject({
+      label: 'Ran 1 tool',
       running: false,
     })
   })
@@ -295,7 +390,7 @@ describe('work summaries', () => {
     ])
 
     expect(
-      summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+      summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
         .label,
     ).toBe('Read attachment ×2')
   })
@@ -309,7 +404,7 @@ describe('work summaries', () => {
     ])
 
     expect(
-      summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+      summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
         .label,
     ).toBe('Read 1 file, read attachment')
   })
@@ -325,7 +420,7 @@ describe('work summaries', () => {
       tool('read_attachment', 'continuation', { operationId: 'private-id' }),
     ])
     expect(
-      summarizeWork(layout(msg).work[0], segmentGroupsFor(msg, undefined))
+      summarizeWork(msg.id, layout(msg).work[0], segmentGroupsFor(msg, undefined))
         .label,
     ).toBe('Read attachment ×4')
   })
@@ -385,8 +480,8 @@ describe('work visibility and identity', () => {
       kind: 'group',
       promotedToolCallIds: ['s2'],
     })
-    expect(open[2].key).toBe(closed[2].key)
-    expect(open[2]).not.toHaveProperty('promotedToolCallIds')
+    expect(open[3].key).toBe(closed[2].key)
+    expect(open[3]).not.toHaveProperty('promotedToolCallIds')
     const closing = projectWorkRows(rows(msg), {
       open: new Set(),
       transitions: new Map([
@@ -394,7 +489,7 @@ describe('work visibility and identity', () => {
           work.id,
           {
             phase: 'closing',
-            mountedRows: new Set([open[2].key]),
+            mountedRows: new Set([open[3].key]),
           },
         ],
       ]),
@@ -430,7 +525,7 @@ describe('work visibility and identity', () => {
     expect(project(msg, new Set(), [job])).toHaveLength(2)
   })
 
-  test('shared sender header follows the latest source, without changing its key', () => {
+  test('shared sender header collects thoughts across grouped messages without changing its key', () => {
     const msgs = [
       message([thinking('first')], 'a'),
       message([thinking('second'), text('Reply')], 'b'),
@@ -446,7 +541,10 @@ describe('work visibility and identity', () => {
     expect(grouped[0]).toMatchObject({
       key: 'h:a',
       messageId: 'a',
-      reasoning: { messageId: 'b', segmentIndex: 0, groupIndex: 0 },
+      reasoning: [
+        { messageId: 'a', segmentIndex: 0, groupIndex: 0 },
+        { messageId: 'b', segmentIndex: 0, groupIndex: 0 },
+      ],
     })
     const projected = projectWorkRows(grouped, {
       open: new Set(),
@@ -456,12 +554,12 @@ describe('work visibility and identity', () => {
     })
     expect(projected).toMatchObject([
       { kind: 'header', messageId: 'a' },
-      { kind: 'work', messageId: 'a' },
       { kind: 'group', messageId: 'b', groupIndex: 1 },
+      { kind: 'footer', messageId: 'b', actions: true },
     ])
     const address = { kind: 'group', segmentIndex: 0, groupIndex: 0 } as const
-    expect(findScrollContentRow(grouped, 'b', address)?.kind).toBe('group')
-    expect(findScrollContentRow(projected, 'b', address)).toBe(projected[1])
+    expect(findScrollContentRow(grouped, 'b', address)).toBe(grouped[0])
+    expect(findScrollContentRow(projected, 'b', address)).toBe(projected[0])
     const changed = message([thinking('first'), text(), thinking('last')])
     expect(rows(changed)[0].key).toBe(
       rows(message([thinking('first'), text()]))[0].key,

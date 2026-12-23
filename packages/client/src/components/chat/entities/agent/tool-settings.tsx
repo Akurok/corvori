@@ -1,5 +1,7 @@
 import { SearchInput, Tabs } from '@/components/ui'
 import { useTools } from '@/hooks/chat'
+import { api } from '@cv/convex/_generated/api'
+import { useQuery } from 'convex/react'
 import { toggleToolSelection } from '@cv/core/tool-capabilities'
 import { useState } from 'react'
 import type { Control } from 'react-hook-form'
@@ -21,9 +23,15 @@ export function ToolSettings({
   const { tools: availableTools, isLoading } = useTools()
   const { field: toolsField } = useController({ control, name: 'tools' })
   const { field: shellField } = useController({ control, name: 'shell' })
+  const state = useQuery(api.memories.model)
   const { choices, enabled, builtinTools, mcpTools } = toolSelectionState(
     toolsField.value,
     availableTools,
+  )
+
+  const warning = 'Memories are disabled.'
+  const selectable = state?.active ? builtinTools : builtinTools.map(tool =>
+    tool.category === 'memory' ? { ...tool, warning } : tool,
   )
 
   function toggleTools(tools: readonly ToolSelectionRow[]) {
@@ -55,7 +63,7 @@ export function ToolSettings({
       <Tabs.Panels className="overflow-clip *:max-h-full *:min-h-0 *:overflow-y-auto">
         <Tabs.Content value="tools" resetScrollOnExit>
           <ToolSelectionList
-            tools={builtinTools}
+            tools={selectable}
             enabled={enabled}
             onToggle={toggleTools}
             label="All built-in tools"

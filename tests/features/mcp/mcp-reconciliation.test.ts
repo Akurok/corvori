@@ -52,10 +52,12 @@ function fixture(
   const queries: string[] = []
   globalThis.fetch = (async (input, init) => {
     const path = new URL(String(input)).pathname
-    if (path === '/mcp-ext/runtimes')
+    if (path === '/mcp-ext/runtimes') {
       return Response.json({ bootId: 'boot', runtimes: statuses })
-    if (path !== '/mcp-ext/disconnect')
+    }
+    if (path !== '/mcp-ext/disconnect') {
       throw new Error(`Unexpected route ${path}`)
+    }
     disconnected.push(JSON.parse(String(init?.body)).scope.key)
     return Response.json({ ok: true })
   }) as typeof fetch
@@ -71,8 +73,19 @@ function fixture(
           continueCursor: '',
         }
       }
-      if (name !== 'mcp:_inspectRuntime')
+      if (name === 'mcp:_inspectRuntimes') {
+        const scopes = args.scopes as Array<{ key: string }>
+        return Object.fromEntries(
+          scopes.map((scope) => [
+            scope.key,
+            !denied.has(scope.key)
+            && rows.some((row) => row.key === scope.key),
+          ]),
+        )
+      }
+      if (name !== 'mcp:_inspectRuntime') {
         throw new Error(`Unexpected query ${name}`)
+      }
       const key = (args.scope as { key: string }).key
       return denied.has(key) ? null : rows.find((row) => row.key === key)
     },
@@ -80,7 +93,8 @@ function fixture(
       reference: Reference,
       args: Record<string, unknown>,
     ) => {
-      mutations.push({ name: getFunctionName(reference), args })
+      const name = getFunctionName(reference)
+      if (name !== 'mcp:_pruneInactiveRuntimes') mutations.push({ name, args })
     },
   } as unknown as ActionCtx
   return { ctx, mutations, disconnected, queries }
@@ -88,14 +102,28 @@ function fixture(
 
 test('a missing snapshot entry leaves unstarted and newly acknowledged connections alone', async () => {
   const rows = [
-    runtime('unstarted', { state: 'connecting', bootId: undefined }),
+    runtime('unstarted', {
+      state: 'connecting',
+      bootId: undefined,
+      updatedAt: Date.now(),
+    }),
+    runtime('abandoned', { state: 'connecting', bootId: undefined }),
     runtime('new-ack', { updatedAt: Date.now() + 60_000 }),
     runtime('missing'),
   ]
   const { ctx, mutations } = fixture(rows, [])
   await reconcile(ctx)
-  expect(mutations.map((call) => call.args.key)).toEqual(['missing'])
-  expect(mutations[0].args.state).toBe('lost')
+  expect(mutations).toEqual(expect.arrayContaining([
+    {
+      name: 'mcp:_pruneUnstartedRuntime',
+      args: { runtimeId: 'abandoned', key: 'abandoned' },
+    },
+    {
+      name: 'mcp:_updateRuntimeStatus',
+      args: expect.objectContaining({ key: 'missing', state: 'lost' }),
+    },
+  ]))
+  expect(mutations).toHaveLength(2)
 })
 
 test('authorization revocation takes precedence over a stale snapshot exemption', async () => {
@@ -128,11 +156,12 @@ test('sidecar replacement reports loss and orphan cleanup preserves known connec
       stderr: '',
     }),
   )
-  const { ctx, mutations, disconnected } = fixture(rows, statuses)
+  const { ctx, mutations, disconnected, queries } = fixture(rows, statuses)
   await reconcile(ctx)
+  // Healthy 'known' runtime matches snapshot state+reason, so no redundant write occurs.
   expect(mutations.map((call) => [call.args.key, call.args.state])).toEqual([
-    ['known', 'connected'],
     ['old-boot', 'lost'],
   ])
+  expect(queries.filter((name) => name === 'mcp:_inspectRuntimes')).toHaveLength(1)
   expect(disconnected).toEqual(['orphan'])
 })

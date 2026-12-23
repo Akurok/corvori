@@ -1,9 +1,8 @@
 import { paginationOptsValidator } from 'convex/server'
 import { type Infer, v } from 'convex/values'
 
-import { approvalModeValidator, toolApprovalsValidator } from './approvals'
+import { approvalModeValidator, exactShellDetailsValidator, toolApprovalsValidator } from './approvals'
 import { queuedCommandValidator } from './commands'
-import { cacheDiagnosticValidator } from './providerRequests'
 import { modelSelectionValidator, tokenUsageValidator } from './providers'
 import { sessionArchiveValidator } from './sessionArchives'
 import { sessionModeValidator } from './sessionModes'
@@ -96,10 +95,6 @@ export const sessionSchema = v.object({
   titleGenerationJobId: v.optional(v.id('_scheduled_functions')),
   activeAgentId: v.optional(v.id('agents')),
   mode: v.optional(sessionModeValidator),
-  /** Mode the transcript states. */
-  announcedMode: v.optional(sessionModeValidator),
-  /** A manual mode change is waiting for the next user message. */
-  modeNotePendingSend: v.optional(v.boolean()),
   settings: v.optional(sessionSettingsValidator),
   /** Selected model, resolved against the active agent owner's providers. */
   model: v.optional(modelSelectionValidator),
@@ -127,6 +122,8 @@ export const sessionStateSchema = v.object({
   sessionId: v.id('sessions'),
   environment: v.optional(environmentValidator),
   toolApprovals: v.optional(toolApprovalsValidator),
+  /** Display details indexed by the digest in toolApprovals.shellExact. */
+  exactShellDetails: v.optional(v.record(v.string(), exactShellDetailsValidator)),
   /** Successful provider steps completed by invoke streams. */
   stepCount: v.number(),
   completedHistoryRevision: v.optional(v.number()),
@@ -144,8 +141,19 @@ export const sessionStateSchema = v.object({
       switchedAgents: v.boolean(),
     }),
   ),
-  cacheDiagnostics: v.optional(v.array(cacheDiagnosticValidator)),
   updatedAt: v.number(),
+})
+
+/**
+ * Cold session membership authorization record. Kept separate from
+ * `userSessions` because hot activity/sidebar updates (`lastMessageAt`,
+ * `lastSendAt`, `title`, `pinned`, `folderId`) would otherwise invalidate
+ * every mounted session query that only checks access.
+ */
+export const sessionMemberSchema = v.object({
+  sessionId: v.id('sessions'),
+  userId: v.id('users'),
+  role: v.union(v.literal('owner'), v.literal('member')),
 })
 
 /** A user’s membership and personal listing state for a session. */

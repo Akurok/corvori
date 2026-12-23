@@ -17,9 +17,10 @@ export function SessionListScrollArea({
   return (
     <OverlayScrollArea
       ref={ref}
-      data-slot="session-list-scroll-area"
-      className="flex-1 [overflow-anchor:none]"
-      contentClassName="px-2"
+      data-slot='session-list-scroll-area'
+      fadeBottom
+      className='flex-1 [overflow-anchor:none]'
+      contentClassName='px-2'
     >
       {children}
     </OverlayScrollArea>

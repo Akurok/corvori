@@ -4,7 +4,7 @@ import { toastError } from '@/lib/notifications'
 import { isTouchDevice } from '@/lib/utils'
 import { mergeProps } from '@base-ui/react/merge-props'
 import type { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip'
-import { CheckIcon, CopyIcon } from 'lucide-react'
+import { CheckIcon, CopyIcon } from '@/components/ui/icons'
 import { useEffect, useState } from 'react'
 
 import { RippleButton, Tooltip } from '.'

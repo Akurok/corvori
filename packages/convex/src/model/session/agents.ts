@@ -6,12 +6,7 @@ import { modelOverrideView } from '../agent/modelOverride'
 import { rememberSelection } from '../agent/selection'
 import { getByOwnerId } from '../settings'
 import { stopForSession } from '../stream/lifecycle'
-import {
-  getMember,
-  requireEnabled,
-  requireMember,
-  requireNonBlockingStream,
-} from './memberships'
+import { getAccess, requireEnabled, requireMember, requireNonBlockingStream } from './memberships'
 import { announcePresence } from './presence'
 
 type Args = {
@@ -23,7 +18,7 @@ export async function list(
   ctx: AuthQueryCtx,
   { sessionId }: Omit<Args, 'agentId'>,
 ) {
-  if (!(await getMember(ctx, sessionId, ctx.userId))) return []
+  if (!(await getAccess(ctx, sessionId, ctx.userId))) return []
 
   const links = await ctx.db
     .query('sessionAgents')
@@ -128,9 +123,8 @@ export async function activate(ctx: AuthMutationCtx, args: Args) {
 export async function findLink(ctx: QueryCtx, args: Args) {
   return ctx.db
     .query('sessionAgents')
-    .withIndex('by_sessionId_agentId', (q) =>
-      q.eq('sessionId', args.sessionId).eq('agentId', args.agentId),
-    )
+    .withIndex('by_sessionId_agentId',
+      (q) => q.eq('sessionId', args.sessionId).eq('agentId', args.agentId))
     .unique()
 }
 
@@ -147,6 +141,7 @@ function requireOwnerAdministrationWhenDisabled(
   session: { settings?: { disabled?: boolean }; ownerId: Id<'users'> },
   userId: Id<'users'>,
 ) {
-  if (session.settings?.disabled && session.ownerId !== userId)
+  if (session.settings?.disabled && session.ownerId !== userId) {
     error('Session is disabled', 409)
+  }
 }

@@ -1,7 +1,9 @@
 import { resetSessionCache } from '@cv/convex/model/chat/commands'
+import { setMode } from '@cv/convex/model/session/sessionSettings'
 import { prepareCapabilities } from '@cv/convex/model/stream/capabilities'
 import { _complete } from '@cv/convex/model/stream/lifecycleTerminal'
 import { capabilitySource } from '@cv/convex/model/tool/capabilitySource'
+import { discoverExecTool } from '@cv/convex/model/tool/execDefinition'
 import { expect, spyOn, test } from 'bun:test'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -22,6 +24,40 @@ async function fixture() {
     },
   }
 }
+
+test('a session without a workspace announces exec-only draft tools in plan mode and revokes them on exit', async () => {
+  const f = await fixture()
+  try {
+    f.agent.tools = ['plan']
+    await f.db.patch('session', { folderId: undefined, mode: 'plan' })
+    const active = (await f.nextTurn())!
+    expect(active.toolRuntime!.wireDefinitions.map(entry => entry.name)).toEqual([
+      'exec',
+      'list',
+      'info',
+    ])
+    expect(await discoverExecTool(active.toolRuntime, 'list', {})).toMatchObject([
+      { name: 'write_plan' },
+      { name: 'edit_plan' },
+    ])
+    expect(await discoverExecTool(active.toolRuntime, 'info', { name: 'write_plan' }))
+      .toMatchObject({ inputSchema: { required: ['content'] } })
+    expect(JSON.stringify(active.messages)).toContain(
+      'Enabled tools: write_plan, edit_plan.',
+    )
+    await f.db.patch('session', { mode: undefined })
+    await expect(active.toolRuntime!.assertAccess('write_plan')).rejects.toThrow(
+      'Tool is no longer enabled',
+    )
+    const inactive = (await f.repeat())!
+    expect(inactive.toolRuntime!.current.names).toEqual([])
+    expect(JSON.stringify(inactive.messages)).toContain(
+      'Disabled tools: write_plan, edit_plan.',
+    )
+  } finally {
+    await f.dispose()
+  }
+})
 
 test('a tool-free chat refreshes configuration and prompts without capability notes', async () => {
   const f = await fixture()
@@ -73,7 +109,7 @@ test('a tool-free chat refreshes configuration and prompts without capability no
   }
 })
 
-test('live selections append updates while OpenAI and Anthropic keep their tool prefix frozen', async () => {
+test('live capability notes update while OpenAI and Anthropic keep their tool prefix frozen', async () => {
   const f = await fixture()
   try {
     f.agent.tools = ['ask']
@@ -93,15 +129,18 @@ test('live selections append updates while OpenAI and Anthropic keep their tool 
       'edit_todo',
     ])
     expect(second.toolRuntime!.frozen).toEqual(frozen)
-    expect(second.messages.slice(0, first.messages.length)).toEqual(
-      first.messages,
-    )
+    const conversation = (messages: typeof first.messages) =>
+      messages.filter(message => message.role !== 'system')
+    expect(conversation(second.messages)).toEqual(conversation(first.messages))
     expect(JSON.stringify(second.messages)).toContain(
-      'Enabled: write_todo, edit_todo',
+      'Enabled tools: write_todo, edit_todo.',
     )
-    expect(JSON.stringify(second.messages.at(-1))).toContain(
-      'tools.info(name)',
-    )
+    const note = JSON.stringify(second.messages[0])
+    expect(note).toContain('tools.info(<tool_name>)')
+    expect(note.match(/<\/?system-note>/g)).toEqual([
+      '<system-note>',
+      '</system-note>',
+    ])
     expect(
       second.toolRuntime!.discovery?.find(entry => entry.name === 'write_todo'),
     ).toBeDefined()
@@ -116,12 +155,10 @@ test('live selections append updates while OpenAI and Anthropic keep their tool 
     f.agent.tools = ['ask']
     const third = (await f.repeat())!
     expect(third.toolRuntime!.frozen).toEqual(frozen)
-    expect(third.messages.slice(0, second.messages.length)).toEqual(
-      second.messages,
+    expect(conversation(third.messages)).toEqual(conversation(first.messages))
+    expect(JSON.stringify(third.messages)).toContain(
+      'Disabled tools: write_todo, edit_todo.',
     )
-    const removal = JSON.stringify(third.messages.at(-1))
-    expect(removal).toContain('Disabled or unavailable: write_todo, edit_todo')
-    expect(removal).toContain('Available targets: ask.')
     await expect(second.tools.write_todo.execute!({ todos: [] }, {} as never))
       .rejects.toThrow('no longer enabled')
   } finally {
@@ -183,7 +220,7 @@ test('live shell contract changes preserve provider tool prefixes and refresh di
       toolCallId: 'describe-shell',
       context: undefined,
     })
-    expect(info).toMatchObject({
+    expect(JSON.parse(String(info))).toMatchObject({
       name: 'shell',
       description: expect.stringContaining('zsh'),
       inputSchema: expect.objectContaining({ type: 'object' }),
@@ -197,9 +234,9 @@ test('live shell contract changes preserve provider tool prefixes and refresh di
     )
     const updated = (await f.repeat())!
     expect(updated.toolRuntime!.frozen).toEqual(first.toolRuntime!.frozen)
-    const update = JSON.stringify(updated.messages.at(-1))
-    expect(update).toContain('Updated: shell.')
-    expect(update).toContain('tools.info(name)')
+    const update = JSON.stringify(updated.messages)
+    expect(update).toContain('Updated tools: shell.')
+    expect(update).toContain('tools.info(<tool_name>)')
     expect(update).not.toContain('Use call_tool')
     const definition = updated.toolRuntime!.discovery?.find(entry =>
       entry.name === 'shell'
@@ -208,8 +245,8 @@ test('live shell contract changes preserve provider tool prefixes and refresh di
 
     await f.db.patch('agent', { shell: undefined })
     const restored = (await f.repeat())!
-    const restoration = JSON.stringify(restored.messages.at(-1))
-    expect(restoration).toContain('Updated: shell.')
+    const restoration = JSON.stringify(restored.messages)
+    expect(restoration).toContain('Updated tools: shell.')
     expect(restoration).not.toMatch(/get_tool|call_tool/)
 
     f.agent.tools = ['ask']
@@ -239,6 +276,9 @@ test('crossing the zero tool boundary rebuilds definitions for OpenAI and Anthro
     expect(enabled.tools.exec).toBeDefined()
     expect(enabled.tools.list).toBeDefined()
     expect(enabled.tools.info).toBeDefined()
+    const notes = JSON.stringify(enabled.messages)
+    expect(notes).toContain('Enabled tools: read_file.')
+    expect(notes).not.toContain('tools.info(<tool_name>)')
 
     f.agent.tools = []
     const disabled = (await f.repeat())!
@@ -307,7 +347,7 @@ test('/eval rebuilds prompts, native definitions, and automatic catalogs through
     f.agent.tools = ['skills', 'todo']
     const before = (await f.repeat())!
     expect(before.toolRuntime!.frozen.names).not.toContain('write_todo')
-    expect(JSON.stringify(before.messages)).toContain('tools.info(name)')
+    expect(JSON.stringify(before.messages)).toContain('tools.info(<tool_name>)')
     const prompt = f.rows('prompts')[0]!.item as { content: string }
     prompt.content = 'Updated instructions'
     await _complete(f.ctx, f.execution)
@@ -339,9 +379,7 @@ test('unchanged skill configurations scan once per invocation and refresh an ini
     f.agent.tools = ['skills']
     await f.nextTurn()
     const catalogCalls = () =>
-      fetch.mock.calls.filter(([url]) =>
-        String(url).endsWith('/toolkits/catalog')
-      ).length
+      fetch.mock.calls.filter(([url]) => String(url).endsWith('/toolkits/catalog')).length
     const before = catalogCalls()
     await f.repeat()
     expect(catalogCalls()).toBe(before)
@@ -361,16 +399,17 @@ test('unchanged skill configurations scan once per invocation and refresh an ini
   }
 })
 
-test('stale capability preparation cannot acknowledge newer configuration or insert a note', async () => {
+test('stale capability preparation cannot acknowledge a new mode or its tools', async () => {
   const f = await fixture()
   try {
+    f.agent.tools = ['plan']
     const first = (await f.nextTurn())!
     const data = await f.action.runQuery(
       (await import('@cv/convex/_generated/api')).internal.streams._getContext,
       f.execution,
     )
     const source = await capabilitySource(data!)
-    f.agent.tools = ['todo']
+    await setMode(f.ctx, { sessionId: 'session' as never, mode: 'plan' })
     const before = structuredClone(f.rows('sessionCache'))
     expect(
       await prepareCapabilities(f.ctx, {
@@ -382,7 +421,9 @@ test('stale capability preparation cannot acknowledge newer configuration or ins
     ).toBe(false)
     expect(f.rows('sessionCache')).toEqual(before)
     expect(
-      f.rows('messages').filter((row) => row.type === 'capabilities'),
+      f.rows('messages').filter(row =>
+        row.type === 'mode' || row.type === 'capabilities'
+      ),
     ).toHaveLength(0)
   } finally {
     await f.dispose()
@@ -469,7 +510,7 @@ test('toolkit selections and updates are announced without enabling companion to
     const selected = (await f.repeat())!
     expect(selected.toolRuntime!.current.names).toEqual([])
     expect(selected.toolRuntime!.frozen).toEqual(first.toolRuntime!.frozen)
-    const selection = JSON.stringify(selected.messages.at(-1))
+    const selection = JSON.stringify(selected.messages)
     expect(selection).toContain('Toolkits enabled: Toolkit')
     expect(selection).not.toMatch(/get_tool|call_tool/)
     await publish(f.ctx, {
@@ -482,7 +523,7 @@ test('toolkit selections and updates are announced without enabling companion to
       connections: [],
     })
     const updated = (await f.repeat())!
-    const update = JSON.stringify(updated.messages.at(-1))
+    const update = JSON.stringify(updated.messages)
     expect(update).toContain('Toolkits updated: Updated toolkit')
     expect(update).not.toMatch(/get_tool|call_tool/)
     await select(f.ctx, {
@@ -491,7 +532,7 @@ test('toolkit selections and updates are announced without enabling companion to
       enabled: false,
     })
     const removed = (await f.repeat())!
-    expect(JSON.stringify(removed.messages.at(-1))).toContain(
+    expect(JSON.stringify(removed.messages)).toContain(
       'Toolkits disabled or unavailable: Updated toolkit',
     )
     expect(removed.toolRuntime!.current.names).toEqual([])

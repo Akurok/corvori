@@ -1,8 +1,5 @@
 /// <reference types="bun-types" />
-import {
-  type MessageStoreInput,
-  createMessageStore,
-} from '@cv/client/lib/chat/message-store'
+import { createMessageStore, type MessageStoreInput } from '@cv/client/lib/chat/message-store'
 import type { MessageRecord, PartMetadata } from '@cv/client/lib/chat/types'
 import { MESSAGE_PAGE_BUDGET_BYTES } from '@cv/core/const'
 import type { UIMessage } from 'ai'
@@ -86,10 +83,12 @@ function contextInput(ids: string[]): MessageStoreInput {
   for (const [id, meta] of value.messageMetaByMessage) {
     meta.position = String(order.indexOf(id))
   }
-  for (const [id, type] of [
-    ['W', 'workspace'],
-    ['S', 'skills'],
-  ] as const) {
+  for (
+    const [id, type] of [
+      ['W', 'workspace'],
+      ['S', 'skills'],
+    ] as const
+  ) {
     if (!ids.includes(id)) continue
     value.messageMetaByMessage.set(id, {
       ...value.messageMetaByMessage.get(id)!,
@@ -98,7 +97,7 @@ function contextInput(ids: string[]): MessageStoreInput {
       extra: { anchorMessageId: 'A' as never },
     })
     value.results = value.results.map((item) =>
-      item.id === id ? { ...item, role: 'system' } : item,
+      item.id === id ? { ...item, role: 'system' } : item
     )
   }
   return value
@@ -139,7 +138,7 @@ test('keeps each send keyed through out-of-order confirmation of identical text'
   const keys = (id: string) =>
     store
       .getRows()
-      .filter((row) => row.messageId === id)
+      .filter((row) => row.messageId === id && row.kind !== 'footer')
       .map((row) => row.key)
   const firstKeys = keys(first)
   const secondKeys = keys(second)
@@ -179,9 +178,21 @@ describe('context note display order', () => {
     store.sync(streaming)
     expect(store.getIds()).toEqual(['U', 'W', 'S', 'A'])
     expect(store.getResults().map((item) => item.id)).toEqual(store.getIds())
-    expect([...new Set(store.getRows().map((row) => row.messageId))]).toEqual(
-      store.getIds(),
-    )
+    const rows = store.getRows()
+    expect(
+      rows.find((row) => row.kind === 'footer' && row.messageId === 'U'),
+    ).toMatchObject({
+      notes: { key: 'notes:W', messageIds: ['W', 'S'] },
+    })
+    expect([
+      ...new Set(
+        rows.flatMap((row) =>
+          row.kind === 'footer' && row.notes
+            ? [row.messageId, ...row.notes.messageIds]
+            : [row.messageId]
+        ),
+      ),
+    ]).toEqual(store.getIds())
     expect(store.getIsLast('A')).toBe(true)
 
     store.sync(contextInput(['U', 'W', 'S', 'A']))
@@ -275,5 +286,105 @@ describe('message store evict', () => {
     expect(store.getMessageMetadata('streaming-message')?.sizeBytes).toBe(
       MESSAGE_PAGE_BUDGET_BYTES * 6,
     )
+  })
+})
+
+describe('derived selectors and snapshot stability', () => {
+  test('keeps issues and usage snapshots stable across streaming metadata churn', () => {
+    const store = createMessageStore()
+    const usage = { inputTokens: 100, outputTokens: 25, totalTokens: 125 }
+
+    const first = input(['M1', 'M2'])
+    first.messageMetaByMessage.set('M1', {
+      ...first.messageMetaByMessage.get('M1')!,
+      metadata: { usage },
+    })
+    first.messageMetaByMessage.set('M2', {
+      ...first.messageMetaByMessage.get('M2')!,
+      sizeBytes: 10,
+    })
+    store.sync(first)
+
+    const initialIssues = store.getMessageIssues()
+    const initialMetadata = store.getLatestMetadata()
+    const initialIds = store.getIds()
+    const initialM1 = store.getMessage('M1')
+    expect(initialIssues).toEqual({ tailError: null, warnings: [] })
+    expect(initialMetadata).toEqual({ usage })
+
+    // Simulate a 200ms streaming delta on M2 with growing text and sizeBytes
+    const delta = input(['M1', 'M2'])
+    delta.results[0] = first.results[0]!
+    delta.results[1] = {
+      ...delta.results[1]!,
+      parts: [{ type: 'text', text: 'M2 streaming chunk', state: 'streaming' }],
+    }
+    delta.messageMetaByMessage.set('M1', {
+      ...delta.messageMetaByMessage.get('M1')!,
+      metadata: { usage: { ...usage } },
+    })
+    delta.messageMetaByMessage.set('M2', {
+      ...delta.messageMetaByMessage.get('M2')!,
+      sizeBytes: 42,
+    })
+    store.sync(delta)
+
+    expect(store.getIds()).toBe(initialIds)
+    expect(store.getMessage('M1')).toBe(initialM1)
+    expect(store.getMessageIssues()).toBe(initialIssues)
+    expect(store.getLatestMetadata()).toBe(initialMetadata)
+
+    // Unchanged messages preserve getResults reference when only windowMeta changes
+    const resultsBeforeMeta = store.getResults()
+    store.sync({
+      ...delta,
+      meta: { ...delta.meta, isLoadingOlder: true },
+    })
+    expect(store.getResults()).toBe(resultsBeforeMeta)
+  })
+
+  test('tracks tail errors, newest-first warnings, and updates on evict', () => {
+    const store = createMessageStore()
+    const usage1 = { inputTokens: 10, outputTokens: 5, totalTokens: 15 }
+    const usage2 = { inputTokens: 20, outputTokens: 10, totalTokens: 30 }
+
+    const value = input(['M1', 'M2'])
+    value.messageMetaByMessage.set('M1', {
+      ...value.messageMetaByMessage.get('M1')!,
+      metadata: {
+        error: 'ignored non-tail error',
+        warnings: ['older-a', 'older-b'],
+        usage: usage1,
+      },
+    })
+    value.messageMetaByMessage.set('M2', {
+      ...value.messageMetaByMessage.get('M2')!,
+      metadata: {
+        error: 'tail boom',
+        warnings: ['newer-a'],
+        usage: usage2,
+      },
+    })
+    store.sync(value)
+
+    expect(store.getMessageIssues()).toEqual({
+      tailError: { messageId: 'M2', error: 'tail boom' },
+      warnings: [
+        { messageId: 'M2', index: 0, warning: 'newer-a' },
+        { messageId: 'M1', index: 0, warning: 'older-a' },
+        { messageId: 'M1', index: 1, warning: 'older-b' },
+      ],
+    })
+    expect(store.getLatestMetadata()).toEqual({ usage: usage2 })
+
+    store.evict('M2')
+    expect(store.getMessageIssues()).toEqual({
+      tailError: { messageId: 'M1', error: 'ignored non-tail error' },
+      warnings: [
+        { messageId: 'M1', index: 0, warning: 'older-a' },
+        { messageId: 'M1', index: 1, warning: 'older-b' },
+      ],
+    })
+    expect(store.getLatestMetadata()).toEqual({ usage: usage1 })
   })
 })

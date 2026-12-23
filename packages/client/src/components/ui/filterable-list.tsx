@@ -1,4 +1,4 @@
-import { type FuseProps, useFuse } from '@/hooks'
+import { type FuseProps, useFuse } from '@/hooks/fuse'
 import { cn } from '@/lib/utils'
 import { mergeProps } from '@base-ui/react'
 import { AnimatePresence, type HTMLMotionProps, motion } from 'motion/react'
@@ -6,8 +6,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Empty, LoadingIndicator } from '.'
 
-export type FilterableListProps<T> = HTMLMotionProps<'ul'> &
-  FuseProps<T> & {
+export type FilterableListProps<T> =
+  & HTMLMotionProps<'ul'>
+  & FuseProps<T>
+  & {
     items?: T[]
     keys: (item: T) => string | number
     render: (item: T, index: number) => React.ReactNode
@@ -56,27 +58,31 @@ export function FilterableList<T>({
   return (
     <motion.ul
       className={cn('relative', className)}
-      data-slot="filterable-list"
+      data-slot='filterable-list'
       {...props}
     >
-      {visible ? (
-        visible.length > 0 ? (
-          <>
-            <Items items={visible} keys={keys} render={render} {...itemProps} />
-            {hasMore && (
-              <li
-                ref={sentinelRef}
-                aria-hidden
-                className="pointer-events-none h-1"
-              />
-            )}
-          </>
-        ) : (
-          empty()
+      {visible
+        ? (
+          visible.length > 0
+            ? (
+              <>
+                <Items items={visible} keys={keys} render={render} {...itemProps} />
+                {hasMore && (
+                  <li
+                    ref={sentinelRef}
+                    aria-hidden
+                    className='pointer-events-none h-1'
+                  />
+                )}
+              </>
+            )
+            : (
+              empty()
+            )
         )
-      ) : placeholder ? (
-        <Placeholders count={placeholder[0]} render={placeholder[1]} />
-      ) : null}
+        : placeholder
+        ? <Placeholders count={placeholder[0]} render={placeholder[1]} />
+        : null}
     </motion.ul>
   )
 }
@@ -100,8 +106,8 @@ function usePagedItems<T>(
   const visible = external
     ? items
     : pageSize && items
-      ? items.slice(0, page * pageSize)
-      : items
+    ? items.slice(0, page * pageSize)
+    : items
   const hasMore = external
     ? !!external.hasMore
     : !!(pageSize && items && items.length > page * pageSize)
@@ -132,11 +138,11 @@ function Items<T>({
   ...props
 }: FilterableListItemsProps<T>) {
   return (
-    <AnimatePresence mode="popLayout">
+    <AnimatePresence mode='popLayout'>
       {items.map((item, index) => (
         <motion.li
           key={keys(item)}
-          data-slot="filterable-list-item"
+          data-slot='filterable-list-item'
           layout
           className={cn('m-0 w-fit max-w-full shrink-0', className)}
           {...mergeProps(
@@ -165,7 +171,7 @@ function Placeholders({
 }) {
   if (count <= 1) {
     return (
-      <div className="flex size-full items-center justify-center">
+      <div className='flex size-full items-center justify-center'>
         {render()}
       </div>
     )
@@ -175,7 +181,7 @@ function Placeholders({
     <motion.li
       // biome-ignore lint/suspicious/noArrayIndexKey: placeholder
       key={index}
-      data-slot="list-item"
+      data-slot='list-item'
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}

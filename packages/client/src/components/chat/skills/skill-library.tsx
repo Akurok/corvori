@@ -9,7 +9,7 @@ import { useIsAdmin } from '@/hooks/chat/tools'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { usePaginatedQuery } from 'convex/react'
-import { ListFilterIcon } from 'lucide-react'
+import { ListFilterIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { LibraryDeletionDialog } from './library-deletion-dialog'

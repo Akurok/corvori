@@ -9,6 +9,7 @@ import { selectedBuiltinTools } from '@cv/core/tool-capabilities'
 import { contextDependencies } from '@cv/core/tool-context'
 import * as ToolNames from '@cv/core/tool-names'
 
+import { contextNoteUnchanged } from '../../stream/contextNotes'
 import type { StreamContext } from '../../stream/types'
 import { canCallDirectMcpTool, isMcpToolSelected } from '../toolPolicy'
 import { refreshStaleCatalogs } from './actions'
@@ -88,8 +89,7 @@ function inlineCode(value: string) {
     0,
   )
   const delimiter = '`'.repeat(longestRun + 1)
-  const needsPadding =
-    longestRun > 0 || (line.startsWith(' ') && line.endsWith(' '))
+  const needsPadding = longestRun > 0 || (line.startsWith(' ') && line.endsWith(' '))
   const content = needsPadding ? ` ${line} ` : line
   return `${delimiter}${content}${delimiter}`
 }
@@ -117,45 +117,44 @@ export async function prepareMcpCatalogContext(
   names: string[],
   contextId?: string,
 ) {
-  const available = await ctx.runMutation(
-    internal.mcpBroker._servers,
+  const brokerContext = await ctx.runQuery(
+    internal.mcpBroker._context,
     execution,
   )
-  const hasBrokerAccess =
-    names.includes(ToolNames.SEARCH_MCP_TOOLS_NAME) ||
-    names.includes(ToolNames.MCP_PROTOCOL_TOOL_NAME)
+  const available = brokerContext.needsAssign
+    ? await ctx.runMutation(internal.mcpBroker._servers, execution)
+    : brokerContext.servers
+  const hasBrokerAccess = names.includes(ToolNames.SEARCH_MCP_TOOLS_NAME)
+    || names.includes(ToolNames.MCP_PROTOCOL_TOOL_NAME)
   const selected = new Set(data.agent.tools)
   const builtins = new Set(selectedBuiltinTools(data.agent.tools))
   const visibleServers = available.filter(server =>
-    hasBrokerAccess || server.tools?.some(tool =>
+    hasBrokerAccess
+    || server.tools?.some(tool =>
       canCallDirectMcpTool(selected, builtins, server, tool)
       && names.includes(directMcpExecutionName(server, tool))
     )
   )
-  await refreshStaleCatalogs(
+  const runtimes = await refreshStaleCatalogs(
     ctx,
     execution,
     visibleServers.map((server) => server.recordId!),
+    brokerContext.runtimes,
   )
   const catalog = hasBrokerAccess
     ? visibleServers.map((server) => ({
-        name: server.name,
-        label: server.label,
-        enabled: server.enabled,
-        count: server.catalogCount,
-        error: server.catalogError,
-        startupError: server.startupError,
-        availableTools: server.enabled
-          ? server.tools?.filter((tool) =>
-              isMcpToolSelected(data.agent, server, tool),
-            ).length
-          : 0,
-      }))
+      name: server.name,
+      label: server.label,
+      enabled: server.enabled,
+      count: server.catalogCount,
+      error: server.catalogError,
+      startupError: server.startupError,
+      availableTools: server.enabled
+        ? server.tools?.filter((tool) => isMcpToolSelected(data.agent, server, tool))
+          .length
+        : 0,
+    }))
     : undefined
-  const runtimes = await ctx.runQuery(
-    internal.mcpCatalogs._activeRuntimes,
-    execution,
-  )
   const guidance = guidanceSnapshot(
     runtimes.map((runtime) => ({
       server: visibleServers.find(
@@ -173,14 +172,26 @@ export async function prepareMcpCatalogContext(
   const catalogIds = hasBrokerAccess
     ? visibleServers.map((server) => server.catalogId)
     : []
+  const fingerprint = await sha256(
+    JSON.stringify([content, capabilities, catalogIds]),
+  )
+  if (
+    contextNoteUnchanged(
+      data.stream,
+      data.contextNoteFingerprints,
+      'mcp',
+      fingerprint,
+      contextId,
+    )
+  ) {
+    return true
+  }
 
   return ctx.runMutation(internal.streams._prepareMcpContext, {
     ...execution,
     contextId,
     capabilities,
-    fingerprint: await sha256(
-      JSON.stringify([content, capabilities, catalogIds]),
-    ),
+    fingerprint,
     content,
   })
 }

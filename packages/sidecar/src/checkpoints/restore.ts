@@ -64,7 +64,7 @@ export async function restore(
     checkpointId: checkpoint.id,
     operationId: input.operationId,
     roots: original.map((file) => file.target),
-    original: [],
+    original: [...original],
     committed: false,
   }
 

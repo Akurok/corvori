@@ -2,6 +2,7 @@ import { limitError } from '@cv/core/limit-errors'
 import { MAX_MCP_SERVERS } from '@cv/core/limits'
 import type { McpServer, McpToolMeta } from '@cv/core/types'
 import { mcpConnectionSchema, mcpToolName, validateMcpTools } from '@cv/core/types'
+import { mcpServerSelection } from '@cv/core/types/mcp-catalog'
 import { toolkitWorkspaceSettings } from '@cv/core/types/toolkit'
 
 import { internal } from '../../_generated/api'
@@ -36,19 +37,33 @@ export async function _getExecution(
     generation,
   }: McpExecutionArgs,
 ) {
-  const agent = await ctx.db.get(agentId)
-  const session = await ctx.db.get(sessionId)
-  if (!agent || !session) return null
+  if (!streamId || generation === undefined) return null
 
-  const servers = await resolve(ctx, agent.ownerId, {
-    withCredentials: true,
-    agentId,
+  const [agent, session, stream] = await Promise.all([
+    ctx.db.get(agentId),
+    ctx.db.get(sessionId),
+    ctx.db.get(streamId),
+  ])
+  if (!agent || !session || !stream) return null
+  if (!ownsExecution(stream, { streamId, generation })) return null
+  if (stream.sessionId !== sessionId || stream.agentId !== agentId) return null
+
+  const [invoker, serverRow] = await Promise.all([
+    ctx.db.get(stream.invokedBy),
+    findServerByKey(ctx, agent.ownerId, serverKey),
+  ])
+  if (!invoker || !serverRow || !serverRow.enabled) return null
+
+  const localExecutionForbidden = serverRow.transport === 'stdio'
+    && !minRole(invoker.role, 'admin')
+  if (localExecutionForbidden) return null
+
+  const server = await resolveServerByKey(ctx, serverRow, {
+    agent,
     sessionId,
+    withCredentials: true,
   })
-  const server = servers.find(
-    (candidate) => candidate.id === serverKey && candidate.enabled,
-  )
-  if (!server) return null
+  if (!server || !server.enabled) return null
 
   const selectedTool = server.tools?.some(
     (meta) =>
@@ -59,32 +74,135 @@ export async function _getExecution(
     return null
   }
 
-  const stream = streamId ? await ctx.db.get(streamId) : null
-  if (!stream) return null
-  if (generation === undefined) return null
-  if (!ownsExecution(stream, { streamId: streamId!, generation })) return null
-  if (stream.sessionId !== sessionId || stream.agentId !== agentId) return null
-
-  const invoker = await ctx.db.get(stream.invokedBy)
-  if (!invoker) return null
-
-  const localExecutionForbidden = server.transport === 'stdio'
-    && !minRole(invoker.role, 'admin')
-  if (localExecutionForbidden) return null
-
-  const runtime = await authorizeRuntime(ctx, {
-    ownerId: agent.ownerId,
-    sessionId,
-    agentId,
-    invokedBy: invoker._id,
-    serverKey,
-    revision: server.revision ?? 0,
-  })
+  const [runtime, mode] = await Promise.all([
+    authorizeRuntime(ctx, {
+      ownerId: agent.ownerId,
+      sessionId,
+      agentId,
+      invokedBy: invoker._id,
+      serverKey,
+      revision: server.revision ?? 0,
+    }),
+    getMode(ctx, sharedSessionId(session)),
+  ])
 
   return {
     server,
-    readOnly: (await getMode(ctx, sharedSessionId(session))) === 'plan',
+    readOnly: mode === 'plan',
     runtime,
+  }
+}
+
+/** Resolves a single MCP server by key without loading sibling servers or credentials unless requested. */
+export async function resolveByKey(
+  ctx: QueryCtx | MutationCtx,
+  ownerId: Id<'users'>,
+  serverKey: string,
+  options: {
+    agent: Doc<'agents'>
+    sessionId: Id<'sessions'>
+    withCredentials?: boolean
+  },
+): Promise<McpServer | null> {
+  const serverRow = await findServerByKey(ctx, ownerId, serverKey)
+  if (!serverRow) return null
+  return resolveServerByKey(ctx, serverRow, options)
+}
+
+async function resolveServerByKey(
+  ctx: QueryCtx | MutationCtx,
+  server: Doc<'mcpServers'>,
+  options: {
+    agent: Doc<'agents'>
+    sessionId: Id<'sessions'>
+    withCredentials?: boolean
+  },
+): Promise<McpServer | null> {
+  const { agent, sessionId, withCredentials = false } = options
+  let launch = launchFields(server)
+  let enabled = server.enabled
+
+  if (server.toolkitId) {
+    const [active, sessionWithWorkspace] = await Promise.all([
+      availableToolkits(ctx, agent._id, sessionId),
+      getSessionWithWorkspace(ctx, sessionId),
+    ])
+    enabled &&= active.some((row) => row._id === server.toolkitId)
+    if (!enabled) return null
+    try {
+      launch = toolkitWorkspaceSettings(
+        launch,
+        sessionWithWorkspace?.workspace?.path,
+      )
+    } catch {
+      return null
+    }
+  }
+
+  const [catalogId, tools, apiKey, rawSecrets] = await Promise.all([
+    currentCatalogId(ctx, server),
+    resolvedTools(ctx, server),
+    withCredentials
+      ? Credentials.get(ctx, server.ownerId, 'mcp', server.key)
+      : undefined,
+    withCredentials
+      ? Credentials.get(ctx, server.ownerId, 'mcp-env', server.key)
+      : undefined,
+  ])
+
+  let resolved: McpServer = {
+    toolkitId: server.toolkitId,
+    componentName: server.componentName,
+    recordId: server._id,
+    id: server.key,
+    label: server.label,
+    ...launch,
+    transport: server.transport,
+    enabled,
+    catalogId,
+    catalogCount: catalogId ? server.catalogCount : undefined,
+    catalogError: server.catalogError,
+    brokerEnabled: server.brokerEnabled,
+    apiKey,
+    secretEnv: parseSecrets(rawSecrets),
+    revision: server.revision,
+    tools,
+  }
+
+  const brokerSelected = resolved.brokerEnabled === true
+    && agent.tools?.includes(mcpServerSelection(resolved))
+  if (!server.toolkitId && !brokerSelected) {
+    resolved = await markDirectNameClashes(ctx, server.ownerId, resolved)
+  }
+  return resolved
+}
+
+async function markDirectNameClashes(
+  ctx: QueryCtx | MutationCtx,
+  ownerId: Id<'users'>,
+  target: McpServer,
+): Promise<McpServer> {
+  const siblings = (await listServers(ctx, ownerId)).filter(
+    (row) => !row.toolkitId && row._id !== target.recordId,
+  )
+  const siblingNames = await Promise.all(
+    siblings.map(async (row) => ({
+      label: row.label,
+      tools: await resolvedTools(ctx, row),
+    })),
+  )
+  const duplicates = duplicateMcpNames([
+    { label: target.label, tools: target.tools },
+    ...siblingNames,
+  ])
+  if (!duplicates.size) return target
+
+  return {
+    ...target,
+    tools: (target.tools ?? []).map((tool) => ({
+      ...tool,
+      ...(duplicates.has(mcpToolName(target, tool)) && { nameClash: true }),
+    })),
   }
 }
 
@@ -384,6 +502,17 @@ export async function get(
   return { _id: server._id, url: server.url, transport: server.transport }
 }
 
+function findServerByKey(
+  ctx: QueryCtx | MutationCtx,
+  ownerId: Id<'users'>,
+  key: string,
+) {
+  return ctx.db
+    .query('mcpServers')
+    .withIndex('by_ownerId_key', (q) => q.eq('ownerId', ownerId).eq('key', key))
+    .unique()
+}
+
 function listServers(ctx: QueryCtx | MutationCtx, ownerId: Id<'users'>) {
   return ctx.db
     .query('mcpServers')
@@ -406,8 +535,7 @@ export async function listTools(
 ): Promise<McpToolMeta[]> {
   const rows = await toolRows(ctx, serverId)
   return rows.map(
-    ({ _id: _, _creationTime: __, serverId: ___, order: ____, ...tool }) =>
-      tool,
+    ({ _id: _, _creationTime: __, serverId: ___, order: ____, ...tool }) => tool,
   )
 }
 

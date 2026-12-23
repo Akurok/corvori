@@ -11,6 +11,7 @@ import {
 } from '@cv/convex/model/mcp/operations/records'
 import { revoke } from '@cv/convex/model/mcp/runtime'
 import { _patchMessage } from '@cv/convex/model/stream/lifecycle'
+import { reconcileAgentSelection } from '@cv/convex/model/mcp/policyRevocation'
 import { mcpToolSelectionKey } from '@cv/core/mcp-tool-selection'
 import { afterEach, expect, test } from 'bun:test'
 import { mcpBackendFixture } from '~/tests/helpers/mcp-backend'
@@ -140,6 +141,9 @@ test('tool-specific revocation is checked even when another tool on the server r
   expect(await allowed(ctx, { ...execution, operationId: operation._id })).toBe(
     'revoked',
   )
+  await reconcileAgentSelection(ctx, agentId)
+  expect((await ctx.db.get(operation._id))?.state).toBe('cancelled')
+  expect((await ctx.db.get(operation.runtimeId))?.state).toBe('connected')
   expect(
     (
       await observe(ctx, {

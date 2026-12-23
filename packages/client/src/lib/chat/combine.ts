@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai'
-import { isReasoningUIPart, isTextUIPart } from 'ai'
+import { isReasoningUIPart, isTextUIPart } from './ui-parts'
 
 type AnyPart = UIMessage['parts'][number]
 type ToolLikePart = AnyPart & { toolCallId: string; state: string }
@@ -8,8 +8,8 @@ export type SourceMessagePart = AnyPart & { sourceMessageId?: string }
 
 function isToolLikePart(part: AnyPart): part is ToolLikePart {
   return (
-    'toolCallId' in part &&
-    typeof (part as { toolCallId?: unknown }).toolCallId === 'string'
+    'toolCallId' in part
+    && typeof (part as { toolCallId?: unknown }).toolCallId === 'string'
   )
 }
 
@@ -31,9 +31,9 @@ export function combineTurns<T extends UIMessage>(messages: T[]): T[] {
     const group: T[] = [message]
     let j = i + 1
     while (
-      j < messages.length &&
-      messages[j].role === 'assistant' &&
-      orderOf(messages[j]) === order
+      j < messages.length
+      && messages[j].role === 'assistant'
+      && orderOf(messages[j]) === order
     ) {
       group.push(messages[j])
       j++
@@ -49,7 +49,7 @@ export function combineTurns<T extends UIMessage>(messages: T[]): T[] {
 function mergeTurn<T extends UIMessage>(group: T[]): T {
   const parts = mergeParts(
     group.flatMap((message) =>
-      message.parts.map((part) => withSourceMessageId(part, message.id)),
+      message.parts.map((part) => withSourceMessageId(part, message.id))
     ),
   )
   const streaming = group.some((m) => statusOf(m) === 'streaming')

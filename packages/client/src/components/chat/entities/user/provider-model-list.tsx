@@ -1,5 +1,5 @@
 import { Label, RippleButton } from '@/components/ui'
-import { PlusIcon } from 'lucide-react'
+import { PlusIcon } from '@/components/ui/icons'
 
 import { ModelRow } from './model-entry'
 import type { ProviderOption } from './provider-types'
@@ -7,6 +7,7 @@ import type { ModelEntryFormValues } from './settings-schema'
 
 type ProviderModelListProps = {
   catalogOnly?: boolean
+  connectionId?: string
   models: ModelEntryFormValues[]
   editorId: string
   defaultReasoning?: ProviderOption['defaultReasoning']
@@ -20,6 +21,7 @@ type ProviderModelListProps = {
 
 export function ProviderModelList({
   catalogOnly,
+  connectionId,
   models,
   editorId,
   defaultReasoning,
@@ -46,47 +48,24 @@ export function ProviderModelList({
       )}
       {models.length > 0 && (
         <div className="flex flex-col gap-1">
-          {models.map((model, idx) => (
-            <div key={model._clientId ?? `${model.id}:${idx}`}>
-              {model.available === false && (
-                <div className="flex items-center gap-2 text-sm">
-                  <span>Not listed by provider</span>
-                  {!catalogOnly && (
-                    <RippleButton
-                      size="sm"
-                      onClick={() =>
-                        onUpdate(idx, {
-                          source: 'manual',
-                          available: undefined,
-                        })
-                      }
-                    >
-                      Keep as manual
-                    </RippleButton>
-                  )}
-                </div>
-              )}
+          {models.map((model, idx) => {
+            const modelId = model._clientId ?? `${model.id}:${idx}`
+            return (
               <ModelRow
                 catalogOnly={catalogOnly}
-                key={model._clientId ?? `${model.id}:${idx}`}
+                connectionId={connectionId}
+                key={modelId}
                 model={model}
                 editorId={`${editorId}-${idx}`}
                 defaultReasoning={defaultReasoning}
                 binaryReasoningParameter={binaryReasoningParameter}
-                open={expandedModelIds.has(
-                  model._clientId ?? `${model.id}:${idx}`,
-                )}
-                onOpenChange={(expanded) =>
-                  onExpandedChange(
-                    model._clientId ?? `${model.id}:${idx}`,
-                    expanded,
-                  )
-                }
+                open={expandedModelIds.has(modelId)}
+                onOpenChange={(expanded) => onExpandedChange(modelId, expanded)}
                 onChange={(patch) => onUpdate(idx, patch)}
                 onRemove={() => onRemove(idx)}
               />
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

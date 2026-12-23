@@ -1,18 +1,10 @@
 import { collectCompletions } from '@cv/core/code-completion/engine'
-import type {
-  CompletionItem,
-  CompletionProvider,
-  CompletionRequest,
-  CompletionResult,
-} from '@cv/core/code-completion/types'
+import type { CompletionItem, CompletionProvider, CompletionRequest, CompletionResult } from '@cv/core/code-completion/types'
 import type { Node } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/react'
 
-import {
-  type CompletionDocument,
-  type CompletionDocumentSource,
-} from './document'
+import { type CompletionDocument, type CompletionDocumentSource } from './document'
 import { applyCompletion } from './edits'
 
 export type CompletionSession = CompletionResult & {
@@ -103,8 +95,9 @@ export class CompletionController {
 
   private request(trigger: CompletionRequest['trigger']) {
     const { editor, document, language, provider } = this.options
-    if (this.composing || editor.view.composing || !editor.isFocused)
+    if (this.composing || editor.view.composing || !editor.isFocused) {
       return this.hide()
+    }
 
     const map = document(editor)
     if (!map) return this.hide()
@@ -126,8 +119,8 @@ export class CompletionController {
       trigger,
     }).then((result) => {
       if (
-        revision !== this.revision ||
-        !this.isCurrent({ ...snapshot, items: [] })
+        revision !== this.revision
+        || !this.isCurrent({ ...snapshot, items: [] })
       ) {
         return
       }
@@ -138,8 +131,9 @@ export class CompletionController {
       if (delayed) {
         this.publish(result.signature ? { ...session, items: [] } : null)
         this.timer = setTimeout(() => {
-          if (revision === this.revision && this.isCurrent(session))
+          if (revision === this.revision && this.isCurrent(session)) {
             this.publish(session)
+          }
         }, 250)
       } else {
         this.publish(result.items.length || result.signature ? session : null)
@@ -150,8 +144,9 @@ export class CompletionController {
   private onTransaction = ({ transaction }: { transaction: Transaction }) => {
     if (this.applying) return
     if (
-      transaction.docChanged &&
-      transaction.getMeta('preventUpdate') !== undefined
+      transaction.getMeta('resetDocument')
+      || (transaction.docChanged
+        && transaction.getMeta('preventUpdate') !== undefined)
     ) {
       this.hide()
       return
@@ -160,10 +155,9 @@ export class CompletionController {
       const { editor } = this.options
       const map = this.options.document(editor)
       const previous = map?.text[map.offset - 1]
-      const trigger =
-        previous && ['(', ',', '{', ':', "'", '"'].includes(previous)
-          ? 'triggerCharacter'
-          : 'typing'
+      const trigger = previous && ['(', ',', '{', ':', "'", '"'].includes(previous)
+        ? 'triggerCharacter'
+        : 'typing'
       this.request(trigger)
     } else if (transaction.selectionSet) {
       this.hide()
@@ -175,10 +169,10 @@ export class CompletionController {
     const { editor } = this.options
 
     if (
-      this.composing ||
-      editor.view.composing ||
-      event.isComposing ||
-      !editor.isFocused
+      this.composing
+      || editor.view.composing
+      || event.isComposing
+      || !editor.isFocused
     ) {
       return
     }
@@ -197,19 +191,19 @@ export class CompletionController {
       consume(event)
       this.revision++
       clearTimeout(this.timer)
-      if (count > 0 && session.signature)
+      if (count > 0 && session.signature) {
         this.publish({ ...session, items: [] })
-      else this.publish(null)
+      } else this.publish(null)
       this.dismissed = `${session.map.offset}:${session.map.text}`
     } else if (
-      count > 0 &&
-      ['ArrowDown', 'ArrowUp', 'Tab', 'Enter'].includes(event.key)
+      count > 0
+      && ['ArrowDown', 'ArrowUp', 'Tab', 'Enter'].includes(event.key)
     ) {
       consume(event)
       if (event.key === 'ArrowDown') this.select((session.selected + 1) % count)
-      else if (event.key === 'ArrowUp')
+      else if (event.key === 'ArrowUp') {
         this.select((session.selected - 1 + count) % count)
-      else this.accept(session.items[session.selected]!)
+      } else this.accept(session.items[session.selected]!)
     }
   }
 

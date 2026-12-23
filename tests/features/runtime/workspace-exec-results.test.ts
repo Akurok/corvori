@@ -379,7 +379,7 @@ test('enforces the cumulative UTF-8 store budget and leaves a gap for a failed s
     [true, 'Saved exec result is unavailable'],
     [true, 'Saved exec result is unavailable'],
     [true, 'Could not save the exec result'],
-    [true, 'Tool is no longer available'],
+    [true, "This tool doesn't exist."],
   ])
   expect(f.rows('execResults')).toHaveLength(0)
 

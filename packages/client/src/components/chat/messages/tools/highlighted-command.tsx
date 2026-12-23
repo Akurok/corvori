@@ -9,7 +9,13 @@ type HighlightedLabel = { command: string; html: string }
 /** Paints the command text before adding token colors in the viewport. */
 export const HighlightedCommand = memo(function HighlightedCommand({
   command,
-}: { command: string }) {
+  wrap = false,
+  className,
+}: {
+  command: string
+  wrap?: boolean
+  className?: string
+}) {
   const revealing = useContext(RowRevealContext)
   const label = useRef<HTMLSpanElement>(null)
   const [result, setResult] = useState<HighlightedLabel>()
@@ -28,9 +34,11 @@ export const HighlightedCommand = memo(function HighlightedCommand({
       ref={label}
       data-slot='shell-command'
       className={cn(
-        'shiki whitespace-pre-wrap [&_code]:[font:inherit]',
+        'shiki [&_code]:[font:inherit]',
+        wrap ? 'break-all whitespace-pre-wrap' : 'whitespace-nowrap',
         '[&_.line_span]:[font-weight:inherit]! [&_.line_span]:not-italic!',
         html === undefined ? 'text-muted-foreground' : 'text-foreground',
+        className,
       )}
       dangerouslySetInnerHTML={html === undefined
         ? undefined

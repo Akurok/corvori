@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { RotateCcwIcon } from 'lucide-react'
+import { RotateCcwIcon } from '@/components/ui/icons'
 import { type ReactNode, useId } from 'react'
 
 import { HelpButton } from './help'

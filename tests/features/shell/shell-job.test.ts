@@ -1,18 +1,10 @@
 /// <reference types="bun-types" />
-import {
-  executeShellJob,
-  executeShellOutput,
-  killShell,
-  resumeShellJob,
-  shellFailure,
-  shellHistoryTools,
-  shellToModelOutput,
-} from '@cv/convex/model/tool/shell'
+import { executeShellJob, executeShellOutput, killShell, resumeShellJob, shellFailure, shellHistoryTools, shellToModelOutput } from '@cv/convex/model/tool/shell'
 import { stripTerminalCodes } from '@cv/core/shell/ansi'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { describe, expect, test } from 'bun:test'
-import { collect, context, fast, mockSidecar } from '~/tests/helpers/shell-job'
 import type { SseEvent } from '~/tests/helpers/shell-job'
+import { collect, context, fast, mockSidecar } from '~/tests/helpers/shell-job'
 import { pageSidecar } from '~/tests/helpers/shell-page'
 
 describe('executeShellJob', () => {
@@ -218,7 +210,7 @@ describe('executeShellJob', () => {
       return { ok: true } as T
     }
     // eslint-disable-next-line require-yield
-    const openStream = async function* (): AsyncGenerator<SseEvent> {
+    const openStream = async function*(): AsyncGenerator<SseEvent> {
       throw new Error('connection refused')
     }
 
@@ -239,7 +231,7 @@ describe('executeShellJob', () => {
       return { ok: true } as T
     }
     // eslint-disable-next-line require-yield
-    const openStream = async function* (): AsyncGenerator<SseEvent> {
+    const openStream = async function*(): AsyncGenerator<SseEvent> {
       throw new Error('Job not found for this session')
     }
 
@@ -378,11 +370,13 @@ describe('model output mapping', () => {
     })
   })
 
-  test('identifies a sandboxed failure when no retry is available', () => {
+  test('identifies a sandboxed failure without a policy explanation', () => {
     const result = shellToModelOutput({
       output: { ...output, sandboxed: true, exitCode: 1, text: 'failed' },
     })
-    expect(result.value).toBe('Sandbox restrictions applied to this job.\nfailed')
+    expect(result.value).toBe(
+      'Job job-1: done; exit code 1; sandboxed.\nfailed',
+    )
   })
 
   test('summarizes preliminary running outputs', () => {

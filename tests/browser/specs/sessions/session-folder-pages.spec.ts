@@ -302,6 +302,40 @@ test('empty chat keeps the previous welcome inactive until the selected folder l
   await expect(chat.getByText(genericLabel, { exact: true })).toBeVisible()
 })
 
+test('empty chat keeps the same draft when selecting or clearing a workspace', async ({ page }) => {
+  await page.goto('/?fixture=session-folders&emptyChat')
+  const chat = page.getByTestId('empty-chat')
+  const editor = chat.locator('[data-slot="editor"]')
+  const picker = chat.getByRole('combobox', { name: 'Session folder' })
+  const attachment = chat.getByRole('button', { name: 'Remove file notes.txt' })
+
+  await editor.fill('Start anywhere')
+  await chat.locator('input[name="attachment"]').setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Draft attachment'),
+  })
+  await expect(attachment).toBeVisible()
+
+  await picker.click()
+  await page.getByRole('option', { name: 'Portfolio', exact: true }).click()
+  await expect(picker).toHaveText('Portfolio')
+  await expect(editor).toHaveText('Start anywhere')
+  await expect(attachment).toBeVisible()
+
+  await editor.fill('Continue in any workspace')
+  await picker.click()
+  await page.getByRole('option', { name: 'Corvori', exact: true }).click()
+  await expect(picker).toHaveText('Corvori')
+  await expect(editor).toHaveText('Continue in any workspace')
+  await expect(attachment).toBeVisible()
+
+  await chat.getByRole('button', { name: 'Clear session folder' }).click()
+  await expect(picker).toHaveText('No folder')
+  await expect(editor).toHaveText('Continue in any workspace')
+  await expect(attachment).toBeVisible()
+})
+
 test('composer picker displays the chosen folder while its details load', async ({
   page,
 }) => {

@@ -70,12 +70,6 @@ jobs:
           bun-version: ${{ steps.pins.outputs.bun }}
       - run: bun install --frozen-lockfile
       - run: bun run tests shell
-      - name: Verify the Docker fallback with a projected workspace
-        env:
-          CORVORI_DOCKER_TEST_IMAGE: docker.io/library/node:24.22.3-bookworm
-        run: |
-          docker pull "$CORVORI_DOCKER_TEST_IMAGE"
-          bun --no-env-file test --path-ignore-patterns '**/browser/**' tests/features/shell/docker-sandbox.test.ts
       - run: bun --no-env-file test --path-ignore-patterns '**/browser/**' ./tests/features/editor/evaluation-worker.test.ts
 
   release-packaging:

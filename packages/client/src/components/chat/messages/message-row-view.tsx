@@ -1,49 +1,36 @@
 import { CodeAppearanceContext } from '@/components/markdown/code-appearance'
-import {
-  useActiveSession,
-  useAttachmentIds,
-  useChatMessage,
-  useIsMessageStreaming,
-  useMessageAppearance,
-  useUserProfile,
-} from '@/hooks/chat'
+import { useActiveSession, useAttachmentIds, useChatMessage, useIsMessageStreaming, useMessageAppearance, useUserProfile } from '@/hooks/chat'
 import { useAuthorProfile } from '@/hooks/chat/author-profile'
-import { useIsAwaitingVisibleContinuation } from '@/hooks/chat/messages'
-import {
-  canMutateMessage,
-  extractTextFromMessage,
-  isEditableMessage,
-  messageStructureSignature,
-  useScopedAppearance,
-} from '@/lib/chat'
 import type { MessageRecord, PartMetadata } from '@/lib/chat'
+import { canMutateMessage, extractTextFromMessage, isEditableMessage, messageStructureSignature, useScopedAppearance } from '@/lib/chat'
 import type { PartGroup } from '@/lib/chat/parts'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import { messageDisplayRole } from '@/lib/chat/sender-groups'
-import { cn, formatDuration, isTouchDevice } from '@/lib/utils'
+import { isTextUIPart } from '@/lib/chat/ui-parts'
+import { cn, isTouchDevice } from '@/lib/utils'
+import { replyQuotesFor } from '@cv/core/reply-quote'
 import { toDisplayName } from '@cv/core/utils/names'
-import { type UIMessage, isReasoningUIPart, isTextUIPart } from 'ai'
+import type { UIMessage } from 'ai'
 import { memo, useContext, useMemo, useRef } from 'react'
 
 import { ChangesSummary } from './changes/changes-summary'
 import { ContextDivider } from './context-divider'
 import { MessageContextMenu } from './context-menu/message-context-menu'
-import { ErrorBlock } from './error-block'
 import { GrowOnly } from './grow-only'
+import { useHeaderThoughts } from './header-thoughts'
 import { HiddenChip } from './hidden-chip'
+import { LivePlanBlock } from './live-plan-block'
 import { MessageContext } from './message-context'
+import { MessageFooter } from './message-footer'
 import { MessageHeader } from './message-header'
-import {
-  highlightTargetForRow,
-  useMessageHighlightRef,
-} from './message-highlight-context'
+import { highlightTargetForRow, useMessageHighlightRef } from './message-highlight-context'
 import { VirtualizedRowsContext } from './message-list/message-list-context'
-import { MessageVersionSwitcher } from './message-version-switcher'
 import { NoteGroupBlock } from './note-group-block'
 import { PresenceNotice } from './presence-notice'
 import { ReasoningHeader } from './reasoning-header'
 import { RenderGroup } from './render-group'
-import { ReplyQuoteCard } from './reply-quote'
+import { MessageReplyReferences } from './reply-references'
+import { SummaryWithReasoning } from './summary-block'
 import { WorkBlock } from './work-block'
 
 export type MessageRowViewProps = {
@@ -53,11 +40,7 @@ export type MessageRowViewProps = {
 export const MessageRowView = memo(function MessageRowView({
   row,
 }: MessageRowViewProps) {
-  const { message, messageMeta, partMeta } = useChatMessage(
-    row.kind === 'header'
-      ? (row.reasoning?.messageId ?? row.messageId)
-      : row.messageId,
-  )
+  const { message, messageMeta, partMeta } = useChatMessage(row.messageId)
 
   if (!message) return null
 
@@ -77,50 +60,67 @@ export const MessageRowView = memo(function MessageRowView({
     return <PresenceNotice message={message} record={messageMeta} />
   }
 
-  const group =
-    row.kind === 'group'
-      ? segmentGroupsFor(message, messageMeta).find(
-          (slice) => slice.segmentIndex === row.segmentIndex,
-        )?.groups[row.groupIndex]
-      : undefined
+  const group = row.kind === 'group'
+    ? segmentGroupsFor(message, messageMeta).find(
+      (slice) => slice.segmentIndex === row.segmentIndex,
+    )?.groups[row.groupIndex]
+    : undefined
 
   return (
     <RowShell
       message={message}
       messageMeta={messageMeta}
       row={row}
-      naturalHeight={group?.type === 'files'}
+      naturalHeight={group?.type === 'files'
+        || row.kind === 'plan'
+        || row.kind === 'changes'}
     >
-      {row.kind === 'context-reset' ? (
-        <ContextResetRow messageId={message.id} />
-      ) : row.kind === 'header' ? (
-        <HeaderRow row={row} message={message} messageMeta={messageMeta} />
-      ) : row.kind === 'reply' ? (
-        messageMeta?.replyTo && (
-          <ReplyQuoteCard messageId={message.id} quote={messageMeta.replyTo} />
+      {row.kind === 'context-reset'
+        ? <ContextResetRow messageId={message.id} />
+        : row.kind === 'header'
+        ? <HeaderRow row={row} message={message} messageMeta={messageMeta} />
+        : row.kind === 'reply'
+        ? (
+          <MessageReplyReferences
+            messageId={message.id}
+            quotes={replyQuotesFor(messageMeta)}
+          />
         )
-      ) : row.kind === 'group' ? (
-        <GroupRow
-          row={row}
-          group={group}
-          message={message}
-          messageMeta={messageMeta}
-          partMeta={partMeta}
-        />
-      ) : row.kind === 'work' ? (
-        <WorkBlock
-          row={row}
-          message={message}
-          record={messageMeta}
-          toolErrors={partMeta?.toolErrors}
-        />
-      ) : row.kind === 'footer' && !row.summary ? (
-        <FooterRow
-          duration={row.duration}
-          message={message}
-          messageMeta={messageMeta}
-        />
-      ) : null}
+        : row.kind === 'plan'
+        ? (
+          <LivePlanBlock
+            id={row.presentationId}
+            row={row}
+            message={message}
+            record={messageMeta}
+          />
+        )
+        : row.kind === 'group'
+        ? (
+          <GroupRow
+            row={row}
+            group={group}
+            message={message}
+            messageMeta={messageMeta}
+            partMeta={partMeta}
+          />
+        )
+        : row.kind === 'work'
+        ? (
+          <WorkBlock
+            row={row}
+            message={message}
+            record={messageMeta}
+            toolErrors={partMeta?.toolErrors}
+          />
+        )
+        : row.kind === 'changes'
+        ? <ChangesRow message={message} messageMeta={messageMeta} />
+        : row.kind === 'footer' && row.summary && row.reasoning
+        ? <SummaryWithReasoning row={row} message={message} />
+        : row.kind === 'footer' && !row.summary
+        ? <MessageFooter row={row} message={message} messageMeta={messageMeta} />
+        : null}
     </RowShell>
   )
 })
@@ -131,11 +131,11 @@ function ContextResetRow({ messageId }: { messageId: string }) {
   return (
     <div
       ref={ref}
-      data-slot="context-reset"
+      data-slot='context-reset'
       data-message-id={messageId}
-      className="chat-transcript-full-width"
+      className='chat-transcript-full-width'
     >
-      <ContextDivider label="Context reset" />
+      <ContextDivider label='Context reset' />
     </div>
   )
 }
@@ -172,11 +172,17 @@ function RowShell({
   let growKey
   switch (row.kind) {
     case 'group':
-      growKey = `${messageMeta?.selectedVersion}:${isStreaming}:${structureSig}:${row.promotedToolCallIds?.join() ?? ''}`
+      growKey = `${messageMeta?.selectedVersion}:${isStreaming}:${structureSig}:${
+        row.promotedToolCallIds?.join() ?? ''
+      }`
       break
-    case 'header':
-      growKey = `${messageMeta?.selectedVersion}:${row.reasoning?.messageId}:${row.reasoning?.segmentIndex}:${row.reasoning?.groupIndex}`
+    case 'header': {
+      const latest = row.reasoning?.at(-1)
+      growKey = `${messageMeta?.selectedVersion}:${
+        row.reasoning?.length ?? 0
+      }:${latest?.messageId}:${latest?.segmentIndex}:${latest?.groupIndex}`
       break
+    }
     default:
       growKey = messageMeta?.selectedVersion
   }
@@ -195,8 +201,8 @@ function RowShell({
   )
 
   const messageCtx = useMemo(
-    () => ({ id: message.id, canEdit, content }),
-    [message.id, canEdit, content],
+    () => ({ id: message.id, canEdit, canMutate, content }),
+    [message.id, canEdit, canMutate, content],
   )
 
   const role = messageDisplayRole(message, messageMeta)
@@ -205,54 +211,59 @@ function RowShell({
 
   const roleClass = role === 'user' ? 'user' : role === 'system' ? 'sys' : 'ai'
 
-  const inner = (
-    <MessageContextMenu
-      message={message}
-      record={messageMeta}
-      row={row}
-      canMutate={canMutate}
+  const contentRow = (
+    <div
+      ref={headerWidthRef}
+      data-slot='message-row'
+      data-role={role}
+      data-message-id={message.id}
+      className={cn(
+        'relative z-10 flex min-w-0 flex-col items-start',
+        row.kind === 'header' ? 'chat-message-header-row' : 'w-full',
+        // Keep long presses from selecting transcript text on mobile
+        isTouchDevice() && 'select-none',
+        roleClass,
+      )}
     >
-      <div
-        ref={headerWidthRef}
-        data-slot="message-row"
-        data-role={role}
-        data-message-id={message.id}
-        className={cn(
-          'relative z-10 flex min-w-0 flex-col items-start',
-          row.kind === 'header' ? 'chat-message-header-row' : 'w-full',
-          // Keep long presses from selecting transcript text on mobile
-          isTouchDevice() && 'select-none',
-          roleClass,
-        )}
-      >
-        {row.kind === 'footer' || naturalHeight ? (
-          children
-        ) : (
+      {row.kind === 'footer' || naturalHeight
+        ? children
+        : (
           <GrowOnly growKey={growKey} widthRef={headerWidthRef}>
             {children}
           </GrowOnly>
         )}
-      </div>
-    </MessageContextMenu>
-  )
-
-  const scoped = appearanceClass ? (
-    <div data-slot="appearance-scope" className={appearanceClass}>
-      {inner}
     </div>
-  ) : (
-    inner
   )
+  const inner = row.kind === 'plan' || row.kind === 'header'
+    ? contentRow
+    : (
+      <MessageContextMenu
+        message={message}
+        record={messageMeta}
+        row={row}
+        canMutate={canMutate}
+      >
+        {contentRow}
+      </MessageContextMenu>
+    )
+
+  const scoped = appearanceClass
+    ? (
+      <div data-slot='appearance-scope' className={appearanceClass}>
+        {inner}
+      </div>
+    )
+    : inner
 
   return (
     <MessageContext.Provider value={messageCtx}>
-      {code ? (
-        <CodeAppearanceContext.Provider value={code}>
-          {scoped}
-        </CodeAppearanceContext.Provider>
-      ) : (
-        scoped
-      )}
+      {code
+        ? (
+          <CodeAppearanceContext.Provider value={code}>
+            {scoped}
+          </CodeAppearanceContext.Provider>
+        )
+        : scoped}
     </MessageContext.Provider>
   )
 }
@@ -264,77 +275,63 @@ type HeaderRowProps = {
 }
 
 function HeaderRow({ row, message, messageMeta }: HeaderRowProps) {
-  const highlightRef = useMessageHighlightRef(message.id)
   const { showBackgrounds } = useContext(VirtualizedRowsContext)
-  const avatarHighlightRef = showBackgrounds ? undefined : highlightRef
+  const highlightRef = useMessageHighlightRef(message.id)
+  const avatarHighlightRef = useMessageHighlightRef(
+    showBackgrounds ? null : message.id,
+  )
   const role = messageDisplayRole(message, messageMeta)
+  const timestamp = messageMeta?._creationTime
 
-  const reasoning = useReasoningHeader(message, messageMeta, row.reasoning)
-  const profile = useAuthorProfile(role === 'system' ? undefined : messageMeta?.sender) // prettier-ignore
+  const thoughts = useHeaderThoughts(row.reasoning)
+  const authorProfile = useAuthorProfile(
+    role === 'system' ? undefined : messageMeta?.sender,
+  ) // prettier-ignore
 
   const sender = {
     name: toDisplayName(
       role === 'system' ? undefined : messageMeta?.senderName,
-      role === 'system'
-        ? 'System'
-        : role === 'assistant'
-          ? 'Assistant'
-          : 'User',
+      role === 'system' ? 'System' : undefined,
     ),
-    avatarId: profile?.avatarId,
+    avatarId: authorProfile?.avatarId,
   }
 
   return (
     <div
       ref={highlightRef}
-      data-slot="message-highlight-target"
-      className="w-fit max-w-full min-w-0"
-    >
-      {reasoning ? (
-        <ReasoningHeader
-          sender={sender}
-          role={role}
-          avatarRef={avatarHighlightRef}
-          openKey={`${row.messageId}:v${messageMeta?.selectedVersion ?? 1}:header-reasoning`}
-          part={reasoning.part}
-          messageId={message.id}
-          segmentIndex={reasoning.segmentIndex}
-          groupIndex={reasoning.groupIndex}
-        />
-      ) : (
-        <MessageHeader
-          sender={sender}
-          role={role}
-          avatarRef={avatarHighlightRef}
-          gutter
-        />
+      data-slot='message-highlight-target'
+      className={cn(
+        'max-w-full min-w-0',
+        thoughts.length > 0 ? 'w-full' : 'w-fit',
       )}
+    >
+      {thoughts.length > 0
+        ? (
+          <ReasoningHeader
+            sender={sender}
+            role={role}
+            avatarRef={avatarHighlightRef}
+            recalledMemories={messageMeta?.metadata?.recalledMemories}
+            timestamp={timestamp}
+            openKey={`${row.messageId}:v${
+              messageMeta?.selectedVersion ?? 1
+            }:header-reasoning`}
+            row={row}
+            thoughts={thoughts}
+          />
+        )
+        : (
+          <MessageHeader
+            sender={sender}
+            role={role}
+            avatarRef={avatarHighlightRef}
+            recalledMemories={messageMeta?.metadata?.recalledMemories}
+            timestamp={timestamp}
+            gutter
+          />
+        )}
     </div>
   )
-}
-
-function useReasoningHeader(
-  message: UIMessage,
-  messageMeta: MessageRecord | undefined,
-  address: Extract<MessageRow, { kind: 'header' }>['reasoning'],
-) {
-  return useMemo(() => {
-    if (!address) return null
-
-    const slice = segmentGroupsFor(message, messageMeta).find(
-      (slice) => slice.segmentIndex === address.segmentIndex,
-    )
-    const group = slice?.groups[address.groupIndex]
-
-    if (group?.type !== 'single' || !isReasoningUIPart(group.part)) {
-      return null
-    }
-    return {
-      part: group.part,
-      segmentIndex: address.segmentIndex,
-      groupIndex: address.groupIndex,
-    }
-  }, [message, messageMeta, address])
 }
 
 type GroupRowProps = {
@@ -365,112 +362,68 @@ function GroupRow({
   if (!group) return null
 
   const inWorkGroup = Boolean(row.workId && !row.promotedToolCallIds)
-  const isFullWidth =
-    row.summary && group.type === 'single' && isTextUIPart(group.part)
+  const isFullWidth = row.summary && group.type === 'single' && isTextUIPart(group.part)
 
   return (
     <div
-      data-slot="message-group"
+      data-slot='message-group'
       className={cn(
         'w-full max-w-full wrap-break-word',
-        inWorkGroup && 'pl-(--message-group-inset)',
+        inWorkGroup && 'pl-(--work-row-inset)',
       )}
     >
       <div
         ref={highlightRef}
-        data-slot="message-highlight-target"
+        data-slot='message-highlight-target'
         className={cn(
           'min-w-0',
           isFullWidth ? 'chat-transcript-full-width' : 'w-full',
         )}
       >
-        <RenderGroup
-          message={message}
-          type={messageMeta?.type}
-          group={
-            row.promotedToolCallIds && group.type === 'tools'
-              ? {
+        {row.summary && row.reasoning
+          ? <SummaryWithReasoning row={row} message={message} />
+          : (
+            <RenderGroup
+              message={message}
+              type={messageMeta?.type}
+              group={row.promotedToolCallIds && group.type === 'tools'
+                ? {
                   ...group,
                   parts: group.parts.filter((part) =>
-                    row.promotedToolCallIds!.includes(part.toolCallId),
+                    row.promotedToolCallIds!.includes(part.toolCallId)
                   ),
                 }
-              : group
-          }
-          segmentIndex={row.segmentIndex}
-          linkPreviews={segment?.linkPreviews}
-          groupIndex={row.groupIndex}
-          inWorkGroup={inWorkGroup}
-          version={messageMeta?.selectedVersion ?? 1}
-          attachmentIds={attachmentIds}
-          partMeta={partMeta}
-        />
+                : group}
+              segmentIndex={row.segmentIndex}
+              linkPreviews={segment?.linkPreviews}
+              attachmentIds={attachmentIds}
+              partMeta={partMeta}
+            />
+          )}
       </div>
     </div>
   )
 }
 
-type FooterRowProps = {
-  duration?: number
+function ChangesRow({
+  message,
+  messageMeta,
+}: {
   message: UIMessage
   messageMeta?: MessageRecord
-}
-
-function FooterRow({ duration, message, messageMeta }: FooterRowProps) {
+}) {
   const highlightRef = useMessageHighlightRef(message.id)
   const isStreaming = useIsMessageStreaming(message.id)
-  const awaitingContinuation = useIsAwaitingVisibleContinuation(message.id)
-
-  const showDuration =
-    duration !== undefined && !isStreaming && !awaitingContinuation
-
-  const error = messageMeta?.metadata?.error
-
-  const versionCount = messageMeta?.versionCount ?? 1
-  const selectedVersion = messageMeta?.selectedVersion ?? 1
-  const showSwitcher = versionCount > 1
-
-  const showChanges = messageMeta?.hasChanges && !isStreaming
-
-  if (!error && !showDuration && !showSwitcher && !showChanges) {
-    return null
-  }
+  if (isStreaming || !messageMeta?.hasChanges) return null
+  const selectedVersion = messageMeta.selectedVersion ?? 1
 
   return (
-    <div
-      ref={highlightRef}
-      data-slow="message-footer"
-      className="flex w-full flex-col empty:hidden"
-    >
-      {error && (
-        <div className="px-4 pt-3">
-          <ErrorBlock messageId={message.id} error={error} />
-        </div>
-      )}
-      {showChanges && (
-        <ChangesSummary
-          key={`${message.id}:${selectedVersion}`}
-          messageId={message.id}
-          version={selectedVersion}
-        />
-      )}
-      {(showSwitcher || showDuration) && (
-        <div className="flex items-center gap-3 pt-4">
-          {showSwitcher && (
-            <MessageVersionSwitcher
-              messageId={message.id}
-              selectedVersion={selectedVersion}
-              versionCount={versionCount}
-              disabled={isStreaming}
-            />
-          )}
-          {showDuration && (
-            <span className="text-muted-foreground/80 text-sm tabular-nums">
-              Worked for {formatDuration(duration)}
-            </span>
-          )}
-        </div>
-      )}
+    <div ref={highlightRef} className='w-full min-w-0'>
+      <ChangesSummary
+        key={`${message.id}:${selectedVersion}`}
+        messageId={message.id}
+        version={selectedVersion}
+      />
     </div>
   )
 }

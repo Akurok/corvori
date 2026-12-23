@@ -1,5 +1,6 @@
 import { useEditorDraft } from '@/lib/chat/editor-draft-store'
 import type { EditorDocumentHandle } from '@/lib/tiptap/handle'
+import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import type { JSONContent } from '@tiptap/core'
 import type { RefObject } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -90,7 +91,7 @@ export function usePromptDraft<T extends WithContent>({
         baseline.current = restored.baseline
         reset({ ...initial(), content: restored.baseline })
       }
-      setDoc(restored.doc)
+      setDoc(normalizeParagraphLines(restored.doc))
       reset(restored.values, { keepDefaultValues: true })
     })
   }, [key, draft, reset, initial])
@@ -98,13 +99,13 @@ export function usePromptDraft<T extends WithContent>({
   const watched = useWatch({ control })
   useEffect(() => {
     if (!isDirty) return draft.clearUnchanged()
-    const snapshot = {
+    const readSnapshot = (): PromptDraftValue<T> => ({
       values: watched as T,
       doc: content.current?.read(),
       baseline: baseline.current,
-    }
-    if (saveImmediately) draft.flush(snapshot)
-    else draft.save(snapshot)
+    })
+    if (saveImmediately) draft.flush(readSnapshot())
+    else draft.save(readSnapshot)
   }, [watched, isDirty, draft, content, saveImmediately])
 
   useEffect(() => {

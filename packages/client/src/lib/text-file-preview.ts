@@ -1,3 +1,4 @@
+import { normalizeBrowserUrl } from '@/lib/auth/site-url'
 import { readUtf8Range } from '@cv/core/attachments'
 
 export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024
@@ -14,10 +15,9 @@ export async function* readAttachmentTextPreview(
   source: string | File,
   signal: AbortSignal,
 ): AsyncGenerator<TextPreview, void> {
-  const stream =
-    typeof source === 'string'
-      ? (await fetchAttachment(source, signal)).body
-      : source.stream()
+  const stream = typeof source === 'string'
+    ? (await fetchAttachment(source, signal)).body
+    : source.stream()
   if (!stream) {
     yield { text: '', shownBytes: 0, truncated: false }
     return
@@ -113,9 +113,10 @@ export async function readTextPreview(
 }
 
 async function fetchAttachment(url: string, signal: AbortSignal) {
-  const response = await fetch(url, { signal })
-  if (!response.ok)
+  const response = await fetch(normalizeBrowserUrl(url) ?? url, { signal })
+  if (!response.ok) {
     throw new Error(`Failed to load attachment (${response.status})`)
+  }
   return response
 }
 

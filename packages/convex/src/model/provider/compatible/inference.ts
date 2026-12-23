@@ -1,8 +1,10 @@
 import { error } from '@cv/convex/errors'
+import { compatibleBasePath } from '@cv/core/compatible-endpoint'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 
 import type { InferenceAdapter } from '../inferenceTypes'
 import { withOpenAICacheUsage } from '../openai/cacheUsage'
+import { withCompatibleResponsesMedia } from './responsesMedia'
 
 export function usesCompatibleResponses(providerId: string, baseURL?: string) {
   return providerId === OPENAI_COMPATIBLE_PROVIDER_KEY
@@ -22,7 +24,7 @@ export const create: InferenceAdapter = async ({
 }) => {
   if (!baseURL) error('Provider URL not specified.')
   const responses = usesCompatibleResponses(providerId, baseURL)
-  const normalized = endpointPath(baseURL).replace(/\/(responses|chat\/completions)$/, '')
+  const normalized = compatibleBasePath(baseURL)
   if (providerId === OPENAI_COMPATIBLE_PROVIDER_KEY && !responses) {
     const { createOpenAICompatible } = await import('@ai-sdk/openai-compatible')
     const client = createOpenAICompatible({
@@ -42,7 +44,8 @@ export const create: InferenceAdapter = async ({
     apiKey,
     fetch: requestFetch,
   })
-  return withOpenAICacheUsage(
-    responses ? client.responses(modelId) : client.chat(modelId),
-  )
+  const model = responses
+    ? await withCompatibleResponsesMedia(client.responses(modelId))
+    : client.chat(modelId)
+  return withOpenAICacheUsage(model)
 }

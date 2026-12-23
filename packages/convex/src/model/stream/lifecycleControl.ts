@@ -7,6 +7,7 @@ import type {
   StreamExecutionArgs,
 } from '../../validators/streams'
 import { releaseForSession } from '../shell/jobs'
+import { childSessions } from '../subagent/children'
 import { scheduleStream } from './execution'
 import { ownsExecution } from './execution'
 import { honorSoftStop, stopExecution } from './stop'
@@ -48,10 +49,7 @@ export async function stopChildSessions(
   ctx: MutationCtx,
   sessionId: Id<'sessions'>,
 ) {
-  const children = await ctx.db
-    .query('sessions')
-    .withIndex('by_parentSessionId', (q) => q.eq('parent.sessionId', sessionId))
-    .collect()
+  const children = await childSessions(ctx, sessionId)
 
   for (const child of children) {
     // All child reports are suppressed as well

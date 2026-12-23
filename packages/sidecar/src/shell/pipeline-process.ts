@@ -62,10 +62,16 @@ function connect(
   source.pipe(sink)
 }
 
+type PipelineOptions = {
+  onStageExit: (index: number, code: number | null) => void
+  onPipeClosed: (producer: number) => void
+}
+
 /** Relay raw bytes between independently launched processes as a single job. */
 export async function spawnPipeline(
   stages: ShellLaunch[],
   boundaryFailure?: number,
+  options?: PipelineOptions,
 ): Promise<ShellJobProcess> {
   const children: ReturnType<typeof observeChild>[] = []
   const kill = () => children.forEach((stage) => stage.kill())
@@ -91,7 +97,10 @@ export async function spawnPipeline(
         // Select-Object -First stops the upstream PowerShell pipeline, including native children.
         connect(previous.child.stdout, child.stdin!, writing => {
           if (boundaryFailure !== undefined) previous.kill()
-          else if (writing) previous.brokenPipe()
+          else if (writing) {
+            options?.onPipeClosed(index - 1)
+            previous.brokenPipe()
+          }
         })
       }
       output.read(child.stderr)
@@ -120,9 +129,10 @@ export async function spawnPipeline(
     kill,
     onData: output.listen,
     onExit: (callback) =>
-      void exit.then((codes) =>
+      void exit.then((codes) => {
+        codes.forEach((code, index) => options?.onStageExit(index, code))
         callback(failedBoundary ? boundaryFailure! : codes.at(-1) ?? null)
-      ),
+      }),
   }
 }
 
@@ -130,13 +140,16 @@ function pipelineOutput() {
   let pending = ''
   let listener: ((chunk: string) => void) | undefined
 
+  function append(text: string) {
+    const chunk = text.replace(BARE_LINE_FEED_PATTERN, '\r\n')
+    if (listener) listener(chunk)
+    else pending += chunk
+  }
+
   return {
+    append,
     read(stream: Readable) {
-      stream.setEncoding('utf8').on('data', (text: string) => {
-        const chunk = text.replace(BARE_LINE_FEED_PATTERN, '\r\n')
-        if (listener) listener(chunk)
-        else pending += chunk
-      })
+      stream.setEncoding('utf8').on('data', append)
       stream.on('error', () => {})
     },
     listen(callback: (chunk: string) => void) {
@@ -144,5 +157,83 @@ function pipelineOutput() {
       if (pending) callback(pending)
       pending = ''
     },
+  }
+}
+
+type SequenceOptions = {
+  signal?: AbortSignal
+  trackStage?: (pid: number) => Promise<void>
+  onStageExit: (index: number, code: number | null) => void
+}
+
+/** Run each stage only after its predecessor exits successfully. */
+export async function spawnSequence(
+  stages: (() => Promise<ShellLaunch>)[],
+  { signal, trackStage, onStageExit }: SequenceOptions,
+): Promise<ShellJobProcess> {
+  const output = pipelineOutput()
+  const pids: number[] = []
+  let stopped = false
+
+  function start(launch: ShellLaunch) {
+    const child = spawnPreparedShellPipes(launch, 'ignore')
+    const process = observeChild(child)
+    if (child.pid) pids.push(child.pid)
+    output.read(child.stdout)
+    output.read(child.stderr)
+    return process
+  }
+
+  const first = await stages[0]!()
+  signal?.throwIfAborted()
+  let current = start(first)
+  const failed = await current.started
+  if (failed) {
+    await current.exit
+    throw failed
+  }
+
+  const exit = run()
+  async function run() {
+    try {
+      for (const [index, prepare] of stages.entries()) {
+        if (index > 0) {
+          if (stopped) return null
+          const launch = await prepare()
+          if (stopped) return null
+          current = start(launch)
+          const failed = await current.started
+          if (failed) throw failed
+          if (current.child.pid) await trackStage?.(current.child.pid)
+        }
+
+        const code = await current.exit
+        if (stopped) return null
+        onStageExit(index, code)
+        if (code !== 0) return code
+      }
+      return 0
+    } catch (error) {
+      current.kill()
+      await current.exit
+      if (stopped) return null
+      const detail = error instanceof Error ? error.message : 'Unknown error'
+      output.append(`\nCould not start the next shell command: ${detail}\n`)
+      return 1
+    }
+  }
+
+  return {
+    mode: 'pipe',
+    pid: pids[0],
+    pids,
+    write: () => {},
+    resize: () => {},
+    kill: () => {
+      stopped = true
+      current.kill()
+    },
+    onData: output.listen,
+    onExit: (callback) => void exit.then(callback),
   }
 }

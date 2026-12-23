@@ -44,10 +44,15 @@ export function shellLaunchRequest(
     allowedPaths: context.allowedPaths,
     background: shellWaitSeconds(input.wait) === 0,
     ...(options.readOnlyWorkspace && { readOnlyWorkspace: true }),
+    ...(options.sandbox && {
+      allowSandboxNetworkAccess: context.allowSandboxNetworkAccess,
+    }),
     ...(options.mixedPipelinePrefixes && {
       mixedPipelinePrefixes: options.mixedPipelinePrefixes,
     }),
-    ...(options.retry && { retry: options.retry }),
+    ...(options.trackShellStages && { trackShellStages: true }),
+    ...(options.sensitivePaths && { sensitivePaths: options.sensitivePaths }),
+    ...(options.hostReview && { hostReview: options.hostReview }),
     shell: context.shell,
     allowInteractiveShells: context.allowInteractiveShells ?? false,
   }

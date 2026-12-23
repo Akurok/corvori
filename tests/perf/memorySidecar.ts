@@ -1,7 +1,7 @@
 import type { ChangePublication } from '@cv/core/types/changes'
 import { strict as assert } from 'node:assert'
 import { mkdir, realpath, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { projectRoot } from '~/scripts/runner/config'
 import { resolveNodeBinary, sidecarBuildEntry } from '~/scripts/sidecar'
 
@@ -19,7 +19,7 @@ export async function withMemorySidecar<T>(
     [process.execPath, '--no-env-file', 'scripts/sidecar.ts', '--build-only'],
     {
       cwd: projectRoot,
-      env: { ...deployment.env, CHAT_DATA_DIR: deployment.dir },
+      env: { ...deployment.env, CORVORI_BUILD_ROOT: deployment.dir },
       stderr: 'inherit',
       signal: AbortSignal.timeout(60_000),
     },
@@ -34,12 +34,14 @@ export async function withMemorySidecar<T>(
   await binding.stop(true)
   const url = `http://127.0.0.1:${port}`
   const secret = crypto.randomUUID()
+  const entry = sidecarBuildEntry(deployment.dir)
   const sidecar = Bun.spawn(
-    [resolveNodeBinary(), sidecarBuildEntry(deployment.dir)],
+    [resolveNodeBinary(), entry],
     {
       cwd: deployment.dir,
       env: {
         ...deployment.env,
+        CORVORI_WORKER_DIR: dirname(entry),
         CHAT_SIDECAR_DATA_DIR: join(deployment.dir, 'sidecar'),
         MCP_PORT: String(port),
         SIDECAR_SECRET: secret,

@@ -101,6 +101,9 @@
   --color-shiki-cyan: var(--shiki-cyan);
   --color-shiki-pink: var(--shiki-pink);
 
+  /* Terminal variables */
+  --color-terminal-bg: var(--terminal-bg);
+
   --scrollbar: var(--base-ring);
 
   --color-chart-1: var(--chart-1);
@@ -395,4 +398,9 @@
   --shiki-purple: color-mix(in oklch, #d0bcff, var(--primary) var(--harmony));
   --shiki-cyan: color-mix(in oklch, #4fd8eb, var(--primary) var(--harmony));
   --shiki-pink: color-mix(in oklch, #ffd9e3, var(--primary) var(--harmony));
+}
+
+:root,
+.dark {
+  --terminal-bg: var(--surface-container);
 }

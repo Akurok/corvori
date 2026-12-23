@@ -61,20 +61,20 @@ export function getEditorDraft<T>(userId: string, key: string): T | undefined {
 
 export function setEditorDraft<T>(userId: string, key: string, value: T): void {
   const entry: Entry = { value, updatedAt: Date.now() }
-  store(userId).update((current) =>
-    boundedEntryPatch(current, key, entry, MAX_ENTRIES),
-  )
+  store(userId).update((current) => boundedEntryPatch(current, key, entry, MAX_ENTRIES))
 }
 
 export function clearEditorDraft(userId: string, key: string): void {
   store(userId).set({ [key]: undefined } as Partial<Drafts>)
 }
 
+type DraftSource<T> = T | (() => T)
+
 export type EditorDraft<T> = {
   /** Current persisted draft, or undefined when there is none. */
   read: () => T | undefined
-  /** Debounced autosave. */
-  save: (value: T) => void
+  /** Debounced autosave (accepts a lazy reader to defer serialization). */
+  save: (value: DraftSource<T>) => void
   /** Persist immediately, cancelling any pending autosave. */
   flush: (value: T) => void
   /** Drop the draft and cancel any pending autosave. */
@@ -97,10 +97,12 @@ export function useEditorDraft<T>(
   const restoreQueue = draftRestoreFor(userId)
   const debouncedSave = useMemo(
     () =>
-      debounce(
-        (id: string, value: unknown) => setEditorDraft(userId, id, value),
-        SAVE_DEBOUNCE_MS,
-      ),
+      debounce((id: string, source: unknown) => {
+        const value = typeof source === 'function'
+          ? (source as () => unknown)()
+          : source
+        setEditorDraft(userId, id, value)
+      }, SAVE_DEBOUNCE_MS),
     [userId],
   )
 

@@ -1,21 +1,12 @@
 import { useMessageList } from '@/components/chat/messages/message-list/message-list-context'
 import type { TerminalHandle } from '@/components/ui/terminal'
 import { getNavPaddingPx } from '@/hooks/nav-padding'
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-} from 'react'
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 
 import type { ComposerHandle } from './composer-editor'
 import { useMessageStore } from './messages'
 
-const handledJobs = new WeakMap<
-  ReturnType<typeof useMessageStore>,
-  Set<string>
->()
+const handledJobs = new WeakMap<ReturnType<typeof useMessageStore>, Set<string>>()
 
 /** Offers focus once when a waiting terminal is ready and on screen. */
 export function useShellFocus(
@@ -75,11 +66,11 @@ function canHandOffFocus(wrapper: HTMLElement) {
   if (!document.hasFocus()) return false
   const active = document.activeElement
   return (
-    active === document.body ||
-    wrapper.contains(active) ||
-    (active instanceof HTMLElement &&
-      active.isContentEditable &&
-      Boolean(active.closest('[data-slot="chat-box"]')))
+    active === document.body
+    || wrapper.contains(active)
+    || (active instanceof HTMLElement
+      && active.isContentEditable
+      && Boolean(active.closest('[data-slot="chat-box"]')))
   )
 }
 
@@ -88,6 +79,7 @@ type RestoreShellFocusOptions = {
   available: boolean
   dockVisible: boolean
   revealComposer: () => void
+  sessionId?: string
 }
 
 /** Restores focus after a terminal that owned focus has exited. */
@@ -96,8 +88,13 @@ export function useRestoreShellFocus({
   available,
   dockVisible,
   revealComposer,
+  sessionId,
 }: RestoreShellFocusOptions) {
   const pendingInput = useRef<HTMLElement | null>(null)
+
+  useLayoutEffect(() => {
+    pendingInput.current = null
+  }, [sessionId])
 
   useLayoutEffect(() => {
     const input = pendingInput.current

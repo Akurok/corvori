@@ -1,9 +1,8 @@
-import { ShikiWorker, type ShikiWorkerApi } from '@/workers'
 import type { WorkerApi } from '@/workers'
+import { ShikiWorker, type ShikiWorkerApi } from '@/workers'
 import { releaseProxy } from 'comlink'
 
 import { isClient } from '../utils'
-import { runDiffHighlighter, runHighlighter } from './core'
 import { StringCache } from './string-cache'
 
 let worker: WorkerApi<ShikiWorkerApi> | null = null
@@ -34,11 +33,10 @@ export async function highlight(code: string, lang: string = 'typescript') {
   const cached = cache.get(key)
   if (cached !== undefined) return cached
 
-  return runOnce(key, () =>
+  return runOnce(key, async () =>
     isClient
       ? getWorker().api.highlight(code, lang)
-      : runHighlighter(code, lang),
-  )
+      : (await import('./core')).runHighlighter(code, lang))
 }
 
 export async function highlightDiff(diff: string, lang?: string) {
@@ -46,11 +44,10 @@ export async function highlightDiff(diff: string, lang?: string) {
   const cached = cache.get(key)
   if (cached !== undefined) return cached
 
-  return runOnce(key, () =>
+  return runOnce(key, async () =>
     isClient
       ? getWorker().api.highlightDiff(diff, lang)
-      : runDiffHighlighter(diff, lang),
-  )
+      : (await import('./core')).runDiffHighlighter(diff, lang))
 }
 
 /** Opens a worker endpoint owned by a single text preview. */
@@ -59,7 +56,8 @@ export function openTextPreviewHighlighter(
   signal: AbortSignal,
 ) {
   let endpoint:
-    ReturnType<WorkerApi<ShikiWorkerApi>['api']['openTextPreview']> | undefined
+    | ReturnType<WorkerApi<ShikiWorkerApi>['api']['openTextPreview']>
+    | undefined
   let pending: Promise<string[]> | undefined
 
   signal.addEventListener(

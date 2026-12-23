@@ -1,4 +1,6 @@
-export const ROW_TRANSITION_MS = 200
+import { COLLAPSIBLE_DURATION_MS } from './collapsible-motion'
+
+export const ROW_TRANSITION_MS = COLLAPSIBLE_DURATION_MS
 export const MAX_COLLAPSED_ROW_HEIGHT = 1
 export type DetailWindow = { pixels: number; edge: 'start' | 'end' }
 export type RowTransition = {
@@ -97,8 +99,9 @@ export function createRowExpansionStore() {
     },
     /** Starts the reveal after visible children have mounted and been measured. */
     startOpening(id: string, expected: RowTransition) {
-      if (transitions.get(id) !== expected || expected.phase !== 'preparing')
+      if (transitions.get(id) !== expected || expected.phase !== 'preparing') {
         return
+      }
       const transition: RowTransition = { ...expected, phase: 'opening' }
       transitions = new Map(transitions)
       transitions.set(id, transition)

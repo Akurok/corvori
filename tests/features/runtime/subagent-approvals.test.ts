@@ -1,15 +1,15 @@
 /// <reference types="bun-types" />
 import { approveTool } from '@cv/convex/model/chat/approvals'
-import {
-  getApprovals,
-  setApprovalMode,
-  setApprovals,
-} from '@cv/convex/model/session/state'
+import { getPermissions } from '@cv/convex/model/session/sessionQueries'
+import { revokeApproval } from '@cv/convex/model/session/sessionSettings'
+import { getApprovals, setApprovalMode, setApprovals } from '@cv/convex/model/session/state'
 import { pendingApprovals } from '@cv/convex/model/subagent/approvals'
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
+import { executionApprovals } from '@cv/convex/model/tool/executionApprovals'
 import { createWriteFileTool } from '@cv/convex/model/tool/files'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, onTestFinished, test } from 'bun:test'
+import { startPathSidecar } from '~/tests/helpers/path-sidecar'
 import { fakeCtx } from '~/tests/setup/subagents'
 
 const parentId = 'parent' as never
@@ -92,6 +92,48 @@ function setup(
     sessionStates: [parentState, childState],
   })
 }
+
+describe('sensitive shell approvals', () => {
+  const cwd = '/tmp/shared'
+  const sensitivePaths = [cwd + '/fixture.key']
+  const review = { cwd, shell: 'bash', workspace: '[]', sensitivePaths }
+  const call = {
+    ...approval('shell'),
+    input: { ...approval('shell').input, cmd: 'cat fixture.key', cwd },
+    approvalSensitivePaths: sensitivePaths,
+    approvalPathStatus: 'forbidden',
+    approvalShellReview: review,
+  }
+  const answer = {
+    sessionId: parentId,
+    childSessionId: childId,
+    toolCallId: 'shell',
+    approvalId: 'approval_shell',
+    approved: true,
+  }
+
+  test('binds sensitive access to the exact approved call', async () => {
+    const { ctx, byId } = setup([call])
+    await approveTool(ctx, answer)
+    const stream = byId.get('child_stream')!
+    stream.state = { ...stream.state as object, phase: 'streaming' }
+    const policy = (input: unknown) => executionApprovals(ctx, {
+      streamId: 'child_stream' as never,
+      generation: 1,
+      call: { id: 'shell', name: 'shell', input },
+    })
+    expect((await policy(call.input)).shellAccess).toEqual(review)
+    expect((await policy({ ...call.input, cwd: '/other' })).shellAccess).toBeUndefined()
+    expect(await getApprovals(ctx, childId)).toEqual({ shell: ['git status'] })
+  })
+
+  test('cannot remember a sensitive review as a directory grant', async () => {
+    const { ctx, patches } = setup([call])
+    await expect(approveTool(ctx, { ...answer, remember: 'paths' }))
+      .rejects.toThrow('no longer available')
+    expect(patches).toEqual([])
+  })
+})
 
 describe('sub-agent approvals in the parent session', () => {
   test('lists pending child calls with identity and input for parent members', async () => {
@@ -206,6 +248,68 @@ describe('sub-agent approvals in the parent session', () => {
     ).rejects.toThrow('Forbidden')
   })
 
+  test('restricts revocation to admin session members', async () => {
+    const { ctx, patches } = setup()
+    const args = { sessionId: parentId, list: 'shell', value: 'git status' } as const
+    const outsider = { ...(ctx as object), userId: 'outsider' } as never
+    const member = { ...(ctx as object), role: 'user' } as never
+    await expect(revokeApproval(outsider, args)).rejects.toThrow('Not found')
+    await expect(revokeApproval(member, args)).rejects.toThrow('Forbidden')
+    expect((await getPermissions(member, args))?.canRevoke).toBe(false)
+    expect(patches).toEqual([])
+  })
+
+  test('requires membership in the session that owns a shared grant', async () => {
+    const { ctx } = fakeCtx({
+      docs: [
+        { _id: parentId, ownerId: 'owner' },
+        { _id: childId, ownerId: 'owner', parent: { sessionId: parentId } },
+      ],
+      membershipsBySession: { [childId]: [{ _id: 'member', userId: 'user_1' }] },
+    })
+    const args = { sessionId: childId, list: 'shell', value: 'git status' } as const
+    expect((await getPermissions(ctx, args))?.canRevoke).toBe(false)
+    await expect(revokeApproval(ctx, args)).rejects.toThrow('Not found')
+  })
+
+  test('revokes session prefixes and paths for the whole task', async () => {
+    const { ctx, byId, patches } = setup()
+    const args = { sessionId: parentId }
+    await setApprovals(ctx, parentId, 'shell', ['git push', 'git push', 'git status'])
+    await setApprovals(ctx, parentId, 'paths', ['/tmp/shared', '/tmp/other'])
+    await revokeApproval(ctx, { ...args, list: 'shell', value: 'git push' })
+    await revokeApproval(ctx, { ...args, list: 'paths', value: '/tmp/shared' })
+    const writes = patches.length
+    await revokeApproval(ctx, { ...args, list: 'paths', value: '/tmp/shared' })
+    expect(patches).toHaveLength(writes)
+
+    expect(await getPermissions(ctx, args)).toEqual({
+      canRevoke: true,
+      commands: ['git status'],
+      exactCommands: [],
+      paths: ['/tmp/other'],
+    })
+    for (const sessionId of [childId, siblingId]) {
+      expect(await getApprovals(ctx, sessionId)).toEqual({
+        shell: ['git status'],
+        paths: ['/tmp/other'],
+      })
+    }
+
+    const state = byId.get('parent_state')!
+    const pathApprovalRevision = state.pathApprovalRevision
+    byId.get(parentId)!.folderId = 'new-folder'
+    byId.set('new-folder', {
+      _id: 'new-folder',
+      ownerId: 'user_1',
+      revision: 1,
+      sources: [{ id: 'root', path: '/repo', label: 'repo' }],
+    })
+    await revokeApproval(ctx, { ...args, list: 'shell', value: 'git status' })
+    expect((await getPermissions(ctx, args))?.paths).toEqual([])
+    expect(state.pathApprovalRevision).toBe(pathApprovalRevision)
+  })
+
   test('rejects stale responses after the child resumes', async () => {
     const { ctx } = setup([approval('shell')])
     const args = {
@@ -235,8 +339,10 @@ describe('sub-agent unrestricted access', () => {
         sources: [{ id: 'fixture', path: '/fixture', label: 'Fixture' }],
       },
       approvals: () => getApprovals(ctx, childId),
-      isPlanMode: async () => true,
+      isPlanMode: async () => false,
     } as WorkspaceToolContext
+    const sidecar = await startPathSidecar()
+    onTestFinished(() => sidecar.close())
     const shell = await createShellTool(context)
     const write = await createWriteFileTool(context)
     const needsApproval = async (tool: unknown, input: unknown) => {
@@ -251,9 +357,7 @@ describe('sub-agent unrestricted access', () => {
     for (const mode of ['unrestricted', 'ask', 'unrestricted'] as const) {
       await setApprovalMode(ctx, parentId, mode)
       const expected = mode !== 'unrestricted'
-      expect(await needsApproval(shell, { cmd: 'rm -rf .git' })).toBe(
-        expected,
-      )
+      expect(await needsApproval(shell, { cmd: 'cat fixture.key' })).toBe(expected)
       expect(
         await needsApproval(write, { path: '.git/config', content: '' }),
       ).toBe(expected)
@@ -350,7 +454,7 @@ describe('shared remembered approvals', () => {
   })
 
   test.each(['shell', 'read_file', 'write_file', 'edit_file'])(
-    'remembers %s paths approved for a child in the main session',
+    'shares directory grants only for writable child calls (%s)',
     async (toolName) => {
       const { ctx, byId } = setup([
         {
@@ -373,11 +477,25 @@ describe('shared remembered approvals', () => {
         approved: true,
         remember: 'paths',
       })
+      if (toolName === 'read_file' || toolName === 'shell') {
+        expect((await getApprovals(ctx, parentId)).paths).toBeUndefined()
+        return
+      }
       for (const sessionId of [parentId, childId, siblingId]) {
         expect((await getApprovals(ctx, sessionId)).paths).toEqual([
           '/tmp/shared',
         ])
       }
+      const args = { sessionId: parentId }
+      expect(await getPermissions(ctx, args)).toMatchObject({
+        commands: ['git status'],
+        exactCommands: [],
+        paths: ['/tmp/shared'],
+      })
+      byId.get('folder-1')!.sources = [
+        { id: 'moved', path: '/other', label: 'other' },
+      ]
+      expect((await getPermissions(ctx, args))?.paths).toEqual([])
     },
   )
 

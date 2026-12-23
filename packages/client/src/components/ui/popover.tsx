@@ -34,6 +34,8 @@ function PopoverContent({
   className,
   align = 'center',
   alignOffset = 0,
+  anchor,
+  collisionAvoidance,
   positionMethod = 'fixed',
   side = 'bottom',
   sideOffset = 4,
@@ -41,7 +43,13 @@ function PopoverContent({
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    'align' | 'alignOffset' | 'positionMethod' | 'side' | 'sideOffset'
+    | 'align'
+    | 'alignOffset'
+    | 'anchor'
+    | 'collisionAvoidance'
+    | 'positionMethod'
+    | 'side'
+    | 'sideOffset'
   >) {
   const actionsRef = useContext(PopoverActionsContext)
   const themeScope = useThemeScope()
@@ -51,6 +59,8 @@ function PopoverContent({
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
+        anchor={anchor}
+        collisionAvoidance={collisionAvoidance}
         positionMethod={positionMethod}
         side={side}
         sideOffset={sideOffset}

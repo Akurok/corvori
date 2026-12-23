@@ -68,12 +68,14 @@ describe('html preview decorations', () => {
   test('previews a block that is entirely one element', () => {
     // The caret starts in the first paragraph, away from the html block
     const source = open('intro\n\n<div style="color:red">\n<b>x</b>\n</div>')
-    const block = source.state.doc.child(1)
-    const hidden = decorations(source).find((deco) => deco.from !== deco.to)
-    expect(hidden?.from).toBe(
-      source.state.doc.content.size - block.nodeSize + 1,
-    )
-    expect(hidden?.to).toBe(source.state.doc.content.size - 1)
+    expect(source.state.doc.children.map((node) => node.textContent)).toEqual([
+      'intro', '', '<div style="color:red">', '<b>x</b>', '</div>',
+    ])
+    expect(classesOf(source)).toContain('html-source')
+    expect(classesOf(source).filter((name) => name === 'tiptap-preview-continuation')).toHaveLength(2)
+    const middle = source.state.doc.children.slice(0, 3).reduce((pos, node) => pos + node.nodeSize, 2)
+    source.commands.setTextSelection(middle)
+    expect(classesOf(source)).toEqual([])
   })
 
   test('leaves html inside a code block alone', () => {

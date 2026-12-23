@@ -1,3 +1,4 @@
+import { compatibleModelsURL } from '@cv/core/compatible-endpoint'
 import { z } from 'zod'
 
 import type { DiscoveryAdapter } from './types'
@@ -12,6 +13,11 @@ export const openAIAdapter: DiscoveryAdapter = {
       .object({ data: z.array(z.object({ id: z.string().min(1).max(1024) })) })
       .parse(data).data,
   }),
+}
+
+export const openAICompatibleAdapter: DiscoveryAdapter = {
+  ...openAIAdapter,
+  first: (connection) => compatibleModelsURL(connection).href,
 }
 
 export const chatGPTAdapter: DiscoveryAdapter = {

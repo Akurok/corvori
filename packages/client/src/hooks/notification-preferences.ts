@@ -2,13 +2,7 @@ import { createLocalStorageStore } from '@/lib/local-storage-store'
 import { supportsDesktopNotifications } from '@/lib/notification-desktop'
 import { toastError } from '@/lib/notifications'
 import { APP_ID } from '@cv/core/const'
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 type DesktopPermission = NotificationPermission | 'unsupported'
 type DesktopPreferences = { enabled?: boolean; permissionDecided?: boolean }
@@ -82,12 +76,17 @@ export function useNotificationPreferences() {
     [requestPermission, setPermission],
   )
 
-  return {
-    desktopPermission: permission,
-    desktopEnabled: enabled && permission === 'granted',
-    desktopSaving: saving,
-    setDesktopEnabled: setEnabled,
-  }
+  const desktopEnabled = enabled && permission === 'granted'
+
+  return useMemo(
+    () => ({
+      desktopPermission: permission,
+      desktopEnabled,
+      desktopSaving: saving,
+      setDesktopEnabled: setEnabled,
+    }),
+    [permission, desktopEnabled, saving, setEnabled],
+  )
 }
 
 function useFirstPermissionRequest(
@@ -99,13 +98,15 @@ function useFirstPermissionRequest(
 
     function onInteraction(event: MouseEvent | KeyboardEvent) {
       if (requestedOnThisPage) return
-      if (!event.isTrusted || navigator.userActivation?.isActive === false)
+      if (!event.isTrusted || navigator.userActivation?.isActive === false) {
         return
+      }
       if (
-        event instanceof KeyboardEvent &&
-        (event.repeat || event.key === 'Escape')
-      )
+        event instanceof KeyboardEvent
+        && (event.repeat || event.key === 'Escape')
+      ) {
         return
+      }
       if (readPermission() !== 'default') return
       void requestPermission()
     }

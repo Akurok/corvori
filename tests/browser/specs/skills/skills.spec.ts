@@ -4,15 +4,8 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/?fixture=skills')
 })
 
-test('the agent Skills tab warns when the Skills tool is off', async ({
-  page,
-}) => {
-  const warning = page.getByText(
-    'Skill access is currently off for this agent.',
-    {
-      exact: false,
-    },
-  )
+test('the agent Skills tab warns when the Skills tool is off', async ({ page }) => {
+  const warning = page.getByText('Skills are disabled.', { exact: false })
   const toggle = page.getByRole('button', { name: 'Toggle Skills tool' })
   await expect(warning).toHaveCount(0)
   await toggle.click()
@@ -24,13 +17,11 @@ test('the agent Skills tab warns when the Skills tool is off', async ({
     .getByRole('button', { name: 'Agent settings', exact: true })
     .click()
   await expect(warning).toBeVisible()
-  await toggle.click()
+  await page.getByRole('button', { name: 'Enable Skills' }).click()
   await expect(warning).toHaveCount(0)
 })
 
-test('skill toggles persist per agent while sharing assignments and leaving the library unchanged', async ({
-  page,
-}) => {
+test('skill toggles persist per agent while sharing assignments and leaving the library unchanged', async ({ page }) => {
   await page
     .getByRole('button', { name: 'Assign managed fixture folder', exact: true })
     .click()
@@ -70,9 +61,7 @@ test('skill toggles persist per agent while sharing assignments and leaving the 
   await expect(toggle).toBeChecked()
 })
 
-test('failed skill toggles retain the saved state and allow retry', async ({
-  page,
-}) => {
+test('failed skill toggles retain the saved state and allow retry', async ({ page }) => {
   await page
     .getByRole('button', { name: 'Assign managed fixture folder', exact: true })
     .click()
@@ -93,9 +82,7 @@ test('failed skill toggles retain the saved state and allow retry', async ({
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
-test('expands a skill description and loads the last page on scroll', async ({
-  page,
-}) => {
+test('expands a skill description and loads the last page on scroll', async ({ page }) => {
   const library = page.getByRole('list', { name: 'Agent skills' })
   const firstSkill = library
     .getByRole('listitem')
@@ -112,18 +99,14 @@ test('expands a skill description and loads the last page on scroll', async ({
   await expect(lastSkill).toHaveCount(0)
   await expect
     .poll(async () => {
-      await library.evaluate((element) =>
-        element.scrollTo(0, element.scrollHeight),
-      )
+      await library.evaluate((element) => element.scrollTo(0, element.scrollHeight))
       return lastSkill.count()
     })
     .toBe(1)
   await expect(lastSkill).toBeInViewport()
 })
 
-test('busy feedback and Add buttons stay stable during delayed operation handoffs', async ({
-  page,
-}) => {
+test('busy feedback and Add buttons stay stable during delayed operation handoffs', async ({ page }) => {
   const row = page
     .getByRole('listitem')
     .filter({ has: page.getByText('skill-01', { exact: true }) })
@@ -143,9 +126,7 @@ test('busy feedback and Add buttons stay stable during delayed operation handoff
   ).toBeEnabled()
 })
 
-test('errors are brief, dismissible, and do not return after changing tabs', async ({
-  page,
-}) => {
+test('errors are brief, dismissible, and do not return after changing tabs', async ({ page }) => {
   await page.getByRole('button', { name: 'Fail next operation' }).click()
   await page.getByRole('button', { name: 'Add', exact: true }).nth(1).click()
   await expect(
@@ -162,9 +143,7 @@ test('errors are brief, dismissible, and do not return after changing tabs', asy
   await expect(page.getByText('Fixture operation failed')).toHaveCount(0)
 })
 
-test('retry holds busy while the previous failed query is replaced', async ({
-  page,
-}) => {
+test('retry holds busy while the previous failed query is replaced', async ({ page }) => {
   await page.getByRole('button', { name: 'Fail next operation' }).click()
   await page.getByRole('button', { name: 'Add', exact: true }).nth(1).click()
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
@@ -179,9 +158,7 @@ test('retry holds busy while the previous failed query is replaced', async ({
   await expect(page.getByText('Fixture operation failed')).toHaveCount(0)
 })
 
-test('assignment filters combine with search and removed skills stay in the list', async ({
-  page,
-}) => {
+test('assignment filters combine with search and removed skills stay in the list', async ({ page }) => {
   const list = page.getByRole('list', { name: 'Agent skills', exact: true })
   const row = list
     .getByRole('listitem')
@@ -232,9 +209,7 @@ test('assignment filters combine with search and removed skills stay in the list
   await expect(row).toBeVisible()
 })
 
-test('only the skills list scrolls while search and filter stay visible', async ({
-  page,
-}) => {
+test('only the skills list scrolls while search and filter stay visible', async ({ page }) => {
   for (const width of [1000, 375]) {
     await page.setViewportSize({ width, height: 800 })
     const panel = page.getByRole('tabpanel')
@@ -244,9 +219,9 @@ test('only the skills list scrolls while search and filter stay visible', async 
       .poll(() =>
         panel.evaluate(
           (element) =>
-            element.scrollHeight <= element.clientHeight &&
-            element.scrollWidth <= element.clientWidth,
-        ),
+            element.scrollHeight <= element.clientHeight
+            && element.scrollWidth <= element.clientWidth,
+        )
       )
       .toBe(true)
     await list.hover()
@@ -258,9 +233,7 @@ test('only the skills list scrolls while search and filter stay visible', async 
     expect(await page.getByRole('searchbox').boundingBox()).toEqual(before)
     await expect(page.getByRole('button', { name: /^Filter/ })).toBeVisible()
     await expect
-      .poll(() =>
-        list.evaluate((element) => element.scrollWidth <= element.clientWidth),
-      )
+      .poll(() => list.evaluate((element) => element.scrollWidth <= element.clientWidth))
       .toBe(true)
     await list.evaluate((element) => {
       element.scrollTop = 0

@@ -1,6 +1,8 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 
+import { pasteExternalText } from './markdown-editor-fixtures'
+
 async function openMessageEditor(page: Page) {
   await page.setViewportSize({ width: 1100, height: 620 })
   await page.goto('/?fixture=notes&id=notes&keyboardEdit=newlines')
@@ -27,8 +29,7 @@ test('adding a visible line keeps a partially scrolled message in place', async 
   const editorTop = () => editor.evaluate(el => el.getBoundingClientRect().top)
   await expect.poll(editorTop).toBeCloseTo(-20, 0)
   const scrollY = await page.evaluate(() => window.scrollY)
-  const height = () =>
-    transcript.evaluate(el => el.getBoundingClientRect().height)
+  const height = () => transcript.evaluate(el => el.getBoundingClientRect().height)
   const before = await height()
 
   await page.keyboard.press('Enter')
@@ -79,33 +80,19 @@ test('keeps the active text line above the edit toolbar', async ({ page }) => {
 
 test('reveals the caret after a multiline paste grows the message', async ({ page }) => {
   const { editor } = await openMessageEditor(page)
-  await editor.evaluate((element) => {
-    const clipboardData = new DataTransfer()
-    const lines = Array.from({ length: 60 }, (_, i) => `Pasted line ${i + 1}`)
-    clipboardData.setData('text/plain', lines.join('\n'))
-    element.dispatchEvent(
-      new ClipboardEvent('paste', {
-        bubbles: true,
-        cancelable: true,
-        clipboardData,
-      }),
-    )
-  })
+  const lines = Array.from({ length: 60 }, (_, i) => `Pasted line ${i + 1}`)
+  await pasteExternalText(editor, lines.join('\n'))
   await expect(editor).toContainText('Pasted line 60')
   await expectCaretAboveFade(editor)
 })
 
 async function expectCaretAboveFade(editor: Locator) {
-  await expect(editor).toHaveAttribute('data-prose-caret', '')
-  await expect.poll(() => editor.evaluate((element) => {
-    const { top } = element.getBoundingClientRect()
-    const caretY = parseFloat(element.style.getPropertyValue('--prose-caret-y'))
-    const height = parseFloat(
-      element.style.getPropertyValue('--prose-caret-height'),
-    )
+  await expect.poll(() => editor.evaluate(() => {
+    const selection = document.getSelection()!
+    const bottom = selection.getRangeAt(0).getBoundingClientRect().bottom
     const fadeTop = document.querySelector('[data-slot="chat-bottom-fade"]')!
       .getBoundingClientRect().top
-    return top + caretY + height - fadeTop
+    return bottom - fadeTop
   })).toBeLessThanOrEqual(1)
 }
 

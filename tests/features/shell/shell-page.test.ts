@@ -1,16 +1,41 @@
 import { positionFromRanges } from '@cv/convex/model/shell/outputDeliveries'
-import {
-  executeShellOutput,
-  shellToModelOutput,
-} from '@cv/convex/model/tool/shell'
+import { executeShellOutput, shellToModelOutput } from '@cv/convex/model/tool/shell'
 import type { ShellReadPosition } from '@cv/convex/model/tool/shellContracts'
 import { SHELL_PAGE_CHARS } from '@cv/core/shell/output-page'
-import type { ShellOutputRange } from '@cv/core/types/tools'
+import type { ShellOutputRange, ShellToolOutput } from '@cv/core/types/tools'
 import { describe, expect, test } from 'bun:test'
 import { collect, context } from '~/tests/helpers/shell-job'
 import { pageSidecar } from '~/tests/helpers/shell-page'
 
 describe('bounded shell output', () => {
+  test('omits incidental device probes while retaining raw denials', () => {
+    const probes = ['/dev/tty', '/dev/dtracehelper'].map(target => ({
+      access: 'filesystem' as const,
+      operation: 'file-write-data',
+      target,
+    }))
+    const output: ShellToolOutput = {
+      jobId: '1',
+      status: 'done',
+      exitCode: 1,
+      sandboxed: true,
+      text: 'Permission denied',
+      term: '',
+      termOffset: 0,
+    }
+    const plain = shellToModelOutput({ output })
+    output.sandboxDenials = probes
+    expect(shellToModelOutput({ output })).toEqual(plain)
+    expect(probes).toHaveLength(2)
+    const write = { ...probes[0]!, target: '/outside/file' }
+    const network = { access: 'network', operation: 'network-outbound' } as const
+    output.sandboxDenials = [...probes, write, network]
+    const result = shellToModelOutput({ output })
+    expect(result.value).toContain('network-outbound')
+    expect(result.value).toContain('/outside/file')
+    expect(result.value).not.toContain('/dev/')
+  })
+
   test('bounds an oversized live frame and leaves the rest for the next read', async () => {
     const sidecar = pageSidecar('start', 'running')
     sidecar.frames.push({ text: 'x'.repeat(SHELL_PAGE_CHARS), status: 'done' })

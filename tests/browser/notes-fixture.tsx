@@ -10,10 +10,7 @@ import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
 import { MessageListContent } from '@/components/chat/messages/message-list/message-list-content'
 import { MessageListContext } from '@/components/chat/messages/message-list/message-list-context'
 import { MessageRowView } from '@/components/chat/messages/message-row-view'
-import {
-  MessageSeekProvider,
-  type TranscriptHandle,
-} from '@/components/chat/messages/message-seek-context'
+import { MessageSeekProvider, type TranscriptHandle } from '@/components/chat/messages/message-seek-context'
 import { NoteGroupBlock } from '@/components/chat/messages/note-group-block'
 import { WorkBlock } from '@/components/chat/messages/work-block'
 import { ChatSearchProvider } from '@/components/chat/search/chat-search-context'
@@ -27,13 +24,7 @@ import { AttachmentUrlProvider } from '@/hooks/chat/attachment-urls'
 import { AvatarUrlProvider } from '@/hooks/chat/avatars'
 import { useScrollPersistence } from '@/hooks/chat/message-list/scroll-persistence'
 import { useSeek } from '@/hooks/chat/message-list/seek'
-import {
-  ChatMessagesProvider,
-  useChatMessage,
-  useMessageRows,
-  useMessageStore,
-  useWindowControls,
-} from '@/hooks/chat/messages'
+import { ChatMessagesProvider, useChatMessage, useMessageRows, useMessageStore, useWindowControls } from '@/hooks/chat/messages'
 import { useSendMessage } from '@/hooks/chat/send'
 import { useSettings } from '@/hooks/chat/settings'
 import { StreamStoreProvider, useChatStatus } from '@/hooks/chat/stream'
@@ -44,27 +35,11 @@ import { useTheme } from '@/hooks/theme'
 import type { MessageRow } from '@/lib/chat/rows'
 import { ConvexQueryCacheProvider } from 'convex-helpers/react/cache'
 import { ConvexProvider } from 'convex/react'
-import {
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { WindowVirtualizerHandle } from 'virtua'
 
-import {
-  appendNote,
-  appendWaitingShellOutput,
-  appendWorkDetail,
-  finishShellInput,
-  isNoteRow,
-  notesClient,
-  publishSubmittedShellOutput,
-  stopContinuation,
-  waitForShellInput,
-} from './notes-client'
+import { appendNote, appendWaitingShellOutput, appendWorkDetail, finishShellInput, isNoteRow, notesClient, publishSubmittedShellOutput, stopContinuation, waitForShellInput } from './notes-client'
 
 const noop = () => {}
 const TOP_PADDING = 16
@@ -80,11 +55,11 @@ const thinkingWork = new URLSearchParams(location.search).has('thinkingWork')
 const composerParams = new URLSearchParams(location.search)
 const largeWork = Number(composerParams.get('largeWork') ?? 0)
 const backgrounds = composerParams.has('backgrounds')
-const showComposer =
-  backgrounds ||
-  composerParams.has('shellComposer') ||
-  composerParams.has('composer') ||
-  composerParams.has('liveAuthors')
+const showComposer = backgrounds
+  || composerParams.has('footerScroll')
+  || composerParams.has('shellComposer')
+  || composerParams.has('composer')
+  || composerParams.has('liveAuthors')
 
 function NoteRow({ row }: { row: MessageRow }) {
   const { message, messageMeta } = useChatMessage(row.messageId)
@@ -170,7 +145,7 @@ function Transcript() {
         topPadding: TOP_PADDING,
       }}
     >
-      <nav className="bg-background fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 px-2 text-xs">
+      <nav className='bg-background fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 px-2 text-xs'>
         {longShell && (
           <>
             <button onClick={waitForShellInput}>Wait for terminal input</button>
@@ -226,12 +201,11 @@ function Transcript() {
       </nav>
       <main
         ref={scrollRef as React.RefObject<HTMLDivElement | null>}
-        className="mx-auto w-full max-w-xl px-4 pb-24 sm:px-3"
+        className='mx-auto w-full max-w-xl px-4 pb-24 sm:px-3'
       >
         <MessageListContent
           revealed
           isEmpty={false}
-          showLoadingIndicator={false}
           overlayInset={{ top: 0, bottom: 0 }}
           messages={{
             rows,
@@ -246,22 +220,22 @@ function Transcript() {
             onLoadNewer: () => {},
             virtuaRef,
             renderRow: (row) =>
-              groupedWork ||
-              groupedReply ||
-              tailWork ||
-              shellReports ||
-              fileChanges ||
-              todoWork ||
-              compaction ||
-              largeWork > 0 ||
-              composerParams.has('mixedWork') ||
-              thinkingWork ? (
-                <MessageRowView row={row} />
-              ) : isNoteRow(row) || row.kind === 'work' ? (
-                <NoteRow row={row} />
-              ) : (
-                <article className="h-24">{row.messageId}</article>
-              ),
+              groupedWork
+                || groupedReply
+                || tailWork
+                || shellReports
+                || fileChanges
+                || todoWork
+                || compaction
+                || largeWork > 0
+                || composerParams.has('builtinWork')
+                || composerParams.has('mixedWork')
+                || composerParams.has('bufferedWork')
+                || thinkingWork
+                ? <MessageRowView row={row} />
+                : isNoteRow(row) || row.kind === 'work'
+                ? <NoteRow row={row} />
+                : <article className='h-24'>{row.messageId}</article>,
           }}
         />
         <div ref={sentinelRef} />
@@ -271,7 +245,7 @@ function Transcript() {
 
   return (
     <MessageHighlightProvider>
-      <MessageSeekProvider messageListRef={messageListRef} sessionId="notes">
+      <MessageSeekProvider messageListRef={messageListRef} sessionId='notes'>
         {transcript}
       </MessageSeekProvider>
     </MessageHighlightProvider>
@@ -286,8 +260,8 @@ function BackgroundSettings() {
     defaultValues,
     values: {
       ...defaultValues,
-      messageBackgrounds:
-        settings?.messageBackgrounds ?? defaultValues.messageBackgrounds,
+      messageBackgrounds: settings?.messageBackgrounds
+        ?? defaultValues.messageBackgrounds,
     },
   })
   const persist = useUserSettingsPersistence({
@@ -299,14 +273,14 @@ function BackgroundSettings() {
     draft: { clear: noop },
   })
   return (
-    <details className="bg-background fixed top-0 right-0 z-40">
+    <details className='bg-background fixed top-0 right-0 z-40'>
       <summary>Appearance</summary>
       <form
         onSubmit={form.handleSubmit(persist)}
-        className="max-h-[70vh] overflow-y-auto"
+        className='max-h-[70vh] overflow-y-auto'
       >
         <AppearanceSettings control={form.control} setValue={form.setValue} />
-        <button type="submit">Save appearance</button>
+        <button type='submit'>Save appearance</button>
       </form>
     </details>
   )
@@ -327,7 +301,7 @@ function Composer() {
 
   return (
     <ChatSessionView
-      dockWidth="min(95%, 800px)"
+      dockWidth='min(95%, 800px)'
       topPadding={16}
       status={useChatStatus()}
       error={null}
@@ -359,44 +333,48 @@ function NotesSession() {
       {composerParams.has('liveAuthors') && <AvatarUrlProvider />}
       {composerParams.has('attachmentActions') && <AttachmentUrlProvider />}
       {composerParams.has('liveAuthors') && (
-        <div className="fixed top-0 left-0 z-40 w-56">
+        <div className='fixed top-0 left-0 z-40 w-56'>
           <SessionAgentList />
           <SessionMemberList />
         </div>
       )}
       <ConvexQueryCacheProvider>
         {backgrounds && <BackgroundSettings />}
-        {composerParams.has('plan') ? (
-          <SessionPlanSection />
-        ) : composerParams.has('contextReset') ||
-          composerParams.has('editHistory') ||
-          composerParams.has('keyboardEdit') ||
-          composerParams.has('activeAgent') ||
-          composerParams.has('holdMessageDeletion') ||
-          composerParams.has('holdAttachmentDeletion') ||
-          composerParams.has('replyQuoteEditing') ? (
-          <ChatSearchProvider>
-            <ChatSession
-              sessionId="notes"
-              pendingMessage={null}
-              onPendingStarted={noop}
-            />
-          </ChatSearchProvider>
-        ) : (
-          <ChatMessagesProvider>
-            <StreamStoreProvider>
-              {showComposer ? (
-                <ChatSearchProvider>
-                  <Composer />
-                </ChatSearchProvider>
-              ) : (
-                <DeleteConfirmationProvider onError={console.error}>
-                  <Transcript />
-                </DeleteConfirmationProvider>
-              )}
-            </StreamStoreProvider>
-          </ChatMessagesProvider>
-        )}
+        {composerParams.has('plan')
+          ? <SessionPlanSection />
+          : composerParams.has('contextReset')
+              || composerParams.has('editHistory')
+              || composerParams.has('keyboardEdit')
+              || composerParams.has('activeAgent')
+              || composerParams.has('holdMessageDeletion')
+              || composerParams.has('holdAttachmentDeletion')
+              || composerParams.has('replyQuoteEditing')
+          ? (
+            <ChatSearchProvider>
+              <ChatSession
+                sessionId='notes'
+                pendingMessage={null}
+                onPendingStarted={noop}
+              />
+            </ChatSearchProvider>
+          )
+          : (
+            <ChatMessagesProvider>
+              <StreamStoreProvider>
+                {showComposer
+                  ? (
+                    <ChatSearchProvider>
+                      <Composer />
+                    </ChatSearchProvider>
+                  )
+                  : (
+                    <DeleteConfirmationProvider onError={console.error}>
+                      <Transcript />
+                    </DeleteConfirmationProvider>
+                  )}
+              </StreamStoreProvider>
+            </ChatMessagesProvider>
+          )}
       </ConvexQueryCacheProvider>
     </ConvexProvider>
   )

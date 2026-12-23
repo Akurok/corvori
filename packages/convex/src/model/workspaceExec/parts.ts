@@ -57,6 +57,8 @@ export function childId(call: ScriptCall, parent: ScriptPart) {
   return `${parent.toolCallId}/workspace/${call.sequence}`
 }
 
+type ChildTarget = { name: string } | { errorText: string }
+
 /** Serializes snapshots; child tools may stream or settle concurrently. */
 export function scriptJournal(run: Invocation, parent: ScriptPart) {
   const parts: ScriptPart[] = [...run.setup.output.parts] as ScriptPart[]
@@ -81,14 +83,17 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
     parts[index] = part
     return save()
   }
-  async function requestApproval(part: ScriptPart) {
+  async function requestApproval(
+    part: ScriptPart,
+    runtime: PreparedStreamStep['toolRuntime'],
+  ) {
     const [preview] = await attachApprovalPreviews(run.ctx, run.setup,
-      [part] as UIMessage['parts'])
+      [part] as UIMessage['parts'], runtime)
     await put(preview as ScriptPart)
   }
   function reserve(
     calls: ScriptCall[],
-    nameFor: (alias: string) => string | undefined,
+    resolveTarget: (alias: string) => ChildTarget,
   ) {
     if (!calls.length) return
     const next = parts.reduce(
@@ -100,7 +105,7 @@ export function scriptJournal(run: Invocation, parent: ScriptPart) {
       0,
     )
     parts.splice(next, 0,
-      ...calls.map(call => reservedChild(call, parent, nameFor(call.name))))
+      ...calls.map(call => reservedChild(call, parent, resolveTarget(call.name))))
     return save()
   }
   async function refreshReviews() {
@@ -130,25 +135,27 @@ export type Journal = ReturnType<typeof scriptJournal>
 function reservedChild(
   call: ScriptCall,
   parent: ScriptPart,
-  name?: string,
+  target: ChildTarget,
 ): ScriptPart {
+  const name = 'name' in target ? target.name : call.name
   const part = {
-    type: 'tool-' + (name ?? call.name),
+    type: 'tool-' + name,
     toolCallId: childId(call, parent),
     scriptId: parent.toolCallId,
     input: call.input,
   }
-  if (!name) {
+  if ('errorText' in target) {
     return {
       ...part,
       state: 'output-error',
-      errorText: 'Tool is no longer available',
+      errorText: target.errorText,
     }
   }
   const waitsForUser = [
     ToolNames.ASK_TOOL_NAME,
     ToolNames.SLEEP_TOOL_NAME,
     ToolNames.TASK_TOOL_NAME,
+    ToolNames.SEND_MESSAGE_TOOL_NAME,
     ToolNames.YIELD_TOOL_NAME,
   ].some(tool => tool === name)
   return {

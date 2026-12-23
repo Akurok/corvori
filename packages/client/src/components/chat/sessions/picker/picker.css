@@ -1,0 +1,6 @@
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .composer-picker-row:not(:hover, :focus-within, [data-menu-open])
+    .composer-picker-row-actions {
+    opacity: 0;
+  }
+}

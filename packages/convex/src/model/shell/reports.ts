@@ -3,11 +3,7 @@ import type { ShellToolOutput } from '@cv/core/types/tools'
 
 import type { Doc } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
-import {
-  SHELL_REPORT_PART_TYPE,
-  type ShellReportPart,
-  type ShellReportStatus,
-} from '../../lib/shellReport'
+import { SHELL_REPORT_PART_TYPE, type ShellReportPart, type ShellReportStatus } from '../../lib/shellReport'
 import { sharedSessionId } from '../../lib/subagent'
 import { insertMessage } from '../messageContents'
 import { getSessionWithWorkspace } from '../session/folderContext'
@@ -84,11 +80,10 @@ function resolveReport(
     }
   }
 
+  const text = formatOutputPage(output)
   return {
     status: reportStatus(output),
-    text:
-      (output.range ? formatOutputPage(output) : truncateReport(output.text)) ||
-      '(no output)',
+    text: (output.range ? text : truncateReport(text)) || '(no output)',
     ...(output.exitCode != null && { exitCode: output.exitCode }),
   }
 }

@@ -1,4 +1,7 @@
+import { memoryModels } from '@cv/core/memory-model'
 import { defineSchema, defineTable } from 'convex/server'
+import { memorySchema, memoryVectorSchema } from './validators/memories'
+import { memorySettings } from './validators/memoryModels'
 
 import * as V from './validators'
 import { execResultSchema } from './validators/execResults'
@@ -6,7 +9,7 @@ import { runSchema, taskSchema } from './validators/scheduledTasks'
 
 const schemaValidation = true
 
-// prettier-ignore
+// dprint-ignore
 export default defineSchema({
   toolkits: defineTable(V.toolkitSchema)
     .index('by_ownerId', ['ownerId'])
@@ -37,6 +40,7 @@ export default defineSchema({
     .searchIndex('search_tasks', { searchField: 'searchText', filterFields: ['ownerId'] }),
 
   scheduledTaskRuns: defineTable(runSchema)
+    .index('by_status',['status'])
     .index('by_task_due', ['taskId', 'scheduledFor']),
 
   scheduledEvents: defineTable(V.scheduledEventSchema)
@@ -47,6 +51,10 @@ export default defineSchema({
 
   plans: defineTable(V.planSchema)
     .index('by_sessionId', ['sessionId']),
+
+  planPresentations: defineTable(V.planPresentationSchema)
+    .index('by_sessionId', ['sessionId'])
+    .index('by_streamId_messageId_version', ['streamId', 'messageId', 'version']),
 
   todos: defineTable(V.todoSchema)
     .index('by_sessionId', ['sessionId']),
@@ -82,6 +90,26 @@ export default defineSchema({
     .index('by_ownerId', ['ownerId'])
     .index('by_agentId', ['agentId']),
 
+  agentMemories: defineTable(memorySchema)
+    .index('by_agent_updated', ['agentId', 'updatedAt'])
+    .searchIndex('text', { searchField: 'text', filterFields: ['agentId'] }),
+
+  memorySettings: defineTable(memorySettings),
+
+  memoryVectors: defineTable(memoryVectorSchema)
+    .index('by_memory', ['memoryId', 'generation'])
+    .index('by_generation', ['generation', 'pending'])
+    .vectorIndex('harrier', {
+      vectorField: 'harrier',
+      dimensions: memoryModels.harrier.dimensions,
+      filterFields: ['scope']
+    })
+    .vectorIndex('granite', {
+      vectorField: 'granite',
+      dimensions: memoryModels.granite.dimensions,
+      filterFields: ['scope']
+    }),
+
   agents: defineTable(V.agentSchema)
     .index('by_ownerId_lastSelectedAt', ['ownerId', 'lastSelectedAt'])
     .index('by_homeId', ['homeId'])
@@ -94,6 +122,9 @@ export default defineSchema({
   avatars: defineTable(V.avatarSchema)
     .index('by_storageId', ['storageId'])
     .index('by_thumbStorageId', ['thumbStorageId']),
+
+  userCategories: defineTable(V.userCategoriesSchema)
+    .index('by_ownerId', ['ownerId']),
 
   settings: defineTable(V.settingsSchema)
     .index('by_ownerId', ['ownerId'])
@@ -116,10 +147,11 @@ export default defineSchema({
 
   mcpServers: defineTable(V.mcpServerSchema)
     .index('by_toolkitId', ['toolkitId'])
+    .index('by_ownerId_key', ['ownerId', 'key'])
     .index('by_ownerId_order', ['ownerId', 'order']),
 
   mcpRuntimes: defineTable(V.mcpRuntimeSchema)
-    .index('by_state', ['state'])
+    .index('by_state_updatedAt', ['state', 'updatedAt'])
     .index('by_ownerId_serverKey', ['ownerId', 'serverKey'])
     .index('by_ownerId', ['ownerId'])
     .index('by_sessionId', ['sessionId'])
@@ -186,6 +218,11 @@ export default defineSchema({
     .index('by_sessionId_quotedSender', ['sessionId', 'replyTo.sender.type', 'replyTo.sender.id'])
     .index('by_sender_status', ['sender.type', 'sender.id', 'status']),
 
+  messageQuoteLinks: defineTable(V.messageQuoteLinkSchema)
+    .index('by_messageId', ['messageId'])
+    .index('by_sourceId', ['sourceId'])
+    .index('by_sessionId_sender', ['sessionId', 'sender.type', 'sender.id']),
+
   changeSets: defineTable(V.changeSetSchema)
     .index('by_streamId', ['streamId'])
     .index('by_groupId', ['groupId'])
@@ -202,6 +239,13 @@ export default defineSchema({
     .index('by_messageId_version_segment', ['messageId', 'version', 'segmentIndex'])
     .searchIndex('search_contents', { searchField: 'searchText', filterFields: ['sessionId'] }),
 
+  streamDeltas: defineTable(V.streamDeltaSchema)
+    .index('by_contentId_seq', ['contentId', 'seq'])
+    .index('by_streamId', ['streamId']),
+
+  displayProfiles: defineTable(V.displayProfileSchema)
+    .index('by_target', ['kind', 'targetId']),
+
   sessionProfiles: defineTable(V.sessionProfileSchema)
     .index('by_sessionId_sender', ['sessionId', 'sender.type', 'sender.id'])
     .index('by_avatarId', ['avatarId']),
@@ -210,13 +254,19 @@ export default defineSchema({
     .index('by_sessionId', ['sessionId'])
     .index('by_avatarId', ['avatarId']),
 
+  sessionMembers: defineTable(V.sessionMemberSchema)
+    .index('by_sessionId', ['sessionId'])
+    .index('by_sessionId_userId', ['sessionId', 'userId']),
+
   userSessions: defineTable(V.userSessionSchema)
     .index('by_folderId', ['folderId'])
     .index('by_user_group_activity', ['userId', 'hidden', 'groupKey', 'lastMessageAt'])
+    .index('by_user_group_userHidden_activity', ['userId', 'hidden', 'groupKey', 'userHidden', 'lastMessageAt'])
     .index('by_sessionId', ['sessionId'])
     .index('by_sessionId_userId', ['sessionId', 'userId'])
     .index('by_userId_hidden_lastMessageAt', ['userId', 'hidden', 'lastMessageAt'])
-    .searchIndex('search_title', { searchField: 'title', filterFields: ['userId', 'hidden'] }),
+    .index('by_userId_hidden_userHidden_lastMessageAt', ['userId', 'hidden', 'userHidden', 'lastMessageAt'])
+    .searchIndex('search_title', { searchField: 'title', filterFields: ['userId', 'hidden', 'userHidden'] }),
 
   notifications: defineTable(V.notificationSchema)
     .index('by_actorAvatarId', ['actorAvatarId'])
@@ -244,6 +294,7 @@ export default defineSchema({
     .index('by_agentId', ['agentId']),
 
   streams: defineTable(V.streamSchema)
+    .index('by_changeGroupId', ['changeGroupId'])
     .index('by_sessionId', ['sessionId'])
     .index('by_leaseExpiresAt', ['leaseExpiresAt'])
     .index('by_agentId', ['agentId'])

@@ -1,8 +1,8 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { MessageSender } from '@cv/convex/validators/messages'
 import { toOptionalName } from '@cv/core/utils/names'
-import { useQuery } from 'convex/react'
 
 import { useActiveSessionId } from './session'
 import { useSettings } from './settings'
@@ -10,7 +10,7 @@ import { useSettings } from './settings'
 /** Subscribes by author, independently of the transcript's retained pages. */
 export function useAuthorProfile(sender?: MessageSender) {
   const sessionId = useActiveSessionId() as Id<'sessions'> | null
-  return useQuery(
+  return useCachedQuery(
     api.sessions.authorProfile,
     sessionId && sender ? { sessionId, sender } : 'skip',
   )

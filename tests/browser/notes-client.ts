@@ -1,6 +1,5 @@
 import type { MessageRow } from '@/lib/chat/rows'
 import { exportSchemeCss } from '@/lib/theme'
-import type { Id } from '@cv/convex/_generated/dataModel'
 import {
   deleteMessage,
   deleteMessageAttachment,
@@ -10,7 +9,7 @@ import {
   editMessage,
 } from '@cv/convex/model/chat/mutations'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
-import { quoteMessage } from '@cv/convex/model/chat/replies'
+import { resolveReplyQuotes } from '@cv/convex/model/chat/replies'
 import type { ReasoningPart } from '@cv/convex/model/chat/types'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import type {
@@ -20,18 +19,23 @@ import type {
   DeleteWorkGroupArgs,
   EditMessageArgs,
   MessageWindowArgs,
-  PartAddress,
   ReplyQuote,
+  ReplyReference,
+  SendMessageArgs,
 } from '@cv/convex/validators/messages'
 import { messagePosition } from '@cv/core/message-position'
+import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand } from '@cv/core/shell/command'
 import { toDisplayName } from '@cv/core/utils/names'
+import type { PlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { type UIMessage, isFileUIPart } from 'ai'
 import type { OptimisticLocalStore } from 'convex/browser'
 import { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 import { lifecycleDatabase } from '~/tests/helpers/lifecycle-db'
 import { readMessageWindow } from '~/tests/helpers/message-window-client'
+
+import { memoryToolParts } from './memory-tool-parts'
 
 type NoteType =
   | 'skills'
@@ -81,6 +85,12 @@ function message(id: string, time: number, type?: NoteType) {
 
 function noteText(id: string) {
   if (id === 'keyboard-edit') {
+    if (params.has('scrollReword')) {
+      return 'An earlier paragraph in this message.\n\n'.repeat(16)
+        + `Keep this. **${rewordSelection()}** Keep this too.\n\n`
+        + 'A later paragraph in this message.\n\n'.repeat(16).trimEnd()
+    }
+    if (params.has('reword')) return 'Keep this. **Change this.** Keep this too.'
     if (params.get('keyboardEdit') === 'newlines') {
       return Array.from({ length: 16 }, (_, index) => `Test line ${index + 1}`)
         .join('\n')
@@ -114,7 +124,13 @@ function noteText(id: string) {
 
 function noteExtra(type?: NoteType) {
   if (type === 'mode') {
-    return { from: 'normal', to: 'plan', afterUserSend: true } as const
+    return {
+      from: 'normal',
+      to: 'plan',
+      anchorMessageId: 'work',
+      anchorVersion: 1,
+      anchorPartCount: 1,
+    } as const
   }
   return type === 'workspace'
     ? { label: 'Reverse Engineering' }
@@ -129,6 +145,11 @@ function noteExtra(type?: NoteType) {
 }
 
 const params = new URLSearchParams(location.search)
+
+function rewordSelection() {
+  return params.has('shortReword') ? 'Change this. '.repeat(32).trimEnd() : 'Change this.'
+}
+
 const combinedShellWork = params.get('shellReports') === 'combined'
 const planModeClient = params.has('planMode')
   ? new ConvexReactClient('https://plan-mode.fixture.test')
@@ -136,8 +157,23 @@ const planModeClient = params.has('planMode')
 const attachmentActions = params.has('attachmentActions')
 const attachmentGuest = params.has('attachmentGuest')
 const replyQuoteEditing = params.has('replyQuoteEditing')
+const selectedQuotes = params.has('selectedQuotes')
+let rejectQuoteSend = params.has('rejectFirstQuoteSend')
+const liveThinking = params.has('liveThinking')
 let continuationActive = params.has('continuation')
+const footerScroll = params.has('footerScroll')
+const bufferedWork = params.has('bufferedWork')
+let bufferedWorkActive = bufferedWork
+const bufferedWorkParts: UIMessage['parts'] = []
 let planContent = 'Original plan'
+const livePlan = params.has('livePlan')
+const planTranscript = params.has('planTranscript')
+const pendingPlanReview = planTranscript && params.has('planApproval')
+let livePlanBusy = livePlan
+let livePlanApproved = false
+let rejectPlanSave = params.has('rejectPlanSave')
+let livePlanRevision = 1
+let livePlanContent = '# Live draft\n\n- Review the result.'
 let submittedShell: ReturnType<typeof message> | undefined
 let liveAuthor = {
   kind: 'agent',
@@ -151,6 +187,35 @@ const backgrounds = params.has('backgrounds')
 const backgroundsKey = 'fixture-message-backgrounds'
 const agentColor = '#176b46'
 let messages = initialMessages()
+
+if (bufferedWork) {
+  window.addEventListener('update-fixture-work', (event) => {
+    const { parts, finish } = (event as CustomEvent<{
+      parts: UIMessage['parts']
+      finish: boolean
+    }>).detail
+    bufferedWorkParts.push(...parts)
+    if (finish) bufferedWorkActive = false
+    refresh()
+  })
+}
+
+if (livePlan) {
+  window.addEventListener('update-fixture-plan', () => {
+    livePlanRevision++
+    livePlanContent = '# Updated draft\n\n- Verify the result.'
+    refresh()
+  })
+  window.addEventListener('finish-fixture-plan', () => {
+    livePlanBusy = false
+    messages = messages.map(entry =>
+      entry._id === 'current-review'
+        ? { ...entry, status: 'done' }
+        : entry
+    )
+    refresh()
+  })
+}
 
 if (backgrounds) {
   window.addEventListener('stream-fixture-text', () => {
@@ -171,6 +236,24 @@ if (backgrounds) {
     refresh()
   })
 }
+
+if (footerScroll) {
+  const reply = { ...message('continuation', 46), role: 'assistant' }
+  window.addEventListener('start-fixture-continuation', () => {
+    continuationActive = true
+    refresh()
+  })
+  window.addEventListener('show-fixture-continuation', () => {
+    messages = [...messages, { ...reply, status: 'processing' }]
+    refresh()
+  })
+  window.addEventListener('finish-fixture-continuation', () => {
+    continuationActive = false
+    messages = messages.map(entry => entry._id === reply._id ? reply : entry)
+    refresh()
+  })
+}
+
 let linkedAgents = [fixtureAgent]
 let members = [
   {
@@ -286,9 +369,13 @@ function deletionMessages(): ReturnType<typeof message>[] {
 }
 
 function initialMessages() {
+  if (livePlan) {
+    return [reviewMessage('old-review', 2), reviewMessage('current-review', 3)]
+  }
   if (params.has('deleteSteps')) return deletionMessages()
   if (attachmentActions) return attachmentMessages()
-  if (params.has('planTranscript')) return planTranscriptMessages()
+  if (selectedQuotes) return selectedQuoteMessages()
+  if (planTranscript) return planTranscriptMessages()
   if (params.has('selectionAvatarPath')) return selectionAvatarMessages()
   if (params.has('selectionNotes')) {
     return [
@@ -349,6 +436,7 @@ function initialMessages() {
     ]
   }
   if (params.has('thinkingWork')) return thinkingWorkMessages()
+  if (params.has('builtinWork')) return builtinWorkMessages()
   if (params.has('mixedWork')) return mixedWorkMessages()
   if (params.has('largeWork')) return largeWorkMessages()
   if (continuationActive) {
@@ -418,16 +506,31 @@ function initialMessages() {
   ]
 }
 
+function reviewMessage(id: string, time: number) {
+  const entry = message(id, time)
+  entry.role = 'assistant'
+  entry.status = id === 'current-review' ? 'processing' : 'done'
+  entry.segments[0].parts.push(planPresentation(id))
+  return entry
+}
+
 function planTranscriptMessages() {
   const prompt = message('plan-request', 1)
   const work = message('work', 2)
-  work.segments[0].parts.push({
-    type: 'tool-exit_plan_mode',
-    toolCallId: 'present-plan',
-    state: 'output-available',
-    input: {},
-    output: 'Plan presented',
-  })
+  const withEdits = params.has('planWrites')
+  if (withEdits) {
+    work.segments[0].parts.unshift(...planWriteAttempts())
+  }
+  work.segments[0].parts.push(planPresentation('transcript-review'))
+  if (withEdits) {
+    work.segments[0].parts.push({
+      type: 'tool-read_file',
+      toolCallId: 'after-plan',
+      state: 'output-available',
+      input: { path: 'report.md' },
+      output: 'Final report',
+    })
+  }
   const followup = message('plan-followup', 3)
   const snapshots = [
     [prompt, 'draft'],
@@ -444,7 +547,62 @@ function planTranscriptMessages() {
     message('plan-mode', 1.1, 'mode'),
     message('skills', 1.2, 'skills'),
     work,
-    followup,
+    ...(pendingPlanReview ? [] : [followup]),
+  ]
+}
+
+function planPresentation(presentationId: string): UIMessage['parts'][number] {
+  const part: PlanPresentationPart = {
+    type: 'plan-presentation',
+    presentationId,
+    afterToolCallId: 'exec',
+  }
+  return part as unknown as UIMessage['parts'][number]
+}
+
+function longTranscriptPlan() {
+  return [
+    '# Original plan',
+    'Check review status and CI for every pull request.',
+    'Group the pull requests by their next action.',
+    'Record any blockers and link to each pull request.',
+    'Publish the report after verifying the links.',
+  ].join('\n\n')
+}
+
+function planWriteAttempts(): (UIMessage['parts'][number] | ReasoningPart)[] {
+  return [
+    {
+      type: 'tool-write_plan',
+      toolCallId: 'failed-plan-write',
+      state: 'output-error',
+      input: { content: '' },
+      errorText: 'The plan is empty.',
+    },
+    {
+      type: 'reasoning',
+      text: 'Fill in the missing plan.',
+      duration: 7_000,
+    },
+    {
+      type: 'tool-write_plan',
+      toolCallId: 'plan-write',
+      state: 'output-available',
+      input: { content: 'Original plan' },
+      output: 'Plan saved',
+    },
+    {
+      type: 'reasoning',
+      text: 'Check the file before presenting the plan.',
+      duration: 10_000,
+    },
+    {
+      type: 'tool-edit_plan',
+      toolCallId: 'edit-plan',
+      state: 'output-available',
+      input: { edits: [{ oldText: 'First draft', newText: 'Original plan' }] },
+      output: 'Plan updated.',
+    },
   ]
 }
 
@@ -546,6 +704,36 @@ function attachmentMessages() {
   ]
 }
 
+function selectedQuoteMessages() {
+  const source = message('quote-source', 1)
+  source.segments = [
+    {
+      segmentIndex: 0,
+      parts: [{
+        type: 'text',
+        text: 'Before **selected** words.\n\nLast paragraph before the boundary.',
+      }, {
+        type: 'file',
+        mediaType: 'application/pdf',
+        url: 'attachment:missing',
+        filename: 'reference.pdf',
+      }],
+      sizeBytes: 100,
+    },
+    {
+      segmentIndex: 1,
+      parts: [{
+        type: 'text',
+        text: params.has('wrappedInlineQuote')
+          ? 'But Alice, dredging up a fragment of her sister’s riddle-lore, looked up and fixed the Queen with a sudden, bright question: “Your Majesty, if a card paints the roses red while the roses ache to be blue, which is the greater rebel—the hand that holds the brush, or the color that will not obey?”\n\nThe flamingos stopped mid-stride. The entire court held its breath.'
+          : 'Start here, then finish later.',
+      }],
+      sizeBytes: 70,
+    },
+  ]
+  return [source, message('next-message', 2)]
+}
+
 function messageDb() {
   const userId = attachmentGuest ? 'guest' : 'owner'
   const db = lifecycleDatabase({
@@ -584,7 +772,48 @@ function messageDb() {
   return { ...db, ctx: Object.assign(db.ctx, { userId, role: 'user' }) }
 }
 
+function longThinkingMessages() {
+  const history = Array.from({ length: 80 }, (_, i) => message('history' + i, i - 80))
+  const work = message('work', 0)
+  const parts = work.segments[0].parts
+  function thought(i: number) {
+    return {
+      type: 'reasoning' as const,
+      state: 'done' as const,
+      text: `Reasoning step ${i}. ` + 'Details of this step. '.repeat(5 + (i % 6) * 6),
+      duration: (i % 7 + 1) * 500,
+    }
+  }
+  parts.splice(0, parts.length, ...Array.from({ length: 60 }, (_, i) => thought(i + 1)))
+  if (liveThinking) {
+    work.status = 'processing'
+    parts[59] = { ...thought(60), state: 'streaming' }
+  }
+  let current = parts
+  function update(nextParts: UIMessage['parts']) {
+    current = nextParts
+    const next = {
+      ...work,
+      segments: [{ ...work.segments[0], parts: current }],
+    }
+    messages = [...history, next]
+    refresh()
+  }
+  window.addEventListener('append-thought', () => {
+    update([...current, thought(current.length + 1)])
+  })
+  window.addEventListener('extend-thought', () => {
+    const last = current.at(-1)
+    if (last?.type !== 'reasoning') return
+    const text = last.text + 'More details. '.repeat(50) + 'End of update.'
+    update([...current.slice(0, -1), { ...last, text }])
+  })
+  return [...history, work]
+}
+
 function thinkingWorkMessages() {
+  if (params.get('thinkingWork') === 'long') return longThinkingMessages()
+
   return [
     {
       ...message('work', 0),
@@ -711,6 +940,9 @@ function failedToolWorkMessages() {
 function fileChangeMessages(waitingForInput = false, extraOutput = '') {
   const longShell = params.has('longShell')
   const emptyExit = params.has('emptyShellExit') && !waitingForInput
+  const secondPath = params.has('longFilePath')
+    ? `${'directory/'.repeat(40)}second.ts`
+    : 'second.ts'
   const work = message('work', 0)
   work.segments[0].parts = [
     {
@@ -725,8 +957,8 @@ function fileChangeMessages(waitingForInput = false, extraOutput = '') {
       type: 'tool-write_file',
       toolCallId: 'write',
       state: 'output-available',
-      input: { path: 'second.ts', content: 'newSecond' },
-      output: { path: 'second.ts', diff: '+newSecond' },
+      input: { path: secondPath, content: 'newSecond' },
+      output: { path: secondPath, diff: '+newSecond' },
     },
     {
       type: 'tool-edit_file',
@@ -832,10 +1064,109 @@ function groupedWorkMessages() {
   }))
 }
 
+function builtinWorkMessages() {
+  const work = message('work', 1)
+  work.status = 'processing'
+  if (params.has('memoryTools')) {
+    work.segments[0].parts = memoryToolParts()
+    return [work]
+  }
+  work.segments[0].parts = [
+    {
+      type: 'tool-sleep',
+      toolCallId: 'waiting',
+      state: 'input-available',
+      input: { seconds: 12 },
+    },
+    {
+      type: 'tool-sleep',
+      toolCallId: 'waited',
+      state: 'output-available',
+      input: { seconds: 3 },
+      output: { wakeAt: 1000 },
+    },
+    {
+      type: 'tool-attach_file',
+      toolCallId: 'attach',
+      state: 'output-available',
+      input: { path: 'report.md' },
+      output: { filename: 'published-report-'.repeat(20) + '.md' },
+    },
+    {
+      type: 'tool-kill_shell',
+      toolCallId: 'kill',
+      state: 'output-available',
+      input: { jobId: '7' },
+      output: 'Killed job 7',
+    },
+    {
+      type: 'tool-read_skill',
+      toolCallId: 'skill',
+      state: 'output-available',
+      input: { skill_id: 'rewrite@agent' },
+      output: { description: 'Revise prose' },
+    },
+    {
+      type: 'tool-list',
+      toolCallId: 'list',
+      state: 'output-available',
+      input: {},
+      output: [{ name: 'read_file' }],
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'script',
+      state: 'output-available',
+      input: {
+        code: '  // Inspect the file\r\n\r\nreturn 42;  \r\n',
+        desc: 'Inspect the file',
+      },
+      output: undefined,
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'unnamed-complete',
+      state: 'output-available',
+      input: { code: 'return 1' },
+      output: undefined,
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'described-running',
+      state: 'input-available',
+      input: { code: 'return 2', desc: 'Check the results' },
+    },
+    {
+      type: 'tool-exec',
+      toolCallId: 'unnamed-running',
+      state: 'input-available',
+      input: { code: 'return 3', desc: '  ' },
+    },
+    {
+      type: 'tool-web_search',
+      toolCallId: 'stored-search',
+      state: 'output-available',
+      input: { query: 'prime gaps' },
+      output: 'Truncated search response',
+      ...{ outputRef: 'stored-search-output' },
+    },
+    { type: 'text', text: 'The checks finished.' },
+  ]
+  return [work]
+}
+
 function mixedWorkMessages() {
   const work = message('work', 1)
   const payload = Number(params.get('payload') ?? 200)
-  const parts: UIMessage['parts'] = []
+  const parts: UIMessage['parts'] = [
+    {
+      type: 'tool-read_file',
+      state: 'output-available',
+      toolCallId: 'mixed-read',
+      input: { path: 'package.json' },
+      output: 'File contents',
+    },
+  ]
   for (let index = 0; index < 9; index++) {
     if (index === 0 || index === 4) {
       parts.push({
@@ -1143,8 +1474,42 @@ const optimisticStore = {
   },
 } as OptimisticLocalStore
 
+const rewordModels = [
+  { id: 'fixture-first', label: 'First model', reasoning: { type: 'effort', efforts: ['low', 'high'] } },
+  { id: 'fixture-second', label: 'Second model', reasoning: { type: 'effort', efforts: ['low', 'high'] } },
+]
+let savedRewordPrompts: { _id: string; item: { name: string; content: string } }[] = []
+
 function query(name: string, args: Record<string, unknown>) {
-  if (attachmentActions && name === 'chat:replyAttachment') {
+  if (planTranscript && name === 'plans:review') {
+    return {
+      current: pendingPlanReview,
+      canEdit: pendingPlanReview,
+      canApprove: pendingPlanReview,
+      content: params.has('planWrites') ? longTranscriptPlan() : 'Original plan',
+      revision: 1,
+    }
+  }
+  if (livePlan && name === 'plans:review') {
+    const current = args.presentationId === 'current-review' && !livePlanApproved
+    return {
+      current,
+      canEdit: current && !livePlanBusy,
+      canApprove: current && !livePlanBusy,
+      content: args.presentationId === 'old-review'
+        ? 'Earlier snapshot'
+        : livePlanContent,
+      revision: livePlanRevision,
+    }
+  }
+  if (params.has('reword')) {
+    if (name === 'models:list') return { models: rewordModels }
+    if (name === 'agents:get') return { ...fixtureAgent, ownerId: 'owner' }
+    if (name === 'agents:list') return [fixtureAgent]
+    if (name === 'sessionAgents:list') return [fixtureAgent]
+    if (name === 'prompts:list' && args.scope === 'reword') return savedRewordPrompts
+  }
+  if ((attachmentActions || selectedQuotes) && name === 'chat:replyAttachment') {
     const original = messages.find((message) => message._id === args.messageId)
     const parts = original?.segments.flatMap<UIMessage['parts'][number]>(
       ({ parts }) => parts,
@@ -1208,12 +1573,17 @@ function query(name: string, args: Record<string, unknown>) {
     const start = sessionStorage.getItem('fixture-evaluation-started-at')
     return start ? Number(start) : null
   }
-  if (name === 'chat:getActiveStream' && continuationActive) {
+  const active = continuationActive || bufferedWorkActive || liveThinking
+  if (name === 'chat:getActiveStream' && active) {
     return {
       _id: 'stream',
-      status: 'running',
-      invokedBy: 'owner',
-      processingMessageId: 'continuation',
+      status: 'streaming',
+      invokedBy: footerScroll ? 'guest' : 'owner',
+      processingMessageId: liveThinking
+        ? 'work'
+        : bufferedWorkActive
+          ? 'buffered-work'
+          : 'continuation',
     }
   }
   const readOnly = new URLSearchParams(location.search).has('readOnly')
@@ -1240,7 +1610,7 @@ function query(name: string, args: Record<string, unknown>) {
   if (name === 'users:getProfile')
     return {
       _id: attachmentGuest ? 'guest' : readOnly ? 'viewer' : 'owner',
-      role: params.has('shellComposer') && !params.has('nonAdmin')
+      role: (livePlan || pendingPlanReview || params.has('shellComposer')) && !params.has('nonAdmin')
         ? 'admin'
         : 'user',
     }
@@ -1249,12 +1619,13 @@ function query(name: string, args: Record<string, unknown>) {
       _id: 'notes',
       ownerId: 'owner',
       settings: { disabled: readOnly },
-      ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
-      ...(planModeClient && {
-        workspace: { workspaceId: 'workspace', folderId: 'folder' },
+      ...((livePlan || pendingPlanReview) && {
+        mode: livePlanApproved ? undefined : 'plan',
       }),
+      ...(params.has('activeAgent') && { activeAgentId: fixtureAgent._id }),
+      ...(params.has('reword') && { model: rewordModels[0], reasoningEffort: 'high' }),
     }
-  const hasPlan = params.has('plan') || params.has('planTranscript')
+  const hasPlan = params.has('plan') || planTranscript
   if (name === 'plans:get' && hasPlan) {
     return { status: 'draft', content: planContent }
   }
@@ -1269,6 +1640,9 @@ function query(name: string, args: Record<string, unknown>) {
   }
   if (name === 'chat:getToolOutputUrl' && params.has('storedShellOutput')) {
     return `${location.origin}/fixture-shell-output.json`
+  }
+  if (name === 'chat:getToolOutputUrl' && args.toolCallId === 'stored-search') {
+    return `${location.origin}/fixture-search-output.json`
   }
   if (
     name === 'shellJobs:reference' &&
@@ -1294,6 +1668,18 @@ function query(name: string, args: Record<string, unknown>) {
     }
   }
   if (name === 'chat:messagesWindow') {
+    if (bufferedWork) {
+      const work = message('buffered-work', 1)
+      work.role = 'assistant'
+      work.status = bufferedWorkActive ? 'processing' : 'done'
+      work.segments[0].parts = [...bufferedWorkParts]
+      return {
+        page: [message('buffered-prompt', 0), work],
+        hasOlder: false,
+        hasNewer: false,
+        atTail: true,
+      }
+    }
     if (
       params.has('unloadedDeleteTail') &&
       messages.some((row) => row._id === 'sibling')
@@ -1367,8 +1753,19 @@ export const notesClient = {
       journal: () => undefined,
     }
   },
-  async action(reference: FunctionReference<'action'>, args: { data: string }) {
+  async action(reference: FunctionReference<'action'>, args: {
+    data: string
+    selection?: string
+    context?: unknown
+  }) {
     const name = getFunctionName(reference)
+    if (params.has('reword') && name === 'actions/messages:reword') {
+      if (args.selection !== rewordSelection()) throw new Error('Unexpected rewrite selection')
+      document.body.dataset.rewordContext = JSON.stringify(args.context)
+      return params.has('longRewordPreview')
+        ? 'Rewritten paragraph with more detail.\n\n'.repeat(30).trimEnd()
+        : 'Rewritten.'
+    }
     if (name === 'actions/terminals:list')
       return {
         jobs: terminalJobs(),
@@ -1383,18 +1780,89 @@ export const notesClient = {
       messageId?: string
       groupMembers?: string[]
       content?: string
+      text?: string
+      item?: { name: string; content: string }
+      promptId?: string
       name?: string
       agentId?: string
       userId?: string
       patch?: { messageBackgrounds?: boolean }
       clientSendId?: string
-      replyToId?: Id<'messages'>
-      replyToPart?: PartAddress
+      replyReferences?: ReplyReference[]
       mode?: 'normal' | 'plan'
+      presentationId?: string
+      revision?: number
+      addresses?: DeleteMessagePartsArgs['addresses']
     },
     options?: Parameters<ConvexReactClient['mutation']>[2],
   ) {
     const name = getFunctionName(reference)
+    if (livePlan && (name === 'plans:editReview' || name === 'plans:approveReview')) {
+      if (livePlanBusy || args.revision !== livePlanRevision) {
+        throw new Error('Review changed')
+      }
+      if (name === 'plans:editReview') {
+        if (rejectPlanSave) {
+          rejectPlanSave = false
+          throw new Error('Could not save the plan')
+        }
+        if (!args.content?.trim()) throw new Error('The plan is empty')
+        livePlanContent = args.content
+        livePlanRevision++
+      } else {
+        livePlanApproved = true
+        document.body.dataset.approvedPlan = livePlanContent
+        const reply = { ...message('implementation', 5), role: 'assistant' }
+        messages = [...messages, reply]
+      }
+      refresh()
+      return
+    }
+    if (livePlan && name === 'chat:deleteMessageParts') {
+      const selected = messages.find(entry => entry._id === args.messageId)
+      if (!selected || args.messageId !== 'old-review') {
+        throw new Error('Invalid deletion')
+      }
+      const segment = selected.segments[0]
+      const parts = segment.parts.filter((_, index) =>
+        !args.addresses?.some(address =>
+          address.segmentIndex === 0 && address.partIndex === index
+        )
+      )
+      messages = messages.map(entry =>
+        entry === selected
+          ? { ...selected, segments: [{ ...segment, parts }] } as typeof entry
+          : entry
+      )
+      refresh()
+      return false
+    }
+    if (params.has('reword') && name === 'prompts:create' && args.item) {
+      const row = { _id: `saved-${savedRewordPrompts.length}`, item: args.item }
+      savedRewordPrompts = [...savedRewordPrompts, row]
+      refresh()
+      return row._id
+    }
+    if (params.has('reword') && name === 'prompts:remove') {
+      savedRewordPrompts = savedRewordPrompts.filter(({ _id }) => _id !== args.promptId)
+      refresh()
+      return
+    }
+    if (params.has('reword') && name === 'chat:editMessagePart') {
+      const { messageId, text } = args
+      if (typeof text !== 'string') throw new Error('Invalid rewrite edit')
+      messages = messages.map((message) => message._id === messageId
+        ? {
+          ...message,
+          segments: [{
+            ...message.segments[0],
+            parts: [{ type: 'text', text }],
+          }],
+        }
+        : message)
+      refresh()
+      return false
+    }
     if (planModeClient && name === 'sessions:setMode')
       return planModeClient.mutation(reference, args, options)
     if (name === 'chat:invokeAgent' && params.has('activeAgent')) {
@@ -1480,11 +1948,15 @@ export const notesClient = {
       const parts = rows('messageContents').find(
         (segment) => segment.messageId === args.messageId,
       )?.parts as UIMessage['parts']
+      const quotes = {
+        replyTo: saved?.replyTo as ReplyQuote | undefined,
+        replyQuotes: saved?.replyQuotes as ReplyQuote[] | undefined,
+      }
       messages = messages.map((row) =>
         row._id === args.messageId
           ? ({
               ...row,
-              replyTo: saved?.replyTo as ReplyQuote | undefined,
+              ...quotes,
               segments: [{ ...row.segments[0], parts }],
             } as typeof row)
           : row,
@@ -1544,23 +2016,21 @@ export const notesClient = {
     }
     const canSend = params.has('composer') || params.has('contextReset')
     if (name === 'chat:sendMessage' && canSend) {
-      const quote =
-        attachmentActions && args.replyToId
-          ? await quoteMessage(
-              messageDb().ctx,
-              'notes' as Id<'sessions'>,
-              args.replyToId,
-              args.replyToPart,
-            )
-          : undefined
-      const quoted =
-        quote && messages.find((entry) => entry._id === args.replyToId)
+      const quotes = args.replyReferences?.length
+        ? await resolveReplyQuotes(messageDb().ctx, args as SendMessageArgs)
+        : []
+      if (rejectQuoteSend && quotes.length) {
+        rejectQuoteSend = false
+        document.body.dataset.quoteSendRejected = 'true'
+        throw new Error('Quote send rejected')
+      }
       const sent = {
         ...message(`sent-${messages.length}`, Date.now()),
         sender: { type: 'user', id: attachmentGuest ? 'guest' : 'owner' },
-        ...(attachmentActions && { clientSendId: args.clientSendId }),
-        ...(quote &&
-          quoted && { replyTo: { ...quote, sender: quoted.sender } }),
+        ...((attachmentActions || selectedQuotes || quotes.length > 0) && {
+          clientSendId: args.clientSendId,
+        }),
+        ...replyQuoteFields(quotes),
       }
       sent.segments[0].parts = [{ type: 'text', text: args.content ?? '' }]
       messages = [...messages, sent]

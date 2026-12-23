@@ -50,6 +50,69 @@ const SHELL_KEYWORDS = new Set([
   'end',
 ])
 
+// Separate shell invocations cannot carry changes to shell state forward.
+const STATEFUL_COMMANDS = new Set([
+  '.',
+  'alias',
+  'autoload',
+  'bg',
+  'bind',
+  'break',
+  'builtin',
+  'cd',
+  'chdir',
+  'command',
+  'continue',
+  'declare',
+  'dirs',
+  'disable',
+  'disown',
+  'emulate',
+  'enable',
+  'eval',
+  'exec',
+  'exit',
+  'export',
+  'fc',
+  'fg',
+  'getopts',
+  'hash',
+  'history',
+  'jobs',
+  'let',
+  'limit',
+  'local',
+  'logout',
+  'mapfile',
+  'popd',
+  'pushd',
+  'read',
+  'readarray',
+  'readonly',
+  'rehash',
+  'return',
+  'set',
+  'setopt',
+  'shift',
+  'shopt',
+  'source',
+  'suspend',
+  'trap',
+  'typeset',
+  'ulimit',
+  'umask',
+  'unalias',
+  'unfunction',
+  'unhash',
+  'unlimit',
+  'unset',
+  'unsetopt',
+  'wait',
+  'zmodload',
+])
+
+type Operator = '|' | '&&' | '||'
+
 type LiteralStage = {
   command: string
   words: string[]
@@ -58,7 +121,7 @@ type LiteralStage = {
 
 type LiteralCommands = {
   stages: LiteralStage[]
-  onlyPipes: boolean
+  operator?: Operator | 'mixed'
 }
 
 /** Restrict privileged invocations to literal words, without shell expansion or control operators. */
@@ -68,6 +131,10 @@ export function directShellWords(command: string): string[] | undefined {
   return words[0] ? words : undefined
 }
 
+export function isLiteralShellCommand(command: string, shell: string) {
+  return !!literalCommands(command, shellBasename(shell), false)
+}
+
 /** Authorize a host launch only when every literal command has an explicit grant. */
 export function hasShellPrefixGrant(
   command: string,
@@ -75,21 +142,36 @@ export function hasShellPrefixGrant(
   shell?: string,
   qualified = false,
 ) {
-  if (!grants.length) return false
+  return Boolean(coveringShellPrefixes(command, grants, shell, qualified))
+}
+
+/** Returns the literal prefixes used to cover a complete command. */
+export function coveringShellPrefixes(
+  command: string,
+  grants: string[],
+  shell?: string,
+  qualified = false,
+) {
+  if (!grants.length) return
 
   const name = shell && shellBasename(shell)
   if (
     name && !PREFIX_SHELLS.includes(name)
     && !(qualified && EXTRA_UNIX_SHELLS.includes(name))
-  ) return false
+  ) return
 
   const stages = literalCommands(command, name, true,
     !!name && EXTRA_UNIX_SHELLS.includes(name))?.stages
   const prefixes = literalPrefixes(grants, name)
 
-  return !!stages?.every(({ words }) =>
-    prefixes.some(({ words: prefix }) => matchesPrefix(words, prefix))
-  )
+  if (!stages) return
+  const covering = new Set<string>()
+  for (const { words } of stages) {
+    const matches = prefixes.filter(({ words: prefix }) => matchesPrefix(words, prefix))
+    if (!matches.length) return
+    for (const { grant } of matches) covering.add(grant)
+  }
+  return covering
 }
 
 export function supportsMixedPipelineShell(shell: string, platform: string) {
@@ -100,14 +182,24 @@ export function supportsMixedPipelineShell(shell: string, platform: string) {
     && POSIX_SHELLS.includes(name)
 }
 
-/** Classify literal pipe stages by their own saved prefix. */
-export function mixedShellPipeline(
+/** Classify literal stages by their own saved prefix. */
+export function mixedShellStages(
   command: string,
   grants: string[] = [],
   shell?: string,
 ) {
   if (!grants.length || !shell) return
+  const plan = literalShellStages(command, grants, shell)
+  if (!plan?.matchingPrefixes.length || plan.stages.every(stage => stage.host)) return
+  return plan
+}
 
+/** Classify stages even when they all need sandboxing. */
+export function literalShellStages(
+  command: string,
+  grants: string[],
+  shell: string,
+) {
   const name = shellBasename(shell)
   if (
     name !== 'cmd' && !POSIX_SHELLS.includes(name)
@@ -115,28 +207,31 @@ export function mixedShellPipeline(
   ) return
 
   const parsed = literalCommands(command, name, true, true)
-  if (!parsed?.onlyPipes || parsed.stages.length < 2) return
+  const operator = parsed?.operator
+  if (!parsed || (operator !== '|' && operator !== '&&')) return
+  if (operator === '&&' && !supportsSplitSequence(name, parsed.stages)) return
 
   const prefixes = literalPrefixes(grants, name)
   const matchingPrefixes = new Set<string>()
   const stages = parsed.stages.map((stage) => {
-    const match = prefixes.find(({ words }) =>
-      matchesPrefix(stage.words, words)
-    )
+    const match = prefixes.find(({ words }) => matchesPrefix(stage.words, words))
     if (match) matchingPrefixes.add(match.grant)
 
     return { ...stage, host: !!match }
   })
 
-  if (!matchingPrefixes.size || stages.every((stage) => stage.host)) return
+  return { operator, stages, matchingPrefixes: [...matchingPrefixes] }
+}
 
-  return { stages, matchingPrefixes: [...matchingPrefixes] }
+function supportsSplitSequence(shell: string, stages: LiteralStage[]) {
+  return POSIX_SHELLS.includes(shell)
+    && stages.every(({ words }) => !STATEFUL_COMMANDS.has(words[0]!))
 }
 
 /** Conservative prefilter before invoking the engine parser on agent input. */
 export function literalPowerShellCandidate(command: string, grant = false) {
   const parsed = literalCommands(command, 'pwsh', !grant, true)
-  return parsed?.onlyPipes
+  return parsed && (parsed.operator === undefined || parsed.operator === '|')
     && parsed.stages.every(stage =>
       !['using', 'param', 'begin', 'process', 'end', 'clean', 'dynamicparam']
         .includes(stage.words[0]!.toLowerCase())
@@ -171,7 +266,7 @@ function literalCommands(
   let start = 0
   let words: string[] = []
   let redirected = false
-  let onlyPipes = true
+  let operator: LiteralCommands['operator']
 
   function finishStage(end: number) {
     const command = source.slice(start, end).replace(
@@ -192,8 +287,9 @@ function literalCommands(
       if (!operators || !words.length) return
 
       if (separator) {
-        onlyPipes &&= separator === '|'
-        // Keep the stage's source bytes, including spaces before the pipe.
+        const next = separator as Operator
+        operator = operator && operator !== next ? 'mixed' : next
+        // Keep the stage's source bytes, including spaces before the operator.
         finishStage(token.lastIndex - separator.length)
         start = token.lastIndex
       } else {
@@ -232,5 +328,5 @@ function literalCommands(
   if (!words.length) return
 
   finishStage(source.length)
-  return { stages, onlyPipes }
+  return { stages, operator }
 }

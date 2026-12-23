@@ -6,10 +6,12 @@ import { createTempDirectory } from './temp-directory'
 export async function startExecSidecar() {
   const dir = await createTempDirectory('corvori-exec-')
   const secret = crypto.randomUUID()
+  const data = join(dir, 'data')
   const env = {
     ...process.env,
-    CHAT_DATA_DIR: dir,
-    CHAT_SIDECAR_DATA_DIR: dir,
+    CHAT_DATA_DIR: data,
+    CORVORI_BUILD_ROOT: data,
+    CHAT_SIDECAR_DATA_DIR: data,
     MCP_PORT: '0',
     SIDECAR_SECRET: secret,
   }
@@ -31,7 +33,7 @@ export async function startExecSidecar() {
     }
     await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir')
     await writeFile(join(dir, 'package.json'), '{"type":"module"}')
-    const proc = Bun.spawn(['node', join(dir, 'build/sidecar/main.js')], {
+    const proc = Bun.spawn(['node', join(data, 'build/sidecar/main.js')], {
       cwd: dir,
       env,
       stdout: 'pipe',

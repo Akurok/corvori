@@ -5,7 +5,7 @@ import { getFocusReturnTarget } from '@/lib/focus-return'
 import type { HostFocus } from '@/lib/reparent'
 import { hostBox, moveHost, trackHostFocus } from '@/lib/reparent'
 import { cn } from '@/lib/utils'
-import { ArrowLeftIcon, Maximize2Icon } from 'lucide-react'
+import { ArrowLeftIcon, Maximize2Icon } from '@/components/ui/icons'
 import {
   useCallback,
   useEffect,

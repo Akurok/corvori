@@ -1,13 +1,9 @@
 import { createHash } from 'node:crypto'
-import { type IncomingMessage, type ServerResponse, request } from 'node:http'
+import { type IncomingMessage, request, type ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream'
 import type { Connect, Plugin } from 'vite'
 
-import {
-  ATTACHMENT_DOWNLOAD_PATH,
-  CONVEX_STORAGE_PATH,
-  storageIdFromPath,
-} from '../../core/src/attachment-download.ts'
+import { ATTACHMENT_DOWNLOAD_PATH, CONVEX_STORAGE_PATH, storageIdFromPath } from '../../core/src/attachment-download.ts'
 
 const STORAGE_HEADERS = [
   'accept-ranges',
@@ -38,7 +34,7 @@ export function attachmentDownloads(convexInternalUrl: string): Plugin {
   }
 }
 
-function attachmentDownloadMiddleware(
+export function attachmentDownloadMiddleware(
   convexInternalUrl: string,
 ): Connect.NextHandleFunction {
   return (incoming, response, next) => {
@@ -97,8 +93,9 @@ function relayDownload(
     (source) => sendDownload(source, response, filename, etag),
   )
   upstream.once('error', () => {
-    if (!response.destroyed && !response.headersSent)
+    if (!response.destroyed && !response.headersSent) {
       response.writeHead(502).end()
+    }
   })
   upstream.end()
 }
@@ -137,12 +134,11 @@ function downloadDisposition(filename: string) {
     const code = character.charCodeAt(0)
     const unsafe = code < 32 || code === 127 || '/\\'.includes(character)
     return unsafe ? '_' : character
-  })
-    .join('')
-    .trim()
-  const name =
-    !cleaned || cleaned === '.' || cleaned === '..' ? 'attachment' : cleaned
+  }).join('').trim()
+
+  const name = !cleaned || cleaned === '.' || cleaned === '..' ? 'attachment' : cleaned
   const ascii = name.replace(/[^ -~]|["%]/g, '_')
+
   const encoded = encodeURIComponent(name).replace(
     /[!'()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,

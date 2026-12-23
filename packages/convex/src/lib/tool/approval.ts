@@ -2,29 +2,20 @@ import { getCommand } from '@cv/core/approval-presentation'
 import * as ToolNames from '@cv/core/tool-names'
 import type { AgentAutoApprove } from '@cv/core/types/agents'
 import type { ToolApprovals } from '@cv/core/types/tools'
-import { isPathForbidden } from '@cv/core/workspace/path-policy'
 import { isRelativeFilePath } from '@cv/core/workspace/personal'
 
 import { gitSubcommandIndex } from '@cv/core/shell/inspection/gitReadOnly'
 import { hasReadOnlyArguments } from '@cv/core/shell/inspection/readOnlyArgs'
 import { parseRunnerInvocation } from '@cv/core/shell/inspection/runnerInvocation'
 import { DEFAULT_SAFE_SHELL_PATTERNS, ENV_ASSIGNMENT, INTERPRETER_PROGRAMS, isInterpreterPayloadFlag, WRAPPER_PROGRAMS } from '@cv/core/shell/inspection/shellConfig'
-import { extractPathCandidates } from '@cv/core/shell/inspection/shellPathAnalysis'
 import { prettierCheckPattern, readOnlyShellQuery } from '@cv/core/shell/inspection/shellQueries'
 import { expandShellControlSegment, type ShellToken, splitShellChain, tokenizeShell } from '@cv/core/shell/parse'
 
 // TODO clean up these exports
-export {
-  foldPaths,
-  isPathAllowed,
-  isPathForbidden,
-} from '@cv/core/workspace/path-policy'
+export { foldPaths, isPathAllowed, isPathForbidden } from '@cv/core/workspace/path-policy'
 
 export { DEFAULT_SAFE_SHELL_PATTERNS } from '@cv/core/shell/inspection/shellConfig'
-export {
-  analyzeShellPathCandidates,
-  extractPathCandidates,
-} from '@cv/core/shell/inspection/shellPathAnalysis'
+export { analyzeShellPathCandidates } from '@cv/core/shell/inspection/shellPathAnalysis'
 export type { ShellPathAnalysis } from '@cv/core/shell/inspection/shellPathAnalysis'
 
 /** Identifies file calls whose approval can grant access to a resolved path. */
@@ -182,7 +173,7 @@ export function mergeToolApprovals(
     return session
   }
   return {
-    ...(session?.mode && { mode: session.mode }),
+    ...session,
     tools: unionLists(session?.tools, agent.tools),
     shell: unionLists(session?.shell, agent.shell),
     paths: unionLists(session?.paths, agent.paths),
@@ -220,11 +211,6 @@ export function isToolAutoApproved(
   }
 
   return approvals?.tools?.includes(name) ?? false
-}
-
-/** Whether an explicit path operand references a forbidden path. */
-export function commandReferencesForbiddenPath(command: string): boolean {
-  return extractPathCandidates(command).some(isPathForbidden)
 }
 
 /**
@@ -302,8 +288,7 @@ function patternFromSegment(text: string) {
         const nestedSub = rest
           .slice(subIndex + 1)
           .find(
-            (token) =>
-              !token.value.startsWith('-') && !ENV_ASSIGNMENT.test(token.value),
+            (token) => !token.value.startsWith('-') && !ENV_ASSIGNMENT.test(token.value),
           )
         if (nestedSub) names.push(nestedSub.value)
       }

@@ -3,15 +3,14 @@ import type { McpProgress } from '@cv/core/types/mcp-operation'
 import type { McpProtocolRequest } from '@cv/core/types/mcp-protocol'
 import type { McpResult } from '@cv/core/types/mcp-result'
 
+import { mapConcurrent } from '../../checkpoints/concurrency'
 import { withWorkspaceOperation } from '../workspace/context'
-import {
-  assertOperationScope,
-  operationDiagnostic,
-  operationFingerprint,
-  operationView,
-} from './operation-record'
+import { assertOperationScope, operationDiagnostic, operationFingerprint, operationView } from './operation-record'
 import type { McpOperationStore, OperationRecord } from './operation-store'
 import type { McpRegistry } from './registry'
+
+const INIT_CONCURRENCY = 16
+const ID_COLLATOR = new Intl.Collator()
 
 export type OperationStart = {
   protocol?: McpProtocolRequest
@@ -70,19 +69,27 @@ export class McpOperations {
   private initialize() {
     return (this.ready ??= (async () => {
       await this.store.initialize()
-      for (const record of await this.store.records()) {
-        if (record.acknowledged) await this.store.acknowledge(record.id)
-        const retainedBytes = await this.store.resultSize(record.id)
-        record.resultBytes = retainedBytes || undefined
+      const loaded = await this.store.records()
+      const recovered = await mapConcurrent(
+        loaded,
+        INIT_CONCURRENCY,
+        async (record) => {
+          if (record.acknowledged) await this.store.acknowledge(record.id)
+          const retainedBytes = await this.store.resultSize(record.id)
+          record.resultBytes = retainedBytes || undefined
 
-        if (record.state === 'running') {
-          record.updatedAt = Date.now()
-          record.state = 'lost'
-          record.error =
-            'Server restarted during execution; outcome unknown. This operation will not be replayed.'
-          await this.store.save(record)
-        }
+          if (record.state === 'running') {
+            record.updatedAt = Date.now()
+            record.state = 'lost'
+            record.error =
+              'Server restarted during execution; outcome unknown. This operation will not be replayed.'
+            await this.store.save(record)
+          }
 
+          return { record, retainedBytes }
+        },
+      )
+      for (const { record, retainedBytes } of recovered) {
         this.records.set(record.id, record)
         this.resultBytes += retainedBytes
       }
@@ -109,16 +116,16 @@ export class McpOperations {
   }
 
   private async startOnce(input: OperationStart) {
-    if (input.expiresAt < Date.now())
+    if (input.expiresAt < Date.now()) {
       throw new Error('MCP authorization expired')
+    }
 
     const fingerprint = operationFingerprint(input)
     const previous = this.records.get(input.id)
     if (previous) {
       assertOperationScope(previous, input.scope)
-      const sameInvocation =
-        previous.fingerprint === fingerprint ||
-        previous.fingerprint === 'cancelled-before-dispatch'
+      const sameInvocation = previous.fingerprint === fingerprint
+        || previous.fingerprint === 'cancelled-before-dispatch'
       if (!sameInvocation) {
         throw new Error(
           'MCP operation identity was reused with changed arguments or configuration',
@@ -165,7 +172,7 @@ export class McpOperations {
     if (this.connectionLost(input)) {
       record.state = 'lost'
       record.error =
-        'MCP session lost before dispatch; outcome may be unknown. Connect again.'
+        'MCP session lost. Outcome may be unknown. Verify the outcome before issuing a new call.'
     } else if (input.deadlineAt <= Date.now()) {
       record.state = 'timedOut'
       record.error = 'MCP absolute operation deadline elapsed before dispatch'
@@ -207,37 +214,45 @@ export class McpOperations {
 
   private async execute(input: OperationStart, active: Active) {
     try {
-      const text = await withWorkspaceOperation(input.scope.sessionId, () =>
-        this.registry.call(
-          input.scope,
-          input.name,
-          input.args,
-          {
-            bootId: input.bootId,
-            generation: input.generation,
-            expiresAt: input.deadlineAt,
-          },
-          active.abort.signal,
-          {
-            protocol: input.protocol,
-            timeout: input.requestTimeoutMs + 1000,
-            maxTotalTimeout: Math.max(1, input.deadlineAt - Date.now()) + 1000,
-            ondispatch: () => {
-              active.dispatched = true
+      const text = await withWorkspaceOperation(input.scope.sessionId,
+        () =>
+          this.registry.call(
+            input.scope,
+            input.name,
+            input.args,
+            {
+              bootId: input.bootId,
+              generation: input.generation,
+              expiresAt: input.deadlineAt,
             },
-            onprogress: (progress) => this.progress(input, active, progress),
-          },
-        ),
-      )
+            active.abort.signal,
+            {
+              protocol: input.protocol,
+              timeout: input.requestTimeoutMs + 1000,
+              maxTotalTimeout: Math.max(1, input.deadlineAt - Date.now()) + 1000,
+              ondispatch: () => {
+                active.dispatched = true
+              },
+              onprogress: (progress) => this.progress(input, active, progress),
+            },
+          ))
       await this.complete(active.record, text)
     } catch (error) {
       await this.transaction(async () => {
         if (active.record.state !== 'running') return
         const status = this.registry.status(input.scope)
-        active.record.updatedAt = Date.now()
-        active.record.state = status?.state === 'connected' ? 'failed' : 'lost'
-        active.record.error = operationDiagnostic(error)
-        await this.store.save(active.record)
+        const state = status?.state === 'connected' ? 'failed' : 'lost'
+        const diagnostic = operationDiagnostic(error)
+        const next: OperationRecord = {
+          ...active.record,
+          updatedAt: Date.now(),
+          state,
+          error: state === 'lost'
+            ? `${diagnostic} Outcome may be unknown. Verify the outcome before issuing a new call.`
+            : diagnostic,
+        }
+        await this.store.save(next)
+        Object.assign(active.record, next)
       })
     }
   }
@@ -245,18 +260,28 @@ export class McpOperations {
   private complete(record: OperationRecord, text: McpResult) {
     return this.transaction(async () => {
       if (record.state !== 'running') return
-      const bytes = Buffer.byteLength(JSON.stringify(text))
+      const serialized = JSON.stringify(text)
+      const bytes = Buffer.byteLength(serialized)
       const tooLarge = bytes > (this.limits.maxResultBytes ?? 32 * 1024 * 1024)
       if (tooLarge || this.resultBytes + bytes > this.limits.resultBytes) {
         throw new Error(
           'MCP result exceeds retained-result capacity; the tool finished but its full output could not be stored. Outcome may be unknown.',
         )
       }
-      record.resultBytes = await this.store.saveResult(record.id, text)
-      this.resultBytes += record.resultBytes
-      record.updatedAt = Date.now()
-      record.state = 'completed'
-      await this.store.save(record)
+      const resultBytes = await this.store.saveResult(
+        record.id,
+        serialized,
+        bytes,
+      )
+      const next: OperationRecord = {
+        ...record,
+        resultBytes,
+        updatedAt: Date.now(),
+        state: 'completed',
+      }
+      await this.store.save(next)
+      Object.assign(record, next)
+      this.resultBytes += resultBytes
     })
   }
 
@@ -311,16 +336,21 @@ export class McpOperations {
           updatedAt: Date.now(),
           error: reason,
         }
-        this.records.set(record.id, record)
         await this.store.save(record)
+        this.records.set(record.id, record)
         return operationView(record)
       }
       if (record.state !== 'running') return operationView(record)
-      record.state = state
-      record.error = `${reason}. Session state may be lost; cancellation does not imply rollback.`
-      record.updatedAt = Date.now()
+      const next: OperationRecord = {
+        ...record,
+        state,
+        error:
+          `${reason}. Session state may be lost; cancellation does not imply rollback.`,
+        updatedAt: Date.now(),
+      }
       try {
-        await this.store.save(record)
+        await this.store.save(next)
+        Object.assign(record, next)
       } finally {
         this.interrupt(input, reason)
       }
@@ -348,11 +378,10 @@ export class McpOperations {
     active.abort.abort(new Error(reason))
   }
 
-  status(input: OperationAccess) {
-    return this.transaction(async () => {
-      const record = this.lookup(input)
-      return record ? operationView(record) : null
-    })
+  async status(input: OperationAccess) {
+    await this.initialize()
+    const record = this.lookup(input)
+    return record ? operationView(record) : null
   }
 
   result(input: OperationAccess) {
@@ -370,8 +399,9 @@ export class McpOperations {
       const record = this.lookup(input)
       if (!record || record.state === 'running') return
       const retainedBytes = await this.store.resultSize(input.id)
+      const next: OperationRecord = { ...record, acknowledged: true }
+      await this.store.save(next)
       record.acknowledged = true
-      await this.store.save(record)
       await this.store.acknowledge(input.id)
       this.resultBytes -= retainedBytes
     })
@@ -385,8 +415,8 @@ export class McpOperations {
         throw new Error('MCP operation still settling')
       }
       if (
-        Date.now() - record.updatedAt <
-        (this.limits.forgetGraceMs ?? 60_000)
+        Date.now() - record.updatedAt
+        < (this.limits.forgetGraceMs ?? 60_000)
       ) {
         throw new Error(
           'MCP operation is inside its stale-request grace period',
@@ -399,30 +429,29 @@ export class McpOperations {
     })
   }
 
-  list(cursor: string | null, limit: number) {
-    return this.transaction(async () => {
-      const records = [...this.records.values()].sort((a, b) =>
-        a.id.localeCompare(b.id),
-      )
-      const items = records
-        .filter((record) => !cursor || record.id.localeCompare(cursor) > 0)
-        .slice(0, limit)
-      return {
-        items: items.map((record) => ({
-          ...operationView(record),
-          scope: record.scope,
-        })),
-        nextCursor: items.length === limit ? items.at(-1)!.id : null,
+  async list(cursor: string | null, limit: number) {
+    await this.initialize()
+    const filtered: OperationRecord[] = []
+    for (const record of this.records.values()) {
+      if (!cursor || ID_COLLATOR.compare(record.id, cursor) > 0) {
+        filtered.push(record)
       }
-    })
+    }
+    filtered.sort((a, b) => ID_COLLATOR.compare(a.id, b.id))
+    const items = filtered.slice(0, limit)
+    return {
+      items: items.map((record) => ({
+        ...operationView(record),
+        scope: { ...record.scope },
+      })),
+      nextCursor: items.length === limit ? items.at(-1)!.id : null,
+    }
   }
 
   /** Waits for terminal journal writes after owned connections have closed. */
   async drain() {
     await Promise.allSettled(
-      [...this.active.values()].flatMap((active) =>
-        active.work ? [active.work] : [],
-      ),
+      [...this.active.values()].flatMap((active) => active.work ? [active.work] : []),
     )
     await this.queue
   }

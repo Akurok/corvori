@@ -1,10 +1,11 @@
-import { type WriteStream, createWriteStream } from 'node:fs'
+import { createWriteStream, type WriteStream } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { finished } from 'node:stream/promises'
 
 export type LogSink = {
   close(): Promise<void>
+  finishStartup(): void
   handleChunk(
     chunk: Uint8Array,
     stream: NodeJS.WriteStream,
@@ -37,6 +38,9 @@ const productionNoisyLinePatterns = [
   /INFO convex-cloud-http: .*"GET \/api\/[0-9.]+\/sync HTTP\/1\.1" 101 /,
 ]
 
+const convexStartupCronSkip =
+  / ERROR application::cron_jobs: Skipping \d+ run\(s\) of cron job '.+' because multiple scheduled runs are in the past$/
+
 const convexShutdownError =
   / ERROR common::errors: Caught operational error \([^)]*\): (?:Your request couldn't be completed\. Try again later\.: Database Shutting Down|Shutting down long poll request: Your request couldn't be completed\. Try again later\.)$/
 
@@ -54,7 +58,7 @@ export async function createLogSink(options: {
   )
   const rawLogDone = finished(rawLog)
   void rawLogDone.catch(() => {})
-  const filterOptions = { ...options, shuttingDown: false }
+  const filterOptions = { ...options, shuttingDown: false, startingUp: true }
   const listeners = new Set<(line: string) => void>()
   const buffers: Record<LogChannel, string> = {
     stderr: '',
@@ -85,6 +89,9 @@ export async function createLogSink(options: {
       buffers.stderr = ''
       rawLog.end()
       return rawLogDone
+    },
+    finishStartup() {
+      filterOptions.startingUp = false
     },
     handleChunk(chunk, stream, channel) {
       rawLog.write(chunk)
@@ -137,13 +144,17 @@ export function shouldSuppressLogLine(line: string, options: LogFilterOptions) {
   if (!options.filterLogs) return false
 
   const plainLine = line.replace(ansiColorSequence, '')
-  if (options.shuttingDown && options.name === 'convex-backend') {
-    if (convexShutdownError.test(plainLine)) return true
+  if (options.name === 'convex-backend') {
+    if (options.startingUp && convexStartupCronSkip.test(plainLine)) {
+      return true
+    }
+    if (options.shuttingDown && convexShutdownError.test(plainLine)) {
+      return true
+    }
   }
-  const patterns =
-    options.mode === 'start'
-      ? [...sharedNoisyLinePatterns, ...productionNoisyLinePatterns]
-      : sharedNoisyLinePatterns
+  const patterns = options.mode === 'start'
+    ? [...sharedNoisyLinePatterns, ...productionNoisyLinePatterns]
+    : sharedNoisyLinePatterns
 
   return patterns.some((pattern) => pattern.test(plainLine))
 }
@@ -153,6 +164,7 @@ type LogFilterOptions = {
   mode: LogFilterMode
   name?: string
   shuttingDown?: boolean
+  startingUp?: boolean
 }
 
 // eslint-disable-next-line no-control-regex -- matches ANSI color codes

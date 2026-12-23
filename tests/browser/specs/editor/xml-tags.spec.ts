@@ -118,7 +118,7 @@ test('inline source and fenced code keep their XML source editable', async ({
   )
 })
 
-test('typing beside hidden Markdown delimiters still reaches XML input handling', async ({
+test('typing beside editable Markdown delimiters still reaches XML input handling', async ({
   page,
 }) => {
   const editor = page.getByTestId('composer').locator('.ProseMirror')

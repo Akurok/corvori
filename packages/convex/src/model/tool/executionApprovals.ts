@@ -1,11 +1,16 @@
+import { normalizeToolDescription } from '@cv/core/approval-presentation'
 import { stableStringify } from '@cv/core/stable-json'
+import { SHELL_TOOL_NAME } from '@cv/core/tool-names'
 import type { ToolApprovals } from '@cv/core/types/tools'
 
 import type { Doc } from '../../_generated/dataModel'
-import type { QueryCtx } from '../../_generated/server'
+import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { minRole } from '../../lib/roles'
+import { sharedSessionId } from '../../lib/subagent'
 import { mergeToolApprovals } from '../../lib/tool/approval'
+import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
+import { projectKey, type ShellPathReview } from '../../lib/tool/shellPathApproval'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { getProcessingSegmentRow } from '../messageContents'
 import { getSessionWithWorkspace, workspaceKey } from '../session/folderContext'
@@ -17,6 +22,10 @@ export type ExecutionApprovals = {
   approvals?: ToolApprovals
   taskApprovalRevision?: number
   manuallyApproved?: boolean
+  shellAccess?: ShellPathReview
+  sensitivePaths?: string[]
+  approvedFilePath?: string
+  shellHostReview?: ShellHostReview
 }
 
 export type FilesystemCall = { id: string; name: string; input: unknown }
@@ -36,8 +45,8 @@ async function activeTaskPolicy(ctx: QueryCtx, stream: Doc<'streams'>) {
     return
   }
   if (
-    task.activeRunId !== run._id ||
-    task.approvalRevision !== run.approvalRevision
+    task.activeRunId !== run._id
+    || task.approvalRevision !== run.approvalRevision
   ) {
     return
   }
@@ -53,8 +62,8 @@ async function activeTaskPolicy(ctx: QueryCtx, stream: Doc<'streams'>) {
     return
   }
   if (
-    session.ownerId !== task.ownerId ||
-    session.activeAgentId !== task.agentId
+    session.ownerId !== task.ownerId
+    || session.activeAgentId !== task.agentId
   ) {
     return
   }
@@ -62,8 +71,8 @@ async function activeTaskPolicy(ctx: QueryCtx, stream: Doc<'streams'>) {
     return
   }
   if (
-    session.folderId !== task.folderId ||
-    task.approvalWorkspaceKey !== workspaceKey(session.workspace)
+    session.folderId !== task.folderId
+    || task.approvalWorkspaceKey !== workspaceKey(session.workspace)
   ) {
     return
   }
@@ -71,31 +80,35 @@ async function activeTaskPolicy(ctx: QueryCtx, stream: Doc<'streams'>) {
   return { grants: task.approvals, revision: run.approvalRevision }
 }
 
-async function hasManualApproval(
+async function manualApproval(
   ctx: QueryCtx,
   stream: Doc<'streams'>,
   call: FilesystemCall,
 ) {
   const row = await getProcessingSegmentRow(ctx, stream)
-  return (
-    row?.parts.some((part) => {
-      const saved = part as {
-        type?: string
-        input?: unknown
-        toolCallId?: string
-        state?: string
-        approval?: { approved?: boolean; source?: string }
-      }
-      return (
-        saved?.toolCallId === call.id
-        && saved.type === `tool-${call.name}`
-        && saved.state === 'approval-responded'
-        && saved.approval?.approved === true
-        && saved.approval.source !== 'path'
-        && stableStringify(saved.input) === stableStringify(call.input)
-      )
-    }) ?? false
-  )
+  for (const part of row?.parts ?? []) {
+    const saved = part as {
+      type?: string
+      input?: unknown
+      toolCallId?: string
+      state?: string
+      approval?: { approved?: boolean; source?: string }
+      approvalCheckPaths?: string[]
+      approvalSensitivePaths?: string[]
+      shellAccess?: ShellPathReview
+      approvalHostReview?: ShellHostReview
+    }
+    if (
+      saved?.toolCallId === call.id
+      && saved.type === `tool-${call.name}`
+      && saved.state === 'approval-responded'
+      && saved.approval?.approved === true
+      && saved.approval.source !== 'path'
+      && stableStringify(call.name === SHELL_TOOL_NAME
+        ? normalizeToolDescription(saved.input)
+        : saved.input) === stableStringify(call.input)
+    ) return saved
+  }
 }
 
 /** Resolves the approval policy for the live invocation, including run-only grants. */
@@ -108,11 +121,16 @@ export async function executionApprovals(
     error('Tool invocation is no longer active', 409)
   }
 
+  const manual = args.call && await manualApproval(ctx, stream, args.call)
   return {
     ...await streamApprovalPolicy(ctx, stream),
-    manuallyApproved: args.call
-      ? await hasManualApproval(ctx, stream, args.call)
-      : undefined,
+    manuallyApproved: args.call ? !!manual : undefined,
+    ...(manual?.approvalHostReview && { shellHostReview: manual.approvalHostReview }),
+    ...(args.call?.name !== SHELL_TOOL_NAME && manual?.approvalCheckPaths?.[0]
+      && { approvedFilePath: manual.approvalCheckPaths[0] }),
+    ...(manual?.approvalSensitivePaths
+      && { sensitivePaths: manual.approvalSensitivePaths }),
+    ...(manual?.shellAccess && { shellAccess: manual.shellAccess }),
   }
 }
 
@@ -136,4 +154,32 @@ export async function streamApprovalPolicy(
     sessionPaths: session.paths ?? [],
     taskApprovalRevision: policy?.revision,
   }
+}
+
+/** Spends an explicit host decision before contacting the sidecar. */
+export async function claimHostShell(
+  ctx: MutationCtx,
+  args: StreamExecutionArgs & { call: FilesystemCall; reviewKey: string },
+) {
+  const stream = await ctx.db.get(args.streamId)
+  if (!ownsExecution(stream, args) || args.call.name !== SHELL_TOOL_NAME) return false
+  const spent = stream.hostShellClaims ?? []
+  if (spent.includes(args.call.id)) return false
+  const decision = await manualApproval(ctx, stream, args.call)
+  const review = decision?.approvalHostReview
+  const access = decision?.shellAccess
+  const key = access ? stableStringify(access) : review?.key
+  if (key !== args.reviewKey) return false
+
+  const session = await getSessionWithWorkspace(ctx, stream.sessionId)
+  const root = session?.parent ? await ctx.db.get(sharedSessionId(session)) : session
+  if (
+    !root || session?.contextLock
+    || (!access?.sensitivePaths?.length && root.mode === 'plan')
+    || (access?.workspace ?? review?.workspace) !== projectKey(session?.workspace)
+  ) {
+    return false
+  }
+  await ctx.db.patch(stream._id, { hostShellClaims: [...spent, args.call.id] })
+  return true
 }

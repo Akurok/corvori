@@ -4,7 +4,6 @@ import type { FolderWorkspace } from '@cv/core/types/workspace'
 
 import { resolveAlias } from '../mcp/workspace/resolve-aliases'
 import { shellWord } from './launch'
-import { dockerGuestPath } from './sandbox/docker-projection'
 import { shellPath } from './system-shell'
 
 type Input = {
@@ -17,9 +16,9 @@ type Input = {
   scopedPaths?: { alias: string; target: string }[]
 }
 
-/** Render after selecting the host or Docker filesystem and shell dialect. */
-export async function resolveShellCommand(input: Input, docker = false) {
-  const shell = docker ? 'sh' : shellPath(input.shell)
+/** Render scoped operands using the selected shell dialect. */
+export async function resolveShellCommand(input: Input, sensitiveAliases?: Set<string>) {
+  const shell = shellPath(input.shell)
   const operands = scopedShellOperands(input.command, shell)
   if (!operands.length) return input.command
   // dprint-ignore
@@ -33,9 +32,8 @@ export async function resolveShellCommand(input: Input, docker = false) {
     if (expected && expected.get(operand.path) !== target.absolutePath) {
       throw new Error('Shell path changed before launch')
     }
-    const path = docker
-      ? dockerGuestPath(target.absolutePath)
-      : target.absolutePath
+    const path = target.absolutePath
+    if (target.sensitive) sensitiveAliases?.add(path)
     const quoted = powershell
       ? `'${path.replaceAll("'", "''")}'`
       : shellWord(path)

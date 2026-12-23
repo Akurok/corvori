@@ -22,13 +22,12 @@ export function PartsRenderer({
 
   return (
     <>
-      {groups.map((group, groupIndex) => (
+      {groups.map((group) => (
         <RenderGroup
           key={groupKey(group)}
           message={message}
           type={type}
           group={group}
-          groupIndex={groupIndex}
           attachmentIds={attachmentIds}
           partMeta={partMeta}
         />

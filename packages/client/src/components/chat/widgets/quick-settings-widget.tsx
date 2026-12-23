@@ -2,7 +2,7 @@ import { RippleButton } from '@/components/ui'
 import { Popover } from '@/components/ui/popover'
 import { useActiveModelInference } from '@/hooks/chat'
 import { cn } from '@/lib/utils'
-import { SlidersHorizontalIcon } from 'lucide-react'
+import { SlidersHorizontalIcon } from '@/components/ui/icons'
 
 import { InferenceSettings } from '../models'
 

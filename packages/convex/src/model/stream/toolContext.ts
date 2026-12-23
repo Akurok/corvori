@@ -8,10 +8,14 @@ import * as ToolNames from '@cv/core/tool-names'
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { minRole } from '../../lib/roles'
+import { sharedSessionId } from '../../lib/subagent'
+import { isUnrestrictedAccess, mergeToolApprovals } from '../../lib/tool/approval'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { prepareMcpCatalogContext } from '../mcp/catalogs/context'
 import { catalogNote, resolvePersonalWorkspace } from '../skills/runtime'
 import type { PreparedAvailability } from '../tool/availability'
+import { shellPolicyNote, type ShellSandboxPolicy } from '../tool/shellPolicyNote'
+import { contextNoteUnchanged } from './contextNotes'
 import type { StreamContext } from './types'
 import { buildWorkspaceNoteContent, workspacePathTools } from './workspaceContext'
 
@@ -23,8 +27,16 @@ export async function prepareToolContext(
   names: string[],
   contextId?: string,
   availability?: PreparedAvailability,
+  personalWorkspaceResolved = false,
+  sandboxPolicy?: ShellSandboxPolicy,
 ) {
   if (!['invoke', 'retry'].includes(data.stream.command.kind)) return true
+
+  if (sandboxPolicy && names.includes(ToolNames.SHELL_TOOL_NAME)) {
+    const prepared = await prepareSandboxPolicy(ctx, execution, data, sandboxPolicy,
+      contextId)
+    if (!prepared) return false
+  }
 
   const previous = data.sessionCache?.effectiveTools?.names
     ?? data.sessionCache?.tools?.names
@@ -38,7 +50,16 @@ export async function prepareToolContext(
       contextId,
     )
     if (!prepared) return false
-  } else if (contextEnabled('mcp', previous)) {
+  } else if (
+    contextEnabled('mcp', previous)
+    && !contextNoteUnchanged(
+      data.stream,
+      data.contextNoteFingerprints,
+      'mcp',
+      'disabled',
+      contextId,
+    )
+  ) {
     const prepared = await ctx.runMutation(
       internal.streams._prepareMcpContext,
       {
@@ -63,6 +84,7 @@ export async function prepareToolContext(
       data,
       pathTools,
       contextId,
+      personalWorkspaceResolved,
     )
     if (!prepared) return false
   }
@@ -72,10 +94,46 @@ export async function prepareToolContext(
     || (!names.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
       && previous.includes(ToolNames.LIST_SKILLS_TOOL_NAME))
   if (preparesSkills) {
-    return prepareSkills(ctx, execution, names, contextId, availability)
+    return prepareSkills(ctx, execution, data, names, contextId, availability)
   }
 
   return true
+}
+
+async function prepareSandboxPolicy(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  data: StreamContext,
+  policy: ShellSandboxPolicy,
+  contextId?: string,
+) {
+  const { session, agent, toolApprovals } = data
+  const mode = session.parent
+    ? await ctx.runQuery(internal.sessions._getMode, {
+      sessionId: sharedSessionId(session),
+    })
+    : session.mode
+  const content = shellPolicyNote({
+    ...policy,
+    readOnly: mode === 'plan',
+    unrestricted: isUnrestrictedAccess(
+      mergeToolApprovals(toolApprovals, agent.autoApprove),
+    ),
+  })
+  const fingerprint = await sha256(content)
+  if (
+    contextNoteUnchanged(data.stream, data.contextNoteFingerprints, 'sandbox',
+      fingerprint, contextId)
+  ) {
+    return true
+  }
+  return ctx.runMutation(internal.streams._prepareSandboxContext, {
+    ...execution,
+    contextId,
+    capabilities: [ToolNames.SHELL_TOOL_NAME],
+    fingerprint,
+    content,
+  })
 }
 
 async function prepareWorkspace(
@@ -84,33 +142,52 @@ async function prepareWorkspace(
   data: StreamContext,
   pathTools: string[],
   contextId?: string,
+  personalWorkspaceResolved = false,
 ) {
   const sessionFiles = pathTools.length > 0
-  const workspace = sessionFiles ? await availableWorkspace(data) : undefined
+  const workspace = sessionFiles
+    ? await availableWorkspace(data, personalWorkspaceResolved)
+    : undefined
   const content = sessionFiles
     ? buildWorkspaceNoteContent(workspace, data.session.taskDirectory)
     : 'Filesystem tools are disabled. Earlier filesystem context no longer authorizes access.'
+  const fingerprint = await sha256(content)
+  if (
+    contextNoteUnchanged(
+      data.stream,
+      data.contextNoteFingerprints,
+      'workspace',
+      fingerprint,
+      contextId,
+    )
+  ) {
+    return true
+  }
   return ctx.runMutation(internal.streams._prepareWorkspaceContext, {
     ...execution,
     contextId,
     capabilities: pathTools,
-    fingerprint: await sha256(content),
+    fingerprint,
     label: workspace?.agentOnly ? undefined : workspace?.label,
     sessionFiles,
     content,
   })
 }
 
-async function availableWorkspace(data: StreamContext) {
+async function availableWorkspace(
+  data: StreamContext,
+  personalWorkspaceResolved: boolean,
+) {
   if (!minRole(data.invoker.role, 'admin')) return undefined
   const { workspace } = data.session
-  if (workspace?.agentHome) return workspace
+  if (personalWorkspaceResolved || workspace?.agentHome) return workspace
   return resolvePersonalWorkspace(data.agent, workspace)
 }
 
 async function prepareSkills(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
+  data: StreamContext,
   names: string[],
   contextId?: string,
   availability?: PreparedAvailability,
@@ -120,13 +197,26 @@ async function prepareSkills(
   const content = page && names.includes(ToolNames.LIST_SKILLS_TOOL_NAME)
     ? catalogNote(page, names)
     : ''
+  const fingerprint = await sha256(
+    JSON.stringify([page?.fingerprint ?? 'disabled', capabilities, content]),
+  )
+  if (
+    contextNoteUnchanged(
+      data.stream,
+      data.contextNoteFingerprints,
+      'skills',
+      fingerprint,
+      contextId,
+      page?.toolkitFingerprint,
+    )
+  ) {
+    return true
+  }
   return ctx.runMutation(internal.streams._prepareSkillContext, {
     ...execution,
     contextId,
     capabilities,
-    fingerprint: await sha256(
-      JSON.stringify([page?.fingerprint ?? 'disabled', capabilities, content]),
-    ),
+    fingerprint,
     toolkitFingerprint: page?.toolkitFingerprint,
     content: content
       || 'No skills are currently available. Earlier skill catalogs no longer apply.',

@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch'
 import { type VariantProps, cva } from 'class-variance-authority'
-import { Check } from 'lucide-react'
+import { CheckIcon as Check } from '@/components/ui/icons'
 import { useId } from 'react'
 
 const switchVariants = cva(

@@ -1,10 +1,4 @@
-import {
-  type ChainSegment,
-  expandShellControlSegment,
-  type ShellToken,
-  splitShellChain,
-  tokenizeShell,
-} from '../parse'
+import { type ChainSegment, expandShellControlSegment, type ShellToken, splitShellChain, tokenizeShell } from '../parse'
 import { bunTestPathValues } from './bunPathArgs'
 import { gitInspectionArgs } from './gitInspectionArgs'
 import { gitSubcommandIndex, hasGitRefOperands } from './gitReadOnly'
@@ -12,31 +6,17 @@ import { grepPathValues } from './grepPathArgs'
 import { jqQueryPaths } from './jqPathArgs'
 import { listingPathValues } from './listingPathArgs'
 import { isReadOnlySedScript } from './readOnlyArgs'
-import {
-  type RunnerInvocation,
-  parseRunnerInvocation,
-} from './runnerInvocation'
-import {
-  DEFAULT_SAFE_SHELL_PATTERNS,
-  ENV_ASSIGNMENT,
-  INTERPRETER_PROGRAMS,
-  WRAPPER_PROGRAMS,
-  isInterpreterPayloadFlag,
-} from './shellConfig'
+import { parseRunnerInvocation, type RunnerInvocation } from './runnerInvocation'
+import { DEFAULT_SAFE_SHELL_PATTERNS, ENV_ASSIGNMENT, INTERPRETER_PROGRAMS, isInterpreterPayloadFlag, WRAPPER_PROGRAMS } from './shellConfig'
 import { isShellLoopSegment, shellFileLoopPaths } from './shellFileLoop'
 import { readOnlyShellQuery } from './shellQueries'
-import {
-  hasStaticSessionDirBinding,
-  markSessionDirOperands,
-} from './shellSessionDir'
+import { hasStaticSessionDirBinding, markSessionDirOperands } from './shellSessionDir'
 
 export interface ShellPathAnalysis {
   /** Explicit path operands found in the command. */
   candidates: string[]
   /** Whether every segment's explicit path operands were classified. */
   complete: boolean
-  /** Expand loop globs as filename patterns in a fixed directory. */
-  fileLoop?: true
   /** Literal operands rooted in the sidecar's session directory. */
   sessionPaths?: string[]
 }
@@ -58,7 +38,19 @@ const DEFAULT_SAFE_PROGRAMS = new Set(
 /** Safe programs whose arguments are data rather than filesystem operands. */
 // prettier-ignore
 const NO_PATH_PROGRAMS = new Set([
-  ...['echo', 'printf', 'true', 'false', 'sleep', 'seq', 'expr', 'pwd', 'for', 'do', 'done'],
+  ...[
+    'echo',
+    'printf',
+    'true',
+    'false',
+    'sleep',
+    'seq',
+    'expr',
+    'pwd',
+    'for',
+    'do',
+    'done',
+  ],
   ...['which', 'whereis', 'type', 'tr', 'column'],
   ...['date', 'cal', 'uptime', 'whoami', 'id', 'groups', 'hostname'],
   ...['uname', 'arch', 'nproc', 'free', 'ps'],
@@ -83,10 +75,7 @@ export function analyzeShellPathCandidates(command: string): ShellPathAnalysis {
   if (loop) {
     const candidates: string[] = []
     for (const path of loop) addPathCandidate(candidates, path)
-    return {
-      ...limitPathCandidates(candidates, true),
-      ...(candidates.some((path) => path.includes('*')) && { fileLoop: true }),
-    }
+    return limitPathCandidates(candidates, true)
   }
 
   return analyzeSegmentPaths(command, segments)
@@ -98,10 +87,9 @@ function analyzeSegmentPaths(
 ): ShellPathAnalysis {
   const candidates: string[] = []
   const sessionPaths: string[] = []
-  const canBind =
-    command.includes('SESSION_DIR') &&
-    !command.includes('\0') &&
-    hasStaticSessionDirBinding(segments)
+  const canBind = command.includes('SESSION_DIR')
+    && !command.includes('\0')
+    && hasStaticSessionDirBinding(segments)
   const operands = canBind ? new Map<string, string>() : undefined
   let complete = true
 
@@ -124,8 +112,7 @@ function analyzeSegmentPaths(
     }
   }
 
-  const withinLimit =
-    candidates.length + sessionPaths.length <= MAX_PATH_CANDIDATES
+  const withinLimit = candidates.length + sessionPaths.length <= MAX_PATH_CANDIDATES
   const result = limitPathCandidates(candidates, complete && withinLimit)
   const scopedCandidates = sessionPaths.slice(
     0,
@@ -142,11 +129,6 @@ function limitPathCandidates(candidates: string[], complete: boolean) {
     candidates: candidates.slice(0, MAX_PATH_CANDIDATES),
     complete: complete && candidates.length <= MAX_PATH_CANDIDATES,
   }
-}
-
-export function extractPathCandidates(command: string): string[] {
-  const { candidates, sessionPaths = [] } = analyzeShellPathCandidates(command)
-  return [...candidates, ...sessionPaths]
 }
 
 function pathValuesFromSegment(
@@ -178,8 +160,8 @@ function pathValuesFromInvocation(
   const runner = parseRunnerInvocation(program, args)
   if (runner) return mergePathValues(values, runnerPathValues(runner, depth))
   if (
-    INTERPRETER_PROGRAMS.has(program) ||
-    hasInterpreterPayload(program, args)
+    INTERPRETER_PROGRAMS.has(program)
+    || hasInterpreterPayload(program, args)
   ) {
     return {
       values: [...values, ...interpreterPathValues(program, args)],
@@ -238,13 +220,12 @@ function executedPathValues(
 ): SegmentPathAnalysis {
   const program = target.value
   const remoteScript = /^(?:https?:\/\/|file:|link:|workspace:)/.test(program)
-  const executablePath =
-    !program.startsWith('@') && /[\\/]|\.(?:[cm]?[jt]s|py)$/.test(program)
+  const executablePath = !program.startsWith('@')
+    && /[\\/]|\.(?:[cm]?[jt]s|py)$/.test(program)
   const values = executablePath && !remoteScript ? [program] : []
-  const known =
-    DEFAULT_SAFE_PROGRAMS.has(program) ||
-    INTERPRETER_PROGRAMS.has(program) ||
-    parseRunnerInvocation(program, args)
+  const known = DEFAULT_SAFE_PROGRAMS.has(program)
+    || INTERPRETER_PROGRAMS.has(program)
+    || parseRunnerInvocation(program, args)
   const analysis = known
     ? pathValuesFromInvocation({ program, args, values }, depth)
     : { values: [...values, ...genericPathValues(args)], complete: depth <= 4 }
@@ -336,8 +317,8 @@ function interpreterPathValues(program: string, args: ShellToken[]): string[] {
       continue
     }
     if (
-      (program === 'python' || program === 'python3') &&
-      token.value === '-m'
+      (program === 'python' || program === 'python3')
+      && token.value === '-m'
     ) {
       i++
       continue
@@ -422,7 +403,7 @@ function findPathValues(args: ShellToken[]): SegmentPathAnalysis {
   const complete = !args.some((token) =>
     /^(-delete|-exec(dir)?|-ok(dir)?|-fprint0?|-fprintf|-fls)$/.test(
       token.value,
-    ),
+    )
   )
 
   for (const token of args) {

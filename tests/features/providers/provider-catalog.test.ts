@@ -153,7 +153,7 @@ test('discards stale refreshes after configuration changes and never trusts clie
   ).rejects.toThrow('subscription models')
 })
 
-test('clearing optional endpoint fields restores provider defaults and invalidates discovered models', async () => {
+test('a changed endpoint can serve configured models while its catalog refreshes', async () => {
   const { ctx, find } = providerFixture()
   const id = await create(ctx, {
     key: 'openai',
@@ -162,15 +162,36 @@ test('clearing optional endpoint fields restores provider defaults and invalidat
     enabled: true,
     models: [],
   })
+  const first = {
+    providerId: id,
+    ownerId: ctx.userId,
+    revision: 0,
+    generation: 'previous-endpoint',
+  }
+  await begin(ctx, { ...first, force: true })
+  await stage(ctx, { ...first, offset: 0, models: [{ id: 'existing' }] })
+  await finish(ctx, first)
+  const models = [{ id: 'existing', source: 'discovered' as const }]
+  await update(ctx, { providerId: id, models })
   await update(ctx, {
     providerId: id,
-    configRevision: 0,
+    configRevision: 1,
     baseURL: '',
     extraHeaders: '',
   })
   expect(find(id)?.baseURL).toBeUndefined()
   expect(find(id)?.extraHeaders).toBeUndefined()
   expect((await ctx.db.get(id))?.discovery?.generation).toBeUndefined()
+  expect((await ctx.db.get(id))?.models[0].available).toBeUndefined()
+
+  await update(ctx, { providerId: id, models })
+  expect((await ctx.db.get(id))?.models[0].available).toBeUndefined()
+
+  const next = { ...first, revision: 3, generation: 'current-endpoint' }
+  await begin(ctx, { ...next, force: false })
+  await stage(ctx, { ...next, offset: 0, models: [{ id: 'another' }] })
+  await finish(ctx, next)
+  expect((await ctx.db.get(id))?.models[0].available).toBe(false)
 })
 
 test('discovery respects daily freshness, backoff, Retry-After, and account reset', async () => {

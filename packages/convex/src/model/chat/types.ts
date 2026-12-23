@@ -2,19 +2,14 @@ import type { ReasoningUIPart } from 'ai'
 import type { Infer } from 'convex/values'
 
 import type { commandExtraValidator } from '../../validators/commands'
-import type {
-  modeExtraValidator,
-  presenceExtraValidator,
-  reminderExtraValidator,
-  skillsExtraValidator,
-  workspaceExtraValidator,
-} from '../../validators/messages'
+import type { modeExtraValidator, presenceExtraValidator, reminderExtraValidator, skillsExtraValidator, workspaceExtraValidator } from '../../validators/messages'
 
 /**
  * Payloads carried by the `messages.extra` field, keyed by the message `type`
  * that owns them.
  */
 export type MessageExtra = {
+  sandbox: Infer<typeof skillsExtraValidator>
   capabilities: Infer<typeof skillsExtraValidator>
   mcp: Infer<typeof skillsExtraValidator>
   skills: Infer<typeof skillsExtraValidator>

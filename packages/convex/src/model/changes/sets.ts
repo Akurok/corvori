@@ -5,28 +5,13 @@ import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
-import {
-  type AuthMutationCtx,
-  type AuthQueryCtx,
-  requireRole,
-} from '../../functions'
-import type {
-  AppendChangesArgs,
-  PrepareChangesArgs,
-  PublishChangesArgs,
-  ReservePublicationArgs,
-  RestoreChangesArgs,
-  RestoreChangesResultArgs,
-} from '../../validators/changes'
+import { type AuthMutationCtx, type AuthQueryCtx, requireRole } from '../../functions'
+import type { AppendChangesArgs, PrepareChangesArgs, PublishChangesArgs, ReservePublicationArgs, RestoreChangesArgs, RestoreChangesResultArgs } from '../../validators/changes'
 import { insertMessage } from '../messageContents'
-import { requireEnabled, requireMember } from '../session/memberships'
+import { requireAccess, requireEnabled, requireMember } from '../session/memberships'
 import { ownsExecution, scheduleStream } from '../stream/execution'
 import { scheduleFinalizationIfIdle } from './finalization'
-import {
-  checkpointAgents,
-  checkpointLocationKey,
-  checkpointLocations,
-} from './locations'
+import { checkpointAgents, checkpointLocationKey, checkpointLocations } from './locations'
 import { visibleMessageChangeSet } from './visibility'
 
 /** Reserves one capture identity across retries, handoffs and split segments. */
@@ -63,7 +48,8 @@ export async function prepareChanges(
     sessionId: session.parent?.sessionId ?? session._id,
     streamId: stream._id,
     groupId,
-    root: !session.parent,
+    // A user-started child turn owns an independent checkpoint.
+    root: !stream.changeGroupId,
     agentId: stream.agentId,
     messageId: message._id,
     version: message.selectedVersion,
@@ -127,12 +113,13 @@ export async function finishChanges(ctx: MutationCtx, streamId: Id<'streams'>) {
       .query('changeSets')
       .withIndex('by_groupId', (q) => q.eq('groupId', stream.changeGroupId!))
       .first()
-    if (parent)
+    if (parent) {
       await ctx.scheduler.runAfter(
         0,
         internal.actions.workspaces._finishChangesParticipant,
         { changeSetId: parent._id, participantId: String(streamId) },
       )
+    }
     return
   }
   if (row.finished) return
@@ -148,23 +135,11 @@ export async function finishContext(
   const row = await ctx.db.get(args.changeSetId)
   if (!row) return null
 
-  const children = await ctx.db
-    .query('sessions')
-    .withIndex('by_parentSessionId', (q) =>
-      q.eq('parent.sessionId', row.sessionId),
-    )
+  const streams = await ctx.db
+    .query('streams')
+    .withIndex('by_changeGroupId', q => q.eq('changeGroupId', row.groupId))
     .collect()
-
-  const pending: string[] = []
-  for (const child of children) {
-    if (String(child.parent?.streamId) !== row.groupId) continue
-    const streams = await ctx.db
-      .query('streams')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', child._id))
-      .collect()
-    pending.push(...streams.map((stream) => String(stream._id)))
-  }
-
+  const pending = streams.map(stream => String(stream._id))
   return { row, pending }
 }
 
@@ -232,11 +207,11 @@ export async function reservePublication(
 export async function appendChanges(ctx: MutationCtx, args: AppendChangesArgs) {
   const row = await ctx.db.get(args.changeSetId)
   if (
-    !row ||
-    !(await ctx.db.get(row.sessionId)) ||
-    row.phase === 'ready' ||
-    row.phase === 'restoring' ||
-    row.phase === 'stale'
+    !row
+    || !(await ctx.db.get(row.sessionId))
+    || row.phase === 'ready'
+    || row.phase === 'restoring'
+    || row.phase === 'stale'
   ) {
     return discardUploads(ctx, args.files)
   }
@@ -245,9 +220,8 @@ export async function appendChanges(ctx: MutationCtx, args: AppendChangesArgs) {
   for (const file of args.files) {
     const existing = await ctx.db
       .query('changeFiles')
-      .withIndex('by_changeSetId_key', (q) =>
-        q.eq('changeSetId', row._id).eq('file.key', file.file.key),
-      )
+      .withIndex('by_changeSetId_key',
+        (q) => q.eq('changeSetId', row._id).eq('file.key', file.file.key))
       .unique()
     if (existing) {
       await ctx.storage.delete(file.diffStorageId)
@@ -299,8 +273,8 @@ export async function settleCapture(
 ) {
   const row = await ctx.db.get(args.changeSetId)
   if (
-    row &&
-    !['ready', 'restoring', 'stale', 'unavailable'].includes(row.phase)
+    row
+    && !['ready', 'restoring', 'stale', 'unavailable'].includes(row.phase)
   ) {
     await ctx.db.patch(row._id, { phase: 'empty' })
   }
@@ -327,12 +301,12 @@ export async function changeSummary(
   const canRestore = row.phase === 'ready' && ctx.role === 'admin' && !writing
   const locationKey = canRestore
     ? await checkpointLocationKey(
-        checkpointLocations(
-          row,
-          session.workspace,
-          await checkpointAgents(ctx, group),
-        ),
-      )
+      checkpointLocations(
+        row,
+        session.workspace,
+        await checkpointAgents(ctx, group),
+      ),
+    )
     : undefined
 
   return {
@@ -349,13 +323,12 @@ export async function changeDiff(
   const row = await ctx.db.get(args.changeSetId)
   if (!row) return null
 
-  await requireMember(ctx, row.sessionId, ctx.userId)
+  await requireAccess(ctx, row.sessionId, ctx.userId)
 
   const file = await ctx.db
     .query('changeFiles')
-    .withIndex('by_changeSetId_key', (q) =>
-      q.eq('changeSetId', row._id).eq('file.key', args.fileKey),
-    )
+    .withIndex('by_changeSetId_key',
+      (q) => q.eq('changeSetId', row._id).eq('file.key', args.fileKey))
     .unique()
 
   return file ? ctx.storage.getUrl(file.diffStorageId) : null
@@ -473,7 +446,7 @@ export async function changeFiles(
   const row = await ctx.db.get(args.changeSetId)
   if (!row) return { page: [], isDone: true, continueCursor: '' }
 
-  await requireMember(ctx, row.sessionId, ctx.userId)
+  await requireAccess(ctx, row.sessionId, ctx.userId)
 
   const result = await ctx.db
     .query('changeFiles')

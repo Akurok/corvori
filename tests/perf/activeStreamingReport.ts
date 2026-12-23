@@ -1,10 +1,11 @@
 import { strict as assert } from 'node:assert'
 
-import { type Script, now } from './activeStreamingProvider'
+import { now, type Script } from './activeStreamingProvider'
 import { type Execution, type functionLogs, percentiles } from './report'
 
 const ENGINE = 'actions/streams:_stream'
 const PATCH = 'streams:_patchMessage'
+const DELTA = 'streams:_appendDelta'
 const POLL = 'streams:_isActive'
 
 export function latency(values: number[]) {
@@ -73,12 +74,14 @@ function totals(entries: Execution[]) {
     stats.cacheHits += Number(cachedResult)
     stats.retries += Number(willRetry)
     if (cachedResult) continue
-    for (const metric of [
-      'databaseReadDocuments',
-      'databaseReadBytes',
-      'databaseWriteDocuments',
-      'databaseWriteBytes',
-    ] as const) {
+    for (
+      const metric of [
+        'databaseReadDocuments',
+        'databaseReadBytes',
+        'databaseWriteDocuments',
+        'databaseWriteBytes',
+      ] as const
+    ) {
       assert.ok(
         Number.isFinite(usageStats[metric]),
         `Missing Convex metric ${metric}`,
@@ -105,20 +108,22 @@ export function streamWork(entries: Execution[], seconds: number) {
     entries.flatMap((entry) =>
       entry.identifier === 'streams:_complete' && entry.parentExecutionId
         ? [entry.parentExecutionId]
-        : [],
+        : []
     ),
   )
   const final = new Map<string, Execution>()
   for (const entry of patches) {
     if (
-      entry.willRetry ||
-      !entry.parentExecutionId ||
-      !finished.has(entry.parentExecutionId)
-    )
+      entry.willRetry
+      || !entry.parentExecutionId
+      || !finished.has(entry.parentExecutionId)
+    ) {
       continue
+    }
     const prior = final.get(entry.parentExecutionId)
-    if (!prior || prior.executionTimestamp <= entry.executionTimestamp)
+    if (!prior || prior.executionTimestamp <= entry.executionTimestamp) {
       final.set(entry.parentExecutionId, entry)
+    }
   }
   assert.equal(
     final.size,
@@ -130,19 +135,21 @@ export function streamWork(entries: Execution[], seconds: number) {
   const terminalIds = new Set(
     [...final.values()].map(({ executionId }) => executionId),
   )
-  const partial = patches.filter(
-    ({ executionId, usageStats, willRetry }) =>
-      !terminalIds.has(executionId) &&
-      !willRetry &&
-      usageStats.databaseWriteDocuments > 0,
+  const partial = entries.filter(
+    ({ identifier, executionId, usageStats, willRetry }) =>
+      (identifier === PATCH || identifier === DELTA)
+      && !terminalIds.has(executionId)
+      && !willRetry
+      && usageStats.databaseWriteDocuments > 0,
   )
   const work = new Map<string, Execution[]>()
   for (const entry of entries) {
     if (
-      entry.identifier === ENGINE ||
-      entry.identifier === 'activeStreamingFixture:stopText'
-    )
+      entry.identifier === ENGINE
+      || entry.identifier === 'activeStreamingFixture:stopText'
+    ) {
       continue
+    }
     const key = terminalIds.has(entry.executionId)
       ? `${PATCH}:final`
       : entry.identifier
@@ -152,8 +159,8 @@ export function streamWork(entries: Execution[], seconds: number) {
   }
   const terminal = entries.filter(
     (entry) =>
-      terminalIds.has(entry.executionId) ||
-      terminalFunctions.has(entry.identifier),
+      terminalIds.has(entry.executionId)
+      || terminalFunctions.has(entry.identifier),
   )
   const all = totals([...work.values()].flat())
   const periodic = totals([

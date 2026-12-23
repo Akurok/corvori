@@ -13,6 +13,7 @@ import { snapshotTheme } from '@/lib/theme-worker'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import { createDefaultAgent } from '@cv/convex/model/defaults'
 import { ensurePromptMarkers } from '@cv/convex/model/prompt/markers'
+import type { ItemCategoryEdit } from '@cv/convex/validators/userCategories'
 import { normalizeSubagentOverrides } from '@cv/core/subagent-settings'
 import { normalizeToolSelection } from '@cv/core/tool-capabilities'
 import type {
@@ -20,6 +21,8 @@ import type {
   AgentSubAgentsMode,
   AgentSubagentOverride,
 } from '@cv/core/types'
+
+import type { MemoryDraft } from './memory-draft'
 
 /** The agent's prompt rows, grouped by scope. */
 export type AgentPromptSets = {
@@ -62,6 +65,7 @@ export type AgentDocValues = {
   subAgentOverrides: AgentSubagentOverride<Id<'agents'>>[]
   // Context
   modelOverride: AgentModelOverride | null
+  memoriesEnabled: boolean | null
   shareUserDisplayNames: boolean
   shareAgentDisplayNames: boolean
   maskOtherAgents: boolean
@@ -75,12 +79,17 @@ export type AgentDocValues = {
 }
 
 /** The full agent settings form shape. */
-export type AgentFormValues = AgentDocValues & AgentPromptSets
+export type AgentFormValues = AgentDocValues & AgentPromptSets & {
+  categoryEdit: ItemCategoryEdit | null
+  memoryChanges: MemoryDraft
+}
 
 /** The form's shape for an agent that does not exist yet. */
 export const EMPTY_AGENT_FORM: AgentFormValues = {
   name: '',
   description: '',
+  categoryEdit: null,
+  memoryChanges: {},
   prompts: ensurePromptMarkers([], AGENT_PROMPT_MARKERS),
   promptOrder: null,
   reminderPrompts: [],
@@ -94,6 +103,7 @@ export const EMPTY_AGENT_FORM: AgentFormValues = {
   subAgentIds: [],
   subAgentOverrides: [],
   modelOverride: null,
+  memoriesEnabled: null,
   shareUserDisplayNames: false,
   shareAgentDisplayNames: false,
   maskOtherAgents: false,
@@ -128,6 +138,8 @@ export function agentToFormValues(
   return {
     name: agent.name,
     description: agent.description ?? '',
+    categoryEdit: null,
+    memoryChanges: {},
     prompts: ensurePromptMarkers(sets.prompts, AGENT_PROMPT_MARKERS),
     promptOrder: (agent.promptOrder as OrderedItem[] | undefined) ?? null,
     reminderPrompts: sets.reminderPrompts,
@@ -141,6 +153,7 @@ export function agentToFormValues(
     subAgentIds: agent.subAgents?.agentIds ?? [],
     subAgentOverrides: agent.subAgents?.overrides ?? [],
     modelOverride: agent.modelOverride ?? null,
+    memoriesEnabled: agent.memoriesEnabled ?? null,
     shareUserDisplayNames: agent.shareUserDisplayNames ?? false,
     shareAgentDisplayNames: agent.shareAgentDisplayNames ?? false,
     maskOtherAgents: agent.maskOtherAgents ?? false,
@@ -156,10 +169,7 @@ export function agentToFormValues(
   }
 }
 
-/**
- * Separates the two places the form persists to: the agent document, and the
- * prompt and reminder rows.
- */
+/** Splits the agent document fields from the prompt and reminder rows. */
 export function splitAgentForm(values: AgentFormValues): {
   doc: AgentDocValues
   sets: AgentPromptSets
@@ -169,6 +179,8 @@ export function splitAgentForm(values: AgentFormValues): {
     reminderPrompts,
     compactionPrompts,
     impersonationPrompts,
+    categoryEdit: _categoryEdit,
+    memoryChanges: _memoryChanges,
     ...doc
   } = values
 

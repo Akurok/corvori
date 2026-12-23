@@ -16,7 +16,7 @@ afterEach(() => editor?.destroy())
 
 function open(content = '') {
   editor = new Editor({
-    extensions: editorKit({ collapseBlocks: true }),
+    extensions: editorKit(),
     content,
     contentType: 'markdown',
   })

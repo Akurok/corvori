@@ -1,9 +1,8 @@
 /// <reference types="bun-types" />
 import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
 import { type EditorKitOptions, editorKit } from '@/lib/tiptap/kit'
-import { pasteCollapsedText } from '@/lib/tiptap/paste'
+import { pasteMarkdownText } from '@/lib/tiptap/paste'
 import {
-  serializeBlocksToMarkdown,
   serializeDocumentToMarkdown,
 } from '@/lib/tiptap/serialize'
 import { attachmentShareUrl } from '@cv/core/attachments'
@@ -52,27 +51,15 @@ test('undoing a typed heading restores its literal Markdown opener', () => {
   expect(e.state.doc.firstChild?.textContent).toBe('### ')
 })
 
-for (const prefix of ['', 'abc ']) {
-  test(`renders italic immediately after ${JSON.stringify(prefix)}`, () => {
-    const e = open()
-    type(e, `${prefix}*test*`)
-    expect(e.state.doc.textContent).toBe(`${prefix}*test*`)
-    expect(e.view.dom.querySelector('.md-source-italic')?.textContent).toBe(
-      'test',
-    )
-  })
-
-  test(`renders italic immediately on a new line after ${JSON.stringify(prefix)}`, () => {
-    const e = open('previous')
-    e.commands.setTextSelection(9)
-    enter(e)
-    type(e, `${prefix}*test*`)
-    expect(e.state.doc.firstChild?.lastChild?.text).toBe(`${prefix}*test*`)
-    expect(e.view.dom.querySelector('.md-source-italic')?.textContent).toBe(
-      'test',
-    )
-  })
-}
+test('typing emphasis at the end of a new paragraph serializes its markers', () => {
+  const e = open('previous')
+  e.commands.setTextSelection(9)
+  enter(e)
+  type(e, 'abc *test*')
+  expect(e.state.selection.$from.parent.textContent).toBe('abc test')
+  expect(e.view.dom.querySelector('em')?.textContent).toBe('test')
+  expect(serializeDocumentToMarkdown(e)).toBe('previous\nabc *test*')
+})
 
 test('an unfinished emphasis does not span a line break while typing', () => {
   const e = open()
@@ -84,12 +71,11 @@ test('an unfinished emphasis does not span a line break while typing', () => {
   expect(e.state.doc.firstChild?.lastChild?.marks.length).toBe(0)
 })
 
-test('Enter stops active formatting', () => {
-  const e = open('*test*')
+test('splitting a styled span extends its mark to both paragraphs', () => {
+  const e = open('*testing*')
   e.commands.setTextSelection(5)
   enter(e)
-  type(e, 'plain')
-  expect(e.state.doc.firstChild?.lastChild?.marks.length).toBe(0)
+  expect(serializeDocumentToMarkdown(e)).toBe('*test*\n*ing*')
 })
 
 test('an unfinished emphasis does not span a line break after reopening', () => {
@@ -97,16 +83,12 @@ test('an unfinished emphasis does not span a line break after reopening', () => 
   expect(e.state.doc.firstChild?.firstChild?.marks.length).toBe(0)
 })
 
-test('reopened blank lines have a caret position between their breaks', () => {
+test('reopened blank lines are editable paragraphs', () => {
   const e = open('one\n\ntwo')
-  expect(e.state.doc.childCount).toBe(1)
-  expect(e.getJSON().content?.[0]?.content?.map((node) => node.type)).toEqual([
-    'text',
-    'hardBreak',
-    'hardBreak',
-    'text',
+  expect(e.state.doc.children.map((node) => node.textContent)).toEqual([
+    'one', '', 'two',
   ])
-  e.commands.setTextSelection(5)
+  e.commands.setTextSelection(e.state.doc.child(0).nodeSize + 1)
   type(e, 'middle')
   expect(serializeDocumentToMarkdown(e)).toBe('one\nmiddle\ntwo')
 })
@@ -118,17 +100,14 @@ for (const [name, delimiter] of [
   ['strike', '~~'],
   ['code', '`'],
 ]) {
-  test(`${delimiter} shortcut works immediately after a hard break`, () => {
+  test(`${delimiter} shortcut works immediately after a paragraph split`, () => {
     const e = open('previous')
     e.commands.setTextSelection(9)
     enter(e)
     type(e, `${delimiter}test${delimiter}`)
-    expect(e.state.doc.firstChild?.lastChild?.text).toBe(
-      `${delimiter}test${delimiter}`,
-    )
-    expect(e.view.dom.querySelector(`.md-source-${name}`)?.textContent).toBe(
-      'test',
-    )
+    expect(e.state.selection.$from.parent.lastChild?.text).toBe('test')
+    expect(e.state.selection.$from.parent.lastChild?.marks[0]?.type.name).toBe(name)
+    expect(serializeDocumentToMarkdown(e)).toBe(`previous\n${delimiter}test${delimiter}`)
   })
 }
 
@@ -140,16 +119,6 @@ for (const delimiter of ['*', '**', '~~']) {
     expect(
       e.getJSON().content?.[0]?.content?.every((node) => !node.marks?.length),
     ).toBe(true)
-  })
-}
-
-for (const modifiers of [{}, { shiftKey: true }, { ctrlKey: true }]) {
-  test(`line breaks clear nested marks with ${JSON.stringify(modifiers)}`, () => {
-    const e = open('***test***')
-    e.commands.setTextSelection(5)
-    enter(e, modifiers)
-    type(e, 'plain')
-    expect(e.state.doc.firstChild?.lastChild?.marks.length).toBe(0)
   })
 }
 
@@ -167,23 +136,23 @@ for (const count of [2, 4]) {
   })
 }
 
-test('the composer keeps its single-newline paragraph serialization', () => {
-  const e = open('one\n\ntwo', { collapseBlocks: true })
-  expect(serializeBlocksToMarkdown(e)).toBe('one\ntwo')
+test('explicit blank lines survive serialization', () => {
+  const e = open('one\n\ntwo')
+  expect(serializeDocumentToMarkdown(e)).toBe('one\n\ntwo')
 })
 
 test('multiline composer paste preserves its blank lines', () => {
-  const e = open('', { collapseBlocks: true })
+  const e = open('')
   const clipboardData = new DataTransfer()
   clipboardData.setData('text/plain', 'one\n\ntwo\n\n\nthree')
   expect(
-    pasteCollapsedText(e, new ClipboardEvent('paste', { clipboardData })),
+    pasteMarkdownText(e, new ClipboardEvent('paste', { clipboardData })),
   ).toBe(true)
-  expect(serializeBlocksToMarkdown(e)).toBe('one\n\ntwo\n\n\nthree')
+  expect(serializeDocumentToMarkdown(e)).toBe('one\n\ntwo\n\n\nthree')
 })
 
 test('composer paste keeps quote boundaries and code rows when reopened', () => {
-  const e = open('', { collapseBlocks: true })
+  const e = open('')
   const source = [
     '> Quote',
     '> ```ts',
@@ -204,17 +173,17 @@ test('composer paste keeps quote boundaries and code rows when reopened', () => 
   clipboardData.setData('text/plain', source)
 
   expect(
-    pasteCollapsedText(e, new ClipboardEvent('paste', { clipboardData })),
+    pasteMarkdownText(e, new ClipboardEvent('paste', { clipboardData })),
   ).toBe(true)
-  const saved = serializeBlocksToMarkdown(e)
-  expect(saved).toContain('> Quoted ending\nOutside')
+  const saved = serializeDocumentToMarkdown(e)
+  expect(saved).toContain('> Quoted ending\n\nOutside')
   e.commands.setContent(saved, { contentType: 'markdown' })
   const quote = e.state.doc.firstChild!
   expect(quote.type.name).toBe('blockquote')
   const code = 'const one = 1\n\nconst two = 2'
-  expect(quote.child(1).textContent).toBe(code)
+  expect(quote.children.find((node) => node.type.name === 'codeBlock')?.textContent).toBe(code)
   expect(quote.lastChild?.textContent).toBe('Quoted ending')
-  expect(e.state.doc.child(1).textContent).toBe('Outside')
+  expect(e.state.doc.child(2).textContent).toBe('Outside')
   const standalone = e.state.doc.children.find((node) =>
     node.type.name === 'codeBlock'
   )
@@ -222,40 +191,42 @@ test('composer paste keeps quote boundaries and code rows when reopened', () => 
 })
 
 test('single-line public attachment URL stays with the native paste handler', () => {
-  const e = open('', { collapseBlocks: true })
+  const e = open('')
   const clipboardData = new DataTransfer()
   const url = 'https://example.test/api/storage/key'
   clipboardData.setData('text/plain', attachmentShareUrl(url, 'file1'))
 
   expect(
-    pasteCollapsedText(e, new ClipboardEvent('paste', { clipboardData })),
+    pasteMarkdownText(e, new ClipboardEvent('paste', { clipboardData })),
   ).toBe(false)
 })
 
 test('ordinary single-line paste stays with the native handler', () => {
-  const e = open('', { collapseBlocks: true })
+  const e = open('')
   const clipboardData = new DataTransfer()
   clipboardData.setData('text/plain', '**ordinary text**')
 
   expect(
-    pasteCollapsedText(e, new ClipboardEvent('paste', { clipboardData })),
+    pasteMarkdownText(e, new ClipboardEvent('paste', { clipboardData })),
   ).toBe(false)
 })
 
 test('standalone HTML previews retain their own block', () => {
   const source = 'intro\n\n<div>\n<b>test</b>\n</div>'
   const e = open(source)
-  expect(e.state.doc.childCount).toBe(2)
+  expect(e.state.doc.children.map((node) => node.textContent)).toEqual([
+    'intro', '', '<div>', '<b>test</b>', '</div>',
+  ])
   expect(serializeDocumentToMarkdown(e)).toBe(source)
 })
 
-test('Backspace removes only the last source symbol after typing formatting', () => {
-  const e = open('previous')
-  e.commands.setTextSelection(9)
-  enter(e)
-  type(e, '*test*')
-  const event = new KeyboardEvent('keydown', { key: 'Backspace' })
-  e.view.someProp('handleKeyDown', (fn) => fn(e.view, event))
-  expect(e.state.doc.firstChild?.lastChild?.text).toBe('*test')
-  expect(e.state.doc.firstChild?.lastChild?.marks.length).toBe(0)
+test.each([true, false])('external table paste retains its rows with tables=%s', (tables) => {
+  const e = open('replace this', { tables })
+  e.commands.selectAll()
+  const source = '| Name | Value |\n| --- | --- |\n| Alpha | 12 |'
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', source)
+  expect(pasteMarkdownText(e, new ClipboardEvent('paste', { clipboardData }))).toBe(true)
+  expect(e.state.doc.firstChild?.type.name).toBe(tables ? 'table' : 'paragraph')
+  expect(serializeDocumentToMarkdown(e)).toMatch(/\| Alpha +\| 12 +\|/)
 })

@@ -4,6 +4,7 @@ import type { MutationCtx } from '../../_generated/server'
 import { type AuthMutationCtx } from '../../functions'
 import * as Attachments from '../attachments/files'
 import { removeChanges } from '../changes/sets'
+import { removeQuoteLinks } from '../chat/quoteLinks'
 import { revoke as revokeMcp } from '../mcp/runtime'
 import { deleteVersions } from '../messageContents'
 import { removeForSession as removeNotifications } from '../notifications/records'
@@ -70,10 +71,12 @@ export async function remove(
 
   const sessionTables = [
     'attachmentSends',
+    'sessionMembers',
     'userSessions',
     'sessionShares',
     'sessionAgents',
     'plans',
+    'planPresentations',
     'todos',
     'mcpBrokerNames',
     'sessionState',
@@ -125,6 +128,7 @@ export async function remove(
 
   for (const message of messages) {
     await deleteVersions(ctx, message._id)
+    if (message.replyQuotes) await removeQuoteLinks(ctx, message._id)
     await ctx.db.delete(message._id)
   }
 

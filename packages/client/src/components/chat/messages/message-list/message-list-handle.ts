@@ -9,6 +9,8 @@ export type MessageListHandle = {
   followToTop: () => void
   /** Reveals a sent message according to the active scroll mode. */
   revealSentMessage: (id: string) => void
+  /** Reveals an optimistic send and returns a cleanup that reports whether it ran. */
+  trackPendingSend: (id: string) => () => boolean
   lockScroll: () => void
   scrollByPage: (direction: 1 | -1) => void
   /** Opens and reveals a note when it is hidden in a collapsed group. */
@@ -36,6 +38,7 @@ export function useMessageListHandle(
     followToBottom,
     followToTop,
     revealSentMessage,
+    trackPendingSend,
     lockScroll,
     scrollByPage,
     revealCollapsedNote,
@@ -55,6 +58,7 @@ export function useMessageListHandle(
       followToBottom: navigate(followToBottom),
       followToTop: navigate(followToTop),
       revealSentMessage,
+      trackPendingSend,
       lockScroll,
       scrollByPage: navigate(scrollByPage),
       revealCollapsedNote: navigate(revealCollapsedNote),
@@ -66,6 +70,7 @@ export function useMessageListHandle(
     followToBottom,
     followToTop,
     revealSentMessage,
+    trackPendingSend,
     lockScroll,
     scrollByPage,
     revealCollapsedNote,

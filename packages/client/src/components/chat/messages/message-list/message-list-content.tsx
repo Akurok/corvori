@@ -1,6 +1,6 @@
 import { RippleButton, WavyProgressCircle } from '@/components/ui'
 import { useVirtualizedLayout } from '@/hooks/chat/message-list/virtualized-layout'
-import { messageBackgroundGroup } from '@/lib/chat/message-backgrounds'
+import { messageBackgroundGroups } from '@/lib/chat/message-backgrounds'
 import { isNoteBoundaryRow } from '@/lib/chat/note-rows'
 import { noteExpansion } from '@/lib/chat/note-state'
 import type { RowTransition } from '@/lib/chat/row-expansion-state'
@@ -33,8 +33,9 @@ export type OverlayInset = { top: number; bottom: number }
 type MessageListContentProps = {
   /** Whether the list has finished positioning and may fade into view. */
   revealed: boolean
+  /** Mounts transcript rows after the first paint so switching clears prior content immediately. */
+  contentReady?: boolean
   isEmpty: boolean
-  showLoadingIndicator: boolean
   /** Viewport insets the loading overlay has to stay clear of. */
   overlayInset: OverlayInset
   emptyStyle?: CSSProperties
@@ -43,8 +44,8 @@ type MessageListContentProps = {
 
 export function MessageListContent({
   revealed,
+  contentReady = true,
   isEmpty,
-  showLoadingIndicator,
   overlayInset,
   emptyStyle,
   messages,
@@ -55,7 +56,7 @@ export function MessageListContent({
     if (selectionRoot.current) {
       return trackTranscriptSelection(selectionRoot.current)
     }
-  }, [isEmpty])
+  }, [isEmpty, contentReady])
 
   if (isEmpty) {
     return (
@@ -71,21 +72,22 @@ export function MessageListContent({
         {!revealed && (
           <LoadingOverlay
             key='loading'
-            showIndicator={showLoadingIndicator}
             inset={overlayInset}
           />
         )}
       </AnimatePresence>
-      <motion.div
-        ref={selectionRoot}
-        // Let native selection start in the gutter while text opts in per surface.
-        className='@container w-full select-text *:select-none'
-        initial={{ opacity: 0 }}
-        animate={{ opacity: revealed ? 1 : 0 }}
-        transition={CONTENT_FADE_TRANSITION}
-      >
-        <MessageRows {...messages} />
-      </motion.div>
+      {contentReady && (
+        <motion.div
+          ref={selectionRoot}
+          // Let native selection start in the gutter while text opts in per surface.
+          className='@container w-full select-text *:select-none'
+          initial={{ opacity: 0 }}
+          animate={{ opacity: revealed ? 1 : 0 }}
+          transition={CONTENT_FADE_TRANSITION}
+        >
+          <MessageRows {...messages} />
+        </motion.div>
+      )}
     </>
   )
 }
@@ -118,7 +120,6 @@ function ContentFade({
 }
 
 type LoadingOverlayProps = {
-  showIndicator: boolean
   inset: OverlayInset
 }
 
@@ -126,7 +127,7 @@ type LoadingOverlayProps = {
  * Loading overlay shown while the list positions itself, centered in the band
  * of viewport the list is visible through.
  */
-function LoadingOverlay({ showIndicator, inset }: LoadingOverlayProps) {
+function LoadingOverlay({ inset }: LoadingOverlayProps) {
   return (
     <motion.div
       className='pointer-events-none sticky z-10 h-0'
@@ -140,19 +141,9 @@ function LoadingOverlay({ showIndicator, inset }: LoadingOverlayProps) {
         className='absolute inset-x-0 flex items-center justify-center'
         style={{ height: `calc(100dvh - ${inset.top + inset.bottom}px)` }}
       >
-        <AnimatePresence>
-          {showIndicator && (
-            <motion.div
-              key='loading-indicator'
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={CONTENT_FADE_TRANSITION}
-            >
-              <WavyProgressCircle size={64} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <div className='transcript-loader-enter'>
+          <WavyProgressCircle size={64} animateEntrance={false} />
+        </div>
       </div>
     </motion.div>
   )
@@ -162,6 +153,7 @@ type MessageRowsProps = {
   rows: readonly MessageRow[]
   editingRowIndex?: number
   showBackgrounds?: boolean
+  initialAlignBottom?: boolean
   hasHeaderContainer: boolean
   innerStyle?: CSSProperties
   topPadding?: number
@@ -184,6 +176,7 @@ function MessageRows({
   rows,
   editingRowIndex,
   showBackgrounds = false,
+  initialAlignBottom = false,
   hasHeaderContainer,
   innerStyle,
   topPadding,
@@ -217,7 +210,11 @@ function MessageRows({
   )
 
   const rowOptions = useMemo(
-    () => ({ rows, showBackgrounds }),
+    () => ({
+      rows,
+      showBackgrounds,
+      backgroundGroups: showBackgrounds ? messageBackgroundGroups(rows) : [],
+    }),
     [rows, showBackgrounds],
   )
   const layout = useVirtualizedLayout({
@@ -264,6 +261,7 @@ function MessageRows({
               rows={rows}
               editingRowIndex={editingRowIndex}
               showBackgrounds={showBackgrounds}
+              initialAlignBottom={initialAlignBottom}
               transitions={transitions}
               projection={projection}
               item={VirtualizedItem}
@@ -319,7 +317,7 @@ function VirtualizedItem({
   children,
   ref,
 }: CustomItemComponentProps) {
-  const { rows, showBackgrounds } = useContext(VirtualizedRowsContext)
+  const { rows, backgroundGroups } = useContext(VirtualizedRowsContext)
   const transitions = useContext(RowTransitionsContext)
   const row = rows[index]
   const previousRow = rows[index - 1]
@@ -330,13 +328,11 @@ function VirtualizedItem({
   const spacing = getRowSpacing(row, previousRow)
   const workDetailTrailingSpacing = getWorkDetailTrailingSpacing(row, nextRow)
 
-  const backgroundGroup = showBackgrounds
-    ? messageBackgroundGroup(row)
-    : undefined
+  const backgroundGroup = backgroundGroups[index]
   const startsBackground = backgroundGroup
-    && messageBackgroundGroup(previousRow) !== backgroundGroup
+    && backgroundGroups[index - 1] !== backgroundGroup
   const endsBackground = backgroundGroup
-    && messageBackgroundGroup(nextRow) !== backgroundGroup
+    && backgroundGroups[index + 1] !== backgroundGroup
 
   const gap = spacing && (
     <MessageMenuGap height={spacing} row={row} adjacent={previousRow} />
@@ -353,7 +349,6 @@ function VirtualizedItem({
         <MessageMenuSpace className='h-(--message-background-padding-block-start)' />
       )}
       {children}
-      {backgroundEnd}
     </>
   )
 
@@ -371,7 +366,9 @@ function VirtualizedItem({
       data-row-key={row?.key}
       data-note-group-id={noteGroupId}
       data-work-id={row?.kind === 'group' ? row.workId : undefined}
-      data-segment-index={row?.kind === 'group' ? row.segmentIndex : undefined}
+      data-segment-index={row?.kind === 'group' || row?.kind === 'plan'
+        ? row.segmentIndex
+        : undefined}
       style={overhang}
     >
       {row?.kind === 'group' && row.workId
@@ -384,7 +381,7 @@ function VirtualizedItem({
             {row.promotedToolCallIds ? content : (
               <div
                 className={cn(
-                  'chat-work-row border-border/60 border-l',
+                  'chat-work-row',
                   precedesNote && 'chat-work-before-note',
                 )}
               >
@@ -403,22 +400,20 @@ function VirtualizedItem({
         )
         : noteGroupId
         ? (
-          <>
-            <VirtualizedRowTransition
-              state={transitions.get(noteGroupId)?.phase}
-            >
-              <div className='border-border/60 border-l pl-(--message-group-inset)'>
-                {gap}
-                {children}
-              </div>
-              {needsTrailingNoteGap && (
-                <div aria-hidden className='h-(--message-compact-block-gap)' />
-              )}
-            </VirtualizedRowTransition>
-            {backgroundEnd}
-          </>
+          <VirtualizedRowTransition
+            state={transitions.get(noteGroupId)?.phase}
+          >
+            <div className='pl-(--work-row-inset)'>
+              {gap}
+              {children}
+            </div>
+            {needsTrailingNoteGap && (
+              <div aria-hidden className='h-(--message-compact-block-gap)' />
+            )}
+          </VirtualizedRowTransition>
         )
         : content}
+      {backgroundEnd}
     </div>
   )
 }

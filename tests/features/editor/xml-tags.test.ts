@@ -140,7 +140,7 @@ describe('XML tag input in the production editor kit', () => {
         '\n',
         '\n',
       ),
-    ).toEndWith('\n  ')
+    ).toEndWith(content.type === 'codeBlock' ? '\n  ' : '  ')
   })
 
   test.each([false, true])(
@@ -167,7 +167,7 @@ describe('XML tag input in the production editor kit', () => {
     })
     caret(e, '<tag')
     expect(input(e, '>')).toBe(true)
-    expect(source(e)).toBe('**<tag></tag>**')
+    expect(source(e)).toBe('<tag></tag>')
     expect(serializeDocumentToMarkdown(e)).toBe('**<tag></tag>**')
   })
 

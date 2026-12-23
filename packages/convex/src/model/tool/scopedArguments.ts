@@ -53,6 +53,9 @@ type PathOptions = {
   allowedPaths?: string[]
   inspect?: boolean
   allowUnscoped?: boolean
+  unrestrictedFiles?: boolean
+  inspectSensitive?: boolean
+  approvedSensitivePath?: string
 }
 
 export async function resolveScopedArguments(
@@ -60,10 +63,10 @@ export async function resolveScopedArguments(
   execution: StreamExecutionArgs,
   paths: string[],
   allowedPaths?: string[],
-  inspect?: boolean,
+  inspection?: Pick<PathOptions, 'inspect' | 'inspectSensitive'>,
 ) {
   const workspace = await liveScopedWorkspace(ctx, execution)
-  return resolveFilesystemArguments(workspace, paths, { allowedPaths, inspect })
+  return resolveFilesystemArguments(workspace, paths, { allowedPaths, ...inspection })
 }
 
 export function resolveFilesystemArguments(
@@ -75,6 +78,7 @@ export function resolveFilesystemArguments(
     ...workspace,
     paths,
     ...options,
-    ...(sessionFilesOnly && { allowedPaths: undefined, inspect: false }),
+    ...(sessionFilesOnly
+      && { allowedPaths: undefined, inspect: false, unrestrictedFiles: false }),
   })
 }

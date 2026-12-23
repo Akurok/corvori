@@ -39,6 +39,7 @@ export const messageSchema = requestSchema.extend({ parts: records })
 
 export const evaluationShellSchema = z.object({
   unrestricted: z.literal(true).optional(),
+  allowSandboxNetworkAccess: z.boolean().optional(),
   readOnlyWorkspace: z.literal(true).optional(),
   sessionId: z.string(),
   workspaceId: z.string(),

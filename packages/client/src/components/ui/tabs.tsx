@@ -25,8 +25,7 @@ interface TabsContextValue {
   registerTab: (value: string) => void
 }
 
-const [TabsContext, useTabsContext] =
-  createUsableContext<TabsContextValue>('Tabs')
+const [TabsContext, useTabsContext] = createUsableContext<TabsContextValue>('Tabs')
 
 function TabsRoot({
   className,
@@ -52,14 +51,13 @@ function TabsRoot({
   const currentIndex = tabOrder.indexOf(value ?? '')
   const previousIndex = tabOrder.indexOf(previousValue ?? '')
 
-  const direction: Direction | null =
-    previousIndex === -1 ||
-    currentIndex === -1 ||
-    previousIndex === currentIndex
-      ? null
-      : previousIndex > currentIndex
-        ? 'left'
-        : 'right'
+  const direction: Direction | null = previousIndex === -1
+      || currentIndex === -1
+      || previousIndex === currentIndex
+    ? null
+    : previousIndex > currentIndex
+    ? 'left'
+    : 'right'
 
   const handleValueChange = (
     newValue: string,
@@ -91,15 +89,15 @@ function TabsRoot({
       }}
     >
       <TabsPrimitive.Root
-        data-slot="tabs"
+        data-slot='tabs'
         data-orientation={orientation}
         className={cn(
           variant === 'pill'
             ? 'flex w-full flex-col items-center gap-4'
             : cn(
-                'group/tabs flex data-horizontal:flex-col',
-                variant === 'hug' ? 'gap-0' : 'gap-2',
-              ),
+              'group/tabs flex data-horizontal:flex-col',
+              variant === 'hug' ? 'gap-0' : 'gap-2',
+            ),
           className,
         )}
         value={value}
@@ -117,15 +115,15 @@ function TabsList({ className, children, ...props }: TabsPrimitive.List.Props) {
 
   return (
     <TabsPrimitive.List
-      data-slot="tabs-list"
+      data-slot='tabs-list'
       className={cn(
         'text-muted-foreground relative inline-flex items-center justify-center gap-1',
         variant === 'pill'
           ? 'bg-muted size-fit rounded-full p-2'
           : cn(
-              'border-input group/tabs-list w-full rounded-none border-b group-data-horizontal/tabs:h-12 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col',
-              variant === 'hug' ? 'gap-0 p-0' : 'px-1.5',
-            ),
+            'border-input group/tabs-list w-full rounded-none border-b group-data-horizontal/tabs:h-12 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col',
+            variant === 'hug' ? 'gap-0 p-0' : 'px-1.5',
+          ),
         className,
       )}
       {...props}
@@ -146,7 +144,7 @@ function TabsTrigger({ className, value, ...props }: TabsPrimitive.Tab.Props) {
   if (variant === 'pill') {
     return (
       <TabsPrimitive.Tab
-        data-slot="tabs-trigger"
+        data-slot='tabs-trigger'
         data-value={value}
         render={(renderProps, { active }) => (
           <Button
@@ -155,11 +153,11 @@ function TabsTrigger({ className, value, ...props }: TabsPrimitive.Tab.Props) {
           />
         )}
         className={cn(
-          "z-10 inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent text-sm font-medium whitespace-nowrap focus-visible:ring-1 focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-          'data-active:text-m3-on-secondary data-active:bg-transparent',
+          "z-10 inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent text-sm font-medium whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+          'data-active:text-m3-on-secondary data-active:after:border-m3-on-secondary data-active:bg-transparent',
           '[--tab-color-delay:230ms] data-active:[--button-hover-duration:0ms] data-active:[--tab-color-delay:0ms]',
           '[transition:color_230ms_ease_var(--tab-color-delay),background-color_var(--button-hover-duration)]!',
-          'h-10 rounded-full border-0 px-5 py-2 hover:ring-0',
+          'h-10 rounded-full border-0 px-5 py-2',
           className,
         )}
         value={value}
@@ -170,9 +168,9 @@ function TabsTrigger({ className, value, ...props }: TabsPrimitive.Tab.Props) {
 
   return (
     <TabsPrimitive.Tab
-      data-slot="tabs-trigger"
+      data-slot='tabs-trigger'
       data-value={value}
-      render={<RippleButton variant="surface" />}
+      render={<RippleButton variant='surface' />}
       className={cn(
         'data-active:bg-m3-surface-container-high size-full flex-1 rounded-none px-3 py-1.5 text-sm font-medium data-active:shadow-none',
         variant === 'hug'
@@ -218,15 +216,15 @@ function TabsIndicator() {
       style={{
         left: 'var(--active-tab-left)',
         right: 'var(--active-tab-right)',
-        top:
-          variant === 'pill'
-            ? 'var(--active-tab-top)'
-            : 'calc(var(--active-tab-top) + var(--active-tab-height) - 3px)',
+        top: variant === 'pill'
+          ? 'var(--active-tab-top)'
+          : 'calc(var(--active-tab-top) + var(--active-tab-height) - 3px)',
         bottom: variant === 'pill' ? 'var(--active-tab-bottom)' : 0,
         transitionProperty: 'left, right, top, bottom',
         transitionDuration: `${duration}s`,
         transitionTimingFunction: 'cubic-bezier(0.4, 0, 0.2, 1)',
-        transitionDelay: `${delays.left}s, ${delays.right}s, ${delays.top}s, ${delays.bottom}s`,
+        transitionDelay:
+          `${delays.left}s, ${delays.right}s, ${delays.top}s, ${delays.bottom}s`,
       }}
     />
   )
@@ -235,7 +233,7 @@ function TabsIndicator() {
 function TabsPanels({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
-      data-slot="tabs-panels"
+      data-slot='tabs-panels'
       className={cn(
         'relative flex min-h-0 flex-1 flex-col overflow-x-clip',
         className,
@@ -282,7 +280,7 @@ function TabsContent({
 
   const panel = (
     <TabsPrimitive.Panel
-      data-slot="tabs-content"
+      data-slot='tabs-content'
       className={cn(
         'text-sm outline-none',
         isActive ? 'relative flex-1' : 'absolute inset-x-0 top-0',

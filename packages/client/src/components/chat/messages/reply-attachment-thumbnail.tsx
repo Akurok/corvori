@@ -6,7 +6,7 @@ import type { ReplyQuote } from '@cv/convex/validators/messages'
 import { attachmentKind } from '@cv/core/attachment-analysis'
 import { useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
-import { FileIcon } from 'lucide-react'
+import { FileIcon } from '@/components/ui/icons'
 import { useMemo, useState } from 'react'
 
 type ReplyFile = NonNullable<
@@ -17,7 +17,7 @@ type ReplyFile = NonNullable<
 export function ReplyAttachmentThumbnail({ quote }: { quote: ReplyQuote }) {
   const file = useQuery(
     api.chat.replyAttachment,
-    quote.target ? { messageId: quote.target.id } : 'skip',
+    quote.target && !quote.plainText ? { messageId: quote.target.id } : 'skip',
   )
   if (!file) return null
 

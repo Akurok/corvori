@@ -11,6 +11,8 @@ import type { UIMessage } from 'ai'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
+import type { StreamExecutionArgs } from '../../validators/streams'
+import { convertRecallHistory, planRecall, type PrefetchedRecall, recallForReply, retainedRecall } from '../memory/recall'
 import type { MessageWithParts } from '../messageContents'
 import { buildPrompts } from '../prompt/prompts'
 import { execHistory, execHistoryTools } from '../workspaceExec/history'
@@ -41,6 +43,8 @@ type ProviderHistoryOptions = {
   manifestVersion?: number
   contextId?: string
   historyRows?: MessageWithParts[]
+  recallExecution?: StreamExecutionArgs
+  prefetchedRecall?: PrefetchedRecall
   trim?: TrimHistoryOptions
 }
 
@@ -54,6 +58,8 @@ export async function buildProviderHistory(
     manifestVersion,
     contextId = data.sessionCache?.tools?.contextId,
     historyRows,
+    recallExecution,
+    prefetchedRecall,
     trim,
   }: ProviderHistoryOptions = {},
 ) {
@@ -91,27 +97,38 @@ export async function buildProviderHistory(
     data.stream.contextBoundaryMessageId,
   )
   const readerEnabled = names.includes(ToolNames.READ_ATTACHMENT_TOOL_NAME)
-  const archivedKindFor = await readArchivedAuthorKinds(
-    ctx,
-    data.stream.sessionId,
-    history,
-    historyAgent,
-  )
+  const copyEnabled = names.includes(ToolNames.COPY_ATTACHMENT_TOOL_NAME)
+  const [
+    archivedKindFor,
+    { convertToModelMessages },
+    { shellHistoryTools },
+    { attachmentHistoryTools, expireAttachmentToolPart },
+    { mcpHistoryTools },
+    { readFileHistoryTools },
+  ] = await Promise.all([
+    readArchivedAuthorKinds(ctx, data.stream.sessionId, history, historyAgent),
+    import('ai'),
+    import('../tool/shell'),
+    import('../tool/attachments'),
+    import('../tool/mcpOutput'),
+    import('../tool/readFileOutput'),
+  ])
 
-  const messages: UIMessage[] = []
-  for (const message of history) {
+  const resolvedParts = await resolveHistoryParts(ctx, history, {
+    activeMediaMessages,
+    clips,
+    readerEnabled,
+    copyEnabled,
+    omitMedia: data.stream.omitActiveMedia,
+    processingMessageId: data.stream.state.processingMessageId,
+    expireAttachmentToolPart,
+  })
+
+  const messages: UIMessage[] = history.map((message, index) => {
     const { role, parts: original } = representMessage(
       message,
       historyAgent,
-      await resolveParts(ctx, message.parts, message.role, {
-        mediaActive: activeMediaMessages.has(message._id),
-        omitMedia: data.stream.omitActiveMedia,
-        clips,
-        readerEnabled,
-        copyEnabled: names.includes(ToolNames.COPY_ATTACHMENT_TOOL_NAME),
-        toolMediaActive: !data.stream.omitActiveMedia
-          && message._id === data.stream.state.processingMessageId,
-      }),
+      resolvedParts[index],
       archivedKindFor(message.sender),
     )
     const omitToolMedia = data.stream.omitActiveMedia
@@ -119,14 +136,14 @@ export async function buildProviderHistory(
     const parts = role === 'assistant'
       ? execHistory(original, omitToolMedia)
       : original
-    messages.push({
+    return {
       id: message._id,
       role: role as MessageRole,
       parts: message._id === data.stream.state.processingMessageId
         ? parts
         : (settleUnansweredToolParts(parts) as UIMessage['parts']),
-    })
-  }
+    }
+  })
 
   const attributed = messages.map((message, index) => {
     const stored = history[index]
@@ -144,36 +161,30 @@ export async function buildProviderHistory(
   })
   const approvalNotes = collectApprovalNotes(attributed)
 
-  const [
-    { convertToModelMessages },
-    { shellHistoryTools },
-    { attachmentHistoryTools },
-    { mcpHistoryTools },
-    { readFileHistoryTools },
-  ] = await Promise.all([
-    import('ai'),
-    import('../tool/shell'),
-    import('../tool/attachments'),
-    import('../tool/mcpOutput'),
-    import('../tool/readFileOutput'),
-  ])
-
-  let modelMessages = await convertToModelMessages(attributed, {
-    ignoreIncompleteToolCalls: true,
-    // Maps shell outputs so replayed history never contains terminal scrollback
-    tools: {
-      ...execHistoryTools(),
-      ...shellHistoryTools(),
-      ...attachmentHistoryTools(ctx),
-      ...readFileHistoryTools(),
-      ...mcpHistoryTools(
-        attributed,
-        data.stream.omitActiveMedia,
-        names.includes(ToolNames.READ_MCP_OUTPUT_TOOL_NAME),
-      ),
-    },
-  })
-  modelMessages = removeOrphanToolCalls(modelMessages)
+  // Maps shell outputs so replayed history never contains terminal scrollback.
+  const tools = {
+    ...execHistoryTools(),
+    ...shellHistoryTools(),
+    ...attachmentHistoryTools(ctx),
+    ...readFileHistoryTools(),
+    ...mcpHistoryTools(
+      attributed,
+      data.stream.omitActiveMedia,
+      names.includes(ToolNames.READ_MCP_OUTPUT_TOOL_NAME),
+    ),
+  }
+  const recall = recallExecution && planRecall(data, history)
+  const converted = await convertRecallHistory(attributed, recall,
+    rows => convertToModelMessages(rows, { ignoreIncompleteToolCalls: true, tools }))
+  let modelMessages = removeOrphanToolCalls(converted.messages)
+  const sandboxNote = history.map(message => message.type).lastIndexOf('sandbox')
+  const policyParts = sandboxNote >= 0 ? attributed[sandboxNote]?.parts : undefined
+  const policy = policyParts?.find(part => part.type === 'text')?.text
+  const currentPolicy = policy
+    ? [...modelMessages].reverse().find(message =>
+      message.role === 'system' && message.content === policy
+    )
+    : undefined
 
   const mediaNote = data.stream.omitActiveMedia
     ? ({
@@ -187,8 +198,9 @@ export async function buildProviderHistory(
       ),
     } as const)
     : undefined
+  let remainingTokens: number | undefined
   if (trim) {
-    modelMessages = await trimProviderHistory(
+    const trimmed = await trimProviderHistory(
       modelMessages,
       {
         ...trim,
@@ -199,11 +211,107 @@ export async function buildProviderHistory(
         ],
       },
       approvalNotes,
+      converted,
+      currentPolicy,
     )
+    modelMessages = trimmed.messages
+    remainingTokens = trimmed.remainingTokens
   } else {
     modelMessages = insertApprovalNoteMessages(modelMessages, approvalNotes)
   }
 
+  if (recall && recallExecution) {
+    const retained = retainedRecall(modelMessages, converted.notes)
+    modelMessages = retained.messages
+    if (retained.pendingIndex !== undefined) {
+      const note = await recallForReply(
+        ctx,
+        recallExecution,
+        data.agent._id,
+        recall,
+        retained.seen,
+        remainingTokens,
+        data.memorySearchIndex,
+        prefetchedRecall,
+      )
+      if (note) modelMessages.splice(retained.pendingIndex, 0, note)
+    }
+  }
+
   if (mediaNote) modelMessages.push(mediaNote)
   return buildPrompts(remainingPrompts, modelMessages, (value) => value)
+}
+
+type ResolveHistoryPartsOptions = {
+  activeMediaMessages: ReadonlySet<string>
+  clips?: ClipEmbedding
+  readerEnabled: boolean
+  copyEnabled: boolean
+  omitMedia?: boolean
+  processingMessageId?: string
+  expireAttachmentToolPart: (part: unknown) => unknown
+}
+
+/** Resolves independent history messages in parallel while preserving clip order. */
+async function resolveHistoryParts(
+  ctx: ActionCtx,
+  history: MessageWithParts[],
+  {
+    activeMediaMessages,
+    clips,
+    readerEnabled,
+    copyEnabled,
+    omitMedia,
+    processingMessageId,
+    expireAttachmentToolPart,
+  }: ResolveHistoryPartsOptions,
+) {
+  const resolved = new Array<UIMessage['parts']>(history.length)
+  const parallelTasks: Promise<void>[] = []
+  const orderedClipIndices: number[] = []
+
+  const optionsFor = (message: MessageWithParts, mediaActive: boolean) => ({
+    mediaActive,
+    omitMedia,
+    clips,
+    readerEnabled,
+    copyEnabled,
+    toolMediaActive: !omitMedia && message._id === processingMessageId,
+  })
+
+  for (let index = 0; index < history.length; index++) {
+    const message = history[index]
+    const mediaActive = activeMediaMessages.has(message._id)
+    if (clips && mediaActive) {
+      orderedClipIndices.push(index)
+      continue
+    }
+    parallelTasks.push(
+      resolveParts(
+        ctx,
+        message.parts,
+        message.role,
+        optionsFor(message, mediaActive),
+        expireAttachmentToolPart,
+      ).then((parts) => {
+        resolved[index] = parts
+      }),
+    )
+  }
+
+  const orderedClips = (async () => {
+    for (const index of orderedClipIndices) {
+      const message = history[index]
+      resolved[index] = await resolveParts(
+        ctx,
+        message.parts,
+        message.role,
+        optionsFor(message, true),
+        expireAttachmentToolPart,
+      )
+    }
+  })()
+
+  await Promise.all([...parallelTasks, orderedClips])
+  return resolved
 }

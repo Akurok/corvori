@@ -1,5 +1,6 @@
 import type { Prompt } from '@cv/core/types/prompts'
 
+import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import { error } from '../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../functions'
@@ -8,12 +9,10 @@ import type { CreateAgentArgs, UpdateAgentArgs } from '../validators/agents'
 import { validateModelOverride } from './agent/modelOverride'
 import { sanitizeSubAgents } from './agent/subagents'
 import * as Avatars from './avatars'
-import {
-  assertCustomCssCap,
-  assertShellPathCap,
-  normalizeAgentPaths,
-} from './caps'
-import { DEFAULT_CONTEXT_OPTIONS, createDefaultAgent } from './defaults'
+import { assertCustomCssCap, assertShellPathCap, normalizeAgentPaths } from './caps'
+import { createDefaultAgent, DEFAULT_CONTEXT_OPTIONS } from './defaults'
+import { deleteDisplayProfile, insertDisplayProfile, syncDisplayProfile } from './displayProfiles'
+import { reconcileAgentSelection } from './mcp/policyRevocation'
 import { revoke as revokeMcp } from './mcp/runtime'
 import * as Prompts from './prompts'
 import * as Reminders from './reminders'
@@ -25,6 +24,7 @@ import { start as startFileOperation } from './skills/operations'
 import { prepareHomeRemoval } from './skills/removal'
 import { stopForSession } from './stream/lifecycle'
 import { refreshAgentName } from './tasks/definitions'
+import { saveItemCategory } from './userCategories'
 
 /** What the agent pickers and lists render. */
 export type AgentSummary = Pick<
@@ -96,7 +96,14 @@ export async function exportData(
 }
 
 export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
-  const { prompts, reminderPrompts, compactionPrompts, impersonationPrompts, ...rest } = args // prettier-ignore
+  const {
+    prompts,
+    reminderPrompts,
+    compactionPrompts,
+    impersonationPrompts,
+    categoryEdit,
+    ...rest
+  } = args
   assertCustomCssCap(rest.customCss)
   assertShellPathCap(rest.shell)
 
@@ -116,6 +123,12 @@ export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
       : undefined,
     subAgents: await sanitizeSubAgents(ctx, ctx.userId, args.subAgents),
   })
+  await insertDisplayProfile(ctx, {
+    kind: 'agent',
+    targetId: agentId,
+    name: rest.name,
+    avatarId: undefined,
+  })
 
   await Prompts.seed(ctx, {
     ownerId: ctx.userId,
@@ -132,27 +145,32 @@ export async function create(ctx: AuthMutationCtx, args: CreateAgentArgs) {
     })
   }
 
-  for (const [scope, items] of [
-    ['compaction', compactionPrompts],
-    ['impersonation', impersonationPrompts],
-  ] as const) {
+  for (
+    const [scope, items] of [
+      ['compaction', compactionPrompts],
+      ['impersonation', impersonationPrompts],
+    ] as const
+  ) {
     if (items?.length) {
       await Prompts.seed(ctx, { ownerId: ctx.userId, agentId, scope, items })
     }
   }
 
+  if (categoryEdit) {
+    await saveItemCategory(ctx, { kind: 'agent', ref: agentId }, categoryEdit)
+  }
   return agentId
 }
 
 export async function update(
   ctx: AuthMutationCtx,
-  { agentId, unset, ...patch }: UpdateAgentArgs,
+  { agentId, unset, categoryEdit, ...patch }: UpdateAgentArgs,
 ) {
   const agent = await requireOwned(ctx, agentId)
 
   if (
-    patch.modelOverride &&
-    patch.modelOverride.modelId !== agent.modelOverride?.modelId
+    patch.modelOverride
+    && patch.modelOverride.modelId !== agent.modelOverride?.modelId
   ) {
     patch.modelOverride = await validateModelOverride(
       ctx,
@@ -164,11 +182,12 @@ export async function update(
   assertCustomCssCap(patch.customCss)
   assertShellPathCap(patch.shell)
 
-  if (patch.autoApprove?.paths)
+  if (patch.autoApprove?.paths) {
     patch.autoApprove = {
       ...patch.autoApprove,
       paths: normalizeAgentPaths(patch.autoApprove.paths),
     }
+  }
   if (patch.subAgents) {
     patch.subAgents = await sanitizeSubAgents(ctx, ctx.userId, patch.subAgents)
   }
@@ -176,11 +195,22 @@ export async function update(
   const cleared = Object.fromEntries(
     (unset ?? []).map((key) => [key, undefined]),
   )
-  if (patch.tools || unset?.includes('tools'))
-    await revokeMcp(ctx, { agentId }, 'Agent tool selection changed')
   await ctx.db.patch(agentId, { ...patch, ...cleared })
-  if (patch.name && patch.name !== agent.name)
+  if (patch.tools || unset?.includes('tools')) {
+    await reconcileAgentSelection(ctx, agentId)
+  }
+  if (patch.name && patch.name !== agent.name) {
     await refreshAgentName(ctx, agentId, patch.name)
+    await syncDisplayProfile(ctx, {
+      kind: 'agent',
+      targetId: agentId,
+      name: patch.name,
+      avatarId: agent.avatarId,
+    })
+  }
+  if (categoryEdit) {
+    await saveItemCategory(ctx, { kind: 'agent', ref: agentId }, categoryEdit)
+  }
 }
 
 export async function remove(
@@ -189,8 +219,9 @@ export async function remove(
 ) {
   const agent = await requireOwned(ctx, agentId)
   const home = agent.homeId ? await ctx.db.get(agent.homeId) : null
-  if (agent.fileOperationId || home?.operationId)
+  if (agent.fileOperationId || home?.operationId) {
     error('Wait for the personal folder operation to finish', 409)
+  }
 
   const cleanupOperationId = await prepareHomeRemoval(ctx, agent, removeFolder)
   const settings = await getByOwnerId(ctx, agent.ownerId)
@@ -219,11 +250,13 @@ export async function remove(
     })
   }
 
+  await ctx.scheduler.runAfter(0, internal.memories._clean, { agentId })
   await Prompts.removeForAgent(ctx, agentId)
   await Reminders.removeForAgent(ctx, agentId)
   await removeSessionCache(ctx, agentId)
 
   await revokeMcp(ctx, { agentId }, 'Agent deleted')
+  await deleteDisplayProfile(ctx, 'agent', agentId)
   await ctx.db.delete(agentId)
   if (agent.avatarId) await Avatars.removeIfUnreferenced(ctx, agent.avatarId)
   return { cleanupOperationId }
@@ -244,8 +277,9 @@ export async function duplicate(
 ) {
   const agent = await requireOwned(ctx, agentId)
 
-  if (minRole(ctx.role, 'admin'))
+  if (minRole(ctx.role, 'admin')) {
     await assertAgentIdle(ctx, agentId, ctx.userId)
+  }
 
   const {
     _id,
@@ -257,15 +291,23 @@ export async function duplicate(
     ...copy
   } = agent
 
+  const duplicateName = `${copy.name} (copy)`
   const duplicateId = await ctx.db.insert('agents', {
     ...copy,
-    name: `${copy.name} (copy)`,
+    name: duplicateName,
+  })
+  await insertDisplayProfile(ctx, {
+    kind: 'agent',
+    targetId: duplicateId,
+    name: duplicateName,
+    avatarId: undefined,
   })
   await Prompts.copyForAgent(ctx, agentId, duplicateId, ctx.userId)
   await Reminders.copyForAgent(ctx, agentId, duplicateId, ctx.userId)
 
-  if (minRole(ctx.role, 'admin') && agent.homeId)
+  if (minRole(ctx.role, 'admin') && agent.homeId) {
     await startFileOperation(ctx, { kind: 'duplicate', agentId, duplicateId })
+  }
 
   return duplicateId
 }
@@ -276,6 +318,12 @@ export async function clearAvatar(
 ) {
   const agent = await requireOwned(ctx, agentId)
   await ctx.db.patch(agentId, { avatarId: undefined })
+  await syncDisplayProfile(ctx, {
+    kind: 'agent',
+    targetId: agentId,
+    name: agent.name,
+    avatarId: undefined,
+  })
   if (agent.avatarId) await Avatars.removeIfUnreferenced(ctx, agent.avatarId)
 }
 
@@ -289,6 +337,12 @@ export async function confirmAvatarUpload(
 ) {
   const agent = await requireOwned(ctx, agentId)
   await ctx.db.patch(agentId, { avatarId })
+  await syncDisplayProfile(ctx, {
+    kind: 'agent',
+    targetId: agentId,
+    name: agent.name,
+    avatarId,
+  })
   if (agent.avatarId) await Avatars.removeIfUnreferenced(ctx, agent.avatarId)
 }
 

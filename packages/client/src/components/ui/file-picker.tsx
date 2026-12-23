@@ -8,7 +8,7 @@ import {
   FileIcon,
   UploadIcon,
   XIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useImperativeHandle, useMemo, useState } from 'react'
 import { useDropzone as _useDropzone } from 'react-dropzone'
 

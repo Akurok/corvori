@@ -1,4 +1,4 @@
-import type { ShellDenial, ShellRetry } from './retry'
+import type { ShellDiagnostics } from './diagnostics'
 
 export type PipelineEngine = {
   name: string
@@ -8,6 +8,19 @@ export type PipelineEngine = {
 }
 
 export const MIXED_PIPELINE_VERSION = 1
+export const SHELL_STAGE_DIAGNOSTICS_VERSION = 1
+
+export type SandboxAvailability =
+  | { status: 'available' }
+  | { status: 'unsupported' | 'unavailable'; detail: string }
+
+export type SandboxLaunchCheck =
+  | {
+    ready: true
+    cwd: string
+    sensitivePaths: string[]
+  }
+  | { ready: false; scopeError?: string }
 
 export type PtyMode = 'pty' | 'script' | 'pipe'
 
@@ -27,11 +40,11 @@ export type StartShellJobInput = {
   revision?: number
   authority?: string
   grantedPaths?: string[]
-  projectRoots?: string[]
   readOnlyWorkspace?: true
   sandbox?: true
+  allowSandboxNetworkAccess?: boolean
   mixedPipelinePrefixes?: string[]
-  retry?: ShellRetry
+  trackShellStages?: true
   command: string
   cwd: string
   environment?: {
@@ -48,7 +61,6 @@ export type StartShellJobInput = {
 }
 
 export type ShellJobSummary = {
-  retryOf?: string
   agentId?: string
   homeId?: string
   jobId: string
@@ -66,10 +78,8 @@ export type ShellJobSummary = {
   mode: PtyMode
 }
 
-export type PollResult = {
+export type PollResult = ShellDiagnostics & {
   sandboxed?: true
-  sandboxDenials?: ShellDenial[]
-  retryCwd?: string
   chunk: string
   nextOffset: number
   bufferStart: number
@@ -91,4 +101,7 @@ export type ShellOutputSnapshot = PollResult & {
 export type ShellStreamEvent =
   | { type: 'chunk'; text: string; nextOffset: number }
   | { type: 'meta'; background: boolean; waiting: boolean }
-  | { type: 'end'; status: ShellJobStatus; exitCode: number | null }
+  | (
+    & { type: 'end'; status: ShellJobStatus; exitCode: number | null; sandboxed?: true }
+    & ShellDiagnostics
+  )

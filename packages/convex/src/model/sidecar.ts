@@ -1,9 +1,22 @@
+import type { SandboxAvailability } from '@cv/core/shell/job-protocol'
 import { errorMessage } from '@cv/core/utils/errors'
 
 import { error } from '../errors'
 import { sidecarRequest } from './sidecarTransport'
 
 const DEFAULT_SIDECAR_URL = 'http://localhost:3212'
+
+/** Cold shell discovery runs two sandbox jobs, then qualifies pipeline engines. */
+function sidecarGetTimeout(path: string) {
+  switch (path.split('?', 1)[0]) {
+    case '/shell/info':
+      return 120_000
+    case '/shell/sandbox/status':
+      return 60_000
+    default:
+      return 10_000
+  }
+}
 
 export function sidecarUrl(): string {
   return process.env.SIDECAR_URL || DEFAULT_SIDECAR_URL
@@ -29,12 +42,25 @@ export async function postSidecar<T>(
   return (await response.json()) as T
 }
 
-export async function getSidecar<T>(path: string): Promise<T> {
-  const response = await fetch(`${sidecarUrl()}${path}`, sidecarRequest())
+export async function getSidecar<T>(
+  path: string,
+  signal: AbortSignal = AbortSignal.timeout(sidecarGetTimeout(path)),
+): Promise<T> {
+  const response = await fetch(
+    `${sidecarUrl()}${path}`,
+    sidecarRequest({ signal }),
+  )
 
   if (!response.ok) await sidecarError(response)
 
   return (await response.json()) as T
+}
+
+export async function sidecarSandboxAvailability(): Promise<SandboxAvailability> {
+  return getSidecar<SandboxAvailability>('/shell/sandbox/status').catch(() => ({
+    status: 'unavailable',
+    detail: 'The sidecar sandbox did not respond',
+  }))
 }
 
 let defaultShell: string | undefined
@@ -44,9 +70,7 @@ export async function sidecarDefaultShell(): Promise<string | undefined> {
   if (defaultShell) return defaultShell
 
   try {
-    const response = await fetch(`${sidecarUrl()}/shell/info`, sidecarRequest())
-    if (!response.ok) return undefined
-    const { shell } = (await response.json()) as { shell?: string }
+    const { shell } = await getSidecar<{ shell?: string }>('/shell/info')
     defaultShell = shell
     return shell
   } catch {
@@ -101,8 +125,9 @@ function parseSseFrame(raw: string): ShellStreamEvent | null {
   for (const line of raw.split('\n')) {
     if (line.startsWith(':')) continue
     if (line.startsWith('event:')) event = line.slice(6).trim()
-    else if (line.startsWith('data:'))
+    else if (line.startsWith('data:')) {
       data.push(line.slice(5).replace(/^ /, ''))
+    }
   }
   return data.length ? { event, data: data.join('\n') } : null
 }

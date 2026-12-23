@@ -1,4 +1,4 @@
-import { Terminal, type TerminalHandle, TerminalLoading } from '@/components/ui/terminal'
+import { Terminal, TERMINAL_BOX, type TerminalHandle, TerminalOutputLoading } from '@/components/ui/terminal'
 import { TerminalText } from '@/components/ui/terminal-text'
 import { useActiveSessionId } from '@/hooks/chat/session'
 import { useShellFocus } from '@/hooks/chat/shell-focus'
@@ -14,11 +14,134 @@ import { useAction } from 'convex/react'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useMessageList } from '../message-list/message-list-context'
+import { HighlightedCommand } from './highlighted-command'
+
+const TERMINAL_WRAPPER_CLASS =
+  'bg-terminal-bg rounded-(--work-surface-inner-radius) p-2 border rounded-md'
+
+const TERMINAL_EMPTY_CLASS =
+  'text-muted-foreground font-mono text-xs leading-[1.35] select-none'
+
+type ShellCommandHeaderProps = {
+  command?: string
+  cwd?: string
+  plain?: boolean
+  className?: string
+}
+
+/** Shows the command and working directory at the top of an expanded shell box. */
+export function ShellCommandHeader({
+  command,
+  cwd,
+  plain = false,
+  className,
+}: ShellCommandHeaderProps) {
+  const shortCwd = cwd?.replace(/^(session|agent):\/\/.*/s, '$1://')
+  if (!command && !shortCwd) return null
+
+  return (
+    <div
+      data-slot='shell-command-header'
+      className={cn('font-mono text-xs leading-[1.35]', className)}
+    >
+      {shortCwd && (
+        <div className='text-muted-foreground text-[11px] break-all'>
+          cwd: {shortCwd}
+        </div>
+      )}
+      {command && (
+        <div className='break-all whitespace-pre-wrap'>
+          <span aria-hidden className='text-muted-foreground select-none'>
+            {'$ '}
+          </span>
+          {plain
+            ? (
+              <span
+                data-slot='shell-command'
+                className='text-muted-foreground break-all whitespace-pre-wrap select-text'
+              >
+                <code>{command}</code>
+              </span>
+            )
+            : (
+              <HighlightedCommand
+                command={command}
+                wrap
+                className='select-text'
+              />
+            )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+type ShellTerminalPlaceholderProps = {
+  command?: string
+  cwd?: string
+  label?: string
+}
+
+/** Terminal-framed placeholder shown while shell output defers or loads. */
+export function ShellTerminalPlaceholder({
+  command,
+  cwd,
+  label,
+}: ShellTerminalPlaceholderProps) {
+  return (
+    <div data-slot='terminal-wrapper' className={TERMINAL_WRAPPER_CLASS}>
+      <div className={TERMINAL_BOX}>
+        <ShellCommandHeader command={command} cwd={cwd} plain />
+        {label
+          ? <div data-slot='terminal-empty' className={TERMINAL_EMPTY_CLASS}>{label}</div>
+          : <TerminalOutputLoading className='block' />}
+      </div>
+    </div>
+  )
+}
+
+type ShellTextOutputProps = {
+  command?: string
+  cwd?: string
+  text?: string
+  emptyLabel?: string
+}
+
+/** Terminal-styled box for non-PTY shell output or command-only views. */
+export function ShellTextOutput({
+  command,
+  cwd,
+  text,
+  emptyLabel = '(no output)',
+}: ShellTextOutputProps) {
+  const hasText = typeof text === 'string' && text.trim() !== ''
+
+  return (
+    <div data-slot='terminal-wrapper' className={TERMINAL_WRAPPER_CLASS}>
+      <div className='h-72 overflow-auto overscroll-contain'>
+        <ShellCommandHeader command={command} cwd={cwd} />
+        {hasText
+          ? (
+            <pre className='text-m3-on-surface overflow-x-hidden font-mono text-xs leading-[1.35] wrap-anywhere whitespace-pre-wrap'>
+              {text}
+            </pre>
+          )
+          : emptyLabel && (
+            <div data-slot='terminal-empty' className={TERMINAL_EMPTY_CLASS}>
+              {emptyLabel}
+            </div>
+          )}
+      </div>
+    </div>
+  )
+}
 
 type ShellTerminalProps = {
   jobId: string | undefined
   wrapperRef: RefObject<HTMLDivElement | null>
   onMountChange: (mounted: boolean) => void
+  command?: string
+  cwd?: string
   term: string
   termOffset: number
   live: boolean
@@ -27,17 +150,25 @@ type ShellTerminalProps = {
   showingFull: boolean
   latchKey: string
   waiting: boolean
-  fixedHeight: boolean
+  emptyLabel?: string
 }
 
-export function ShellTerminal(
-  { jobId, wrapperRef, ...props }: ShellTerminalProps,
-) {
+export function ShellTerminal({
+  jobId,
+  wrapperRef,
+  command,
+  cwd,
+  emptyLabel,
+  ...props
+}: ShellTerminalProps) {
   return (
     <div
       ref={wrapperRef}
       data-slot='terminal-wrapper'
-      className='bg-m3-surface-container-lowest rounded-(--work-surface-inner-radius) border p-2 has-focus-visible:outline-1 has-[:focus-visible]:-outline-offset-1'
+      className={cn(
+        TERMINAL_WRAPPER_CLASS,
+        'has-focus-visible:outline-1 has-focus-visible:-outline-offset-1',
+      )}
     >
       {jobId
         ? (
@@ -45,10 +176,20 @@ export function ShellTerminal(
             key={jobId}
             jobId={jobId}
             wrapperRef={wrapperRef}
+            command={command}
+            cwd={cwd}
+            emptyLabel={emptyLabel}
             {...props}
           />
         )
-        : <TerminalLoading />}
+        : (
+          <div aria-busy='true' className={TERMINAL_BOX}>
+            <ShellCommandHeader command={command} cwd={cwd} />
+            <div data-slot='terminal-empty' className={TERMINAL_EMPTY_CLASS}>
+              {emptyLabel ?? '(waiting for output…)'}
+            </div>
+          </div>
+        )}
     </div>
   )
 }
@@ -59,6 +200,8 @@ function JobTerminal({
   jobId,
   wrapperRef,
   onMountChange,
+  command,
+  cwd,
   term,
   termOffset,
   live,
@@ -67,7 +210,7 @@ function JobTerminal({
   showingFull,
   latchKey,
   waiting,
-  fixedHeight,
+  emptyLabel,
 }: JobTerminalProps) {
   const sessionId = useActiveSessionId() as Id<'sessions'> | null
   const isAdmin = useIsWorkspaceAdmin()
@@ -111,29 +254,54 @@ function JobTerminal({
     return (
       <TerminalText
         ref={handleRef}
+        header={<ShellCommandHeader command={command} cwd={cwd} />}
+        emptyLabel={emptyLabel}
         trackPendingLayout={trackPendingLayout}
         onReady={resetFeed}
-        className={cn(
-          'focus-visible:outline-hidden',
-          fixedHeight ? 'h-72' : 'max-h-72',
-        )}
+        className='h-72 focus-visible:outline-hidden'
       />
     )
   }
 
+  const showEmulatorEmpty = ready && Boolean(emptyLabel) && !interactive
+
   return (
-    <Terminal
-      ref={handleRef}
-      readOnly={!interactive}
-      onReady={() => {
-        resetFeed()
-        setReady(true)
-      }}
-      onData={(data) => {
-        if (!interactive) return
-        void writeTerminal({ sessionId, jobId, data }).catch(() => {})
-      }}
-      onResize={resize.run}
-    />
+    <div className={cn(TERMINAL_BOX, 'flex flex-col')}>
+      <ShellCommandHeader
+        command={command}
+        cwd={cwd}
+        className='max-h-24 shrink-0 overflow-auto'
+      />
+      <div className='relative min-h-0 flex-1'>
+        <Terminal
+          ref={handleRef}
+          readOnly={!interactive}
+          className={cn(
+            'h-full',
+            showEmulatorEmpty && '[&>.xterm]:opacity-0',
+          )}
+          onReady={() => {
+            resetFeed()
+            setReady(true)
+          }}
+          onData={(data) => {
+            if (!interactive) return
+            void writeTerminal({ sessionId, jobId, data }).catch(() => {})
+          }}
+          onResize={resize.run}
+        />
+        {showEmulatorEmpty && (
+          <div
+            data-slot='terminal-empty'
+            className={cn(
+              TERMINAL_EMPTY_CLASS,
+              'pointer-events-none absolute inset-x-0 top-0',
+            )}
+          >
+            {emptyLabel}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }

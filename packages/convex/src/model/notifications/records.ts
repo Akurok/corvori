@@ -1,35 +1,20 @@
-import { approvalSummary } from '@cv/core/approval-presentation'
-import {
-  MAX_NOTIFICATION_PREVIEW_CHARS,
-  MAX_UNREAD_NOTIFICATIONS,
-} from '@cv/core/limits'
+import { MAX_NOTIFICATION_PREVIEW_CHARS, MAX_READ_NOTIFICATIONS, MAX_UNREAD_NOTIFICATIONS } from '@cv/core/limits'
 import type { AskToolInput } from '@cv/core/types'
 import { isPendingAskPart } from '@cv/core/utils/ask'
+import { limitMarkdownPreview } from '@cv/core/utils/markdown-preview'
 import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
 
+import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
-import type {
-  NotificationApproval,
-  NotificationApprovalAction,
-  NotificationKind,
-  NotificationRequest,
-  NotificationStatus,
-} from '../../validators/notifications'
+import type { NotificationApproval, NotificationKind, NotificationRequest, NotificationStatus } from '../../validators/notifications'
 import { getProcessingSegmentRow } from '../messageContents'
-import * as ApprovalNotifications from './approvals'
-import { hasRequest, settleRequest } from './requests'
-import {
-  insertUnreadNotification,
-  isOrdinaryUnread,
-  ordinaryNotifications,
-  pruneReadNotifications,
-  recordUnreadRemovals,
-  removeNotificationDocs,
-  statusLimit,
-} from './retention'
+import { isTextPart } from '../messages'
+import { approvalPreview } from './approvals'
+import { hasRequest, markRequestsViewed } from './requests'
+import { insertUnreadNotification, isOrdinaryUnread, NOTIFICATION_PRUNE_BATCH_SIZE, ordinaryNotifications, pruneReadNotifications, removeNotificationDocs, statusLimit } from './retention'
 
 /** Denormalized activity snapshot persisted once per recipient. */
 type NotificationEvent = {
@@ -43,26 +28,28 @@ type NotificationEvent = {
   request?: NotificationRequest
 }
 
-/** Bounds Markdown previews while preserving line breaks and indentation. */
-export function notificationPreview(value: string, fallback: string): string {
+/** Bounds Markdown previews while preserving formatting. */
+export function notificationPreview(
+  value: string,
+  fallback: string,
+  length = MAX_NOTIFICATION_PREVIEW_CHARS,
+): string {
   const markdown = value.replace(/^\s*\n/, '').trimEnd()
-  return (markdown || fallback).slice(0, MAX_NOTIFICATION_PREVIEW_CHARS)
+  return limitMarkdownPreview(markdown || fallback, length) || fallback
 }
 
-/** Extracts visible text parts into a bounded completion preview. */
+/** Previews the last nonblank text part of the triggering message. */
 export function notificationPreviewFromParts(
   parts: unknown[],
   fallback = 'Turn completed',
 ): string {
-  const text = parts
-    .flatMap((part) => {
-      const typed = part as { type?: unknown; text?: unknown }
-      return typed.type === 'text' && typeof typed.text === 'string'
-        ? [typed.text]
-        : []
-    })
-    .join('\n\n')
-  return notificationPreview(text, fallback)
+  for (let index = parts.length - 1; index >= 0; index--) {
+    const part = parts[index]
+    if (isTextPart(part) && part.text.trim()) {
+      return notificationPreview(part.text, fallback)
+    }
+  }
+  return notificationPreview('', fallback)
 }
 
 /** Notifies every session member except the human sender. */
@@ -72,6 +59,7 @@ export async function notifyUserMessage(
     sessionId: Id<'sessions'>
     senderId: Id<'users'>
     members?: Doc<'userSessions'>[]
+    sessionTitle?: string
     actorName: string
     actorAvatarId?: Id<'avatars'>
     preview: string
@@ -88,7 +76,11 @@ export async function notifyUserMessage(
       preview: notificationPreview(args.preview, 'Sent a message'),
       sourceMessageId: args.sourceMessageId,
     },
-    { excludedUserId: args.senderId, members: args.members },
+    {
+      excludedUserId: args.senderId,
+      members: args.members,
+      sessionTitle: args.sessionTitle,
+    },
   )
 }
 
@@ -138,6 +130,7 @@ export async function notifyToolApprovals(
     const call = part as typeof part & {
       toolCallId?: string
       input?: unknown
+      approvalHostReview?: { cwd: string }
       approval?: { id?: string }
     }
     if (!call.toolCallId || !call.approval?.id) continue
@@ -146,10 +139,6 @@ export async function notifyToolApprovals(
       agentId: stream.agentId,
       kind: 'approval_required',
       sourceMessageId: messageId,
-      preview: notificationPreview(
-        approvalSummary(call.type.slice(5), call.input),
-        'Approval required',
-      ),
       request: {
         streamId: stream._id,
         messageId,
@@ -162,6 +151,7 @@ export async function notifyToolApprovals(
         contentId: row._id,
         toolCallId: call.toolCallId,
         approvalId: call.approval.id,
+        ...approvalPreview(stream.sessionId, call),
       },
     })
   }
@@ -198,40 +188,45 @@ export async function notifyQuestions(
 function questionPreview(input: AskToolInput) {
   const questions = Array.isArray(input?.questions) ? input.questions : []
   const first = questions[0]?.question
+  const suffix = questions.length > 1 ? ` (${questions.length} questions)` : ''
   const preview = notificationPreview(
     typeof first === 'string' ? first : '',
     'Answer needed',
+    MAX_NOTIFICATION_PREVIEW_CHARS - suffix.length,
   )
-  const suffix = questions.length > 1 ? ` (${questions.length} questions)` : ''
-  return (
-    preview.slice(0, MAX_NOTIFICATION_PREVIEW_CHARS - suffix.length) + suffix
-  )
+  if (suffix && preview.includes('\n')) return `${preview}\n\n${suffix.trimStart()}`
+  return preview + suffix
 }
 
 /** Persists one notification snapshot for each eligible session member. */
 async function fanOut(
   ctx: MutationCtx,
   event: NotificationEvent,
-  options?: { excludedUserId: Id<'users'>; members?: Doc<'userSessions'>[] },
+  options?: {
+    excludedUserId?: Id<'users'>
+    members?: Doc<'userSessions'>[]
+    sessionTitle?: string
+  },
 ) {
-  const session = await ctx.db.get(event.sessionId)
-  if (!session) return
+  const sessionTitle = options?.sessionTitle
+    ?? (await resolveSessionTitle(ctx, event.sessionId))
+  if (sessionTitle === null) return
 
-  const members =
-    options?.members ??
-    (await ctx.db
+  const members = options?.members
+    ?? (await ctx.db
       .query('userSessions')
       .withIndex('by_sessionId', (q) => q.eq('sessionId', event.sessionId))
       .collect())
 
-  const sessionTitle =
-    session.title || session.firstMessagePreview || 'New chat'
+  const recipients = members.filter(
+    (member) => member.userId !== options?.excludedUserId,
+  )
+  if (recipients.length === 0) return
 
-  for (const member of members) {
-    if (member.userId === options?.excludedUserId) continue
-    const duplicate =
-      event.request && (await hasRequest(ctx, member.userId, event.request))
-    if (duplicate) continue
+  const deliver = async (member: Doc<'userSessions'>) => {
+    const duplicate = event.request
+      && (await hasRequest(ctx, member.userId, event.request))
+    if (duplicate) return
     await insertUnreadNotification(ctx, {
       recipientId: member.userId,
       sessionId: event.sessionId,
@@ -247,62 +242,45 @@ async function fanOut(
       attention: event.request ? true : undefined,
     })
   }
+
+  if (event.request) {
+    for (const member of recipients) await deliver(member)
+    return
+  }
+  await Promise.all(recipients.map(deliver))
 }
 
-type TaskNotice = Pick<
-  Doc<'notifications'>,
-  'recipientId' | 'sessionId' | 'sessionTitle' | 'actorName' | 'preview'
-> & {
-  kind: 'task_failed' | 'task_succeeded'
-  taskRunId: Id<'scheduledTaskRuns'>
+async function resolveSessionTitle(
+  ctx: MutationCtx,
+  sessionId: Id<'sessions'>,
+) {
+  const session = await ctx.db.get(sessionId)
+  if (!session) return null
+  return session.title || session.firstMessagePreview || 'New chat'
 }
+
+type TaskNotice =
+  & Pick<
+    Doc<'notifications'>,
+    'recipientId' | 'sessionId' | 'sessionTitle' | 'actorName' | 'preview'
+  >
+  & {
+    kind: 'task_failed' | 'task_succeeded'
+    taskRunId: Id<'scheduledTaskRuns'>
+  }
 
 export async function notifyTaskOutcome(ctx: MutationCtx, event: TaskNotice) {
   await insertUnreadNotification(ctx, event)
 }
 
 /** Lists the current user's newest notifications for one inbox status. */
-export async function list(
+export function list(
   ctx: AuthQueryCtx,
   { status }: { status: NotificationStatus },
 ) {
-  const ordinary = await ordinaryNotifications(ctx, ctx.userId, status).take(
+  return ordinaryNotifications(ctx, ctx.userId, status).take(
     statusLimit(status),
   )
-  return Promise.all(
-    ordinary.map((row) => ApprovalNotifications.withApprovalActions(ctx, row)),
-  )
-}
-
-/** Responds to the owned notification and records read state in one transaction. */
-export async function respondApproval(
-  ctx: AuthMutationCtx,
-  {
-    notificationId,
-    action,
-  }: {
-    notificationId: Id<'notifications'>
-    action: NotificationApprovalAction
-  },
-) {
-  const notification = await requireOwned(ctx, notificationId)
-  const status = await ApprovalNotifications.respondApproval(
-    ctx,
-    notification,
-    action,
-  )
-  if (status === 'stale' && notification.request) {
-    const stream = await ctx.db.get(notification.request.streamId)
-    const expired = stream && stream.leaseExpiresAt < Date.now()
-    await settleRequest(
-      ctx,
-      notification.request,
-      expired ? 'expired' : 'unavailable',
-    )
-  }
-  // Settlement moves protected requests to history and may evict the row.
-  if (!notification.attention) await markRead(ctx, { notificationId })
-  return status
 }
 
 /** Marks one owned notification as read and enforces read retention. */
@@ -315,7 +293,7 @@ export async function markRead(
   await markNotificationsRead(ctx, [notification])
 }
 
-/** Marks a bounded set of owned notifications as read. */
+/** Marks owned notifications as read and stops popups for pending requests. */
 export async function markManyRead(
   ctx: AuthMutationCtx,
   { notificationIds }: { notificationIds: Id<'notifications'>[] },
@@ -325,28 +303,40 @@ export async function markManyRead(
     notificationIds.slice(0, MAX_UNREAD_NOTIFICATIONS),
   )) {
     const notification = await ctx.db.get(notificationId)
-    if (
-      notification?.recipientId === ctx.userId &&
-      isOrdinaryUnread(notification)
-    ) {
-      rows.push(notification)
-    }
+    if (notification?.recipientId === ctx.userId) rows.push(notification)
   }
-  await markNotificationsRead(ctx, rows)
+  await markRequestsViewed(ctx, rows)
+  await markNotificationsRead(ctx, rows.filter(isOrdinaryUnread))
 }
 
 /** Marks every unread notification for the current user as read. */
 export async function markAllRead(ctx: AuthMutationCtx) {
-  const rows = await ordinaryNotifications(ctx, ctx.userId, 'unread').collect()
-  await markNotificationsRead(ctx, rows)
+  const cap = MAX_UNREAD_NOTIFICATIONS + NOTIFICATION_PRUNE_BATCH_SIZE
+  const rows = await ordinaryNotifications(ctx, ctx.userId, 'unread').take(cap)
+  const kept = rows.slice(0, MAX_READ_NOTIFICATIONS)
+  const overflow = rows.slice(MAX_READ_NOTIFICATIONS)
+  if (overflow.length > 0) await removeNotificationDocs(ctx, overflow)
+  if (kept.length > 0) await markNotificationsRead(ctx, kept)
+  if (rows.length === cap) {
+    await ctx.scheduler.runAfter(0, internal.notifications._pruneRecipient, {
+      recipientId: ctx.userId,
+      status: 'unread',
+      maxKeep: 0,
+    })
+  }
 }
 
-/** Marks the current user's unread notifications for one session as read. */
+/** Marks a viewed session's activity as read and stops its pending popups. */
 export async function markSessionRead(
   ctx: AuthMutationCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  const rows = await forRecipientSession(ctx, ctx.userId, sessionId)
+  const parentId = (await ctx.db.get(sessionId))?.parent?.sessionId
+  const sessionRows = await forRecipientSession(ctx, ctx.userId, parentId ?? sessionId)
+  const rows = parentId
+    ? sessionRows.filter((row) => row.approval?.sessionId === sessionId)
+    : sessionRows
+  await markRequestsViewed(ctx, rows)
   await markNotificationsRead(ctx, rows.filter(isOrdinaryUnread))
 }
 
@@ -366,18 +356,26 @@ async function markNotificationsRead(
   ctx: AuthMutationCtx,
   rows: Doc<'notifications'>[],
 ) {
+  if (rows.length === 0) return
   const readAt = Date.now()
-  await recordUnreadRemovals(ctx, rows)
-  for (const row of rows) {
-    await ctx.db.patch(row._id, { status: 'read', readAt })
-  }
+  await Promise.all(
+    rows.map((row) => ctx.db.patch(row._id, { status: 'read', readAt })),
+  )
   await pruneReadNotifications(ctx, ctx.userId)
 }
 
 /** Clears the current user's read notification history. */
 export async function clearRead(ctx: AuthMutationCtx) {
-  const rows = await ordinaryNotifications(ctx, ctx.userId, 'read').collect()
+  const cap = MAX_READ_NOTIFICATIONS + NOTIFICATION_PRUNE_BATCH_SIZE
+  const rows = await ordinaryNotifications(ctx, ctx.userId, 'read').take(cap)
   await removeNotificationDocs(ctx, rows)
+  if (rows.length === cap) {
+    await ctx.scheduler.runAfter(0, internal.notifications._pruneRecipient, {
+      recipientId: ctx.userId,
+      status: 'read',
+      maxKeep: 0,
+    })
+  }
 }
 
 /** Removes session activity while keeping task outcomes accessible from run history. */
@@ -410,7 +408,6 @@ async function deleteNotifications(
   rows: Doc<'notifications'>[],
 ) {
   await removeNotificationDocs(ctx, rows)
-  await recordUnreadRemovals(ctx, rows)
 }
 
 /** Resolves a notification without revealing another user's rows. */
@@ -432,8 +429,7 @@ function forRecipientSession(
 ) {
   return ctx.db
     .query('notifications')
-    .withIndex('by_recipientId_sessionId', (q) =>
-      q.eq('recipientId', recipientId).eq('sessionId', sessionId),
-    )
+    .withIndex('by_recipientId_sessionId',
+      (q) => q.eq('recipientId', recipientId).eq('sessionId', sessionId))
     .collect()
 }

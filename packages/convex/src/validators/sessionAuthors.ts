@@ -8,6 +8,13 @@ export const authorKindValidator = v.union(
   v.literal('system'),
 )
 
+export const displayProfileSchema = v.object({
+  kind: v.union(v.literal('user'), v.literal('agent')),
+  targetId: v.string(),
+  name: v.optional(v.string()),
+  avatarId: v.optional(v.id('avatars')),
+})
+
 export const sessionAuthorSchema = v.object({
   sessionId: v.id('sessions'),
   kind: authorKindValidator,
@@ -36,15 +43,15 @@ export const sessionProfileTargetValidator = v.object({
   sender: messageSenderValidator,
 })
 
-export const updateSessionProfileValidator =
-  sessionProfileTargetValidator.extend(sessionProfileChangesValidator.fields)
+export const updateSessionProfileValidator = sessionProfileTargetValidator.extend(
+  sessionProfileChangesValidator.fields,
+)
 
-export const confirmSessionProfileAvatarValidator =
-  sessionProfileTargetValidator.extend({
-    originalStorageId: v.id('_storage'),
-    thumbStorageId: v.id('_storage'),
-    name: v.optional(v.union(v.string(), v.null())),
-  })
+export const confirmSessionProfileAvatarValidator = sessionProfileTargetValidator.extend({
+  originalStorageId: v.id('_storage'),
+  thumbStorageId: v.id('_storage'),
+  name: v.optional(v.union(v.string(), v.null())),
+})
 
 export type SessionProfileTarget = Infer<typeof sessionProfileTargetValidator>
 export type UpdateSessionProfile = Infer<typeof updateSessionProfileValidator>

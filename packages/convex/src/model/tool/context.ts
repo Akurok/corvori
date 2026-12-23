@@ -3,8 +3,12 @@ import type { FolderWorkspace } from '@cv/core/types/workspace'
 
 import type { Id } from '../../_generated/dataModel'
 import type { ActionCtx } from '../../_generated/server'
+import type { ShellHostReview } from '../../lib/tool/shellHostApproval'
+import type { ShellPathReview } from '../../lib/tool/shellPathApproval'
 import type { ExecutionApprovals, FilesystemCall } from './executionApprovals'
 import type { ShellReadPosition } from './shellContracts'
+import type { workspaceSandbox } from './shellLaunchPolicy'
+import type { ShellSandboxPolicy } from './shellPolicyNote'
 
 export type WorkspaceToolContext = {
   /** The main session (parent's session if sub-agent). */
@@ -19,10 +23,16 @@ export type WorkspaceToolContext = {
   /** Shell used to execute commands (system's default when absent). */
   shell?: string
   allowInteractiveShells?: boolean
+  allowSandboxNetworkAccess?: boolean
+  sandbox?: Awaited<ReturnType<typeof workspaceSandbox>>
   /** Tool approvals, resolved on every call since they update often. */
   approvals?: () => Promise<ToolApprovals | undefined>
   manuallyApproved?: (call: FilesystemCall) => Promise<boolean>
-  pathPolicy?: () => Promise<ExecutionApprovals>
+  pathPolicy?: (call?: FilesystemCall) => Promise<ExecutionApprovals>
+  claimHostShell?: (call: FilesystemCall, reviewKey: string) => Promise<boolean>
+  shellHostReviews?: Map<string, ShellHostReview>
+  shellPolicy?: (policy: ShellSandboxPolicy) => void
+  shellPathReviews?: Map<string, ShellPathReview>
   pathApprovedCalls?: ReadonlySet<string>
   taskApprovals?: (call?: FilesystemCall) => Promise<ExecutionApprovals>
   isPlanMode?: () => Promise<boolean>
@@ -60,6 +70,7 @@ export type WatchedJobRef = {
 export type PlanToolContext = {
   ctx: ActionCtx
   sessionId: Id<'sessions'>
+  execution?: { streamId: Id<'streams'>; generation: number }
   approvals?: () => Promise<ToolApprovals | undefined>
 }
 

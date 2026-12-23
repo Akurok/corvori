@@ -39,8 +39,9 @@ async function startFixtureSidecar() {
       await fetch(`${base}/health`)
         .then((response) => response.ok)
         .catch(() => false)
-    )
+    ) {
       return
+    }
     await Bun.sleep(50)
   }
   throw new Error('Fixture sidecar failed to start')
@@ -116,6 +117,29 @@ describe('packaged Node evaluation workers', () => {
     expect(
       (await (await evaluate(['{{ getVar("x") }}'])).json()).parts[0].text,
     ).toBe('')
+  })
+
+  test('evaluates plain text and code-fenced directives without corrupting values', async () => {
+    const response = await evaluate(['Plain text\n`{{ 1 + 1 }}`   \n\n'], {
+      environment: { kept: true },
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      parts: [{ text: 'Plain text\n`{{ 1 + 1 }}`' }],
+      environment: { kept: true },
+      dirty: false,
+    })
+  })
+
+  test('ignores guest JSON.parse tampering when reading stored objects', async () => {
+    const response = await evaluate(
+      [
+        '#eval\nglobalThis.JSON = { parse: () => "hijacked" }\nreturn getVar("obj").nested[1]\n#end',
+      ],
+      { environment: { obj: { nested: ['a', 'b'] } } },
+    )
+    expect(response.status).toBe(200)
+    expect((await response.json()).parts[0].text).toBe('b')
   })
 
   test('does not return partial output or environment on failure', async () => {
@@ -235,11 +259,11 @@ async function poll(
 
 function nodeShell(script: string, ...args: string[]) {
   return (
-    '{{ shell(' +
-    [resolveNodeBinary(), '-e', script, ...args]
+    '{{ shell('
+    + [resolveNodeBinary(), '-e', script, ...args]
       .map((arg) => JSON.stringify(arg))
-      .join(', ') +
-    ') }}'
+      .join(', ')
+    + ') }}'
   )
 }
 
@@ -378,8 +402,7 @@ describe('authored prompt shell operations', () => {
     })
     const deadline = Date.now() + 3000
     const marker = join(root, 'eval-child')
-    const readPid = async () =>
-      Number(await readFile(marker, 'utf8').catch(() => ''))
+    const readPid = async () => Number(await readFile(marker, 'utf8').catch(() => ''))
     let pid = await readPid()
     while (!pid && Date.now() < deadline) {
       await Bun.sleep(20)
@@ -399,8 +422,8 @@ describe('authored prompt shell operations', () => {
       try {
         process.kill(pid, 0)
         return (
-          process.platform === 'linux' &&
-          Bun.file(`/proc/${pid}/stat`)
+          process.platform === 'linux'
+          && Bun.file(`/proc/${pid}/stat`)
             .text()
             .then(
               (state) => state.includes(') Z '),

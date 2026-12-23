@@ -1,16 +1,34 @@
 import { cn } from '@/lib/utils'
-import { Suspense, lazy } from 'react'
+import { lazy, Suspense } from 'react'
 
 import type { TerminalProps } from './terminal-view'
 
 export type { TerminalHandle, TerminalProps } from './terminal-view'
+
+const selectionReaders = new WeakMap<Element, () => string>()
+
+export function registerTerminalSelection(element: Element, read: () => string) {
+  selectionReaders.set(element, read)
+  return () => selectionReaders.delete(element)
+}
+
+/** Reads the selection from the xterm instance under the menu target. */
+export function readTerminalSelection(target: Element | null) {
+  const terminal = target?.closest('[data-slot="terminal"]')
+  return terminal ? selectionReaders.get(terminal)?.() : undefined
+}
 
 /** The terminal's box, shared with the Suspense fallback to keep the layout stable */
 export const TERMINAL_BOX = 'h-72 overflow-hidden'
 
 export function TerminalOutputLoading({ className }: { className?: string }) {
   return (
-    <span className={cn('text-muted-foreground text-xs', className)}>
+    <span
+      className={cn(
+        'text-muted-foreground font-mono text-xs leading-[1.35] select-none',
+        className,
+      )}
+    >
       Loading shell output…
     </span>
   )
@@ -29,7 +47,7 @@ const importTerminalView = () => import('./terminal-view')
 const TerminalView = lazy(() =>
   importTerminalView().then((module) => ({
     default: module.TerminalView,
-  })),
+  }))
 )
 
 /**

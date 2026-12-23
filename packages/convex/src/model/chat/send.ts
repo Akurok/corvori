@@ -1,6 +1,8 @@
 import { parseFileMentions } from '@cv/core/mentions/parse'
+import { replyQuoteFields } from '@cv/core/reply-quote'
 import { parseShellCommand, unescapeShellPrefix } from '@cv/core/shell/command'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
+import { toDisplayName } from '@cv/core/utils/names'
 import { clampLinkSnapshot } from '@cv/core/workspace/snapshot'
 
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -10,8 +12,8 @@ import type { AuthMutationCtx } from '../../functions'
 import { minRole } from '../../lib/roles'
 import type { SendMessageArgs } from '../../validators/messages'
 import { insertMessage } from '../messageContents'
-import { partsHaveScript, syncActivity } from '../messages'
-import { notifyUserMessage } from '../notifications/records'
+import { messagePreview, partsHaveScript, syncActivity } from '../messages'
+import { notificationPreviewFromParts, notifyUserMessage } from '../notifications/records'
 import { createPlanLinkPart, getBySession as getPlan, type PlanLinkPart } from '../plans'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { resolveAuthor } from '../session/authorProfiles'
@@ -21,9 +23,8 @@ import { latestHistoryAnchor } from '../stream/historyBoundary'
 import { CLIENT_SEND_ID, findAttachmentSend, findDeliveredSend, ownsDeliveredSend, requireAttachmentSend } from './attachmentSendRecords'
 import { resolveSender } from './identities'
 import { loadMessageAttachments } from './messageAttachments'
-import { injectModeNote } from './notes'
 import { injectDueReminders } from './reminders'
-import { quoteMessage } from './replies'
+import { resolveReplyQuotes } from './replies'
 import { latestMessageId, reserveOrDebounceTurn, reserveResumableStream, reserveStream } from './reserve'
 import { runShellCommand } from './shell'
 import { maybeInsertStarters } from './starters'
@@ -116,9 +117,7 @@ export async function sendMessage(
 
   const sender = await resolveSender(ctx, session, role)
 
-  const replyTo = args.replyToId
-    ? await quoteMessage(ctx, args.sessionId, args.replyToId, args.replyToPart)
-    : undefined
+  const quotes = await resolveReplyQuotes(ctx, args)
 
   const { messageId, segments } = await insertMessage(
     ctx,
@@ -127,18 +126,20 @@ export async function sendMessage(
       clientSendId: args.clientSendId,
       sender,
       role,
-      ...(replyTo && { replyTo }),
+      ...replyQuoteFields(quotes),
       status: 'done',
     },
     parts,
   )
 
-  for (const { attachment } of attachments) {
-    await ctx.db.patch(attachment._id, {
-      messageId,
-      ...(pendingSend && { pendingSendId: undefined }),
-    })
-  }
+  await Promise.all(
+    attachments.map(({ attachment }) =>
+      ctx.db.patch(attachment._id, {
+        messageId,
+        ...(pendingSend && { pendingSendId: undefined }),
+      })
+    ),
+  )
   if (pendingSend) await ctx.db.delete(pendingSend._id)
 
   // A long send may comprise several segments, each evaluated on its own row
@@ -152,33 +153,38 @@ export async function sendMessage(
       segmentIndex,
     })
   }
-  const members = await syncActivity(ctx, args.sessionId, parts)
+  const trackSendAt = role === 'user' && !pendingSend
+  const members = await syncActivity(ctx, args.sessionId, parts, {
+    now,
+    session,
+    ...(trackSendAt
+      ? { senderMembershipId: membership._id, lastSendAt: now }
+      : {}),
+  })
 
   if (sender.type === 'user') {
     const profile = role === 'system'
       ? null
       : await resolveAuthor(ctx, args.sessionId, sender)
+    const sessionTitle = session.title
+      || session.firstMessagePreview
+      || messagePreview(parts)
+      || 'New chat'
     await notifyUserMessage(ctx, {
       sessionId: args.sessionId,
       senderId: sender.id,
       members,
-      actorName: profile?.name ?? 'User',
+      sessionTitle,
+      actorName: role === 'system' ? 'System' : toDisplayName(profile?.name),
       actorAvatarId: profile?.avatarId,
-      preview: content.trim() || 'Sent an attachment',
+      preview: notificationPreviewFromParts(parts, 'Sent an attachment'),
       sourceMessageId: messageId,
     })
   }
 
-  if (role === 'user' && !pendingSend) {
-    await ctx.db.patch(membership._id, { lastSendAt: now })
-  }
-
-  const modeNoteId = role === 'user' && !taskRunId
-    ? await injectModeNote(ctx, session, ctx.userId, { afterUserSend: true })
-    : undefined
   await reserveOrDebounceTurn(ctx, {
     session,
-    messageId: modeNoteId ?? messageId,
+    messageId,
     invokedBy: ctx.userId,
     silent,
     activeStream,

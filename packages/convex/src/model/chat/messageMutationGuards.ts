@@ -1,3 +1,4 @@
+import type { QueryCtx } from '../../_generated/server'
 import type { Doc, Id } from '../../_generated/dataModel'
 import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
@@ -18,7 +19,7 @@ export function assertRangeDeletable(
 }
 
 export async function requireMessageMutation(
-  ctx: AuthMutationCtx,
+  ctx: QueryCtx & Pick<AuthMutationCtx, 'userId' | 'role'>,
   messageId: Id<'messages'>,
   options?: { allowResetCancellation?: boolean },
 ) {

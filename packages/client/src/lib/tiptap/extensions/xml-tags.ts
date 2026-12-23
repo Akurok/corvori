@@ -1,3 +1,4 @@
+import { insertParagraphLines } from '@/lib/tiptap/lines'
 import { INDENT_UNIT } from '@/lib/tiptap/code-pairs'
 import { isEmptyXmlTagPair, xmlTagToClose } from '@cv/core/xml-tags'
 import { Extension } from '@tiptap/core'
@@ -99,18 +100,9 @@ function expandTagPair(view: EditorView): boolean {
     return true
   }
 
-  const hardBreak = state.schema.nodes.hardBreak
-  if (!hardBreak) return false
-  if (!$from.parent.canReplaceWith($from.index(), $from.index(), hardBreak))
-    return false
-
-  const beforeCaret = Fragment.fromArray([
-    hardBreak.create(),
-    state.schema.text(inner, marks),
-  ])
-  const closingLine = [hardBreak.create()]
-  if (indent) closingLine.push(state.schema.text(indent, marks))
-  insertExpansion(view, from, beforeCaret, Fragment.fromArray(closingLine))
+  const tr = state.tr
+  if (!insertParagraphLines(tr, from, [inner, indent])) return false
+  dispatchExpansion(view, tr)
   return true
 }
 

@@ -1,8 +1,5 @@
 /// <reference types="bun-types" />
-import {
-  drainCommandQueue,
-  isCommandQueued,
-} from '@cv/convex/model/chat/commands'
+import { drainCommandQueue, isCommandQueued } from '@cv/convex/model/chat/commands'
 import { describe, expect, test } from 'bun:test'
 import { fakeSessionState } from '~/tests/setup/session-state'
 
@@ -72,6 +69,9 @@ function drainCtx({
         withIndex: (_index: string, cb: (query: typeof q) => typeof q) => {
           cb(q)
           if (table === 'sessionState') return state.query()
+          if (table === 'sessionMembers') {
+            return { unique: async () => null }
+          }
           if (table === 'userSessions') {
             return { unique: async () => ({ _id: 'membership_1' }) }
           }

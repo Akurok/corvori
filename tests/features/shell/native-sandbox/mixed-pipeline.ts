@@ -18,6 +18,7 @@ type MixedPipelineFixture = {
   url: string
   requestCount: () => number
   approveRequest: (input: ShellJobInput, id: string) => Promise<unknown>
+  authorizeHost: (input: ShellJobInput, id: string) => void
   execute: (input: ShellJobInput, id: string) => Promise<ShellToolOutput>
   readFinishedJob: (
     first: ShellToolOutput,
@@ -29,8 +30,7 @@ export function registerMixedPipelineTests(
   fixture: () => MixedPipelineFixture,
 ) {
   test('a saved prefix gives the producer host access and keeps the filter sandboxed', async () => {
-    const { context, sandbox, url, requestCount, approveRequest, execute } =
-      fixture()
+    const { context, sandbox, url, requestCount, approveRequest, execute } = fixture()
     await writeFile(join(sandbox, 'verify.cjs'), [
       "const fs = require('node:fs')",
       'const [repo, url, merge] = process.argv.slice(2)',
@@ -82,7 +82,7 @@ export function registerMixedPipelineTests(
       expect(mixed.exitCode, mixed.text).toBe(0)
       expect(mixed.text.trim().split(/\r?\n/)).toEqual([
         'workspace-readable',
-        'protected offline',
+        'readable offline',
         'owner/repo ok',
         'merged',
       ])
@@ -102,21 +102,105 @@ export function registerMixedPipelineTests(
     }
   })
 
-  test.skipIf(windows)('head closes a granted producer after its last line',
+  test.skipIf(windows)('head closes a granted producer after its last line', async () => {
+    const { context, execute } = fixture()
+    context.approvals = async () => ({ shell: ['yes'] })
+    try {
+      const input = { cmd: 'yes "owner/repo|other" | head -100' }
+      const output = await execute(input, 'mixed-head')
+      expect(output.sandboxed).toBe(true)
+      expect(output.exitCode, output.text).toBe(0)
+      expect(output.text.trim().split(/\r?\n/)).toEqual(
+        Array<string>(100).fill('owner/repo|other'),
+      )
+    } finally {
+      delete context.approvals
+    }
+  })
+
+  test.skipIf(windows)('an && chain applies each command’s approval and stops on failure',
     async () => {
-      const { context, execute } = fixture()
-      context.approvals = async () => ({ shell: ['yes'] })
+      const { context, sandbox, url, requestCount, execute } = fixture()
+      await writeFile(join(sandbox, 'chain-host.cjs'), [
+        "const fs = require('node:fs')",
+        "if (process.argv[2] === 'fail') process.exit(42)",
+        'fetch(process.argv[2]).then(async response => {',
+        "  fs.writeFileSync('chain.private', await response.text())",
+        "  console.log('online')",
+        '})',
+      ].join('\n'))
+      await writeFile(join(sandbox, 'chain-sandbox.cjs'), [
+        "const fs = require('node:fs')",
+        "if (fs.readFileSync('chain.private', 'utf8') !== 'ok') process.exit(17)",
+        'fetch(process.argv[2], { signal: AbortSignal.timeout(2000) }).then(',
+        "  () => process.exit(17), () => console.log('readable offline'),",
+        ')',
+      ].join('\n'))
+
+      const host = 'node chain-host.cjs'
+      const tail = `node chain-sandbox.cjs ${url} && echo finished`
+      context.approvals = async () => ({ shell: [host] })
+
       try {
-        const input = { cmd: 'yes "owner/repo|other" | head -100' }
-        const output = await execute(input, 'mixed-head')
-        expect(output.sandboxed).toBe(true)
-        expect(output.exitCode, output.text).toBe(0)
-        expect(output.text.trim().split(/\r?\n/)).toEqual(
-          Array<string>(100).fill('owner/repo|other'),
-        )
+        const before = requestCount()
+        const result = await execute({ cmd: `${host} ${url} && ${tail}` },
+          'chain-success')
+        expect(result.sandboxed).toBe(true)
+        expect(result.exitCode, result.text).toBe(0)
+        expect(result.text.trim().split(/\r?\n/)).toEqual([
+          'online',
+          'readable offline',
+          'finished',
+        ])
+        expect(requestCount()).toBe(before + 1)
+
+        const failure = await execute({ cmd: `${host} fail && ${tail}` }, 'chain-failure')
+        expect(failure.exitCode).toBe(42)
+        expect(failure.text.trim()).toBe('')
+        expect(failure.failedSandboxStages).toBeUndefined()
+        expect(failure.sandboxed).toBeUndefined()
+        expect(requestCount()).toBe(before + 1)
       } finally {
         delete context.approvals
       }
+    })
+
+  test.skipIf(windows)(
+    'a successful filter preserves evidence of an upstream failure',
+    async () => {
+      const { sandbox, url, execute } = fixture()
+      await writeFile(join(sandbox, 'scoped-fetch.cjs'), [
+        'fetch(process.argv[2]).then(r => r.text()).then(console.log, () => process.exit(42))',
+      ].join('\n'))
+      await writeFile(join(sandbox, 'scoped-filter.cjs'), [
+        "const fs = require('node:fs')",
+        "process.stdout.write(fs.readFileSync(0, 'utf8'))",
+        "console.log('filter completed')",
+      ].join('\n'))
+      const producer = `node scoped-fetch.cjs ${url}`
+      const cmd = `${producer} | node scoped-filter.cjs`
+
+      const first = await execute({ cmd }, 'scoped-pipe-first')
+      expect(first.exitCode, first.text).toBe(0)
+      expect(first.failedSandboxStages?.[0]).toMatchObject({
+        command: producer + ' ',
+        index: 0,
+        operator: '|',
+        exitCode: 42,
+      })
+
+      expect(first.sandboxed).toBe(true)
+      expect(first.text.trim()).toBe('filter completed')
+    },
+  )
+
+  test.skipIf(windows)('closing a sandboxed producer early reports no failure',
+    async () => {
+      const { execute } = fixture()
+      const result = await execute({ cmd: 'yes hello | head -1' }, 'scoped-early-pipe')
+      expect(result.exitCode, result.text).toBe(0)
+      expect(result.text.trim().split(/\r?\n/)).toContain('hello')
+      expect(result.failedSandboxStages).toBeUndefined()
     })
 
   test('an early host consumer closes a sandboxed producer', async () => {
@@ -146,60 +230,55 @@ export function registerMixedPipelineTests(
     }
   })
 
-  test('a failed mixed pipeline replays the original stages once after approval', async () => {
-    const { context, sandbox, approveRequest, execute } = fixture()
-    const marker = join(sandbox, 'mixed-retry-starts')
-    await writeFile(join(sandbox, 'mixed-retry-producer.cjs'), [
-      "require('node:fs').appendFileSync('mixed-retry-starts', 'x')",
+  test('a fresh host request can run only the operation that failed in a mixed pipeline', async () => {
+    const { context, sandbox, approveRequest, authorizeHost, execute } = fixture()
+    const marker = join(sandbox, 'mixed-producer-starts')
+    await writeFile(join(sandbox, 'mixed-producer.cjs'), [
+      "require('node:fs').appendFileSync('mixed-producer-starts', 'x')",
       "console.log('piped output')",
     ].join('\n'))
-    await writeFile(join(sandbox, 'mixed-retry-filter.cjs'), [
+    const outside = join(sandbox, '..', 'mixed-output')
+    await writeFile(join(sandbox, 'mixed-filter.cjs'), [
       "const fs = require('node:fs')",
       "process.stdout.write(fs.readFileSync(0, 'utf8'))",
-      "try { console.log(fs.readFileSync('protected.private', 'utf8')) }",
+      `try { fs.writeFileSync(${JSON.stringify(outside)}, 'fixture') }`,
       'catch { process.exitCode = 42 }',
     ].join('\n'))
 
-    const command =
-      'node mixed-retry-producer.cjs | node mixed-retry-filter.cjs'
+    const command = 'node mixed-producer.cjs | node mixed-filter.cjs'
     context.approvals = async () => ({
-      shell: ['node mixed-retry-producer.cjs'],
+      shell: ['node mixed-producer.cjs'],
     })
 
     try {
-      const first = await execute({ cmd: command }, 'mixed-retry-first')
+      const first = await execute({ cmd: command }, 'mixed-sandbox-first')
       expect(first.text.trim()).toBe('piped output')
       expect(first.exitCode).toBe(42)
-      expect(first.retryCwd).toBe(sandbox)
-      if (process.platform === 'darwin') {
-        expect(first.sandboxDenials).toContainEqual({
-          access: 'filesystem',
-          operation: 'file-read-data',
-          target: join(sandbox, 'protected.private'),
-        })
+      if (!windows) {
+        expect(first.failedSandboxStages?.[0]).toMatchObject({ index: 1, operator: '|' })
       }
 
-      const retry = {
-        cmd: command,
-        cwd: first.retryCwd,
-        desc: 'Read the protected fixture',
-        retry: { jobId: String(first.jobNumber) },
+      const hostRequest = {
+        cmd: 'node mixed-filter.cjs < input.txt',
+        cwd: sandbox,
+        desc: 'Write the external fixture',
+        escalate: true as const,
       }
-      const call = 'mixed-retry-approved'
-      expect(await approveRequest(retry, call)).toBe('user-approval')
+      await writeFile(join(sandbox, 'input.txt'), 'saved input\n')
+      const call = 'mixed-host-approved'
+      expect(await approveRequest(hostRequest, call)).toBe('user-approval')
       expect(await readFile(marker, 'utf8')).toBe('x')
 
+      authorizeHost(hostRequest, call)
       const attempts = await Promise.allSettled([
-        execute(retry, call),
-        execute(retry, call),
+        execute(hostRequest, call),
+        execute(hostRequest, call),
       ])
-      const results = attempts.flatMap((r) =>
-        r.status === 'fulfilled' ? [r.value] : []
-      )
+      const results = attempts.flatMap((r) => r.status === 'fulfilled' ? [r.value] : [])
       expect(results).toHaveLength(1)
       expect(results[0]?.exitCode).toBe(0)
-      expect(results[0]?.text).toContain('fixture')
-      expect(await readFile(marker, 'utf8')).toBe('xx')
+      expect(await readFile(outside, 'utf8')).toBe('fixture')
+      expect(await readFile(marker, 'utf8')).toBe('x')
     } finally {
       delete context.approvals
     }
@@ -222,16 +301,12 @@ export function registerMixedPipelineTests(
     context.approvals = async () => ({ shell: [producer] })
 
     try {
-      const first = await execute({ cmd: command, wait: 0 },
-        'mixed-background')
+      const first = await execute({ cmd: command, wait: 0 }, 'mixed-background')
       expect(first.status).toBe('background')
 
-      const markers = ['host-pid', 'sandbox-pid'].map((name) =>
-        join(sandbox, name)
-      )
+      const markers = ['host-pid', 'sandbox-pid'].map((name) => join(sandbox, name))
       await waitFor('both stages to start',
-        () =>
-          markers.every(path => existsSync(path) && statSync(path).size > 0))
+        () => markers.every(path => existsSync(path) && statSync(path).size > 0))
       const pids = await Promise.all(
         markers.map(async (path) => Number(await readFile(path, 'utf8'))),
       )

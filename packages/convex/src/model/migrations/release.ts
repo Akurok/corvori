@@ -1,9 +1,5 @@
-import {
-  type MigrationFunctionReference,
-  Migrations,
-  runToCompletion,
-} from '@convex-dev/migrations'
-import { SCHEMA_MIGRATION_VERSION } from '@cv/core/migration-version'
+import { type MigrationFunctionReference, Migrations, runToCompletion } from '@convex-dev/migrations'
+import { SCHEMA_MIGRATION_VERSION, SCHEMA_MIGRATIONS, type SchemaMigrationName } from '@cv/core/migration-version'
 import { getFunctionName } from 'convex/server'
 
 import { components, internal } from '../../_generated/api'
@@ -14,13 +10,11 @@ export const migrations = new Migrations<DataModel>(components.migrations, {
   internalMutation,
 })
 
-/**
- * Migrations an install must apply before this release can read its database,
- * in the order they have to run.
- *
- * Public migrations use the append-only shared manifest.
- */
-const releaseMigrations: MigrationFunctionReference[] = []
+const migrationFunctions: Record<SchemaMigrationName, MigrationFunctionReference> = {}
+
+const releaseMigrations: MigrationFunctionReference[] = SCHEMA_MIGRATIONS.map(
+  name => migrationFunctions[name],
+)
 
 export async function applyRelease(ctx: ActionCtx): Promise<string> {
   await ctx.runMutation(internal.migrations._beginRelease, {

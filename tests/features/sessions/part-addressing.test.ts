@@ -146,6 +146,27 @@ describe('deleteMessageParts', () => {
     expect(rows.map((row) => row.parts)).toEqual([[text('a0')], [text('b1')]])
   })
 
+  test('drops only the snapshots for removed memory calls', async () => {
+    const data = fixture()
+    const snapshots = [
+      { callId: 'edit', text: 'Tea' },
+      { callId: 'delete', text: 'Coffee' },
+    ]
+    data.segments[0].memorySnapshots = snapshots
+    data.segments[0].parts = snapshots.map(({ callId }) => ({
+      type: 'tool-update_memory',
+      state: 'output-available',
+      toolCallId: callId,
+      output: 'memory-id',
+    }))
+    const { ctx, rows } = mutationCtx(data)
+    await deleteMessageParts(ctx, {
+      messageId: 'm_1' as never,
+      addresses: [{ segmentIndex: 0, partIndex: 0 }],
+    })
+    expect(rows[0].memorySnapshots).toEqual([snapshots[1]])
+  })
+
   test('expands `from` across all later parts and segments', async () => {
     const { ctx, rows, deletes } = mutationCtx(fixture())
 

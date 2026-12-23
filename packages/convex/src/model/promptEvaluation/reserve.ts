@@ -1,14 +1,13 @@
+import { hasInterpolation } from '@cv/core/interpreter/parse'
+
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { minRole } from '../../lib/roles'
 import type { StreamExecutionArgs } from '../../validators/streams'
+import { transcriptSegmentSize } from '../chat/transcriptParts'
 import { getProcessingSegmentRow, getSegmentRow } from '../messageContents'
-import {
-  isUnevaluatedTextPart,
-  partsHaveScript,
-  searchTextFromParts,
-} from '../messages'
+import { isUnevaluatedTextPart, partsHaveScript, searchTextFromParts } from '../messages'
 import type { PromptItem } from '../prompt/prompts'
 import { _save, findCache, removeCacheRow } from '../session/cache'
 import { ownsExecution } from '../stream/execution'
@@ -21,6 +20,13 @@ type StreamReservation = StreamExecutionArgs & {
   kind: StreamTarget
   items: PromptItem[]
   cacheId?: Id<'sessionCache'>
+}
+
+/** Checks whether any enabled prompt item contains interpolation syntax. */
+export function itemsHaveInterpolation(items: PromptItem[]) {
+  return items.some(
+    (item) => 'content' in item && item.enabled && hasInterpolation(item.content),
+  )
 }
 
 export async function reserveStreamEvaluation(
@@ -38,6 +44,7 @@ export async function reserveStreamEvaluation(
   if (!agent || !invoker) return null
 
   const data = { sessionId, agentId, invokedBy, ownerId: agent.ownerId }
+  const complete = !itemsHaveInterpolation(args.items)
 
   if (args.kind === 'operation') {
     if (stream.promptEvaluationId) return stream.promptEvaluationId
@@ -50,6 +57,7 @@ export async function reserveStreamEvaluation(
         streamId: stream._id,
       },
       stream._id,
+      complete,
     )
     await ctx.db.patch(stream._id, { promptEvaluationId: id })
     return id
@@ -57,10 +65,12 @@ export async function reserveStreamEvaluation(
 
   const access = minRole(invoker.role, 'admin')
   const cache = await findCache(ctx, sessionId, agentId)
-  const previous = cache?.promptEvaluationId && (await ctx.db.get(cache.promptEvaluationId)) // prettier-ignore
+  const previous = cache?.promptEvaluationId
+    && (await ctx.db.get(cache.promptEvaluationId)) // prettier-ignore
 
-  if (previous && (cache.filesystemAccess ?? false) === access)
+  if (previous && (cache.filesystemAccess ?? false) === access) {
     if (previous.state !== 'cancelled') return previous._id
+  }
   // An invalidation between the read and reserve must not publish stale input.
   if (args.cacheId && args.cacheId !== cache?._id) return null
   if (cache) await removeCacheRow(ctx, cache)
@@ -80,6 +90,7 @@ export async function reserveStreamEvaluation(
       cacheId,
     },
     stream._id,
+    complete,
   )
   await ctx.db.patch(cacheId, { promptEvaluationId: id })
 
@@ -97,12 +108,15 @@ async function insertBatch(
   items: PromptItem[],
   target: Doc<'promptEvaluations'>['target'],
   streamId: Id<'streams'>,
+  complete: boolean,
 ) {
+  const now = Date.now()
   const id = await ctx.db.insert('promptEvaluations', {
     ...identity,
     target,
-    state: 'pending',
-    startedAt: Date.now(),
+    state: complete ? 'complete' : 'pending',
+    startedAt: now,
+    ...(complete ? { finishedAt: now } : {}),
     streamId,
   })
   for (const [position, item] of items.entries()) {
@@ -115,21 +129,23 @@ async function insertBatch(
   return id
 }
 
-type MessageReservation = {
-  sessionId: Id<'sessions'>
-  invokedBy: Id<'users'>
-  messageId: Id<'messages'>
-  contentId: Id<'messageContents'>
-  hidden?: boolean
-  parts: unknown[]
-} & (
-  | {
+type MessageReservation =
+  & {
+    sessionId: Id<'sessions'>
+    invokedBy: Id<'users'>
+    messageId: Id<'messages'>
+    contentId: Id<'messageContents'>
+    hidden?: boolean
+    parts: unknown[]
+  }
+  & (
+    | {
       agent: Pick<Doc<'agents'>, '_id' | 'ownerId'>
       origin: 'starter' | 'reminder'
       promptId: string
     }
-  | { agentId?: Id<'agents'>; origin: 'userSend' | 'transcript' }
-)
+    | { agentId?: Id<'agents'>; origin: 'userSend' | 'transcript' }
+  )
 
 export async function reserveMessageEvaluation(
   ctx: MutationCtx,
@@ -157,12 +173,13 @@ export async function reserveMessageEvaluation(
   const parts = input.parts.map((part) =>
     isUnevaluatedTextPart(part)
       ? { type: 'text', text: 'Evaluating prompt…', evaluationPending: true }
-      : part,
+      : part
   )
 
   await ctx.db.patch(contentId, {
     promptEvaluationId: id,
     parts,
+    transcriptSizeBytes: transcriptSegmentSize({ parts }),
     searchText: input.hidden ? undefined : searchTextFromParts(parts),
   })
 
@@ -215,8 +232,9 @@ export async function reserveLiveEvaluation(
 ) {
   const stream = await ctx.db.get(execution.streamId)
 
-  if (!ownsExecution(stream, execution) || !stream.state.processingMessageId)
+  if (!ownsExecution(stream, execution) || !stream.state.processingMessageId) {
     return
+  }
   if (!replaysProcessingMessage(stream.command)) {
     return
   }

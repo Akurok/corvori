@@ -2,33 +2,65 @@ import { analyzeLocalAttachment } from '@/lib/chat/analyze-local-attachment'
 import { api } from '@cv/convex/_generated/api'
 import type { WindowMessage } from '@cv/convex/model/chat/queries'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
-import { hideExecScriptPart } from '@cv/core/workspace/exec'
+import type { AskToolOutput, UserAnswerDraft } from '@cv/core/types'
+import { deriveAskToolOutput } from '@cv/core/utils/ask'
+import { transcriptExecPart } from '@cv/core/workspace/exec'
 import type { OptimisticLocalStore } from 'convex/browser'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
+const showLaunches = new URLSearchParams(location.search).has('launches')
 const pathOverlap = new URLSearchParams(location.search).has('pathOverlap')
 const sessionApprovalPaths = new URLSearchParams(location.search).has(
   'sessionApprovalPaths',
 )
 const sessionRoot = '/data/sidecar/sessions/parent'
-
+const hostRequest = new URLSearchParams(location.search).has('hostRequest')
+const manyApprovalPaths = new URLSearchParams(location.search).has('manyApprovalPaths')
+const directoryApproval = new URLSearchParams(location.search).has('directoryApproval')
+const externalPaths = Array.from({ length: 14 }, (_, i) => `/work/outside/path-${i}.txt`)
 type Part = {
   approvalPathStatus?: 'paths'
   approvalPaths?: string[]
+  approvalAgentPaths?: string[]
   approvalSessionRoot?: string
+  approvalWriteDirs?: string[]
+  approvalHostReview?: { shell: string; exactKey: string; cwd: string }
   approvalRecheck?: string
-  type: 'tool-shell'
+  type: 'tool-shell' | 'tool-write_file'
   toolCallId: string
-  input: { cmd: string; cwd?: string }
+  input:
+    | { cmd: string; cwd?: string; escalate?: true; desc?: string }
+    | { path: string; content: string }
   state: string
   approval: { id: string; approved?: boolean; note?: string }
 }
 
 const part = (id: string): Part => ({
-  type: 'tool-shell',
+  type: fileApproval(id) ? 'tool-write_file' : 'tool-shell',
   toolCallId: workspaceExec ? 'cell/workspace/' + id : id,
-  ...(pathOverlap && { approvalPathStatus: 'paths' }),
+  ...(pathOverlap && {
+    approvalPathStatus: 'paths',
+    approvalPaths: ['/work/outside'],
+    approvalWriteDirs: ['/work/outside'],
+  }),
+  ...(hostRequest && {
+    approvalHostReview: {
+      shell: '/bin/bash',
+      exactKey: 'fixture',
+      cwd: '/work/repo/.test-elec',
+    },
+  }),
+  ...(id === 'first' && manyApprovalPaths && {
+    approvalPathStatus: 'paths',
+    approvalPaths: externalPaths,
+    approvalAgentPaths: externalPaths,
+  }),
+  ...(id === 'first' && directoryApproval && {
+    approvalPathStatus: 'paths',
+    approvalPaths: ['/work/outside'],
+    approvalWriteDirs: ['/work/outside'],
+  }),
   ...(sessionApprovalPaths && {
     approvalPathStatus: 'paths',
     approvalPaths: [
@@ -37,13 +69,22 @@ const part = (id: string): Part => ({
     ],
     approvalSessionRoot: sessionRoot,
   }),
-  input: {
-    cmd: `git push origin ${id}`,
-    ...(sessionApprovalPaths && { cwd: sessionRoot }),
-  },
+  input: fileApproval(id)
+    ? { path: '/work/outside/' + id + '.txt', content: 'Fixture report' }
+    : {
+      cmd: hostRequest
+        ? 'npm install electron --no-audit --no-fund'
+        : `git push origin ${id}`,
+      ...(sessionApprovalPaths && { cwd: sessionRoot }),
+      ...(hostRequest && { escalate: true, desc: 'Download Electron' }),
+    },
   state: 'approval-requested',
   approval: { id },
 })
+
+function fileApproval(id: string) {
+  return pathOverlap || (id === 'first' && (directoryApproval || manyApprovalPaths))
+}
 
 const workspaceExec = new URLSearchParams(location.search).has(
   'workspaceExec',
@@ -61,21 +102,31 @@ const questionPart = {
   state: 'input-available',
   input: {
     questions: [
-      { question: 'Which option?', options: [{ label: 'A' }, { label: 'B' }] },
+      {
+        question: 'Which option?',
+        options: [{ label: 'A' }, { label: 'B', recommended: true }],
+      },
+      {
+        question: 'Which options?',
+        options: [{ label: 'A' }, { label: 'B' }, { label: 'C', recommended: true }],
+        multiple: true,
+      },
     ],
   },
 }
 
+let questionOutput: AskToolOutput | undefined
+
 let requests = [
   ...(hasParentRequest
     ? [
-        {
-          sessionId: 'parent',
-          title: 'Parent',
-          agentName: 'Writer',
-          parts: hasQuestion ? [] : [part('local')],
-        },
-      ]
+      {
+        sessionId: 'parent',
+        title: 'Parent',
+        agentName: 'Writer',
+        parts: hasQuestion ? [] : [part('local')],
+      },
+    ]
     : []),
   {
     sessionId: 'child',
@@ -173,7 +224,7 @@ function pendingParts(sessionId: string) {
 }
 
 function stream(sessionId: string) {
-  const awaitingQuestion = sessionId === 'parent' && hasQuestion
+  const awaitingQuestion = sessionId === 'parent' && hasQuestion && !questionOutput
   if (sessionId === 'parent' && (!hasParentRequest || !approvalsReady)) return null // prettier-ignore
   if (stopped.includes(sessionId)) return null
   const status = pendingParts(sessionId).length
@@ -185,6 +236,7 @@ function stream(sessionId: string) {
     processingMessageId: `${sessionId}_message`,
     status: awaitingQuestion ? 'awaiting_input' : status,
     invokedBy: 'owner',
+    agentId: sessionId === 'child' ? 'explore-agent' : 'agent',
   }
 }
 
@@ -192,22 +244,22 @@ function messageWindow(sessionId: string) {
   const request = requests.find((request) => request.sessionId === sessionId)
   const page = request
     ? [
-        {
-          _id: `${sessionId}_message`,
-          _creationTime: 1,
-          sessionId,
-          role: 'assistant',
-          sender: { type: 'agent', id: 'agent' },
-          senderName: request.agentName,
-          status: 'processing',
-          selectedVersion: 1,
-          versionCount: 1,
-          segments: [{ segmentIndex: 0, parts: [], sizeBytes: 0, live: true }],
-          sizeBytes: 0,
-          hasOlderSegments: false,
-          hasNewerSegments: false,
-        },
-      ]
+      {
+        _id: `${sessionId}_message`,
+        _creationTime: 1,
+        sessionId,
+        role: 'assistant',
+        sender: { type: 'agent', id: 'agent' },
+        senderName: request.agentName,
+        status: 'processing',
+        selectedVersion: 1,
+        versionCount: 1,
+        segments: [{ segmentIndex: 0, parts: [], sizeBytes: 0, live: true }],
+        sizeBytes: 0,
+        hasOlderSegments: false,
+        hasNewerSegments: false,
+      },
+    ]
     : []
   const history = new URLSearchParams(location.search).has('history')
     ? historyMessages(sessionId)
@@ -215,6 +267,7 @@ function messageWindow(sessionId: string) {
   return {
     page: [
       ...history,
+      ...(showLaunches && sessionId === 'parent' ? launchTranscript() : []),
       ...page,
       ...sent.filter((message) => message.sessionId === sessionId),
     ],
@@ -222,6 +275,61 @@ function messageWindow(sessionId: string) {
     hasNewer: false,
     atTail: true,
   }
+}
+
+function launchTranscript() {
+  const title = 'Explore task'
+  const launch = {
+    type: 'tool-task',
+    toolCallId: 'first',
+    state: 'output-available',
+    input: { title, agent_name: 'Explore', prompt: 'Check the handler' },
+    subagentSessionId: 'child',
+    subagentTitle: title,
+    output: 'Started',
+  }
+  const second = {
+    ...launch,
+    toolCallId: 'second',
+    subagentSessionId: 'sibling',
+    subagentTitle: title + ' (2)',
+  }
+  const failed = {
+    type: 'tool-task',
+    toolCallId: 'missing',
+    input: { title: 'Review errors' },
+    state: 'output-error',
+    errorText: 'Agent unavailable',
+  }
+  const report = {
+    type: 'subagent-report',
+    title,
+    agentName: 'Explore',
+    sessionId: 'child',
+    status: 'complete',
+    text: 'Finished',
+  }
+  const read = {
+    type: 'tool-read_file',
+    toolCallId: 'read',
+    state: 'output-available',
+    input: { path: 'handler.ts' },
+    output: 'Contents',
+  }
+  const parts = [launch, second, { type: 'text', text: 'One more check' }, failed, read]
+  const note = { type: 'text', text: 'Mode updated.' }
+  const reply = { type: 'text', text: 'The task is complete.' }
+  return [parts, [report], [note], [reply]].map((content, index) => {
+    const isReport = index === 1
+    return {
+      ...historyMessages('parent')[index],
+      role: isReport ? 'user' : 'assistant',
+      sender: { type: 'agent', id: isReport ? 'explore-agent' : 'agent' },
+      senderName: isReport ? 'Explore' : 'Writer',
+      ...(index === 2 && { hidden: true, type: 'mode' }),
+      segments: [{ segmentIndex: 0, parts: content, sizeBytes: 100 }],
+    }
+  })
 }
 
 function historyMessages(sessionId: string) {
@@ -255,27 +363,58 @@ function query(name: string, args: Record<string, unknown>) {
       .slice(0, typingCount)
       .map((name) => ({ userId: name, name, expiresAt: Date.now() + 60_000 }))
   }
-  if (name === 'users:getProfile')
+  if (name === 'users:getProfile') {
     return {
       _id: 'owner',
       role: new URLSearchParams(location.search).has('nonAdmin')
         ? 'user'
         : 'admin',
     }
-  if (name === 'settings:get') return DEFAULT_SETTINGS
+  }
+  if (name === 'settings:get') {
+    return new URLSearchParams(location.search).has('intoView')
+      ? { ...DEFAULT_SETTINGS, scrollMode: 'into-view' }
+      : DEFAULT_SETTINGS
+  }
+  if (name === 'agents:get') {
+    return {
+      _id: args.agentId,
+      ownerId: 'owner',
+      name: args.agentId === 'explore-agent' ? 'Explore' : 'Writer',
+    }
+  }
   if (name === 'sessionAgents:list' && sessionId === 'parent') {
     const userOnly = new URLSearchParams(location.search).has('userOnly')
     return userOnly ? [] : [{ _id: 'agent', name: 'Writer' }]
   }
-  if (name === 'sessions:get')
+  const title = sessionId === 'sibling' ? 'Explore task (2)' : 'Explore task'
+  if (name === 'subagents:watch') {
+    return {
+      title,
+      status: sessionId === 'sibling' ? 'awaiting_approval' : null,
+      tokens: 4800,
+      agent: { name: 'Explore' },
+    }
+  }
+  if (name === 'sessions:get') {
     return {
       _id: sessionId,
       ownerId: 'owner',
-      title: sessionId === 'parent' ? 'Parent' : 'Explore task',
+      title: sessionId === 'parent' ? 'Parent' : title,
       ...(sessionId !== 'parent' ? { parent: { sessionId: 'parent' } } : {}),
     }
-  if (name === 'sessions:getState')
+  }
+  if (name === 'sessions:getState') {
     return { toolApprovals: unrestrictedAccess ? { mode: 'unrestricted' } : {} }
+  }
+  if (name === 'sessions:getPermissions') {
+    return {
+      canRevoke: true,
+      commands: externalPaths.map((_, i) => `command-${i}`),
+      exactCommands: [],
+      paths: externalPaths,
+    }
+  }
   if (name === 'chat:getActiveStream') return stream(sessionId)
   if (name === 'chat:messagesWindow') return messageWindow(sessionId)
   if (name === 'attachments:getUrlMap') {
@@ -292,12 +431,20 @@ function query(name: string, args: Record<string, unknown>) {
   }
   if (name === 'chat:processingMessageSegments') {
     const request = requests.find((request) => request.sessionId === sessionId)
+    const askPart = questionOutput
+      ? { ...questionPart, state: 'output-available', output: questionOutput }
+      : questionPart
     let parts: unknown[] | undefined = sessionId === 'parent' && hasQuestion
-      ? [questionPart]
+      ? [askPart]
       : request?.parts
     if (workspaceExec && sessionId === 'parent' && parts) {
       parts = [
-        { type: 'tool-exec', input: { code: 'PRIVATE_SCRIPT_SOURCE' } },
+        {
+          type: 'tool-exec',
+          toolCallId: 'cell',
+          state: 'input-available',
+          input: { code: 'PRIVATE_SCRIPT_SOURCE' },
+        },
         {
           type: 'tool-read_file',
           toolCallId: 'cell/workspace/read',
@@ -307,33 +454,36 @@ function query(name: string, args: Record<string, unknown>) {
           output: 'workspace file contents',
         },
         ...parts,
-      ].map(hideExecScriptPart)
+      ].map(transcriptExecPart)
     }
     return parts
       ? [
-          {
-            messageId: `${sessionId}_message`,
-            selectedVersion: 1,
-            segment: { segmentIndex: 0, parts, sizeBytes: 100 },
-          },
-        ]
+        {
+          messageId: `${sessionId}_message`,
+          selectedVersion: 1,
+          segment: { segmentIndex: 0, parts, sizeBytes: 100 },
+        },
+      ]
       : []
   }
-  if (name === 'subagents:pendingApprovals')
+  if (name === 'subagents:pendingApprovals') {
     return (approvalsReady && !deferSend ? requests : [])
       .filter(
         (request) =>
-          request.sessionId !== 'parent' &&
-          !stopped.includes(request.sessionId),
+          request.sessionId !== 'parent'
+          && !stopped.includes(request.sessionId),
       ) // prettier-ignore
       .map((request) => ({
         ...request,
+        agentId: request.sessionId === 'child' ? 'explore-agent' : 'agent',
         toolApprovals: {},
         parts: pendingParts(request.sessionId).filter((part) => !part.approvalRecheck),
       }))
       .filter((request) => request.parts.length)
-  if (name.endsWith(':list') || name === 'streams:activeSessionIdsForSessions')
+  }
+  if (name.endsWith(':list') || name === 'streams:activeSessionIdsForSessions') {
     return []
+  }
   return null
 }
 
@@ -342,8 +492,7 @@ const optimisticStore = {
     cache.get(key(reference, args))?.value,
   getAllQueries: (reference: FunctionReference<'query'>) =>
     [...cache.values()].filter(
-      (entry) =>
-        getFunctionName(entry.reference) === getFunctionName(reference),
+      (entry) => getFunctionName(entry.reference) === getFunctionName(reference),
     ),
   setQuery(
     reference: FunctionReference<'query'>,
@@ -377,8 +526,7 @@ async function sendMessage(
   const windowQuery = optimisticStore
     .getAllQueries(api.chat.messagesWindow)
     .find(
-      (query) =>
-        query.args.sessionId === args.sessionId && query.args.anchor === null,
+      (query) => query.args.sessionId === args.sessionId && query.args.anchor === null,
     )
   const pending = windowQuery?.value?.page.find(
     (message) => message.clientSendId === args.clientSendId,
@@ -386,16 +534,14 @@ async function sendMessage(
   notify()
 
   const success = await waitForSendResult('complete-send')
-  if (success && pending) {
-    sent.push({
-      ...pending,
-      _id: `sent-${sent.length}` as WindowMessage['_id'],
-    })
-  }
+  const confirmed = success && pending
+    ? { ...pending, _id: `sent-${sent.length}` as WindowMessage['_id'] }
+    : undefined
+  if (confirmed) sent.push(confirmed)
   cache.clear()
   notify()
   if (!success) throw new Error('Fixture send failure')
-  return 'sent-message'
+  return confirmed?._id ?? 'sent-message'
 }
 
 async function respond(
@@ -403,8 +549,8 @@ async function respond(
   update?: FixtureOptimisticUpdate,
 ) {
   if (
-    args.sessionId !== 'parent' ||
-    (!args.childSessionId && !hasLocalApproval)
+    args.sessionId !== 'parent'
+    || (!args.childSessionId && !hasLocalApproval)
   ) {
     throw new Error(
       'Child approvals must use the parent/child mutation arguments',
@@ -428,24 +574,24 @@ async function respond(
   requests = requests.map((request) =>
     request.sessionId === owningSession
       ? {
-          ...request,
-          parts: request.parts.map((part) =>
-            part.toolCallId === args.toolCallId
-              ? {
-                  ...part,
-                  state: args.approved ? 'approval-responded' : 'output-denied',
-                  approval: {
-                    ...part.approval,
-                    approved: Boolean(args.approved),
-                    note: args.note as string | undefined,
-                  },
-                }
-              : args.remember === 'paths'
-                ? { ...part, approvalRecheck: 'checking' }
-                : part,
-          ),
-        }
-      : request,
+        ...request,
+        parts: request.parts.map((part) =>
+          part.toolCallId === args.toolCallId
+            ? {
+              ...part,
+              state: args.approved ? 'approval-responded' : 'output-denied',
+              approval: {
+                ...part.approval,
+                approved: Boolean(args.approved),
+                note: args.note as string | undefined,
+              },
+            }
+            : args.remember === 'paths'
+            ? { ...part, approvalRecheck: 'checking' }
+            : part
+        ),
+      }
+      : request
   )
 }
 
@@ -491,12 +637,13 @@ export const approvalFixtureClient = {
         return () => listeners.delete(callback)
       },
       localQueryResult() {
-        if (!cache.has(queryKey))
+        if (!cache.has(queryKey)) {
           cache.set(queryKey, {
             reference,
             args,
             value: query(getFunctionName(reference), args),
           })
+        }
         return cache.get(queryKey)?.value
       },
       localQueryLogs: () => [],
@@ -517,9 +664,9 @@ export const approvalFixtureClient = {
       notify()
       return
     }
-    if (name === 'chat:approveTool')
+    if (name === 'chat:approveTool') {
       await respond(args, options?.optimisticUpdate)
-    else if (name === 'chat:sendMessage') {
+    } else if (name === 'chat:sendMessage') {
       if (deferSend) return sendMessage(args, options?.optimisticUpdate)
       notify()
       return 'sent-message'
@@ -538,6 +685,12 @@ export const approvalFixtureClient = {
       return
     } else if (name === 'attachments:remove') {
       return
+    } else if (name === 'chat:answerQuestions') {
+      questionOutput = deriveAskToolOutput(
+        questionPart.input,
+        args.answers as UserAnswerDraft[],
+        'Owner',
+      )
     } else if (name === 'chat:stopStream' || name === 'subagents:stop') {
       stopped = [...stopped, String(args.childSessionId ?? args.sessionId)]
     } else if (name === 'sessions:setApprovalMode') {

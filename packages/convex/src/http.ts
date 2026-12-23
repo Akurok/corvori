@@ -6,10 +6,11 @@ import { avatarUploadHandler } from './model/avatars/http'
 import { termStreamHandler } from './model/shell/streamHttp'
 
 const http = httpRouter()
-const auth = httpAction(authHandler)
-const oidcDiscovery = httpAction(oidcDiscoveryHandler)
-const avatarUpload = httpAction(avatarUploadHandler)
-const termStream = httpAction(termStreamHandler)
+// Wrap imported handlers in http.ts so Convex's analyzer resolves their source map to http.js.
+const auth = httpAction((ctx, req) => authHandler(ctx, req))
+const oidcDiscovery = httpAction((ctx, req) => oidcDiscoveryHandler(ctx, req))
+const avatarUpload = httpAction((ctx, req) => avatarUploadHandler(ctx, req))
+const termStream = httpAction((ctx, req) => termStreamHandler(ctx, req))
 
 http.route({
   pathPrefix: '/api/auth/',

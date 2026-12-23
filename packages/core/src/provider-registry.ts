@@ -54,6 +54,10 @@ const definitions: Record<string, ProviderDefinition> = {
     name: 'Ollama',
     authentication: { apiKey: { discovery: true, modelDetails: true } },
   },
+  [OPENAI_COMPATIBLE_PROVIDER_KEY]: {
+    name: 'OpenAI-compatible',
+    authentication: { apiKey: { discovery: true } },
+  },
 }
 
 export function providerDefinition(id: string): ProviderDefinition {

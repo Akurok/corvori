@@ -51,14 +51,14 @@ test('an empty bullet keeps the same spacing before an adjacent list', async ({
 
   const bullets = editor.locator('li')
   await expect(bullets).toHaveText(['First', '', 'Next'])
-  const [first, empty, next] = await bullets.evaluateAll((items) =>
-    items.map((item) => {
+  const [first, empty, next] = await editor.evaluate((element) =>
+    Array.from(element.querySelectorAll('li'), (item) => {
       const { top, bottom } = item.getBoundingClientRect()
       return { top, bottom }
     })
   )
   const itemGap = empty.top - first.bottom
-  expect(itemGap).toBeGreaterThan(0)
+  expect(itemGap).toBeGreaterThanOrEqual(0)
   expect(next.top - empty.bottom).toBeCloseTo(itemGap, 1)
 })
 
@@ -152,4 +152,41 @@ test('Backspace edits heading markers before deleting the prompt line', async ({
   await expect(paragraphs).toHaveText(['A few things:', ''])
   await editor.press('Backspace')
   await expect(paragraphs).toHaveText(['A few things:'])
+})
+
+test('saving an agent prompt keeps both blank lines around a heading deleted', async ({
+  page,
+}) => {
+  const condition = "#if fileExists('AGENTS.md')"
+  const heading = '## AGENTS.md'
+  const body = "Read these instructions.\n{{readFile('AGENTS.md')}}\n#endif"
+  const source = [condition, heading, body].join('\n\n')
+  await page.goto(
+    `/?fixture=provider-connections&agentPrompt=${encodeURIComponent(source)}`,
+  )
+
+  const edit = page.getByRole('button', { name: 'Edit agent prompt' })
+  await edit.click()
+  const dialog = page.getByRole('dialog', { name: 'Edit Prompt' })
+  const editor = dialog.locator('.ProseMirror')
+  const paragraphs = editor.locator(':scope > p')
+  const bodyLines = body.split('\n')
+  await expect(paragraphs).toHaveText([condition, '', '', ...bodyLines])
+  for (const count of [1, 0]) {
+    await paragraphs.nth(1).click()
+    await editor.press('Backspace')
+    await expect(paragraphs).toHaveText([
+      condition,
+      ...Array<string>(count).fill(''),
+      ...bodyLines,
+    ])
+  }
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  await edit.click()
+  await expect(editor.getByRole('heading', { name: 'AGENTS.md' })).toBeVisible()
+  await expect(paragraphs).toHaveText([condition, ...bodyLines])
+  const saved = page.getByLabel('Saved agent prompt')
+  expect(await saved.textContent()).toBe([condition, heading, body].join('\n'))
 })

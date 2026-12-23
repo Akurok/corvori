@@ -27,8 +27,6 @@ jobs:
           cd "$RUNNER_TEMP/helpers"
           sha256sum --check SHA256SUMS
           ./bwrap --version
-          ./rg --version
-          ./socat -V
           tar -czf "$RUNNER_TEMP/linux-${{ matrix.arch }}.tar.gz" .
       - uses: actions/upload-artifact@v4
         with:

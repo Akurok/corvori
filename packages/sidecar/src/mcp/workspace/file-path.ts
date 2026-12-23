@@ -5,7 +5,7 @@ import { isAbsolute } from 'node:path'
 
 import { assertPlainPath } from '../../agent-files/storage'
 import { resolveToolPath } from './access'
-import { assertInside } from './paths'
+import { assertInside, expandHome } from './paths'
 
 type FileToolInput = {
   workspace?: FolderWorkspace
@@ -50,7 +50,7 @@ export async function resolveFileToolPath(
   const parsed = parseScopedPath(input)
   const target = await resolveToolPath(
     root,
-    parsed.path,
+    expandHome(parsed.path),
     allowedPaths,
     roots,
     grantRoot,

@@ -20,7 +20,6 @@ describe('isAllowedOrigin', () => {
     configure({
       FRONTEND_URL: 'https://chat.example.com',
       SITE_URL: 'https://convex-site.example.com',
-      TRUST_ALL_ORIGINS: 'false',
     })
 
     expect(
@@ -35,7 +34,6 @@ describe('isAllowedOrigin', () => {
     configure({
       FRONTEND_URL: 'https://chat.example.com',
       SITE_URL: 'https://convex-site.example.com',
-      TRUST_ALL_ORIGINS: 'false',
     })
 
     expect(
@@ -50,7 +48,6 @@ describe('isAllowedOrigin', () => {
     configure({
       FRONTEND_URL: 'http://localhost:4173',
       SITE_URL: 'http://localhost:3211',
-      TRUST_ALL_ORIGINS: 'false',
     })
 
     expect(
@@ -62,7 +59,6 @@ describe('isAllowedOrigin', () => {
     configure({
       FRONTEND_URL: 'http://localhost:4173',
       SITE_URL: 'http://localhost:3211',
-      TRUST_ALL_ORIGINS: 'false',
     })
 
     expect(
@@ -70,7 +66,7 @@ describe('isAllowedOrigin', () => {
     ).toBe(false)
   })
 
-  test('trusts everything when explicitly opted in', () => {
+  test('ignores the retired trust-all variable', () => {
     configure({
       FRONTEND_URL: 'https://chat.example.com',
       SITE_URL: 'https://convex-site.example.com',
@@ -82,7 +78,7 @@ describe('isAllowedOrigin', () => {
         'https://evil.example.net',
         'https://convex-site.example.com/',
       ),
-    ).toBe(true)
+    ).toBe(false)
   })
 })
 

@@ -5,7 +5,7 @@ import {
 } from '@/hooks/chat'
 import { useCountdown } from '@/hooks/countdown'
 import { cn } from '@/lib/utils'
-import { TimerIcon } from 'lucide-react'
+import { TimerIcon } from '@/components/ui/icons'
 import { AnimatePresence, motion } from 'motion/react'
 
 const COUNTDOWN_SPRING = {

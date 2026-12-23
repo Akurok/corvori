@@ -1,3 +1,4 @@
+import { getDescription } from '../approval-presentation'
 import * as ToolNames from '../tool-names'
 
 export const EXEC_LIMITS = {
@@ -37,6 +38,7 @@ export type ScriptState =
 
 export type ScriptInput = {
   code: string
+  desc?: string
   structured?: boolean
 }
 
@@ -84,12 +86,32 @@ export function isExecTool(name: string) {
   return name === ToolNames.EXEC_TOOL_NAME || isExecDiscoveryTool(name)
 }
 
-/** Hides the control part while preserving indices used by edits and replies. */
-export function hideExecScriptPart(part: unknown) {
-  return (part as { type?: string } | null)?.type
-      === ToolNames.EXEC_TOOL_PART_TYPE
-    ? { type: 'step-start' }
-    : part
+/** Projects the script's source, description, and state for the transcript. */
+export function transcriptExecPart(part: unknown) {
+  const script = part as {
+    type?: string
+    toolCallId?: string
+    state?: string
+    input?: Partial<ScriptInput>
+    errorText?: string
+  } | null
+  if (script?.type !== ToolNames.EXEC_TOOL_PART_TYPE) return part
+
+  const { type, toolCallId, state, errorText } = script
+  const input: Partial<ScriptInput> = {}
+  const code = script.input?.code
+  const desc = getDescription(script.input)
+  if (typeof code === 'string') input.code = code
+  if (desc) input.desc = desc
+  return {
+    type,
+    toolCallId,
+    state,
+    ...(Object.keys(input).length > 0 && { input }),
+    ...(state === 'output-error' && typeof errorText === 'string' && {
+      errorText,
+    }),
+  }
 }
 
 export function pendingExecScript(part: unknown) {

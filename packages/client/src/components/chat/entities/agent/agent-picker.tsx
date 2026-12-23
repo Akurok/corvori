@@ -3,8 +3,7 @@ import {
   type AgentItem,
   AgentItemLabel,
 } from '@/components/chat/sessions/agent-combobox'
-import { FileOperationStatus } from '@/components/chat/skills/operation-status'
-import { Combobox, LabeledCheckbox } from '@/components/ui'
+import { Button, Combobox, LabeledCheckbox } from '@/components/ui'
 import { useStableValue } from '@/hooks'
 import { useAccountId } from '@/hooks/account-scope'
 import { useEditingAgentId } from '@/hooks/chat'
@@ -16,7 +15,8 @@ import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useAction, useMutation, useQuery } from 'convex/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 import {
   EntityActionsMenu,
@@ -37,6 +37,7 @@ export function AgentPicker({ className, confirmSwitch }: AgentPickerProps) {
   const [removeFolder, setRemoveFolder] = useState(false)
   const [cleanupId, setCleanupId] = useState<Id<'agentFileOperations'>>()
   const cleanup = useAgentFileOperation('agent-cleanup', cleanupId)
+  const cleanupWasBusy = useRef(false)
   const docs = useQuery(api.agents.list)
   const removeAgent = useMutation(api.agents.remove)
   const duplicateAgent = useMutation(api.agents.duplicate)
@@ -44,6 +45,43 @@ export function AgentPicker({ className, confirmSwitch }: AgentPickerProps) {
   const importFromImage = useAction(api.actions.agents.importFromImage)
   const importFromJson = useAction(api.actions.agents.importFromJson)
   const generateUploadUrl = useMutation(api.agents.generateAvatarUploadUrl)
+
+  useEffect(() => {
+    const id = 'agent-folder-cleanup'
+    if (cleanup.busy && !cleanupWasBusy.current) {
+      toast.loading('Deleting the agent folder…', {
+        id,
+        duration: Infinity,
+        closeButton: true,
+      })
+    } else if (cleanup.error || cleanup.retry) {
+      toast.error('Could not delete the agent folder.', {
+        id,
+        description: cleanup.error,
+        duration: Infinity,
+        closeButton: true,
+        action: cleanup.retry
+          ? (
+            <Button
+              variant='secondary'
+              size='sm'
+              onClick={() => void cleanup.retry?.()}
+            >
+              Retry
+            </Button>
+          )
+          : undefined,
+      })
+      cleanup.dismiss()
+    } else if (cleanupWasBusy.current && !cleanup.busy) {
+      toast.success('Agent folder deleted.', {
+        id,
+        duration: Infinity,
+        closeButton: true,
+      })
+    }
+    cleanupWasBusy.current = cleanup.busy
+  }, [cleanup])
 
   const records: AgentItem[] = useMemo(
     () =>
@@ -167,7 +205,6 @@ export function AgentPicker({ className, confirmSwitch }: AgentPickerProps) {
           className="size-11"
         />
       </div>
-      <FileOperationStatus operation={cleanup} />
     </>
   )
 }

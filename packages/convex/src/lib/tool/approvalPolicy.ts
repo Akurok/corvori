@@ -1,33 +1,116 @@
-import { formatAlwaysAllowLabel } from '@cv/core/approval-label'
-import { type ApprovalHold, getCommand } from '@cv/core/approval-presentation'
+import { type ApprovalHold, type ApprovalRememberOption, getCommand, toolDisplayName } from '@cv/core/approval-presentation'
+import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
-import { shellRetry } from '@cv/core/shell/retry'
+import { mcpProtocolBrokerSchema } from '@cv/core/types/mcp-protocol'
 import type { ToolApprovals } from '@cv/core/types/tools'
 import type { PathApprovalStatus } from '@cv/core/workspace/path-policy'
 
 import { analyzeShellCommand, isFileMutationTool, isFileTool, isPathForbidden, isReadOnlyShellCommand } from './approval'
+import { hostSessionGrant, type ShellHostReview } from './shellHostApproval'
 
-export function alwaysLabel(
+type RememberOptions = {
+  toolName: string
+  input: unknown
+  approvals?: ToolApprovals
+  hold: ApprovalHold
+  mode?: string
+  paths?: string[]
+  hostReview?: ShellHostReview
+}
+
+export function toolRememberOption({
+  toolName,
+  input,
+  approvals,
+  hold,
+  mode,
+  paths,
+  hostReview,
+}: RememberOptions): ApprovalRememberOption | undefined {
+  if (
+    toolName === ToolNames.READ_FILE_TOOL_NAME
+    || toolName === ToolNames.ATTACH_FILE_TOOL_NAME
+  ) {
+    return
+  }
+  if (hold === 'paths') {
+    if (!isFileTool(toolName)) return
+    return {
+      remember: 'paths',
+      details: {
+        description:
+          'For this session, allow file tools and sandboxed commands to change files in these directories and their subfolders.',
+        ...(paths?.length && { values: paths }),
+      },
+    }
+  }
+
+  if (hold === 'host') {
+    const grant = hostSessionGrant(input, hostReview, approvals, mode)
+    if (!grant) return
+    return {
+      remember: 'patterns',
+      details: hostGrantDetails(grant),
+    }
+  }
+  if (hold !== null || isFileMutationTool(toolName)) return
+  return ordinaryRememberOption(toolName, input, approvals)
+}
+
+function hostGrantDetails(grant: NonNullable<ReturnType<typeof hostSessionGrant>>) {
+  return grant.list === 'shell'
+    ? {
+      description: 'Allow these command prefixes to run outside the sandbox.',
+      values: grant.patterns,
+    }
+    : {
+      description: 'Allow this exact command to run outside the sandbox.',
+      values: [grant.command],
+    }
+}
+
+function ordinaryRememberOption(
   toolName: string,
   input: unknown,
-  approvals: ToolApprovals | undefined,
-): string | null {
-  if (toolName === ToolNames.CALL_MCP_TOOL_NAME) {
-    return 'Always allow this MCP target for this session'
+  approvals?: ToolApprovals,
+): ApprovalRememberOption | undefined {
+  if (toolName === ToolNames.SHELL_TOOL_NAME) {
+    const command = getCommand(input)
+    if (!command || requestsHostShell(input)) return
+    const { unapproved } = analyzeShellCommand(command, approvals?.shell ?? [])
+    if (!unapproved.length) return
+    return {
+      remember: 'patterns',
+      details: {
+        description: 'Allow these command prefixes for this session.',
+        values: unapproved,
+      },
+    }
   }
-  if (isFileMutationTool(toolName)) return null
-  if (toolName !== ToolNames.SHELL_TOOL_NAME) {
-    return 'Always allow for this session'
+
+  if (toolName === ToolNames.MCP_PROTOCOL_TOOL_NAME) {
+    const request = mcpProtocolBrokerSchema.safeParse(input)
+    if (request.success) {
+      return {
+        remember: 'patterns',
+        details: {
+          description:
+            'Allow this MCP request with the same server and arguments for this session.',
+          values: [JSON.stringify(request.data, null, 2)],
+        },
+      }
+    }
   }
 
-  if (shellRetry(input)) return null
-  const command = getCommand(input)
-  if (command === null) return null
-
-  const { unapproved } = analyzeShellCommand(command, approvals?.shell ?? [])
-  if (unapproved.length === 0) return null
-
-  return formatAlwaysAllowLabel(unapproved)
+  return {
+    remember: 'patterns',
+    details: {
+      description: toolName === ToolNames.CALL_MCP_TOOL_NAME
+        ? 'Allow this MCP target for this session.'
+        : 'Allow this tool for this session.',
+      values: [toolDisplayName(toolName, input)],
+    },
+  }
 }
 
 export function approvalHold(
@@ -46,8 +129,8 @@ export function approvalHold(
 
   const command = getCommand(input)
   if (command === null) return null
-  if (shellRetry(input)) return 'retry'
+  if (requestsHostShell(input)) return mode === 'plan' ? 'plan' : 'host'
   if (pathStatus === 'forbidden') return 'forbidden'
   if (mode === 'plan' && !isReadOnlyShellCommand(command)) return 'plan'
-  return pathStatus ?? null
+  return null
 }

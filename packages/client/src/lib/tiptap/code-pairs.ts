@@ -30,7 +30,7 @@ export function autoClosePairs(
   text: string,
   inCode: CodeGate,
 ): boolean {
-  if (text.length !== 1) return false
+  if (text.length !== 1 || !(text in PAIRS || CLOSERS.has(text))) return false
   const { state } = view
   if (!inCode(state, from)) return false
 
@@ -64,10 +64,10 @@ export function autoClosePairs(
 
   // Dedent a closing bracket typed as the first thing on its line
   if (
-    from === to &&
-    DEDENT_CLOSERS.has(text) &&
-    /^[ \t]*$/.test(line) &&
-    line.endsWith(INDENT_UNIT)
+    from === to
+    && DEDENT_CLOSERS.has(text)
+    && /^[ \t]*$/.test(line)
+    && line.endsWith(INDENT_UNIT)
   ) {
     const lineStart = from - line.length
     const tr = state.tr.delete(lineStart, lineStart + INDENT_UNIT.length)

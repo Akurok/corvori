@@ -13,7 +13,7 @@ import type { McpManifestEntry } from './manifest'
 import { bindPathArguments, prepareMcpArguments } from './mcpArguments'
 import type { McpConnected as Connected, McpFailed as Failed, RuntimeAuthorization } from './mcpConnection'
 import { connectMcpRuntime } from './mcpConnection'
-import { loadMcpDefinition } from './mcpDefinition'
+import { loadMcpDefinition, type McpDefinitionLoadOptions } from './mcpDefinition'
 import { executeMcpOperation, existingMcpOperation, findMcpOperation, type McpOperationContext } from './mcpOperation'
 import { mcpToModelOutput } from './mcpOutput'
 
@@ -146,6 +146,7 @@ export async function createExternalMcpTool(
   approvals?: () => Promise<ToolApprovals | undefined>,
   failed?: Failed,
   operationContext?: McpOperationContext,
+  definitionOptions?: McpDefinitionLoadOptions,
 ) {
   const { tool, jsonSchema } = await import('ai')
 
@@ -154,6 +155,7 @@ export async function createExternalMcpTool(
       operationContext.ctx,
       entry.definitionRef,
       operationContext.execution,
+      definitionOptions,
     )
     : undefined
 
@@ -173,8 +175,9 @@ export async function createExternalMcpTool(
 
   async function prepare(input: unknown, server: McpServer | undefined) {
     const approvals = await mcpPathApprovals(input)
-    const prepared = await prepareMcpArguments(operationContext, server, input,
-      { allowedPaths: approvals?.paths })
+    const prepared = await prepareMcpArguments(operationContext, server, input, {
+      allowedPaths: approvals?.paths,
+    })
     const validated = validate(prepared.args)
     if (!validated.valid) throw argumentError(validated.errorMessage)
     return { ...prepared, args: validated.data }

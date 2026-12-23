@@ -6,7 +6,7 @@ import {
   FolderSearchIcon,
   ListChecksIcon,
   PencilLineIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import type { RefObject } from 'react'
 
 type StarterCard = {
@@ -53,6 +53,7 @@ const generalStarters: StarterCard[] = [
     prompt: 'Help me improve this draft: ',
   },
   {
+    plan: true,
     title: 'Make a plan',
     description: 'Turn a goal into practical steps',
     icon: ListChecksIcon,

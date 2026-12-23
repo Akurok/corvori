@@ -1,5 +1,5 @@
 import type { ScrollDeps } from '@/components/chat/messages/message-list/deps'
-import { trackHeightSettle } from '@/lib/scroll-settle'
+import { trackUntilSettled } from '@/lib/scroll-settle'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 
 type InitialPositionOptions = {
@@ -39,17 +39,22 @@ export function useInitialPosition(
       setImmediate(true)
       virtuaRef.current?.scrollToIndex(rowCount - 1, { align: 'end' })
       initialSettleRef.current?.()
-      initialSettleRef.current = trackHeightSettle(
+      initialSettleRef.current = trackUntilSettled(
         () => {
-          if (operation.isCurrent()) scrollToBottom(true)
+          if (!operation.isCurrent()) return 0
+          // Virtual remeasurement can move the viewport at a fixed height.
+          const { scrollHeight } = document.documentElement
+          const distance = scrollHeight - window.scrollY - window.innerHeight
+          if (distance > 1) scrollToBottom(true)
+          return distance
         },
-        document.documentElement,
-        () => {
-          if (!operation.isCurrent()) return
-          operation.finish()
-          setImmediate(false)
-          // Reveal the list only after the height settles
-          markRevealed()
+        {
+          onDone: () => {
+            if (!operation.isCurrent()) return
+            operation.finish()
+            setImmediate(false)
+            markRevealed()
+          },
         },
       )
     }

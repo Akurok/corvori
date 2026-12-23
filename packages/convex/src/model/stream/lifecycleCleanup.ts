@@ -1,3 +1,4 @@
+import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import type { TrackStreamOutputArgs } from '../../validators/streams'
@@ -8,6 +9,7 @@ import { discardStream } from './lifecycleTerminal'
 import { collectToolOutputStorageIds } from './toolOutput'
 
 export const ORPHAN_OUTPUT_TTL_MS = 24 * 60 * 60 * 1000
+export const ORPHAN_OUTPUT_PRUNE_BATCH_SIZE = 100
 
 export async function _trackOffloadedOutput(
   ctx: MutationCtx,
@@ -52,22 +54,57 @@ export async function cleanUpOffloadedOutputs(
   }
 }
 
-export async function pruneOrphanedOutputs(ctx: MutationCtx) {
-  const cutoff = Date.now() - ORPHAN_OUTPUT_TTL_MS
-  const rows = await ctx.db.query('offloadedOutputs').collect()
+export type PruneOrphanedOutputsArgs = {
+  cursor?: string | null
+  cutoff?: number
+}
 
-  for (const row of rows) {
+/** Paginates stale offloaded output rows and reclaims blobs no longer referenced by any version. */
+export async function pruneOrphanedOutputs(
+  ctx: MutationCtx,
+  args: PruneOrphanedOutputsArgs = {},
+) {
+  const cutoff = args.cutoff ?? Date.now() - ORPHAN_OUTPUT_TTL_MS
+  const page = await ctx.db
+    .query('offloadedOutputs')
+    .withIndex('by_creation_time', (q) => q.lt('_creationTime', cutoff))
+    .paginate({
+      cursor: args.cursor ?? null,
+      numItems: ORPHAN_OUTPUT_PRUNE_BATCH_SIZE,
+    })
+
+  const streamActive = new Map<Id<'streams'>, boolean>()
+  const validByMessage = new Map<Id<'messages'>, Set<Id<'_storage'>>>()
+
+  for (const row of page.page) {
     if (row._creationTime >= cutoff) continue
-    // Leave rows for streams that are still running
-    if (await ctx.db.get(row.streamId)) continue
 
-    const valid = new Set(
-      collectToolOutputStorageIds(await allVersionParts(ctx, row.messageId)),
-    )
+    // Leave rows for streams that are still running
+    let active = streamActive.get(row.streamId)
+    if (active === undefined) {
+      active = (await ctx.db.get(row.streamId)) !== null
+      streamActive.set(row.streamId, active)
+    }
+    if (active) continue
+
+    let valid = validByMessage.get(row.messageId)
+    if (!valid) {
+      valid = new Set(
+        collectToolOutputStorageIds(await allVersionParts(ctx, row.messageId)),
+      )
+      validByMessage.set(row.messageId, valid)
+    }
     if (!valid.has(row.storageId)) {
       await ctx.storage.delete(row.storageId).catch(() => {})
     }
     await ctx.db.delete(row._id)
+  }
+
+  if (!page.isDone) {
+    await ctx.scheduler.runAfter(0, internal.streams.pruneOrphanedOutputs, {
+      cursor: page.continueCursor,
+      cutoff,
+    })
   }
 }
 

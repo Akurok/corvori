@@ -5,7 +5,7 @@ import {
   CalendarDaysIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { useMemo, useState } from 'react'
 import {
   Button,

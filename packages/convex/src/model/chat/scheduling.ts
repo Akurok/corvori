@@ -8,7 +8,7 @@ import * as Events from '../scheduledEvents'
 import * as Memberships from '../session/memberships'
 import { requestImmediateStop } from '../stream/stop'
 import { insertCommandChip } from './commandChips'
-import { clearQueuedCompactions, readQueuedCompaction, startQueuedCompaction } from './compactionQueue'
+import { clearQueuedCompactions, followUpAfterCompaction, readQueuedCompaction, startQueuedCompaction } from './compactionQueue'
 import { executeCompact } from './send'
 
 export async function timeout(
@@ -215,6 +215,9 @@ async function runScheduledCompaction(
   }
 
   try {
+    const delegatedInput = outcome === 'complete' && stream.reportToParent
+      ? await followUpAfterCompaction(ctx, stream)
+      : undefined
     const compactStreamId = await executeCompact(
       ctx,
       session,
@@ -226,6 +229,7 @@ async function runScheduledCompaction(
         followUpAfterCompact: outcome === 'complete'
           && !stream.suppressFollowUp,
         autoCompact: true,
+        ...delegatedInput,
       },
     )
     if (!compactStreamId) error('Session is busy', 409)
@@ -233,8 +237,7 @@ async function runScheduledCompaction(
     return true
   } catch (cause) {
     await Events.fail(ctx, event, sanitizeChatError(cause))
-    // The one-shot was consumed by this turn. A failed compaction must not
-    // fall through to the source turn's ordinary automatic follow-up.
-    return true
+    // A delegated turn still needs to answer late input if compaction failed.
+    return !stream.reportToParent
   }
 }

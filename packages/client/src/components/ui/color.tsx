@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { CheckIcon } from 'lucide-react'
+import { CheckIcon } from '@/components/ui/icons'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 

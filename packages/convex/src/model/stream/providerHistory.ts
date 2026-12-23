@@ -2,19 +2,14 @@ import { orderContextNotes } from '@cv/core/context-notes'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
-import type {
-  ProviderHistorySnapshotArgs,
-  StreamExecutionArgs,
-} from '../../validators/streams'
+import type { ProviderHistorySnapshotArgs, StreamExecutionArgs } from '../../validators/streams'
 import type { MessageWithParts } from '../messageContents'
 import { withModelParts } from '../promptEvaluation/messageParts'
-import { historyEvaluationStatus } from '../promptEvaluation/state'
+import { evaluateHistoryStatus, historyEvaluationStatus, readHistoryEvaluationInputs } from '../promptEvaluation/state'
 import { getState } from '../session/state'
+import { contextNoteMatchesVersion } from './contextNotes'
 import { ownsExecution } from './execution'
-import {
-  replaysProcessingMessage,
-  resolveHistoryBoundary,
-} from './historyBoundary'
+import { replaysProcessingMessage, resolveHistoryBoundary } from './historyBoundary'
 
 type Boundary = Awaited<ReturnType<typeof resolveHistoryBoundary>>
 
@@ -40,12 +35,25 @@ export async function _getProviderHistorySnapshot(
   const stream = await ctx.db.get(execution.streamId)
   if (!ownsExecution(stream, execution)) return null
 
-  const [boundary, state] = await Promise.all([
+  const [boundary, state, session, evalInputs] = await Promise.all([
     resolveHistoryBoundary(ctx, stream),
     getState(ctx, stream.sessionId),
+    ctx.db.get(stream.sessionId),
+    readHistoryEvaluationInputs(ctx, stream),
   ])
-  if (await hasUnsettledEvaluation(ctx, stream, boundary))
+  const evalStatus = await evaluateHistoryStatus(
+    ctx,
+    stream,
+    boundary,
+    evalInputs,
+  )
+  if (
+    evalStatus.waiting
+    || evalStatus.needsLiveEvaluation
+    || Boolean(evalStatus.error)
+  ) {
     return { waiting: true as const }
+  }
   const identity = JSON.stringify([
     stream._id,
     stream.generation,
@@ -62,7 +70,12 @@ export async function _getProviderHistorySnapshot(
     readLive(ctx, stream, boundary.floor),
   ])
 
-  return { identity, completed, live }
+  return {
+    identity,
+    completed,
+    live,
+    sessionMode: session?.mode === 'plan' ? ('plan' as const) : undefined,
+  }
 }
 
 async function hasUnsettledEvaluation(
@@ -83,43 +96,44 @@ async function readCompleted(
   const ordered = summary
     ? [summary, ...messages.filter((message) => message._id !== summary._id)]
     : messages
-  return Promise.all(
-    ordered
-      .filter((row) => visibleToAgent(row, stream))
-      .map((row) => withModelParts(ctx, row)),
-  )
+  return joinVisibleHistory(ctx, stream, ordered)
 }
 
 async function readLive(ctx: QueryCtx, stream: Doc<'streams'>, floor: number) {
   const currentId = stream.state.processingMessageId
   if (!currentId) return { notes: [], current: null }
-  const notes = await ctx.db
-    .query('messages')
-    .withIndex('by_sessionId_contextAnchor', (q) =>
-      q
-        .eq('sessionId', stream.sessionId)
-        .eq('extra.anchorMessageId', currentId),
-    )
-    .collect()
-
   const includeCurrent = replaysProcessingMessage(stream.command)
-  const current = includeCurrent ? await ctx.db.get(currentId) : null
-  const visible = notes.filter(
-    (note) =>
-      note.contextEligible &&
-      note._creationTime > floor &&
-      visibleToAgent(note, stream),
-  )
+  const [notes, current] = await Promise.all([
+    ctx.db
+      .query('messages')
+      .withIndex('by_sessionId_contextAnchor', (q) =>
+        q
+          .eq('sessionId', stream.sessionId)
+          .eq('extra.anchorMessageId', currentId))
+      .collect(),
+    includeCurrent ? ctx.db.get(currentId) : null,
+  ])
+
+  const visible = notes.filter(note => note.contextEligible && note._creationTime > floor)
   const [joinedNotes, joinedCurrent] = await Promise.all([
-    Promise.all(visible.map((row) => withModelParts(ctx, row))),
+    joinVisibleHistory(ctx, stream, visible),
     current ? withModelParts(ctx, current) : null,
   ])
 
   return { notes: joinedNotes, current: joinedCurrent }
 }
 
-function visibleToAgent(message: Doc<'messages'>, stream: Doc<'streams'>) {
-  return message.type !== 'mcp' || message.sender.id === stream.agentId
+async function joinVisibleHistory(
+  ctx: QueryCtx,
+  stream: Doc<'streams'>,
+  rows: Doc<'messages'>[],
+) {
+  const visible = await Promise.all(rows.map(async row => {
+    if (row.type === 'mcp' && row.sender.id !== stream.agentId) return null
+    if (!(await contextNoteMatchesVersion(ctx, row))) return null
+    return withModelParts(ctx, row)
+  }))
+  return visible.filter(row => row !== null)
 }
 
 export function assembleProviderHistory(
@@ -149,8 +163,7 @@ export function listDoneHistory(
         .eq('status', 'done')
         .eq('contextEligible', true)
         .gt('_creationTime', floor)
-        .lte('_creationTime', upper),
-    )
+        .lte('_creationTime', upper))
     .order('asc')
     .collect()
 }

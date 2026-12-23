@@ -1,19 +1,20 @@
 import { ConfirmDialog, ContextMenu, RippleButton, Tooltip, useOptionalSidebar } from '@/components/ui'
+import { BotIcon, CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, FolderInputIcon, PencilIcon, PinIcon, PinOffIcon, TrashIcon, UserIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { useSession, useSessionIsActive, useSessionIsStreaming } from '@/hooks/chat'
+import { useSessionPrewarm } from '@/hooks/chat/session-prewarm'
 import { useHoverScroll } from '@/hooks/hover-scroll'
-import { formatRelativeTime } from '@/lib'
 import type { SessionParticipant } from '@/lib/chat'
 import { triggerJsonDownload } from '@/lib/chat/io'
 import { sessionPath } from '@/lib/chat/paths'
 import { toastError } from '@/lib/notifications'
 import { setSelectedSessionFolder } from '@/lib/ui-settings'
+import { formatRelativeTime } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { useDraggable } from '@dnd-kit/core'
 import { useAction, useMutation } from 'convex/react'
-import { BotIcon, CopyIcon, DownloadIcon, EyeIcon, EyeOffIcon, FolderInputIcon, PencilIcon, PinIcon, PinOffIcon, TrashIcon, UserIcon } from 'lucide-react'
 import { memo, useState } from 'react'
 import { useLocation } from 'wouter'
 
@@ -63,6 +64,11 @@ export const SessionRow = memo(function SessionRow({
     start: scrollTitle,
     stop: resetTitle,
   } = useHoverScroll(displayTitle)
+  const prewarm = useSessionPrewarm(
+    id as Id<'sessions'>,
+    item?.activeAgentId,
+    isActive,
+  )
 
   if (!item) return null
 
@@ -126,17 +132,26 @@ export const SessionRow = memo(function SessionRow({
                     isActive && 'bg-m3-surface-container-high',
                   )}
                   onClick={handleSelect}
-                  onHoverStart={scrollTitle}
-                  onHoverEnd={resetTitle}
+                  onPointerDown={(event) => {
+                    prewarm.immediate()
+                    listeners?.onPointerDown?.(event)
+                  }}
+                  onFocus={prewarm.immediate}
+                  onHoverStart={() => {
+                    scrollTitle()
+                    prewarm.schedule()
+                  }}
+                  onHoverEnd={() => {
+                    resetTitle()
+                    prewarm.cancel()
+                  }}
                 >
                   <span className='flex w-full items-center gap-1.5'>
                     <SessionStatusDot
                       unread={hasUnreadNotification}
                       streaming={isStreaming}
                     />
-                    {item.hidden && (
-                      <EyeOffIcon className='text-muted-foreground' />
-                    )}
+                    {item.hidden && <EyeOffIcon className='text-muted-foreground' />}
                     <span
                       ref={titleRef}
                       className='min-w-0 flex-1 truncate text-start'

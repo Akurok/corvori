@@ -10,13 +10,13 @@ import type { UIMessage } from 'ai'
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
 import { hasPendingTaskParts } from '../../lib/subagent'
-import type { StreamExecutionArgs } from '../../validators/streams'
+import type { StreamDeltaOp, StreamExecutionArgs } from '../../validators/streams'
 import { hasMessageScript } from '../messages'
 import { dispatchLanguageModel, replayLanguageModel, restoreRejectedCalls } from '../tool/dispatchTransport'
+import { type AppendStreamDeltaResult, computeStreamDelta, snapshotSyncedParts } from './deltas'
 import { hasAwaitingApproval } from './engineApproval'
 import { attachApprovalPreviews } from './engineApproval'
-import { buildSessionLogBody } from './engineLog'
-import { patchSessionLogBody } from './engineLog'
+import { saveSessionLog } from './engineLog'
 import { offloadLargeParts } from './engineOutput'
 import { createStreamPatcher } from './enginePatches'
 import type { PreparedStreamStep } from './engineSetup'
@@ -24,7 +24,6 @@ import { STEP_DEADLINE_GRACE_MS } from './engineWatchdog'
 import { STEP_DEADLINE_REASON } from './engineWatchdog'
 import { watchForStop } from './engineWatchdog'
 import { collectRespondedApprovalNotes, insertApprovalNoteMessages } from './history'
-import { writePayloadLog } from './payloadLog'
 import { assertProviderStepOutput, hasReplayableToolOutputSince } from './retry'
 import { isPendingSleep } from './sleep'
 import { toolStateSignature, withoutFileImageBytes } from './toolOutput'
@@ -150,10 +149,30 @@ export async function consumeProviderStep(
 
   let streamError: unknown
   let latestParts = initialMessage.parts
+  let syncedParts = snapshotSyncedParts(initialMessage.parts)
   let lastToolStates = toolStateSignature(latestParts)
   let hasPatchedText = false
   const patches = createStreamPatcher(
-    async (parts) => patchMessage(ctx, execution, await prepareParts(parts)),
+    async (parts) => {
+      const prepared = await prepareParts(parts)
+      const ops = computeStreamDelta(syncedParts, prepared)
+      if (ops && ops.length === 0) return true
+      if (ops) {
+        const result = await appendDelta(ctx, execution, syncedParts.length, ops)
+        if (result === 'applied') {
+          syncedParts = snapshotSyncedParts(prepared)
+          stopWatcher.noteActivity()
+          return true
+        }
+        if (result === 'rejected') return false
+      }
+      const applied = await patchMessage(ctx, execution, prepared)
+      if (applied) {
+        syncedParts = snapshotSyncedParts(prepared)
+        stopWatcher.noteActivity()
+      }
+      return applied
+    },
     abortController,
   )
   const startedAt = Date.now()
@@ -257,13 +276,12 @@ export async function consumeProviderStep(
             && part.type === 'text'
             && part.text.length > 0,
         )
-      const write = patches.update(
+      patches.update(
         latestParts,
         firstText || toolStates !== lastToolStates,
       )
       hasPatchedText ||= firstText
       lastToolStates = toolStates
-      if (write) await write
       if (patches.rejected || patches.failure) break
     }
 
@@ -319,34 +337,24 @@ export async function consumeProviderStep(
     const lastStep = steps.at(-1)
     const finishReason = lastStep?.finishReason
 
-    const response = { parts: latestParts, usage, finishReason }
-    await writePayloadLog(response, (responseBody) =>
-      patchSessionLogBody(ctx, {
-        body: buildSessionLogBody({
-          requestBody: setup.requestLog.body,
-          responseBody,
-        }),
-        execution,
-      }))
+    setup.requestLog.response = { parts: latestParts, usage, finishReason }
 
     const needsSummaryText = command.kind === 'compact'
       && command.thresholdResume
     const hasExpectedOutput = needsSummaryText
       ? Boolean(lastStep?.text.trim())
       : outputTracker.hasOutput
-    assertProviderStepOutput(hasExpectedOutput, finishReason)
-    await setup.cacheDiagnostics?.complete(
-      usage,
-      lastStep?.usage,
-      lastStep?.response,
-    )
+    // Settle length limits with usage even if the provider emitted no text.
+    const truncated = finishReason === 'length'
+    if (!truncated) assertProviderStepOutput(hasExpectedOutput, finishReason)
 
-    const needsTitle = setup.needsTitle && finishReason !== 'error'
+    const needsTitle = setup.needsTitle && !truncated && finishReason !== 'error'
     const titleText = needsTitle && lastStep && !hasMessageScript(lastStep.text)
       ? truncateTitleExcerpt(lastStep.text.trim())
       : ''
 
     return {
+      ...(truncated && { truncated }),
       shouldContinue: !toolsDisabled
         && (finishReason === 'tool-calls' || awaitingSleep
           || latestParts.some(pendingExecScript)),
@@ -373,12 +381,12 @@ export async function consumeProviderStep(
   } catch (error) {
     await patches.close()
     if (patches.rejected) return stopped()
-    await setup.cacheDiagnostics?.fail(abortController.signal.aborted)
     latestParts = await prepareParts(latestParts).catch(() =>
       latestParts.map(withoutFileImageBytes)
     )
 
     await tryPatchMessage(ctx, execution, latestParts)
+    await saveSessionLog(ctx, execution, setup.requestLog)
 
     throw new ProviderStreamFailure(
       patches.failure ? patches.failure.error : (streamError ?? error),
@@ -390,6 +398,19 @@ export async function consumeProviderStep(
   } finally {
     stopWatcher.dispose()
   }
+}
+
+export async function appendDelta(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  baseLength: number,
+  ops: StreamDeltaOp[],
+): Promise<AppendStreamDeltaResult> {
+  return ctx.runMutation(internal.streams._appendDelta, {
+    ...execution,
+    baseLength,
+    ops,
+  })
 }
 
 export async function patchMessage(

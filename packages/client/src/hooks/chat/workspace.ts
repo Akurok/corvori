@@ -1,9 +1,10 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { directoryBrowseError } from '@/lib/chat/directory-browse-error'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { FolderView } from '@cv/convex/model/session/types'
-import { useAction, useQuery } from 'convex/react'
+import { useAction } from 'convex/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useUserProfile } from './profile'
@@ -85,9 +86,9 @@ function useLazyFileIndex(
 
       const now = Date.now()
       if (
-        force &&
-        loadedFor === key &&
-        now - lastRefreshAt.current < FILE_INDEX_RESCAN_COOLDOWN_MS
+        force
+        && loadedFor === key
+        && now - lastRefreshAt.current < FILE_INDEX_RESCAN_COOLDOWN_MS
       ) {
         return
       }
@@ -136,7 +137,10 @@ export function useWorkspaceFileIndex(
   sessionId: Id<'sessions'> | undefined,
   enabled: boolean,
 ): WorkspaceFileIndex {
-  const session = useQuery(api.sessions.get, sessionId ? { sessionId } : 'skip')
+  const session = useCachedQuery(
+    api.sessions.get,
+    sessionId ? { sessionId } : 'skip',
+  )
   const isAdmin = useIsAdmin()
   const profile = useUserProfile()
   const listFiles = useAction(api.actions.workspaces.listFiles)
@@ -193,8 +197,7 @@ export function useWorkspaceBrowser() {
   }, [])
 
   const fetchList = useCallback(
-    async (nextPath?: string) =>
-      listDirectories({ path: nextPath, showHidden }),
+    async (nextPath?: string) => listDirectories({ path: nextPath, showHidden }),
     [listDirectories, showHidden],
   )
 
@@ -292,8 +295,9 @@ export function useWorkspaceFileIndexByFolder(
     for (const [index, list] of lists.entries()) {
       for (const file of list.files) {
         const absolute = `${sources[index]!.path.replace(/\/$/, '')}/${file}`
-        if (!files.has(absolute))
+        if (!files.has(absolute)) {
           files.set(absolute, index === 0 ? file : absolute)
+        }
       }
     }
     return {

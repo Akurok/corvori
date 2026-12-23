@@ -1,4 +1,4 @@
-import { cn } from '@/lib'
+import { cn } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 
 const IDLE_MS = 80

@@ -1,5 +1,7 @@
 import type { ShellToolOutput } from '@cv/core/types/tools'
+import { toDisplayName } from '@cv/core/utils/names'
 
+import * as ToolNames from '@cv/core/tool-names'
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
@@ -7,20 +9,10 @@ import { error } from '../../errors'
 import type { AuthMutationCtx } from '../../functions'
 import { requireRole } from '../../functions'
 import { sharedSessionId } from '../../lib/subagent'
-import {
-  type ShellToolPart,
-  isShellToolPart,
-} from '../../lib/userShell'
-import * as ToolNames from '@cv/core/tool-names'
+import { isShellToolPart, type ShellToolPart } from '../../lib/userShell'
 import { generateId } from '../../lib/utils'
-import {
-  getSegmentRow,
-  insertMessage,
-  invalidateCompletedHistory,
-  patchSegmentParts,
-  setSegmentParts,
-} from '../messageContents'
-import { syncActivity } from '../messages'
+import { getSegmentRow, insertMessage, invalidateCompletedHistory, patchSegmentParts, setSegmentParts } from '../messageContents'
+import { messagePreview, syncActivity } from '../messages'
 import { notifyUserMessage } from '../notifications/records'
 import { resolveAuthor } from '../session/authorProfiles'
 import { getSessionWithWorkspace } from '../session/folderContext'
@@ -28,7 +20,6 @@ import * as Memberships from '../session/memberships'
 import type { Session } from '../session/types'
 import * as Settings from '../settings'
 import { filesystemWorkspace } from '../tool/sessionFilesystem'
-import { injectModeNote } from './notes'
 import { reserveOrDebounceTurn } from './reserve'
 
 /**
@@ -61,8 +52,7 @@ export async function runShellCommand(
   ctx: AuthMutationCtx,
   args: RunShellCommandArgs,
 ) {
-  const { session, membership, clientSendId, command, silent, hasAttachments } =
-    args
+  const { session, membership, clientSendId, command, silent, hasAttachments } = args
 
   requireRole(ctx.role, 'admin')
   if (hasAttachments) {
@@ -91,20 +81,30 @@ export async function runShellCommand(
   )
 
   // The preview reads from text parts, which a command message has none of
-  const members = await syncActivity(ctx, session._id, `$ ${command}`)
+  const now = Date.now()
+  const commandPreview = `$ ${command}`
+  const members = await syncActivity(ctx, session._id, commandPreview, {
+    now,
+    session,
+    senderMembershipId: membership._id,
+    lastSendAt: now,
+  })
   const profile = await resolveAuthor(ctx, session._id, sender)
+  const sessionTitle = session.title
+    || session.firstMessagePreview
+    || messagePreview(commandPreview)
+    || 'New chat'
   await notifyUserMessage(ctx, {
     sessionId: session._id,
     senderId: sender.id,
     members,
-    actorName: profile?.name ?? 'User',
+    sessionTitle,
+    actorName: toDisplayName(profile?.name),
     actorAvatarId: profile?.avatarId,
-    preview: `$ ${command}`,
+    preview: commandPreview,
     sourceMessageId: messageId,
   })
-  await ctx.db.patch(membership._id, { lastSendAt: Date.now() })
 
-  await injectModeNote(ctx, session, ctx.userId, { afterUserSend: true })
   await ctx.scheduler.runAfter(0, internal.actions.userShell._run, {
     messageId,
     invokedBy: ctx.userId,
@@ -148,10 +148,9 @@ export async function _beginUserShellWindow(
     })),
   )
 
-  const sender =
-    message.sender.type === 'user'
-      ? await Settings.getByOwnerId(ctx, message.sender.id)
-      : null
+  const sender = message.sender.type === 'user'
+    ? await Settings.getByOwnerId(ctx, message.sender.id)
+    : null
 
   const output = part.output
   const workspace = session.workspace ?? filesystemWorkspace(session)
@@ -198,9 +197,8 @@ export async function _patchUserShell(
     ctx,
     messageId,
     row,
-    mapShellPart(row.parts, toolCallId, (part) =>
-      settleShellPart(part, { output, preliminary: true }),
-    ),
+    mapShellPart(row.parts, toolCallId,
+      (part) => settleShellPart(part, { output, preliminary: true })),
   )
   return true
 }
@@ -237,9 +235,8 @@ export async function _finishUserShell(
       ctx,
       message,
       row,
-      mapShellPart(row.parts, toolCallId, (part) =>
-        settleShellPart(part, { output, errorText }),
-      ),
+      mapShellPart(row.parts, toolCallId,
+        (part) => settleShellPart(part, { output, errorText })),
     )
   }
 
@@ -270,8 +267,8 @@ export async function _reapUserShell(
   if (!message || message.status !== 'processing') return
 
   const row = await getSegmentRow(ctx, messageId, 1, 0)
-  const heartbeatAt =
-    row?.parts.find(isShellToolPart)?.heartbeatAt ?? message._creationTime
+  const heartbeatAt = row?.parts.find(isShellToolPart)?.heartbeatAt
+    ?? message._creationTime
   const idleFor = Date.now() - heartbeatAt
 
   // A stale heartbeat is the one thing that means nobody is watching anymore
@@ -292,7 +289,7 @@ export async function _reapUserShell(
       row.parts.map((part) =>
         isShellToolPart(part) && !isSettledShellPart(part)
           ? settleShellPart(part, { errorText: 'The command did not finish.' })
-          : part,
+          : part
       ),
     )
   }
@@ -317,7 +314,7 @@ function mapShellPart(
   return parts.map((part) =>
     isShellToolPart(part) && part.toolCallId === toolCallId
       ? settle(part)
-      : part,
+      : part
   )
 }
 

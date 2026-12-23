@@ -1,13 +1,6 @@
 /// <reference types="bun-types" />
 import { linuxHelperAsset } from '@cv/core/shell/linux-helpers'
-import {
-  type ReleaseInfo,
-  parseChecksums,
-  parseRelease,
-  releaseName,
-  selectArchiveAsset,
-  selectChecksumAsset,
-} from '@cv/core/update/source'
+import { parseChecksums, parseRelease, type ReleaseInfo, releaseName, selectArchiveAsset, selectChecksumAsset } from '@cv/core/update/source'
 import { describe, expect, test } from 'bun:test'
 
 const stem = releaseName('0.3.0')
@@ -60,8 +53,14 @@ describe('parseRelease', () => {
 describe('asset selection', () => {
   const release = parseRelease(payload) as ReleaseInfo
 
-  // Matched by extension rather than by filename, so renaming the project
-  // cannot strand installs that only know the old name.
+  test('ignores desktop assets even when listed first', () => {
+    const desktop = { name: 'Corvori-mac.zip', url: 'https://example.test/desktop' }
+    expect(
+      selectArchiveAsset({ ...release, assets: [desktop, ...release.assets] }, 'win32')
+        ?.name,
+    ).toBe(stem + '.zip')
+    expect(selectArchiveAsset({ ...release, assets: [desktop] }, 'win32')).toBeUndefined()
+  })
   test('picks the archive each platform can extract', () => {
     expect(selectArchiveAsset(release, 'win32')?.name).toBe(`${stem}.zip`) // prettier-ignore
     expect(selectArchiveAsset(release, 'linux')?.name).toBe(`${stem}.tar.gz`) // prettier-ignore

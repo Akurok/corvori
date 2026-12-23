@@ -7,17 +7,12 @@ import { navigationTask } from './fixtures/navigation-task'
 let items: NotificationItem[] = JSON.parse(
   localStorage.getItem('fixture:notifications') ?? '[]',
 )
-let failNext = false
-let release: (() => void) | undefined
-let log = '[]'
-const mutations: object[] = []
 const listeners = new Set<() => void>()
 const cache = new Map<string, unknown>()
 
 function update() {
   localStorage.setItem('fixture:notifications', JSON.stringify(items))
   cache.clear()
-  log = JSON.stringify(mutations)
   for (const listener of listeners) listener()
 }
 
@@ -36,15 +31,16 @@ export function addApproval(file = false, sessionId = 'approval-chat') {
       actorName: 'Ada',
       kind: 'approval_required',
       status: 'unread',
-      preview: file
-        ? 'write_file: `../shared/server.ts`'
-        : 'Start the [local sidecar](https://example.test/sidecar) test server',
+      preview: file ? 'write_file: `../shared/server.ts`' : undefined,
       approval: {
         streamId: 'stream',
         messageId: 'message',
         contentId: 'content',
         toolCallId: `call_${items.length}`,
         approvalId: `approval_${items.length}`,
+        sessionId: file ? 'approval-child' : sessionId,
+        description: file ? undefined : 'Start the local sidecar test server',
+        outsideSandbox: !file,
       },
       requestState: 'pending',
       attention: true,
@@ -54,33 +50,12 @@ export function addApproval(file = false, sessionId = 'approval-chat') {
         contentId: 'content',
         toolCallId: `call_${items.length}`,
       },
-      approvalPending: true,
-      approvalActions: [
-        { action: 'allow', label: 'Allow' },
-        {
-          action: 'allow-session',
-          label: 'Allow for this session',
-          description: file
-            ? 'Allow access and edits to these paths for this session'
-            : 'Allow for this session: `bun run`',
-        },
-        { action: 'deny', label: 'Deny' },
-      ],
     } as NotificationItem,
   ]
   update()
 }
 
 export const notificationControls = {
-  subscribe: (listener: () => void) => {
-    listeners.add(listener)
-    return () => listeners.delete(listener)
-  },
-  snapshot: () => log,
-  failNext: () => {
-    failNext = true
-  },
-  release: () => release?.(),
   settleNewest: () => {
     const newest = [...items]
       .reverse()
@@ -92,8 +67,6 @@ export const notificationControls = {
             requestState: 'handled',
             attention: undefined,
             status: 'read',
-            approvalPending: false,
-            approvalActions: [],
           }
         : item,
     )
@@ -105,8 +78,6 @@ export const notificationControls = {
       requestState: 'handled',
       attention: undefined,
       status: 'read',
-      approvalPending: false,
-      approvalActions: [],
     }))
     update()
   },
@@ -139,50 +110,29 @@ const client = {
     args: Record<string, unknown>,
   ) {
     const name = getFunctionName(reference)
-    if (name === 'notifications:respondApproval') {
-      mutations.push(args)
-      update()
-      await new Promise<void>((resolve) => {
-        release = resolve
+    if (name === 'notifications:markRead' || name === 'notifications:markManyRead') {
+      const ids = name === 'notifications:markRead'
+        ? [args.notificationId]
+        : args.notificationIds as string[]
+      items = items.map((item) => {
+        if (!ids.includes(item._id)) return item
+        if (name === 'notifications:markManyRead' && item.requestState === 'pending')
+          return { ...item, viewed: true }
+        return item.attention ? item : { ...item, status: 'read' }
       })
-      if (failNext) {
-        failNext = false
-        throw new Error('Approval failed; try again')
-      }
-      items = items.map((item) =>
-        item._id === args.notificationId
-          ? {
-              ...item,
-              status: 'read',
-              requestState: 'handled',
-              attention: undefined,
-              readAt: Date.now(),
-              approvalPending: false,
-              approvalActions: [],
-            }
-          : item,
-      )
-      update()
-      return 'applied'
-    }
-    if (name === 'notifications:markRead') {
-      items = items.map((item) =>
-        item._id === args.notificationId && !item.attention
-          ? { ...item, status: 'read' }
-          : item,
-      )
     }
     if (
       name === 'notifications:markAllRead' ||
       name === 'notifications:markSessionRead'
     ) {
-      items = items.map((item) =>
-        item.attention ||
-        (name === 'notifications:markSessionRead' &&
-          item.sessionId !== args.sessionId)
-          ? item
-          : { ...item, status: 'read' },
-      )
+      items = items.map((item) => {
+        if (name === 'notifications:markSessionRead') {
+          if (item.sessionId !== args.sessionId && item.approval?.sessionId !== args.sessionId)
+            return item
+          if (item.requestState === 'pending') return { ...item, viewed: true }
+        }
+        return item.attention ? item : { ...item, status: 'read' }
+      })
     }
     if (name === 'notifications:discardSession') {
       items = items.filter(
@@ -224,11 +174,12 @@ function queryResult(name: string, args: Record<string, unknown>) {
   if (name === 'notifications:summary') {
     const attention = items.filter((item) => item.attention)
     const pending = attention.filter((item) => item.requestState === 'pending')
+    const unviewed = pending.filter((item) => !item.viewed)
     return {
       attentionCount: attention.length,
       pendingCount: pending.length,
-      pendingIds: pending.map((item) => item._id),
-      recent: pending.reverse().slice(0, 100),
+      unviewedPendingIds: unviewed.map((item) => item._id),
+      recent: unviewed.reverse().slice(0, 100),
     }
   }
   if (name === 'notifications:pendingPage') {
@@ -266,8 +217,6 @@ export function addQuestion() {
           kind: 'input_required',
           preview: 'Which deployment target?',
           approval: undefined,
-          approvalPending: false,
-          approvalActions: [],
         }
       : item,
   )
@@ -280,15 +229,16 @@ export function expireRequests() {
       ? {
           ...item,
           requestState: 'expired',
-          approvalPending: false,
-          approvalActions: [],
         }
       : item,
   )
   update()
 }
 
-export function addActivity(taskRunId?: NotificationItem['taskRunId']) {
+export function addActivity(
+  taskRunId?: NotificationItem['taskRunId'],
+  preview = 'Finished the regression tests',
+) {
   addApproval()
   items = items.map((item, index) =>
     index === items.length - 1
@@ -296,10 +246,8 @@ export function addActivity(taskRunId?: NotificationItem['taskRunId']) {
           ...item,
           kind: 'turn_completed',
           taskRunId,
-          preview: 'Finished the regression tests',
+          preview,
           approval: undefined,
-          approvalPending: false,
-          approvalActions: [],
           request: undefined,
           requestState: undefined,
           attention: undefined,

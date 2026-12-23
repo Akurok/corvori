@@ -109,83 +109,32 @@ describe('tool part status', () => {
 })
 
 describe('tool part grouping', () => {
-  test('groups mixed writes and edits across steps, preserving repeated changes', () => {
-    const changes = [
+  test('preserves individual file changes and reads around step boundaries', () => {
+    const parts = [
       toolPart({ type: 'tool-write_file', toolCallId: 'write' }),
       toolPart({ type: 'tool-edit_file', toolCallId: 'edit' }),
-      toolPart({ type: 'tool-edit_file', toolCallId: 'edit-again' }),
-    ]
-    const before = groupParts([changes[0]])
-    const after = groupParts([changes[0], stepPart, ...changes.slice(1)])
-
-    expect(after).toHaveLength(1)
-    expect(after[0]).toMatchObject({
-      type: 'tools',
-      toolName: 'file_change',
-      parts: changes,
-    })
-    expect(groupKey(after[0])).toBe(groupKey(before[0]))
-  })
-
-  test('separates file changes at text, thinking, and other tools', () => {
-    const change = (id: string) =>
-      toolPart({ type: 'tool-edit_file', toolCallId: id })
-    const groups = groupParts([
-      change('a'),
-      textPart,
-      change('b'),
-      { type: 'reasoning', text: 'Checking' },
-      change('c'),
-      readPart('read'),
-      change('d'),
-    ])
-
-    expect(groups).toHaveLength(7)
-    expect(groups.filter((group) => group.type === 'tools')).toHaveLength(5)
-  })
-
-  test('groups consecutive read_file parts', () => {
-    const groups = groupParts([readPart('a'), readPart('b'), textPart])
-
-    expect(groups).toHaveLength(2)
-    expect(groups[0]).toMatchObject({ type: 'tools', toolName: 'read_file' })
-    if (groups[0].type !== 'tools') throw new Error('expected tools group')
-    expect(groups[0].parts).toHaveLength(2)
-    expect(groups[1]).toMatchObject({ type: 'single' })
-  })
-
-  test('groups read_file parts across step boundaries', () => {
-    const groups = groupParts([readPart('a'), stepPart, readPart('b')])
-
-    expect(groups).toHaveLength(1)
-    if (groups[0].type !== 'tools') throw new Error('expected tools group')
-    expect(groups[0].parts.map((p) => p.toolCallId)).toEqual(['a', 'b'])
-  })
-
-  test('wraps a single read_file into a tools group', () => {
-    const groups = groupParts([readPart('a')])
-
-    expect(groups[0].type).toBe('tools')
-  })
-
-  test('groups attachment reads for their dedicated presentation', () => {
-    const groups = groupParts([
-      attachmentReadPart('a'),
       stepPart,
-      attachmentReadPart('b'),
-    ])
-
-    expect(groups).toHaveLength(1)
-    expect(groups[0]).toMatchObject({
-      type: 'tools',
-      toolName: 'read_attachment',
-    })
+      toolPart({ type: 'tool-edit_file', toolCallId: 'edit-again' }),
+      readPart('read'),
+      attachmentReadPart('attachment'),
+      textPart,
+    ]
+    expect(groupParts(parts)).toEqual(
+      parts.map((part, index) => ({ type: 'single', part, index })),
+    )
   })
 
-  test('does not group across other parts', () => {
-    const groups = groupParts([readPart('a'), textPart, readPart('b')])
-
-    expect(groups).toHaveLength(3)
+  test('groups subagent calls across step boundaries and stops at text', () => {
+    const first = toolPart({ type: 'tool-task', toolCallId: 'first' })
+    const second = toolPart({ type: 'tool-task', toolCallId: 'second' })
+    const third = toolPart({ type: 'tool-task', toolCallId: 'third' })
+    const send = toolPart({ type: 'tool-send_message', toolCallId: 'steer' })
+    expect(groupParts([first, stepPart, second, textPart, third, send])).toEqual([
+      { type: 'tools', parts: [first, second], startIndex: 0 },
+      { type: 'single', part: textPart, index: 3 },
+      { type: 'tools', parts: [third], startIndex: 4 },
+      { type: 'single', part: send, index: 5 },
+    ])
   })
 })
 
@@ -204,16 +153,12 @@ describe('group keys', () => {
     expect(new Set(keys).size).toBe(groups.length)
   })
 
-  test('tool groups key on toolCallId, not index', () => {
-    const before = groupParts([textPart, readPart('a'), readPart('b')])
-    const after = groupParts([textPart, textPart, readPart('a'), readPart('b')])
+  test('a tool row keeps its key when earlier parts shift its index', () => {
+    const read = readPart('a')
+    const before = groupParts([textPart, read])
+    const after = groupParts([textPart, textPart, read])
 
-    const beforeTools = before.find((g) => g.type === 'tools')
-    const afterTools = after.find((g) => g.type === 'tools')
-    if (!beforeTools || !afterTools) throw new Error('expected tools groups')
-
-    // The grouped read_file block keeps its key even though it shifted index.
-    expect(groupKey(beforeTools)).toBe(groupKey(afterTools))
+    expect(groupKey(before[1])).toBe(groupKey(after[2]))
   })
 
   test('existing keys stay stable when a part is appended', () => {

@@ -1,6 +1,6 @@
 import type { ShellAnsiState, ShellToolOutput } from '../types/tools'
 import { stripTerminalCodes } from './ansi'
-import { describeShellDenial } from './retry'
+import { describeShellDenial, isShellDeviceProbe, rankShellDenials } from './diagnostics'
 
 export const SHELL_PAGE_CHARS = 24_000
 export const SHELL_TERM_TAIL_CHARS = 48_000
@@ -52,41 +52,48 @@ export function formatOutputPage(output: ShellToolOutput): string {
   const failed = output.status === 'done'
     && output.exitCode !== null
     && output.exitCode !== 0
-  const sandboxNote = output.sandboxed && failed
-    && 'Sandbox restrictions applied to this job.'
-  const denials = output.sandboxDenials?.map(describeShellDenial).join(', ')
-  const retry = output.retryCwd
-    && `Job ${jobId} ran in ${output.retryCwd}. ${
-      denials ? 'The sandbox recorded ' + denials + '. ' : ''
-    }If additional access is needed, request a one-time retry outside the sandbox with this cwd and explain why.`
-
-  if (!range) {
-    return [sandboxNote, output.text, retry].filter(Boolean).join('\n')
-  }
+  const stages = output.failedSandboxStages ?? []
+  const sandboxed = output.sandboxed && (failed || stages.length > 0)
+  const diagnostics = stages.map(({ index, exitCode }) =>
+    `Sandboxed stage ${index + 1} exited with code ${exitCode}.`
+  )
+  const denials = output.sandboxDenials && rankShellDenials(output.sandboxDenials)
+    .filter(denial => !isShellDeviceProbe(denial))
+    .map(describeShellDenial).join(', ')
+  if (denials) diagnostics.push(`Recorded sandbox denials: ${denials}.`)
 
   const status = output.status === 'background' ? 'running' : output.status
   const exit = output.exitCode === null ? '' : `; exit code ${output.exitCode}`
 
+  const header = `Job ${jobId}: ${status}${exit}${sandboxed ? '; sandboxed' : ''}.`
+  if (!range) {
+    return [...(sandboxed ? [header] : []), output.text, ...diagnostics]
+      .filter(Boolean).join('\n')
+  }
+
   const lines = [
-    `Job ${jobId}: ${status}${exit}.`,
+    header,
     `Output offsets ${range.startOffset}–${range.nextOffset}; next offset ${range.nextOffset}.`,
   ]
-  if (sandboxNote) lines.push(sandboxNote)
 
   for (const gap of range.unavailable) {
     lines.push(`Output offsets ${gap.start}–${gap.end} are no longer retained.`)
   }
   if (range.skipped) {
     lines
-      .push(`Earlier unread output offsets ${range.skipped.start}–${range.skipped.end} were skipped for this snapshot.`)
+      .push(
+        `Earlier unread output offsets ${range.skipped.start}–${range.skipped.end} were skipped for this snapshot.`,
+      )
   }
   lines.push(output.text || '(No new output.)')
-  if (retry) lines.push(retry)
+  lines.push(...diagnostics)
 
   if (range.hasMore) {
     const offset = range.replay ? `, offset: ${range.nextOffset}` : ''
     lines
-      .push(`More unread output is available. Continue with shell_output({jobId: "${jobId}"${offset}, wait: 0}).`)
+      .push(
+        `More unread output is available. Continue with shell_output({jobId: "${jobId}"${offset}, wait: 0}).`,
+      )
   }
 
   return lines.join('\n')

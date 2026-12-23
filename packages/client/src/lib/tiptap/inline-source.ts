@@ -3,11 +3,7 @@ import { scanInterpreterSyntax } from '@/lib/tiptap/interpreter-syntax'
 import type { PositionRange } from '@/lib/tiptap/lines'
 import { headingPrefixSize } from '@/lib/tiptap/source-headings'
 import { linkLabelRange } from '@/lib/tiptap/source-links'
-import type {
-  JSONContent,
-  MarkdownParseHelpers,
-  MarkdownToken,
-} from '@tiptap/core'
+import type { MarkdownToken } from '@tiptap/core'
 import type { MarkdownManager } from '@tiptap/markdown'
 import type { Node, ResolvedPos } from '@tiptap/pm/model'
 
@@ -26,6 +22,9 @@ export type SourceSpan = {
   to: number
   contentFrom: number
   contentTo: number
+  href?: string
+  title?: string | null
+  linkStyle?: string
 }
 
 /** Returns the delimiter characters, including code span padding. */
@@ -59,21 +58,6 @@ export function inlineTokens(
   return (manager as unknown as InlineLexer).tokenizeInline(text)
 }
 
-/** Keeps delimiters while allowing links and other inline children to parse normally. */
-export function parseSourceMark(
-  token: MarkdownToken,
-  helpers: MarkdownParseHelpers,
-): JSONContent[] {
-  const raw = token.raw ?? ''
-  if (token.type === 'codespan') return [{ type: 'text', text: raw }]
-  const size = delimiterSize(token)
-  return [
-    { type: 'text', text: raw.slice(0, size) },
-    ...helpers.parseInline(token.tokens ?? []),
-    { type: 'text', text: raw.slice(-size) },
-  ]
-}
-
 function delimiterSize(token: MarkdownToken): number {
   if (token.type === 'strong') return 2
   if (token.type === 'codespan') {
@@ -83,23 +67,67 @@ function delimiterSize(token: MarkdownToken): number {
   return 1
 }
 
+const blockSpanCache = new WeakMap<
+  MarkdownManager,
+  WeakMap<Node, readonly SourceSpan[]>
+>()
+
+const INLINE_SOURCE_TRIGGER = /[*_~`[<@]|(?:https?|ftp):\/\/|www\./i
+
+/** Checks whether text can contain any inline Markdown source syntax. */
+export function hasInlineSourceTrigger(text: string): boolean {
+  return Boolean(text) && INLINE_SOURCE_TRIGGER.test(text)
+}
+
 /** Finds supported formatting with offsets into the original source. */
 export function scanInlineSource(
   manager: MarkdownManager,
   text: string,
 ): SourceSpan[] {
+  if (!hasInlineSourceTrigger(text)) return []
   const spans: SourceSpan[] = []
   walkTokens(manager, inlineTokens(manager, text), 0, spans)
-  const protectedRanges = [
-    ...findHtmlSpans(text).map((span) => ({ from: span.start, to: span.end })),
-    ...scanInterpreterSyntax(text).filter((token) => token.kind === 'code'),
-  ]
+  if (!spans.length) return spans
+
+  const protectedRanges: PositionRange[] = []
+  if (text.includes('<')) {
+    for (const span of findHtmlSpans(text)) {
+      protectedRanges.push({ from: span.start, to: span.end })
+    }
+  }
+  if (text.includes('#') || text.includes('{{')) {
+    for (const token of scanInterpreterSyntax(text)) {
+      if (token.kind === 'code') {
+        protectedRanges.push({ from: token.from, to: token.to })
+      }
+    }
+  }
+  if (!protectedRanges.length) return spans
+
   return spans.filter(
     (span) =>
       !protectedRanges.some(
         (range) => span.from >= range.from && span.to <= range.to,
       ),
   )
+}
+
+/** Caches inline source spans per immutable block node and MarkdownManager. */
+export function scanBlockSource(
+  manager: MarkdownManager,
+  node: Node,
+): readonly SourceSpan[] {
+  let byNode = blockSpanCache.get(manager)
+  if (!byNode) {
+    byNode = new WeakMap()
+    blockSpanCache.set(manager, byNode)
+  }
+  let spans = byNode.get(node)
+  if (!spans) {
+    spans = scanInlineSource(manager, sourceBlockText(node))
+    byNode.set(node, spans)
+  }
+  return spans
 }
 
 function walkTokens(
@@ -121,11 +149,10 @@ function walkTokens(
     } else if (format) {
       const size = delimiterSize(token)
       const body = raw.slice(size, -size)
-      const paddedCode =
-        format === 'code' &&
-        body.startsWith(' ') &&
-        body.endsWith(' ') &&
-        body.trim().length > 0
+      const paddedCode = format === 'code'
+        && body.startsWith(' ')
+        && body.endsWith(' ')
+        && body.trim().length > 0
       const padding = paddedCode ? 1 : 0
       spans.push({
         format,
@@ -150,12 +177,16 @@ function walkLink(
   offset: number,
   spans: SourceSpan[],
 ): void {
-  const label = linkLabelRange(token)
-  if (!label) return
-
   const raw = token.raw ?? ''
+  const linkStyle = raw.startsWith('<') ? 'angle' : raw.startsWith('[') ? null : 'bare'
+  const label = linkLabelRange(token)
+    ?? (linkStyle === 'bare' ? { from: 0, to: raw.length } : null)
+  if (!label || (linkStyle === 'angle' && !isMarkdownAutolink(raw))) return
   spans.push({
     format: 'link',
+    href: token.href,
+    title: token.title,
+    linkStyle: linkStyle ?? undefined,
     from: offset,
     to: offset + raw.length,
     contentFrom: offset + label.from,
@@ -164,11 +195,15 @@ function walkLink(
 
   if (!raw.startsWith('[')) return
   const labelSource = raw.slice(label.from, label.to)
-  const tokens =
-    labelSource === token.text
-      ? (token.tokens ?? [])
-      : inlineTokens(manager, labelSource)
+  const tokens = labelSource === token.text
+    ? (token.tokens ?? [])
+    : inlineTokens(manager, labelSource)
   walkTokens(manager, tokens, offset + label.from, spans)
+}
+
+/** Leaves XML namespace tags literal rather than treating them as URL schemes. */
+export function isMarkdownAutolink(raw: string): boolean {
+  return /^<(?:[a-z][a-z\d+.-]*:\/\/|mailto:|[^<>\s]+@)/i.test(raw)
 }
 
 /** Reads a text block without losing offsets at hard breaks or inline atoms. */
@@ -185,11 +220,11 @@ export function inSourceCode(
   if (!manager || !$pos.parent.isTextblock || $pos.parent.type.spec.code) {
     return false
   }
-  return scanInlineSource(manager, sourceBlockText($pos.parent)).some(
+  return scanBlockSource(manager, $pos.parent).some(
     (span) =>
-      span.format === 'code' &&
-      $pos.parentOffset >= span.contentFrom &&
-      $pos.parentOffset <= span.contentTo,
+      span.format === 'code'
+      && $pos.parentOffset >= span.contentFrom
+      && $pos.parentOffset <= span.contentTo,
   )
 }
 
@@ -205,17 +240,20 @@ export function collectSourceSpans(
     if (!node.isTextblock) return
     let local = cache.get(node)
     if (!local) {
-      local = scanInlineSource(manager, sourceBlockText(node))
+      const scanned = scanBlockSource(manager, node)
       const prefix = headingPrefixSize(node)
-      if (prefix) {
-        local.unshift({
-          format: 'heading',
-          from: 0,
-          contentFrom: prefix,
-          contentTo: node.content.size,
-          to: node.content.size,
-        })
-      }
+      local = prefix
+        ? [
+          {
+            format: 'heading',
+            from: 0,
+            contentFrom: prefix,
+            contentTo: node.content.size,
+            to: node.content.size,
+          },
+          ...scanned,
+        ]
+        : [...scanned]
       cache.set(node, local)
     }
     for (const span of local) {

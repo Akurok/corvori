@@ -3,21 +3,13 @@
 import { internal } from '@cv/convex/_generated/api'
 import type { Doc, Id } from '@cv/convex/_generated/dataModel'
 import type { ActionCtx } from '@cv/convex/_generated/server'
-import type {
-  McpOperationArgs,
-  McpOperationExecutionArgs,
-} from '@cv/convex/validators/mcpOperations'
+import type { McpOperationArgs, McpOperationExecutionArgs } from '@cv/convex/validators/mcpOperations'
 import type { StreamExecutionArgs } from '@cv/convex/validators/streams'
 import type { McpOperationStatus } from '@cv/core/types/mcp-operation'
-import {
-  type McpResult,
-  decodeMcpOutput,
-  mcpResultPreview,
-  mcpResultSchema,
-} from '@cv/core/types/mcp-result'
+import { decodeMcpOutput, type McpResult, mcpResultPreview, mcpResultSchema } from '@cv/core/types/mcp-result'
 
 import { sidecarRequest } from '../../sidecarTransport'
-import { OFFLOAD_THRESHOLD, hasReservedOutputKeys } from '../../stream/toolOutput'
+import { hasReservedOutputKeys, OFFLOAD_THRESHOLD } from '../../stream/toolOutput'
 import { getSidecarUrl } from '../../tool/mcp'
 import { outputValidationError } from './validation'
 
@@ -73,8 +65,7 @@ async function pollOperation(
   args: McpOperationExecutionArgs,
   operation: Operation,
 ) {
-  const recoveryDeadline =
-    operation._creationTime + operation.maxTotalTimeoutMs + 30_000
+  const recoveryDeadline = operation._creationTime + operation.maxTotalTimeoutMs + 30_000
 
   if (Date.now() >= recoveryDeadline) {
     return ctx.runMutation(internal.mcpOperations._observe, {
@@ -125,10 +116,9 @@ async function refreshOperation(
   }
 
   // Backend persistence errors must surface instead of becoming transport retries
-  const stored =
-    update.state === 'completed'
-      ? await storeResult(ctx, args, operation, update.result)
-      : update
+  const stored = update.state === 'completed'
+    ? await storeResult(ctx, args, operation, update.result)
+    : update
   return ctx.runMutation(internal.mcpOperations._observe, {
     ...args,
     ...stored,
@@ -157,9 +147,8 @@ function startOperation(operation: Operation, expiresAt: number) {
 }
 
 async function readUpdate(operation: Operation, status: McpOperationStatus) {
-  const sessionChanged =
-    status.bootId !== operation.bootId ||
-    status.generation !== operation.generation
+  const sessionChanged = status.bootId !== operation.bootId
+    || status.generation !== operation.generation
   if (sessionChanged) {
     return {
       state: 'lost' as const,
@@ -346,9 +335,9 @@ async function operationRequest<T>(path: string, body: unknown): Promise<T> {
   if (!response.ok) {
     const message = result.error ?? 'MCP operation request failed'
     if (
-      response.status === 400 ||
-      message.includes('capacity reached') ||
-      message.includes('identity was reused')
+      response.status === 400
+      || message.includes('capacity reached')
+      || message.includes('identity was reused')
     ) {
       throw new OperationRejected(message)
     }
@@ -361,9 +350,12 @@ async function operationRequest<T>(path: string, body: unknown): Promise<T> {
 /** Retries acknowledgement and reclaims journals whose durable owner was deleted. */
 export async function reconcileOperations(ctx: ActionCtx): Promise<void> {
   const pending = await ctx.runQuery(internal.mcpOperations._unsettled, {})
-
-  for (const operation of pending) {
-    await settle(ctx, { operationId: operation._id }).catch(() => {})
+  if (pending.length > 0) {
+    await Promise.all(
+      pending.map((operation) =>
+        settle(ctx, { operationId: operation._id }).catch(() => {})
+      ),
+    )
   }
 
   let cursor: string | null = null
@@ -372,14 +364,18 @@ export async function reconcileOperations(ctx: ActionCtx): Promise<void> {
       cursor,
       limit: 64,
     })
-    for (const item of page.items) {
-      const exists = await ctx.runQuery(internal.mcpOperations._inspect, {
-        operationId: item.id as Id<'mcpOperations'>,
-      })
-      if (exists) continue
-      const access = { id: item.id, scope: item.scope }
-      await operationRequest(`${ROUTE}/cancel`, access)
-      await operationRequest(`${ROUTE}/forget`, access).catch(() => {})
+    if (page.items.length > 0) {
+      await Promise.all(
+        page.items.map(async (item) => {
+          const exists = await ctx.runQuery(internal.mcpOperations._inspect, {
+            operationId: item.id as Id<'mcpOperations'>,
+          })
+          if (exists) return
+          const access = { id: item.id, scope: item.scope }
+          await operationRequest(`${ROUTE}/cancel`, access)
+          await operationRequest(`${ROUTE}/forget`, access).catch(() => {})
+        }),
+      )
     }
     if (!page.nextCursor) break
     cursor = page.nextCursor

@@ -5,7 +5,7 @@ import { useAgentEditorView } from '@/hooks/chat/agent-editor'
 import { useAgentPage } from '@/hooks/chat/agent-page'
 import { startNewAgent } from '@/lib/chat/agent-editor-store'
 import { toastError } from '@/lib/notifications'
-import { SearchIcon } from 'lucide-react'
+import { SearchIcon } from '@/components/ui/icons'
 import { useEffect, useState } from 'react'
 
 import { WelcomeAgentCards } from './agent-cards'
@@ -86,7 +86,7 @@ function AgentResults({
         <p className="text-muted-foreground text-sm">
           {search
             ? 'No agents match your search.'
-            : 'Create your first agent to get started.'}
+            : 'No agents yet.'}
         </p>
         {!search && (
           <RippleButton

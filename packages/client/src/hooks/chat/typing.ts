@@ -1,6 +1,7 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 /** Minimum gap between typing heartbeats. Must stay below the server TTL. */
@@ -15,7 +16,10 @@ type TypingUser = { userId: Id<'users'>; name: string; expiresAt: number }
 const EMPTY: TypingUser[] = []
 
 export function useTypingIndicator(sessionId?: Id<'sessions'>) {
-  const data = useQuery(api.typing.list, sessionId ? { sessionId } : 'skip')
+  const data = useCachedQuery(
+    api.typing.list,
+    sessionId ? { sessionId } : 'skip',
+  )
   const rows = useMemo(() => data ?? EMPTY, [data])
   const heartbeat = useMutation(api.typing.heartbeat)
   const clear = useMutation(api.typing.clear)

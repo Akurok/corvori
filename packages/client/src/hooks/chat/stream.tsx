@@ -1,12 +1,12 @@
-import { useActiveSession } from '@/hooks/chat/session'
+import { useActiveSessionId } from '@/hooks/chat/session'
 import { createUsableContext } from '@/hooks/context'
+import { useCachedQuery } from '@/hooks/convex-cache'
 import { hasInFlightTool, hasVisibleMessageContent, messageActivitySignature } from '@/lib/chat/messages'
 import type { ActiveStream } from '@/lib/chat/stream'
 import { createStreamStore, type StreamStore } from '@/lib/chat/stream-store'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ChatStatus, UIMessage } from 'ai'
-import { useQuery } from 'convex/react'
 import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 
 const [StreamStoreContext, useStreamStore] = createUsableContext<StreamStore>(
@@ -15,14 +15,30 @@ const [StreamStoreContext, useStreamStore] = createUsableContext<StreamStore>(
 
 export { useStreamStore }
 
-export function StreamStoreProvider({ children }: { children: ReactNode }) {
-  const session = useActiveSession()
-  const [store] = useState(createStreamStore)
+function createSeededStreamStore(stream: ActiveStream | null): StreamStore {
+  const store = createStreamStore()
+  store.sync(stream)
+  return store
+}
 
-  const stream = useQuery(
+export function StreamStoreProvider({ children }: { children: ReactNode }) {
+  const activeSessionId = useActiveSessionId()
+
+  const stream = useCachedQuery(
     api.chat.getActiveStream,
-    session ? { sessionId: session._id } : 'skip',
+    activeSessionId ? { sessionId: activeSessionId as Id<'sessions'> } : 'skip',
   ) ?? null
+
+  const [storeState, setStoreState] = useState(() => ({
+    sessionId: activeSessionId,
+    store: createSeededStreamStore(stream),
+  }))
+  const store = storeState.sessionId === activeSessionId
+    ? storeState.store
+    : createSeededStreamStore(stream)
+  if (store !== storeState.store) {
+    setStoreState({ sessionId: activeSessionId, store })
+  }
 
   useLayoutEffect(() => {
     store.sync(stream)
@@ -53,6 +69,11 @@ export function useStreamProcessingMessageId(): Id<'messages'> | undefined {
 export function useStreamInvokedBy(): Id<'users'> | undefined {
   const store = useStreamStore()
   return useSyncExternalStore(store.subscribe, store.getInvokedBy)
+}
+
+export function useStreamAgentId(): Id<'agents'> | undefined {
+  const store = useStreamStore()
+  return useSyncExternalStore(store.subscribe, store.getAgentId)
 }
 
 export function useStreamAwaitingApproval(): boolean {

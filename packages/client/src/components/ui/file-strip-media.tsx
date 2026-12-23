@@ -1,7 +1,7 @@
 import { type FileItem, type FilePreview, isTextFileItem } from '@/hooks/file-previews'
 import { ACCEPTED_IMAGE_TYPES, ACCEPTED_VIDEO_TYPES, isDisplayableUrl } from '@/lib/io'
 import { cn } from '@/lib/utils'
-import { VideoIcon } from 'lucide-react'
+import { VideoIcon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 import type { LightboxEntry } from './lightbox'

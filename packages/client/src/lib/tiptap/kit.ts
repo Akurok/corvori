@@ -1,30 +1,34 @@
 import { CodeBlockShiki } from '@/components/ui/code-block-shiki'
 import type { MathMode } from '@/lib/chat'
-import { getHighlighter } from '@/lib/shiki/core'
-import { theme, themeName } from '@/lib/shiki/theme'
+import { handleSelectAllDelete } from '@/lib/editor-clear'
+import { themeName } from '@/lib/shiki/theme'
 import { HtmlDecoration } from '@/lib/tiptap/decorations/html'
 import { MathDecoration } from '@/lib/tiptap/decorations/math'
-import { ProseCaret } from '@/lib/tiptap/decorations/prose-caret'
+import { BlankLineSelection } from '@/lib/tiptap/extensions/blank-line-selection'
+import { BlockNavigation } from '@/lib/tiptap/extensions/block-navigation'
 import { BlockOpeners } from '@/lib/tiptap/extensions/block-openers'
 import { CodeEdit } from '@/lib/tiptap/extensions/code-edit'
 import { EditableLines } from '@/lib/tiptap/extensions/editable-lines'
 import { HardBreakKeys } from '@/lib/tiptap/extensions/hard-break'
 import { InlineSource } from '@/lib/tiptap/extensions/inline-source'
-import { LineBreaks } from '@/lib/tiptap/extensions/line-breaks'
+import { BlockNewline } from '@/lib/tiptap/extensions/line-breaks'
 import { LineStarterKit } from '@/lib/tiptap/extensions/line-starter-kit'
 import { MarkExit } from '@/lib/tiptap/extensions/mark-exit'
 import { MarkdownClipboard } from '@/lib/tiptap/extensions/markdown-clipboard'
 import { MarkdownMath } from '@/lib/tiptap/extensions/markdown-math'
 import { RevealInsert } from '@/lib/tiptap/extensions/reveal-insert'
-import { SourceMarkdown } from '@/lib/tiptap/extensions/source-markdown'
+import { ImageSource, SourceMarkdown } from '@/lib/tiptap/extensions/source-markdown'
 import { TabIndent } from '@/lib/tiptap/extensions/tab-indent'
 import { XmlTags } from '@/lib/tiptap/extensions/xml-tags'
-import type { Extensions } from '@tiptap/core'
+import { pasteMarkdownText, pastePlainText } from '@/lib/tiptap/paste'
+import { type Editor, Extension, type Extensions } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extension-placeholder'
 import { Table } from '@tiptap/extension-table'
 import { TableCell } from '@tiptap/extension-table-cell'
 import { TableHeader } from '@tiptap/extension-table-header'
 import { TableRow } from '@tiptap/extension-table-row'
+import type { Slice } from '@tiptap/pm/model'
+import type { EditorProps } from '@tiptap/pm/view'
 
 /** Require a URL prefix or email address before linking a Linkify match. */
 function shouldAutoLink(text: string): boolean {
@@ -41,30 +45,24 @@ export type EditorKitOptions = {
   math?: MathMode
   /** Adds the table node set. */
   tables?: boolean
-  /** Keeps the Markdown label and destination editable in message text. */
-  sourceLinks?: boolean
   /** Static placeholder. Editors with a dynamic one should append their own. */
   placeholder?: string
   /** Highlight delay for code blocks while typing. */
   debounce?: number
   /** Keeps loaded trailing blank lines and appends space after terminal blocks. */
   trailingLines?: boolean
-  /**
-   * Stores a block break as a single newline rather than a blank line, which
-   * copied text follows (see `serializeBlocksToMarkdown`).
-   */
-  collapseBlocks?: boolean
+  /** Extensions that belong to one surface. */
+  extraExtensions?: Extensions
 }
 
 /** Shared extensions for every markdown editor. */
 export function editorKit({
   math,
   tables,
-  sourceLinks = false,
   placeholder,
   debounce,
   trailingLines = true,
-  collapseBlocks = false,
+  extraExtensions = [],
 }: EditorKitOptions = {}): Extensions {
   return [
     LineStarterKit.configure({
@@ -74,49 +72,110 @@ export function editorKit({
       trailingNode: trailingLines && {
         notAfter: ['bulletList', 'orderedList', 'heading'],
       },
-      sourceLinks,
+      undoRedo: false,
       link: {
         protocols: ['attachment'],
         openOnClick: false,
         shouldAutoLink,
-        ...(sourceLinks ? { autolink: false, linkOnPaste: false } : {}),
       },
     }),
     CodeBlockShiki.configure({
       themes: { light: themeName, dark: themeName },
-      customThemes: [theme],
-      highlighter: getHighlighter(),
+      highlighter: () => import('@/lib/shiki/core').then((mod) => mod.getHighlighter()),
       lineNumbers: true,
+      showHeader: true,
+      exitOnArrowUp: false,
+      exitOnArrowDown: false,
       ...(debounce == null ? {} : { debounce }),
     }),
     SourceMarkdown,
-    InlineSource.configure({ sourceLinks }),
+    ImageSource,
+    InlineSource,
     EditableLines.configure({
-      collapseBlocks,
       trimTrailingBlankLinesOnLoad: !trailingLines,
     }),
-    ProseCaret,
     ...(math
       ? [MarkdownMath, MathDecoration.configure({ mathMode: math })]
       : []),
     ...(tables
       ? [
-          Table.configure({ resizable: false }),
-          TableRow,
-          TableCell,
-          TableHeader,
-        ]
-      : []),
+        Table.configure({ resizable: false }),
+        TableRow,
+        TableCell,
+        TableHeader,
+      ]
+      : [LiteralMarkdownTable]),
     HtmlDecoration,
-    MarkdownClipboard.configure({ collapseBlocks }),
+    MarkdownClipboard,
     CodeEdit,
     XmlTags,
-    LineBreaks,
+    BlockNewline,
     MarkExit,
     HardBreakKeys,
     BlockOpeners,
+    BlockNavigation,
+    BlankLineSelection,
     RevealInsert,
     TabIndent,
     ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
+    ...extraExtensions,
   ]
+}
+
+/** Keeps table Markdown intact for surfaces without the table node set. */
+const LiteralMarkdownTable = Extension.create({
+  name: 'literalMarkdownTable',
+  markdownTokenName: 'table',
+  parseMarkdown(token) {
+    return (token.raw ?? '').replace(/\n$/, '').split('\n').map((text) => ({
+      type: 'paragraph',
+      ...(text && { content: [{ type: 'text', text }] }),
+    }))
+  },
+})
+
+type MarkdownEditorProps = Pick<EditorProps, 'handleKeyDown' | 'handlePaste'> & {
+  attributes?: Record<string, string>
+}
+
+/** Supplies the shared editable surface and default clipboard and keyboard handling. */
+export function markdownEditorProps({
+  attributes,
+  handleKeyDown,
+  handlePaste,
+}: MarkdownEditorProps = {}): EditorProps {
+  const plainTextPastes = new WeakSet<Slice>()
+  return {
+    attributes: {
+      ...attributes,
+      'data-slot': 'editor',
+      class: ['markdown-editor', attributes?.class].filter(Boolean).join(' '),
+    },
+    handleKeyDown: (view, event) =>
+      handleKeyDown?.(view, event) || handleSelectAllDelete(view, event),
+    transformPasted: (slice, view, plain) => {
+      // ProseMirror also sets plain for ordinary pastes inside code blocks.
+      if (plain && !view.state.selection.$from.parent.type.spec.code) {
+        plainTextPastes.add(slice)
+      }
+      return slice
+    },
+    handlePaste: (view, event, slice) => {
+      if (plainTextPastes.delete(slice)) return pastePlainText(view, event, slice)
+      if (handlePaste?.(view, event, slice)) return true
+      // The text fallback can turn HTML list indentation into Markdown code.
+      if (containsList(slice)) return false
+      const { editor } = view.dom as HTMLElement & { editor?: Editor }
+      return editor ? pasteMarkdownText(editor, event) : false
+    },
+  }
+}
+
+function containsList(slice: Slice): boolean {
+  let found = false
+  slice.content.descendants(({ type }) => {
+    if (type.name === 'bulletList' || type.name === 'orderedList') found = true
+    return !found
+  })
+  return found
 }

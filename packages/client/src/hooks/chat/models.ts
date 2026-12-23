@@ -1,6 +1,6 @@
+import { useCachedQuery } from '@/hooks/convex-cache'
 import type { UIModel, UIModelConfig } from '@/lib/chat'
 import { api } from '@cv/convex/_generated/api'
-import { useQuery } from 'convex/react'
 import { useMemo } from 'react'
 
 import type { ActiveAgent } from './agent'
@@ -12,11 +12,15 @@ export type ModelsConfig = {
   isLoading: boolean
 }
 
+const EMPTY_MODELS: UIModel[] = []
+
 export function useModels(): ModelsConfig {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data = useQuery((api as any).models.list) as UIModelConfig | undefined
+  const data = useCachedQuery((api as any).models.list) as
+    | UIModelConfig
+    | undefined
   return {
-    models: data?.models ?? [],
+    models: data?.models ?? EMPTY_MODELS,
     isLoading: data === undefined,
   }
 }
@@ -41,12 +45,13 @@ export function useActiveModel(agent: ActiveAgent | null): UIModel | null {
 
   return useMemo(() => {
     if (agent?.modelOverride) {
-      const projection =
-        'overrideModel' in agent ? agent.overrideModel : undefined
+      const projection = 'overrideModel' in agent ? agent.overrideModel : undefined
       return findOverrideModel(models, agent.modelOverride.modelId, projection)
     }
-    if (session?.model) return session.model
+    if (session?.model && (!agent || !('ownerId' in agent))) return session.model
+    const configured = models.find((model) => model.id === modelId)
+    if (session?.model) return configured ?? session.model
     if (isLoading || !modelId) return null
-    return models.find((m) => m.id === modelId) ?? { id: modelId }
+    return configured ?? { id: modelId }
   }, [agent, session, modelId, models, isLoading])
 }

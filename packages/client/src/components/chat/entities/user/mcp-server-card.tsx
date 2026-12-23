@@ -21,8 +21,8 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   RefreshCwIcon,
-  Trash2Icon,
-} from 'lucide-react'
+  TrashIcon as Trash2Icon,
+} from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { McpBrokerSettings } from './mcp-broker-settings'
@@ -30,7 +30,6 @@ import { McpCatalog } from './mcp-catalog'
 import { parseMcpLaunch } from './mcp-launch'
 import { McpLocalSettings } from './mcp-local-settings'
 import { McpProtocol } from './mcp-protocol'
-import { McpRuntimes } from './mcp-runtimes'
 import { McpTimeouts } from './mcp-timeouts'
 import { McpToolRow } from './mcp-tool-row'
 import type {
@@ -253,7 +252,6 @@ export function McpServerCard({
           serverId={item.serverId as Id<'mcpServers'>}
         />
       )}
-      {item.serverId && <McpRuntimes serverKey={item.id} />}
       {item.serverId && (
         <McpCatalog
           serverId={item.serverId as Id<'mcpServers'>}

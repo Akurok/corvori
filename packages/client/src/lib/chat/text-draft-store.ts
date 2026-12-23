@@ -13,19 +13,24 @@ export function createDraftStore<T extends object>(
   return (userId: string) => {
     const store = accountStore(userId)
     const clear = (key: string) => store.set({ [key]: undefined })
+
+    function update(key: string, change: (draft: T | undefined) => T | undefined) {
+      store.update((current) => {
+        const draft = change(current[key])
+        if (draft === current[key]) return {}
+        if (!draft) return { [key]: undefined }
+
+        const entry = { ...draft, updatedAt: Date.now() }
+        return boundedEntryPatch(current, key, entry, MAX_ENTRIES, protectedKey)
+      })
+    }
+
     return {
       read: (key: string): T | undefined => store.get()[key],
+      subscribe: store.subscribe,
       clear,
-      write(key: string, draft: T | undefined) {
-        if (!draft) {
-          clear(key)
-          return
-        }
-        const entry = { ...draft, updatedAt: Date.now() }
-        store.update((current) =>
-          boundedEntryPatch(current, key, entry, MAX_ENTRIES, protectedKey)
-        )
-      },
+      update,
+      write: (key: string, draft: T | undefined) => update(key, () => draft),
     }
   }
 }

@@ -1,135 +1,160 @@
-import { Accordion, Button } from '@/components/ui'
+import { Accordion, RippleButton } from '@/components/ui'
 import { useCollapsible } from '@/hooks/chat/collapsible'
-import { useReasoningLabel } from '@/hooks/chat/reasoning-label'
-import type { MessageRole } from '@/lib/chat'
+import { useReasoningGroupLabel } from '@/hooks/chat/reasoning-label'
+import type { MessageRow } from '@/lib/chat/rows'
 import { cn } from '@/lib/utils'
-import type { ReasoningPart } from '@cv/convex/model/chat/types'
-import { useCallback, useEffect, useRef } from 'react'
+import { type ReactNode, useId, useMemo } from 'react'
 
-import { useGrowOnly } from './grow-only'
-import { MessageHeader, type MessageSender } from './message-header'
+import { CollapsibleContent } from './collapsible-block'
+import { HeaderThoughtMenu } from './context-menu/header-thought-menu'
+import type { HeaderThought } from './header-thoughts'
+import { MessageHeader, type MessageHeaderProps } from './message-header'
 import { useMessageHighlightRef } from './message-highlight-context'
 import { useMessageList } from './message-list/message-list-context'
-import { SmoothText } from './smooth-text'
+import { ReasoningReader } from './reasoning-reader'
 
-export type ReasoningHeaderProps = {
+type ReasoningProps = {
   openKey: string
-  sender: MessageSender
-  role: MessageRole
-  avatarRef?: React.Ref<HTMLDivElement>
-  part: ReasoningPart
-  messageId: string
-  segmentIndex: number
-  groupIndex: number
+  row: MessageRow
+  thoughts: readonly HeaderThought[]
 }
 
-export function ReasoningHeader({
-  sender,
-  openKey,
-  role,
-  avatarRef,
-  part,
-  messageId,
-  segmentIndex,
-  groupIndex,
-}: ReasoningHeaderProps) {
-  const { label, isStreaming } = useReasoningLabel(part)
-  const [open, setOpen] = useCollapsible(openKey)
-  const messageList = useMessageList()
+type Disclosure = {
+  open: boolean
+  trigger: ReactNode
+  body: ReactNode
+  surfaceRef: React.Ref<HTMLDivElement>
+}
 
-  const highlightRef = useMessageHighlightRef({
-    messageId,
-    segmentIndex,
-    groupIndex,
-    surface: 'header',
-  })
+export type ReasoningHeaderProps = ReasoningProps & MessageHeaderProps
 
-  const hasText = part.text.trim().length > 0
-  const showBody = open && hasText
-
-  // Let the enclosing grow-only row shrink back as the body collapses
-  const release = useGrowOnly()?.release
-  const wasShowing = useRef(showBody)
-  useEffect(() => {
-    if (wasShowing.current && !showBody) release?.()
-    wasShowing.current = showBody
-  }, [showBody, release])
-  useEffect(() => {
-    release?.()
-  }, [messageId, segmentIndex, groupIndex, release])
-
-  const toggle = useCallback(() => {
-    setOpen(!open)
-    messageList?.onLayoutChange()
-  }, [open, setOpen, messageList])
-
+export function ReasoningHeader(
+  { row, thoughts, openKey, ...header }: ReasoningHeaderProps,
+) {
   return (
-    <div
-      ref={showBody ? highlightRef : undefined}
-      data-slot="reasoning-surface"
-      data-open={showBody}
-      className="data-[open=true]:bg-m3-surface-container-low data-[open=true]:border-border w-full border border-transparent transition-[padding,border-radius,border-color,background-color,--gutter-inset] data-[open=true]:rounded-2xl data-[open=true]:px-3 data-[open=true]:py-2 data-[open=true]:[--gutter-inset:--spacing(3)] motion-reduce:transition-none"
-    >
-      <MessageHeader
-        sender={sender}
-        role={role}
-        avatarRef={avatarRef}
-        labelRef={showBody ? undefined : highlightRef}
-        gutter
-        extra={
-          <Button
-            variant="plain"
-            size={null}
-            onClick={hasText ? toggle : undefined}
-            aria-expanded={showBody}
-            aria-label="Toggle latest thinking"
-            data-slot="reasoning-highlight"
-            data-reasoning-address=""
-            className="chat-header-focus flex min-h-0 min-w-0 items-center justify-start gap-1 px-2 py-1.5 text-left focus-visible:ring-0"
-          >
-            <span
-              className={cn(
-                'min-w-0 text-xs wrap-anywhere',
-                isStreaming ? 'text-shimmer' : 'text-muted-foreground',
-              )}
-            >
-              {label}
-            </span>
-            {hasText && (
-              <Accordion.Icon
-                aria-hidden
-                isExpanded={open}
-                className="chat-collapsible-chevron text-muted-foreground shrink-0"
-              />
-            )}
-          </Button>
-        }
-      />
-      <div
-        className={cn(
-          'grid transition-[grid-template-rows,opacity] duration-200 ease-in-out',
-          showBody ? 'opacity-100' : 'pointer-events-none opacity-0',
-        )}
-        style={{ gridTemplateRows: showBody ? '1fr' : '0fr' }}
-      >
-        <div className="min-h-0 overflow-hidden">
-          {showBody && (
-            <div
-              data-reasoning-address=""
-              className="pt-2 wrap-break-word whitespace-pre-wrap opacity-70"
-              style={{
-                fontFamily: 'var(--chat-font-family)',
-                fontSize: 'var(--chat-font-size)',
-              }}
-            >
-              <SmoothText
-                key={`${messageId}:${segmentIndex}:${groupIndex}`}
-                part={part}
-              />
-            </div>
-          )}
+    <ReasoningDisclosure row={row} openKey={openKey} thoughts={thoughts}>
+      {({ open, trigger, body, surfaceRef }) => (
+        <div
+          ref={surfaceRef}
+          data-slot='reasoning-surface'
+          data-open={open}
+          className='data-[open=true]:bg-m3-surface-container-low data-[open=true]:ring-border w-full rounded-2xl ring-1 ring-transparent transition-[padding,box-shadow,background-color] duration-200 ease-in-out ring-inset data-[open=true]:px-(--message-background-padding-inline) data-[open=true]:pt-(--message-background-padding-block-start) data-[open=true]:pb-(--message-background-padding-block-end) motion-reduce:transition-none'
+        >
+          <MessageHeader {...header} gutter extra={trigger} />
+          {body}
         </div>
-      </div>
-    </div>
+      )}
+    </ReasoningDisclosure>
+  )
+}
+
+type DisclosureProps = ReasoningProps & {
+  children: (disclosure: Disclosure) => ReactNode
+}
+
+/** Shares the reader and its controls between sender and summary headings. */
+export function ReasoningDisclosure(
+  { row, openKey, thoughts, children }: DisclosureProps,
+) {
+  const id = useId()
+  const [expanded, setExpanded] = useCollapsible(openKey)
+  const list = useMessageList()
+  const visible = useMemo(() => thoughts.filter(({ part }) => part.text.trim()), [
+    thoughts,
+  ])
+  const primary = visible.at(-1) ?? thoughts.at(-1)!
+  const open = expanded && visible.length > 0
+  const wholeSurface = open && visible.length === 1 && !row.summary
+  const target = {
+    messageId: primary.message.id,
+    segmentIndex: primary.segmentIndex,
+    groupIndex: primary.groupIndex,
+    surface: 'header' as const,
+  }
+  const surfaceRef = useMessageHighlightRef(wholeSurface ? target : null)
+  const toggleRef = useMessageHighlightRef(
+    wholeSurface ? null : { ...target, fit: 'surface' },
+  )
+  const multiple = visible.length > 1
+
+  function toggle() {
+    list?.onLayoutChange()
+    setExpanded(!open)
+  }
+
+  const trigger = (
+    <HeaderThoughtMenu
+      {...primary}
+      row={row}
+      allowDelete={!multiple}
+      copyText={multiple
+        ? () => visible.map(({ part }) => part.text).join('\n\n')
+        : undefined}
+    >
+      <ReasoningTrigger
+        ref={toggleRef}
+        thoughts={thoughts}
+        open={open}
+        id={id}
+        summary={row.summary}
+        toggle={visible.length ? toggle : undefined}
+      />
+    </HeaderThoughtMenu>
+  )
+
+  const body = (
+    <CollapsibleContent open={open} id={id}>
+      {visible.length > 0 && (
+        <ReasoningReader key={openKey} openKey={openKey} row={row} thoughts={visible} />
+      )}
+    </CollapsibleContent>
+  )
+  return children({ open, trigger, body, surfaceRef })
+}
+
+type TriggerProps = {
+  thoughts: readonly HeaderThought[]
+  id: string
+  ref: React.Ref<HTMLButtonElement>
+  open: boolean
+  summary?: boolean
+  toggle?: () => void
+}
+
+function ReasoningTrigger({ thoughts, id, ref, open, summary, toggle }: TriggerProps) {
+  const parts = useMemo(() => thoughts.map(({ part }) => part), [thoughts])
+  const { label, isStreaming } = useReasoningGroupLabel(parts)
+  return (
+    <RippleButton
+      ref={ref}
+      variant={toggle ? 'stealth' : 'plain'}
+      size={null}
+      onClick={toggle}
+      disabled={!toggle}
+      aria-expanded={open}
+      aria-controls={toggle ? id : undefined}
+      aria-label={summary ? 'Toggle summary thinking' : 'Toggle latest thinking'}
+      data-slot='reasoning-highlight'
+      className='-mx-1.5 -my-1 flex min-h-0 min-w-0 shrink items-center justify-start gap-0 overflow-clip rounded-lg px-1.5 py-1 text-left'
+    >
+      <span
+        className={cn('min-w-0 text-xs wrap-anywhere',
+          isStreaming ? 'text-shimmer' : 'text-muted-foreground',
+          summary && open && 'text-primary')}
+      >
+        {label}
+      </span>
+      {toggle && (
+        <span
+          className={cn('shrink-0', summary ? 'ml-1' : 'chat-reasoning-header-chevron')}
+        >
+          <Accordion.Icon
+            aria-hidden
+            isExpanded={open}
+            className='text-muted-foreground size-3.5 shrink-0'
+          />
+        </span>
+      )}
+    </RippleButton>
   )
 }

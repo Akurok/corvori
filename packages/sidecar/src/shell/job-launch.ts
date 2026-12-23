@@ -1,18 +1,22 @@
-import { hasShellPrefixGrant, mixedShellPipeline, supportsMixedPipelineShell } from '@cv/core/shell/direct-command'
+import { hasShellPrefixGrant, literalShellStages, mixedShellStages, supportsMixedPipelineShell } from '@cv/core/shell/direct-command'
 
 import type { PipelineEngine } from '@cv/core/shell/job-protocol'
+import { realpath } from 'node:fs/promises'
 import type { StartShellJobInput } from './job-protocol'
 import { prepareShellLaunch, type ShellLaunch } from './launch'
 import { pipelineEngine, qualifiedEngines } from './pipeline-engines'
-import { spawnPipeline } from './pipeline-process'
+import { spawnPipeline, spawnSequence } from './pipeline-process'
 import { BOUNDARY_FAILURE, powerShellPipeline } from './powershell/pipeline'
 import { type ShellJobProcess, spawnJob } from './pty'
-import { windowsDockerFallback } from './sandbox/docker-preview'
 import { preparePreview, type SandboxPreview } from './sandbox/preview'
+import { type StagePlan, type StageResults } from './stage-diagnostics'
 import { shellPath, withBoundSessionDir } from './system-shell'
 
-type JobSandbox = Pick<SandboxPreview, 'backend' | 'cleanup' | 'publish'> & {
+type JobSandbox = Pick<SandboxPreview, 'cleanup'> & {
   tags: string[]
+  failedInSandbox?: () => boolean
+  ran?: () => boolean
+  stageResults?: StageResults
 }
 
 type LaunchedJob = {
@@ -20,29 +24,36 @@ type LaunchedJob = {
   sandbox?: JobSandbox
 }
 
-type MixedPipeline = {
+type SplitShellPlan = {
   stages: { host: boolean; command: string }[]
   shell: string
+  operator?: '|' | '&&'
   boundaryFailure?: number
+  tracked?: StagePlan
 }
 
-async function requestedPipeline(
+type LaunchOptions = {
+  qualifying?: PipelineEngine
+  signal?: AbortSignal
+  trackStage?: (pid: number) => Promise<void>
+}
+
+async function requestedSplit(
   input: StartShellJobInput,
   roots: string[],
   qualifying?: PipelineEngine,
-) {
-  if (!input.sandbox || !input.mixedPipelinePrefixes?.length) {
+): Promise<SplitShellPlan | undefined> {
+  if (
+    !input.sandbox || (!input.trackShellStages && !input.mixedPipelinePrefixes?.length)
+  ) {
     return
   }
-  if (input.readOnlyWorkspace || input.retry || input.allowInteractiveShells) {
-    return
-  }
-  if (windowsDockerFallback()) {
+  if (input.readOnlyWorkspace || input.allowInteractiveShells) {
     return
   }
 
   const selected = input.shell || shellPath()
-  const grants = input.mixedPipelinePrefixes
+  const grants = input.mixedPipelinePrefixes ?? []
   const engine = await pipelineEngine(selected, [
     ...roots,
     ...(input.grantedPaths ?? []),
@@ -55,7 +66,12 @@ async function requestedPipeline(
     const stages = await powerShellPipeline(engine.path, engine.version, input.command,
       grants, runtime, engine.nativeBytePipes)
     if (stages) {
-      return { shell: engine.path, stages, boundaryFailure: BOUNDARY_FAILURE }
+      return {
+        shell: engine.path,
+        stages,
+        boundaryFailure: BOUNDARY_FAILURE,
+        tracked: { stages, operator: '|', engine },
+      }
     }
     return
   }
@@ -68,9 +84,16 @@ async function requestedPipeline(
     return { shell, stages: [{ host: true, command: input.command }] }
   }
 
-  const pipeline = mixedShellPipeline(input.command, grants, shell)
+  if (input.trackShellStages && process.platform !== 'win32') {
+    const literal = literalShellStages(input.command, grants, shell)
+    if (!literal || literal.stages.every(stage => stage.host)) return
+    const { stages, operator } = literal
+    return { shell, stages, operator, tracked: { stages, operator, engine } }
+  }
 
-  return pipeline && { stages: pipeline.stages, shell }
+  const plan = mixedShellStages(input.command, grants, shell)
+
+  return plan && { shell, stages: plan.stages, operator: plan.operator }
 }
 
 function boundCommand(input: StartShellJobInput) {
@@ -79,48 +102,97 @@ function boundCommand(input: StartShellJobInput) {
     : input.command
 }
 
-/** Prepare every stage before any stage executes. */
-export async function launchPipeline(
+async function launchSplit(
   input: StartShellJobInput,
   roots: string[],
-  pipeline: MixedPipeline,
-  signal?: AbortSignal,
+  plan: SplitShellPlan,
+  { signal, trackStage }: LaunchOptions,
 ): Promise<LaunchedJob> {
-  const launches: ShellLaunch[] = []
   const previews: SandboxPreview[] = []
+  const tags: string[] = []
+  const stageResults: StageResults | undefined = plan.tracked && {
+    plan: plan.tracked,
+    exits: new Map(),
+    closedPipes: new Set(),
+    tags: new Map(),
+  }
   const cleanup = async () => {
     const results = await Promise.allSettled(
       previews.map((job) => job.cleanup()),
     )
     if (results.some((result) => result.status === 'rejected')) {
-      console.error('Failed to clean up mixed pipeline sandbox stage')
+      console.error('Failed to clean up a shell sandbox stage')
     }
   }
 
-  try {
-    for (const stage of pipeline.stages) {
-      signal?.throwIfAborted()
-      const current = {
-        ...input,
-        shell: pipeline.shell,
-        command: stage.command,
+  const stages = plan.stages
+  const prepare = stages.map((stage, index) => async () => {
+    if (plan.operator === '&&' && index > 0) {
+      const cwd = await realpath(input.cwd)
+      if (cwd !== input.cwd) {
+        throw new Error('Shell working directory changed during the command chain')
       }
-      const preview = stage.host
-        ? undefined
-        : await preparePreview(current, roots)
-      if (preview) previews.push(preview)
-
-      launches.push(prepareShellLaunch({
-        ...current,
-        command: boundCommand(current),
-        prepared: preview?.prepared,
-      }))
     }
 
+    const current = { ...input, shell: plan.shell, command: stage.command }
+    // The preview maps named POSIX shells to their system paths.
+    const sandboxInput = plan.tracked && !plan.tracked.engine
+      ? { ...current, shell: input.shell }
+      : current
+    const preview = stage.host ? undefined : await preparePreview(sandboxInput, roots)
+    if (preview) {
+      previews.push(preview)
+      if (preview.tag) {
+        tags.push(preview.tag)
+        stageResults?.tags.set(index, preview.tag)
+      }
+    }
+    return prepareShellLaunch({
+      ...current,
+      command: boundCommand(current),
+      prepared: preview?.prepared,
+    })
+  })
+
+  try {
+    if (plan.operator === '&&') {
+      let failedInSandbox = false
+      let ran = false
+      const proc = await spawnSequence(prepare, {
+        signal,
+        trackStage,
+        onStageExit: (index, code) => {
+          stageResults?.exits.set(index, code)
+          const sandboxed = !plan.stages[index]!.host
+          ran ||= sandboxed
+          failedInSandbox = code !== null && code !== 0 && sandboxed
+        },
+      })
+      const sandbox = stages.some(stage => !stage.host)
+        ? {
+          tags,
+          cleanup,
+          stageResults,
+          failedInSandbox: () => failedInSandbox,
+          ran: () => ran,
+        }
+        : undefined
+      return { proc, sandbox }
+    }
+
+    // Prepare all pipe stages before any stage executes.
+    const launches: ShellLaunch[] = []
+    for (const stage of prepare) {
+      signal?.throwIfAborted()
+      launches.push(await stage())
+    }
     signal?.throwIfAborted()
-    const proc = await spawnPipeline(launches, pipeline.boundaryFailure)
-    const tags = previews.flatMap((preview) => preview.tag ? [preview.tag] : [])
-    return { proc, sandbox: previews.length ? { tags, cleanup } : undefined }
+    const proc = await spawnPipeline(launches, plan.boundaryFailure, stageResults && {
+      onStageExit: (index, code) => stageResults.exits.set(index, code),
+      onPipeClosed: (index) => stageResults.closedPipes.add(index),
+    })
+    const sandbox = previews.length ? { tags, cleanup, stageResults } : undefined
+    return { proc, sandbox }
   } catch (error) {
     await cleanup()
     throw error
@@ -130,19 +202,18 @@ export async function launchPipeline(
 export async function launchShellJob(
   input: StartShellJobInput,
   roots: string[],
-  qualifying?: PipelineEngine,
-  signal?: AbortSignal,
+  options: LaunchOptions = {},
 ): Promise<LaunchedJob> {
   const workspaceRoots = [...new Set(roots)]
-  const pipeline = await requestedPipeline(input, workspaceRoots, qualifying)
-  if (pipeline) return launchPipeline(input, workspaceRoots, pipeline, signal)
+  const plan = await requestedSplit(input, workspaceRoots, options.qualifying)
+  if (plan) return launchSplit(input, workspaceRoots, plan, options)
 
-  const preview = input.sandbox && !input.retry
+  const preview = input.sandbox
     ? await preparePreview(input, workspaceRoots)
     : undefined
 
   try {
-    signal?.throwIfAborted()
+    options.signal?.throwIfAborted()
     const proc = await spawnJob({
       prepared: preview?.prepared,
       command: boundCommand(input),

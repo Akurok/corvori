@@ -5,7 +5,7 @@ import type { Doc, Id } from '../_generated/dataModel'
 export type TaskToolInput = {
   agent_name: string
   prompt: string
-  title?: string
+  title: string
 }
 
 export type TaskToolPart = {
@@ -17,6 +17,7 @@ export type TaskToolPart = {
   errorText?: string
   /** Available once a child session has been spawned for this call. */
   subagentSessionId?: string
+  subagentTitle?: string
 }
 
 export const SUBAGENT_REPORT_PART_TYPE = 'subagent-report'
@@ -69,13 +70,14 @@ export function isTaskPart(part: unknown): part is TaskToolPart {
     typeof part === 'object' &&
     part !== null &&
     'type' in part &&
-    part.type === ToolNames.TASK_TOOL_PART_TYPE &&
+    (part.type === ToolNames.TASK_TOOL_PART_TYPE ||
+      part.type === ToolNames.SEND_MESSAGE_TOOL_PART_TYPE) &&
     'toolCallId' in part &&
     typeof (part as TaskToolPart).toolCallId === 'string'
   )
 }
 
-/** Task calls that finished streaming but have no child session yet. */
+/** Launches and messages ready for dispatch. */
 export function pendingTaskParts(parts: unknown[]): TaskToolPart[] {
   return parts.filter(
     (part): part is TaskToolPart =>
@@ -97,8 +99,7 @@ export function hasUnsettledTaskParts(parts: unknown[]): boolean {
 }
 
 /**
- * Terminally settles task calls whose child never spawned (the turn was
- * stopped or failed before _suspendStep ran). Null when nothing was unsettled.
+ * Settles pending launches and messages when a turn ends before dispatch.
  */
 export function settleAbandonedTaskParts(parts: unknown[]): unknown[] | null {
   if (!hasUnsettledTaskParts(parts)) return null
@@ -107,7 +108,9 @@ export function settleAbandonedTaskParts(parts: unknown[]): unknown[] | null {
       ? {
           ...part,
           state: 'output-available',
-          output: '[The turn ended before the sub-agent could be started.]',
+          output: part.type === ToolNames.SEND_MESSAGE_TOOL_PART_TYPE
+            ? '[The turn ended before the message could be sent.]'
+            : '[The turn ended before the sub-agent could be started.]',
         }
       : part,
   )
@@ -121,11 +124,10 @@ export function taskInput(part: TaskToolPart): TaskToolInput | null {
     return null
   }
   if (typeof typed.prompt !== 'string' || !typed.prompt.trim()) return null
+  if (typeof typed.title !== 'string' || !typed.title.trim()) return null
   return {
     agent_name: typed.agent_name.trim(),
     prompt: typed.prompt,
-    ...(typeof typed.title === 'string' && typed.title.trim()
-      ? { title: typed.title.trim() }
-      : {}),
+    title: typed.title.trim(),
   }
 }

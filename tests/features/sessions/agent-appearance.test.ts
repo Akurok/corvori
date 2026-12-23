@@ -25,6 +25,7 @@ function makeCtx(ownerId = 'user_1') {
     agents: [agent],
     settings: [settings],
     sessions: [{ _id: sessionId }],
+    sessionMembers: [],
     userSessions: [],
     sessionAgents: [],
     messages: [],
@@ -55,7 +56,7 @@ function makeCtx(ownerId = 'user_1') {
                   row,
                 )
               return actual === value
-            }),
+            })
           )
           return {
             unique: async () => rows[0] ?? null,

@@ -2,6 +2,7 @@
 
 import { validateTypes } from '@ai-sdk/provider-utils'
 import { getDescription } from '@cv/core/approval-presentation'
+import { STREAM_PATCH_INTERVAL_MS } from '@cv/core/const'
 import { stableStringify } from '@cv/core/stable-json'
 import * as ToolNames from '@cv/core/tool-names'
 import { isMcpResult } from '@cv/core/types/mcp-result'
@@ -15,6 +16,7 @@ import { resolveOffloadedOutput } from '../stream/historyContent'
 import { isPendingSleep, startSleep } from '../stream/sleep'
 import { hasOutputRef, withoutFileImageBytes } from '../stream/toolOutput'
 import { discoverExecTool } from '../tool/execDefinition'
+import { TOOL_ACCESS_DENIED, TOOL_RUNTIME_UNAVAILABLE, TOOL_UNAVAILABLE } from '../tool/lookupErrors'
 import { findToolName, providerToolName } from '../tool/manifest'
 import { McpWatcherDetached } from '../tool/mcpOperation'
 import { mcpToScriptOutput } from '../tool/mcpOutput'
@@ -198,15 +200,11 @@ async function executeChild(
 
   let output: unknown = await execute()
   if (output && typeof output === 'object' && Symbol.asyncIterator in output) {
-    for await (const progress of output as AsyncIterable<unknown>) {
-      output = progress
-      await journal.put({
-        ...started,
-        state: 'output-available',
-        output,
-        preliminary: true,
-      })
-    }
+    output = await streamChildProgress(
+      journal,
+      started,
+      output as AsyncIterable<unknown>,
+    )
   }
 
   const result = {
@@ -220,10 +218,108 @@ async function executeChild(
   return completed(run, sequence, result)
 }
 
+function progressStateKey(value: unknown) {
+  if (!value || typeof value !== 'object') return ''
+  const snapshot = value as {
+    jobId?: string
+    status?: string
+    waitUntil?: number
+    waiting?: boolean
+  }
+  const waiting = snapshot.waiting ? '1' : '0'
+  return `${snapshot.jobId ?? ''}:${snapshot.status ?? ''}:${
+    snapshot.waitUntil ?? ''
+  }:${waiting}`
+}
+
+/** Throttles preliminary SSE progress writes while flushing state transitions immediately. */
+async function streamChildProgress(
+  journal: Journal,
+  started: ScriptPart,
+  stream: AsyncIterable<unknown>,
+) {
+  let latestOutput: unknown
+  let pending: ScriptPart | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let inFlight: Promise<void> | undefined
+  const failure: { failed: boolean; error?: unknown } = { failed: false }
+  let lastStarted = -Infinity
+  let lastStateKey: string | undefined
+
+  const remaining = () => STREAM_PATCH_INTERVAL_MS - (performance.now() - lastStarted)
+
+  const clearTimer = () => {
+    clearTimeout(timer)
+    timer = undefined
+  }
+
+  const schedule = () => {
+    if (!pending || timer || inFlight || failure.failed) return
+    timer = setTimeout(() => {
+      void flush()
+    }, Math.max(0, Math.ceil(remaining())))
+  }
+
+  const flush = () => {
+    clearTimer()
+    const part = pending
+    if (!part || inFlight || failure.failed) return undefined
+    pending = undefined
+    lastStarted = performance.now()
+    inFlight = Promise.resolve()
+      .then(() => journal.put(part))
+      .catch((error: unknown) => {
+        if (!failure.failed) {
+          failure.failed = true
+          failure.error = error
+        }
+      })
+      .finally(() => {
+        inFlight = undefined
+        schedule()
+      })
+    return inFlight
+  }
+
+  try {
+    for await (const progress of stream) {
+      if (failure.failed) throw failure.error
+      latestOutput = progress
+      const stateKey = progressStateKey(progress)
+      const immediate = lastStateKey === undefined || stateKey !== lastStateKey
+      lastStateKey = stateKey
+      pending = {
+        ...started,
+        state: 'output-available',
+        output: progress,
+        preliminary: true,
+      }
+      if (immediate) {
+        clearTimer()
+        if (inFlight) await inFlight
+        if (failure.failed) throw failure.error
+        await flush()
+        if (failure.failed) throw failure.error
+      } else if (!inFlight && remaining() <= 0) {
+        void flush()
+      } else {
+        schedule()
+      }
+    }
+  } finally {
+    pending = undefined
+    clearTimer()
+    await inFlight
+  }
+  if (failure.failed) throw failure.error
+  return latestOutput
+}
+
 const isTurnTool = (name: string) =>
   name === ToolNames.ASK_TOOL_NAME
   || name === ToolNames.YIELD_TOOL_NAME
   || name === ToolNames.TASK_TOOL_NAME
+  || name === ToolNames.SEND_MESSAGE_TOOL_NAME
   || name === ToolNames.SLEEP_TOOL_NAME
 
 async function runTurnTool(
@@ -254,8 +350,7 @@ async function runTurnTool(
       && (!item.scriptId || item.scriptYieldQueued)
     )
     if (hasPendingYield(queued)) {
-      return failChild(journal, part, sequence,
-        'Only one yield may be queued per turn')
+      return failChild(journal, part, sequence, 'Only one yield may be queued per turn')
     }
     await journal.put({
       ...part,
@@ -265,6 +360,12 @@ async function runTurnTool(
     return { sequence, value: { queued: true } }
   }
 
+  if (
+    run.setup.ensureChangesPrepared
+    && !(await run.setup.ensureChangesPrepared())
+  ) {
+    return 'handoff'
+  }
   await journal.put({
     ...part,
     state: 'input-available',
@@ -319,14 +420,21 @@ export async function runChild(
   if (resumed !== undefined) return resumed
 
   const runtime = await liveToolRuntime(run.setup.toolRuntime)
-  const tool = runtime && Object.hasOwn(runtime.tools, name)
+  if (!runtime) return failChild(journal, part, sequence, TOOL_RUNTIME_UNAVAILABLE)
+  const current = findToolName(runtime.current, call.name)
+  if (current !== name) {
+    const message = current
+      ? 'This tool changed before it could run.'
+      : TOOL_ACCESS_DENIED
+    return failChild(journal, part, sequence, message)
+  }
+  const tool = Object.hasOwn(runtime.tools, name)
     ? runtime.tools[name]
     : undefined
   const execute = tool?.execute
-  if (
-    !runtime || findToolName(runtime.current, call.name) !== name || !tool
-    || (!execute && !isTurnTool(name))
-  ) return failChild(journal, part, sequence, 'Tool is no longer available')
+  if (!tool || (!execute && !isTurnTool(name))) {
+    return failChild(journal, part, sequence, TOOL_UNAVAILABLE)
+  }
 
   const options: ToolExecutionOptions<unknown> = {
     toolCallId: id,
@@ -335,7 +443,7 @@ export async function runChild(
     abortSignal: run.signal,
   }
   try {
-    await runtime.assertAccess(name)
+    await runtime.assertAccess(name, id)
     const input = await validateTypes({
       value: call.input,
       schema: tool.inputSchema,
@@ -352,12 +460,11 @@ export async function runChild(
         ...part,
         state: 'approval-requested',
         approval: { id: 'approval-' + id },
-      })
+      }, runtime)
       return 'approval'
     }
     if (!execute) return await runTurnTool(run, journal, part, boundCall)
-    return await executeChild(run, journal, part, sequence,
-      () => execute(input, options))
+    return await executeChild(run, journal, part, sequence, () => execute(input, options))
   } catch (cause) {
     run.signal.throwIfAborted()
     if (cause instanceof McpWatcherDetached) return 'handoff'

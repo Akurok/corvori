@@ -344,10 +344,11 @@ test('restores the task draft with its formatted prompt and schedule, and keeps 
     const pending = restoreQueue.peek()!
     expect(pending.key).toBe(taskDraftKey(task._id))
     await act(async () => restoreQueue.restore(pending))
-    expect(taskPrompt(container).querySelector('h1')?.textContent).toBe('# Inbox')
-    expect(taskPrompt(container).querySelector('p')?.textContent).toBe(
-      'Check **unread mail**.',
-    )
+    const restoredPrompt = taskPrompt(container)
+    expect(restoredPrompt.querySelector('h1')?.textContent).toBe('Inbox')
+    const bold = restoredPrompt.querySelector('p strong')
+    expect(bold?.textContent).toBe('unread mail')
+    expect(bold?.parentElement?.textContent).toBe('Check unread mail.')
     expect(title().value).toBe('Mail review')
 
     const form = container.querySelector('form')!

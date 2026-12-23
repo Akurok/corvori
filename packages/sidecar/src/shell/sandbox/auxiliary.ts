@@ -1,6 +1,7 @@
 import type { StartShellJobInput } from '../job-protocol'
+import { directSensitivePaths } from './direct-access'
 import { preparePreview } from './preview'
-import { sandboxReady } from './readiness'
+import { sandboxAvailability } from './readiness'
 
 /** Apply the job policy before either auxiliary shell transport starts a child. */
 export async function prepareAuxiliaryShell(
@@ -8,8 +9,17 @@ export async function prepareAuxiliaryShell(
   roots: string[],
   directArgv?: string[],
 ) {
-  if (!(await sandboxReady())) {
+  const availability = await sandboxAvailability()
+  if (availability.status === 'unsupported' && !input.readOnlyWorkspace) return
+  if (availability.status !== 'available') {
     throw new Error('The workspace filesystem sandbox is unavailable')
   }
-  return preparePreview(input, [...new Set([...roots, input.cwd])], directArgv)
+  const sensitivePaths = await directSensitivePaths(input.command, input.cwd,
+    input.environment)
+  if (sensitivePaths.length) {
+    throw new Error(
+      'Direct access to a sensitive file requires a reviewed shell tool call',
+    )
+  }
+  return preparePreview(input, roots, { argv: directArgv })
 }

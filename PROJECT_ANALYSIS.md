@@ -1,17 +1,71 @@
 # Project Analysis
 
-MCP, toolkit, and tool capability coverage updated on 2026-10-27. The earlier maintainability
-and security update was on 2026-09-18.
-The architectural overview below was originally audited at `0d6092b` on
-2026-08-05. This update covers the refactored modules and changed security
-boundaries; it is not a fresh audit of every product feature or outstanding bug.
-See `REFACTOR_PLAN.md` for scope, verification, and remaining release checks.
+The feature inventory was reviewed against the repository on 2026-12-15.
+The architectural overview was originally audited at `0d6092b` on 2026-08-05.
+Dated sections record the rollout of individual changes. See the
+[test guide](tests/README.md) for suite ownership and the
+[performance analysis](tests/PERFORMANCE_ANALYSIS.md) for benchmark results.
 
-See the [performance analysis](tests/PERFORMANCE_ANALYSIS.md) for benchmark results.
+## Harness feature inventory
+
+| Area | Workflows to exercise |
+| --- | --- |
+| Accounts and collaboration | Sign up, sign in, sign out, and change passwords with revocation of other login sessions. Verify owner, member, and admin permissions. Share chats with revocable invite links, link several agents with one active at a time, set per-chat names and avatars, and observe live presence and typing. |
+| Agents and models | Create, categorize, duplicate, import/export, and customize agents. Configure identities, ordered prompt and reminder libraries, peer attribution, built-in capabilities, skills, MCP, memory, approval rules, and sub-agent rosters. Configure provider accounts or API keys, model discovery or manual entries, inference and reasoning options, session model selection, and agent/sub-agent overrides. |
+| Sessions and chat | Start, rename, auto-title, disable, duplicate, import/export, pin, organize, and search chats. Use nested folders with inherited source roots and personal organization for joined chats. Send silently or passively, set slow mode and response/hand-off delays, quote several selections, edit or reword text, copy links, and delete parts or ranges. |
+| Turn and context control | Watch live text, reasoning, tool cards, token/cache usage, and request diagnostics. Stop, time out, resume, regenerate, and switch response versions. Use prompt preview, dynamic JavaScript and conditionals with session variables, step-based reminders, `/eval`, `/new`, `/compact`, `/autoCompact`, and the remaining composer commands. |
+| Planning and collaboration tools | Use `ask` for structured human decisions, `sleep` to wait within a turn, `yield` to hand the next turn to a linked agent, and `task` for independent background children with reviewable approvals and return reports. Maintain todos and draft, revise, and approve a plan in the transcript. |
+| Files, shell, and attachments | Exercise `workspace://`, `agent://`, and `session://`, workspace mentions, bounded reads, write/edit diffs, and conflict-checked turn Revert/Reapply. Run agent or composer shell commands, interact with live terminals, and wait, detach, or stop jobs. Upload, preview, embed, search, reuse, download, copy, and publish attachments. |
+| Tool orchestration and access | Discover live tools with `list` and `info` and compose calls with `exec`, including parallel work and session-persisted JSON results. Exercise capability toggles, path and command approvals, sandboxed launches, reviewed host retries, and live authorization changes. |
+| Web, skills, and MCP | Fetch readable pages and search via configured SearXNG. List and read library-assigned, project, and toolkit skills. Link toolkit roots and configure standalone MCP servers, refresh and search catalogs, call tools, browse prompts and resources, and retrieve complete large outputs. |
+| Persistent memory | Manage an agent's memory bank, save/correct/forget entries, search by meaning, and recall relevant memories into later chats using local embedding models. |
+| Scheduled tasks and notifications | Configure one-time or recurring tasks with timezone, agent, model, optional workspace, and task-scoped approvals. Run now, pause, resume, archive, and inspect run chats and outcomes. Exercise the notification inbox, toasts, desktop delivery, and pending questions and approvals. |
+| Editors, appearance, and deployment | Use Markdown, math, code, literal HTML previews, draft recovery, fullscreen editing, editor scripts, shortcuts, and custom themes, CSS, fonts, and layout. Verify the self-hosted launcher, configuration, updates, rollback, migrations, and maintenance separately from in-chat tools. |
+
+Tool availability is resolved for the current agent, invoker, session, mode, and
+configured integrations. A live harness test can discover its own tools through
+`list` and `info` when available. Composer actions, browser settings, account
+changes, and deployment checks need a user or an external test driver. Record an
+unavailable prerequisite separately from a feature failure.
+
+## Scheduled Tasks and Notifications
+
+The Tasks page supports one-time runs and minute, hour, daily, weekly, and
+monthly recurrence. Calendar schedules honor the configured timezone, weekday
+selection, and monthly date or weekday position. Each run creates a dedicated
+session with the saved prompt, agent, model settings, and optional workspace.
+Run Now keeps the calendar schedule. Tasks prevent overlapping runs and collapse
+missed occurrences to the latest due time. Run history links to each session and
+records its outcome. Task-specific shell and path grants require admin review and
+are checked against the current workspace revision.
+
+The durable inbox distinguishes ordinary notifications from requests that need
+attention. Events include shared-chat messages, completed and failed agent turns,
+scheduled task outcomes, tool approvals, and structured questions. The browser
+can deliver toasts and optional desktop notifications. Users can review requests,
+respond to approvals, navigate to the relevant chat, and manage read history.
+
+See the [scheduler model](packages/convex/src/model/tasks/dispatch.ts) and
+[notification records](packages/convex/src/model/notifications/records.ts).
+
+## Agent Memory
+
+Each agent has a persistent memory bank with an editor and keyword and semantic
+search. `search_memories` retrieves matching entries and their revisions.
+`update_memory` adds, corrects, or forgets entries. Automatic recall is a
+separate agent setting. It embeds relevant conversation input and adds bounded
+excerpts to the provider context, accounting for memories the agent already saw
+and the available context budget.
+
+Embedding inference runs locally in the sidecar. Harrier and Granite are
+available as on-demand models. Settings expose download and indexing progress,
+switching, retry, cancellation, and disable. See the
+[memory model](packages/convex/src/model/memory/operations.ts) and the
+[local memory test guide](tests/README.md#local-memory-models).
 
 ## Turn changes and release cleanup (2026-10-30)
 
-The pre-release schema baseline is 33, with an empty public migration manifest.
+The pre-release schema baseline was 33, with an empty public migration manifest.
 Turn checkpoints are the sole restore mechanism: the changes summary publishes
 net file changes, previews diffs, and offers conflict-checked Revert/Reapply.
 The sidecar stores exact bytes and journals restores in `turn-checkpoints`;
@@ -33,10 +87,9 @@ operations. Session/agent deletion and server configuration changes schedule
 cleanup. Unexpected loss requires explicit reconnection, preserving uncertainty
 about interrupted calls. Local commands retain admin and tool-approval gates.
 Secret environment bindings are separate credential records; status exposes only
-bounded redacted stderr. See `MCP_TOOLKITS.md` for configuration, lifecycle
-semantics and the remaining staged work. Stage 2 supplies durable long calls and
-stage 3 supplies complete catalogs; text-only result handling remains until stage 4.
-Restart the sidecar after updating.
+bounded redacted stderr. The [External MCP Tools](#external-mcp-tools) section
+describes the current configuration. Stages 2 through 4 added durable calls,
+complete catalogs, and structured result handling in subsequent changes.
 
 Nonfatal MCP SDK diagnostics, including late progress notifications, are bounded
 and redacted without closing healthy connections. Actual transport closure and
@@ -63,8 +116,8 @@ cannot overwrite cancellation. Process/sidecar loss is terminal and never silent
 replayed. Minute maintenance retries acknowledgement and reclaims deleted-owner
 journals after a stale-request grace period. Explicit storage/capacity failures
 preserve uncertainty rather than silently truncating canonical successful results.
-See `MCP_TOOLKITS.md` for defaults, limits and recovery behavior. Restart the
-sidecar after updating; existing remote records retain legacy absent-field defaults.
+The [timeout settings](packages/client/src/components/chat/entities/user/mcp-timeouts.tsx)
+show current defaults. Existing remote records retain legacy absent-field defaults.
 
 ## Complete MCP catalogs and stable brokers (stage 3, 2026-10-21)
 
@@ -105,10 +158,8 @@ frozen prompts and direct definitions. Literal immutable MCP notes announce chan
 availability. Live `tools/list_changed` notifications schedule a safe refresh against
 the same process. Frozen definitions are pinned until their session cache is released;
 unreferenced revisions and abandoned uploads have bounded cleanup. Settings expose
-catalog refresh, paginated policies and complete-definition downloads. See
-`MCP_TOOLKITS.md` for limits and workflow. Restart the sidecar; no destructive
-migration is needed. Rich result fidelity, toolkits and real REA conformance
-remain stages 4–7.
+catalog refresh, paginated policies and complete-definition downloads. Stages
+4–7 added richer results, linked toolkits, and REA conformance coverage.
 
 ## MCP results and linked toolkits (stages 4–7, 2026-10-25)
 
@@ -117,7 +168,8 @@ errors, metadata, and initialization guidance. Prompts and resources use scoped
 broker operations with pagination, explicit insertion/reads, and the existing
 approval and durable-operation path. Large canonical results use blob storage;
 provider previews expose their limits rather than clipping canonical evidence.
-Sampling and elicitation remain unsupported. See `docs/mcp-protocol.md`.
+Sampling and elicitation remain unsupported. See the
+[protocol tool](packages/convex/src/model/tool/mcpProtocol.ts).
 
 Toolkits link existing toolkit roots through `.agents/toolkit.json` and
 automatically discover sibling skills. Agent selections and component settings
@@ -135,19 +187,17 @@ in arguments, working directories, and configured nonsecret environment values.
 
 Managed toolkit installation, configuration import, prerequisite-check UI, and
 their temporary migrations have been removed. Users update linked toolkits with
-their own tools. The pre-release database baseline is 34 with no pending
-migrations. See `docs/toolkits.md` for authoring, toggles, credentials and
-recovery.
+their own tools. This stage used pre-release database baseline 34. See the
+[toolkit authoring guide](packages/core/src/toolkits/guide.ts) and
+[toolkit tests](tests/features/toolkits).
 
 Stage 7 adds opt-in real REA conformance through production backend model/action
 code and sidecar catalog/operation handlers with an in-memory Convex adapter.
 REA 6.7.0 exposes 207 usable tool definitions and five skills. Static JavaScript
 analysis, later-turn evidence retrieval, independent chats/children, lifecycle
 revocation, handoff, cancellation and failure recovery are covered. Real native
-providers are unavailable in the isolated test environment; fixture results do
-not establish native coverage. The separate live Corvori agent investigation
-is deferred to a possible stage 8. See `docs/rea-conformance.md` for exact scope
-and reproduction steps.
+providers were unavailable in that test environment. See the
+[opt-in REA test](tests/features/toolkits/rea.test.ts) for scope.
 
 ## Personal agent folders and skills (2026-10-09)
 
@@ -177,14 +227,14 @@ format, and optional harness metadata is preserved without executing hooks or
 provisioning toolkits. Metadata comes from assigned copies each turn;
 full instructions and resources are read on demand.
 
-File tools reuse their existing names and accept an optional `scope` selecting
-project or agent roots. Omitted scope always means workspace; personal access,
-including absolute paths, requires `scope: "agent"`. Shell working directories
-and dynamic file helpers follow the same rule. `agentDir` exposes the home;
-`workDir` remains project-only. A compact catalog includes available skills up
-to 10,000 characters with descriptions capped at 1,000 characters. `list_skills` provides
-search and exact continuation when the catalog is truncated. Existing approvals, admin gating,
-plan-mode restrictions, and shell authority remain in effect.
+At this stage, file tools selected a root with a `scope` argument. Current
+file tools and shell working directories use path aliases, including `agent://`
+for the personal home. Dynamic file helpers still take scope options.
+`agentDir` exposes the home and `workDir` identifies the project. A compact
+catalog includes available skills up to 10,000 characters with descriptions
+capped at 1,000 characters. `list_skills` provides search and exact continuation
+when the catalog is truncated. Existing approvals, admin gating, plan-mode
+restrictions, and shell authority remain in effect.
 
 Mutation-scheduled operation records drive reactive progress and retries.
 Stable owner-scoped home records share skills, revisions, and operation state
@@ -296,8 +346,8 @@ for child sessions. The first source is the relative-path and shell base; other
 sources use absolute paths. The sidecar receives the resolved source context on
 each operation instead of persisting a session-to-directory binding. Canonical
 source validation, symlink checks, and the existing path approval policy remain
-in effect. Source membership does not act as an explicit sensitive-path grant,
-and shell commands still rely on approvals rather than an OS filesystem sandbox.
+in effect. Source membership does not grant sensitive-path access. See
+[Shell Jobs](#shell-jobs) for the current sandbox and approval behavior.
 
 Source changes use transactional transition leases plus sidecar activity checks.
 Active streams, processing turns, children, filesystem operations, and background
@@ -389,12 +439,11 @@ The application is organized around sessions. A session can contain humans,
 linked agents, messages, files, workspace bindings, tool approvals, request
 logs, a session mode (normal or plan), a plan document, a todo list, a command
 queue, background sub-agent children, and a durable stream for the currently
-running agent turn. Users create agents with prompts, reminders, tools,
-appearance, and context behavior, then choose a model and reasoning effort
-independently for each session. Inference parameters belong to each configured
-model rather than to an agent. The first created user
-becomes an admin; admin users can bind local workspaces and use local file or
-command tools.
+running agent turn. Users create agents with prompts, reminders, tools, memory,
+appearance, and context behavior. Model and reasoning selections are set per
+session and can be overridden by an agent. Inference parameters belong to each
+configured model. The first created user becomes an admin. Admin users can
+configure local workspace sources and use local file and shell tools.
 
 The current runtime loop is:
 
@@ -549,18 +598,19 @@ The runner distinguishes **where the backend listens** from **what a browser
 talks to**, which is what makes a TLS-terminating reverse proxy work:
 
 - `browserOrigins(config)` derives the public frontend / backend / site
-  origins. Dev mode is pinned to `localhost`; `start` mode uses the configured
-  `FRONTEND_URL`, `CONVEX_SELF_HOSTED_URL`, and `CONVEX_SITE_URL`.
+  origins. Both modes use `FRONTEND_URL` when set. Dev uses localhost for the
+  Convex endpoints. `start` mode uses `CONVEX_SELF_HOSTED_URL` and
+  `CONVEX_SITE_URL`.
 - The backend is launched with `--interface`, `--port`, `--site-proxy-port`,
   plus `--convex-origin` and `--convex-site`, so generated storage links and
   the JWT issuer point at the public origins rather than the bind address.
-- `CONVEX_INTERFACE` and `FRONTEND_HOST` (both defaulting to `0.0.0.0`) can be
-  pinned to loopback so the proxy is the only way in. Vite is started with
-  `--strictPort`.
+- The listeners default to loopback. LAN sharing changes their default to
+  `0.0.0.0`. In `start` mode, a configured frontend or Convex URL outside the
+  local network disables LAN sharing, including the desktop switch.
+  `CONVEX_INTERFACE` and `FRONTEND_HOST` still take precedence. Vite starts
+  with `--strictPort`.
 - The Convex CLI and health checks use `convexInternalUrl`
   (`http://127.0.0.1:<CONVEX_PORT>`), never the public origin.
-- `--expose[=<origin>]` still trusts an external frontend origin for local
-  network use; it is explicitly discouraged on a public address.
 
 `docs/https.md` documents the supported deployment shapes: a Caddy reverse
 proxy with automatic Let's Encrypt certificates (with and without a domain),
@@ -704,8 +754,8 @@ subscribes to.
 **Sessions**
 
 - `sessions`: the stable half of conversation state — owner, title, active
-  agent, the session-owned selected `model` entry and `reasoningEffort`, mode
-  and `announcedMode`, session settings, workspace binding
+  agent, the session-owned selected `model` entry and `reasoningEffort`, mode,
+  session settings, workspace binding
   (`workspaceId`, `label`, `path`), optional `parent` link marking a sub-agent
   child, and activity previews (`lastMessagePreview` plus
   `firstMessagePreview` as the title fallback). Indexed by owner and by
@@ -839,8 +889,7 @@ by the Better Auth handler and the HTTP-action CORS layer:
   own origin — which is what lets auth work behind a proxy.
 - `isAllowedOrigin(origin, requestUrl)` allows the configured frontend origin
   and site URL, plus another port of the same host when the deployment is on a
-  loopback/`.local`/RFC1918 address, and everything when `TRUST_ALL_ORIGINS`
-  is set (what `--expose` with no URL does).
+  loopback/`.local`/RFC1918 address.
 - HTTP actions answer with `Access-Control-Allow-Origin` only for an allowed
   origin, always send `Vary: Origin`, and send no CORS headers at all for a
   same-origin request that carries no `Origin` header.
@@ -886,8 +935,8 @@ Each session can have:
   sets it yet: it is absent from the composer's `SESSION_MODES` cycle, and the
   write paths normalize anything that isn't `plan` to `undefined`;
   the mode can be toggled even in an empty chat
-- an `announcedMode`, the mode the transcript has actually stated
-- per-session settings (disabled, slow mode, agent debounce, passive send)
+- per-session settings (disabled, slow mode, agent debounce, hand-off delay,
+  passive send)
 - expiring typing indicator rows so participants see who is writing
 - a parent link, when the session is a background sub-agent child
 
@@ -911,11 +960,12 @@ Agents are user-owned entities with their own behavior and presentation:
 - prompt ordering across own/library sources (`promptOrder`), with the
   prompt items themselves living in the `prompts` table
 - own reminders (rows in `reminders`) and referenced library reminders
-- context window, output token cap, and context trimming
+- model and reasoning overrides, plus model overrides for individual sub-agents
 - enabled tool names (including the single `todo` and `plan` toggles)
 - auto-approve rules for tools, shell command patterns, and literal path subtrees, merged into every
   session's approvals
 - a spawnable sub-agent policy (`allow`/`deny` plus an agent id list)
+- personal files, assigned skills, toolkit selections, and a memory bank
 - display name, avatar, and sharing/masking rules for other participants
 
 Presentation settings that exist at both the user and agent level go through a
@@ -941,13 +991,18 @@ selection. In shared sessions, only the active agent's owner may change the
 model or reasoning effort because provider credentials and model configuration
 belong to that owner; other members see those controls read-only.
 
-Inference parameters are stored on provider model entries and therefore apply
-to every later request that resolves that model, regardless of which agent or
-session invokes it. They are edited per model in the model settings dialog;
-the composer keeps these less commonly supported controls out of its agent and
-model picker. Provider defaults apply wherever an optional parameter is
-disabled. Reasoning capability remains model metadata, but the chosen
-reasoning effort is copied into and edited on each session.
+Provider settings support named API connections, eligible ChatGPT account
+connections, local Ollama, and custom OpenAI-compatible endpoints. Users can
+discover models on supported connections or enter them manually. See the
+[provider registry](packages/convex/src/model/provider/known.ts).
+
+Inference parameters, context window, output cap, and the context trimming
+option are stored on provider model entries. Provider defaults apply wherever
+an optional parameter is disabled. Reasoning capability remains model metadata.
+The chosen reasoning effort is copied into and edited on each session, subject
+to the active agent's override. A configured context window can trigger
+automatic compaction. Enabling context trimming uses a shorter history in place
+of threshold-triggered compaction.
 
 `model/prompts.ts` and `model/reminders.ts` own their rows and expose the same
 surface: `list` / `listOwned` / `listForAgent`, `create` / `update` / `remove`,
@@ -1197,17 +1252,17 @@ Commands are registered in `packages/client/src/lib/chat/commands`:
 - `/system`
 - `/plan`
 - `/eval` (resets the session's frozen prompt/tool snapshot)
+- `/new` or `/reset` (starts with fresh agent context in the same chat)
 - `/timeout <duration>` (gracefully stops the active turn after bare seconds or
   an `s`, `m`, or `h` duration)
 - `/autoCompact` (one-shot compaction after the active or next invoke turn)
 - `/shortcuts`
 
-Commands that the server runs — `compact`, `eval`, `impersonate`, `resume` —
-are gated on an idle session. Invoking one while a stream is active appends it
-to the session state's `commandQueue` (bounded at 10); the queue drains when
-the stream ends. `compact` and `impersonate`, which create new transcript
-messages, insert a hidden zero-part `command` chip announcing them, and each
-chip's `extra.status` moves from `queued` to `ran` or `failed`. Resume has no
+Server commands can wait in the session's bounded `commandQueue`. The queue
+drains when the stream ends. Manual compaction can also take over at a safe
+step boundary during an active turn. `compact` and `impersonate` create transcript
+messages and insert a hidden zero-part `command` chip. Each chip's `extra.status`
+moves from `queued` to `ran` or `failed`. Resume has no
 chip because its output continues an older assistant message. Eval has no chip
 because it only invalidates the frozen prompt/tool snapshot; the invoking
 client tracks queued eval completion by request ID and shows an environment
@@ -1392,6 +1447,10 @@ completed inline. "Changed?" checks compare against a round-trip baseline taken
 from `transaction.before`, never against the stored string, so serializer
 normalization is not mistaken for a user edit.
 
+Chat selections support multi-quote replies and AI rewording. Rewording uses
+the selected transcript text and applies a replacement when the source still
+matches. Users can preview the result before applying it.
+
 ## Backend Entry Points and Model Layer
 
 Convex public modules such as `chat.ts`, `sessions.ts`, `agents.ts`,
@@ -1438,11 +1497,10 @@ Key backend domains:
   `model/editorScripts`, `model/typing`, `model/context`, and `model/sidecar`:
   supporting domains
 
-`migrations.ts` holds the `@convex-dev/migrations` runner, the append-only
-public release migration list, and stable internal endpoints for boot
-coordination. `packages/core/src/migration-version.ts` establishes pre-release
-schema version 37 as the pre-release baseline; later manifest entries advance the
-version from that baseline. The public migration manifest is currently empty.
+`migrations.ts` holds the `@convex-dev/migrations` runner and stable internal
+endpoints for boot coordination. The pre-release schema baseline is 51. The
+release migration list in `model/migrations/release.ts` and the public manifest
+in `packages/core/src/migration-version.ts` are empty.
 A singleton
 `releaseState` document records the last strictly completed version and any
 in-progress target. This lets ordinary boots avoid disabling validation, lets
@@ -1531,11 +1589,9 @@ The stream action flow is:
    boundary includes the notes, and lets the next provider request see them.
    It performs the same rollover for newer user messages; over-cap output is
    instead sealed into a new segment on the same processing doc.
-6. A step that ends with pending tool approvals and/or `task` calls goes
-   through the sub-agent suspend path: task calls spawn background children and
-   settle immediately, and the stream only suspends when approvals are also
-   pending. In sub-agent sessions, approval requests are auto-denied with an
-   explanatory reason instead of suspending.
+6. `task` calls spawn background children and settle immediately with a start
+   acknowledgement. Pending tool approvals park the relevant work and surface
+   review controls. Child requests are routed to the parent chat.
 7. The stream either completes, continues for another tool step, pauses for
    approval, schedules a provider-rate-limit retry, or fails with sanitized
    metadata — writing error/usage metadata to both the segment row and the
@@ -1576,6 +1632,9 @@ Important stream behavior:
   so user messages arriving after that source remain after the summary even
   though the summary row itself is created later. Failed or stopped compaction
   is demoted and schedules nothing further.
+- Context-window compaction can summarize at a safe step boundary and resume
+  the interrupted turn with the summary in context. The same handoff supports
+  a manual compaction request during an active turn.
 
 ## Prompt and Tool Snapshotting
 
@@ -1584,20 +1643,18 @@ The provider request prefix is frozen per `(session, agent)` in `sessionCache`:
 - `items`: the evaluated invoke prompt items. Dynamic prompt code runs once;
   `getVar()` inside a frozen prompt therefore reads the environment as of
   capture time.
-- `tools`: the tool **shape** only — names, the sub-agent roster string, and
-  external MCP entries, including frozen personal-folder guidance. Behavior is rebuilt live every step from this manifest,
-  so closures see current state while the wire format stays byte-identical.
+- `tools`: the native provider tool definitions and their initial manifest.
+- `effectiveTools`: the current callable definitions and context, refreshed
+  independently of the frozen provider prefix.
 
 `planSnapshotEval` decides what still needs sidecar evaluation and how to
 compose frozen and freshly evaluated items into the final request.
-`resolveToolManifest` resolves gating (admin role, workspace binding, enabled
-MCP servers, agent tool selection, sub-agent status) exactly once, which means
-a mid-session workspace bind, MCP toggle, or agent rename is not reflected
-until the snapshot is reset. Absence of the row means "recompute"; the row is
-invalidated only by `/eval`, an invoker privilege change, or session removal.
-Workspace and personal-folder changes revoke grants and append literal context
-notes instead of discarding this snapshot. A cached filesystem tool remains on
-the wire when its workspace disappears, but executing it requires current access.
+Live capability preparation resolves role, workspace, agent selection, MCP,
+skills, and mode. It records capability changes as transcript notes. An added
+or changed tool can be used through `exec` and discovered with `info`. Calls
+through a cached native definition still require current authorization. `/eval`
+resets the frozen prompt/tool snapshot. Workspace and personal-folder changes
+revoke applicable grants and append literal context notes.
 
 On top of that, `applyPromptCaching` adds Anthropic `ephemeral` cache
 breakpoints: the system prompt is folded into the first message with a
@@ -1638,8 +1695,8 @@ precedence. The upstream `session-id` header uses the same value.
 Context that used to be re-injected on every request is instead persisted once,
 at the moment it becomes true, as a hidden typed message (`model/chat/notes.ts`):
 
-- `mode`: announces a normal↔plan transition; `sessions.announcedMode` tracks
-  what the transcript has already stated so it is never announced twice
+- `mode`: announces a normal↔plan transition using the latest eligible mode
+  note in history to avoid repeating the same instructions
 - `workspace`: announces a workspace bind, re-bind, or unbind
 - `command`: the zero-part chip for a queued/ran/failed slash command
 - `reminder`: an interval reminder from the agent's own reminders or the user's
@@ -1675,30 +1732,22 @@ for the user.
 
 ## Plan Mode
 
-Sessions can enter plan mode, which frames the agent as a planner:
-
-- The session `mode` flips to `plan` (toggleable from the UI even in an empty
-  chat, via the `/plan` command, or by the agent through `enter_plan_mode`),
-  and the change is announced through a hidden `mode` note rather than a
-  prompt-frame override.
-- Approving `exit_plan_mode` locks the plan and flips the session and active
-  stream to normal mode inside the approval mutation. Once the approved tool
-  finishes, the safe post-step hook inserts the Normal-mode note before the
-  model can begin implementation.
+- Users can toggle plan mode from the composer, including in an empty
+  chat, or via the `/plan` command. The model learns about the change
+  through a hidden `mode` note.
 - The `plans` table holds one plan per session with `draft`/`approved` status
   and a `dirty` flag marking manual user edits.
-- Plan tools sit behind the single `plan` agent toggle and require admin:
-  `write_plan` and `edit_plan` author the plan document (returning slim
-  confirmations, not the full plan), `exit_plan_mode` presents the plan for
-  approval and fails fast when no plan exists, and repeated `enter_plan_mode`
-  calls are no-ops. Sub-agent sessions get the authoring tools but not the
-  mode-switching ones.
-- While in plan mode, non-read-only `shell` commands always require explicit
-  approval, enforced inside the tool closures so the frozen tool shape is
-  unaffected.
-- The client renders the plan through a plan link block and a session plan
-  section, with its own draft persistence, and reveals it by holding position
-  before measuring so an in-flight glide cannot corrupt the target.
+- With the agent's `plan` toggle enabled and an admin invoker, the main agent
+  can call `write_plan` and `edit_plan` through `exec`. A successful save
+  creates or revises a transcript review and ends the turn when the batch settles.
+- The transcript review loads its content from `planPresentations`. An admin
+  can approve the current revision, which records an approved snapshot, restores
+  normal mode, and starts the implementation turn.
+- Plan mode blocks dedicated file writes and edits. Workspace shell launches
+  use a read-only sandbox and apply the shell approval policy for plan mode.
+  External MCP tools follow their configured read-only policy.
+- The client shows reviews in the transcript, renders carried-forward snapshots
+  as plan links, and keeps an editable copy in the session plan section.
 
 ## Sub-Agents
 
@@ -1713,9 +1762,9 @@ The model is fully **background**:
    optional short title.
 2. The engine creates a hidden child session (`sessions.parent` records the
    parent session, stream, tool call id, and parent agent; the child's
-   `userSessions` row is `hidden`) with the parent's model and reasoning
-   selection, then settles the tool part immediately with a started
-   acknowledgment. The parent turn is not blocked.
+   `userSessions` row is `hidden`). It resolves model and reasoning from the
+   parent's settings and applicable overrides, then returns a start
+   acknowledgement so the parent can continue.
 3. The parent's tool part carries `subagentSessionId`, which the UI uses to
    render a live watch view — title, agent identity, stream status, and the
    child's last-request input tokens.
@@ -1723,9 +1772,9 @@ The model is fully **background**:
    session as its own user-role message carrying a `subagent-report` part
    (capped at 32KB; the full transcript stays in the child session), with a
    `complete`/`failed`/`stopped` status. An idle parent is woken to consume it.
-5. Sub-agent sessions cannot ask for approval — nobody is watching them — so
-   approval requests inside a child auto-deny with a reason that tells the
-   agent to continue with auto-approved tools or report what it could not do.
+5. A pending child tool approval appears in the parent chat and its inbox.
+   The user can review it there or open the child. Direct questions to the user
+   are reserved for the main chat.
 
 Stopping the parent's current turn (`stopStream`) leaves its children running;
 only tearing the session down — removal, disabling, or unlinking the agent —
@@ -1771,7 +1820,7 @@ directives while leaving normal fenced code and inline backticks alone:
 Directive lines leave no blank gap in the output. Dynamic code receives a fixed
 bindings map from `packages/core/src/interpreter/env.ts`: `user`, `owner`,
 `agent` (with `assistant`/`char`/`ai` aliases), `tools`, `isAdmin`,
-`userCount`, `agentCount`, `workDir`, `fileExists(path, { scope }?)`,
+`userCount`, `agentCount`, `workDir`, `agentDir`, `fileExists(path, { scope }?)`,
 `readFile(path, { wrap, scope }?)`, and `getVar`/`setVar` backed by the session
 environment store. File wrapping defaults to a `<file>` block, and the default
 scope is `workspace`; use `{ wrap: false, scope: 'agent' }` to read raw personal
@@ -1784,11 +1833,9 @@ boundary, joined through each turn's selected-version segments in order. For
 parts so a multi-step stream can continue from its own tool calls. Before
 conversion to model messages:
 
-- text attachments become compact metadata blocks with host-independent
-  references and byte lengths; their contents are available through bounded
-  `read_attachment` calls
-- media attached since the preceding assistant turn is loaded from Convex
-  storage for the current response, then becomes metadata on later turns
+- attachments carry metadata with host-independent references and byte lengths.
+  Eligible fresh attachments can embed contents for the current response.
+  Later turns can retrieve contents through bounded `read_attachment` calls
 - offloaded tool outputs are loaded back from storage
 - snapshotted file-link parts are converted into file/directory/binary context
 - sender names may be prefixed according to agent sharing settings, except on
@@ -1801,7 +1848,7 @@ conversion to model messages:
 - incomplete or orphaned tool calls/results are sanitized
 - prompt messages are inserted around history markers
   (`message-history`, `system-boundary`)
-- optional context trimming applies when the agent has a context window
+- optional context trimming applies when the selected model has a context window
 
 The editable default prompt reads workspace `AGENTS.md` through the sidecar
 when an admin invoker, workspace, and exposed `read_file` tool authorize it.
@@ -1811,24 +1858,28 @@ when an admin invoker, workspace, and exposed `read_file` tool authorize it.
 Tool selection is centralized in `packages/convex/src/model/tool/manifest.ts`,
 and construction in `model/tool/build.ts`.
 
-Built-in capability metadata lives in `packages/core/src/tool-capabilities.ts`.
-Every model-callable built-in belongs to one explicitly selected capability:
+The [capability registry](packages/core/src/tool-capabilities.ts) defines the
+built-ins and their settings groups.
 
-| Section      | Labels shown in settings                        |
-| ------------ | ----------------------------------------------- |
-| General      | Ask questions, Read attachments, Delegate tasks |
-| Web          | Web fetch, Web search                           |
-| Workspace    | Read files, Edit files, Shell                   |
-| Planning     | Planning, Todo list                             |
-| MCP & Skills | MCP access, Skills                              |
+| Section | Model tool names |
+| --- | --- |
+| General | `ask`, `sleep`, `read_attachment`, `copy_attachment`, `attach_file` |
+| Memory | `search_memories`, `update_memory` |
+| Collaboration | `task`, `yield` |
+| Web | `web_fetch`, `web_search` |
+| Workspace | `read_file`, `write_file`, `edit_file`, `shell`, `shell_output`, `kill_shell` |
+| Planning | `write_plan`, `edit_plan`, `write_todo`, `edit_todo` |
+| MCP and skills | `search_mcp_tools`, `call_mcp_tool`, `mcp_protocol`, `read_mcp_output`, `list_skills`, `read_skill` |
 
-Edit files bundles write/edit; Shell bundles command execution, output reading,
-and job cancellation; Planning and Todo list retain their existing bundles.
-MCP access bundles discovery, calls, protocol operations and retained-output
-retrieval. Skills bundles listing and toolkit instruction reading. The
-All built-in tools checkbox controls every capability independently of external
-MCP selections. New groups are off until selected; older individual write/edit
-selections do not implicitly grant the new editing group.
+The All built-in tools checkbox controls every capability independently of
+external MCP selections. Each group can be toggled individually.
+
+The harness provides `list` for discovery, `info` for the live input schema and
+description, and `exec` for JavaScript that calls enabled tools. `exec` supports
+sequential or concurrent calls, structured output, per-call error handling, and
+session-scoped JSON storage through `results.store` and `results.load`. Tool
+calls made by the script retain their own approval, lifecycle, and transcript
+state. See the [tool contracts](packages/core/src/types/tool-descriptions.ts).
 
 Tool availability intersects explicit selections with role, workspace, subagent,
 configured search, selected-server, valid skill metadata and retained-output
@@ -1838,12 +1889,12 @@ MCP output remains retrievable without starting a process. Toolkit skills
 can be read without granting normal filesystem access. All callable names and
 capability keys are reserved before external names are considered.
 
-Chat tool manifests remain frozen until cache reset; there is no automatic
-helper insertion during upgrades. Live role, source, toolkit, target and
-operation authorization still applies. Generated workspace, skill and MCP notes
-record their tool dependencies. Reset chats exclude incompatible or unstamped
-automatic notes from provider history without deleting stored messages or past
-tool results. History converters do not themselves expose callable tools.
+The provider's native tool definitions remain frozen until cache reset. Live
+capabilities can change independently and are discoverable through `list` and
+`info`. Role, source, toolkit, target, and operation authorization apply at
+execution time. Generated workspace, skill, and MCP notes record their tool
+dependencies. After a reset, history filters incompatible or unstamped automatic
+notes while preserving stored messages and past tool results.
 
 Other automatic context audited during this change:
 
@@ -1856,24 +1907,19 @@ Other automatic context audited during this change:
 - Todo nudges follow the frozen Todo list selection. Tool guidance and recovery
   notices mention only exposed helpers.
 - Compaction and impersonation retain their editable fallback prompts.
-- Sidecar-only helpers such as check_paths are host implementation details;
-  they are not independently advertised model tools.
+- File approval checks use the internal `/workspace/check-paths` sidecar endpoint.
 
-Workspace tool outputs are structured JSON through the builtin MCP bridge:
-`read_file` returns path, content, total line count, 1-indexed offset, and
-truncation status; `write_file` and `edit_file` return paths, edit/byte counts,
-and capped unified diffs; `shell` returns model-friendly text while retaining
-terminal tails for the UI.
+Workspace tools use the built-in MCP bridge. `read_file` returns bounded text
+with line or byte continuation, or provides an image preview. `write_file` and
+`edit_file` return paths, edit or byte counts, and capped unified diffs. `shell`
+returns model-facing text and retains terminal output for the UI.
 
 `read_attachment` is independent of the workspace and sidecar. It accepts a
-permanent bearer reference, validates both its token and filename, and reads
-UTF-8 text with zero-based byte offsets. It returns up to 64 KiB by default and
-per call, reports whether the result was truncated, and supports parallel calls
-at disjoint offsets. Media reads are exposed to the provider for the remainder
-of the current response; replayed tool history replaces that payload with
-metadata. Its transcript row is a compact, non-expandable `Read attachment`
-event that shows only the requested byte range, and work summaries report the
-number of attachment-read operations separately from workspace files.
+bearer reference, validates its token and filename, and reads UTF-8 by byte
+offset or searches with RE2 patterns. Paging can continue via an operation ID.
+Media reads are exposed for the current response and replay as metadata. When
+attachment processing is enabled, `copy_attachment` writes an upload to a file
+and `attach_file` snapshots a file as a downloadable result.
 
 Tool failures are typed: adapters throw `ToolError`, which becomes an
 `output-error` part on the message — there is no string-matching failure
@@ -1884,27 +1930,18 @@ Failure durations and tool errors are accumulated into turn metadata.
 
 Tool approval is enforced in Convex:
 
-- `write_file` and `edit_file` apply ordinary workspace edits immediately and
-  record them in the turn checkpoint. Outside paths and `.git` metadata still
-  use the file path approval policy.
-- `shell` requires approval unless the command and referenced paths are
-  allowed. Safe-listed programs with mutating arguments (`find -delete`,
-  `sed -i`, sed exec/write scripts) are argument-gated back to approval.
-- Nothing hard-fails: `.git` access (detected by path checks and
-  command-reference checks, with match/exclusion flag arguments like
-  `-not -path` globs exempt) and non-read-only commands in plan mode always
-  surface an approval dialog instead, except that an explicit matching `.git` path grant covers `.git` access. Sub-agent sessions auto-deny those
-  requests.
-- The sidecar reports paths that are git-ignored or outside the workspace so
-  Convex can require approval for risky commands.
-- File mutation requests requiring path approval ask the sidecar for a simulated
-  `/workspace/preview-diff` result, then attach the diff to the tool part so
-  the UI shows the exact proposed change before approval.
+- Ordinary in-scope edits apply immediately and enter the turn checkpoint.
+  Outside paths and restricted metadata can require path approval. The review
+  can include a simulated diff before a file mutation runs.
+- Shell launches use the sandbox when available and apply policy to the mode,
+  working directory, and command. Path checks can flag restricted metadata,
+  ignored paths, and external paths. Host execution and explicit sandbox retries
+  have their own approval requirements. See [Shell Jobs](#shell-jobs).
 - An approval can be remembered at `patterns` or `paths` scope, writing into
   `sessionState.toolApprovals` through `appendApprovals` (which drops additions
   past the cap rather than failing an approval the user already gave);
-  agent-level `autoApprove` rules are merged in on top, and a sub-agent child
-  inherits a copy of its parent's approvals at spawn.
+  agent-level `autoApprove` rules are merged in on top. Child approvals can be
+  reviewed in the parent chat and relevant remembered grants apply to child work.
 - Agent `autoApprove.paths` and session path grants share permissions: exact
   files and directory descendants may be edited without approval. Shell command
   approval remains independent. Relative entries follow the bound workspace;
@@ -1978,10 +2015,10 @@ validators reject as object field names. Each tool can carry a user-authored
 `descriptionOverride`, which `mcpToolDescription` prefers over the server's own
 description.
 
-At stream time, enabled external tools are wrapped as AI SDK tools from the
-cached manifest entries. Tool names are prefixed with a slug of the server
-label through `mcpToolName`, which reduces collisions with builtin tools or
-other servers.
+Agents can select direct MCP tools or discover and call available targets
+through the broker. `mcp_protocol` lists and retrieves prompt templates and
+resources and reads server initialization details. Catalog refresh follows
+continuation pages and preserves the prior usable revision if refresh fails.
 
 External calls flow:
 
@@ -1995,9 +2032,11 @@ AI SDK tool call
       -> status/result polling, durable result storage, acknowledgement
 ```
 
-Only text content is returned to the model. MCP error results are converted
-into tool failures. Each invocation rechecks the live server/tool configuration
-and session mode; plan/read-only mode blocks tools explicitly opted out.
+Results retain text, supported media, content blocks, structured data, and
+metadata. Large results provide a bounded preview and a reference for
+`read_mcp_output`. Calls expose progress, cancellation, and distinct startup,
+inactivity, and absolute deadlines. Each invocation rechecks live server and
+tool selection and applies the configured plan/read-only policy.
 
 ## Workspace and Sidecar
 
@@ -2019,6 +2058,13 @@ Workspace context is derived from Convex session folders and personal agent
 homes. Convex actions authorize the user and session, then send the current
 filesystem context to the sidecar.
 
+The first folder source is the relative project base. Tools can address it
+with `workspace://`, an assigned personal home with `agent://`, or managed
+chat storage with `session://`. Shell commands can use the chat directory as
+their default when there is no project. Dedicated file writes participate in
+turn checkpoints. The changes summary shows net diffs and offers conflict-checked
+Revert and Reapply, including for files written by tracked background work.
+
 The sidecar workspace layer handles directory picking/listing, file index
 generation (preferring `git ls-files` with a glob fallback), file and
 directory mention resolution, safe line-windowed file reads, write/edit
@@ -2034,6 +2080,13 @@ The sidecar rejects unauthenticated operational requests. The sidecar does not h
 require a restart.
 
 ## Shell Jobs
+
+Supported commands run in an offline filesystem sandbox by default, with
+writes restricted to authorized roots and temporary storage. The backends are
+Bubblewrap on Linux, Seatbelt on macOS, and MXC or a qualified Docker fallback
+on Windows. An eligible failed command can request a host retry. The review
+can allow one attempt or remember a session grant by safe command prefix or
+exact command and shell. See the [sandbox guide](docs/sandbox.md).
 
 Shell execution has four consumers over one PTY-backed job registry
 (`packages/sidecar/src/shell`):
@@ -2114,12 +2167,11 @@ final reference is removed; abandoned staged uploads retain the existing
 24-hour cleanup policy. File size and preview MIME type come from Convex storage
 metadata rather than client claims.
 
-Text attachments are never expanded automatically into provider history.
-Their metadata tells the agent whether `read_attachment` is available and lets
-it page through UTF-8 byte ranges. Freshly attached images and other media are
-materialized for one logical response, including its tool steps and retries;
-later responses retain the durable metadata and can load the media again by
-reading or reattaching its reference. Image previews carry their own MIME type.
+Attachments enter provider history with metadata. The composer can embed
+eligible text, images, audio, and video for one logical response, subject to
+size, format, and provider limits. Later responses retain the metadata and can
+load content again through `read_attachment` or by reattaching the reference.
+Image previews carry their own MIME type.
 
 Text entries in the file strip open a line-numbered, monospace viewer for both
 composer drafts and stored message attachments. The browser streams at most the
@@ -2248,12 +2300,10 @@ code, prompt directives, user scripts, and custom CSS settings.
 
 ## Testing Shape
 
-Tests are Bun-based and focused around behavior rather than broad snapshots,
-organized as `tests/{ai,auth,chat,client,core,markdown,mcp,server}` —
-183 files, 1705 tests passing in the final refactor verification. Chromium
-also passes eight Playwright checks using production scrolling hooks and
-bundled evaluation workers. WebKit is configured in the same suite and CI,
-but could not launch locally because system libraries are missing. Coverage includes:
+The Bun suites live under `tests/features/<feature>` with a small shared smoke
+suite. Browser specs are opt-in and organized by feature. The
+[test guide](tests/README.md#ownership) maps suites to commands and describes
+the fixture, browser, and performance coverage. Representative areas include:
 
 - stream lifecycle: claim freshness, over-cap segment splitting, rollover,
   retry, resume, debounce, slow mode, and reasoning durations
@@ -2296,6 +2346,10 @@ but could not launch locally because system libraries are missing. Coverage incl
 - user shell: prefix parsing, model-facing blocks, the runner's window /
   heartbeat / reap lifecycle, and composer shell highlighting
 - MCP transport candidates and negotiation, including auth-failure short-circuit
+- tool composition, live tool selection, linked toolkits, and skill catalogs
+- plans and transcript review, child approvals, and turn checkpoint restoration
+- memory tools, recall and indexing, scheduled recurrence and run outcomes,
+  and notification delivery and actions
 - agent form value contracts (never `undefined`, `unset` completeness, the two
   save halves) and cmdk keyword-based command filtering
 
@@ -2315,8 +2369,9 @@ Current boundaries are clear:
 - `packages/core` holds shared contracts and runtime-neutral logic.
 - The sidecar owns local filesystem, shell, MCP transport, image, and
   workspace operations.
-- AI providers are accessed only from stream actions after model/provider
-  settings are resolved.
+- Provider actions resolve model and connection settings for agent streams,
+  title generation, and text rewording. Connection actions also support account
+  sign-in and model discovery.
 
 This separation lets the project support local coding workflows while keeping
 the realtime conversation state durable and queryable in Convex.

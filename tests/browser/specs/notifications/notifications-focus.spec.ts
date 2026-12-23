@@ -92,11 +92,11 @@ test('viewing a session suppresses all popup types but preserves pending inbox r
   await page.getByRole('button', { name: /Notifications/ }).click()
   const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
   await expect(
-    inbox.getByText('Approval needed', { exact: true }),
+    inbox.getByText('Ada needs your approval', { exact: true }),
   ).toBeVisible()
   await expect(inbox.getByText('Answer needed', { exact: true })).toBeVisible()
   await expect(
-    inbox.getByRole('button', { name: 'Allow', exact: true }),
+    inbox.getByRole('button', { name: /Review approval from Ada/ }),
   ).toBeEnabled()
 })
 
@@ -113,12 +113,12 @@ test('viewed requests do not crowd other sessions out of the popup stack', async
     page.getByRole('button', { name: 'Notifications, 4 unread', exact: true }),
   ).toBeVisible()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
-  await expect(page.locator('[data-sonner-toast]')).toContainText(
-    'Other session',
-  )
+  await expect(page.locator('[data-sonner-toast]').getByRole('button', {
+    name: 'Review approval from Ada in Other session',
+  })).toBeVisible()
 })
 
-test('entering a session hides existing popups and leaving restores only pending requests', async ({
+test('viewed notifications stay out of the popup stack after leaving or reloading', async ({
   page,
 }) => {
   await page.goto(otherSession)
@@ -131,10 +131,14 @@ test('entering a session hides existing popups and leaving restores only pending
     page.getByRole('button', { name: 'Notifications, 1 unread', exact: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'View other session' }).click()
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: 'Notifications, 1 unread', exact: true }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Notify file', exact: true }).click()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
-  await expect(page.locator('[data-sonner-toast]')).toContainText(
-    'Approval needed',
-  )
+  await expect(page.locator('[data-sonner-toast]')).toContainText('Ada needs your approval')
+  await expect(page.locator('[data-sonner-toast]')).not.toContainText('Start the local sidecar test server')
 })
 
 for (const state of ['unfocused', 'hidden']) {
@@ -209,7 +213,7 @@ test('marking ordinary activity read updates the badges and closes just its desk
   await expect(
     page
       .getByRole('tabpanel', { name: 'Unread', exact: true })
-      .getByRole('button', { name: 'Allow', exact: true }),
+      .getByRole('button', { name: /Review approval from Ada/ }),
   ).toBeEnabled()
 })
 
@@ -249,7 +253,9 @@ test('a matching focused session in another tab suppresses alerts without resolv
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
   await expect(viewing.locator('[data-sonner-toast]')).toHaveCount(0)
   await viewing.getByRole('button', { name: 'View other session' }).click()
+  await viewing.getByRole('button', { name: 'Notify file', exact: true }).click()
   await expect(viewing.locator('[data-sonner-toast]')).toHaveCount(1)
+  await expect(viewing.locator('[data-sonner-toast]')).not.toContainText('Start the local sidecar test server')
 })
 
 test('focus changes still hide and restore the stack without BroadcastChannel support', async ({

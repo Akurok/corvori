@@ -1,21 +1,25 @@
 import { GrowOnly, useGrowOnly } from '@/components/chat/messages/grow-only'
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
-import { act, useLayoutEffect } from 'react'
-import { type Root, createRoot } from 'react-dom/client'
+import { act, useLayoutEffect, useRef } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import { setupReactDom } from '~/tests/setup/dom'
 
 setupReactDom()
 
 let root: Root | undefined
 let height = 100
+let parentWidth = 200
 let controls: NonNullable<ReturnType<typeof useGrowOnly>>
 let resize: () => void
+let observed: Element[]
 let restoreMeasurements: () => void
 let restoreGlobals: () => void
 const frames = new Map<number, FrameRequestCallback>()
 
 beforeEach(() => {
   height = 100
+  parentWidth = 200
+  observed = []
   let frameId = 0
   const originals = {
     ResizeObserver: globalThis.ResizeObserver,
@@ -27,7 +31,9 @@ beforeEach(() => {
       constructor(callback: ResizeObserverCallback) {
         resize = () => callback([], this)
       }
-      observe() {}
+      observe(target: Element) {
+        observed.push(target)
+      }
       unobserve() {}
       disconnect() {}
     },
@@ -41,7 +47,10 @@ beforeEach(() => {
   const measurements = spyOn(
     HTMLElement.prototype,
     'getBoundingClientRect',
-  ).mockImplementation(() => new DOMRect(0, 0, 200, height))
+  ).mockImplementation(function(this: HTMLElement) {
+    const width = this.dataset.widthTarget ? parentWidth : 200
+    return new DOMRect(0, 0, width, height)
+  })
   restoreMeasurements = () => measurements.mockRestore()
 })
 
@@ -71,7 +80,7 @@ function render() {
       <GrowOnly>
         <Controls />
       </GrowOnly>,
-    ),
+    )
   )
   return container.firstElementChild as HTMLElement
 }
@@ -147,4 +156,38 @@ test('unmount cancels pending shrink completion', () => {
   act(() => root!.unmount())
   root = undefined
   expect(frames.size).toBe(0)
+})
+
+test('releases retained height when a parent widthRef expands', () => {
+  function Parent() {
+    const ref = useRef<HTMLDivElement>(null)
+    return (
+      <div ref={ref} data-width-target='true'>
+        <GrowOnly widthRef={ref}>
+          <Controls />
+        </GrowOnly>
+      </div>
+    )
+  }
+
+  const container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+  act(() => root!.render(<Parent />))
+
+  const parent = container.firstElementChild as HTMLElement
+  const row = parent.firstElementChild as HTMLElement
+  expect(observed).toContain(parent)
+
+  height = 48
+  act(() => resize())
+  expect(row.style.minHeight).toBe('48px')
+
+  parentWidth = 264
+  height = 24
+  act(() => resize())
+  flushFrame()
+  flushFrame()
+  flushFrame()
+  expect(row.style.minHeight).toBe('24px')
 })

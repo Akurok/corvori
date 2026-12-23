@@ -3,32 +3,21 @@ import { createUsableContext } from '@/hooks/context'
 import { useNotificationDelivery } from '@/hooks/notification-delivery'
 import { useNotificationPreferences } from '@/hooks/notification-preferences'
 import { useNotificationWorker } from '@/hooks/notification-worker'
-import {
-  type NotificationItem,
-  isPendingNotification,
-} from '@/lib/chat/notification-ui'
+import { isPendingNotification, notificationApprovalTarget, type NotificationItem } from '@/lib/chat/notification-ui'
 import { updateNotificationFavicon } from '@/lib/notification-favicon'
 import { pageIsFocused } from '@/lib/notification-presence'
-import { toast, toastError } from '@/lib/notifications'
+import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  type NotificationApprovalAction,
-  notificationPath,
-} from '@cv/core/notification-actions'
+import { type NotificationApprovalTarget, notificationPath } from '@cv/core/notification-actions'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'wouter'
 
 type NotificationContextValue = ReturnType<typeof useNotificationState>
-const [NotificationContext, useNotifications] =
-  createUsableContext<NotificationContextValue>('Notifications')
+const [NotificationContext, useNotifications] = createUsableContext<
+  NotificationContextValue
+>('Notifications')
 export { useNotifications }
 
 /** Returns the session IDs represented by unread activity or pending requests. */
@@ -50,18 +39,21 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   )
 }
 
+const EMPTY_NOTIFICATIONS: NotificationItem[] = []
+
 function useNotificationState() {
   const unreadResult = useQuery(api.notifications.list, { status: 'unread' })
-  const read = useQuery(api.notifications.list, { status: 'read' }) ?? []
+  const read = useQuery(api.notifications.list, { status: 'read' }) ?? EMPTY_NOTIFICATIONS
   const summary = useQuery(api.notifications.summary, {})
 
-  const pendingIds = summary?.pendingIds
+  const unviewedPendingIds = summary?.unviewedPendingIds
   const activeIds = useMemo(() => {
-    if (!pendingIds || !unreadResult) return undefined
-    return [...pendingIds, ...unreadResult.map((row) => row._id)]
-  }, [pendingIds, unreadResult])
-  const unreadCount =
-    summary && unreadResult ? summary.attentionCount + unreadResult.length : 0
+    if (!unviewedPendingIds || !unreadResult) return undefined
+    return [...unviewedPendingIds, ...unreadResult.map((row) => row._id)]
+  }, [unviewedPendingIds, unreadResult])
+  const unreadCount = summary && unreadResult
+    ? summary.attentionCount + unreadResult.length
+    : 0
 
   const pending = usePaginatedQuery(
     api.notifications.pendingPage,
@@ -93,20 +85,20 @@ function useNotificationState() {
 
   const markReadMutation = useMutation(api.notifications.markRead)
   const acknowledgeMutation = useMutation(api.notifications.acknowledge)
-  const respondMutation = useMutation(api.notifications.respondApproval)
   const markAllReadMutation = useMutation(api.notifications.markAllRead)
   const markSessionRead = useMutation(api.notifications.markSessionRead)
   const discard = useMutation(api.notifications.discardSession)
   const clearReadMutation = useMutation(api.notifications.clearRead)
 
   const openDestination = useCallback(
-    (sessionId: string, taskRunId?: string) => {
+    (sessionId: string, taskRunId?: string, approval?: NotificationApprovalTarget) => {
       setInboxOpen(false)
       const currentId = new URLSearchParams(location.search).get('id')
       navigate(
         notificationPath(
           sessionId,
           currentId === sessionId ? undefined : taskRunId,
+          approval,
         ),
       )
     },
@@ -117,10 +109,9 @@ function useNotificationState() {
   const markRead = useCallback(
     (notification: NotificationItem) => {
       if (isPendingNotification(notification)) return
-      const mutation =
-        notification.requestState === 'expired'
-          ? acknowledgeMutation
-          : markReadMutation
+      const mutation = notification.requestState === 'expired'
+        ? acknowledgeMutation
+        : markReadMutation
       void mutation({ notificationId: notification._id }).catch(toastError)
     },
     [acknowledgeMutation, markReadMutation],
@@ -128,7 +119,11 @@ function useNotificationState() {
 
   const openSession = useCallback(
     (notification: NotificationItem) => {
-      openDestination(notification.sessionId, notification.taskRunId)
+      openDestination(
+        notification.sessionId,
+        notification.taskRunId,
+        notificationApprovalTarget(notification),
+      )
       if (!notification.attention) markRead(notification)
     },
     [markRead, openDestination],
@@ -149,27 +144,6 @@ function useNotificationState() {
     [discard],
   )
 
-  const respondApproval = useCallback(
-    async (
-      notification: NotificationItem,
-      action: NotificationApprovalAction,
-    ) => {
-      try {
-        const status = await respondMutation({
-          notificationId: notification._id,
-          action,
-        })
-        if (status === 'stale') {
-          toast.info('This approval is no longer pending.')
-        }
-      } catch (error) {
-        toastError(error)
-        throw error
-      }
-    },
-    [respondMutation],
-  )
-
   useNotificationDelivery({
     unread: unreadResult,
     recent: summary?.recent,
@@ -178,7 +152,6 @@ function useNotificationState() {
     desktopEnabled: preferences.desktopEnabled,
     show,
     markRead,
-    respond: respondApproval,
     discardSession,
   })
 
@@ -206,31 +179,62 @@ function useNotificationState() {
     }
   }, [activeSessionId, markSessionRead])
 
-  return {
-    unread,
-    read,
-    unreadCount,
-    pendingCount: summary?.pendingCount ?? 0,
-    inboxOpen,
-    setInboxOpen,
-    inboxTab,
-    setInboxTab,
-    ...preferences,
-    openSession,
-    show,
-    markRead,
-    respondApproval,
-    markAllRead: () => {
-      void markAllReadMutation({}).catch(toastError)
-    },
-    clearRead: () => {
-      void clearReadMutation({}).catch(toastError)
-    },
-    canLoadMore:
-      pending.status === 'CanLoadMore' || expired.status === 'CanLoadMore',
-    loadMore: () => {
-      if (pending.status === 'CanLoadMore') pending.loadMore(25)
-      else if (expired.status === 'CanLoadMore') expired.loadMore(25)
-    },
-  }
+  const markAllRead = useCallback(() => {
+    void markAllReadMutation({}).catch(toastError)
+  }, [markAllReadMutation])
+
+  const clearRead = useCallback(() => {
+    void clearReadMutation({}).catch(toastError)
+  }, [clearReadMutation])
+
+  const pendingStatus = pending.status
+  const pendingLoadMore = pending.loadMore
+  const expiredStatus = expired.status
+  const expiredLoadMore = expired.loadMore
+  const canLoadMore = pendingStatus === 'CanLoadMore' || expiredStatus === 'CanLoadMore'
+
+  const loadMore = useCallback(() => {
+    if (pendingStatus === 'CanLoadMore') pendingLoadMore(25)
+    else if (expiredStatus === 'CanLoadMore') expiredLoadMore(25)
+  }, [pendingStatus, pendingLoadMore, expiredStatus, expiredLoadMore])
+
+  const pendingCount = summary?.pendingCount ?? 0
+
+  return useMemo(
+    () => ({
+      unread,
+      read,
+      unreadCount,
+      pendingCount,
+      inboxOpen,
+      setInboxOpen,
+      inboxTab,
+      setInboxTab,
+      ...preferences,
+      openSession,
+      show,
+      markRead,
+      markAllRead,
+      clearRead,
+      canLoadMore,
+      loadMore,
+    }),
+    [
+      unread,
+      read,
+      unreadCount,
+      pendingCount,
+      inboxOpen,
+      setInboxOpen,
+      inboxTab,
+      preferences,
+      openSession,
+      show,
+      markRead,
+      markAllRead,
+      clearRead,
+      canLoadMore,
+      loadMore,
+    ],
+  )
 }

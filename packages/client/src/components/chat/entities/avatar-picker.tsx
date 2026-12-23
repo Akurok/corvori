@@ -3,7 +3,7 @@ import { DropZone, type DropZoneHandle } from '@/components/ui/file-picker'
 import { useAvatarThumbnail } from '@/hooks/chat'
 import { cn } from '@/lib/utils'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import { RotateCcwIcon, XIcon } from 'lucide-react'
+import { RotateCcwIcon, XIcon } from '@/components/ui/icons'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type AvatarPickerProps = {

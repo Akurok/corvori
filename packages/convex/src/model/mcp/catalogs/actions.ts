@@ -224,47 +224,66 @@ export async function refreshSavedCatalog(
   return refreshCatalog(ctx, catalogId)
 }
 
+type ActiveRuntimeSummary = {
+  scope: McpRuntimeScope
+  initialization?: string
+  bootId?: string
+  generation?: string
+  serverId?: string
+}
+
 /** Reads notifications without touching a busy tool; actual refresh runs independently. */
 export async function refreshStaleCatalogs(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   serverIds?: string[],
+  preloadedRuntimes?: ActiveRuntimeSummary[],
 ) {
-  const runtimes = await ctx.runQuery(
-    internal.mcpCatalogs._activeRuntimes,
-    execution,
+  const runtimes = preloadedRuntimes
+    ?? (await ctx.runQuery(internal.mcpCatalogs._activeRuntimes, execution))
+  const targets = runtimes.filter(
+    (runtime): runtime is ActiveRuntimeSummary & { serverId: string } =>
+      Boolean(runtime.serverId)
+      && (!serverIds || serverIds.includes(runtime.serverId!)),
   )
-  for (const runtime of runtimes) {
-    if (!runtime.serverId) continue
-    if (serverIds && !serverIds.includes(runtime.serverId)) continue
-    try {
-      const response = await fetch(
-        new URL('/mcp-ext/status', sidecarUrl()),
-        sidecarRequest({
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scope: runtime.scope }),
-          signal: AbortSignal.timeout(2_000),
-        }),
-      )
-      const status = (await response.json()) as { catalogStale?: boolean }
-      if (response.ok && status?.catalogStale) {
-        await ctx.runMutation(internal.mcpCatalogs._beginActive, {
-          ...execution,
-          serverId: runtime.serverId as Id<'mcpServers'>,
-        })
-      }
-    } catch (error) {
-      await ctx
-        .runMutation(internal.mcpCatalogs._activeFailure, {
-          ...execution,
-          serverId: runtime.serverId as Id<'mcpServers'>,
-          error: error instanceof Error
-            ? error.message
-            : 'MCP catalog refresh unavailable',
-        })
-        .catch(() => {})
+  await Promise.all(
+    targets.map((runtime) => probeRuntimeCatalogStatus(ctx, execution, runtime)),
+  )
+  return runtimes
+}
+
+async function probeRuntimeCatalogStatus(
+  ctx: ActionCtx,
+  execution: StreamExecutionArgs,
+  runtime: ActiveRuntimeSummary & { serverId: string },
+) {
+  try {
+    const response = await fetch(
+      new URL('/mcp-ext/status', sidecarUrl()),
+      sidecarRequest({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: runtime.scope }),
+        signal: AbortSignal.timeout(2_000),
+      }),
+    )
+    const status = (await response.json()) as { catalogStale?: boolean }
+    if (response.ok && status?.catalogStale) {
+      await ctx.runMutation(internal.mcpCatalogs._beginActive, {
+        ...execution,
+        serverId: runtime.serverId as Id<'mcpServers'>,
+      })
     }
+  } catch (error) {
+    await ctx
+      .runMutation(internal.mcpCatalogs._activeFailure, {
+        ...execution,
+        serverId: runtime.serverId as Id<'mcpServers'>,
+        error: error instanceof Error
+          ? error.message
+          : 'MCP catalog refresh unavailable',
+      })
+      .catch(() => {})
   }
 }
 

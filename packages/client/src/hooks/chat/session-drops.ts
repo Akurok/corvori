@@ -1,10 +1,5 @@
 import type { SessionListItem } from '@/lib/chat'
-import {
-  type SessionDrop,
-  createSessionDrop,
-  projectSessionDrops,
-  sessionDropConfirmed,
-} from '@/lib/chat/session-drops'
+import { createSessionDrop, projectSessionDrops, type SessionDrop, sessionDropConfirmed } from '@/lib/chat/session-drops'
 import { api } from '@cv/convex/_generated/api'
 import type { FolderView } from '@cv/convex/model/session/types'
 import { useAction, useMutation } from 'convex/react'
@@ -27,8 +22,8 @@ export function useSessionDrops(
 
   async function dropSession(item: SessionListItem, target: string) {
     if (
-      inFlight.current.has(item._id) ||
-      pending.some((drop) => drop.item._id === item._id)
+      inFlight.current.has(item._id)
+      || pending.some((drop) => drop.item._id === item._id)
     ) {
       return
     }
@@ -55,13 +50,11 @@ export function useSessionDrops(
       }
       setDrops((current) =>
         current.map((drop) =>
-          drop.item._id === item._id ? { ...drop, settled: true } : drop,
-        ),
+          drop.item._id === item._id ? { ...drop, settled: true } : drop
+        )
       )
     } catch (error) {
-      setDrops((current) =>
-        current.filter((drop) => drop.item._id !== item._id),
-      )
+      setDrops((current) => current.filter((drop) => drop.item._id !== item._id))
       throw error
     } finally {
       inFlight.current.delete(item._id)
@@ -70,6 +63,7 @@ export function useSessionDrops(
 
   return {
     pages: projectSessionDrops(pages, pending),
+    pendingDrops: pending,
     pendingSessionIds: new Set(pending.map((drop) => drop.item._id)),
     dropSession,
   }

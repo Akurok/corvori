@@ -1,5 +1,5 @@
 /// <reference types="bun-types" />
-import { notificationBody } from '@/lib/chat/notification-ui'
+import { notificationBody, notificationRequestLabel, notificationTitle } from '@/lib/chat/notification-ui'
 import {
   notificationBadgeLabel,
   notificationDocumentTitle,
@@ -24,15 +24,21 @@ describe('notification presentation', () => {
   })
 
   test('uses the required approval and error copy', () => {
-    expect(
-      notificationBody({ ...item, kind: 'approval_required' } as never),
-    ).toBe('A concise answer')
-    expect(
-      notificationBody({
-        actorName: 'Ada',
-        kind: 'approval_required',
-      } as never),
-    ).toBe('Approval required')
+    const approval = {
+      ...item,
+      kind: 'approval_required',
+      requestState: 'pending',
+    }
+    const retry = {
+      ...approval,
+      approval: { description: 'Download **test page**', outsideSandbox: true },
+    }
+    expect(notificationBody(retry as never)).toBe('Download **test page**')
+    expect(notificationTitle(retry as never)).toBe('Ada needs your approval')
+    expect(notificationRequestLabel(retry as never)).toBeUndefined()
+    expect(notificationBody(approval as never)).toBeUndefined()
+    expect(notificationTitle(approval as never)).toBe('Ada needs your approval')
+    expect(notificationRequestLabel(approval as never)).toBeUndefined()
     expect(notificationBody({ ...item, kind: 'turn_error' } as never)).toBe(
       "Ada's turn ended with an error",
     )

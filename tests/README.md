@@ -39,6 +39,7 @@ live in `helpers/`, `setup/`, and `fixtures/`; browser fixtures stay in `browser
 
 | Suite           | Behavior                                                                 | Browser command              |
 | --------------- | ------------------------------------------------------------------------ | ---------------------------- |
+| `memories`      | Memory tools, recall, semantic search and embedding model lifecycle     | `test:browser memories`       |
 | `runtime`       | Streams, retries, history, tools, approvals, subagents, commands         | `test:browser runtime`       |
 | `toolkits`      | Manifest discovery, activation, credentials, linked context              | `test:browser toolkits`      |
 | `mcp`           | Protocol, transports, catalogs, brokers, durable operations              | `test:browser mcp`           |
@@ -50,6 +51,7 @@ live in `helpers/`, `setup/`, and `fixtures/`; browser fixtures stay in `browser
 | `task-scheduler` | Calendar recurrence, missed runs, session launch and run outcomes | — |
 | `notifications` | Delivery, queues, approvals, service worker                              | `test:browser notifications` |
 | `auth`          | Authentication, account security, origins, rate limits                   | `test:browser auth`          |
+| `desktop`       | Desktop connection policy and update consent, cancellation and ordering  | —                            |
 | `updates`       | Installation, upgrades, rollback, migration deployment, runtime bundling | —                            |
 | `ui`            | Shared primitives, scrolling, appearance, reusable forms                 | `test:browser ui`            |
 | `core`          | Shared path authorization, attachments, bounded reads, errors            | —                            |
@@ -79,6 +81,169 @@ checks remain useful when they exercise additional behavior. Keep them in the
 appropriate opt-in suite, using local fixtures instead of deployment credentials.
 The five existing REA conformance cases require `CORVORI_REA_ROOT` pointing to
 a local toolkit; otherwise they remain explicitly skipped.
+
+## Local memory models
+
+Run `bun --no-env-file scripts/memory/run.ts` with the launcher's Node 24
+runtime and both model bundles in `CHAT_DATA_DIR/models` (defaults to
+`.data/models`). Pass `--download` to explicitly fetch missing bundles,
+about 755 MB in total. The benchmark checks file integrity and CPU inference
+before comparing each pinned profile against labeled multilingual examples.
+Pass `--details` to print missed and unwanted automatic recalls, including
+the query, expected and delivered note IDs, and top similarity scores.
+The benchmark uses fixture notes and never reads the app's memory bank.
+Each model gets 888 scored cases, including 224 multilingual checks and
+664 automatic recall turns. The long-note check and timings are separate.
+
+### Multilingual checks
+
+The sidecar normalizes vectors and removes directions shared by translations
+of a generic question and by first-person phrasing. Both profiles use the
+same reference texts. The original 160 development cases cover residence,
+allergies, pets, music and birthdays. They reproduce the pinned threshold
+from the midpoint between the weakest correct hit and strongest unrelated
+hit. They select the score spread that maximizes hits in the top three,
+breaking ties by precision. The benchmark fails if these results drift,
+a required answer is missed or an unrelated query returns a match.
+
+The separate book and bicycle cases test same-language retrieval and both
+directions of translation with English. Each bank has four records including
+a close distractor. On a local Apple Silicon run with Node 24 and two CPU
+threads, both models found the target in all 32 cases and returned no hits
+for all 32 unrelated questions. Mean precision is the average fraction of
+returned results (up to three) that answer a relevant query.
+
+| Language | Relevant queries | Harrier precision | Granite 311M precision |
+| --- | ---: | ---: | ---: |
+| English | 2 | 100% | 75% |
+| Spanish | 6 | 100% | 100% |
+| Simplified Chinese | 6 | 100% | 80.6% |
+| Hindi | 6 | 100% | 100% |
+| Modern Standard Arabic | 6 | 91.7% | 75% |
+| Japanese | 6 | 100% | 91.7% |
+
+### Automatic recall
+
+The original [development](../scripts/memory/development.ts) and
+[evaluation](../scripts/memory/evaluation.ts) each have 36 distinct notes,
+136 distinct user messages and 192 scored turns. The two sets share no
+notes or messages. Each includes ten five-turn conversations. A broad
+question runs against a single bundled profile, the mixed bank and a bank
+with no direct facts about the user. Forty specific questions run with
+and without the answer. Other cases include indirect requests, references
+to the wrong person, topic changes and quotes that resemble personal
+questions.
+
+The baseline embeds each user message as written. It ranks the bank by
+cosine similarity, keeps ten candidates, applies the app's semantic filters,
+takes five, removes notes already seen in the chat and applies the live
+three-note and 2,000-character limits. It assumes the full chat fits in
+context. It does not simulate database latency, timeouts or the agent's reply.
+
+- A hit means at least one acceptable note reached the turn. Any direct
+  personal note counts for a broad question in a mixed bank.
+- A noisy answer is an answerable turn with any irrelevant note, even
+  alongside a correct result. A false recall is a turn with no relevant
+  notes that still received one. A noisy chat has either kind of error.
+- Each evaluation set has separate per-model regression limits for hits, noisy
+  answers, false recalls, total unwanted notes and noisy chats. These are
+  baselines on deliberately difficult cases. They do not predict how often
+  a live user will see errors.
+
+The offline search varies the minimum score and the allowed gap from the
+best result using development cases only. It preserves the multilingual
+development checks and rejects increases in any measured noise count.
+It checks the original and context sets independently before ranking eligible
+settings by combined hits, then by the fewest unwanted notes.
+A separate comparison lowers the threshold just enough to pass every
+single-note overview in development. Both comparisons report evaluation
+results without changing any app settings.
+
+The pinned profiles produced the following results on the original 192 evaluation
+turns. The last column uses only the 46 turns in the ten conversations
+where no new note was needed.
+
+| Model | Hits | Noisy answers | False recalls | Noisy chats | False recalls in chats |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Harrier q4 | 47/68 | 3/68 | 44/124 | 2/10 | 2/46 |
+| Granite 311M q8 | 43/68 | 11/68 | 34/124 | 1/10 | 1/46 |
+
+Both profiles missed all eight broad questions with a single bundled
+profile. The lower threshold raised hits on those eight to six for Harrier
+and seven for Granite, but also raised false recalls in the conversations
+to 36/46 and 44/46 respectively. Neither model found a better global cutoff
+and spread on the tested grid under the development constraints.
+
+### How context affects recall
+
+The [context development](../scripts/memory/contextDevelopment.ts) and
+[context evaluation](../scripts/memory/contextEvaluation.ts) sets each add
+140 turns, covering 12 facts, 8 distractor notes and four five-turn chats.
+Each full split now has 56 notes, 252 distinct messages and 332 turns.
+Development and evaluation share no notes or prompts.
+
+The same question appears alone, after a request to recall an earlier
+conversation, and after an instruction to work on the wording. Other
+turns ask about someone else, withdraw the question, add instructions
+after it, or remove the relevant fact from the bank. For a broad request
+with a concrete example, the target is the specific fact requested.
+These cases deliberately concentrate on confusing prompts. The false
+recall rate here does not estimate the rate in ordinary use.
+
+The [offline comparison](../scripts/memory/questionRetry.ts) tries at most
+one extra search when the full message returns no semantic matches. It
+finds the last question in a multi-sentence message. The stricter variant
+requires the question to be the final sentence and both searches to rank
+the same note first. It returns only that note if the question clears the
+usual threshold. Each variant replays the conversation with its own set
+of previously recalled notes. Neither variant runs in the app.
+
+Results on the 140 new evaluation turns follow. Extra searches count
+logical retries even when the benchmark reuses a cached embedding.
+
+| Model | Strategy | Hits | False recalls | Noisy answers | Extra searches |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Harrier | Whole message | 50/50 | 59/90 | 0 | 0 |
+| Harrier | Retry last question | 50/50 | 61/90 | 0 | 17 |
+| Harrier | Require final question and agreement | 50/50 | 61/90 | 0 | 8 |
+| Granite | Whole message | 47/50 | 55/90 | 5 | 0 |
+| Granite | Retry last question | 50/50 | 64/90 | 5 | 23 |
+| Granite | Require final question and agreement | 50/50 | 60/90 | 5 | 13 |
+
+Both variants recovered the favorite-food example in development.
+Neither improved the original evaluation results. Both increased false
+recalls in the new evaluation cases. For example, with the instrument
+note missing, Harrier returned a performance venue when asked which
+instrument the user plays.
+
+A separate sensitivity check lowered each model's cutoff to the pizza
+note's score on the full development prompt, rounded down to four decimal
+places. The spread stayed fixed. Across all 332 evaluation turns, the
+extra hits came with substantially more unwanted recalls.
+
+| Model | Cutoff | Hits | False recalls | False recalls in chats |
+| --- | ---: | ---: | ---: | ---: |
+| Harrier | 0.3511 | 97/118 | 103/214 | 6/64 |
+| Harrier | 0.3255 | 99/118 | 122/214 | 15/64 |
+| Granite | 0.5324 | 90/118 | 89/214 | 4/64 |
+| Granite | 0.3977 | 98/118 | 181/214 | 47/64 |
+
+### Runtime sample
+
+| CPU sample | Cold query | Warm query | Query during switch | Rebuilding this model |
+| --- | ---: | ---: | ---: | ---: |
+| Harrier q4 | 2,008 ms | 191 ms | 189 ms | 8.1 records/s |
+| Granite 311M q8 | 1,158 ms | 6 ms | 23 ms | 39.9 records/s |
+
+Cold queries include loading the encoder after bundle verification. Rebuild
+rates use 12 short notes with a concurrent query on the other model and
+exclude database and network overhead. The benchmark process peaked at
+about 1.8 GB of resident memory. Session disposal can leave memory allocated
+in the runtime. These are small synthetic samples and single-run timings.
+
+Both profiles retrieved the 3,975-character test note. Automatic recall
+uses the first 2,000 characters, so it omitted the fact at the end and
+left no space for a second note. The benchmark reports this separately.
 
 ## Sidebar performance
 

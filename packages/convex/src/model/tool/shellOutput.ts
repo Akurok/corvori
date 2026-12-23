@@ -1,14 +1,8 @@
-import * as ToolNames from '@cv/core/tool-names'
 import { stripTerminalCodes } from '@cv/core/shell/ansi'
 import type { ShellJobStatus } from '@cv/core/shell/job-protocol'
-import {
-  SHELL_TERM_TAIL_CHARS,
-  formatOutputPage,
-} from '@cv/core/shell/output-page'
-import type {
-  ShellModelToolOutput,
-  ShellToolOutput,
-} from '@cv/core/types/tools'
+import { formatOutputPage, SHELL_TERM_TAIL_CHARS } from '@cv/core/shell/output-page'
+import * as ToolNames from '@cv/core/tool-names'
+import type { ShellModelToolOutput, ShellToolOutput } from '@cv/core/types/tools'
 import type { Tool, ToolSet } from 'ai'
 
 import { type ShellJobResume } from './shellContracts'
@@ -31,10 +25,9 @@ export function shellToModelOutput({
     return { type: 'text', value: output }
   }
 
-  const value =
-    output.status === 'running'
-      ? `(command is still running, job ${output.jobNumber ?? output.jobId})`
-      : formatOutputPage(output)
+  const value = output.status === 'running'
+    ? `(command is still running, job ${output.jobNumber ?? output.jobId})`
+    : formatOutputPage(output)
 
   return { type: 'text', value }
 }
@@ -42,7 +35,10 @@ export function shellToModelOutput({
 /** Minimal tool mappers for convertToModelMessages without terminal scrollback. */
 export function shellHistoryTools(): ToolSet {
   const mapper = { toModelOutput: shellToModelOutput } as unknown as Tool
-  return { [ToolNames.SHELL_TOOL_NAME]: mapper, [ToolNames.SHELL_OUTPUT_TOOL_NAME]: mapper }
+  return {
+    [ToolNames.SHELL_TOOL_NAME]: mapper,
+    [ToolNames.SHELL_OUTPUT_TOOL_NAME]: mapper,
+  }
 }
 
 export function runningPart(jobId: string, state: WatchState): ShellToolOutput {
@@ -112,17 +108,21 @@ export function finalOutput(
   status: ShellJobStatus,
   exitCode: number | null,
   output: TermOutputAccumulator,
+  sandboxed?: true,
 ): ShellToolOutput {
   const lines = [output.toText().trimEnd()]
 
   if (status === 'killed') lines.push('(command was killed)')
-  if (exitCode !== null && exitCode !== 0) lines.push(`(exit code ${exitCode})`)
+  if (!sandboxed && exitCode !== null && exitCode !== 0) {
+    lines.push(`(exit code ${exitCode})`)
+  }
 
   return {
     jobId,
     status,
     exitCode,
     text: lines.filter(Boolean).join('\n') || '(no output)',
+    ...(sandboxed && { sandboxed }),
     term: output.term,
     termOffset: output.termOffset,
   }
@@ -151,7 +151,8 @@ export function lostOutput(
     jobId,
     status: 'lost',
     exitCode: null,
-    text: `Job ${jobId} was not found. The local server may have restarted; rerun the command if its result is still needed.`,
+    text:
+      `Job ${jobId} was not found. The local server may have restarted; rerun the command if its result is still needed.`,
     term: output.term,
     termOffset: output.termOffset,
   }

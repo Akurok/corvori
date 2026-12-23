@@ -1,3 +1,4 @@
+import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import { codeEditorVariants } from '@/components/ui/code-editor'
 import { EditorScrollArea } from '@/components/ui/editor-scroll-area'
 import {
@@ -6,21 +7,19 @@ import {
 } from '@/components/ui/fullscreen-editor'
 import { useCodeCompletion } from '@/hooks/code-completion'
 import { useEditorBaseline } from '@/hooks/editor-baseline'
-import { handleSelectAllDelete } from '@/lib/editor-clear'
 import { InterpreterHighlight } from '@/lib/tiptap/decorations'
 import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
 import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
 import type { EditorDocumentHandle } from '@/lib/tiptap/handle'
-import { editorKit } from '@/lib/tiptap/kit'
-import { pasteTextLines } from '@/lib/tiptap/paste'
+import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
 import {
   parseEditorMarkdown,
+  readMarkdownDocument,
   serializeDocumentToMarkdown,
 } from '@/lib/tiptap/serialize'
 import { cn } from '@/lib/utils'
 import type { JSONContent } from '@tiptap/core'
 import { useEditor } from '@tiptap/react'
-import type { Editor } from '@tiptap/react'
 import { useEffect, useImperativeHandle, useRef } from 'react'
 
 import {
@@ -66,19 +65,17 @@ export function PromptContentEditor({
   ref,
 }: PromptContentEditorProps) {
   const onChangeRef = useRef(onChange)
-  const editorRef = useRef<Editor | null>(null)
   const baseline = useEditorBaseline(onBaseline)
   useEffect(() => {
     onChangeRef.current = onChange
   })
 
   const editor = useEditor({
-    extensions: [
-      ...editorKit({ placeholder, debounce: 60 }),
-      SnippetStops,
-      InterpreterInput,
-      InterpreterHighlight,
-    ],
+    extensions: editorKit({
+      placeholder,
+      debounce: 60,
+      extraExtensions: [SnippetStops, InterpreterInput, InterpreterHighlight],
+    }),
     content: doc ?? value,
     contentType: 'markdown',
     immediatelyRender: false,
@@ -92,33 +89,27 @@ export function PromptContentEditor({
     onUpdate({ editor: e }) {
       onChangeRef.current(serializeDocumentToMarkdown(e))
     },
-    editorProps: {
+    editorProps: markdownEditorProps({
       attributes: {
-        'data-slot': 'editor',
         role: 'textbox',
         'aria-multiline': 'true',
         ...(labelledBy && { 'aria-labelledby': labelledBy }),
         ...(required && { 'aria-required': 'true' }),
         class: cn('min-h-full', className),
       },
-      handleKeyDown: handleSelectAllDelete,
-      handlePaste: (_view, event) =>
-        editorRef.current ? pasteTextLines(editorRef.current, event) : false,
-    },
+    }),
   })
 
-  useEffect(() => {
-    editorRef.current = editor
-  }, [editor])
-
-  useImperativeHandle(ref, () => ({ read: () => editor?.getJSON() }), [editor])
+  useImperativeHandle(ref, () => ({
+    read: () => editor ? readMarkdownDocument(editor).toJSON() : undefined,
+  }), [editor])
 
   // A document that arrives after the editor did, restored into it
   const opened = useRef(doc)
   useEffect(() => {
     if (!editor || !doc || opened.current === doc) return
     opened.current = doc
-    editor.commands.setContent(doc, { emitUpdate: false })
+    editor.commands.setContent(normalizeParagraphLines(doc), { emitUpdate: false })
   }, [editor, doc])
 
   // Resync when the value changes from outside while unfocused

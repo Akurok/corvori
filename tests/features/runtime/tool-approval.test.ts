@@ -1,15 +1,12 @@
 /// <reference types="bun-types" />
-import { approveTool, patchToolApproval } from '@cv/convex/model/chat'
+import { patchToolApproval } from '@cv/convex/model/chat'
 import { getEnabledTools } from '@cv/convex/model/tool/build'
 import { resolveToolManifest } from '@cv/convex/model/tool/manifest'
-import {
-  hasPendingToolApprovals,
-  isPendingToolApproval,
-} from '@cv/core/utils/tool-parts'
+import { hasPendingToolApprovals, isPendingToolApproval } from '@cv/core/utils/tool-parts'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { startPathSidecar } from '~/tests/helpers/path-sidecar'
 
-describe('.git access requires approval without explicit path grants', () => {
+describe('.git write approvals', () => {
   let sidecar: Awaited<ReturnType<typeof startPathSidecar>>
   beforeAll(async () => {
     sidecar = await startPathSidecar()
@@ -39,23 +36,25 @@ describe('.git access requires approval without explicit path grants', () => {
       null,
     )
 
-  test('shell commands referencing .git request approval without a path grant', async () => {
+  test('shell review only prompts for directly targeted sensitive files', async () => {
     const tools = await getTools()
     const needsApproval = tools.shell.needsApproval as (
       input: unknown,
     ) => Promise<boolean>
 
-    expect(await needsApproval({ cmd: 'cat .git/config' })).toBe(true)
+    expect(await needsApproval({ cmd: 'cat .git/config' })).toBe(false)
+    expect(await needsApproval({ cmd: 'cat fixture.key' })).toBe(true)
   })
 
-  test('file tools gate .git paths even when auto-approved', async () => {
+  test('file tools gate .git edits even when auto-approved', async () => {
     const tools = await getTools()
     const needsApproval = (name: string, path: string) =>
       (tools[name]!.needsApproval as (input: unknown) => Promise<boolean>)({
         path,
       })
 
-    for (const name of ['read_file', 'write_file', 'edit_file']) {
+    expect(await needsApproval('read_file', '.git/hooks/pre-commit')).toBe(false)
+    for (const name of ['write_file', 'edit_file']) {
       expect(await needsApproval(name, '.git/hooks/pre-commit')).toBe(true)
       expect(await needsApproval(name, 'src/index.ts')).toBe(false)
     }
@@ -114,7 +113,7 @@ describe('tool approval patching', () => {
       patchToolApproval([null, 0, part], {
         toolCallId: 'call-1',
         approved: true,
-      }),
+      })
     ).toThrow('Tool approval not found')
   })
 
@@ -186,106 +185,6 @@ describe('tool approval patching', () => {
         { type: 'tool-shell', state: 'approval-responded' },
       ]),
     ).toBe(false)
-  })
-})
-
-describe('plan approval timing', () => {
-  test('approves the plan and exits plan mode before resuming the stream', async () => {
-    const events: Array<{ id: string; patch: Record<string, unknown> }> = []
-    const docs = new Map<string, Record<string, unknown>>([
-      ['session_1', { _id: 'session_1', mode: 'plan' }],
-      ['agent_1', { _id: 'agent_1', tools: ['plan'] }],
-      ['user_1', { _id: 'user_1', role: 'admin' }],
-      [
-        'stream_1',
-        {
-          _id: 'stream_1',
-          sessionId: 'session_1',
-          agentId: 'agent_1',
-          invokedBy: 'user_1',
-          leaseExpiresAt: Date.now() + 10_000,
-          command: { kind: 'invoke', mode: 'plan' },
-          state: {
-            phase: 'awaiting_approval',
-            processingMessageId: 'message_1',
-            processingContentId: 'content_1',
-          },
-        },
-      ],
-      ['message_1', { _id: 'message_1' }],
-      [
-        'content_1',
-        {
-          _id: 'content_1',
-          segmentIndex: 0,
-          parts: [
-            {
-              type: 'tool-exit_plan_mode',
-              toolCallId: 'call_1',
-              state: 'approval-requested',
-              input: {},
-              approval: { id: 'approval_1' },
-            },
-          ],
-        },
-      ],
-      ['plan_1', { _id: 'plan_1', status: 'draft', content: '# Plan' }],
-    ])
-    const membership = {
-      _id: 'membership_1',
-      sessionId: 'session_1',
-      userId: 'user_1',
-      role: 'owner',
-    }
-    const ctx = {
-      role: 'admin',
-      userId: 'user_1',
-      db: {
-        get: async (id: string) => docs.get(id) ?? null,
-        patch: async (id: string, patch: Record<string, unknown>) => {
-          events.push({ id, patch })
-          Object.assign(docs.get(id) ?? {}, patch)
-        },
-        query: (table: string) => ({
-          withIndex: () => ({
-            collect: async () => [],
-            unique: async () =>
-              table === 'userSessions'
-                ? membership
-                : table === 'plans'
-                  ? docs.get('plan_1')
-                  : null,
-            first: async () =>
-              table === 'streams' ? docs.get('stream_1') : null,
-          }),
-        }),
-      },
-      scheduler: {
-        runAfter: async () => 'job_1',
-      },
-    } as never
-
-    await approveTool(ctx, {
-      sessionId: 'session_1' as never,
-      toolCallId: 'call_1',
-      approved: true,
-    })
-
-    const planApproved = events.findIndex(
-      ({ id, patch }) => id === 'plan_1' && patch.status === 'approved',
-    )
-    const modeChanged = events.findIndex(
-      ({ id, patch }) => id === 'session_1' && 'mode' in patch,
-    )
-    const resumed = events.findIndex(
-      ({ id, patch }) =>
-        id === 'stream_1' &&
-        (patch.state as { phase?: string })?.phase === 'pending',
-    )
-
-    expect(planApproved).toBeGreaterThanOrEqual(0)
-    expect(modeChanged).toBeGreaterThan(planApproved)
-    expect(resumed).toBeGreaterThan(modeChanged)
   })
 })
 

@@ -9,7 +9,7 @@ import type { MessageRecord } from '@/lib/chat'
 import { toastError } from '@/lib/notifications'
 import { presenceText } from '@cv/core/presence'
 import type { UIMessage } from 'ai'
-import { LogInIcon, LogOutIcon, Trash2Icon } from 'lucide-react'
+import { LogInIcon, LogOutIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import { useState } from 'react'
 
 import { ContextDivider } from './context-divider'

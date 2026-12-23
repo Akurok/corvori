@@ -17,8 +17,6 @@ function model() {
   const calls = [
     ['mcp_protocol', { server: 'Local', method: 'get_server_info' }],
     ['independent', {}],
-    ['call_mcp_tool', { tool: 'tool_000', arguments: {} }],
-    ['local_status', {}],
   ] as const
   return new MockLanguageModelV4({
     doStream: async () => ({
@@ -53,16 +51,17 @@ function model() {
   })
 }
 
-test.each(['lost', 'disconnected'])(
-  '%s MCP runtimes fail individual calls without interrupting the provider step or dispatching',
-  async (state) => {
+test(
+  'loss opens a fresh MCP connection without dispatching the affected call or interrupting the provider step',
+  async () => {
     const f = (active = await mcpCatalogBackend())
     await f.publish()
     await f.target('tool_000')
     await setApprovalMode(f.ctx, f.sessionId, 'unrestricted')
     const runtime = f.rows('mcpRuntimes')[0]
+    const previousKey = runtime.key
     await f.db.patch(runtime._id, {
-      state,
+      state: 'lost',
       reason: 'Sidecar restarted during the previous turn',
     })
     await f.sidecar.registry.disconnect(f.status.scope)
@@ -102,6 +101,7 @@ test.each(['lost', 'disconnected'])(
       agent: {},
       evalResult: {},
       requestLog: {},
+      clipWarnings: [],
       tools,
       messages: [{ role: 'user', content: 'Check the session and continue.' }],
       resolved: { languageModel: model() },
@@ -114,11 +114,7 @@ test.each(['lost', 'disconnected'])(
       Date.now() + 60_000,
     )
     expect(result.shouldContinue).toBe(true)
-    expect(result.hasOutput.toolErrors.sort()).toEqual([
-      'call_mcp_tool',
-      'local_status',
-      'mcp_protocol',
-    ])
+    expect(result.hasOutput.toolErrors).toEqual(['mcp_protocol'])
     expect(independent).toHaveBeenCalledTimes(1)
     const parts = (await f.db.get(f.contentId))?.parts
     expect(parts).toEqual(
@@ -130,22 +126,14 @@ test.each(['lost', 'disconnected'])(
         }),
       ]),
     )
-    for (const name of ['call_mcp_tool', 'local_status', 'mcp_protocol']) {
-      expect(parts).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            type: `tool-${name}`,
-            state: 'output-error',
-            errorText: expect.stringContaining(
-              'Sidecar restarted during the previous turn',
-            ),
-          }),
-        ]),
-      )
-    }
+    expect(parts).toContainEqual(expect.objectContaining({
+      type: 'tool-mcp_protocol',
+      state: 'output-error',
+      errorText: expect.stringContaining('previous server state'),
+    }))
     expect(f.rows('mcpOperations')).toHaveLength(0)
-    expect(f.sidecar.registry.list()).toHaveLength(0)
-    expect(f.rows('mcpRuntimes')[0].key).toBe(runtime.key)
+    expect(f.sidecar.registry.list()).toHaveLength(1)
+    expect(f.rows('mcpRuntimes')[0].key).not.toBe(previousKey)
   },
   15_000,
 )

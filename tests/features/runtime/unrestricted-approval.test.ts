@@ -1,10 +1,6 @@
 /// <reference types="bun-types" />
 import type { WorkspaceToolContext } from '@cv/convex/model/tool/context'
-import {
-  createEditFileTool,
-  createReadFileTool,
-  createWriteFileTool,
-} from '@cv/convex/model/tool/files'
+import { createEditFileTool, createReadFileTool, createWriteFileTool } from '@cv/convex/model/tool/files'
 import { filesystemWorkspace } from '@cv/convex/model/tool/sessionFilesystem'
 import { createShellTool } from '@cv/convex/model/tool/shellTools'
 import { withAgentHome } from '@cv/core/workspace/personal'
@@ -21,12 +17,13 @@ const context = {
     sources: [{ id: 'fixture', path: '/fixture', label: 'Fixture' }],
   },
   approvals: async () => ({ mode: 'unrestricted' as const }),
-  isPlanMode: async () => true,
+  isPlanMode: async () => false,
 } as WorkspaceToolContext
 
 type ApprovalTool = {
   needsApproval?:
-    boolean | ((input: never, options: never) => boolean | PromiseLike<boolean>)
+    | boolean
+    | ((input: never, options: never) => boolean | PromiseLike<boolean>)
 }
 
 async function asksForApproval(tool: unknown, input: unknown) {

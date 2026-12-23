@@ -11,6 +11,7 @@ function mount() {
   scroll.appendChild(pre)
   document.body.appendChild(scroll)
   return {
+    scroll,
     pre,
     terminal: createTextTerminal({ scroll: () => scroll, lines: () => pre }),
     lines: () => [...pre.children].map((line) => line.textContent),
@@ -98,5 +99,26 @@ describe('createTextTerminal', () => {
 
     expect(lines()).toEqual(['plain'])
     expect(pre.querySelectorAll('span')).toHaveLength(0)
+  })
+
+  test('starts replayed output at the top and follows pinned live writes', () => {
+    const { scroll, pre, terminal } = mount()
+    Object.defineProperty(scroll, 'clientHeight', { value: 100 })
+    Object.defineProperty(scroll, 'scrollHeight', {
+      get: () => pre.children.length * 100,
+    })
+
+    scroll.scrollTop = 40
+    terminal.replay('first\nsecond\n')
+    expect(scroll.scrollTop).toBe(0)
+
+    // Unpinned at the top: live writes stay at the top.
+    terminal.write('third\n')
+    expect(scroll.scrollTop).toBe(0)
+
+    // Pinned at the bottom: live writes follow the new bottom.
+    scroll.scrollTop = scroll.scrollHeight - scroll.clientHeight
+    terminal.write('fourth\n')
+    expect(scroll.scrollTop).toBe(scroll.scrollHeight)
   })
 })

@@ -11,8 +11,7 @@ export async function pumpShellJobStream(
   stream: ShellJobStream,
   maxBytes?: number,
 ) {
-  const { initial, status, exitCode, background, waiting, registered, events } =
-    stream
+  const { initial, status, exitCode, background, waiting, registered, events } = stream
   let aborted = false
   let sent = 0
   sse.onAbort(() => {
@@ -34,7 +33,7 @@ export async function pumpShellJobStream(
     if (!registered || status !== 'running') {
       await sse.writeSSE({
         event: 'end',
-        data: JSON.stringify({ status, exitCode }),
+        data: JSON.stringify({ status, exitCode, ...stream.diagnostics }),
       })
       return
     }
@@ -47,31 +46,87 @@ export async function pumpShellJobStream(
     })
 
     let pending = events.next()
-    while (!aborted && !budgetSpent()) {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const ping = new Promise<typeof PING>((resolve) => {
-        timer = setTimeout(() => resolve(PING), PING_MS)
-      })
-      let result: IteratorResult<ShellStreamEvent> | typeof PING
-      try {
-        result = await Promise.race([pending, ping])
-      } finally {
-        clearTimeout(timer)
+    const pinger = createIdlePinger(() => aborted)
+    try {
+      while (!aborted && !budgetSpent()) {
+        const result = await pinger.race(pending)
+        if (result === PING) {
+          await sse.write(': ping\n\n')
+          continue
+        }
+        if (result.done) break
+        pending = events.next()
+        pinger.touch()
+        const { open, bytes } = await writeEvent(sse, result.value)
+        sent += bytes
+        if (!open) break
       }
-
-      if (result === PING) {
-        await sse.write(': ping\n\n')
-        continue
-      }
-      if (result.done) break
-      pending = events.next()
-      const { open, bytes } = await writeEvent(sse, result.value)
-      sent += bytes
-      if (!open) break
+    } finally {
+      pinger.dispose()
     }
   } finally {
     stream.unsubscribe()
     await events.return?.(undefined).catch(() => {})
+  }
+}
+
+/** Reuses a single idle timer across events instead of allocating one per chunk. */
+function createIdlePinger(isAborted: () => boolean) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let nextPingAt = Date.now() + PING_MS
+  let onPing: (() => void) | undefined
+
+  const schedule = () => {
+    if (timer) return
+    const delay = Math.max(1, nextPingAt - Date.now())
+    timer = setTimeout(() => {
+      timer = undefined
+      if (isAborted()) return
+      if (Date.now() < nextPingAt) {
+        schedule()
+        return
+      }
+      nextPingAt = Date.now() + PING_MS
+      onPing?.()
+    }, delay)
+    timer.unref?.()
+  }
+
+  return {
+    touch() {
+      nextPingAt = Date.now() + PING_MS
+    },
+    race<T>(pending: Promise<T>): Promise<T | typeof PING> {
+      schedule()
+      return new Promise<T | typeof PING>((resolve, reject) => {
+        let settled = false
+        onPing = () => {
+          if (settled) return
+          settled = true
+          onPing = undefined
+          resolve(PING)
+        }
+        pending.then(
+          (value) => {
+            if (settled) return
+            settled = true
+            onPing = undefined
+            resolve(value)
+          },
+          (error) => {
+            if (settled) return
+            settled = true
+            onPing = undefined
+            reject(error)
+          },
+        )
+      })
+    },
+    dispose() {
+      clearTimeout(timer)
+      timer = undefined
+      onPing = undefined
+    },
   }
 }
 
@@ -105,9 +160,10 @@ async function writeEvent(
     return { open: true, bytes: 0 }
   }
 
+  const { type: _type, ...end } = ev
   await sse.writeSSE({
     event: 'end',
-    data: JSON.stringify({ status: ev.status, exitCode: ev.exitCode }),
+    data: JSON.stringify(end),
   })
   return { open: false, bytes: 0 }
 }

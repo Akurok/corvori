@@ -13,7 +13,7 @@ import {
   PauseIcon,
   PencilIcon,
   PlayIcon,
-} from 'lucide-react'
+} from '@/components/ui/icons'
 import { type RefObject, useRef, useState } from 'react'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 

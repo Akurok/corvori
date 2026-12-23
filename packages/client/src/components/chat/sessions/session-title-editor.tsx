@@ -1,5 +1,5 @@
 import { Dialog, Input, RippleButton } from '@/components/ui'
-import { Loader2Icon, SparklesIcon } from 'lucide-react'
+import { LoaderCircleIcon as Loader2Icon, SparklesIcon } from '@/components/ui/icons'
 import { useEffect, useRef, useState } from 'react'
 
 interface RenameDialogProps {

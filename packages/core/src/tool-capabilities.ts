@@ -38,11 +38,25 @@ export const TOOL_CAPABILITIES = [
     tools: [ToolNames.COPY_ATTACHMENT_TOOL_NAME, ToolNames.ATTACH_FILE_TOOL_NAME],
   },
   {
+    name: ToolNames.SEARCH_MEMORIES_TOOL_NAME,
+    label: 'Search memories',
+    description: 'Look up memories from past interactions.',
+    category: 'memory',
+    tools: [ToolNames.SEARCH_MEMORIES_TOOL_NAME],
+  },
+  {
+    name: ToolNames.UPDATE_MEMORY_TOOL_NAME,
+    label: 'Update memory',
+    description: 'Save, correct, or forget a memory.',
+    category: 'memory',
+    tools: [ToolNames.UPDATE_MEMORY_TOOL_NAME],
+  },
+  {
     name: ToolNames.TASK_TOOL_NAME,
     label: 'Delegate tasks',
-    description: 'Delegate work to subagents.',
+    description: 'Launch and message subagents.',
     category: 'collaboration',
-    tools: [ToolNames.TASK_TOOL_NAME],
+    tools: [ToolNames.TASK_TOOL_NAME, ToolNames.SEND_MESSAGE_TOOL_NAME],
   },
   {
     name: ToolNames.YIELD_TOOL_NAME,
@@ -96,13 +110,11 @@ export const TOOL_CAPABILITIES = [
   {
     name: 'plan',
     label: 'Planning',
-    description: 'Write plans and enter or leave plan mode.',
+    description: 'Write and edit plans while plan mode is active.',
     category: 'planning',
     tools: [
       ToolNames.WRITE_PLAN_TOOL_NAME,
       ToolNames.EDIT_PLAN_TOOL_NAME,
-      ToolNames.ENTER_PLAN_MODE_TOOL_NAME,
-      ToolNames.EXIT_PLAN_MODE_TOOL_NAME,
     ],
     requiresAdmin: true,
   },

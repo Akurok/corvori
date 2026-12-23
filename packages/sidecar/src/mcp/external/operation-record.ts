@@ -23,11 +23,27 @@ export function operationFingerprint(input: OperationStart) {
     .digest('hex')
 }
 
+/** Compares two MCP runtime scopes field-by-field without JSON serialization. */
+export function sameRuntimeScope(
+  left: McpRuntimeScope,
+  right: McpRuntimeScope,
+): boolean {
+  return (
+    left.key === right.key
+    && left.ownerId === right.ownerId
+    && left.sessionId === right.sessionId
+    && left.agentId === right.agentId
+    && left.serverId === right.serverId
+    && left.revision === right.revision
+    && left.epoch === right.epoch
+  )
+}
+
 export function assertOperationScope(
   record: OperationRecord,
   scope: McpRuntimeScope,
 ) {
-  if (JSON.stringify(record.scope) !== JSON.stringify(scope)) {
+  if (!sameRuntimeScope(record.scope, scope)) {
     throw new Error('MCP operation scope mismatch')
   }
 }
@@ -37,9 +53,10 @@ export function operationView(record: OperationRecord): McpOperationStatus {
     scope: _scope,
     fingerprint: _fingerprint,
     updatedAt: _updatedAt,
+    progress,
     ...status
   } = record
-  return structuredClone(status)
+  return progress ? { ...status, progress: { ...progress } } : { ...status }
 }
 
 /** Bounds transport diagnostics and marks shortened output explicitly. */

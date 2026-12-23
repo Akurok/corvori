@@ -21,7 +21,7 @@ const task = (name: string) => ({
   type: 'tool-task',
   toolCallId: name,
   state: 'input-available',
-  input: { agent_name: name, prompt: 'Inspect the code' },
+  input: { agent_name: name, title: 'Inspect code', prompt: 'Inspect the code' },
 })
 
 function setup(

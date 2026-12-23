@@ -1,8 +1,48 @@
-import type { Id } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import { expireStream } from '../stream/expiry'
 import { getSessionWithWorkspace } from './folderContext'
+
+export type SessionAccess = Pick<Doc<'sessionMembers'>, 'sessionId' | 'userId' | 'role'>
+
+type NewUserSession = Omit<Doc<'userSessions'>, '_id' | '_creationTime'>
+
+/** Inserts a user's listing row alongside its cold authorization record. */
+export async function grantMembership(
+  ctx: MutationCtx,
+  fields: NewUserSession,
+) {
+  const id = await ctx.db.insert('userSessions', fields)
+  await ctx.db.insert('sessionMembers', {
+    sessionId: fields.sessionId,
+    userId: fields.userId,
+    role: fields.role,
+  })
+  return id
+}
+
+/** Deletes a user's listing row and its cold authorization record. */
+export async function revokeMembership(
+  ctx: MutationCtx,
+  membership: Pick<Doc<'userSessions'>, '_id' | 'sessionId' | 'userId'>,
+) {
+  const access = await getColdAccess(ctx, membership.sessionId, membership.userId)
+  await ctx.db.delete(membership._id)
+  if (access) await ctx.db.delete(access._id)
+}
+
+function getColdAccess(
+  ctx: QueryCtx | MutationCtx,
+  sessionId: Id<'sessions'>,
+  userId: Id<'users'>,
+) {
+  return ctx.db
+    .query('sessionMembers')
+    .withIndex('by_sessionId_userId',
+      (q) => q.eq('sessionId', sessionId).eq('userId', userId))
+    .unique()
+}
 
 export async function getMembership(
   ctx: QueryCtx | MutationCtx,
@@ -11,10 +51,45 @@ export async function getMembership(
 ) {
   return ctx.db
     .query('userSessions')
-    .withIndex('by_sessionId_userId', (q) =>
-      q.eq('sessionId', sessionId).eq('userId', userId),
-    )
+    .withIndex('by_sessionId_userId',
+      (q) => q.eq('sessionId', sessionId).eq('userId', userId))
     .unique()
+}
+
+/**
+ * Checks session access without reading `sessions`, ancestor folders, or
+ * hot `userSessions` activity fields when a cold `sessionMembers` row exists.
+ */
+export async function getAccess(
+  ctx: QueryCtx | MutationCtx,
+  sessionId: Id<'sessions'>,
+  userId: Id<'users'>,
+): Promise<SessionAccess | null> {
+  const access = await getColdAccess(ctx, sessionId, userId)
+  if (access) return access
+  return getMembership(ctx, sessionId, userId)
+}
+
+/** Requires session membership via the cold access path. */
+export async function requireAccess(
+  ctx: QueryCtx | MutationCtx,
+  sessionId: Id<'sessions'>,
+  userId: Id<'users'>,
+): Promise<SessionAccess> {
+  const access = await getAccess(ctx, sessionId, userId)
+  if (!access) error('Not found', 404)
+  return access
+}
+
+/** Requires session ownership via the cold access path. */
+export async function requireOwnerAccess(
+  ctx: QueryCtx | MutationCtx,
+  sessionId: Id<'sessions'>,
+  userId: Id<'users'>,
+): Promise<SessionAccess> {
+  const access = await requireAccess(ctx, sessionId, userId)
+  if (access.role !== 'owner') error('Forbidden', 403)
+  return access
 }
 
 /** Counts session participants, split by kind. */
@@ -104,7 +179,8 @@ export async function requireNonBlockingStream(
   sessionId: Id<'sessions'>,
 ) {
   const stream = await getActiveStream(ctx, sessionId)
-  if (stream?.command.kind === 'compact')
+  if (stream?.command.kind === 'compact') {
     error('Session is locked by a blocking operation', 409)
+  }
   return stream
 }

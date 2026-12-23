@@ -1,4 +1,4 @@
-import { BellOffIcon, PlayIcon } from 'lucide-react'
+import { BellOffIcon, PlayIcon } from '@/components/ui/icons'
 import { useRef } from 'react'
 
 import { ContextMenu, SendButton as SendButtonPrimitive, T } from '../../ui'

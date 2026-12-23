@@ -33,22 +33,20 @@ export function SessionRequestLogSection() {
   )
   const snapshot = useRequestLogSnapshot(logUrls, open)
   const logUrl = normalizeBrowserUrl(snapshot?.logUrl)
-  const cacheDiagnostics = snapshot?.cacheDiagnostics
   const [storedLog, setStoredLog] = useState<StoredLog>({})
   const visibleStoredLog = storedLog.url === logUrl ? storedLog : undefined
   const requestBody = visibleStoredLog?.requestBody
   const responseBody = visibleStoredLog?.responseBody
 
   const logBody = useMemo(
-    () => buildRequestLogBody(requestBody, responseBody, cacheDiagnostics),
-    [requestBody, responseBody, cacheDiagnostics],
+    () => buildRequestLogBody(requestBody, responseBody),
+    [requestBody, responseBody],
   )
 
-  const pendingLog =
-    open &&
-    hasStoredLog &&
-    (logUrls === undefined || Boolean(logUrl)) &&
-    !visibleStoredLog
+  const pendingLog = open
+    && hasStoredLog
+    && (logUrls === undefined || Boolean(logUrl))
+    && !visibleStoredLog
 
   useEffect(() => {
     if (!open || !hasStoredLog || !logUrl) return
@@ -72,48 +70,54 @@ export function SessionRequestLogSection() {
 
   return (
     <SettingsList>
-      <SettingsList.Item unclickable label="Request log">
+      <SettingsList.Item unclickable label='Request log'>
         <RippleButton
-          variant="input"
+          variant='input'
           onClick={() =>
-            session &&
-            setOpened({
+            session
+            && setOpened({
               sessionId: session._id,
               hasStoredLog: Boolean(state?.hasLog),
-            })
-          }
-          className="w-32"
+            })}
+          className='w-32'
         >
           View
         </RippleButton>
         <Dialog open={open} onOpenChange={(next) => !next && setOpened(null)}>
-          <Dialog.Content className="grid h-[calc(100svh-2rem)] max-w-none grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+          <Dialog.Content className='grid h-[calc(100svh-2rem)] max-w-none grid-rows-[auto_minmax(0,1fr)] overflow-hidden'>
             <Dialog.Header>
               <Dialog.Title>Request Log</Dialog.Title>
             </Dialog.Header>
-            {pendingLog ? null : visibleStoredLog?.error &&
-              !cacheDiagnostics?.length ? (
-              <p className="text-destructive text-sm">
-                {visibleStoredLog.error}
-              </p>
-            ) : logBody ? (
-              <Code
-                text={logBody}
-                language="json"
-                hugParent
-                noLoadingIndicator
-                className="h-full"
-                innerClassName="h-full"
-              />
-            ) : hasStoredLog ? (
-              <p className="text-muted-foreground text-sm">
-                Request log is unavailable.
-              </p>
-            ) : (
-              <p className="text-muted-foreground text-sm">
-                No request has been captured yet. Send a message to populate it.
-              </p>
-            )}
+            {pendingLog
+              ? null
+              : visibleStoredLog?.error
+              ? (
+                <p className='text-destructive text-sm'>
+                  {visibleStoredLog.error}
+                </p>
+              )
+              : logBody
+              ? (
+                <Code
+                  text={logBody}
+                  language='json'
+                  hugParent
+                  noLoadingIndicator
+                  className='h-full'
+                  innerClassName='h-full'
+                />
+              )
+              : hasStoredLog
+              ? (
+                <p className='text-muted-foreground text-sm'>
+                  Request log is unavailable.
+                </p>
+              )
+              : (
+                <p className='text-muted-foreground text-sm'>
+                  No request has been captured yet. Send a message to populate it.
+                </p>
+              )}
           </Dialog.Content>
         </Dialog>
       </SettingsList.Item>
@@ -138,10 +142,8 @@ function parseStoredLogBody(body: string | undefined) {
       responseBody?: unknown
     }
     return {
-      requestBody:
-        typeof log.requestBody === 'string' ? log.requestBody : undefined,
-      responseBody:
-        typeof log.responseBody === 'string' ? log.responseBody : undefined,
+      requestBody: typeof log.requestBody === 'string' ? log.requestBody : undefined,
+      responseBody: typeof log.responseBody === 'string' ? log.responseBody : undefined,
     }
   } catch {
     return { requestBody: body }

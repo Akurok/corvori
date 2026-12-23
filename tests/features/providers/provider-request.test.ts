@@ -5,10 +5,7 @@ import { normalizeReasoningEffort } from '@cv/core/model-reasoning'
 import { parseProviderExtraHeaders } from '@cv/core/provider-headers'
 import { OPENAI_COMPATIBLE_PROVIDER_KEY } from '@cv/core/provider-registry'
 import { describe, expect, spyOn, test } from 'bun:test'
-import {
-  captureFetch,
-  captureRequest,
-} from '~/tests/helpers/provider-middleware'
+import { captureFetch, captureRequest } from '~/tests/helpers/provider-middleware'
 
 describe('model extra parameters', () => {
   test('requires a JSON object and rejects structural request fields', () => {
@@ -29,7 +26,7 @@ describe('model extra parameters', () => {
 describe('provider request body adapter', () => {
   test('injects binary thinking and lets extras override it', async () => {
     const bodies: Record<string, unknown>[] = []
-    const logs: string[] = []
+    const logs: Record<string, unknown>[] = []
     const fetch = createProviderFetch({
       providerId: 'qwen',
       reasoning: { type: 'binary', parameter: 'enable_thinking' },
@@ -54,16 +51,16 @@ describe('provider request body adapter', () => {
         service_tier: 'fast',
       },
     ])
-    expect(JSON.parse(logs[0])).toEqual(bodies[0])
+    expect(logs[0]).toEqual(bodies[0])
   })
 
-  test('sends the provider request when the diagnostic log write fails', async () => {
+  test('sends the provider request when the diagnostic log capture fails', async () => {
     const bodies: Record<string, unknown>[] = []
     const fetch = createProviderFetch({
       providerId: OPENAI_COMPATIBLE_PROVIDER_KEY,
       fetch: captureFetch(bodies),
-      onRequest: async () => {
-        throw new Error('Storage unavailable')
+      onRequest: () => {
+        throw new Error('Capture unavailable')
       },
     })
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
@@ -151,7 +148,7 @@ describe('provider request body adapter', () => {
 
   test('merges provider headers without including them in body logs', async () => {
     const requests: RequestInit[] = []
-    const logs: string[] = []
+    const logs: Record<string, unknown>[] = []
     const fetch = createProviderFetch({
       providerId: OPENAI_COMPATIBLE_PROVIDER_KEY,
       extraHeaders: '{"X-Custom":"configured","HTTP-Referer":"app"}',
@@ -171,7 +168,7 @@ describe('provider request body adapter', () => {
     expect(headers.get('content-type')).toBe('application/json')
     expect(headers.get('x-custom')).toBe('configured')
     expect(headers.get('http-referer')).toBe('app')
-    expect(logs[0]).not.toContain('configured')
+    expect(JSON.stringify(logs[0])).not.toContain('configured')
   })
 
   test('expands header and nested parameter values with one cache ID per request', async () => {
@@ -180,8 +177,7 @@ describe('provider request body adapter', () => {
     let resolutions = 0
     const fetch = createProviderFetch({
       providerId: OPENAI_COMPATIBLE_PROVIDER_KEY,
-      extraHeaders:
-        '{"X-Cache-ID":"route/{{cacheId}}/{{cacheId}}/{{otherToken}}"}',
+      extraHeaders: '{"X-Cache-ID":"route/{{cacheId}}/{{cacheId}}/{{otherToken}}"}',
       extraParameters: JSON.stringify({
         routing: {
           '{{cacheId}}': ['{{cacheId}}', 'prefix-{{cacheId}}', 7, false, null],

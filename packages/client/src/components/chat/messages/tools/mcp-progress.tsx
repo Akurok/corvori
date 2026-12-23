@@ -6,7 +6,7 @@ export function McpProgress({ progress }: { progress?: Progress }) {
   const { total, message } = progress
   const bounded = total !== undefined && total > 0
   return (
-    <span role="status" className="text-muted-foreground text-xs">
+    <span role='status' className='text-muted-foreground px-2.5 text-xs'>
       {message && <span>{message} · </span>}
       {bounded ? `${progress.progress} / ${total}` : progress.progress}
     </span>

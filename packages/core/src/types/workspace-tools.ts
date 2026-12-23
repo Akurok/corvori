@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { ATTACHMENT_READ_MAX_BYTES } from '../const'
+import { parseScopedPath } from '../workspace/scoped-path'
 
 export const readAttachmentFields = {
   reference: z
@@ -44,8 +45,24 @@ export type ReadAttachmentInput = z.infer<
   z.ZodObject<typeof readAttachmentFields>
 >
 
+/** Reject malformed scopes before the SDK asks for filesystem approval. */
+const filePath = z.string({
+  error: 'path is required: a relative or absolute file path.',
+}).superRefine((value, ctx) => {
+  try {
+    parseScopedPath(value)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Invalid path'
+    ctx.addIssue({
+      code: 'custom',
+      message: reason + '. Use a relative path such as workspace://src/file.ts'
+        + ' or an absolute path without a prefix.',
+    })
+  }
+})
+
 export const readFileFields = {
-  path: z.string().describe('Relative or absolute path to read'),
+  path: filePath.describe('Relative or absolute path to read'),
   byteOffset: z
     .number()
     .int()
@@ -69,9 +86,7 @@ export const readFileFields = {
 } as const
 
 export const writeFileFields = {
-  path: z
-    .string({ error: 'path is required: a relative or absolute file path.' })
-    .describe('Relative or absolute path to write'),
+  path: filePath.describe('Relative or absolute path to write'),
   content: z
     .string({
       error:
@@ -81,9 +96,7 @@ export const writeFileFields = {
 } as const
 
 export const editFileFields = {
-  path: z
-    .string({ error: 'path is required: a relative or absolute file path.' })
-    .describe('Relative or absolute path to edit'),
+  path: filePath.describe('Relative or absolute path to edit'),
   edits: z
     .array(
       z.object(
@@ -121,15 +134,14 @@ export const editFileFields = {
 
 export const copyAttachmentFields = {
   reference: z.string().min(1).describe('Session attachment reference'),
-  destination: z
-    .string()
+  destination: filePath
     .min(1)
     .optional()
     .describe('Relative, absolute, or scoped destination file path'),
 } as const
 
 export const attachFileFields = {
-  path: z.string().min(1).describe(
+  path: filePath.min(1).describe(
     'Relative or absolute path to the file to publish',
   ),
   filename: z

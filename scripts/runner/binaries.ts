@@ -1,17 +1,9 @@
 import { existsSync } from 'node:fs'
-import {
-  chmod,
-  cp,
-  mkdir,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import { extractTar, extractZip } from './archive'
-import { type RunnerConfig, executableName } from './config'
+import { executableName, type RunnerConfig } from './config'
 import { output } from './processes'
 
 export async function ensureConvexBinaries(config: RunnerConfig) {
@@ -84,7 +76,7 @@ async function downloadNode(config: RunnerConfig) {
     : `v${config.nodeVersion}`
   const archiveName = nodeArchiveName(version)
   const url = `https://nodejs.org/dist/${version}/${archiveName}`
-  const tmp = join(config.dataDir, 'tmp', `node-${Date.now()}`)
+  const tmp = join(config.projectRoot, 'build/tmp', `node-${Date.now()}`)
   const archivePath = join(tmp, archiveName)
 
   console.log(`Downloading Node.js ${version}...`)
@@ -118,8 +110,9 @@ async function downloadBinary(config: RunnerConfig) {
   const tag = config.releaseTag
   const triple = platformTriple()
   const zipName = `${asset}-${triple}.zip`
-  const url = `https://github.com/get-convex/convex-backend/releases/download/${tag}/${zipName}`
-  const tmp = join(config.dataDir, 'tmp', `${asset}-${Date.now()}`)
+  const url =
+    `https://github.com/get-convex/convex-backend/releases/download/${tag}/${zipName}`
+  const tmp = join(config.projectRoot, 'build/tmp', `${asset}-${Date.now()}`)
   const zipPath = join(tmp, zipName)
   const destination = config.convexBinary
 
@@ -206,8 +199,8 @@ function platformTriple() {
     case 'win32':
       if (arch !== 'x86_64') {
         throw new Error(
-          'Convex does not publish a Windows build for this architecture ' +
-            `(${process.arch}). Run the app under WSL2 instead.`,
+          'Convex does not publish a Windows build for this architecture '
+            + `(${process.arch}). Run the app under WSL2 instead.`,
         )
       }
       return `${arch}-pc-windows-msvc`

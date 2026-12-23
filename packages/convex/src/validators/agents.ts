@@ -1,14 +1,11 @@
 import { paginationOptsValidator } from 'convex/server'
 import { type Infer, v } from 'convex/values'
 
-import {
-  promptItemValidator,
-  promptOrderRefValidator,
-  promptValidator,
-} from './prompts'
+import { promptItemValidator, promptOrderRefValidator, promptValidator } from './prompts'
 import { reasoningEffortValidator } from './providers'
 import { reminderPromptValidator } from './reminders'
 import { overridableFields } from './settings'
+import { itemCategoryEdit } from './userCategories'
 
 /** Agent approvals merged into every session's approvals. */
 export const agentAutoApproveValidator = v.object({
@@ -41,6 +38,7 @@ export const agentMutableFieldsValidator = {
   libraryReminderIds: v.optional(v.array(v.string())),
   promptOrder: v.optional(v.array(promptOrderRefValidator)),
   modelOverride: v.optional(agentModelOverrideValidator),
+  memoriesEnabled: v.optional(v.boolean()),
   shareUserDisplayNames: v.optional(v.boolean()),
   shareAgentDisplayNames: v.optional(v.boolean()),
   maskOtherAgents: v.optional(v.boolean()),
@@ -51,6 +49,7 @@ export const agentMutableFieldsValidator = {
 
 export const createAgentArgsValidator = v.object({
   name: v.string(),
+  categoryEdit: v.optional(itemCategoryEdit),
   prompts: v.optional(v.array(promptItemValidator)),
   reminderPrompts: v.optional(v.array(reminderPromptValidator)),
   compactionPrompts: v.optional(v.array(promptValidator)),
@@ -75,6 +74,7 @@ export const agentKeyValidator = v.union(
 export const updateAgentArgsValidator = v.object({
   agentId: v.id('agents'),
   name: v.optional(v.string()),
+  categoryEdit: v.optional(itemCategoryEdit),
   /** Field names whose values should be cleared. */
   unset: v.optional(v.array(agentKeyValidator)),
   ...agentMutableFieldsValidator,
@@ -111,6 +111,7 @@ export const agentSchema = v.object({
   /** Library skills omitted from this agent's catalog. */
   toolkitIds: v.optional(v.array(v.id('toolkits'))),
   disabledSkillIds: v.optional(v.array(v.id('skills'))),
+  memoriesEnabled: v.optional(v.boolean()),
   shareUserDisplayNames: v.optional(v.boolean()),
   shareAgentDisplayNames: v.optional(v.boolean()),
   maskOtherAgents: v.optional(v.boolean()),

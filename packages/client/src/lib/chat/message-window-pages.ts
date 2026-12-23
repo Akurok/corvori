@@ -1,11 +1,6 @@
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
-import {
-  MESSAGE_PAGE_BUDGET_BYTES,
-  MESSAGE_PAGE_MAX_ROWS,
-  MESSAGE_WINDOW_BUDGET_BYTES,
-  MESSAGE_WINDOW_MAX_ROWS,
-} from '@cv/core/const'
+import { MESSAGE_PAGE_BUDGET_BYTES, MESSAGE_PAGE_MAX_ROWS, MESSAGE_WINDOW_BUDGET_BYTES, MESSAGE_WINDOW_MAX_ROWS } from '@cv/core/const'
 import type { RequestForQueries } from 'convex/react'
 import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 
@@ -27,14 +22,14 @@ export function rangeForPage(data: WindowResult): WindowRange {
   const first = data.page[0]
   const last = data.page.at(-1)
   return {
-    ...(data.hasOlder &&
-      first && {
-        lower: {
-          position: first.position,
-          segmentIndex: first.segments[0].segmentIndex,
-          selectedVersion: first.selectedVersion,
-        },
-      }),
+    ...(data.hasOlder
+      && first && {
+      lower: {
+        position: first.position,
+        segmentIndex: first.segments[0].segmentIndex,
+        selectedVersion: first.selectedVersion,
+      },
+    }),
     ...(data.hasNewer && last && { upper: afterMessage(last) }),
   }
 }
@@ -44,6 +39,17 @@ function afterMessage(message: Entry): Edge {
     position: message.position,
     segmentIndex: message.segments.at(-1)!.segmentIndex + 1,
     selectedVersion: message.selectedVersion,
+  }
+}
+
+/** Initial live-tail request shared by bootstrap and session prewarming. */
+export function initialLiveWindowArgs(sessionId: Id<'sessions'>): WindowArgs {
+  return {
+    sessionId,
+    anchor: null,
+    direction: 'older',
+    limit: MESSAGE_WINDOW_MAX_ROWS,
+    budgetBytes: MESSAGE_PAGE_BUDGET_BYTES,
   }
 }
 
@@ -79,8 +85,9 @@ export function watchWindowPages(
 ) {
   for (const page of pages) {
     if (page.split) watchWindowPages(session, page.split, queries)
-    else
+    else {
       queries[rangeKey(page.range)] = rangeRequest(session, page.range, 'newer')
+    }
   }
 }
 
@@ -89,8 +96,8 @@ export function updateWindowPages(
   responses: Responses,
 ): WindowPage[] {
   const next = pages.flatMap((page) => updateWindowPage(page, responses))
-  return pages.length === next.length &&
-    pages.every((page, i) => page === next[i])
+  return pages.length === next.length
+      && pages.every((page, i) => page === next[i])
     ? pages
     : next
 }

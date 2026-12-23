@@ -4,25 +4,24 @@ import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
 import type { AuthMutationCtx, AuthQueryCtx } from '../../functions'
-import { type MessageSender, authorKey } from '../../validators/messages'
-import type {
-  ConfirmSessionProfileAvatar,
-  SessionProfileChanges,
-  SessionProfileTarget,
-  UpdateSessionProfile,
-} from '../../validators/sessionAuthors'
+import { authorKey, type MessageSender } from '../../validators/messages'
+import type { ConfirmSessionProfileAvatar, SessionProfileChanges, SessionProfileTarget, UpdateSessionProfile } from '../../validators/sessionAuthors'
 import { _create as createAvatar, removeIfUnreferenced } from '../avatars'
+import { getDisplayProfile } from '../displayProfiles'
 import { getByOwnerId } from '../settings'
 import { findUserBySubject } from '../users'
 import { findLink } from './agents'
-import { getMember, getMembership } from './memberships'
+import { getAccess } from './memberships'
 
-type LiveSender = Exclude<MessageSender, { type: 'archived' }>
+export type LiveSender = Exclude<MessageSender, { type: 'archived' }>
 
-export type AuthorProfile = Pick<
-  Doc<'sessionAuthors'>,
-  'kind' | 'name' | 'avatarId'
->
+export type LiveProfile = {
+  exists: boolean
+  name?: string
+  avatarId?: Id<'avatars'>
+}
+
+export type AuthorProfile = Pick<Doc<'sessionAuthors'>, 'kind' | 'name' | 'avatarId'>
 
 export function findOverride(
   ctx: QueryCtx,
@@ -35,8 +34,7 @@ export function findOverride(
       q
         .eq('sessionId', sessionId)
         .eq('sender.type', sender.type)
-        .eq('sender.id', sender.id),
-    )
+        .eq('sender.id', sender.id))
     .unique()
 }
 
@@ -61,13 +59,21 @@ export async function resolveAuthor(
     readLiveProfile(ctx, sender),
   ])
 
+  return mergeAuthorProfile(sender.type, override, profile)
+}
+
+/** Applies a session-level profile override on top of a live display profile. */
+export function mergeAuthorProfile(
+  kind: LiveSender['type'],
+  override: Pick<Doc<'sessionProfiles'>, 'name' | 'avatarId'> | null | undefined,
+  profile: Pick<LiveProfile, 'name' | 'avatarId'>,
+): AuthorProfile {
   return {
-    kind: sender.type,
+    kind,
     name: resolveName(override?.name) ?? profile.name,
-    avatarId:
-      override?.avatarId === null
-        ? undefined
-        : (override?.avatarId ?? profile.avatarId),
+    avatarId: override?.avatarId === null
+      ? undefined
+      : (override?.avatarId ?? profile.avatarId),
   }
 }
 
@@ -75,13 +81,30 @@ function resolveName(name: string | undefined) {
   return name === undefined ? undefined : toDisplayName(name)
 }
 
-async function readLiveProfile(ctx: QueryCtx, sender: LiveSender) {
+/** Reads cold display metadata first, falling back to source tables when absent. */
+export async function readLiveProfile(
+  ctx: QueryCtx,
+  sender: LiveSender,
+): Promise<LiveProfile> {
+  const display = await getDisplayProfile(ctx, sender.type, sender.id)
+  if (display) {
+    return {
+      exists: true,
+      name: toOptionalName(display.name),
+      avatarId: display.avatarId,
+    }
+  }
   if (sender.type === 'agent') {
     const agent = await ctx.db.get(sender.id)
-    return { name: toOptionalName(agent?.name), avatarId: agent?.avatarId }
+    return {
+      exists: agent !== null,
+      name: toOptionalName(agent?.name),
+      avatarId: agent?.avatarId,
+    }
   }
   const settings = await getByOwnerId(ctx, sender.id)
   return {
+    exists: true,
     name: toOptionalName(settings?.displayName),
     avatarId: settings?.avatarId,
   }
@@ -111,9 +134,7 @@ export async function getArchivedAuthorKinds(
 ): Promise<Record<string, AuthorProfile['kind']>> {
   const rows = await Promise.all(ids.map((id) => ctx.db.get(id)))
   return Object.fromEntries(
-    rows.flatMap((row) =>
-      row?.sessionId === sessionId ? [[row._id, row.kind]] : [],
-    ),
+    rows.flatMap((row) => row?.sessionId === sessionId ? [[row._id, row.kind]] : []),
   )
 }
 
@@ -122,12 +143,13 @@ export async function getProfile(
   target: SessionProfileTarget,
 ) {
   const { sessionId, sender } = target
-  if (!(await getMember(ctx, sessionId, ctx.userId))) return null
+  if (!(await getAccess(ctx, sessionId, ctx.userId))) return null
   if (
-    sender.type !== 'archived' &&
-    !(await isKnownSender(ctx, sessionId, sender))
-  )
+    sender.type !== 'archived'
+    && !(await isKnownSender(ctx, sessionId, sender))
+  ) {
     return null
+  }
   return resolveAuthor(ctx, sessionId, sender)
 }
 
@@ -137,19 +159,18 @@ async function isKnownSender(
   sender: LiveSender,
 ) {
   const current = await (sender.type === 'user'
-    ? getMembership(ctx, sessionId, sender.id)
+    ? getAccess(ctx, sessionId, sender.id)
     : findLink(ctx, { sessionId, agentId: sender.id }))
   if (current) return true
 
-  const [message, reply] = await Promise.all([
+  const [message, reply, quote] = await Promise.all([
     ctx.db
       .query('messages')
       .withIndex('by_sessionId_sender', (q) =>
         q
           .eq('sessionId', sessionId)
           .eq('sender.type', sender.type)
-          .eq('sender.id', sender.id),
-      )
+          .eq('sender.id', sender.id))
       .first(),
     ctx.db
       .query('messages')
@@ -157,11 +178,17 @@ async function isKnownSender(
         q
           .eq('sessionId', sessionId)
           .eq('replyTo.sender.type', sender.type)
-          .eq('replyTo.sender.id', sender.id),
-      )
+          .eq('replyTo.sender.id', sender.id))
+      .first(),
+    ctx.db
+      .query('messageQuoteLinks')
+      .withIndex('by_sessionId_sender', (q) =>
+        q.eq('sessionId', sessionId)
+          .eq('sender.type', sender.type)
+          .eq('sender.id', sender.id))
       .first(),
   ])
-  return Boolean(message || reply)
+  return Boolean(message || reply || quote)
 }
 
 export async function getEditableProfile(
@@ -192,8 +219,9 @@ async function describeProfile(
   sender: MessageSender,
   record: ProfileRecord,
 ) {
-  const inherited =
-    sender.type === 'archived' ? undefined : await readLiveProfile(ctx, sender)
+  const inherited = sender.type === 'archived'
+    ? undefined
+    : await readLiveProfile(ctx, sender)
   return {
     name: record?.name,
     avatarId: record?.avatarId,
@@ -205,7 +233,7 @@ export async function listImportedAuthors(
   ctx: AuthQueryCtx,
   { sessionId }: Pick<SessionProfileTarget, 'sessionId'>,
 ) {
-  if (!(await getMember(ctx, sessionId, ctx.userId))) return []
+  if (!(await getAccess(ctx, sessionId, ctx.userId))) return []
   const authors = await listSessionAuthors(ctx, sessionId)
   return authors.map(({ _id, kind, name, avatarId }) => ({
     _id,
@@ -221,11 +249,14 @@ async function editableProfile(
   ctx: ProfileReader,
   { sessionId, sender }: SessionProfileTarget,
 ) {
-  const member = await getMember(ctx, sessionId, ctx.userId)
-  if (!member) return null
+  const access = await getAccess(ctx, sessionId, ctx.userId)
+  if (!access) return null
 
   if (sender.type === 'archived') {
-    if (member.session.ownerId !== ctx.userId) return null
+    const isOwner = access.role
+      ? access.role === 'owner'
+      : (await ctx.db.get(sessionId))?.ownerId === ctx.userId
+    if (!isOwner) return null
     const author = await ctx.db.get(sender.id)
     return author?.sessionId === sessionId ? { record: author } : null
   }

@@ -1,34 +1,48 @@
 'use node'
 
+import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { hasPendingYield } from '@cv/core/utils/yield'
 import { isScriptChild } from '@cv/core/workspace/exec'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
-import type { StreamExecutionArgs } from '../../validators/streams'
+import type { StreamCommand, StreamExecutionArgs } from '../../validators/streams'
 import { resumeOperations } from '../mcp/operations/actions'
-import { continueAfterStep, handoffStream } from './engineProgress'
+import { completeStream, continueAfterStep, handoffStream } from './engineProgress'
 import type { PreparedStreamStep } from './engineSetup'
 import { resumeShellWaits } from './engineShellWait'
 import { consumeProviderStep } from './engineStep'
 import { isApprovedToolAwaitingExecution } from './lifecycleProgress'
 import { isPendingSleep } from './sleep'
 
+type PendingToolWaits = {
+  hasPendingMcp?: boolean
+  hasPendingShellWaits?: boolean
+}
+
 /** Resolves durable external waits before rebuilding provider history. */
 export async function resumeToolWaits(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
   windowDeadline: number,
+  command: StreamCommand,
+  pending: PendingToolWaits = { hasPendingMcp: true, hasPendingShellWaits: true },
 ) {
-  const settled = await resumeOperations(ctx, execution, windowDeadline)
-  const shell = settled
+  const settled = pending.hasPendingMcp
+    ? await resumeOperations(ctx, execution, windowDeadline)
+    : true
+  const shell = !settled
+    ? 'pending'
+    : pending.hasPendingShellWaits
     ? await resumeShellWaits(ctx, execution, windowDeadline)
-    : 'pending'
+    : 'none'
   if (shell === 'pending') {
     await handoffStream(ctx, execution)
     return false
   }
-  if (shell === 'settled') return settleToolBatch(ctx, execution, true)
+  if (shell === 'settled') {
+    return (await settleToolBatch(ctx, execution, command, true)) === 'reload'
+  }
   return true
 }
 
@@ -42,6 +56,7 @@ export async function resumeToolBatch(
   windowDeadline: number,
 ): Promise<BatchStatus> {
   const parts = setup.output.parts
+  const { command } = setup.stream
   const awaitingSleep = parts.some(isPendingSleep)
   const awaitingYield = hasPendingYield(parts) // dprint-ignore
 
@@ -50,20 +65,34 @@ export async function resumeToolBatch(
     !isScriptChild(part) && isApprovedToolAwaitingExecution(part)
   )
   if (approvedDirectCall) {
-    const result = await consumeProviderStep(ctx, execution, setup,
-      windowDeadline, true)
+    const result = await consumeProviderStep(ctx, execution, setup, windowDeadline, true)
     if (result.shouldContinue === null) return 'stop'
-    return (await settleToolBatch(ctx, execution, false)) ? 'reload' : 'stop'
+    return settleToolBatch(ctx, execution, command, false, setup.hasChangeSet?.())
   }
 
   const execStatus = await resumeExec(ctx, execution, setup, windowDeadline)
   if (execStatus !== 'ready') return execStatus
-  if (!awaitingSleep && !awaitingYield) return 'ready'
-
-  // Reload history to include tool results committed by the suspension check.
-  return (await settleToolBatch(ctx, execution, awaitingSleep))
-    ? 'reload'
-    : 'stop'
+  if (awaitingSleep || awaitingYield) {
+    return settleToolBatch(
+      ctx,
+      execution,
+      command,
+      awaitingSleep,
+      setup.hasChangeSet?.(),
+    )
+  }
+  // Recover if an earlier action saved the exec result before ending the turn.
+  if (parts.some(isPlanPresentationPart)) {
+    const status = await settleToolBatch(
+      ctx,
+      execution,
+      command,
+      false,
+      setup.hasChangeSet?.(),
+    )
+    if (status === 'stop') return status
+  }
+  return 'ready'
 }
 
 async function resumeExec(
@@ -86,7 +115,13 @@ async function resumeExec(
       return status === 'continue' ? 'reload' : 'stop'
     }
     case 'settled':
-      return (await settleToolBatch(ctx, execution, true)) ? 'reload' : 'stop'
+      return settleToolBatch(
+        ctx,
+        execution,
+        setup.stream.command,
+        true,
+        setup.hasChangeSet?.(),
+      )
     case 'none':
       return 'ready'
   }
@@ -95,9 +130,18 @@ async function resumeExec(
 async function settleToolBatch(
   ctx: ActionCtx,
   execution: StreamExecutionArgs,
+  command: StreamCommand,
   recordSettledStep: boolean,
-) {
-  const status = await ctx.runMutation(internal.streams._suspendStep, execution)
-  if (status !== 'continue') return false
-  return recordSettledStep ? continueAfterStep(ctx, execution) : true
+  hasChangeSet?: boolean,
+): Promise<'reload' | 'stop'> {
+  const status = await ctx.runMutation(internal.streams._suspendStep, {
+    ...execution,
+    finishPlanReview: true,
+  })
+  if (status === 'plan-ready') {
+    await completeStream(ctx, execution, command, hasChangeSet)
+  }
+  if (status !== 'continue') return 'stop'
+  if (recordSettledStep && !(await continueAfterStep(ctx, execution))) return 'stop'
+  return 'reload'
 }

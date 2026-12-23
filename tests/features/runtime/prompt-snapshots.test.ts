@@ -1,21 +1,8 @@
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { stopStream } from '@cv/convex/model/chat/controls'
-import {
-  insertMessage,
-  setSegmentParts,
-} from '@cv/convex/model/messageContents'
-import {
-  reserveMessageEvaluation,
-  reserveStreamEvaluation,
-} from '@cv/convex/model/promptEvaluation/reserve'
-import {
-  finishEvaluation,
-  pendingHistory,
-  pinInstance,
-  readResult,
-  readState,
-  stageItem,
-} from '@cv/convex/model/promptEvaluation/state'
+import { insertMessage, setSegmentParts } from '@cv/convex/model/messageContents'
+import { reserveMessageEvaluation, reserveStreamEvaluation } from '@cv/convex/model/promptEvaluation/reserve'
+import { finishEvaluation, pendingHistory, pinInstance, readResult, readState, stageItem } from '@cv/convex/model/promptEvaluation/state'
 import { removeForSession } from '@cv/convex/model/session/cache'
 import { patchState } from '@cv/convex/model/session/state'
 import type { Prompt, PromptItem } from '@cv/core/types/prompts'
@@ -180,4 +167,37 @@ test('Stop cancels an authored message before any stream exists', async () => {
     parts: [{ type: 'text', text: 'Prompt evaluation stopped' }],
   })
   expect(f.scheduled.at(-1)?.args).toEqual({ id, bootId: 'sidecar-instance' })
+})
+
+test('static prompt snapshots complete immediately without pending evaluation', async () => {
+  const f = fixture()
+  const staticPrompt: Prompt = { ...system, content: 'Static rules only.' }
+  const id = (await reserveStreamEvaluation(f.ctx, {
+    ...f.execution,
+    kind: 'snapshot',
+    items: [staticPrompt, marker],
+  }))!
+  const row = await f.ctx.db.get(id)
+  expect(row?.state).toBe('complete')
+  expect(row?.finishedAt).toBeNumber()
+  expect(await readResult(f.ctx, { id })).toEqual([staticPrompt, marker])
+})
+
+test('finishEvaluation batches staged item updates in a single mutation', async () => {
+  const f = fixture()
+  const id = (await f.snapshot())!
+  const itemId = f.rows('promptEvaluationItems')[0]!
+    ._id as Id<'promptEvaluationItems'>
+  expect(
+    await finishEvaluation(f.ctx, {
+      id,
+      items: [{ itemId, content: 'batched result' }],
+      writes: { done: true },
+    }),
+  ).toBe(true)
+  expect(await readResult(f.ctx, { id })).toEqual([
+    { ...system, content: 'batched result' },
+    marker,
+  ])
+  expect(f.rows('sessionState')[0]?.environment).toEqual({ done: true })
 })

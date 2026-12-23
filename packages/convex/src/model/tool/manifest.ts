@@ -52,6 +52,7 @@ export type McpManifestEntry = {
 }
 
 export type ToolAvailability = {
+  memories?: boolean
   skills?: boolean
   storedMcpOutput?: boolean
 }
@@ -60,7 +61,7 @@ export type ManifestInput = {
   toolkitContext?: ToolkitContext[]
   agent: Pick<Doc<'agents'>, 'tools' | 'shell'>
   invoker: Pick<Doc<'users'>, 'role'>
-  session: Pick<Session, 'workspace' | 'parent'>
+  session: Pick<Session, 'workspace' | 'parent' | 'mode'>
   resources: ToolResources
   spawnableAgents: SpawnableAgent[]
   /** The owner's settings, for the fields the agent may override. */
@@ -79,8 +80,7 @@ function resolveShell(data: ManifestInput): string | undefined {
 export function buildTaskRoster(spawnable: SpawnableAgent[]): string {
   return spawnable
     .map(
-      (agent) =>
-        `- ${agent.name}${agent.description ? `: ${agent.description}` : ''}`,
+      (agent) => `- ${agent.name}${agent.description ? `: ${agent.description}` : ''}`,
     )
     .join('\n')
 }
@@ -95,12 +95,8 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
   const servers = enabledMcpServers(data.resources.mcpServers).filter(
     (server) => server.transport !== 'stdio' || admin,
   )
-  const authorized = servers.filter((server) =>
-    isMcpServerSelected(data.agent, server)
-  )
-  const canCall = authorized.some((server) =>
-    canCallMcpServer(data.agent, server)
-  )
+  const authorized = servers.filter((server) => isMcpServerSelected(data.agent, server))
+  const canCall = authorized.some((server) => canCallMcpServer(data.agent, server))
 
   const eligible = (name: string) =>
     builtinEligible(name, data, authorized.length > 0, canCall)
@@ -141,12 +137,15 @@ function builtinEligible(
   canCall: boolean,
 ) {
   const subagent = !!data.session.parent
+  if (ToolNames.isMemoryTool(name)) return !!data.availability?.memories
   switch (name) {
     case ToolNames.ASK_TOOL_NAME:
     case ToolNames.YIELD_TOOL_NAME:
-    case ToolNames.ENTER_PLAN_MODE_TOOL_NAME:
-    case ToolNames.EXIT_PLAN_MODE_TOOL_NAME:
       return !subagent
+    case ToolNames.WRITE_PLAN_TOOL_NAME:
+    case ToolNames.EDIT_PLAN_TOOL_NAME:
+      return !subagent && data.session.mode === 'plan'
+    case ToolNames.SEND_MESSAGE_TOOL_NAME:
     case ToolNames.TASK_TOOL_NAME:
       return !subagent && data.spawnableAgents.length > 0
     case ToolNames.WEB_SEARCH_TOOL_NAME:
