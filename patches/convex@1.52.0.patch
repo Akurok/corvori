@@ -1,0 +1,13 @@
+diff --git a/dist/cli.bundle.cjs b/dist/cli.bundle.cjs
+index 44fcbe96d7ba6ef2fe55ab16792e134988868072..9879d684418141393f38da17ddb23e0c099f29d3 100644
+--- a/dist/cli.bundle.cjs
++++ b/dist/cli.bundle.cjs
+@@ -155203,6 +155203,8 @@ function sharedEsbuildOptions({
+   liveComponentSources = false
+ }) {
+   const options = {
++    // Keep component entry points on the migration drive across Windows junctions.
++    preserveSymlinks: process.env.CORVORI_CONVEX_PRESERVE_SYMLINKS === "1",
+     bundle: true,
+     platform: "browser",
+     format: "esm",

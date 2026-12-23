@@ -3,7 +3,7 @@ import { SCHEMA_MIGRATION_VERSION, type SchemaMigrationState } from '@cv/core/mi
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 
 import { browserOrigins, type RunnerConfig } from './config'
 import { loadEnvFile, readEnvFile, updateEnvFile } from './env-file'
@@ -164,6 +164,8 @@ export async function deployConvex(
   processName = 'convex-deploy',
   cwd = config.convexRoot,
 ) {
+  // Convex prefixes component paths with "./" even across Windows drives.
+  const crossDrive = isAbsolute(relative(cwd, config.convexRoot))
   await manager.run(
     processName,
     [
@@ -179,7 +181,7 @@ export async function deployConvex(
       '--codegen',
       'disable',
     ],
-    { cwd },
+    { cwd, env: { CORVORI_CONVEX_PRESERVE_SYMLINKS: crossDrive ? '1' : '0' } },
   )
 }
 
