@@ -341,9 +341,14 @@ export async function output(
   cmd: string[],
   options: { cwd: string; env?: NodeJS.ProcessEnv },
 ) {
-  const { exitCode, stdout } = await commandResult(cmd, options)
+  const { exitCode, stderr, stdout } = await commandResult(cmd, options)
   if (exitCode !== 0) {
-    throw new Error(`${cmd[0]} failed (exit ${exitCode})`)
+    const detail = stderr.trim()
+    throw new Error(
+      detail
+        ? `${cmd[0]} failed (exit ${exitCode}): ${detail}`
+        : `${cmd[0]} failed (exit ${exitCode})`,
+    )
   }
   return stdout.trim()
 }

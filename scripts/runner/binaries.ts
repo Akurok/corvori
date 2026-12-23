@@ -168,20 +168,20 @@ async function findExtractedBinary(
   asset: string,
 ): Promise<string> {
   const entries = await readdir(dir, { withFileTypes: true })
-  const expected = new Set([asset, executableName(asset)])
+  const expected = new Set([executableName(asset), asset])
 
   for (const entry of entries) {
-    const path = join(dir, entry.name)
-
-    if (entry.isDirectory()) {
-      try {
-        return await findExtractedBinary(path, asset)
-      } catch {
-        continue
-      }
-    }
     if (entry.isFile() && expected.has(entry.name)) {
-      return path
+      return join(dir, entry.name)
+    }
+  }
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    try {
+      return await findExtractedBinary(join(dir, entry.name), asset)
+    } catch {
+      continue
     }
   }
 

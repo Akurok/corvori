@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs'
 import { chmod, copyFile, mkdir, rm } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
+import { delimiter, dirname, join, relative } from 'node:path'
 import { glob } from 'tinyglobby'
 import { ensureConvexBinaries } from '../runner/binaries'
 import { defaultNodeBinary, executableName, getConfig, projectRoot, versions } from '../runner/config'
@@ -37,13 +38,31 @@ async function dependencies() {
   for (const path of ['node_modules/@cv', 'node_modules/.bin', 'bun.lock', 'patches']) {
     await rm(join(stage, path), { recursive: true, force: true })
   }
-  if (process.platform === 'darwin') {
-    await chmod(
-      join(stage, 'node_modules/node-pty/prebuilds', 'darwin-' + process.arch,
-        'spawn-helper'),
-      0o755,
-    )
+}
+
+/** Ensures node-pty has a runnable native addon for the staged platform. */
+async function prepareNodePty(node: string) {
+  const ptyDir = join(stage, 'node_modules/node-pty')
+  const prebuild = join(ptyDir, 'prebuilds', `${process.platform}-${process.arch}`)
+  if (existsSync(prebuild)) {
+    if (process.platform === 'darwin') {
+      await chmod(join(prebuild, 'spawn-helper'), 0o755)
+    }
+    return
   }
+  const nodeDir = dirname(node)
+  const nodeGyp = process.platform === 'win32'
+    ? join(nodeDir, 'node_modules/npm/node_modules/node-gyp/bin/node-gyp.js')
+    : join(
+      dirname(nodeDir),
+      'lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js',
+    )
+  const env = {
+    ...process.env,
+    PATH: `${nodeDir}${delimiter}${process.env.PATH ?? ''}`,
+  }
+  await output([node, nodeGyp, 'rebuild'], { cwd: ptyDir, env })
+  await output([node, join(ptyDir, 'scripts/post-install.js')], { cwd: ptyDir, env })
 }
 
 async function runtimes() {
@@ -98,6 +117,7 @@ async function main() {
   await rm(stage, { recursive: true, force: true })
   await dependencies()
   const node = await runtimes()
+  await prepareNodePty(node)
   await stageSources()
   await output([
     node,
