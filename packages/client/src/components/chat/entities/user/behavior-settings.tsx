@@ -1,4 +1,5 @@
-import { OperationPromptList, ReminderPromptList } from '@/components/chat/prompts'
+import { OperationPromptList } from '@/components/chat/prompts/operation-prompt-list'
+import { ReminderPromptList } from '@/components/chat/prompts/reminder-prompt-list'
 import { md } from '@/components/markdown'
 import { SettingsList } from '@/components/ui'
 import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts } from '@cv/convex/model/defaults'

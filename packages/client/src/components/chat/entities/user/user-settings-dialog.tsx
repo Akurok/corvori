@@ -1,6 +1,4 @@
-import { SkillLibrary } from '@/components/chat/skills/skill-library'
-import { ToolkitSettings } from '@/components/chat/toolkits/toolkit-settings'
-import { ConfirmDialog, Dialog, LoadingOverlay, SettingsDialogTitle, SettingsFooter, SettingsList, SettingsSwitchButton, SettingsTabs } from '@/components/ui'
+import { ConfirmDialog, Dialog, LoadingOverlay, SettingsDialogTitle, SettingsFooter, SettingsSwitchButton, SettingsTabs } from '@/components/ui'
 import { ActivityIcon, BookOpenIcon, BotIcon, PaletteIcon, SettingsIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
 import { getFontFamily } from '@/fonts'
 import { useAccountId } from '@/hooks/account-scope'
@@ -13,37 +11,82 @@ import { useUserSettingsPersistence } from '@/hooks/chat/user-settings-persisten
 import { useScopedTheme } from '@/hooks/theme'
 import { useView, useViewCloseGuard } from '@/hooks/view'
 import { USER_SETTINGS_DRAFT_KEY } from '@/lib/chat/editor-draft-store'
+import { lazyWithPrefetch } from '@/lib/lazy'
 import { getSettingsOverride } from '@/lib/settings-override'
 import { cn, isDesktop } from '@/lib/utils'
 import { ThemeScope } from '@/providers/theme-scope'
 import { api } from '@cv/convex/_generated/api'
 import { useQuery } from 'convex/react'
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
-import { Controller, useForm, useWatch } from 'react-hook-form'
+import { type ComponentType, type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { GeneralSettings } from './general-settings'
 
-import { md } from '@/components/markdown/renderer'
-import { ShellSettings } from '../shell-settings'
+import { prefetchAgentSettingsDialog } from '../agent/agent-settings'
 import { AccountLogoutConfirmation, AccountSecurityForm, AccountSecuritySettings } from './account-security-settings'
-import { AppearanceSettings } from './appearance-settings'
-import { BehaviorSettings } from './behavior-settings'
-import { McpSettings } from './mcp-settings'
-import { ModelSettings } from './model-settings'
 import { ProfileSettings } from './profile-settings'
 import type { SettingsFormValues } from './settings-schema'
 import { defaultSettingsValues, loadedSettingsValues, withoutSecrets } from './user-settings-values'
 import { USER_SETTINGS_DEFAULT_TAB, USER_SETTINGS_VIEW } from './user-settings-view'
-import { WebSearchSettings } from './web-search-settings'
 
-const USER_SETTINGS_TABS = [
+const AppearanceSettings = lazyWithPrefetch(() =>
+  import('./appearance-settings').then((mod) => ({ default: mod.AppearanceSettings }))
+)
+const BehaviorSettings = lazyWithPrefetch(() =>
+  import('./behavior-settings').then((mod) => ({ default: mod.BehaviorSettings }))
+)
+const ModelSettings = lazyWithPrefetch(() =>
+  import('./model-settings').then((mod) => ({ default: mod.ModelSettings }))
+)
+const SkillLibrary = lazyWithPrefetch(() =>
+  import('@/components/chat/skills/skill-library').then((mod) => ({
+    default: mod.SkillLibrary,
+  }))
+)
+const ToolkitSettings = lazyWithPrefetch(() =>
+  import('@/components/chat/toolkits/toolkit-settings').then((mod) => ({
+    default: mod.ToolkitSettings,
+  }))
+)
+const ToolsSettings = lazyWithPrefetch(() =>
+  import('./tools-settings').then((mod) => ({ default: mod.ToolsSettings }))
+)
+
+type UserSettingsTab = {
+  value: string
+  label: string
+  icon: ComponentType
+  prefetch?: () => void
+}
+
+const USER_SETTINGS_TABS: UserSettingsTab[] = [
   ...(isDesktop ? [{ value: 'general', label: 'General', icon: SettingsIcon }] : []),
   { value: 'user', label: 'Account', icon: UserIcon },
-  { value: 'behavior', label: 'Behavior', icon: ActivityIcon },
-  { value: 'models', label: 'Models', icon: BotIcon },
-  { value: 'skills', label: 'Skills', icon: BookOpenIcon },
-  { value: 'tools', label: 'Tools', icon: WrenchIcon },
-  { value: 'toolkits', label: 'Toolkits', icon: ToolboxIcon },
-  { value: 'appearance', label: 'Appearance', icon: PaletteIcon },
+  {
+    value: 'behavior',
+    label: 'Behavior',
+    icon: ActivityIcon,
+    prefetch: BehaviorSettings.prefetch,
+  },
+  { value: 'models', label: 'Models', icon: BotIcon, prefetch: ModelSettings.prefetch },
+  {
+    value: 'skills',
+    label: 'Skills',
+    icon: BookOpenIcon,
+    prefetch: SkillLibrary.prefetch,
+  },
+  { value: 'tools', label: 'Tools', icon: WrenchIcon, prefetch: ToolsSettings.prefetch },
+  {
+    value: 'toolkits',
+    label: 'Toolkits',
+    icon: ToolboxIcon,
+    prefetch: ToolkitSettings.prefetch,
+  },
+  {
+    value: 'appearance',
+    label: 'Appearance',
+    icon: PaletteIcon,
+    prefetch: AppearanceSettings.prefetch,
+  },
 ]
 
 export function ChatSettingsDialog() {
@@ -229,7 +272,7 @@ export function ChatSettingsDialog() {
   if (!settings) return null
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} animateOnMount onOpenChange={handleOpenChange}>
       <ThemeScope className={themeScope}>
         <Dialog.Content
           showCloseButton={false}
@@ -252,6 +295,7 @@ export function ChatSettingsDialog() {
                   <SettingsSwitchButton
                     target='agent'
                     disabled={saving || security.pending}
+                    onPrefetch={prefetchAgentSettingsDialog}
                     onClick={switchToAgents}
                   />
                 }
@@ -267,11 +311,12 @@ export function ChatSettingsDialog() {
               className='border-border min-h-0 flex-1 border-t'
             >
               <SettingsTabs.List className='border-border'>
-                {USER_SETTINGS_TABS.map(({ value, label, icon: Icon }) => (
+                {USER_SETTINGS_TABS.map(({ value, label, icon: Icon, prefetch }) => (
                   <SettingsTabs.Trigger
                     key={value}
                     value={value}
                     icon={<Icon />}
+                    onPrefetch={prefetch}
                     aria-label={label}
                   >
                     {label}
@@ -323,50 +368,7 @@ export function ChatSettingsDialog() {
               </SettingsTabs.Content>
 
               <SettingsTabs.Content value='tools'>
-                <SettingsList>
-                  <Controller
-                    control={form.control}
-                    name='allowInteractiveShells'
-                    render={({ field }) => (
-                      <SettingsList.Switch
-                        label='Allow interactive shells for agents'
-                        description={md`
-                          Allow commands run by agents to wait for your input. \\
-                          (Experimental, may introduce side effects such as delays)
-                        `}
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    )}
-                  />
-                  <Controller
-                    control={form.control}
-                    name='allowSandboxNetworkAccess'
-                    render={({ field }) => (
-                      <SettingsList.Switch
-                        label='Allow sandbox network access'
-                        description={md`
-                          Let shell commands reach the internet even when run
-                          inside the sandbox.
-                        `}
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    )}
-                  />
-                </SettingsList>
-                <Controller
-                  control={form.control}
-                  name='shell'
-                  render={({ field }) => (
-                    <ShellSettings
-                      value={field.value}
-                      onChange={field.onChange}
-                    />
-                  )}
-                />
-                <WebSearchSettings control={form.control} />
-                <McpSettings control={form.control} />
+                <ToolsSettings control={form.control} />
               </SettingsTabs.Content>
             </SettingsTabs>
 

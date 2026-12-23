@@ -1,17 +1,10 @@
-import { AddFromLibrary, PromptList } from '@/components/chat/prompts'
+import { AddFromLibrary } from '@/components/chat/prompts/add-from-library'
+import { PromptList } from '@/components/chat/prompts/prompt-list'
 import { useLibraryPrompts } from '@/hooks/chat'
 import type { OrderedItem, Prompt, PromptItem } from '@/lib/chat'
-import {
-  insertBeforeSystemBoundary,
-  mergePrompts,
-  newPrompt,
-  upsertPrompt,
-} from '@/lib/chat/prompts'
 import type { MergedPromptItem } from '@/lib/chat/prompts'
-import {
-  ensurePromptMarkers,
-  promptItemKey,
-} from '@cv/convex/model/prompt/markers'
+import { insertBeforeSystemBoundary, mergePrompts, newPrompt, upsertPrompt } from '@/lib/chat/prompts'
+import { ensurePromptMarkers, promptItemKey } from '@cv/convex/model/prompt/markers'
 import type { Control } from 'react-hook-form'
 import { useController } from 'react-hook-form'
 
@@ -101,14 +94,12 @@ export function AgentPromptList({ control }: AgentPromptListProps) {
       onPaste={handlePaste}
       onEdit={handleEdit}
       onDelete={handleDelete}
-      extraButtons={
-        libraryPrompts.length > 0 && (
-          <AddFromLibrary
-            items={availableLibrary}
-            onSelect={handleAddLibrary}
-          />
-        )
-      }
+      extraButtons={libraryPrompts.length > 0 && (
+        <AddFromLibrary
+          items={availableLibrary}
+          onSelect={handleAddLibrary}
+        />
+      )}
     />
   )
 }

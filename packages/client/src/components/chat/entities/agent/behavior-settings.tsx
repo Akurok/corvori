@@ -1,12 +1,9 @@
-import { OperationPromptList } from '@/components/chat/prompts'
+import { OperationPromptList } from '@/components/chat/prompts/operation-prompt-list'
 import { md } from '@/components/markdown'
 import { SettingsList } from '@/components/ui'
 import { usePromptItems } from '@/hooks/chat/prompts'
 import type { MathMode, ScrollMode } from '@/lib/chat'
-import {
-  createDefaultCompactionPrompts,
-  createDefaultImpersonationPrompts,
-} from '@cv/convex/model/defaults'
+import { createDefaultCompactionPrompts, createDefaultImpersonationPrompts } from '@cv/convex/model/defaults'
 import type { Control } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
 
@@ -30,8 +27,8 @@ export function BehaviorGeneralSettings({
       <SettingsList.Item
         unclickable
         unhoverable
-        orientation="vertical"
-        label="Prompts"
+        orientation='vertical'
+        label='Prompts'
         help={promptHelp()}
       >
         <AgentPromptList control={control} />
@@ -40,8 +37,8 @@ export function BehaviorGeneralSettings({
       <SettingsList.Item
         unclickable
         unhoverable
-        orientation="vertical"
-        label="Reminders"
+        orientation='vertical'
+        label='Reminders'
         help={md`
           Reminders are added to the conversation at intervals measured in
           agent steps (a turn can contain multiple steps). Add reminders for
@@ -53,19 +50,18 @@ export function BehaviorGeneralSettings({
 
       <OverrideSection
         control={control}
-        name="compactionPrompts"
-        label="Compaction prompts"
+        name='compactionPrompts'
+        label='Compaction prompts'
         seed={() =>
           userCompaction.length
             ? userCompaction
-            : createDefaultCompactionPrompts()
-        }
+            : createDefaultCompactionPrompts()}
       >
         {(value, onChange) => (
           <OperationPromptList
             prompts={value}
             onChange={onChange}
-            kind="compaction"
+            kind='compaction'
             createDefaults={createDefaultCompactionPrompts}
           />
         )}
@@ -73,19 +69,18 @@ export function BehaviorGeneralSettings({
 
       <OverrideSection
         control={control}
-        name="impersonationPrompts"
-        label="Impersonation prompts"
+        name='impersonationPrompts'
+        label='Impersonation prompts'
         seed={() =>
           userImpersonation.length
             ? userImpersonation
-            : createDefaultImpersonationPrompts()
-        }
+            : createDefaultImpersonationPrompts()}
       >
         {(value, onChange) => (
           <OperationPromptList
             prompts={value}
             onChange={onChange}
-            kind="impersonation"
+            kind='impersonation'
             createDefaults={createDefaultImpersonationPrompts}
           />
         )}
@@ -93,7 +88,7 @@ export function BehaviorGeneralSettings({
 
       <Controller
         control={control}
-        name="scrollMode"
+        name='scrollMode'
         render={({ field }) => (
           <SettingsList.Select
             unclickable
@@ -101,15 +96,15 @@ export function BehaviorGeneralSettings({
             label={<OverrideLabel>Scroll mode</OverrideLabel>}
             value={field.value ?? ''}
             onValueChange={(v) => field.onChange((v as ScrollMode) || null)}
-            placeholder="Default"
+            placeholder='Default'
           >
-            <SettingsList.Select.Item value="">
+            <SettingsList.Select.Item value=''>
               Default
             </SettingsList.Select.Item>
-            <SettingsList.Select.Item value="follow">
+            <SettingsList.Select.Item value='follow'>
               Follow
             </SettingsList.Select.Item>
-            <SettingsList.Select.Item value="into-view">
+            <SettingsList.Select.Item value='into-view'>
               Into View
             </SettingsList.Select.Item>
           </SettingsList.Select>
@@ -118,7 +113,7 @@ export function BehaviorGeneralSettings({
 
       <Controller
         control={control}
-        name="mathMode"
+        name='mathMode'
         render={({ field }) => (
           <SettingsList.Select
             unclickable
@@ -126,16 +121,16 @@ export function BehaviorGeneralSettings({
             label={<OverrideLabel>Math rendering</OverrideLabel>}
             value={field.value ?? ''}
             onValueChange={(v) => field.onChange((v as MathMode) || null)}
-            placeholder="Default"
+            placeholder='Default'
           >
-            <SettingsList.Select.Item value="">
+            <SettingsList.Select.Item value=''>
               Default
             </SettingsList.Select.Item>
-            <SettingsList.Select.Item value="off">Off</SettingsList.Select.Item>
-            <SettingsList.Select.Item value="single">
+            <SettingsList.Select.Item value='off'>Off</SettingsList.Select.Item>
+            <SettingsList.Select.Item value='single'>
               Single $…$
             </SettingsList.Select.Item>
-            <SettingsList.Select.Item value="double">
+            <SettingsList.Select.Item value='double'>
               Double $$…$$
             </SettingsList.Select.Item>
           </SettingsList.Select>

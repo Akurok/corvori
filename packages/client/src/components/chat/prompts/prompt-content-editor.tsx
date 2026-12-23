@@ -1,31 +1,8 @@
-import { normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import { codeEditorVariants } from '@/components/ui/code-editor'
-import { EditorScrollArea } from '@/components/ui/editor-scroll-area'
-import {
-  FullscreenEditor,
-  fullscreenFill,
-} from '@/components/ui/fullscreen-editor'
-import { useCodeCompletion } from '@/hooks/code-completion'
-import { useEditorBaseline } from '@/hooks/editor-baseline'
-import { InterpreterHighlight } from '@/lib/tiptap/decorations'
-import { InterpreterInput } from '@/lib/tiptap/extensions/interpreter-input'
-import { SnippetStops } from '@/lib/tiptap/extensions/snippet-stops'
 import type { EditorDocumentHandle } from '@/lib/tiptap/handle'
-import { editorKit, markdownEditorProps } from '@/lib/tiptap/kit'
-import {
-  parseEditorMarkdown,
-  readMarkdownDocument,
-  serializeDocumentToMarkdown,
-} from '@/lib/tiptap/serialize'
 import { cn } from '@/lib/utils'
 import type { JSONContent } from '@tiptap/core'
-import { useEditor } from '@tiptap/react'
-import { useEffect, useImperativeHandle, useRef } from 'react'
-
-import {
-  promptCompletionDocument,
-  sessionCompletionSource,
-} from './session-completions'
+import { lazy, Suspense } from 'react'
 
 export type PromptContentEditorProps = {
   value: string
@@ -50,97 +27,28 @@ export type PromptContentEditorProps = {
   ref?: React.Ref<EditorDocumentHandle>
 }
 
-/** Markdown editor for prompts. */
-export function PromptContentEditor({
-  value,
-  onChange,
-  doc,
-  onBaseline,
-  fullscreenId,
-  placeholder,
-  labelledBy,
-  required,
-  autoFocus = false,
-  className,
-  ref,
-}: PromptContentEditorProps) {
-  const onChangeRef = useRef(onChange)
-  const baseline = useEditorBaseline(onBaseline)
-  useEffect(() => {
-    onChangeRef.current = onChange
-  })
+const PromptContentEditorView = lazy(() =>
+  import('./prompt-content-editor-view').then((mod) => ({
+    default: mod.PromptContentEditorView,
+  }))
+)
 
-  const editor = useEditor({
-    extensions: editorKit({
-      placeholder,
-      debounce: 60,
-      extraExtensions: [SnippetStops, InterpreterInput, InterpreterHighlight],
-    }),
-    content: doc ?? value,
-    contentType: 'markdown',
-    immediatelyRender: false,
-    autofocus: autoFocus ? 'end' : false,
-    onTransaction({ editor: e, transaction }) {
-      baseline(e, transaction.before)
-    },
-    onCreate({ editor: e }) {
-      baseline(e)
-    },
-    onUpdate({ editor: e }) {
-      onChangeRef.current(serializeDocumentToMarkdown(e))
-    },
-    editorProps: markdownEditorProps({
-      attributes: {
-        role: 'textbox',
-        'aria-multiline': 'true',
-        ...(labelledBy && { 'aria-labelledby': labelledBy }),
-        ...(required && { 'aria-required': 'true' }),
-        class: cn('min-h-full', className),
-      },
-    }),
-  })
-
-  useImperativeHandle(ref, () => ({
-    read: () => editor ? readMarkdownDocument(editor).toJSON() : undefined,
-  }), [editor])
-
-  // A document that arrives after the editor did, restored into it
-  const opened = useRef(doc)
-  useEffect(() => {
-    if (!editor || !doc || opened.current === doc) return
-    opened.current = doc
-    editor.commands.setContent(normalizeParagraphLines(doc), { emitUpdate: false })
-  }, [editor, doc])
-
-  // Resync when the value changes from outside while unfocused
-  useEffect(() => {
-    if (!editor || editor.isFocused) return
-    if (value === serializeDocumentToMarkdown(editor)) return
-    editor.commands.setContent(parseEditorMarkdown(editor, value), {
-      emitUpdate: false,
-    })
-  }, [editor, value])
-
-  const completionPopup = useCodeCompletion(editor, sessionCompletionSource, {
-    document: promptCompletionDocument,
-  })
-
+/**
+ * Lazy boundary for the prompt markdown editor. Keeps TipTap and ProseMirror
+ * out of settings chunks until a prompt or reminder editor is actually opened.
+ */
+export function PromptContentEditor(props: PromptContentEditorProps) {
   return (
-    <FullscreenEditor id={fullscreenId}>
-      <div
-        data-slot="editor-container"
-        className={cn(
-          codeEditorVariants({ variant: 'default' }),
-          className,
-          fullscreenFill,
-        )}
-      >
-        <EditorScrollArea
-          editor={editor}
-          toolbar={<FullscreenEditor.Toolbar />}
+    <Suspense
+      fallback={
+        <div
+          aria-busy='true'
+          data-slot='editor-container'
+          className={cn(codeEditorVariants({ variant: 'default' }), props.className)}
         />
-        {completionPopup}
-      </div>
-    </FullscreenEditor>
+      }
+    >
+      <PromptContentEditorView {...props} />
+    </Suspense>
   )
 }

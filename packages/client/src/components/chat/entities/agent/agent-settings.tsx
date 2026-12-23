@@ -5,18 +5,25 @@ import { useEditingAgentId } from '@/hooks/chat'
 import { useAgentEditorView, useOpenAgentEditor } from '@/hooks/chat/agent-editor'
 import { setEditingAgentId } from '@/lib/chat/agent-editor-store'
 import { extractErrorMessage } from '@/lib/errors'
+import { lazyWithPrefetch, scheduleIdle } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 
-const loadAgentSettingsDialog = () => import('./agent-settings-dialog')
-const AgentSettingsDialog = lazy(() =>
-  loadAgentSettingsDialog().then((mod) => ({ default: mod.AgentSettingsDialog }))
+const AgentSettingsDialog = lazyWithPrefetch(() =>
+  import('./agent-settings-dialog').then((mod) => ({ default: mod.AgentSettingsDialog }))
 )
+
+/** Warms the agent settings chunk ahead of opening the dialog. */
+export function prefetchAgentSettingsDialog() {
+  AgentSettingsDialog.prefetch()
+}
 
 export function AgentSettings() {
   const view = useAgentEditorView()
   const agentId = useEditingAgentId()
   const [mounted, setMounted] = useState(view.active)
+
+  useEffect(() => scheduleIdle(prefetchAgentSettingsDialog), [])
 
   if (view.active && !mounted) setMounted(true)
   if (!mounted) return null
@@ -78,11 +85,11 @@ export function ManageAgentsButton({
       size='icon'
       onPointerEnter={(event) => {
         onPointerEnter?.(event)
-        void loadAgentSettingsDialog()
+        prefetchAgentSettingsDialog()
       }}
       onFocus={(event) => {
         onFocus?.(event)
-        void loadAgentSettingsDialog()
+        prefetchAgentSettingsDialog()
       }}
       onClick={(e) => {
         onClick?.(e)

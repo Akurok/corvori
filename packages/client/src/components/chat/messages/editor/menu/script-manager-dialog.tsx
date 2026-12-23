@@ -209,7 +209,7 @@ export function ScriptManagerDialog() {
   )
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} animateOnMount onOpenChange={handleOpenChange}>
       <Dialog.Content
         className='flex h-120 max-w-2xl flex-col gap-0 p-0'
         showCloseButton={false}

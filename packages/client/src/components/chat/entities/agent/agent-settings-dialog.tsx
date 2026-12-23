@@ -1,6 +1,3 @@
-import { AgentFiles } from '@/components/chat/skills/agent-files'
-import { AgentSkills } from '@/components/chat/skills/agent-skills'
-import { ToolkitSelection } from '@/components/chat/toolkits/toolkit-selection'
 import { ConfirmDialog, Dialog, LoadingOverlay, SettingsDialogTitle, SettingsFooter, SettingsSwitchButton, SettingsTabs } from '@/components/ui'
 import { ActivityIcon, BookOpenIcon, BrainIcon, NetworkIcon, PaletteIcon, ToolboxIcon, UserIcon, WrenchIcon } from '@/components/ui/icons'
 import { useStableValue } from '@/hooks'
@@ -14,33 +11,101 @@ import { useScopedTheme } from '@/hooks/theme'
 import { useViewCloseGuard } from '@/hooks/view'
 import { getCreatedAgentId, setEditingAgentId } from '@/lib/chat/agent-editor-store'
 import { agentSettingsDraftKey, getEditorDraft, NEW_AGENT_DRAFT_KEY, setEditorDraft } from '@/lib/chat/editor-draft-store'
+import { lazyWithPrefetch } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
 import { ThemeScope } from '@/providers/theme-scope'
 import { clearBlockedMcpSelections } from '@cv/core/mcp-tool-selection'
 import { SEARCH_MEMORIES_TOOL_NAME, TASK_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME } from '@cv/core/tool-names'
-import { useEffect, useState } from 'react'
+import { type ComponentType, useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 
+import { prefetchUserSettingsDialog } from '../user/user-settings'
 import { type AgentFormValues, agentToFormValues, EMPTY_AGENT_FORM, EMPTY_AGENT_PROMPT_SETS, newAgentFormValues } from './agent-form'
 import { AgentPicker } from './agent-picker'
-import { AppearanceSettings } from './appearance-settings'
-import { BehaviorGeneralSettings } from './behavior-settings'
-import { ContextSettings } from './context-settings'
-import { MemorySettings } from './memory-settings'
 import { ProfileSettings } from './profile-settings'
-import { SubagentSettings } from './subagent-settings'
 import { enableBuiltinTool, toolSelectionState } from './tool-selection-state'
-import { ToolSettings } from './tool-settings'
 
-const AGENT_SETTINGS_TABS = [
-  { value: 'profile', label: 'Profile', icon: UserIcon },
-  { value: 'behavior', label: 'Behavior', icon: ActivityIcon },
-  { value: 'memories', label: 'Memories', icon: BrainIcon },
-  { value: 'skills', label: 'Skills', icon: BookOpenIcon },
-  { value: 'tools', label: 'Tools', icon: WrenchIcon },
-  { value: 'toolkits', label: 'Toolkits', icon: ToolboxIcon },
-  { value: 'subagents', label: 'Sub-agents', icon: NetworkIcon },
-  { value: 'appearance', label: 'Appearance', icon: PaletteIcon },
+const AgentBehaviorTab = lazyWithPrefetch(() =>
+  import('./behavior-tab').then((mod) => ({ default: mod.AgentBehaviorTab }))
+)
+const AgentSkills = lazyWithPrefetch(() =>
+  import('@/components/chat/skills/agent-skills').then((mod) => ({
+    default: mod.AgentSkills,
+  }))
+)
+const AppearanceSettings = lazyWithPrefetch(() =>
+  import('./appearance-settings').then((mod) => ({ default: mod.AppearanceSettings }))
+)
+const MemorySettings = lazyWithPrefetch(() =>
+  import('./memory-settings').then((mod) => ({ default: mod.MemorySettings }))
+)
+const SubagentSettings = lazyWithPrefetch(() =>
+  import('./subagent-settings').then((mod) => ({ default: mod.SubagentSettings }))
+)
+const ToolkitSelection = lazyWithPrefetch(() =>
+  import('@/components/chat/toolkits/toolkit-selection').then((mod) => ({
+    default: mod.ToolkitSelection,
+  }))
+)
+const ToolSettings = lazyWithPrefetch(() =>
+  import('./tool-settings').then((mod) => ({ default: mod.ToolSettings }))
+)
+
+type AgentSettingsTab = {
+  value: string
+  label: string
+  icon: ComponentType
+  prefetch?: () => void
+}
+
+const AGENT_SETTINGS_TABS: AgentSettingsTab[] = [
+  {
+    value: 'profile',
+    label: 'Profile',
+    icon: UserIcon,
+  },
+  {
+    value: 'behavior',
+    label: 'Behavior',
+    icon: ActivityIcon,
+    prefetch: AgentBehaviorTab.prefetch,
+  },
+  {
+    value: 'memories',
+    label: 'Memories',
+    icon: BrainIcon,
+    prefetch: MemorySettings.prefetch,
+  },
+  {
+    value: 'skills',
+    label: 'Skills',
+    icon: BookOpenIcon,
+    prefetch: AgentSkills.prefetch,
+  },
+  {
+    value: 'tools',
+    label: 'Tools',
+    icon: WrenchIcon,
+    prefetch: ToolSettings.prefetch,
+  },
+  {
+    value: 'toolkits',
+    label: 'Toolkits',
+    icon: ToolboxIcon,
+    prefetch: ToolkitSelection.prefetch,
+  },
+  {
+    value: 'subagents',
+    label: 'Sub-agents',
+    icon: NetworkIcon,
+    prefetch: SubagentSettings.prefetch,
+  },
+  {
+    value: 'appearance',
+    label: 'Appearance',
+    icon: PaletteIcon,
+    prefetch: AppearanceSettings.prefetch,
+  },
 ]
 
 type PendingAction = {
@@ -219,6 +284,7 @@ export function AgentSettingsDialog() {
   return (
     <Dialog
       open={open}
+      animateOnMount
       onOpenChange={(next) => !next && !saving && guard(close)}
     >
       <ThemeScope className={themeScope}>
@@ -241,6 +307,7 @@ export function AgentSettingsDialog() {
                 <SettingsSwitchButton
                   target='user'
                   disabled={saving}
+                  onPrefetch={prefetchUserSettingsDialog}
                   onClick={switchToUserSettings}
                 />
               }
@@ -270,11 +337,12 @@ export function AgentSettingsDialog() {
                 className='min-h-0 flex-1'
               >
                 <SettingsTabs.List className='border-border'>
-                  {AGENT_SETTINGS_TABS.map(({ value, label, icon: Icon }) => (
+                  {AGENT_SETTINGS_TABS.map(({ value, label, icon: Icon, prefetch }) => (
                     <SettingsTabs.Trigger
                       key={value}
                       value={value}
                       icon={<Icon />}
+                      onPrefetch={prefetch}
                       aria-label={label}
                     >
                       {label}
@@ -311,12 +379,9 @@ export function AgentSettingsDialog() {
                 </SettingsTabs.Content>
 
                 <SettingsTabs.Content value='behavior'>
-                  <BehaviorGeneralSettings
-                    key={editorKey ?? 'none'}
+                  <AgentBehaviorTab
+                    editorKey={editorKey}
                     control={form.control}
-                  />
-                  <ContextSettings control={form.control} />
-                  <AgentFiles
                     agentId={newAgent ? undefined : (agentId ?? undefined)}
                   />
                 </SettingsTabs.Content>

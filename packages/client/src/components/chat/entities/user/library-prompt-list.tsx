@@ -1,23 +1,12 @@
-import { PromptEditor } from '@/components/chat/prompts'
-import {
-  ConfirmDialog,
-  RippleButton,
-  SearchableList,
-  TooltipButton,
-} from '@/components/ui'
+import { PromptEditor } from '@/components/chat/prompts/prompt-editor'
+import { ConfirmDialog, RippleButton, SearchableList, TooltipButton } from '@/components/ui'
+import { ClipboardPasteIcon, CopyIcon, PencilIcon, PlusIcon, TrashIcon as Trash2Icon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { usePromptClipboard } from '@/hooks/chat/prompt-clipboard'
 import { useLibraryPromptEditorView } from '@/hooks/chat/prompt-editor'
-import { newPrompt } from '@/lib/chat'
 import type { Prompt } from '@/lib/chat'
+import { newPrompt } from '@/lib/chat'
 import { getEditorDraft, promptDraftKey } from '@/lib/chat/editor-draft-store'
-import {
-  ClipboardPasteIcon,
-  CopyIcon,
-  PencilIcon,
-  PlusIcon,
-  TrashIcon as Trash2Icon,
-} from '@/components/ui/icons'
 import { useMemo, useState } from 'react'
 
 import type { LibraryPrompt } from './settings-schema'
@@ -91,58 +80,58 @@ export function LibraryPromptList({
         keys={(p) => p.id}
         fields={['name', 'content']}
         pageSize={10}
-        searchPlaceholder="Search prompts…"
+        searchPlaceholder='Search prompts…'
         actions={
-          <div className="flex items-center gap-1">
+          <div className='flex items-center gap-1'>
             <RippleButton
-              size="sm"
-              variant="input"
+              size='sm'
+              variant='input'
               disabled={!pasteData}
               onClick={handlePaste}
             >
               <ClipboardPasteIcon />
               Paste
             </RippleButton>
-            <RippleButton size="sm" variant="input" onClick={handleAdd}>
+            <RippleButton size='sm' variant='input' onClick={handleAdd}>
               <PlusIcon />
               Add
             </RippleButton>
           </div>
         }
         empty={() => (
-          <div className="text-muted-foreground p-2 text-center text-xs">
+          <div className='text-muted-foreground p-2 text-center text-xs'>
             No prompts yet
           </div>
         )}
-        className="flex flex-col gap-2"
+        className='flex flex-col gap-2'
         itemProps={{ className: 'w-full' }}
         render={(p) => (
-          <div className="bg-m3-surface-container-low border-input flex w-full items-center gap-0.5 rounded-full border py-1.5 pr-1.5 pl-5">
-            <span className="min-w-0 flex-1 truncate text-sm">{p.name}</span>
-            <span className="text-muted-foreground mr-2 text-xs capitalize">
+          <div className='bg-m3-surface-container-low border-input flex w-full items-center gap-0.5 rounded-full border py-1.5 pr-1.5 pl-5'>
+            <span className='min-w-0 flex-1 truncate text-sm'>{p.name}</span>
+            <span className='text-muted-foreground mr-2 text-xs capitalize'>
               {p.role}
             </span>
             <TooltipButton
-              tooltip="Copy"
-              size="icon"
-              variant="stealth"
-              className="text-muted-foreground hover:text-foreground"
+              tooltip='Copy'
+              size='icon'
+              variant='stealth'
+              className='text-muted-foreground hover:text-foreground'
               onClick={() => copy(p)}
             >
               <CopyIcon />
             </TooltipButton>
             <RippleButton
-              size="icon"
-              variant="stealth"
-              className="text-muted-foreground hover:text-foreground"
+              size='icon'
+              variant='stealth'
+              className='text-muted-foreground hover:text-foreground'
               onClick={() => view.open(p.id)}
             >
               <PencilIcon />
             </RippleButton>
             <RippleButton
-              size="icon"
-              variant="stealth"
-              className="text-muted-foreground hover:text-destructive"
+              size='icon'
+              variant='stealth'
+              className='text-muted-foreground hover:text-destructive'
               onClick={() => setDeleteId(p.id)}
             >
               <Trash2Icon />
@@ -163,10 +152,10 @@ export function LibraryPromptList({
       <ConfirmDialog
         open={!!deleteId}
         onOpenChange={(v) => !v && setDeleteId(null)}
-        title="Delete prompt?"
-        description="Agents using this prompt will lose it. This cannot be undone."
-        confirmText="Delete"
-        variant="destructive"
+        title='Delete prompt?'
+        description='Agents using this prompt will lose it. This cannot be undone.'
+        confirmText='Delete'
+        variant='destructive'
         onConfirm={() => deleteId && handleDelete(deleteId)}
       />
     </>

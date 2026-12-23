@@ -3,7 +3,7 @@ import { createUsableContext } from '@/hooks/context'
 import { cn } from '@/lib/utils'
 import { Tabs as TabsPrimitive } from '@base-ui/react/tabs'
 import { motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 
 import { RippleButton, type RippleButtonProps } from './ripple-button'
 
@@ -11,8 +11,9 @@ interface SettingsTabsContextValue {
   value: string | null
 }
 
-const [SettingsTabsContext, useSettingsTabsContext] =
-  createUsableContext<SettingsTabsContextValue>('SettingsTabs')
+const [SettingsTabsContext, useSettingsTabsContext] = createUsableContext<
+  SettingsTabsContextValue
+>('SettingsTabs')
 
 function SettingsTabsRoot({
   className,
@@ -42,7 +43,7 @@ function SettingsTabsRoot({
   return (
     <SettingsTabsContext.Provider value={{ value: currentValue }}>
       <TabsPrimitive.Root
-        data-slot="settings-tabs"
+        data-slot='settings-tabs'
         className={cn('flex flex-col md:flex-row', className)}
         value={controlledValue}
         defaultValue={defaultValue}
@@ -80,7 +81,7 @@ function SettingsTabsIndicator({
 
   return (
     <motion.div
-      className="bg-primary/20 pointer-events-none absolute inset-x-2 rounded-full"
+      className='bg-primary/20 pointer-events-none absolute inset-x-2 rounded-full'
       animate={{ top: pos.top, height: pos.height }}
       initial={false}
       transition={{ type: 'spring', stiffness: 300, damping: 22 }}
@@ -98,7 +99,7 @@ function SettingsTabsList({
 
   return (
     <TabsPrimitive.List
-      data-slot="settings-tabs-list"
+      data-slot='settings-tabs-list'
       className={cn(
         'relative flex shrink-0 gap-1 p-2',
         isMobile
@@ -119,14 +120,20 @@ function SettingsTabsTrigger({
   className,
   value,
   icon,
+  onPrefetch,
+  onPointerEnter,
+  onFocus,
   children,
   ...props
-}: TabsPrimitive.Tab.Props & { icon?: React.ReactNode }) {
+}: TabsPrimitive.Tab.Props & {
+  icon?: React.ReactNode
+  onPrefetch?: () => void
+}) {
   const isMobile = useBreakpoint('md')
 
   return (
     <TabsPrimitive.Tab
-      data-slot="settings-tabs-trigger"
+      data-slot='settings-tabs-trigger'
       render={(renderProps, { active }) => (
         <RippleButton
           variant={active ? 'plain' : 'stealth'}
@@ -140,6 +147,14 @@ function SettingsTabsTrigger({
         className,
       )}
       value={value}
+      onPointerEnter={(event) => {
+        onPointerEnter?.(event)
+        onPrefetch?.()
+      }}
+      onFocus={(event) => {
+        onFocus?.(event)
+        onPrefetch?.()
+      }}
       {...props}
     >
       {icon}
@@ -160,7 +175,7 @@ function SettingsTabsContent({
 
   return (
     <TabsPrimitive.Panel
-      data-slot="settings-tabs-content"
+      data-slot='settings-tabs-content'
       className={cn(
         'animate-in fade-in flex-1 overflow-y-auto duration-300 ease-in-out outline-none',
         className,
@@ -170,10 +185,8 @@ function SettingsTabsContent({
       hidden={!isActive}
       {...props}
     >
-      {title && (
-        <h2 className="px-6 pt-4 pb-2 text-lg font-semibold">{title}</h2>
-      )}
-      {children}
+      {title && <h2 className='px-6 pt-4 pb-2 text-lg font-semibold'>{title}</h2>}
+      <Suspense fallback={null}>{children}</Suspense>
     </TabsPrimitive.Panel>
   )
 }

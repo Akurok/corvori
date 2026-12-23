@@ -2,14 +2,19 @@ import { AlertMessage, Dialog, ErrorBoundary, type FallbackProps, RippleButton, 
 import { SettingsIcon } from '@/components/ui/icons'
 import { useView } from '@/hooks/view'
 import { extractErrorMessage } from '@/lib/errors'
+import { lazyWithPrefetch, scheduleIdle } from '@/lib/lazy'
 import { cn } from '@/lib/utils'
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { USER_SETTINGS_DEFAULT_TAB, USER_SETTINGS_VIEW } from './user-settings-view'
 
-const loadUserSettingsDialog = () => import('./user-settings-dialog')
-const ChatSettingsDialog = lazy(() =>
-  loadUserSettingsDialog().then((mod) => ({ default: mod.ChatSettingsDialog }))
+const ChatSettingsDialog = lazyWithPrefetch(() =>
+  import('./user-settings-dialog').then((mod) => ({ default: mod.ChatSettingsDialog }))
 )
+
+/** Warms the user settings chunk ahead of opening the dialog. */
+export function prefetchUserSettingsDialog() {
+  ChatSettingsDialog.prefetch()
+}
 
 export type ChatSettingsProps = RippleButtonProps
 
@@ -30,11 +35,11 @@ export function ChatSettingsButton({
       aria-label='Settings'
       onPointerEnter={(event) => {
         onPointerEnter?.(event)
-        void loadUserSettingsDialog()
+        prefetchUserSettingsDialog()
       }}
       onFocus={(event) => {
         onFocus?.(event)
-        void loadUserSettingsDialog()
+        prefetchUserSettingsDialog()
       }}
       onClick={(event) => {
         onClick?.(event)
@@ -53,6 +58,8 @@ export function ChatSettingsButton({
 export function UserSettings() {
   const view = useView(USER_SETTINGS_VIEW)
   const [mounted, setMounted] = useState(view.active)
+
+  useEffect(() => scheduleIdle(prefetchUserSettingsDialog), [])
 
   if (view.active && !mounted) setMounted(true)
   if (!mounted) return null

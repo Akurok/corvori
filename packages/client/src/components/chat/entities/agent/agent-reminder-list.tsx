@@ -1,4 +1,5 @@
-import { AddFromLibrary, ReminderPromptList } from '@/components/chat/prompts'
+import { AddFromLibrary } from '@/components/chat/prompts/add-from-library'
+import { ReminderPromptList } from '@/components/chat/prompts/reminder-prompt-list'
 import { useReminderItems } from '@/hooks/chat'
 import type { ReminderPrompt } from '@/lib/chat'
 import type { Control } from 'react-hook-form'
@@ -44,16 +45,14 @@ export function AgentReminderList({ control }: AgentReminderListProps) {
       onChange={remindersField.onChange}
       libraryItems={referenced}
       onRemoveLibrary={handleRemoveLibrary}
-      extraButtons={
-        library.length > 0 && (
-          <AddFromLibrary
-            items={available}
-            onSelect={handleAddLibrary}
-            searchPlaceholder="Search reminders…"
-            emptyText="No reminders found."
-          />
-        )
-      }
+      extraButtons={library.length > 0 && (
+        <AddFromLibrary
+          items={available}
+          onSelect={handleAddLibrary}
+          searchPlaceholder='Search reminders…'
+          emptyText='No reminders found.'
+        />
+      )}
     />
   )
 }
