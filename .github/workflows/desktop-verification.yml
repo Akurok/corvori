@@ -94,6 +94,10 @@ jobs:
           $install = Start-Process $installer -ArgumentList "/S /D=$target" -Wait -PassThru
           if ($install.ExitCode) { throw 'Installation failed' }
           node scripts/desktop/native.mjs "$target/resources/runtime"
+          if ($LASTEXITCODE -eq 78 -and '${{ matrix.os }}' -eq 'windows-2022') {
+            Write-Output '::notice::Windows Server lacks BaseContainer. Checking unsupported-host behavior.'
+            bun --no-env-file test --path-ignore-patterns '**/browser/**' ./tests/features/shell/sandbox-unavailable.test.ts
+          }
           if ($LASTEXITCODE) { throw 'Native verification failed' }
           node scripts/desktop/smoke.mjs "$target/resources/runtime"
           if ($LASTEXITCODE) { throw 'Runtime verification failed' }
