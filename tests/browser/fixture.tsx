@@ -6,7 +6,6 @@ import { Suspense, lazy, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { AttachmentDownloadFixture } from './attachment-download-fixture'
-import { VisualizeFixture } from './visualize-fixture'
 import { ChangesFixture } from './changes-fixture'
 import { CheckboxFixture } from './checkbox-fixture'
 import { CodeFixture } from './code-fixture'
@@ -18,6 +17,7 @@ import { ScrollFixture } from './scroll-fixture'
 import { MemoriesFixture } from './memories-fixture'
 import { ToolSettingsFixture } from './tool-settings-fixture'
 import { ToolkitsFixture } from './toolkits-fixture'
+import { VisualizeFixture } from './visualize-fixture'
 
 const AccountStorageFixture = lazy(() =>
   import('./account-storage-fixture').then((module) => ({

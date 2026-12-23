@@ -22,11 +22,11 @@ const themeTokens = [
   'chart-5',
 ]
 
-export const VISUALIZE_HEIGHT = 'corvori:visualize:height'
+const VISUALIZE_HEIGHT = 'corvori:visualize:height'
 const THEME = 'corvori:visualize:theme'
 
 /** Reads only the public visualization colors from the current chat scope. */
-export function visualizeTheme(frame: HTMLIFrameElement) {
+function visualizeTheme(frame: HTMLIFrameElement) {
   const styles = getComputedStyle(frame)
   const colors: Record<string, string> = {}
   for (const token of themeTokens) {
@@ -44,7 +44,7 @@ export function visualizeTheme(frame: HTMLIFrameElement) {
 type Theme = ReturnType<typeof visualizeTheme>
 
 /** Sets the policy and installs the resize bridge before loading agent markup. */
-export function visualizeDocument(html: string, theme: Theme) {
+function visualizeDocument(html: string, theme: Theme) {
   const colors = Object.entries(theme.colors)
     .map(([token, color]) => token + ':' + color)
     .join(';').replaceAll('<', '\\3c ')
@@ -57,7 +57,14 @@ export function visualizeDocument(html: string, theme: Theme) {
 body { display: flow-root; margin: 0; font: 14px/1.5 system-ui, sans-serif;
   color: var(--foreground, CanvasText); overflow-wrap: anywhere }
 img, svg, canvas { max-width: 100% }
-button, input, select, textarea { font: inherit }
+:where(button, input, select, textarea) { font: inherit; accent-color: var(--primary) }
+:where(button) { padding: .35em .9em; border-radius: 2em;
+  border: 1px solid var(--border, ButtonBorder);
+  background: var(--background, ButtonFace); color: inherit }
+:where(button:enabled:hover) { border-color: var(--primary); cursor: pointer }
+:where(button[aria-pressed="true"]) {
+  background: var(--primary, Highlight); color: var(--primary-foreground, HighlightText) }
+:where(button:disabled) { opacity: .55 }
 </style>
 <script>
 addEventListener('message', event => {
@@ -78,4 +85,34 @@ addEventListener('DOMContentLoaded', () => {
   report();
 });
 </script></head><body>${html}</body></html>`
+}
+
+/** Keeps frame size and theme in sync without resetting interactive state. */
+export function mountVisualization(frame: HTMLIFrameElement, html: string) {
+  function onResize(event: MessageEvent) {
+    if (event.source !== frame.contentWindow || event.origin !== 'null') return
+    if (event.data?.type !== VISUALIZE_HEIGHT) return
+    const { height } = event.data
+    if (!Number.isFinite(height)) return
+    frame.style.height = Math.min(1200, Math.max(48, Math.ceil(height))) + 'px'
+  }
+
+  function syncTheme() {
+    frame.contentWindow?.postMessage(visualizeTheme(frame), '*')
+  }
+
+  const observer = new MutationObserver(syncTheme)
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class'],
+  })
+  window.addEventListener('stylechange', syncTheme)
+  window.addEventListener('message', onResize)
+  frame.srcdoc = visualizeDocument(html, visualizeTheme(frame))
+
+  return () => {
+    observer.disconnect()
+    window.removeEventListener('stylechange', syncTheme)
+    window.removeEventListener('message', onResize)
+  }
 }

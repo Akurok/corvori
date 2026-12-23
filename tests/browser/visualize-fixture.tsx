@@ -11,7 +11,7 @@ const input = {
         <text x="225" y="24">Core</text>
         <text x="225" y="88">Convex</text>
       </g>
-      <g fill="none" stroke="currentColor">
+      <g fill="none" stroke="var(--muted-foreground)" stroke-linecap="round">
         <path id="client-edge" d="M66 44 L195 19 M188 16 L195 19 L190 25 M66 52 L195 81 M190 75 L195 81 L188 84"/>
         <path id="core-edge" d="M225 32 V66 M220 60 L225 66 L230 60"/>
       </g>
@@ -19,8 +19,12 @@ const input = {
     <output>Client imports Core and Convex</output>
     <script>
       function select(id, label) {
-        for (const edge of document.querySelectorAll('path')) {
-          edge.style.strokeWidth = edge.id === id + '-edge' ? '4' : '1';
+        for (const button of document.querySelectorAll('button')) {
+          const active = button.id === id;
+          button.setAttribute('aria-pressed', String(active));
+          const edge = document.getElementById(button.id + '-edge');
+          edge.style.stroke = active ? 'var(--primary)' : '';
+          edge.style.strokeWidth = active ? '2' : '1';
         }
         document.querySelector('output').textContent = label;
       }

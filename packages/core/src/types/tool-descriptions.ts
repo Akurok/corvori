@@ -10,8 +10,8 @@ const visualize = inline`
   requests are restricted. Use responsive layouts, labeled native controls,
   and theme colors var(--background), var(--foreground), var(--muted),
   var(--border), var(--primary), and var(--chart-1) through var(--chart-5).
-  For example, selecting a package button can highlight its outgoing SVG
-  edges and update a text description locally.`
+  Use aria-pressed for toggle buttons. Update a short text summary when
+  the selection changes. Interactions stay local to the visual.`
 
 const webFetch = 'Fetch a web page and return its main content as markdown.'
 

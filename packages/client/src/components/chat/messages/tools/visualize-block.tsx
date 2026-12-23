@@ -1,66 +1,78 @@
+import { RotateCcwIcon } from '@/components/ui/icons'
+import { RippleButton } from '@/components/ui/ripple-button'
 import { getToolErrorText, getToolStatus } from '@/lib/chat/parts'
-import { VISUALIZE_HEIGHT, visualizeDocument, visualizeTheme } from '@/lib/chat/visualize-document'
-import { visualizeInput } from '@cv/core/types/visualize'
-import { useLayoutEffect, useRef } from 'react'
+import { mountVisualization } from '@/lib/chat/visualize-document'
+import { VISUALIZE_TOOL_NAME } from '@cv/core/tool-names'
+import { type VisualizeInput, visualizeInput } from '@cv/core/types/visualize'
+import { useLayoutEffect, useRef, useState } from 'react'
 
+import { ToolIcon } from './tool-icon'
 import type { ToolRendererProps } from './tool-part-block'
 
 export function VisualizeBlock({ part, forceError }: ToolRendererProps) {
   const status = getToolStatus(part)
   if (forceError || status === 'error') {
     return (
-      <p role='status'>{getToolErrorText(part) || 'Visualization was not published.'}</p>
+      <VisualizeStatus
+        error={getToolErrorText(part) || 'Visualization was not published.'}
+      />
     )
   }
-  if (status !== 'complete') {
-    return (
-      <p role='status' className='text-muted-foreground text-sm'>
-        Preparing visualization…
-      </p>
-    )
-  }
+  if (status !== 'complete') return <VisualizeStatus />
 
   const output = part.output as { published?: boolean } | null
   const input = visualizeInput.safeParse(part.input)
   if (!input.success || output?.published !== true) {
-    return <p role='status'>Visualization unavailable.</p>
+    return <VisualizeStatus error='Visualization unavailable.' />
   }
+
   return (
-    <figure className='m-0 w-full min-w-0' data-tool-call-id={part.toolCallId}>
-      <figcaption className='mb-2 text-sm font-medium'>{input.data.title}</figcaption>
-      <VisualizeFrame {...input.data} />
+    <figure
+      className='chat-block-inset-surface m-0 w-full min-w-0 px-4 pt-2 pb-4'
+      data-tool-call-id={part.toolCallId}
+    >
+      <Visualization {...input.data} />
     </figure>
   )
 }
 
-function VisualizeFrame({ title, html }: { title: string; html: string }) {
+function VisualizeStatus({ error }: { error?: string }) {
+  return (
+    <p role='status' className='flex items-center gap-2 text-xs'>
+      <ToolIcon name={VISUALIZE_TOOL_NAME} />
+      {error
+        ? <span className='text-destructive wrap-anywhere'>{error}</span>
+        : <span className='text-shimmer'>Preparing visualization…</span>}
+    </p>
+  )
+}
+
+function Visualization({ title, html }: VisualizeInput) {
+  const [revision, setRevision] = useState(0)
+  return (
+    <>
+      <figcaption className='mb-2 flex items-center gap-2 text-sm font-medium'>
+        <ToolIcon name={VISUALIZE_TOOL_NAME} />
+        <span className='min-w-0 grow wrap-anywhere'>{title}</span>
+        <RippleButton
+          variant='stealth'
+          size='icon-sm'
+          className='text-muted-foreground -mr-2'
+          title='Reset visualization'
+          aria-label={`Reset visualization: ${title}`}
+          onClick={() => setRevision((value) => value + 1)}
+        >
+          <RotateCcwIcon className='size-3.5' />
+        </RippleButton>
+      </figcaption>
+      <VisualizeFrame key={revision} title={title} html={html} />
+    </>
+  )
+}
+
+function VisualizeFrame({ title, html }: VisualizeInput) {
   const ref = useRef<HTMLIFrameElement>(null)
-  useLayoutEffect(() => {
-    const frame = ref.current!
-    function onResize(event: MessageEvent) {
-      if (event.source !== frame.contentWindow || event.origin !== 'null') return
-      if (event.data?.type !== VISUALIZE_HEIGHT) return
-      const { height } = event.data
-      if (!Number.isFinite(height)) return
-      frame.style.height = Math.min(1200, Math.max(48, Math.ceil(height))) + 'px'
-    }
-    function syncTheme() {
-      frame.contentWindow?.postMessage(visualizeTheme(frame), '*')
-    }
-    const observer = new MutationObserver(syncTheme)
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class'],
-    })
-    window.addEventListener('stylechange', syncTheme)
-    window.addEventListener('message', onResize)
-    frame.srcdoc = visualizeDocument(html, visualizeTheme(frame))
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('stylechange', syncTheme)
-      window.removeEventListener('message', onResize)
-    }
-  }, [html])
+  useLayoutEffect(() => mountVisualization(ref.current!, html), [html])
 
   return (
     <iframe
