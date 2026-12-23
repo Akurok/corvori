@@ -82,6 +82,7 @@ export function ReasoningDisclosure(
     setExpanded(!open)
   }
 
+  // Keep all thoughts in the trigger so empty streaming thoughts still show "Thinking…".
   const trigger = (
     <HeaderThoughtMenu
       {...primary}
@@ -105,7 +106,13 @@ export function ReasoningDisclosure(
   const body = (
     <CollapsibleContent open={open} id={id}>
       {visible.length > 0 && (
-        <ReasoningReader key={openKey} openKey={openKey} row={row} thoughts={visible} />
+        <ReasoningReader
+          key={openKey}
+          openKey={openKey}
+          open={open}
+          row={row}
+          thoughts={visible}
+        />
       )}
     </CollapsibleContent>
   )

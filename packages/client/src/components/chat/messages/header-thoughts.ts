@@ -44,22 +44,28 @@ export function useHeaderThoughts(
       return cache.result
     }
 
-    let unchanged = cache.addresses === addresses
+    if (
+      cache.addresses === addresses
       && cache.entries.length === addresses.length
-    const nextEntries = addresses.map((address, index) => {
-      const message = store.getMessage(address.messageId) ?? undefined
-      const record = store.getMessageMetadata(address.messageId)
-      if (
-        unchanged
-        && (cache.entries[index]?.message !== message
-          || cache.entries[index]?.record !== record)
-      ) {
-        unchanged = false
+    ) {
+      let unchanged = true
+      for (let index = 0; index < addresses.length; index++) {
+        const address = addresses[index]!
+        const previous = cache.entries[index]
+        const message = store.getMessage(address.messageId) ?? undefined
+        const record = store.getMessageMetadata(address.messageId)
+        if (previous?.message !== message || previous?.record !== record) {
+          unchanged = false
+          break
+        }
       }
-      return { message, record }
-    })
+      if (unchanged) return cache.result
+    }
 
-    if (unchanged) return cache.result
+    const nextEntries = addresses.map((address) => ({
+      message: store.getMessage(address.messageId) ?? undefined,
+      record: store.getMessageMetadata(address.messageId),
+    }))
 
     const result: HeaderThoughtSource[] = []
     for (const [index, address] of addresses.entries()) {

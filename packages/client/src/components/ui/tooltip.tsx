@@ -15,14 +15,15 @@ type TooltipLongPressContextValue = {
   handle: TooltipPrimitive.Handle<unknown>
 }
 
-const TooltipLongPressContext =
-  createContext<TooltipLongPressContextValue | null>(null)
+const TooltipLongPressContext = createContext<TooltipLongPressContextValue | null>(null)
 
-type TooltipRootProps = TooltipPrimitive.Root.Props & {
-  longPress?: boolean
-  longPressDelay?: number
-  longPressCloseDelay?: number
-}
+type TooltipRootProps<Payload = unknown> =
+  & TooltipPrimitive.Root.Props<Payload>
+  & {
+    longPress?: boolean
+    longPressDelay?: number
+    longPressCloseDelay?: number
+  }
 
 function TooltipProvider({
   delay = 0,
@@ -30,22 +31,25 @@ function TooltipProvider({
 }: TooltipPrimitive.Provider.Props) {
   return (
     <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
+      data-slot='tooltip-provider'
       delay={delay}
       {...props}
     />
   )
 }
 
-function TooltipRoot({
+function TooltipRoot<Payload = unknown>({
   disableHoverablePopup = true,
   longPress = false,
   longPressDelay = DEFAULT_LONG_PRESS_DELAY,
   longPressCloseDelay = DEFAULT_LONG_PRESS_CLOSE_DELAY,
   handle: handleProp,
   ...props
-}: TooltipRootProps) {
-  const internalHandle = useMemo(() => TooltipPrimitive.createHandle(), [])
+}: TooltipRootProps<Payload>) {
+  const internalHandle = useMemo(
+    () => TooltipPrimitive.createHandle<Payload>(),
+    [],
+  )
   const handle = handleProp ?? internalHandle
 
   return (
@@ -54,11 +58,11 @@ function TooltipRoot({
         enabled: longPress,
         delay: longPressDelay,
         closeDelay: longPressCloseDelay,
-        handle,
+        handle: handle as TooltipPrimitive.Handle<unknown>,
       }}
     >
       <TooltipPrimitive.Root
-        data-slot="tooltip"
+        data-slot='tooltip'
         disableHoverablePopup={disableHoverablePopup}
         handle={handle}
         {...props}
@@ -67,27 +71,31 @@ function TooltipRoot({
   )
 }
 
-function TooltipTrigger({
+function TooltipTrigger<Payload = unknown>({
   id: idProp,
   handle: handleProp,
   ...props
-}: TooltipPrimitive.Trigger.Props) {
+}: TooltipPrimitive.Trigger.Props<Payload>) {
   const context = useContext(TooltipLongPressContext)
   const generatedId = useId()
-  const internalHandle = useMemo(() => TooltipPrimitive.createHandle(), [])
+  const internalHandle = useMemo(
+    () => TooltipPrimitive.createHandle<Payload>(),
+    [],
+  )
   const id = idProp ?? generatedId
-  const handle = handleProp ?? context?.handle ?? internalHandle
+  const handle =
+    (handleProp ?? context?.handle ?? internalHandle) as TooltipPrimitive.Handle<Payload>
   const longPressProps = useTooltipLongPress({
     enabled: context?.enabled ?? false,
     delay: context?.delay ?? DEFAULT_LONG_PRESS_DELAY,
     closeDelay: context?.closeDelay ?? DEFAULT_LONG_PRESS_CLOSE_DELAY,
-    handle,
+    handle: handle as TooltipPrimitive.Handle<unknown>,
     triggerId: id,
   })
 
   return (
     <TooltipPrimitive.Trigger
-      data-slot="tooltip-trigger"
+      data-slot='tooltip-trigger'
       id={id}
       handle={handle}
       {...mergeProps(longPressProps, props)}
@@ -103,11 +111,13 @@ function TooltipContent({
   alignOffset = 0,
   children,
   ...props
-}: TooltipPrimitive.Popup.Props &
-  Pick<
+}:
+  & TooltipPrimitive.Popup.Props
+  & Pick<
     TooltipPrimitive.Positioner.Props,
     'align' | 'alignOffset' | 'side' | 'sideOffset'
-  >) {
+  >)
+{
   const themeScope = useThemeScope()
 
   return (
@@ -120,7 +130,7 @@ function TooltipContent({
         className={cn('z-55', themeScope)}
       >
         <TooltipPrimitive.Popup
-          data-slot="tooltip-content"
+          data-slot='tooltip-content'
           className={cn(
             'bg-m3-inverse-surface text-m3-inverse-on-surface popup-fade z-55 w-fit max-w-xs rounded-md px-3 py-1.5 text-xs wrap-break-word',
             className,
@@ -138,7 +148,7 @@ function TooltipContent({
 function TooltipArrow({ className, ...props }: TooltipPrimitive.Arrow.Props) {
   return (
     <TooltipPrimitive.Arrow
-      data-slot="tooltip-arrow"
+      data-slot='tooltip-arrow'
       className={cn(
         'bg-m3-inverse-surface fill-m3-inverse-surface z-55 size-2.5 rotate-45 rounded-[2px]',
         'data-[side=bottom]:top-px data-[side=bottom]:-translate-y-1/2',
@@ -156,4 +166,5 @@ export const Tooltip = Object.assign(TooltipRoot, {
   Trigger: TooltipTrigger,
   Content: TooltipContent,
   Provider: TooltipProvider,
+  createHandle: TooltipPrimitive.createHandle,
 })
