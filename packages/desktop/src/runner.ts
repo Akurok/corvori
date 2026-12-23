@@ -39,8 +39,8 @@ export function startRunner(
 
   const child = spawn(bun, args, {
     cwd: root,
-    // Let the runner drain its own service groups if Electron's group exits.
-    detached: process.platform !== 'win32',
+    // Survive Electron's process group or Windows job until IPC cleanup finishes.
+    detached: true,
     windowsHide: true,
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   })
