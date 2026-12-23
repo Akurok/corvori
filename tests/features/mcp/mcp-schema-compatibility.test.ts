@@ -28,7 +28,10 @@ test.each(['responses', 'chat'] as const)(
         inputSchema: await asSchema<unknown>(schema).jsonSchema,
       })),
     )
-    const result = await provider[transport]('test-model').doStream({
+    const model = transport === 'responses'
+      ? provider.responses('test-model')
+      : provider.chat('test-model')
+    const result = await model.doStream({
       prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
       tools,
     })
