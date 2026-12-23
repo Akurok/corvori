@@ -10,6 +10,7 @@ export const safeDocument = getDocument()
 export const isClient = !!safeWindow
 export const isServer = !isClient
 export const isLocal = import.meta.env.DEV
+export const isDesktop = isClient && !!window.corvori
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))

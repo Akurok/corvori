@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { APP_ID } from '@cv/core/const'
+import { regularProfile } from '@cv/core/profile'
 import { dataRoot } from '../../agent-files/storage'
 import { isOutside } from '../../mcp/workspace/access'
 import { ensurePlainDirectory } from '../../session-files/storage'
@@ -44,11 +45,21 @@ export async function privateShellPaths(
   const sidecar = process.env.CHAT_SIDECAR_DATA_DIR
     ? dataRoot()
     : join(data, 'sidecar')
-  const storage = [data, sidecar]
+  const storage = [
+    data,
+    sidecar,
+    regularProfile(),
+    ...(process.env.CORVORI_AUTH_DIR ? [process.env.CORVORI_AUTH_DIR] : []),
+  ]
   const personal = [env?.SESSION_DIR, env?.AGENT_DIR]
   const hidden = new Set<string>()
 
-  const credentials = [resolve('.env'), resolve('.env.local')]
+  const credentials = [
+    resolve('.env'),
+    resolve('.env.local'),
+    data + '.owner.json',
+    data + '.lock',
+  ]
   const candidates = [...storage, ...credentials, await systemScratchRoot()]
   const resolved = await Promise.all(
     candidates.map((path) =>

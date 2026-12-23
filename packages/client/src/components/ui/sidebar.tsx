@@ -1,18 +1,12 @@
+import { PanelLeftIcon, PanelRightIcon, PinUprightIcon } from '@/components/ui/icons'
 import { useBreakpoint } from '@/hooks/breakpoint'
 import { cn } from '@/lib/utils'
-import { PanelLeftIcon, PanelRightIcon, PinUprightIcon } from '@/components/ui/icons'
 import { motion } from 'motion/react'
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
-import { Collapsible } from './collapsible'
+import { SIDEBAR_COLLAPSED_WIDTH } from '@cv/core/desktop'
 import type { CollapsibleRootProps } from './collapsible'
+import { Collapsible } from './collapsible'
 import { Drawer } from './drawer'
 import { OverlayScrollArea } from './overlay-scroll-area'
 import { RippleButton, type RippleButtonProps } from './ripple-button'
@@ -23,6 +17,7 @@ type SidebarContextValue = {
   isMobile: boolean
   isOpen: boolean
   width: number
+  collapsedWidth: number
   toggle: () => void
   pinned: boolean
   togglePinned: () => void
@@ -37,6 +32,7 @@ type SidebarRootProps = {
   children?: React.ReactNode
   side?: 'left' | 'right'
   width?: number
+  collapsedWidth?: number
   pinned?: boolean
   defaultPinned?: boolean
   onPinnedChange?: (pinned: boolean) => void
@@ -141,6 +137,7 @@ function SidebarRoot({
   defaultCollapsed = true,
   onCollapsedChange,
   width = 64,
+  collapsedWidth = SIDEBAR_COLLAPSED_WIDTH,
   children,
 }: SidebarRootProps) {
   const isMobile = useBreakpoint('lg')
@@ -188,6 +185,7 @@ function SidebarRoot({
         isMobile,
         isOpen,
         width,
+        collapsedWidth,
         pinned: isPinned,
         togglePinned,
         toggle,
@@ -203,7 +201,7 @@ function SidebarRoot({
 
 function SidebarPanelInner({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative flex h-full w-(--sidebar-width) shrink-0 flex-col">
+    <div className='relative flex h-full w-(--sidebar-width) shrink-0 flex-col'>
       {children}
     </div>
   )
@@ -214,7 +212,7 @@ function SidebarPanelDesktop({
   children,
   className,
 }: SidebarPanelProps & { isOpen: boolean }) {
-  const { side, close, rootRef, pinned, width } = useSidebar()
+  const { side, close, rootRef, pinned, width, collapsedWidth } = useSidebar()
   const sidebarRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -229,8 +227,9 @@ function SidebarPanelDesktop({
       if (sidebar.contains(target)) return
 
       // Don't close if clicking on another sidebar
-      if ((target as HTMLElement).closest?.('[data-slot="sidebar-panel"]'))
+      if ((target as HTMLElement).closest?.('[data-slot="sidebar-panel"]')) {
         return
+      }
 
       if (root.contains(target)) close()
     }
@@ -247,18 +246,19 @@ function SidebarPanelDesktop({
   return (
     <Surface
       ref={sidebarRef}
-      data-slot="sidebar-panel"
+      data-slot='sidebar-panel'
       data-side={side}
       data-collapsed={!isOpen}
-      style={
-        {
-          '--sidebar-width': `calc(var(--spacing) * ${width})`,
-        } as React.CSSProperties
-      }
+      style={{
+        '--sidebar-width': `calc(var(--spacing) * ${width})`,
+        '--sidebar-collapsed-width': `calc(var(--spacing) * ${collapsedWidth})`,
+        '--sidebar-inset':
+          'calc((var(--sidebar-collapsed-width) - var(--spacing) * 9) / 2)',
+      } as React.CSSProperties}
       className={cn(
         'sticky top-0 flex h-dvh shrink-0 flex-col self-start overflow-hidden rounded-none border-0 px-0 py-0 transition-[width,background-color] duration-200 ease-in-out',
-        side === 'left' ? 'border-r' : 'border-l',
-        !isOpen ? 'w-16 bg-transparent' : 'w-(--sidebar-width)',
+        isOpen && (side === 'left' ? 'border-r' : 'border-l'),
+        !isOpen ? 'w-(--sidebar-collapsed-width) bg-transparent' : 'w-(--sidebar-width)',
         className,
       )}
     >
@@ -285,7 +285,7 @@ function SidebarPanelMobile({
       onOpenChange={(open) => !open && onClose()}
     >
       <Drawer.Content
-        data-slot="sidebar-panel"
+        data-slot='sidebar-panel'
         data-collapsed={!isOpen}
         className={cn('flex flex-col pt-6', className)}
       >
@@ -318,7 +318,7 @@ function SidebarExpanded({ children, className }: React.ComponentProps<'div'>) {
 
   return (
     <motion.div
-      data-slot="sidebar-expanded"
+      data-slot='sidebar-expanded'
       inert={!isOpen}
       initial={false}
       animate={{
@@ -334,7 +334,7 @@ function SidebarExpanded({ children, className }: React.ComponentProps<'div'>) {
         className,
       )}
     >
-      <SidebarLayerContext.Provider value="expanded">
+      <SidebarLayerContext.Provider value='expanded'>
         {children}
       </SidebarLayerContext.Provider>
     </motion.div>
@@ -351,22 +351,20 @@ function SidebarCollapsed({
 
   return (
     <motion.div
-      data-slot="sidebar-collapsed"
+      data-slot='sidebar-collapsed'
       inert={isOpen}
       initial={false}
       animate={{
         opacity: isOpen ? 0 : 1,
         visibility: isOpen ? 'hidden' : 'visible',
       }}
-      transition={
-        isOpen ? STATE_LAYER_EXIT_TRANSITION : COLLAPSED_ENTER_TRANSITION
-      }
+      transition={isOpen ? STATE_LAYER_EXIT_TRANSITION : COLLAPSED_ENTER_TRANSITION}
       className={cn(
-        'absolute inset-y-0 left-0 flex w-16 flex-col overflow-hidden',
+        'absolute inset-y-0 left-0 flex w-(--sidebar-collapsed-width) flex-col overflow-hidden',
         className,
       )}
     >
-      <SidebarLayerContext.Provider value="collapsed">
+      <SidebarLayerContext.Provider value='collapsed'>
         {children}
       </SidebarLayerContext.Provider>
     </motion.div>
@@ -380,9 +378,9 @@ function SidebarItem({
 }: React.ComponentProps<'div'>) {
   return (
     <div
-      data-slot="sidebar-item"
+      data-slot='sidebar-item'
       className={cn(
-        'flex w-full min-w-0 flex-col py-1 first:pt-2 last:pb-2',
+        'flex w-full min-w-0 flex-col py-1 first:pt-(--sidebar-inset,0.5rem) last:pb-(--sidebar-inset,0.5rem)',
         className,
       )}
       {...props}
@@ -395,7 +393,7 @@ function SidebarItem({
 function SidebarLabel({ children, className }: React.ComponentProps<'div'>) {
   return (
     <Sidebar.Item
-      data-slot="sidebar-label"
+      data-slot='sidebar-label'
       className={cn('font-bold lg:px-4', className)}
     >
       {children}
@@ -403,8 +401,9 @@ function SidebarLabel({ children, className }: React.ComponentProps<'div'>) {
   )
 }
 
-type SidebarToggleProps = React.ComponentProps<'div'> &
-  Pick<RippleButtonProps, 'variant' | 'size'>
+type SidebarToggleProps =
+  & React.ComponentProps<'div'>
+  & Pick<RippleButtonProps, 'variant' | 'size'>
 
 function SidebarToggle({
   variant = 'stealth',
@@ -422,6 +421,8 @@ function SidebarToggle({
   const toggleButton = (
     <RippleButton
       onClick={toggle}
+      aria-label={side === 'left' ? 'Toggle sessions' : 'Toggle session details'}
+      aria-expanded={isOpen}
       variant={variant}
       size={size}
       className={className}
@@ -432,14 +433,14 @@ function SidebarToggle({
 
   if (!isExpanded) {
     return (
-      <Sidebar.Item data-slot="sidebar-toggle" className="w-auto" {...props}>
+      <Sidebar.Item {...props} data-slot='sidebar-toggle' className='w-auto'>
         {toggleButton}
       </Sidebar.Item>
     )
   }
 
   return (
-    <Sidebar.Item data-slot="sidebar-toggle" {...props}>
+    <Sidebar.Item {...props} data-slot='sidebar-toggle'>
       <div
         className={cn(
           'mb-1 flex items-center justify-between',
@@ -448,8 +449,9 @@ function SidebarToggle({
       >
         <RippleButton
           onClick={togglePinned}
-          variant="stealth"
-          size="icon"
+          aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar'}
+          variant='stealth'
+          size='icon'
           className={cn(
             'size-9 opacity-50 hover:opacity-100',
             pinned && 'text-primary opacity-100',
@@ -482,7 +484,7 @@ function SidebarSection({
       className={cn('flex flex-col', className)}
       {...props}
     >
-      <Collapsible.Trigger className="bg-m3-surface-container mx-0 w-full shrink-0 overflow-hidden border-x-0! font-bold whitespace-nowrap">
+      <Collapsible.Trigger className='bg-m3-surface-container mx-0 w-full shrink-0 overflow-hidden border-x-0! font-bold whitespace-nowrap'>
         {label}
       </Collapsible.Trigger>
       <Collapsible.Content
@@ -499,10 +501,10 @@ function SidebarHeader({ children, className }: React.ComponentProps<'div'>) {
 
   return (
     <div
-      data-slot="sidebar-header"
+      data-slot='sidebar-header'
       inert={!active}
       style={{ opacity: active ? undefined : 0 }}
-      className={cn('flex w-full flex-col gap-2 px-2', className)}
+      className={cn('flex w-full flex-col gap-2 px-(--sidebar-inset,0.5rem)', className)}
     >
       {children}
     </div>
@@ -519,8 +521,8 @@ function SidebarContent({
   if (scrollable) {
     return (
       <OverlayScrollArea
-        data-slot="sidebar-content"
-        className="w-full flex-1"
+        data-slot='sidebar-content'
+        className='w-full flex-1'
         contentClassName={cn('flex flex-col py-2', className)}
       >
         {children}
@@ -530,7 +532,7 @@ function SidebarContent({
 
   return (
     <div
-      data-slot="sidebar-content"
+      data-slot='sidebar-content'
       className={cn(
         'flex min-h-0 w-full flex-1 flex-col overflow-clip py-2',
         className,
@@ -546,10 +548,13 @@ function SidebarFooter({ children, className }: React.ComponentProps<'div'>) {
 
   return (
     <div
-      data-slot="sidebar-footer"
+      data-slot='sidebar-footer'
       inert={!active}
       style={{ opacity: active ? undefined : 0 }}
-      className={cn('mt-auto flex w-full flex-col gap-2 px-2 pb-2', className)}
+      className={cn(
+        'mt-auto flex w-full flex-col gap-2 px-(--sidebar-inset,0.5rem) pb-(--sidebar-inset,0.5rem)',
+        className,
+      )}
     >
       {children}
     </div>
@@ -570,6 +575,6 @@ export const Sidebar = Object.assign(SidebarRoot, {
   Section: SidebarSection,
 })
 
-export { useSidebar, useOptionalSidebar }
+export { useOptionalSidebar, useSidebar }
 
-export type { SidebarRootProps, SidebarShellProps, SidebarContentProps }
+export type { SidebarContentProps, SidebarRootProps, SidebarShellProps }

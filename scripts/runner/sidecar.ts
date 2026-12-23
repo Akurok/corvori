@@ -1,24 +1,32 @@
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
 import { sidecarBuildEntry } from '../sidecar'
 import type { RunnerConfig } from './config'
-import { type ProcessManager, bun } from './processes'
+import { bun, type ProcessManager } from './processes'
 
 export async function startSidecar(
   manager: ProcessManager,
   config: RunnerConfig,
 ) {
   // A fresh Bun process avoids stale module resolution after dependency installs.
-  await manager.run(
-    'sidecar-build',
-    bun(resolve(config.projectRoot, 'scripts/sidecar.ts'), '--build-only'),
-    { cwd: config.projectRoot, env: { CHAT_DATA_DIR: config.dataDir } },
-  )
+  const root = config.packaged
+    ? config.projectRoot
+    : resolve(config.projectRoot, 'build', config.mode)
+  if (!config.packaged) {
+    await manager.run(
+      'sidecar-build',
+      bun(resolve(config.projectRoot, 'scripts/sidecar.ts'), '--build-only'),
+      { cwd: config.projectRoot, env: { CORVORI_BUILD_ROOT: root } },
+    )
+  }
 
-  const entry = sidecarBuildEntry(config.dataDir)
+  const entry = sidecarBuildEntry(root)
   const sidecar = await manager.spawn('sidecar', [config.nodeBinary, entry], {
     env: {
       PATH: config.userPath ?? process.env.PATH,
+      CORVORI_MANAGED: '1',
+      CORVORI_AUTH_DIR: config.authDir,
+      CORVORI_WORKER_DIR: dirname(entry),
       CHAT_DATA_DIR: config.dataDir,
       CHAT_SIDECAR_DATA_DIR: config.sidecarDataDir,
       SIDECAR_SECRET: config.sidecarSecret,

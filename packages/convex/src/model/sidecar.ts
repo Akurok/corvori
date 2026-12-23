@@ -5,7 +5,18 @@ import { error } from '../errors'
 import { sidecarRequest } from './sidecarTransport'
 
 const DEFAULT_SIDECAR_URL = 'http://localhost:3212'
-const DEFAULT_SIDECAR_GET_TIMEOUT_MS = 10_000
+
+/** Cold shell discovery runs two sandbox jobs, then qualifies pipeline engines. */
+function sidecarGetTimeout(path: string) {
+  switch (path.split('?', 1)[0]) {
+    case '/shell/info':
+      return 120_000
+    case '/shell/sandbox/status':
+      return 60_000
+    default:
+      return 10_000
+  }
+}
 
 export function sidecarUrl(): string {
   return process.env.SIDECAR_URL || DEFAULT_SIDECAR_URL
@@ -33,7 +44,7 @@ export async function postSidecar<T>(
 
 export async function getSidecar<T>(
   path: string,
-  signal: AbortSignal = AbortSignal.timeout(DEFAULT_SIDECAR_GET_TIMEOUT_MS),
+  signal: AbortSignal = AbortSignal.timeout(sidecarGetTimeout(path)),
 ): Promise<T> {
   const response = await fetch(
     `${sidecarUrl()}${path}`,
@@ -59,14 +70,7 @@ export async function sidecarDefaultShell(): Promise<string | undefined> {
   if (defaultShell) return defaultShell
 
   try {
-    const response = await fetch(
-      `${sidecarUrl()}/shell/info`,
-      sidecarRequest({
-        signal: AbortSignal.timeout(DEFAULT_SIDECAR_GET_TIMEOUT_MS),
-      }),
-    )
-    if (!response.ok) return undefined
-    const { shell } = (await response.json()) as { shell?: string }
+    const { shell } = await getSidecar<{ shell?: string }>('/shell/info')
     defaultShell = shell
     return shell
   } catch {

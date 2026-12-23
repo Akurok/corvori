@@ -48,7 +48,7 @@ function Install-Bun([string]$Version, [string]$Destination, [string]$Suffix = '
   $asset = "bun-windows-x64$Suffix"
   $archive = "$asset.zip"
   $base = "https://github.com/oven-sh/bun/releases/download/bun-v$Version"
-  $tmp = Join-Path $root ".data\tmp\bun-$PID"
+  $tmp = Join-Path $root "build\tmp\bun-$PID"
 
   Write-Host "Downloading Bun $Version ($asset)..."
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -131,7 +131,7 @@ function Wait-BeforeExit([int]$Status) {
 $status = 0
 try {
   $bun = Resolve-Bun
-  & $bun scripts/runner.ts $Mode @RunnerArgs
+  & $bun --no-env-file scripts/runner.ts $Mode @RunnerArgs
   $status = $LASTEXITCODE
 } catch {
   Write-Host $_.Exception.Message -ForegroundColor Red

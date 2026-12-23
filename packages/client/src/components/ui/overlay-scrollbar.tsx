@@ -170,10 +170,11 @@ export function OverlayScrollbar({
     [beginDrag, getScroller, maxScroll, travel, thumbHeight],
   )
 
-  const viewportHeight = viewportRef ? `${geo.viewport}px` : '100dvh'
+  const top = viewportRef ? '0px' : 'var(--bar-height, 0px)'
+  const viewportHeight = viewportRef ? `${geo.viewport}px` : `calc(100dvh - ${top})`
 
   return (
-    <div className='pointer-events-none sticky top-0 z-20 h-0 shrink-0'>
+    <div className='pointer-events-none sticky z-20 h-0 shrink-0' style={{ top }}>
       <div
         ref={trackRef}
         data-slot='overlay-scrollbar'

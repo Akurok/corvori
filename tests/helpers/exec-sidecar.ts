@@ -10,6 +10,7 @@ export async function startExecSidecar() {
   const env = {
     ...process.env,
     CHAT_DATA_DIR: data,
+    CORVORI_BUILD_ROOT: data,
     CHAT_SIDECAR_DATA_DIR: data,
     MCP_PORT: '0',
     SIDECAR_SECRET: secret,

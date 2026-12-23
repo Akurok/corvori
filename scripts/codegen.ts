@@ -1,52 +1,53 @@
 import { join } from 'node:path'
 
 import { ensureConvexBinaries } from './runner/binaries'
-import { type RunnerConfig, getConfig } from './runner/config'
+import { checkCompatibility } from './runner/compatibility'
+import { getConfig, profileFor, type RunnerConfig } from './runner/config'
 import { prepareEnvironment, startBackend } from './runner/convex'
 import { loadEnvFile } from './runner/env-file'
+import { lockProfile } from './runner/lock'
 import { waitForHttp } from './runner/main'
-import { ProcessManager, bunx } from './runner/processes'
+import { assertPorts } from './runner/ports'
+import { ProcessManager } from './runner/processes'
 
 /**
  * Writes Convex's `_generated` folder without starting the whole app.
- * Safe to run while the app is up.
+ * Own the dev profile while using its temporary backend.
  */
 async function main() {
-  const config = getConfig('start')
-  await loadEnvFile(config.envFile)
+  await loadEnvFile(profileFor('dev').envFile)
+  const config = getConfig('dev')
 
+  const lock = lockProfile(config.dataDir)
   const manager = new ProcessManager({
     cwd: config.projectRoot,
+    track: lock.track,
     env: process.env,
     filterLogs: false,
     logDir: config.logDir,
-    mode: 'start',
+    mode: 'dev',
   })
 
-  await ensureConvexBinaries(config)
-  await prepareEnvironment(config)
-
-  if (await backendIsRunning(config)) {
-    console.log('Using the running Convex backend.')
-    await codegen(manager, config)
-    return
-  }
-
-  const backend = await startBackend(manager, config)
   try {
+    await assertPorts(config, true)
+    checkCompatibility(config)
+    await ensureConvexBinaries(config)
+    await prepareEnvironment(config)
+    await startBackend(manager, config)
     await waitForHttp(`${config.convexInternalUrl}/version`, 60_000, true)
     await codegen(manager, config)
   } finally {
-    backend.kill()
-    await backend.exited
+    await manager.stopAll()
+    lock.release()
   }
 }
 
 function codegen(manager: ProcessManager, config: RunnerConfig) {
   return manager.run(
     'convex-codegen',
-    bunx(
-      'convex',
+    [
+      config.nodeBinary,
+      join(config.projectRoot, 'node_modules/convex/bin/main.js'),
       'codegen',
       '--url',
       config.convexInternalUrl,
@@ -54,22 +55,11 @@ function codegen(manager: ProcessManager, config: RunnerConfig) {
       config.convexSelfHostedAdminKey ?? '',
       '--typecheck',
       'disable',
-    ),
+    ],
     // Convex writes through a temporary directory and warns when it lands on
     // another filesystem than the project
     { cwd: config.convexRoot, env: { CONVEX_TMPDIR: join(config.dataDir, 'tmp') } }, // prettier-ignore
   )
-}
-
-async function backendIsRunning(config: RunnerConfig) {
-  try {
-    const response = await fetch(`${config.convexInternalUrl}/version`, {
-      signal: AbortSignal.timeout(2000),
-    })
-    return response.ok
-  } catch {
-    return false
-  }
 }
 
 await main()

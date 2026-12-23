@@ -4,10 +4,7 @@ import { useView } from '@/hooks/view'
 import { extractErrorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { lazy, Suspense, useState } from 'react'
-
-/** `?view=` segment owned by user settings; its value is the active tab. */
-const USER_SETTINGS_VIEW = 'settings'
-const USER_SETTINGS_DEFAULT_TAB = 'user'
+import { USER_SETTINGS_DEFAULT_TAB, USER_SETTINGS_VIEW } from './user-settings-view'
 
 const loadUserSettingsDialog = () => import('./user-settings-dialog')
 const ChatSettingsDialog = lazy(() =>

@@ -32,6 +32,12 @@ async function createFixture() {
   const files = [
     'scripts/sidecar.ts',
     'scripts/runner/config.ts',
+    'packages/core/src/atomic-json.ts',
+    'packages/core/src/const.ts',
+    'packages/core/src/desktop.ts',
+    'packages/core/src/local-network.ts',
+    'packages/core/src/profile.ts',
+    'tsconfig.json',
     'versions.json',
   ]
   for (const file of files) {
@@ -130,7 +136,7 @@ writeFileSync(join(process.env.CHAT_SIDECAR_DATA_DIR, 'started.json'), JSON.stri
     'script-worker.js',
     'stdio-supervisor.js',
   ]) {
-    expect(existsSync(join(config().dataDir, 'build/sidecar', name))).toBe(true)
+    expect(existsSync(join(root, 'build/start/build/sidecar', name))).toBe(true)
   }
 })
 
@@ -139,7 +145,7 @@ test('rejects a failed build without starting an existing stale bundle', async (
     join(root, 'packages/sidecar/src/main.ts'),
     "import 'corvori-startup-missing-dependency'",
   )
-  const staleEntry = sidecarBuildEntry(config().dataDir)
+  const staleEntry = sidecarBuildEntry(join(root, 'build/start'))
   await mkdir(join(staleEntry, '..'), { recursive: true })
   await writeFile(
     staleEntry,

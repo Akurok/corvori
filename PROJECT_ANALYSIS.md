@@ -598,18 +598,19 @@ The runner distinguishes **where the backend listens** from **what a browser
 talks to**, which is what makes a TLS-terminating reverse proxy work:
 
 - `browserOrigins(config)` derives the public frontend / backend / site
-  origins. Dev mode is pinned to `localhost`; `start` mode uses the configured
-  `FRONTEND_URL`, `CONVEX_SELF_HOSTED_URL`, and `CONVEX_SITE_URL`.
+  origins. Both modes use `FRONTEND_URL` when set. Dev uses localhost for the
+  Convex endpoints. `start` mode uses `CONVEX_SELF_HOSTED_URL` and
+  `CONVEX_SITE_URL`.
 - The backend is launched with `--interface`, `--port`, `--site-proxy-port`,
   plus `--convex-origin` and `--convex-site`, so generated storage links and
   the JWT issuer point at the public origins rather than the bind address.
-- `CONVEX_INTERFACE` and `FRONTEND_HOST` (both defaulting to `0.0.0.0`) can be
-  pinned to loopback so the proxy is the only way in. Vite is started with
-  `--strictPort`.
+- The listeners default to loopback. LAN sharing changes their default to
+  `0.0.0.0`. In `start` mode, a configured frontend or Convex URL outside the
+  local network disables LAN sharing, including the desktop switch.
+  `CONVEX_INTERFACE` and `FRONTEND_HOST` still take precedence. Vite starts
+  with `--strictPort`.
 - The Convex CLI and health checks use `convexInternalUrl`
   (`http://127.0.0.1:<CONVEX_PORT>`), never the public origin.
-- `--expose[=<origin>]` still trusts an external frontend origin for local
-  network use; it is explicitly discouraged on a public address.
 
 `docs/https.md` documents the supported deployment shapes: a Caddy reverse
 proxy with automatic Let's Encrypt certificates (with and without a domain),
@@ -888,8 +889,7 @@ by the Better Auth handler and the HTTP-action CORS layer:
   own origin — which is what lets auth work behind a proxy.
 - `isAllowedOrigin(origin, requestUrl)` allows the configured frontend origin
   and site URL, plus another port of the same host when the deployment is on a
-  loopback/`.local`/RFC1918 address, and everything when `TRUST_ALL_ORIGINS`
-  is set (what `--expose` with no URL does).
+  loopback/`.local`/RFC1918 address.
 - HTTP actions answer with `Access-Control-Allow-Origin` only for an allowed
   origin, always send `Vary: Origin`, and send no CORS headers at all for a
   same-origin request that carries no `Origin` header.

@@ -50,9 +50,17 @@ export function UpdateButton({
           </div>
         )}
 
-        <p className='text-muted-foreground text-xs'>
-          Restart the app to install it.
-        </p>
+        {window.corvori
+          ? (
+            <RippleButton type='button' onClick={() => void window.corvori?.update()}>
+              Review update
+            </RippleButton>
+          )
+          : (
+            <p className='text-muted-foreground text-xs'>
+              Restart the app to install it.
+            </p>
+          )}
 
         {url && (
           <ExternalLink

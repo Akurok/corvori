@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { readFile } from 'node:fs/promises'
 import path from 'path'
 import { glob } from 'tinyglobby'
-import { type Plugin, defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 
 import { attachmentDownloads } from './server/attachment-downloads.ts'
 
@@ -50,6 +50,13 @@ function allowedHosts(): string[] {
 }
 
 export default defineConfig({
+  envDir: false,
+  define: process.env.CORVORI_STATIC
+    ? {
+      'import.meta.env.VITE_CONVEX_URL': 'window.corvoriEndpoints.convexUrl',
+      'import.meta.env.VITE_CONVEX_SITE_URL': 'window.corvoriEndpoints.siteUrl',
+    }
+    : undefined,
   build: {
     chunkSizeWarningLimit: 3000,
   },

@@ -3,6 +3,18 @@ import { getAuthSiteUrl, getConvexClientUrl, normalizeBrowserUrl } from '@/lib/a
 import { describe, expect, test } from 'bun:test'
 
 describe('getAuthSiteUrl', () => {
+  test('keeps development and overridden service ports on the chosen host', () => {
+    expect(getAuthSiteUrl({ VITE_CONVEX_URL: 'http://localhost:4210' })).toBe(
+      'http://localhost:4211',
+    )
+    const env = {
+      CURRENT_ORIGIN: 'http://192.168.22.1:5173',
+      VITE_CONVEX_URL: 'http://localhost:7010',
+      VITE_CONVEX_SITE_URL: 'http://localhost:7021',
+    }
+    expect(getAuthSiteUrl(env)).toBe('http://192.168.22.1:7021')
+    expect(getConvexClientUrl(env)).toBe('http://192.168.22.1:7010')
+  })
   test('uses the explicit Convex site URL when present', () => {
     expect(
       getAuthSiteUrl({

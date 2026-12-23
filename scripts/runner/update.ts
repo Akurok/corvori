@@ -1,27 +1,9 @@
-import {
-  type InstallInfo,
-  installBlockReason,
-  resolveInstall,
-} from '@cv/core/update/install'
-import {
-  type ReleaseInfo,
-  fetchLatestRelease,
-  parseChecksums,
-  selectArchiveAsset,
-  selectChecksumAsset,
-} from '@cv/core/update/source'
+import { installBlockReason, type InstallInfo, resolveInstall } from '@cv/core/update/install'
+import { fetchLatestRelease, parseChecksums, type ReleaseInfo, selectArchiveAsset, selectChecksumAsset } from '@cv/core/update/source'
 import { isNewer } from '@cv/core/update/version'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import {
-  cp,
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 
@@ -41,11 +23,17 @@ const PROTECTED_ENTRIES = new Set([
   '.env.local',
   '.git',
   'bin',
+  'build',
   'node_modules',
 ])
 
 /** Convex state a rollback can't rebuild and therefore needs to be backed up. */
-const STATE_FILES = ['convex.sqlite3', 'convex.sqlite3-wal', 'convex.sqlite3-shm'] // prettier-ignore
+const STATE_FILES = [
+  'convex.sqlite3',
+  'convex.sqlite3-wal',
+  'convex.sqlite3-shm',
+  'release-state.json',
+] // prettier-ignore
 
 type UpdatePaths = {
   root: string
@@ -67,7 +55,7 @@ export async function readInstall(config: RunnerConfig): Promise<InstallInfo> {
       hasGit: existsSync(join(config.projectRoot, '.git')),
       packageJson,
       release,
-    }),
+    })
   )
 }
 
@@ -98,8 +86,8 @@ export async function applyUpdateIfRequested(
     return reportRequiredBun(config, release.version) ? 'relaunch' : 'continue'
   } catch (error) {
     console.error(
-      `Update to v${release.version} failed: ${message(error)}\n` +
-        `Continuing on v${install.version}.`,
+      `Update to v${release.version} failed: ${message(error)}\n`
+        + `Continuing on v${install.version}.`,
     )
     return 'continue'
   }
@@ -111,8 +99,8 @@ function reportRequiredBun(config: RunnerConfig, version: string) {
   if (!shortfall) return false
 
   console.log(
-    `v${version} needs Bun ${shortfall.minimum}, and this launch is on ` +
-      `${shortfall.running}. Start it again to finish updating.`,
+    `v${version} needs Bun ${shortfall.minimum}, and this launch is on `
+      + `${shortfall.running}. Start it again to finish updating.`,
   )
   return true
 }
@@ -126,7 +114,15 @@ export async function rollbackUpdate(config: RunnerConfig) {
     return
   }
 
-  const { version } = JSON.parse(state) as { version?: string }
+  const { version, dataDir, target } = JSON.parse(state)
+  const install = await readInstall(config)
+  const snapshot = await maybeRead(join(paths.state, 'snapshot.json'))
+  if (
+    !snapshot || dataDir !== config.dataDir || target !== install.version
+    || snapshot !== state
+  ) {
+    throw new Error('No matching database snapshot for this installation and profile.')
+  }
   await restoreTree(config, paths)
   await restoreState(config, paths)
   await invalidateCaches(config)
@@ -151,10 +147,14 @@ async function applyRelease(config: RunnerConfig, release: ReleaseInfo) {
   const install = await readInstall(config)
   await backupState(config, paths)
   await swapTree(config, paths, source)
-  await writeFile(
-    join(paths.root, 'backup.json'),
-    `${JSON.stringify({ at: new Date().toISOString(), version: install.version }, null, 2)}\n`,
-  )
+  const metadata = JSON.stringify({
+    at: new Date().toISOString(),
+    version: install.version,
+    target: release.version,
+    dataDir: config.dataDir,
+  })
+  await writeFile(join(paths.state, 'snapshot.json'), metadata)
+  await writeFile(join(paths.root, 'backup.json'), metadata)
 
   await invalidateCaches(config)
   await rm(paths.download, { force: true, recursive: true })
@@ -346,19 +346,20 @@ async function reportBlockedUpdate(install: InstallInfo) {
 
   const reason = installBlockReason(install.kind)
   console.log(
-    `Update available: v${install.version} -> v${release.version}. ${reason ?? ''}`.trim(), // prettier-ignore
+    `Update available: v${install.version} -> v${release.version}. ${reason ?? ''}`
+      .trim(), // prettier-ignore
   )
 }
 
 function updatePaths(config: RunnerConfig): UpdatePaths {
-  const root = join(config.dataDir, 'update')
+  const root = join(config.projectRoot, 'build/update')
   return {
     backup: join(root, 'backup'),
     download: join(root, 'download'),
-    replaced: join(root, 'replaced'),
+    replaced: join(config.dataDir, 'update/replaced'),
     root,
     staged: join(root, 'staged'),
-    state: join(root, 'state'),
+    state: join(config.dataDir, 'update/state'),
   }
 }
 

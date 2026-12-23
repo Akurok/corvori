@@ -1,10 +1,10 @@
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from '@/components/ui/icons'
 import { createOptionalContext } from '@/hooks'
 import { getFocusReturnTarget } from '@/lib/focus-return'
 import { cn } from '@/lib/utils'
 import type { AttachmentImageDimensions } from '@cv/convex/validators/attachments'
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from '@/components/ui/icons'
-import { useCallback, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
 import { Dialog } from './dialog'
 import { LoadingIndicator } from './loading-indicator'
@@ -44,8 +44,7 @@ export function LightboxProvider({ children }: { children: React.ReactNode }) {
       if (index < 0) return
 
       const active = document.activeElement
-      triggerRef.current =
-        trigger ?? (active instanceof HTMLElement ? active : null)
+      triggerRef.current = trigger ?? (active instanceof HTMLElement ? active : null)
       setGallery({ entries, index })
     },
     [],
@@ -66,8 +65,9 @@ export function LightboxProvider({ children }: { children: React.ReactNode }) {
         onChange={setGallery}
         returnFocus={() => {
           const trigger = triggerRef.current
-          if (trigger?.isConnected && !trigger.closest('[inert]'))
+          if (trigger?.isConnected && !trigger.closest('[inert]')) {
             return trigger
+          }
           return getFocusReturnTarget()
         }}
       />
@@ -113,32 +113,28 @@ function LightboxDialog({
   return (
     <Dialog open={!!entry} onOpenChange={(next) => !next && onChange(null)}>
       <Dialog.Content
-        aria-label="Media viewer"
-        data-slot="media-viewer"
+        aria-label='Media viewer'
+        data-slot='media-viewer'
         showCloseButton={false}
         initialFocus={closeRef}
         finalFocus={returnFocus}
-        className="inset-0 z-70 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 items-center justify-center gap-0 rounded-none border-0 bg-black/80 p-0 backdrop-blur-sm"
+        className='inset-0 z-70 flex h-dvh w-full max-w-none translate-x-0 translate-y-0 items-center justify-center gap-0 rounded-none border-0 bg-black/80 p-0 backdrop-blur-sm'
         onKeyDownCapture={handleKey}
         onClick={(event) => {
           if (event.target === event.currentTarget) onChange(null)
         }}
       >
-        {entry?.kind === 'image' && (
-          <LightboxImage key={entry.id} entry={entry} />
-        )}
-        {entry?.kind === 'video' && (
-          <LightboxVideo key={entry.id} entry={entry} />
-        )}
+        {entry?.kind === 'image' && <LightboxImage key={entry.id} entry={entry} />}
+        {entry?.kind === 'video' && <LightboxVideo key={entry.id} entry={entry} />}
         {gallery && hasNeighbors && (
           <>
             <GalleryArrow
-              direction="previous"
+              direction='previous'
               disabled={gallery.index === 0}
               onClick={() => move(-1)}
             />
             <GalleryArrow
-              direction="next"
+              direction='next'
               disabled={gallery.index === gallery.entries.length - 1}
               onClick={() => move(1)}
             />
@@ -146,13 +142,14 @@ function LightboxDialog({
         )}
         <RippleButton
           ref={closeRef}
-          variant="stealth"
-          size="icon"
-          aria-label="Close"
-          className="absolute top-4 right-4"
+          data-slot='lightbox-close'
+          variant='stealth'
+          size='icon'
+          aria-label='Close'
+          className='absolute top-4 right-4'
           onClick={() => onChange(null)}
         >
-          <XIcon className="size-5" />
+          <XIcon className='size-5' />
         </RippleButton>
       </Dialog.Content>
     </Dialog>
@@ -170,8 +167,8 @@ function GalleryArrow({ direction, disabled, onClick }: GalleryArrowProps) {
   const Icon = previous ? ChevronLeftIcon : ChevronRightIcon
   return (
     <RippleButton
-      variant="stealth"
-      size="icon"
+      variant='stealth'
+      size='icon'
       aria-label={previous ? 'Previous media' : 'Next media'}
       aria-disabled={disabled}
       className={cn(
@@ -180,7 +177,7 @@ function GalleryArrow({ direction, disabled, onClick }: GalleryArrowProps) {
       )}
       onClick={disabled ? undefined : onClick}
     >
-      <Icon className="size-6" />
+      <Icon className='size-6' />
     </RippleButton>
   )
 }
@@ -203,11 +200,9 @@ function LightboxImage({ entry }: { entry: LightboxEntry }) {
       {loading && poster && (
         <LightboxPreview
           src={poster}
-          className={
-            stage
-              ? 'absolute inset-0 size-full object-contain'
-              : 'max-h-[90dvh] max-w-[90vw] object-contain'
-          }
+          className={stage
+            ? 'absolute inset-0 size-full object-contain'
+            : 'max-h-[90dvh] max-w-[90vw] object-contain'}
         />
       )}
       <img
@@ -237,9 +232,9 @@ function imageStageStyle({ width, height }: AttachmentImageDimensions) {
 }
 
 function LightboxVideo({ entry }: { entry: LightboxEntry }) {
-  const [status, setStatus] = useState<
-    'loading' | 'manual' | 'ready' | 'error'
-  >('loading')
+  const [status, setStatus] = useState<'loading' | 'manual' | 'ready' | 'error'>(
+    'loading',
+  )
   const [videoSize, setVideoSize] = useState<{ width: number; ratio: number }>()
 
   const startPlayback = useCallback((video: HTMLVideoElement | null) => {
@@ -259,11 +254,11 @@ function LightboxVideo({ entry }: { entry: LightboxEntry }) {
   if (status === 'error') return <LightboxError alt={entry.alt} />
 
   return (
-    <div className="relative isolate grid place-items-center overflow-hidden rounded-xl bg-black shadow-2xl">
+    <div className='relative isolate grid place-items-center overflow-hidden rounded-xl bg-black shadow-2xl'>
       {status === 'loading' && entry.poster && (
         <LightboxPreview
           src={entry.poster}
-          className="absolute inset-0 size-full scale-105 object-cover"
+          className='absolute inset-0 size-full scale-105 object-cover'
         />
       )}
       <video
@@ -272,7 +267,7 @@ function LightboxVideo({ entry }: { entry: LightboxEntry }) {
         aria-label={entry.alt}
         controls
         playsInline
-        preload="auto"
+        preload='auto'
         onLoadedMetadata={({ currentTarget }) => {
           const { videoWidth, videoHeight } = currentTarget
           if (!videoWidth || !videoHeight) return
@@ -281,13 +276,11 @@ function LightboxVideo({ entry }: { entry: LightboxEntry }) {
         onLoadedData={() => setStatus('ready')}
         onPlaying={() => setStatus('ready')}
         onError={() => setStatus('error')}
-        className="relative block max-h-[90dvh] max-w-[90vw] object-contain"
-        style={
-          videoSize && {
-            width: `min(${videoSize.width}px, 90vw, ${90 * videoSize.ratio}dvh)`,
-            aspectRatio: videoSize.ratio,
-          }
-        }
+        className='relative block max-h-[90dvh] max-w-[90vw] object-contain'
+        style={videoSize && {
+          width: `min(${videoSize.width}px, 90vw, ${90 * videoSize.ratio}dvh)`,
+          aspectRatio: videoSize.ratio,
+        }}
       />
       {status === 'loading' && <LightboxLoading />}
     </div>
@@ -303,23 +296,21 @@ function LightboxPreview({
 }) {
   return (
     <img
-      data-slot="lightbox-preview"
+      data-slot='lightbox-preview'
       src={src}
-      alt=""
+      alt=''
       className={cn('pointer-events-none z-10 block blur-md', className)}
     />
   )
 }
 
 function LightboxLoading() {
-  return (
-    <LoadingIndicator size={48} className="pointer-events-none absolute z-20" />
-  )
+  return <LoadingIndicator size={48} className='pointer-events-none absolute z-20' />
 }
 
 function LightboxError({ alt }: { alt?: string }) {
   return (
-    <p role="status" className="text-white">
+    <p role='status' className='text-white'>
       Could not load {alt || 'media'}
     </p>
   )

@@ -1,12 +1,19 @@
-import { join } from 'node:path'
+import { APP_NAME } from '@cv/core/const'
+import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { delimiter, dirname, join } from 'node:path'
+import { listen, notify } from './channel'
+import { checkCompatibility, desktopSnapshot } from './compatibility'
+import { serveFrontend, verifiedFrontend } from './frontend'
+import { lockProfile, ProfileBusy, type ProfileLock } from './lock'
 
 import { ensureConvexBinaries } from './binaries'
 import { buildFrontendIfNeeded } from './build-cache'
-import { browserOrigins, defaultEnvFile, getConfig, parseRunnerOptions, type RunnerConfig, type RunnerOptions } from './config'
+import { browserOrigins, getConfig, parseRunnerOptions, profileFor, type RunnerConfig, type RunnerOptions } from './config'
 import { deployUnvalidatedSchema, deployWithMigrations, prepareEnvironment, setConvexEnvironment, startBackend, startConvexDev } from './convex'
 import { ensureDependencies } from './deps'
 import { loadEnvFile } from './env-file'
-import { freePorts } from './ports'
+import { assertPorts } from './ports'
 import { finishesWithin, type ManagedProcess, ProcessManager } from './processes'
 import { ensureSandboxHelpers } from './sandbox-helpers'
 import { startSidecar } from './sidecar'
@@ -18,12 +25,33 @@ export async function run(args: string[]) {
     return
   }
 
-  await loadEnvFile(defaultEnvFile)
-
   const options = parseRunnerOptions(args)
-  const config = getConfig(options.mode)
-  config.trustAny = options.trustAny
-  config.exposeUrl = options.exposeUrl
+  const { mode } = options
+  await loadEnvFile(profileFor(mode).envFile)
+  options.update &&= process.env.AUTO_UPDATE !== 'false'
+  const config = getConfig(mode, options.lan, args.includes('--packaged'))
+  let lock: ProfileLock
+  try {
+    lock = lockProfile(config.dataDir)
+  } catch (error) {
+    if (error instanceof ProfileBusy) {
+      notify({ type: 'failed', message: error.message, address: await error.address() })
+    }
+    throw error
+  }
+  try {
+    await supervise(config, options, lock)
+  } finally {
+    lock.release()
+  }
+  notify({ type: 'stopped' })
+}
+
+async function supervise(
+  config: RunnerConfig,
+  options: RunnerOptions,
+  lock: ProfileLock,
+) {
   process.env.RUST_LOG = config.rustLog
 
   if (!options.schemaValidation) {
@@ -32,147 +60,143 @@ export async function run(args: string[]) {
     )
   }
 
-  if (config.trustAny || config.exposeUrl) {
-    console.log(
-      config.trustAny
-        ? 'Exposing auth to ANY origin (insecure).'
-        : `Exposing auth to external origin: ${config.exposeUrl}`,
-    )
-    console.log(
-      `Ensure these ports are reachable from the visitor (firewall/NAT): `
-        + `${config.frontendPort} (frontend), ${config.convexPort} (convex), `
-        + `${config.convexSitePort} (http actions).`,
-    )
-    console.log(
-      'Traffic is unencrypted unless using a TLS proxy. See docs/https.md.',
-    )
-  }
-
   const manager = new ProcessManager({
     cwd: config.projectRoot,
     env: process.env,
     filterLogs: options.filterLogs,
     isolateProcessGroups: true,
+    track: lock.track,
     logDir: config.logDir,
     mode: options.mode,
   })
 
-  const { promise: interrupted, resolve: stop } = Promise.withResolvers<number>()
-  const onInterrupt = () => stop(130)
-  const onTerminate = () => stop(143)
-  process.on('SIGINT', onInterrupt)
-  process.on('SIGTERM', onTerminate)
-
-  let exitCode: number | void
+  let backup = false
+  const stop = (snapshot = false) => {
+    if (manager.stopping) return
+    backup = snapshot
+    void manager.stopAll()
+  }
+  const interrupt = () => stop()
+  process.on('SIGINT', interrupt)
+  process.on('SIGTERM', interrupt)
+  listen(config, stop)
   try {
-    exitCode = await Promise.race([
-      interrupted,
-      launch(config, manager, options),
-    ])
+    await launch(config, manager, options, lock)
   } catch (error) {
-    console.error(error)
-    exitCode = 1
-  }
-
-  try {
-    if (exitCode !== undefined) await shutdown(config, manager, exitCode)
+    if (!manager.stopping) throw error
   } finally {
-    process.off('SIGINT', onInterrupt)
-    process.off('SIGTERM', onTerminate)
+    await manager.stopAll()
+    process.off('SIGINT', interrupt)
+    process.off('SIGTERM', interrupt)
   }
-  if (exitCode !== undefined) process.exit(exitCode)
+  if (backup) {
+    if (manager.hasProcess('convex-backend') || manager.hasProcess('sidecar')) {
+      throw new Error('Services are still stopping. Backup cancelled.')
+    }
+    await desktopSnapshot(config)
+  }
 }
 
 async function launch(
   config: RunnerConfig,
   manager: ProcessManager,
   options: RunnerOptions,
+  lock: ProfileLock,
 ) {
-  if (options.rollback) await rollbackUpdate(config)
+  await assertPorts(config)
+  console.log(
+    `Listening addresses: frontend ${config.frontendHost}, Convex ${config.convexInterface}.`,
+  )
+  notify({ type: 'progress', stage: 'Checking local files' })
 
-  const update = await applyUpdateIfRequested(config, {
-    enabled: options.update,
-  })
-  if (update === 'relaunch') return
-
-  await ensureDependencies(manager, config, { enabled: options.install })
-  await ensureSandboxHelpers(config, { enabled: options.install })
-  await ensureConvexBinaries(config)
-  await prepareEnvironment(config)
-  if (options.mode === 'start') {
-    await start(config, manager, options)
+  if (config.packaged) {
+    for (const path of [
+      config.nodeBinary,
+      config.convexBinary,
+      join(config.frontendDist, 'index.html'),
+      join(config.projectRoot, 'build/sidecar/main.js'),
+      join(config.projectRoot, 'node_modules/convex/bin/main.js'),
+    ]) {
+      if (!existsSync(path)) {
+        throw new Error(`Missing ${path}. Reinstall ${APP_NAME} Desktop.`)
+      }
+    }
+    process.env.PATH = dirname(config.nodeBinary) + delimiter + (process.env.PATH ?? '')
   } else {
-    await dev(config, manager, options.killPorts)
+    checkCompatibility(config)
+    if (options.rollback) await rollbackUpdate(config)
+    else if (
+      await applyUpdateIfRequested(config, { enabled: options.update }) === 'relaunch'
+    ) return
+    await ensureDependencies(manager, config, { enabled: options.install })
+    await ensureSandboxHelpers(config, { enabled: options.install })
+    await ensureConvexBinaries(config)
   }
-}
+  if (manager.stopping) return
 
-async function shutdown(
-  config: RunnerConfig,
-  manager: ProcessManager,
-  exitCode: number,
-) {
-  console.log('')
-  console.log('Stopping...')
-  const hasDashboard = manager.hasProcess('convex-dashboard')
-  await Promise.all([
-    manager.stopAll(exitCode === 130),
-    hasDashboard ? cleanupDocker(config) : undefined,
-  ])
+  const mark = checkCompatibility(config)
+  const setup = !existsSync(join(config.dataDir, 'convex.sqlite3'))
+  await prepareEnvironment(config)
+  const origins = browserOrigins(config)
+
+  process.env.VITE_CONVEX_URL = origins.convexUrl
+  process.env.VITE_CONVEX_SITE_URL = origins.siteUrl
+
+  mark('pending')
+  notify({ type: 'progress', stage: 'Starting local services' })
+
+  if (config.mode === 'dev') await dev(config, manager, () => mark('complete'))
+  else await start(config, manager, options, lock, setup, () => mark('complete'))
 }
 
 async function start(
   config: RunnerConfig,
   manager: ProcessManager,
-  options: {
-    forceBuild: boolean
-    killPorts: boolean
-    schemaValidation: boolean
-  },
+  options: RunnerOptions,
+  lock: ProfileLock,
+  setup: boolean,
+  complete: () => void,
 ) {
-  await freePorts(
-    [
-      config.convexPort,
-      config.convexSitePort,
-      config.sidecarPort,
-      config.frontendPort,
-    ],
-    {
-      cwd: config.projectRoot,
-      enabled: options.killPorts,
-    },
-  )
-
   const [sidecar, backend] = await parallel(
     readySidecar(manager, config, 30_000),
     deployToBackend(manager, config, 30_000, options.schemaValidation),
   )
 
-  await buildFrontendIfNeeded(manager, config, { force: options.forceBuild })
+  if (!config.packaged) {
+    await buildFrontendIfNeeded(manager, config, { force: options.forceBuild })
+  }
 
-  const preview = await startFrontend(config, manager)
+  notify({ type: 'progress', stage: 'Opening workspace' })
+
+  const key = randomBytes(32).toString('hex')
+  const preview = await serveFrontend(manager, config, key)
+  const port = config.frontendPort
+  const url = 'http://127.0.0.1:' + port
+
+  await waitForService(manager, preview, url, 30000)
+  if (!await verifiedFrontend(port, key)) {
+    throw new Error('Could not verify local frontend')
+  }
+
   backend.finishStartup()
+  complete()
+  lock.ready(port, key)
+
+  console.log(`${APP_NAME} ready at http://localhost:${port}`)
+  notify({
+    type: 'ready',
+    port,
+    key,
+    dataDir: config.dataDir,
+    setup,
+    lanEnabled: config.lanEnabled,
+    publicDeployment: config.publicDeployment,
+  })
+
   await manager.waitForAnyExit([sidecar, backend, preview])
 }
 
-async function dev(
-  config: RunnerConfig,
-  manager: ProcessManager,
-  killPorts: boolean,
-) {
-  await freePorts(
-    [
-      config.convexPort,
-      config.convexSitePort,
-      config.convexDashboardPort,
-      config.sidecarPort,
-      config.frontendPort,
-    ],
-    {
-      cwd: config.projectRoot,
-      enabled: killPorts,
-    },
-  )
-
+async function dev(config: RunnerConfig, manager: ProcessManager, complete: () => void) {
   const [sidecar, backend] = await parallel(
     readySidecar(manager, config, 60_000),
     readyBackend(manager, config, 60_000),
@@ -180,6 +204,7 @@ async function dev(
   )
 
   await deployWithMigrations(manager, config)
+  complete()
   const convexDev = await startConvexDev(manager, config)
   const vite = await startFrontend(config, manager)
   backend.finishStartup()
@@ -188,18 +213,18 @@ async function dev(
 }
 
 function startFrontend(config: RunnerConfig, manager: ProcessManager) {
-  const preview = config.mode === 'start'
   const args = [
     config.nodeBinary,
     join(config.projectRoot, 'node_modules/vite/bin/vite.js'),
-    ...(preview ? ['preview'] : ['--clearScreen', 'false']),
+    '--clearScreen',
+    'false',
     '--host',
     config.frontendHost,
     '--port',
     String(config.frontendPort),
     '--strictPort',
   ]
-  return manager.spawn(preview ? 'vite-preview' : 'vite-dev', args, {
+  return manager.spawn('vite-dev', args, {
     cwd: config.clientRoot,
     env: { CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl },
   })
@@ -218,10 +243,11 @@ async function readySidecar(
   timeoutMs: number,
 ) {
   const sidecar = await startSidecar(manager, config)
+  await sidecar.waitForLine('Local server running on', timeoutMs)
   await waitForService(
     manager,
     sidecar,
-    `http://localhost:${config.sidecarPort}/health`,
+    `http://127.0.0.1:${config.sidecarPort}/health`,
     timeoutMs,
   )
   console.log('Sidecar server ready.')
@@ -233,7 +259,7 @@ async function readyBackend(
   config: RunnerConfig,
   timeoutMs: number,
 ) {
-  const backend = await startBackend(manager, config)
+  const backend = await startBackend(manager, config, timeoutMs)
   console.log(`Started Convex backend (pid ${backend.pid})`)
   await waitForService(
     manager,
@@ -254,6 +280,7 @@ async function deployToBackend(
   schemaValidation: boolean,
 ) {
   const backend = await readyBackend(manager, config, timeoutMs)
+  notify({ type: 'progress', stage: 'Checking database migrations' })
   if (schemaValidation) {
     await deployWithMigrations(manager, config)
   } else {
@@ -268,7 +295,6 @@ async function restartDashboard(manager: ProcessManager, config: RunnerConfig) {
     return
   }
 
-  await cleanupDocker(config)
   await startDashboard(manager, config)
 }
 
@@ -309,10 +335,6 @@ async function startDashboard(manager: ProcessManager, config: RunnerConfig) {
       console.error('Convex dashboard unavailable; continuing without it.')
     }
   }
-}
-
-function cleanupDocker(config: RunnerConfig) {
-  return runDocker(config, ['rm', '-f', config.convexDashboardContainer])
 }
 
 async function runDocker(config: RunnerConfig, args: string[]) {
@@ -379,23 +401,20 @@ function sleep(ms: number) {
 }
 
 function printHelp() {
-  console.log(`Usage: bun scripts/runner.ts [dev|start] [options]
+  console.log(`Usage: bun --no-env-file scripts/runner.ts [dev|start] [options]
 
 Modes:
-  dev      Start local Convex, dashboard, sidecar, convex dev, and Vite.
-  start    Deploy once, build, and run the production preview server.
+  dev      Start the servers in dev mode.
+  start    Build and run the production preview server.
 
 Options:
   --rebuild               Force a frontend production build in start mode.
   --no-install            Skip the automatic dependency install.
   --no-update             Skip the update check (same as AUTO_UPDATE=false).
-  --rollback              Restore the tree and database saved by the last update.
-  --expose[=<origin>]     Trust an external frontend origin for auth so a remote
-                          browser can sign in. With a value, e.g.
-                          --expose=http://203.0.113.5:5173, only that origin is
-                          trusted. No value trusts any origin (insecure).
-  --log-filters=off       Show all child-process log lines in start mode.
-  --no-kill-ports         Do not stop existing processes on required ports.
+  --rollback              Restore data saved by the last update.
+  --log-filters=off       Show all logs in start mode.
+  --lan                   Allow access to devices on the local network.
+  --local-only            Use loopback for this launch (on by default).
   --no-schema-validation  Skip migrations and run without schema validation.
   -h, --help              Show this help.
 
@@ -405,17 +424,18 @@ Updates (releases only):
   UPDATE_FEED_URL         Release feed to check.
 
 Reverse proxy / HTTPS (see docs/https.md), set in .env.local:
-  FRONTEND_URL            Public frontend origin, e.g. https://chat.example.com
-  CONVEX_SELF_HOSTED_URL  Public backend origin, e.g. https://convex.example.com
+  FRONTEND_URL            Trusted frontend origin
+  CONVEX_SELF_HOSTED_URL  Public backend origin
   CONVEX_SITE_URL         Public HTTP actions origin
   CONVEX_INTERFACE        Backend bind address (set 127.0.0.1 behind a proxy)
-  CONVEX_PORT             Backend port (default 3210)
-  CONVEX_SITE_PORT        HTTP actions port (default 3211)
-  FRONTEND_HOST           Frontend bind address (default 0.0.0.0)
-  NODE_ACTION_USER_TIMEOUT_SECS
-                          Backend Node action timeout in seconds
-                          (default: 1800; keep above the stream engine's
-                          5-minute handoff window)
+  CONVEX_PORT             Backend port
+  CONVEX_SITE_PORT        HTTP actions port
+  FRONTEND_PORT           Web client port
+  SIDECAR_PORT            Local sidecar port
+  FRONTEND_HOST           Frontend bind address (default 127.0.0.1)
+  ACTION_TIMEOUT_SECS     Backend Node action timeout in seconds
+                          (default: 1800; keep above 300)
 
-Logs are written to .data/logs.`)
+Start ports 4173/3210/3211/3212. Dev ports 5173/4210/4211/4212, dashboard 6791.
+Logs live under data/logs in the user profile or .data/logs in development.`)
 }

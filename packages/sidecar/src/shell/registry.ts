@@ -37,6 +37,10 @@ const EXIT_FLUSH_MS = 50
 
 const jobs = new Map<string, ShellJob>()
 
+export function hasRunningShellJobs() {
+  return [...jobs.values()].some(job => job.status === 'running')
+}
+
 let sweeper: ReturnType<typeof setInterval> | undefined
 
 function nextJobId(): string {

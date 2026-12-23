@@ -1,3 +1,4 @@
+/* global process, console */
 import { readJobDenials } from '@cv/sidecar/shell/sandbox/denials'
 import { prepareProbeCommand } from '@cv/sidecar/shell/sandbox/diagnostic-command'
 import assert from 'node:assert/strict'
@@ -14,8 +15,9 @@ const root = await realpath(await mkdtemp(join(tmpdir(), 'corvori-native-')))
 const workspace = join(root, 'workspace')
 const outside = join(root, 'outside')
 const home = join(root, 'home')
+// MXC builds its temporary directory from the host LOCALAPPDATA.
 const cache = windows
-  ? join(home, 'AppData', 'Local', 'ms-playwright')
+  ? join(home, '.bun', 'install', 'cache')
   : process.platform === 'darwin'
   ? join(home, 'Library', 'Caches')
   : join(home, '.custom-cache')
@@ -34,7 +36,6 @@ async function run(command) {
 try {
   process.env.HOME = home
   process.env.USERPROFILE = home
-  process.env.LOCALAPPDATA = join(home, 'AppData', 'Local')
   process.env.XDG_CACHE_HOME = cache
   await Promise.all([
     mkdir(workspace),
@@ -53,15 +54,16 @@ try {
     const cache = ${JSON.stringify(cache)}
     assert.equal(os.homedir(), ${JSON.stringify(home)})
     assert.equal(fs.readFileSync('external/sample', 'utf8'), 'external')
-    denied(() => fs.writeFileSync('external/sample', 'changed'))
-    denied(() => fs.writeFileSync(path.join(process.env.HOME, 'external-write'), 'outside cache'))
     if (process.argv[2] === 'write') {
+      // Keep a single intentional denial per job for log attribution.
+      denied(() => fs.writeFileSync('external/sample', 'changed'))
       fs.mkdirSync('ignored')
       fs.writeFileSync('ignored/marker', 'workspace')
       fs.writeFileSync(path.join(cache, 'marker'), 'cache')
       fs.writeFileSync(path.join(os.tmpdir(), 'marker'), 'temporary')
       process.exit(23)
     }
+    denied(() => fs.writeFileSync(path.join(process.env.HOME, 'external-write'), 'outside cache'))
     assert.equal(fs.readFileSync('ignored/marker', 'utf8'), 'workspace')
     assert.equal(fs.readFileSync(path.join(cache, 'marker'), 'utf8'), 'cache')
     assert.equal(fs.existsSync(path.join(os.tmpdir(), 'marker')), false)
@@ -71,7 +73,10 @@ try {
   if (process.platform === 'darwin') {
     assert(write.tag)
     const denials = await readJobDenials([write.tag], write.started)
-    assert(denials.some(event => event.target === join(outside, 'sample')))
+    assert(
+      denials.some(event => event.target === join(outside, 'sample')),
+      JSON.stringify(denials),
+    )
   }
   const read = await run('node probe.cjs read')
   assert.equal(read.status, 0, JSON.stringify(read))

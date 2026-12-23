@@ -2,6 +2,7 @@ import { buildShellCommandLine, joinWindowsCommandLine } from '@anthropic-ai/san
 import type { ContainerRequest } from '@microsoft/mxc-sdk/v1'
 import { realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, parse, resolve } from 'node:path'
+import { previewWorker } from './worker'
 
 import type { PreparedShell } from '../launch'
 import { shellInvocation, shellPath } from '../system-shell'
@@ -9,15 +10,12 @@ import { windowsTerminal } from './windows-terminal'
 import { mountedVolumes } from './windows-volumes'
 
 export function windowsWorker() {
-  return resolve(
-    process.cwd(),
-    process.env.CHAT_DATA_DIR || '.data',
-    'build/sidecar/windows-preview.js',
-  )
+  return previewWorker('windows')
 }
 
 type WindowsLaunch = {
   roots: string[]
+  privateCwd: boolean
   privatePaths: string[]
   readOnly: string[]
   exceptions: string[]
@@ -99,6 +97,14 @@ export async function windowsRequest(
       executable,
       ...(shellArgs ?? input.argv!.slice(1)),
     ])
+  const environment = Object.fromEntries(
+    Object.entries(input.env).filter(([, value]) => value !== undefined),
+  )
+  if (input.privateCwd) {
+    // MXC denies lstat on private ancestors when Node resolves scripts and imports.
+    environment.NODE_OPTIONS = '--preserve-symlinks-main --preserve-symlinks'
+  }
+
   const request: ContainerRequest = {
     command,
     workingDirectory: input.cwd,
@@ -116,9 +122,7 @@ export async function windowsRequest(
         hostLoopback: 'deny',
       },
     },
-    environment: Object.fromEntries(
-      Object.entries(input.env).filter(([, value]) => value !== undefined),
-    ),
+    environment,
     inheritDefaultEnvironment: false,
     ui: { disable: false, clipboard: 'none', allowInputInjection: false },
   }

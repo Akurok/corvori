@@ -46,7 +46,7 @@ function getConvexSiteUrl(
   const url = new URL(convexUrl)
 
   if (isLocalConvexBackend(url)) {
-    url.port = '3211'
+    url.port = String(Number(url.port) + 1)
     return normalizeLocalUrl(url, currentOrigin)
   }
 
@@ -108,7 +108,7 @@ function parseUrl(url: string, base: string | undefined): URL | undefined {
 }
 
 function isLocalConvexBackend(url: URL): boolean {
-  return url.port === '3210' && isLoopbackHostname(url.hostname)
+  return ['3210', '4210'].includes(url.port) && isLoopbackHostname(url.hostname)
 }
 
 function isLoopbackHostname(hostname: string): boolean {

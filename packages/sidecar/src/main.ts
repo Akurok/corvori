@@ -36,7 +36,7 @@ import { checkPathsSchema } from './mcp/workspace/scoped-checks'
 import { cancelChatGPTSignIn, chatGPTModels, chatGPTResponses, chatGPTStatus, disconnectChatGPT, startChatGPTSignIn } from './providers/openai/handlers'
 import { sessionFileRoutes } from './session-files/routes'
 import { backgroundShell, checkSandboxLaunch, killSessionShell, killShell, listShell, pollShell, resizeShell, reviewHostShell, sandboxStatus, shellInfo, shellStdin, startSandboxShell, startShell, streamShell } from './shell/handlers'
-import { killAllShellJobs } from './shell/registry'
+import { hasRunningShellJobs, killAllShellJobs } from './shell/registry'
 import { shutdownSidecar } from './shutdown'
 import { toolkitRoutes } from './toolkits/routes'
 import { updateStatus } from './update/status'
@@ -45,16 +45,22 @@ const PORT = Number(process.env.MCP_PORT ?? 3212)
 
 export function createApp(authenticate: MiddlewareHandler) {
   const app = new Hono()
+
   app.get('/health', (c) => c.json({ ready: true }))
+
   app.use('*', authenticate)
 
-  app.post('/embeddings',
-    async (c) =>
-      c.json(await embed(embeddingInput.parse(await c.req.json()), c.req.raw.signal)))
-  app.post('/embeddings/install',
-    async (c) => c.json(installStatus(installInput.parse(await c.req.json()))))
-  app.post('/embeddings/stop',
-    async (c) => c.json(await stopEmbedding(stopInput.parse(await c.req.json()))))
+  app.get('/host/activity', c => c.json(hasRunningShellJobs()))
+
+  app.post('/embeddings', async (c) => (
+    c.json(await embed(embeddingInput.parse(await c.req.json()), c.req.raw.signal))
+  ))
+  app.post('/embeddings/install', async (c) => (
+    c.json(installStatus(installInput.parse(await c.req.json())))
+  ))
+  app.post('/embeddings/stop', async (c) => (
+    c.json(await stopEmbedding(stopInput.parse(await c.req.json())))
+  ))
 
   app.route('/session-files', sessionFileRoutes())
   app.route('/toolkits', toolkitRoutes())
@@ -70,7 +76,6 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.post('/providers/chatgpt/responses', chatGPTResponses)
 
   app.post('/mcp', handleMcpRequest)
-
   app.route('/mcp-ext', externalMcpRoutes())
 
   app.get('/shell/info', shellInfo)
@@ -88,73 +93,69 @@ export function createApp(authenticate: MiddlewareHandler) {
   app.post('/shell/list', listShell)
   app.post('/shell/kill_session', killSessionShell)
 
-  app.post('/eval/prompts',
-    async (c) => c.json(await evaluatePrompts(promptsSchema.parse(await c.req.json()))))
+  app.post('/eval/prompts', async (c) => (
+    c.json(await evaluatePrompts(promptsSchema.parse(await c.req.json())))
+  ))
+  app.post('/eval/message', async (c) => (
+    c.json(await evaluateMessage(messageSchema.parse(await c.req.json())))
+  ))
 
-  app.post('/eval/message',
-    async (c) => c.json(await evaluateMessage(messageSchema.parse(await c.req.json()))))
-
-  app.post('/agent-files/home',
-    async (c) => c.json(await homeInfo(homeSchema.parse(await c.req.json()))))
-
-  app.post('/agent-files/status',
-    async (c) => c.json(await inspectHome(homeSchema.parse(await c.req.json()))))
-
-  app.post('/agent-files/path',
-    async (c) => c.json({ path: homePath(homeSchema.parse(await c.req.json())) }))
-
-  app.post('/agent-files/destination',
-    async (c) => c.json(await resolveDestination(homeSchema.parse(await c.req.json()))))
-
-  app.get('/agent-files/desktop', (c) => c.json(desktopCapability()))
-
-  app.post('/agent-files/open',
-    async (c) => c.json(await openHomeFolder(homeSchema.parse(await c.req.json()))))
-
-  app.post('/agent-files/operation',
-    async (c) =>
-      c.json(await runFileOperation(operationSchema.parse(await c.req.json()))))
-
-  app.post('/agent-files/metadata',
-    async (c) => c.json(await skillMetadata(catalogSchema.parse(await c.req.json()))))
-
+  app.post('/agent-files/home', async (c) => (
+    c.json(await homeInfo(homeSchema.parse(await c.req.json())))
+  ))
+  app.post('/agent-files/status', async (c) => (
+    c.json(await inspectHome(homeSchema.parse(await c.req.json())))
+  ))
+  app.post('/agent-files/path', async (c) => (
+    c.json({ path: homePath(homeSchema.parse(await c.req.json())) })
+  ))
+  app.post('/agent-files/destination', async (c) => (
+    c.json(await resolveDestination(homeSchema.parse(await c.req.json())))
+  ))
+  app.get('/agent-files/desktop', (c) => (
+    c.json(desktopCapability())
+  ))
+  app.post('/agent-files/open', async (c) => (
+    c.json(await openHomeFolder(homeSchema.parse(await c.req.json())))
+  ))
+  app.post('/agent-files/operation', async (c) => (
+    c.json(await runFileOperation(operationSchema.parse(await c.req.json())))
+  ))
+  app.post('/agent-files/metadata', async (c) => (
+    c.json(await skillMetadata(catalogSchema.parse(await c.req.json())))
+  ))
   app.post('/agent-files/read-skill', async (c) => {
     const input = assignedSkillReadSchema.parse(await c.req.json())
     return c.json(await readAssignedSkill(input))
   })
-
   app.post('/agent-files/read-project-skill', async (c) => {
     const input = projectSkillReadSchema.parse(await c.req.json())
     return c.json(await readProjectSkill(input))
   })
-
-  app.post('/agent-files/verify-library',
-    async (c) =>
-      c.json(await verifyLibrary(verifyLibrarySchema.parse(await c.req.json()))))
-
+  app.post('/agent-files/verify-library', async (c) => (
+    c.json(await verifyLibrary(verifyLibrarySchema.parse(await c.req.json())))
+  ))
   app.post('/agent-files/lock', async (c) => {
     const input = agentLockSchema.parse(await c.req.json())
     await lockAgent(input.agentId, input.token)
     return c.json({ ok: true })
   })
-
   app.post('/agent-files/unlock', async (c) => {
     const input = agentLockSchema.parse(await c.req.json())
     unlockAgent(input.agentId, input.token)
     return c.json({ ok: true })
   })
-
   app.post('/agent-files/verify-upload', async (c) => {
     const input = uploadProofSchema.parse(await c.req.json())
     return c.json({
       verified: await verifySkillUpload(input.fileUrl, input.ticket),
     })
   })
-
   app.post('/agent-files/import-page', async (c) => {
     const input = importPageSchema.parse(await c.req.json())
     return c.json(await importPage(input.id, input.cursor))
   })
+
   app.onError(sidecarError)
 
   app.get('/update/status', async (c) => {
@@ -173,7 +174,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/io/agent/import', async (c) => {
     try {
       const input = importAgentSchema.parse(await c.req.json())
@@ -191,7 +191,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/io/image/png', async (c) => {
     try {
       const input = pngImageSchema.parse(await c.req.json())
@@ -210,7 +209,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/workspace/lock', async (c) => {
     try {
       return c.json(await lockWorkspaces(lockSchema.parse(await c.req.json())))
@@ -218,7 +216,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/workspace/unlock', async (c) => {
     try {
       return c.json(unlockWorkspaces(lockSchema.parse(await c.req.json())))
@@ -226,7 +223,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/workspace/list-directories', async (c) => {
     try {
       const input = listDirectoriesSchema.parse(await c.req.json())
@@ -235,7 +231,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/workspace/list-files', async (c) => {
     try {
       const input = listWorkspaceFilesSchema.parse(await c.req.json())
@@ -244,7 +239,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/workspace/list-files-by-root', async (c) => {
     try {
       const input = listWorkspaceFilesByRootSchema.parse(await c.req.json())
@@ -253,7 +247,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/workspace/read-file', async (c) => {
     try {
       const input = readWorkspaceFileLinkSchema.parse(await c.req.json())
@@ -262,7 +255,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/workspace/resolve-aliases', async (c) => {
     try {
       return c.json(
@@ -272,7 +264,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, error)
     }
   })
-
   app.post('/workspace/check-paths', async (c) => {
     try {
       const input = checkPathsSchema.parse(await c.req.json())
@@ -281,7 +272,6 @@ export function createApp(authenticate: MiddlewareHandler) {
       return ioError(c, err)
     }
   })
-
   app.post('/workspace/preview-diff', async (c) => {
     try {
       const input = previewDiffSchema.parse(await c.req.json())
@@ -302,6 +292,10 @@ if (import.meta.main) {
     ({ port }) => {
       console.log(`Local server running on http://localhost:${port}`)
     })
+  if (process.platform === 'win32' && process.env.CORVORI_MANAGED) {
+    process.stdin.once('end', () => process.emit('SIGTERM', 'SIGTERM'))
+    process.stdin.resume()
+  }
   let shuttingDown = false
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {

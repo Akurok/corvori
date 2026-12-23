@@ -1,10 +1,13 @@
-import { BouncyButton, Pill, QuickTooltip, RippleButton, type RippleButtonProps, Sidebar, Tooltip, useSidebar } from '@/components/ui'
+import { BouncyButton, FadingGradient, Pill, QuickTooltip, RippleButton, type RippleButtonProps, Sidebar, Tooltip, useSidebar } from '@/components/ui'
 import { CalendarClockIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
-import { SessionStoreProvider } from '@/hooks/chat'
+import { SessionStoreProvider, useActiveSession } from '@/hooks/chat'
 import { useNewSession } from '@/hooks/chat/new-session'
+import { isTasksPath } from '@/lib/chat/paths'
+import { desktopPlatform } from '@/lib/desktop-titlebar'
 import { getSidebarState, setSidebarState, type SidebarSide } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
+import { truncate } from '@cv/core/utils/strings'
 import { memo } from 'react'
 import { useLocation } from 'wouter'
 
@@ -26,9 +29,38 @@ export function ChatSidebars({
   return (
     <Sidebar.Shell className={className} {...props}>
       <LeftSidebar />
-      <main className='flex min-w-0 flex-1 flex-col'>{children}</main>
+      <main className='flex min-w-0 flex-1 flex-col'>
+        {desktopPlatform && <WindowTitle />}
+        {children}
+      </main>
       <RightSidebar />
     </Sidebar.Shell>
+  )
+}
+
+function WindowTitle() {
+  const session = useActiveSession()
+  const [path] = useLocation()
+  const title = isTasksPath(path)
+    ? 'Tasks'
+    : session?.title || session?.firstMessagePreview || ''
+
+  return (
+    <div className='sticky top-0 z-30 h-0 shrink-0'>
+      <div
+        data-slot='window-title'
+        className='text-muted-foreground relative flex items-center text-left text-sm font-medium'
+      >
+        <div className='bg-background pointer-events-none absolute inset-x-0 top-0 bottom-3 -z-10'>
+          <FadingGradient
+            side='top'
+            data-slot='chat-top-fade'
+            className='top-full rounded-none'
+          />
+        </div>
+        <span className='truncate' title={title}>{truncate(title, 48)}</span>
+      </div>
+    </div>
   )
 }
 
@@ -60,7 +92,6 @@ function ChatSidebar({
 function TasksButton({ onClick, className, ...props }: RippleButtonProps) {
   const { isMobile, close } = useSidebar()
   const [path, navigate] = useLocation()
-  const active = path === '/tasks' || path.startsWith('/tasks/')
 
   return (
     <RippleButton
@@ -70,7 +101,7 @@ function TasksButton({ onClick, className, ...props }: RippleButtonProps) {
       size='icon'
       className={cn(
         'text-muted-foreground hover:text-foreground rounded-full',
-        active && 'bg-m3-surface-container-high text-foreground',
+        isTasksPath(path) && 'bg-m3-surface-container-high text-foreground',
         className,
       )}
       onClick={(event) => {
@@ -201,9 +232,11 @@ function MobileToggle({ side = 'left' }: { side?: 'left' | 'right' }) {
 
   if (!isMobile || isOpen) return null
 
+  const Container = desktopPlatform ? 'div' : Pill
   return (
-    <Pill
+    <Container
       data-slot='mobile-nav-toggle'
+      data-side={side}
       className={cn('fixed top-2 z-50', side === 'left' ? 'left-2' : 'right-2')}
     >
       {side === 'right' && canSearch && (
@@ -218,6 +251,7 @@ function MobileToggle({ side = 'left' }: { side?: 'left' | 'right' }) {
       )}
       {side === 'right' && <NotificationInboxButton className='h-10 min-w-15' />}
       <BouncyButton
+        aria-label={side === 'left' ? 'Open sessions' : 'Open session details'}
         onClick={open}
         variant='ghost'
         size='icon'
@@ -225,6 +259,6 @@ function MobileToggle({ side = 'left' }: { side?: 'left' | 'right' }) {
       >
         {side === 'left' ? <PanelLeftIcon /> : <PanelRightIcon />}
       </BouncyButton>
-    </Pill>
+    </Container>
   )
 }

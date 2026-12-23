@@ -128,7 +128,7 @@ install_bun() {
   asset="bun-$os-$arch$libc$suffix"
   archive="$asset.zip"
   base="https://github.com/oven-sh/bun/releases/download/bun-v$version"
-  tmp="$root/.data/tmp/bun-$$"
+  tmp="$root/build/tmp/bun-$$"
 
   echo "Downloading Bun $version ($asset)..."
   rm -rf "$tmp"
@@ -201,5 +201,5 @@ bun="${BUN_BINARY:-$(resolve_bun)}"
 
 status=0
 # Deliberately not exec to keep the EXIT trap
-"$bun" scripts/runner.ts "$mode" "$@" || status=$?
+"$bun" --no-env-file scripts/runner.ts "$mode" "$@" || status=$?
 exit "$status"

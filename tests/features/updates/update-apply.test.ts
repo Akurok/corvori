@@ -59,7 +59,8 @@ async function createArchive(
 
   await writeFile(join(root, 'package.json'), JSON.stringify({ version }))
   await writeFile(join(root, 'release.json'), JSON.stringify({ version }))
-  await writeFile(join(root, 'versions.json'), JSON.stringify({ ...versions, bunMinimum })) // prettier-ignore
+  await writeFile(join(root, 'versions.json'),
+    JSON.stringify({ ...versions, bunMinimum })) // prettier-ignore
   await writeFile(join(root, 'packages/core/new.ts'), 'export const fresh = 1')
 
   const archive = join(workspace, `${name}.tar.gz`)
@@ -85,7 +86,10 @@ async function serveRelease(version: string, bunMinimum?: string) {
           html_url: 'https://example.test/release',
           assets: [
             { name, browser_download_url: `${origin()}/assets/${name}` },
-            { name: 'checksums.txt', browser_download_url: `${origin()}/assets/checksums.txt` }, // prettier-ignore
+            {
+              name: 'checksums.txt',
+              browser_download_url: `${origin()}/assets/checksums.txt`,
+            }, // prettier-ignore
           ],
         })
       }
@@ -146,12 +150,13 @@ describe('applyUpdateIfRequested', () => {
 
     await applyUpdateIfRequested(installConfig(), { enabled: true })
 
-    const backup = join(install, '.data/update/backup')
+    const backup = join(install, 'build/update/backup')
     expect(existsSync(join(backup, 'packages/core/old.ts'))).toBe(true)
-    expect(await readFile(join(install, '.data/update/state/convex.sqlite3'), 'utf8')).toBe('database') // prettier-ignore
+    expect(await readFile(join(install, '.data/update/state/convex.sqlite3'), 'utf8'))
+      .toBe('database') // prettier-ignore
 
     const state = JSON.parse(
-      await readFile(join(install, '.data/update/backup.json'), 'utf8'),
+      await readFile(join(install, 'build/update/backup.json'), 'utf8'),
     ) as { version: string }
     expect(state.version).toBe(CURRENT)
   })
@@ -167,12 +172,17 @@ describe('applyUpdateIfRequested', () => {
     await applyUpdateIfRequested(config, { enabled: true })
     await writeFile(join(install, '.data/convex.sqlite3'), 'migrated')
 
+    const other = { ...config, dataDir: join(workspace, 'other') }
+    await expect(rollbackUpdate(other)).rejects.toThrow('matching database snapshot')
+    expect(existsSync(join(install, 'packages/core/new.ts'))).toBe(true)
+
     await rollbackUpdate(config)
 
     expect(existsSync(join(install, 'packages/core/old.ts'))).toBe(true)
     expect(existsSync(join(install, 'packages/core/new.ts'))).toBe(false)
     expect(await readFile(join(install, '.data/convex.sqlite3'), 'utf8')).toBe('database') // prettier-ignore
-    expect(await readFile(join(install, '.data/update/replaced/convex.sqlite3'), 'utf8')).toBe('migrated') // prettier-ignore
+    expect(await readFile(join(install, '.data/update/replaced/convex.sqlite3'), 'utf8'))
+      .toBe('migrated') // prettier-ignore
   })
 
   // A process cannot swap its own interpreter, so the swapped tree is left in

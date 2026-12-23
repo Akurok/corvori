@@ -6,7 +6,7 @@ receive traffic on ports 80 and 443.
 
 ## 1. Expose the ports
 
-A browser talks to three listeners:
+Corvori clients connect to three listeners:
 
 | Service          | Local port | Purpose                       |
 | ---------------- | ---------- | ----------------------------- |
@@ -36,7 +36,7 @@ changes or you are behind CGNAT, borrow a hostname instead:
 
 ## 2. Configure the app
 
-`.env.local` in the project root:
+Edit `.env.local` in your profile folder:
 
 ```sh
 # No trailing slash or port
@@ -59,8 +59,8 @@ have them:
 FRONTEND_URL=https://YOUR_PUBLIC_IP
 CONVEX_SELF_HOSTED_URL=https://YOUR_PUBLIC_IP:3210
 CONVEX_SITE_URL=https://YOUR_PUBLIC_IP:3211
-CONVEX_PORT=4210
-CONVEX_SITE_PORT=4211
+CONVEX_PORT=5210
+CONVEX_SITE_PORT=5211
 ```
 
 Remember to also configure your firewall if you use one. Example with `ufw`:
@@ -104,11 +104,11 @@ https://YOUR_PUBLIC_IP {
 }
 
 https://YOUR_PUBLIC_IP:3210 {
-	reverse_proxy 127.0.0.1:4210
+	reverse_proxy 127.0.0.1:5210
 }
 
 https://YOUR_PUBLIC_IP:3211 {
-	reverse_proxy 127.0.0.1:4211
+	reverse_proxy 127.0.0.1:5211
 }
 ```
 
@@ -126,11 +126,6 @@ the machine. A "local" or "internal" certificate in the log means the
 ```sh
 ./start.sh
 ```
-
-You do **not** need `--expose`. `FRONTEND_URL` already tells the backend which
-origin to trust. Never use `--expose` on a public deployment, it trusts every
-origin, which lets any website you visit make authenticated requests to your
-deployment.
 
 Open your frontend URL and sign in.
 
