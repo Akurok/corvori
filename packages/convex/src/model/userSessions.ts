@@ -46,6 +46,8 @@ export async function list(
       })
       return {
         membership,
+        ...(ctx.role === 'admin'
+          && { browserAdmin: (await ctx.db.get(membership.userId))?.role === 'admin' }),
         name: toDisplayName(profile?.name),
         avatarId: profile?.avatarId,
       }

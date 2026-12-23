@@ -1,4 +1,5 @@
 import { type ApprovalHold, getCommand } from '@cv/core/approval-presentation'
+import { browserOrigin, browserSite } from '@cv/core/browser'
 import { mcpExecutionSelectionKey } from '@cv/core/mcp-tool-selection'
 import { requestsHostShell } from '@cv/core/shell/access-request'
 import { stableStringify } from '@cv/core/stable-json'
@@ -98,6 +99,14 @@ export async function rememberApproval(
     return
   }
 
+  if (matched.toolName === ToolNames.BROWSER_TOOL_NAME) {
+    const origin = browserOrigin(matched.input)
+    const site = origin && browserSite(origin)
+    if (site && !approvals.sites?.includes(site)) {
+      await appendApprovals(ctx, session._id, 'sites', [site])
+    }
+    return
+  }
   const tools = approvals.tools ?? []
   const targetKey = matched.toolName === ToolNames.CALL_MCP_TOOL_NAME
     ? mcpApprovalKey(await approvalTarget(ctx, session._id, matched.input))

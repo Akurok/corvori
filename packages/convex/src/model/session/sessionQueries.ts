@@ -289,8 +289,9 @@ export async function getStateView(
   if (!access) return null
 
   const state = await getState(ctx, sessionId)
+  const { sites, ...approvals } = await getApprovals(ctx, sessionId)
   return {
-    toolApprovals: await getApprovals(ctx, sessionId),
+    toolApprovals: ctx.role === 'admin' && sites ? { ...approvals, sites } : approvals,
     usage: state?.usage,
     hasLog: Boolean(state?.log),
   }
@@ -309,6 +310,7 @@ export async function getPermissions(
 
   return {
     canRevoke,
+    ...(canRevoke && approvals.sites?.length && { sites: approvals.sites }),
     commands: [...new Set(approvals.shell)],
     exactCommands: (approvals.shellExact ?? []).map(key => ({
       key,

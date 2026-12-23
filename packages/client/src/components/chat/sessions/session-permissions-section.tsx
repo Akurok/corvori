@@ -1,16 +1,17 @@
 import { Dialog, RippleButton, Sidebar, TrashButton } from '@/components/ui'
-import { FolderIcon, TerminalIcon } from '@/components/ui/icons'
+import { FolderIcon, GlobeIcon, TerminalIcon } from '@/components/ui/icons'
 import { toastError } from '@/lib/notifications'
 import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { RevokeSessionApprovalArgs } from '@cv/convex/validators/approvals'
+import { localSiteDescription, localTarget } from '@cv/core/browser'
 import { useMutation, useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { type ReactNode, useState } from 'react'
 
 type PermissionListProps = {
   sessionId: Id<'sessions'>
-  kind: 'commands' | 'paths'
+  kind: 'commands' | 'paths' | 'sites'
 }
 
 type ApprovalList = RevokeSessionApprovalArgs['list']
@@ -30,15 +31,30 @@ export function SessionPermissionsSection(
       <Sidebar.Item className='gap-1 px-2'>
         <PermissionDialog sessionId={sessionId} kind='commands' />
         <PermissionDialog sessionId={sessionId} kind='paths' />
+        <PermissionDialog sessionId={sessionId} kind='sites' />
       </Sidebar.Item>
     </Sidebar.Section>
   )
 }
 
 function PermissionDialog({ sessionId, kind }: PermissionListProps) {
-  const commands = kind === 'commands'
-  const title = commands ? 'Allowed Commands' : 'Allowed Paths'
-  const Icon = commands ? TerminalIcon : FolderIcon
+  const { title, Icon, description } = {
+    commands: {
+      title: 'Allowed Commands',
+      Icon: TerminalIcon,
+      description: 'Shell permissions',
+    },
+    sites: {
+      title: 'Allowed Sites',
+      Icon: GlobeIcon,
+      description: 'Browser permissions',
+    },
+    paths: {
+      title: 'Allowed Paths',
+      Icon: FolderIcon,
+      description: 'File access permissions',
+    },
+  }[kind]
 
   return (
     <Dialog>
@@ -52,8 +68,7 @@ function PermissionDialog({ sessionId, kind }: PermissionListProps) {
         <Dialog.Header className='pr-10'>
           <Dialog.Title>{title}</Dialog.Title>
           <Dialog.Description className='text-muted-foreground'>
-            {commands ? 'Shell permissions' : 'File access permissions'}{' '}
-            remembered for this session.
+            {description} remembered for this session.
           </Dialog.Description>
         </Dialog.Header>
         <div className='min-h-0 overflow-y-auto'>
@@ -77,6 +92,20 @@ function PermissionList({ sessionId, kind }: PermissionListProps) {
   }
   if (!permissions) {
     return <PermissionStatus>Permissions are unavailable.</PermissionStatus>
+  }
+  if (kind === 'sites') {
+    return permissions.sites?.length
+      ? (
+        <PermissionValues
+          list='sites'
+          entries={permissions.sites.map(value => ({
+            value,
+            description: localTarget(new URL(value)) ? localSiteDescription : undefined,
+          }))}
+          onRevoke={onRevoke}
+        />
+      )
+      : <PermissionStatus>No browser sites to manage.</PermissionStatus>
   }
   if (kind === 'paths') {
     return permissions.paths.length

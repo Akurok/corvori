@@ -126,7 +126,11 @@ async function configureProviderRequest(
       },
       observeTransport,
       onRequest: (body) => {
-        requestLog.request = body
+        // Browser observations are available to the active model only.
+        const hasBrowserData = step.data.output.parts.some(
+          part => (part as { type?: string } | null)?.type === 'tool-browser',
+        )
+        if (!hasBrowserData) requestLog.request = body
       },
     },
   )

@@ -337,7 +337,9 @@ export async function consumeProviderStep(
     const lastStep = steps.at(-1)
     const finishReason = lastStep?.finishReason
 
-    setup.requestLog.response = { parts: latestParts, usage, finishReason }
+    if (!latestParts.some(part => part.type === 'tool-browser')) {
+      setup.requestLog.response = { parts: latestParts, usage, finishReason }
+    }
 
     const needsSummaryText = command.kind === 'compact'
       && command.thresholdResume

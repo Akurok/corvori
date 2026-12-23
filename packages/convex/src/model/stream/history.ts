@@ -11,10 +11,12 @@ import type { UIMessage } from 'ai'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
+import { sharedSessionId } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { convertRecallHistory, planRecall, type PrefetchedRecall, recallForReply, retainedRecall } from '../memory/recall'
 import type { MessageWithParts } from '../messageContents'
 import { buildPrompts } from '../prompt/prompts'
+import { browserHistoryTools } from '../tool/browser'
 import { execHistory, execHistoryTools } from '../workspaceExec/history'
 import { activeAttachmentMessages, type ClipEmbedding } from './attachmentHistory'
 import { collectApprovalNotes } from './historyApprovals'
@@ -141,7 +143,9 @@ export async function buildProviderHistory(
       role: role as MessageRole,
       parts: message._id === data.stream.state.processingMessageId
         ? parts
-        : (settleUnansweredToolParts(parts) as UIMessage['parts']),
+        : (settleUnansweredToolParts(
+          parts.filter(part => part.type !== 'tool-browser'),
+        ) as UIMessage['parts']),
     }
   })
 
@@ -167,6 +171,14 @@ export async function buildProviderHistory(
     ...shellHistoryTools(),
     ...attachmentHistoryTools(ctx),
     ...readFileHistoryTools(),
+    ...(names.includes(ToolNames.BROWSER_TOOL_NAME) && browserHistoryTools(
+      {
+        sessionId: sharedSessionId(data.session),
+        agentId: data.agent._id,
+        owner: data.stream.state.processingMessageId,
+      },
+      data.stream.omitActiveMedia,
+    )),
     ...mcpHistoryTools(
       attributed,
       data.stream.omitActiveMedia,

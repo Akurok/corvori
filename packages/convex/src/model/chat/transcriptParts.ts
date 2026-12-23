@@ -1,3 +1,4 @@
+import { browserOrigin } from '@cv/core/browser'
 import { serializedSize } from '@cv/core/utils/size'
 import { transcriptExecPart } from '@cv/core/workspace/exec'
 
@@ -30,6 +31,16 @@ export function transcriptParts({
     if (isSnapshottedPlanLink(part)) {
       // Keep the status for the client, drop the plan content
       return { ...part, snapshot: { status: part.snapshot.status } }
+    }
+    if (
+      part && typeof part === 'object' && 'type' in part && part.type === 'tool-browser'
+    ) {
+      const raw = part as { input?: { action?: string }; output?: unknown }
+      return {
+        ...part,
+        input: { action: raw.input?.action, url: browserOrigin(raw.input) },
+        output: undefined,
+      }
     }
     return transcriptExecPart(part)
   })

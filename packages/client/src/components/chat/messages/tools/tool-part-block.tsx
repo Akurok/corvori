@@ -13,16 +13,8 @@ import { ReadFileBlock } from './read-file-block'
 import { ShellBlock } from './shell-block'
 import { SubagentBlock } from './subagent-block'
 import { EditTodoBlock, WriteTodoBlock } from './todo-block'
-import {
-  AttachFileBlock,
-  CopyAttachmentBlock,
-  InfoToolBlock,
-  KillShellBlock,
-  ReadSkillBlock,
-  SearchMcpToolsBlock,
-  SendMessageBlock,
-  SleepBlock,
-} from './tool-summary-blocks'
+import { ToolShell } from './tool-shell'
+import { AttachFileBlock, CopyAttachmentBlock, InfoToolBlock, KillShellBlock, ReadSkillBlock, SearchMcpToolsBlock, SendMessageBlock, SleepBlock } from './tool-summary-blocks'
 import { WebFetchBlock } from './web-fetch-block'
 import { WebSearchBlock } from './web-search-block'
 import { YieldBlock } from './yield-block'
@@ -50,6 +42,15 @@ export function ToolPartBlock(props: ToolRendererProps) {
       return <ShellBlock {...props} />
     case ToolNames.KILL_SHELL_TOOL_NAME:
       return <KillShellBlock {...props} />
+    case ToolNames.BROWSER_TOOL_NAME: {
+      const input = props.part.input as { action?: string; url?: string } | undefined
+      return (
+        <ToolShell
+          {...props}
+          label={['Browser', input?.action, input?.url].filter(Boolean).join(' · ')}
+        />
+      )
+    }
     case ToolNames.WEB_FETCH_TOOL_NAME:
       return <WebFetchBlock {...props} />
     case ToolNames.WEB_SEARCH_TOOL_NAME:

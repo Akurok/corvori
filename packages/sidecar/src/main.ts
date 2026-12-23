@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
 import { Hono, type MiddlewareHandler } from 'hono'
+import type { Server } from 'node:http'
 
 import { lockAgent, unlockAgent } from './agent-files/access'
 import { skillMetadata } from './agent-files/catalog'
@@ -14,6 +15,7 @@ import { agentLockSchema, catalogSchema, homeSchema, importPageSchema, operation
 import { verifySkillUpload } from './agent-files/upload'
 import { verifyLibrary } from './agent-files/verify-library'
 import { sidecarAuthentication } from './auth'
+import { attachBrowser, browserRoutes } from './browser/host'
 import { checkpointRoutes } from './checkpoints/routes'
 import { installInput, installStatus, stopEmbedding, stopInput } from './embeddingInstall'
 import { embed, embeddingInput, shutdownEmbeddings } from './embeddings'
@@ -62,6 +64,7 @@ export function createApp(authenticate: MiddlewareHandler) {
     c.json(await stopEmbedding(stopInput.parse(await c.req.json())))
   ))
 
+  app.route('/browser', browserRoutes)
   app.route('/session-files', sessionFileRoutes())
   app.route('/toolkits', toolkitRoutes())
   app.route('/checkpoints', checkpointRoutes)
@@ -296,20 +299,23 @@ if (import.meta.main) {
     process.stdin.once('end', () => process.emit('SIGTERM', 'SIGTERM'))
     process.stdin.resume()
   }
+  const closeBrowser = attachBrowser(server as Server)
   let shuttingDown = false
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
       if (shuttingDown) return
       shuttingDown = true
-      void shutdownSidecar({
-        server,
-        killShellJobs: killAllShellJobs,
-        closeMcpRegistry: () => mcpRegistry.close(),
-        drainMcpOperations,
-        drainEvaluations,
-        drainCells,
-        shutdownEmbeddings,
-      }).then((exitCode) => process.exit(exitCode))
+      void closeBrowser().finally(() =>
+        shutdownSidecar({
+          server,
+          killShellJobs: killAllShellJobs,
+          closeMcpRegistry: () => mcpRegistry.close(),
+          drainMcpOperations,
+          drainEvaluations,
+          drainCells,
+          shutdownEmbeddings,
+        }).then((exitCode) => process.exit(exitCode))
+      )
     })
   }
 }

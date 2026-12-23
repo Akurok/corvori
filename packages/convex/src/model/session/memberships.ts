@@ -1,3 +1,4 @@
+import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
@@ -28,6 +29,10 @@ export async function revokeMembership(
   membership: Pick<Doc<'userSessions'>, '_id' | 'sessionId' | 'userId'>,
 ) {
   const access = await getColdAccess(ctx, membership.sessionId, membership.userId)
+  await ctx.scheduler.runAfter(0, internal.actions.sessions._invalidateBrowser, {
+    sessionId: membership.sessionId,
+    userId: membership.userId,
+  })
   await ctx.db.delete(membership._id)
   if (access) await ctx.db.delete(access._id)
 }

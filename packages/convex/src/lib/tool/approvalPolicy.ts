@@ -1,4 +1,5 @@
 import { type ApprovalHold, type ApprovalRememberOption, getCommand, toolDisplayName } from '@cv/core/approval-presentation'
+import { browserOrigin, localSiteDescription, localTarget } from '@cv/core/browser'
 import { requestsHostShell } from '@cv/core/shell/access-request'
 import * as ToolNames from '@cv/core/tool-names'
 import { mcpProtocolBrokerSchema } from '@cv/core/types/mcp-protocol'
@@ -74,6 +75,19 @@ function ordinaryRememberOption(
   input: unknown,
   approvals?: ToolApprovals,
 ): ApprovalRememberOption | undefined {
+  if (toolName === ToolNames.BROWSER_TOOL_NAME) {
+    const origin = browserOrigin(input)
+    if (!origin) return
+    return {
+      remember: 'patterns',
+      details: {
+        description: localTarget(new URL(origin))
+          ? localSiteDescription
+          : 'Browser access',
+        values: [origin],
+      },
+    }
+  }
   if (toolName === ToolNames.SHELL_TOOL_NAME) {
     const command = getCommand(input)
     if (!command || requestsHostShell(input)) return

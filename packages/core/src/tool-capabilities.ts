@@ -59,6 +59,13 @@ export const TOOL_CAPABILITIES = [
     tools: [ToolNames.YIELD_TOOL_NAME],
   },
   {
+    name: ToolNames.BROWSER_TOOL_NAME,
+    label: 'Browser',
+    description: 'Inspect and interact with a shared live browser.',
+    category: 'web',
+    tools: [ToolNames.BROWSER_TOOL_NAME],
+  },
+  {
     name: ToolNames.WEB_FETCH_TOOL_NAME,
     label: 'Web fetch',
     description: 'Fetch a web page as readable text.',

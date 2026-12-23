@@ -30,6 +30,13 @@ export async function startSidecar(
       CHAT_DATA_DIR: config.dataDir,
       CHAT_SIDECAR_DATA_DIR: config.sidecarDataDir,
       SIDECAR_SECRET: config.sidecarSecret,
+      CORVORI_BROWSER_BLOCKED_PORTS: [
+        config.frontendPort,
+        config.convexPort,
+        config.convexSitePort,
+        config.convexDashboardPort,
+        config.sidecarPort,
+      ].join(','),
       MCP_PORT: String(config.sidecarPort),
     },
     // Keep the sidecar available while Convex drains in-flight actions.

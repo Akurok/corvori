@@ -28,6 +28,7 @@ export type SessionListItem<
 /** A member as the participant list renders it. */
 export type SessionMember<Membership, AvatarId extends string = string> = {
   membership: Membership
+  browserAdmin?: boolean
   name: string
   avatarId?: AvatarId
 }

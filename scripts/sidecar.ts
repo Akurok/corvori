@@ -65,6 +65,8 @@ export async function buildSidecar(root = buildRoot): Promise<string> {
       '@microsoft/mxc-sdk/v1',
       '@mozilla/readability',
       'hono',
+      'playwright',
+      'ws',
       'linkedom',
       'node-pty',
       'png-chunks-encode',

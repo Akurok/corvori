@@ -28,6 +28,23 @@ configured integrations. A live harness test can discover its own tools through
 changes, and deployment checks need a user or an external test driver. Record an
 unavailable prerequisite separately from a feature failure.
 
+## Shared browser
+
+The right sidebar uses a fixed width for Session and remembers the last width
+used for Browser. The optional Browser agent tool shares one temporary Chromium
+page per root session with authorized members.
+Agents request approval for each new origin. A session grant covers localhost,
+127.0.0.1 and [::1] on the same scheme and port. One-time grants stay origin
+specific. For local previews, agents should launch a managed shell job with
+`wait: 0` and check readiness before navigating. Admin owners can give members
+view or control access. Taking control leaves the page visible
+and pauses agent input until someone returns control. Closing the page clears
+its temporary profile. Fixed viewports scale to fit by default.
+
+Convex checks membership and issues short-lived tickets. The frontend relays
+the live WebSocket to the sidecar, which runs Playwright and keeps observations
+in memory for the active turn. See [browser tests](tests/browser/specs/built-in-browser/browser.spec.ts).
+
 ## Scheduled Tasks and Notifications
 
 The Tasks page supports one-time runs and minute, hour, daily, weekly, and

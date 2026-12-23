@@ -16,7 +16,8 @@ export type ExactShellDetails = Infer<typeof exactShellDetailsValidator>
 
 export const revokeSessionApprovalValidator = v.object({
   sessionId: v.id('sessions'),
-  list: v.union(v.literal('shell'), v.literal('shellExact'), v.literal('paths')),
+  list: v.union(v.literal('shell'), v.literal('shellExact'), v.literal('paths'),
+    v.literal('sites')),
   value: v.string(),
 })
 
@@ -31,6 +32,7 @@ export const toolApprovalsValidator = v.object({
   shell: v.optional(v.array(v.string())),
   /** Digests of exact commands and shells approved for host execution. */
   shellExact: v.optional(v.array(v.string())),
+  sites: v.optional(v.array(v.string())),
   /** Allow-listed sensitive paths. */
   paths: v.optional(v.array(v.string())),
 })

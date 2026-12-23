@@ -1,3 +1,4 @@
+import { browserSite } from '@cv/core/browser'
 import { MAX_APPROVAL_PATHS, MAX_APPROVAL_PATTERNS } from '@cv/core/limits'
 import { capApprovalPaths } from '@cv/core/workspace/path-policy'
 
@@ -133,7 +134,9 @@ export async function getApprovalState(ctx: QueryCtx, sessionId: Id<'sessions'>)
     : (state?.toolApprovals ?? {})
   return {
     ownerId,
-    approvals,
+    approvals: approvals.sites
+      ? { ...approvals, sites: [...new Set(approvals.sites.map(browserSite))] }
+      : approvals,
     exactShellDetails: state?.exactShellDetails,
   }
 }
@@ -151,10 +154,14 @@ export async function removeApproval(
   const state = await getState(ctx, sessionId)
   const approvals = state?.toolApprovals
   const values = approvals?.[list]
-  if (!state || !values?.includes(value)) return
+  if (!state || !values) return
+  const retained = list === 'sites'
+    ? values.filter(entry => browserSite(entry) !== browserSite(value))
+    : values.filter(entry => entry !== value)
+  if (retained.length === values.length) return
 
   const patch: SessionStatePatch = {
-    toolApprovals: { ...approvals, [list]: values.filter(entry => entry !== value) },
+    toolApprovals: { ...approvals, [list]: retained },
   }
   if (list === 'shellExact' && state.exactShellDetails) {
     const { [value]: _removed, ...details } = state.exactShellDetails
@@ -191,7 +198,7 @@ export async function rememberExactShellCommand(
   })
 }
 
-type ApprovalList = 'tools' | 'shell' | 'paths'
+type ApprovalList = 'sites' | 'tools' | 'shell' | 'paths'
 
 const approvalCap = (list: ApprovalList) =>
   list === 'paths' ? MAX_APPROVAL_PATHS : MAX_APPROVAL_PATTERNS

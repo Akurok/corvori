@@ -1,3 +1,4 @@
+import { internal } from '../../_generated/api'
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { error } from '../../errors'
@@ -135,7 +136,12 @@ export async function setDisabled(
   await ctx.db.patch(sessionId, {
     settings: { ...session?.settings, disabled },
   })
-  if (disabled) await stopForSession(ctx, sessionId)
+  if (disabled) {
+    await stopForSession(ctx, sessionId)
+    await ctx.scheduler.runAfter(0, internal.actions.sessions._invalidateBrowser, {
+      sessionId,
+    })
+  }
 }
 
 export async function setHidden(

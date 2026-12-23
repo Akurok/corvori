@@ -4,11 +4,13 @@ import { internalMutation, internalQuery } from './_generated/server'
 import { authMutation, authQuery } from './functions'
 import * as SessionArchive from './model/session/archive'
 import * as AuthorProfiles from './model/session/authorProfiles'
+import * as Browser from './model/session/browser'
 import * as SessionFiles from './model/session/sessionFiles'
 import * as Sessions from './model/session/sessions'
 import * as SessionState from './model/session/state'
 import * as SessionTitles from './model/session/title'
 import { approvalModeValidator, revokeSessionApprovalValidator } from './validators/approvals'
+import { changeBrowserAccess } from './validators/browser'
 import { confirmSessionProfileAvatarValidator, sessionProfileTargetValidator, updateSessionProfileValidator } from './validators/sessionAuthors'
 import { sessionModeValidator } from './validators/sessionModes'
 import * as V from './validators/sessions'
@@ -80,6 +82,16 @@ export const getLogUrls = authQuery({
 export const getState = authQuery({
   args: { sessionId: v.id('sessions') },
   handler: Sessions.getStateView,
+})
+
+export const browserAccess = authQuery({
+  args: { sessionId: v.id('sessions') },
+  handler: Browser.current,
+})
+
+export const setBrowserAccess = authMutation({
+  args: changeBrowserAccess.fields,
+  handler: Browser.change,
 })
 
 export const getPermissions = authQuery({

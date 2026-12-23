@@ -22,6 +22,7 @@ export const EDIT_TODO_TOOL_NAME = 'edit_todo'
 export const SEARCH_MEMORIES_TOOL_NAME = 'search_memories'
 export const UPDATE_MEMORY_TOOL_NAME = 'update_memory'
 
+export const BROWSER_TOOL_NAME = 'browser'
 export const WEB_FETCH_TOOL_NAME = 'web_fetch'
 export const WEB_SEARCH_TOOL_NAME = 'web_search'
 export const LIST_SKILLS_TOOL_NAME = 'list_skills'

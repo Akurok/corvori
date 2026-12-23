@@ -226,7 +226,10 @@ function startFrontend(config: RunnerConfig, manager: ProcessManager) {
   ]
   return manager.spawn('vite-dev', args, {
     cwd: config.clientRoot,
-    env: { CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl },
+    env: {
+      CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl,
+      CORVORI_BROWSER_PORT: String(config.sidecarPort),
+    },
   })
 }
 

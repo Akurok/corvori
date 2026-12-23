@@ -1,24 +1,24 @@
 import { createOpenAI } from '@ai-sdk/openai'
 import { asSchema } from '@ai-sdk/provider-utils'
-import {
-  mcpBrokerCallSchema,
-  mcpBrokerSearchSchema,
-} from '@cv/core/types/mcp-catalog'
+import { browserToolSchema } from '@cv/core/browser'
+import { mcpBrokerCallSchema, mcpBrokerSearchSchema } from '@cv/core/types/mcp-catalog'
 import { mcpProtocolBrokerSchema } from '@cv/core/types/mcp-protocol'
 import { expect, test } from 'bun:test'
 
 test.each(['responses', 'chat'] as const)(
-  'MCP argument dictionaries produce no OpenAI %s compatibility warnings',
+  'Browser and MCP tool schemas produce no OpenAI %s compatibility warnings',
   async (transport) => {
     const provider = createOpenAI({
       apiKey: 'test-key',
-      fetch: (async (_input: RequestInfo | URL, _init?: RequestInit) =>
-        new Response('data: [DONE]\n\n', {
-          headers: { 'content-type': 'text/event-stream' },
-        })) as typeof globalThis.fetch,
+      fetch:
+        (async (_input: RequestInfo | URL, _init?: RequestInit) =>
+          new Response('data: [DONE]\n\n', {
+            headers: { 'content-type': 'text/event-stream' },
+          })) as typeof globalThis.fetch,
     })
     const tools = await Promise.all(
       Object.entries({
+        browser: browserToolSchema,
         call_mcp_tool: mcpBrokerCallSchema,
         search_mcp_tools: mcpBrokerSearchSchema,
         mcp_protocol: mcpProtocolBrokerSchema,
@@ -28,7 +28,10 @@ test.each(['responses', 'chat'] as const)(
         inputSchema: await asSchema<unknown>(schema).jsonSchema,
       })),
     )
-    const result = await provider[transport]('test-model').doStream({
+    const model = transport === 'responses'
+      ? provider.responses('test-model')
+      : provider.chat('test-model')
+    const result = await model.doStream({
       prompt: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
       tools,
     })

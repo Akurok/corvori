@@ -10,6 +10,7 @@ import { Collapsible } from './collapsible'
 import { Drawer } from './drawer'
 import { OverlayScrollArea } from './overlay-scroll-area'
 import { RippleButton, type RippleButtonProps } from './ripple-button'
+import { type SidebarResize, useSidebarResize } from './sidebar-resize'
 import { Surface } from './surface'
 
 type SidebarContextValue = {
@@ -41,6 +42,7 @@ type SidebarRootProps = {
 }
 
 type SidebarPanelProps = {
+  resize?: SidebarResize
   children: React.ReactNode
   className?: string
 }
@@ -209,11 +211,13 @@ function SidebarPanelInner({ children }: { children: React.ReactNode }) {
 
 function SidebarPanelDesktop({
   isOpen,
+  resize,
   children,
   className,
 }: SidebarPanelProps & { isOpen: boolean }) {
   const { side, close, rootRef, pinned, width, collapsedWidth } = useSidebar()
   const sidebarRef = useRef<HTMLDivElement>(null)
+  const { pixels, dragging, handle } = useSidebarResize(side, sidebarRef, resize)
 
   useEffect(() => {
     if (!isOpen || pinned) return
@@ -250,19 +254,23 @@ function SidebarPanelDesktop({
       data-side={side}
       data-collapsed={!isOpen}
       style={{
-        '--sidebar-width': `calc(var(--spacing) * ${width})`,
+        '--sidebar-width': resize && pixels
+          ? `clamp(320px, ${pixels}px, 100vw - 560px)`
+          : `calc(var(--spacing) * ${width})`,
         '--sidebar-collapsed-width': `calc(var(--spacing) * ${collapsedWidth})`,
         '--sidebar-inset':
           'calc((var(--sidebar-collapsed-width) - var(--spacing) * 9) / 2)',
       } as React.CSSProperties}
       className={cn(
         'sticky top-0 flex h-dvh shrink-0 flex-col self-start overflow-hidden rounded-none border-0 px-0 py-0 transition-[width,background-color] duration-200 ease-in-out',
+        dragging && 'transition-none',
         isOpen && (side === 'left' ? 'border-r' : 'border-l'),
         !isOpen ? 'w-(--sidebar-collapsed-width) bg-transparent' : 'w-(--sidebar-width)',
         className,
       )}
     >
       <SidebarPanelInner>{children}</SidebarPanelInner>
+      {isOpen && handle}
     </Surface>
   )
 }
@@ -295,7 +303,7 @@ function SidebarPanelMobile({
   )
 }
 
-function SidebarPanel({ children, className }: SidebarPanelProps) {
+function SidebarPanel({ children, className, resize }: SidebarPanelProps) {
   const { isMobile, isOpen, close } = useSidebar()
 
   if (isMobile) {
@@ -307,7 +315,7 @@ function SidebarPanel({ children, className }: SidebarPanelProps) {
   }
 
   return (
-    <SidebarPanelDesktop isOpen={isOpen} className={className}>
+    <SidebarPanelDesktop resize={resize} isOpen={isOpen} className={className}>
       {children}
     </SidebarPanelDesktop>
   )

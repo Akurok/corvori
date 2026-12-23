@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { isIP } from 'node:net'
 import { extname, resolve, sep } from 'node:path'
 import { attachmentDownloadMiddleware } from './attachment-downloads'
+import { attachBrowserProxy } from './browser'
 
 const root = resolve('dist')
 
@@ -30,7 +31,7 @@ const allowed = new Set([
   ...(process.env.ALLOWED_HOSTS ?? '').split(','),
 ])
 
-createServer((req, res) => {
+const server = createServer((req, res) => {
   const host = req.headers.host?.split(':')[0]
   if (!host || (!isIP(host) && !allowed.has(host))) {
     return res.writeHead(403).end()
@@ -68,4 +69,6 @@ createServer((req, res) => {
       'Cache-Control': 'no-store',
     }).end(html)
   })
-}).listen(Number(FRONTEND_PORT), FRONTEND_HOST)
+})
+attachBrowserProxy(server)
+server.listen(Number(FRONTEND_PORT), FRONTEND_HOST)

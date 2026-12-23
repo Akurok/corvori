@@ -6,6 +6,20 @@ import { action, internalAction } from '../_generated/server'
 import { sessionArchiveValidator } from '../validators/sessionArchives'
 import { createSessionArgsValidator } from '../validators/sessions'
 
+export const browserTicket = action({
+  args: { sessionId: v.id('sessions') },
+  handler: async (ctx, args): Promise<{ ticket: string }> =>
+    (await import('../model/session/browserActions')).ticket(ctx, args.sessionId),
+})
+
+export const _invalidateBrowser = internalAction({
+  args: { sessionId: v.id('sessions'), userId: v.optional(v.id('users')) },
+  handler: async (_ctx, args) => {
+    const { postSidecar } = await import('../model/sidecar')
+    await postSidecar('/browser/invalidate', args)
+  },
+})
+
 export const createWithWorkspace = action({
   args: createSessionArgsValidator.fields,
   handler: async (ctx, args) =>

@@ -6,6 +6,7 @@ import { createAccountLocalStorage } from './local-storage-store'
 export type SidebarSide = 'left' | 'right'
 
 export type SidebarState = {
+  width?: number
   pinned?: boolean
   collapsed?: boolean
 }

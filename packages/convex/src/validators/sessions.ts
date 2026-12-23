@@ -158,6 +158,7 @@ export const sessionMemberSchema = v.object({
 
 /** A user’s membership and personal listing state for a session. */
 export const userSessionSchema = v.object({
+  browserAccess: v.optional(v.union(v.literal('view'), v.literal('control'))),
   /** Personal organization for joined sessions. */
   folderId: v.optional(v.id('sessionFolders')),
   groupKey: v.optional(v.string()),

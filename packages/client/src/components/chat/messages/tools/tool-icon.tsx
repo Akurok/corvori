@@ -18,6 +18,7 @@ const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
   [ToolNames.COPY_ATTACHMENT_TOOL_NAME]: PaperclipIcon,
   [ToolNames.ATTACH_FILE_TOOL_NAME]: PaperclipIcon,
   [ToolNames.WEB_SEARCH_TOOL_NAME]: GlobeIcon,
+  [ToolNames.BROWSER_TOOL_NAME]: GlobeIcon,
   [ToolNames.WEB_FETCH_TOOL_NAME]: GlobeIcon,
   [ToolNames.SHELL_TOOL_NAME]: SquareTerminalIcon,
   [ToolNames.SHELL_OUTPUT_TOOL_NAME]: SquareTerminalIcon,
@@ -49,8 +50,8 @@ export function ToolIcon({ name }: { name: string }) {
 
   return (
     <Icon
-      aria-hidden="true"
-      className="text-muted-foreground size-3.5 shrink-0"
+      aria-hidden='true'
+      className='text-muted-foreground size-3.5 shrink-0'
     />
   )
 }

@@ -69,11 +69,17 @@ function SelectContent({
   align = 'start',
   alignOffset = 0,
   alignItemWithTrigger = false,
+  positionMethod,
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<
     SelectPrimitive.Positioner.Props,
-    'align' | 'alignOffset' | 'side' | 'sideOffset' | 'alignItemWithTrigger'
+    | 'align'
+    | 'alignOffset'
+    | 'side'
+    | 'sideOffset'
+    | 'alignItemWithTrigger'
+    | 'positionMethod'
   >) {
   const themeScope = useThemeScope()
 
@@ -85,6 +91,7 @@ function SelectContent({
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
+        positionMethod={positionMethod}
         className={cn('isolate z-60', themeScope)}
       >
         <SelectPrimitive.Popup

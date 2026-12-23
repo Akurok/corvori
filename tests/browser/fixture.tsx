@@ -120,6 +120,7 @@ const UiLayoutFixture = lazy(() =>
   })),
 )
 
+const BrowserFixture = lazy(() => import('./built-in-browser-fixture'))
 const SidebarFixture = lazy(() =>
   import('./sidebar-fixture').then((module) => ({
     default: module.SidebarFixture,
@@ -201,6 +202,10 @@ const fixture =
   ) : fixtureName === 'notifications' ? (
     <Suspense fallback={<p>Loading notifications…</p>}>
       <NotificationsFixture />
+    </Suspense>
+  ) : fixtureName === 'built-in-browser' ? (
+    <Suspense fallback={null}>
+      <BrowserFixture />
     </Suspense>
   ) : fixtureName === 'sidebar' ? (
     <Suspense fallback={<p>Loading sidebar…</p>}>

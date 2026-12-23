@@ -34,6 +34,7 @@ export function serveFrontend(
       FRONTEND_HOST: config.frontendHost,
       FRONTEND_PORT: String(config.frontendPort),
       CORVORI_ENDPOINTS: JSON.stringify(browserOrigins(config)),
+      CORVORI_BROWSER_PORT: String(config.sidecarPort),
       CORVORI_PROOF: key,
       CORVORI_CONVEX_INTERNAL_URL: config.convexInternalUrl,
     },

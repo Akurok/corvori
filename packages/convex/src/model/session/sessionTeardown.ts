@@ -36,6 +36,9 @@ export async function remove(
   const { session } = await requireOwner(ctx, sessionId, ctx.userId)
 
   if (!session.parent) {
+    await ctx.scheduler.runAfter(0, internal.actions.sessions._invalidateBrowser, {
+      sessionId,
+    })
     const operationId = await ctx.db.insert('sessionFileOperations', {
       kind: 'delete',
       sessionId,

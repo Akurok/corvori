@@ -8,7 +8,8 @@ import { Command as CommandPrimitive } from 'cmdk'
 import type { FunctionReturnType } from 'convex/server'
 import { lazy, type RefObject, Suspense, useRef } from 'react'
 
-import { SHELL_TOOL_NAME } from '@cv/core/tool-names'
+import { browserOrigin } from '@cv/core/browser'
+import { BROWSER_TOOL_NAME, SHELL_TOOL_NAME } from '@cv/core/tool-names'
 import { Button, Code, RippleButton, T } from '../../ui'
 import { Command } from '../../ui/command'
 import { ApprovalPathDetails } from './approval-evidence'
@@ -49,6 +50,10 @@ export function ToolApprovalPicker({
     handleNoteReady,
   } = useToolApprovalPicker({ request, onAbort, childApproval })
 
+  const site = toolName === BROWSER_TOOL_NAME && browserOrigin(part.input)
+  const actionName = hostRequest
+    ? 'Run outside the sandbox'
+    : toolDisplayName(toolName, part.input, part.title)
   const cwd = toolName === SHELL_TOOL_NAME
     ? part.approvalHostReview?.cwd ?? (part.input as { cwd?: unknown } | undefined)?.cwd
     : undefined
@@ -104,13 +109,13 @@ export function ToolApprovalPicker({
             </div>
           )}
           <div className='flex min-h-8 items-center justify-between gap-2'>
-            <div className='text-sm'>
-              <span className='text-muted-foreground ml-1'>Approve:</span>{' '}
+            <div className='ml-1 min-w-0 text-sm wrap-anywhere'>
+              <span className='text-muted-foreground'>{site ? 'Open' : 'Approve:'}</span>
+              {' '}
               <span className='text-foreground font-medium'>
-                {hostRequest
-                  ? 'Run outside the sandbox'
-                  : toolDisplayName(toolName, part.input, part.title)}
+                {site || actionName}
               </span>
+              {site && '?'}
             </div>
             {onHide && (
               <RippleButton
@@ -123,14 +128,16 @@ export function ToolApprovalPicker({
               </RippleButton>
             )}
           </div>
-          <Code
-            text={summarizeInput(toolName, part.input)}
-            language={toolName === SHELL_TOOL_NAME ? 'shell' : undefined}
-            className='mx-auto w-full'
-            innerClassName='max-h-40 py-0 border-0'
-            noLoadingIndicator
-            wordWrap
-          />
+          {!site && (
+            <Code
+              text={summarizeInput(toolName, part.input)}
+              language={toolName === SHELL_TOOL_NAME ? 'shell' : undefined}
+              className='mx-auto w-full'
+              innerClassName='max-h-40 py-0 border-0'
+              noLoadingIndicator
+              wordWrap
+            />
+          )}
           {displayCwd && (
             <div className='text-muted-foreground -mt-2 ml-6 text-xs break-all'>
               cwd: {displayCwd}
