@@ -2,6 +2,7 @@ import type { FileItem } from '@/hooks'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import type { DeleteMessageAttachmentArgs } from '@cv/convex/validators/messages'
 import * as ToolNames from '@cv/core/tool-names'
+import type { ShellReportPart } from '@cv/core/types/tools'
 import type { WorkspaceLinkSnapshot } from '@cv/core/types/workspace'
 import { isPlanPresentationPart } from '@cv/core/utils/presented-plan'
 import { collapseToolError } from '@cv/core/utils/tool-errors'
@@ -69,18 +70,7 @@ export function isSubagentReportPart(
   )
 }
 
-/**
- * A background shell job that finished after its tool call had settled,
- * delivered to the session as its own message.
- */
-export type ShellReportPart = {
-  type: 'shell-report'
-  jobId: string
-  command: string
-  status: 'done' | 'killed' | 'timeout' | 'lost' | 'failed'
-  exitCode?: number
-  text: string
-}
+export type { ShellReportPart } from '@cv/core/types/tools'
 
 export function isShellReportPart(part: unknown): part is ShellReportPart {
   return (

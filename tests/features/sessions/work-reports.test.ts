@@ -1,10 +1,7 @@
 import type { ShellReportPart } from '@/lib/chat/parts'
 import { buildRows, segmentGroupsFor } from '@/lib/chat/rows'
-import {
-  findScrollContentRow,
-  scrollRowAddress,
-} from '@/lib/chat/scroll-address'
-import { reportBlockKey, toolBlockKey } from '@/lib/chat/tool-expansion'
+import { findScrollContentRow, scrollRowAddress } from '@/lib/chat/scroll-address'
+import { toolBlockKey } from '@/lib/chat/tool-expansion'
 import type { MessageRecord } from '@/lib/chat/types'
 import { resolveWindowScrollAnchor } from '@/lib/chat/window-scroll-anchor'
 import { createWorkIdentity } from '@/lib/chat/work-layout'
@@ -46,8 +43,7 @@ function transcript(
   records: Record<string, MessageRecord> = {},
   groupBySender = true,
 ) {
-  const getMessage = (id: string) =>
-    messages.find((message) => message.id === id) ?? null
+  const getMessage = (id: string) => messages.find((message) => message.id === id) ?? null
   const getMetadata = (id: string) => records[id] ?? agent
   const rows = buildRows(
     messages.map((message) => message.id),
@@ -67,7 +63,7 @@ function transcript(
   return { rows, works, project, getMessage, getMetadata }
 }
 
-test('a delayed report folds into its original work and retains its content address', () => {
+test('a delayed report links to its original work and stays visible when work is collapsed', () => {
   const { rows, works, project } = transcript()
   expect(works).toHaveLength(1)
   const owner = works[0]
@@ -82,9 +78,10 @@ test('a delayed report folds into its original work and retains its content addr
     messageId: report.id,
     segmentIndex: 0,
     groupIndex: 0,
-    workId: owner.work.id,
   })
-  expect(project().some((row) => row.messageId === report.id)).toBe(false)
+  expect(child).not.toHaveProperty('workId')
+  expect(owner.work.reports).toEqual([{ jobId: reportPart.jobId, rowKey: child.key }])
+  expect(project()).toContainEqual(child)
   expect(project(new Set([owner.work.id]))).toContainEqual(child)
   expect(source.parts[1]).toMatchObject({ output: { status: 'background' } })
   expect(report.role).toBe('user')
@@ -115,7 +112,7 @@ test.each([
   },
 )
 
-test('resets shell children of folded work across messages, including unmounted reports', () => {
+test('resets shell children of folded work across messages', () => {
   const read = message([tool('shell_output', 'read')], 'continuation')
   const other = message([tool('shell', 'other')], 'neighbor')
   const { rows, works, getMessage, getMetadata } = transcript([
@@ -135,7 +132,6 @@ test('resets shell children of folded work across messages, including unmounted 
     new Set([
       toolBlockKey('source', 'command'),
       toolBlockKey('continuation', 'read'),
-      reportBlockKey('report', 'job'),
     ]),
   )
 })
@@ -161,8 +157,8 @@ test('matches job identity rather than the nearest summary or repeated command t
   expect(works[0].work.reports).toHaveLength(1)
   expect(works[1].work.reports).toBeUndefined()
   expect(rows.find((row) => row.messageId === report.id)?.kind).toBe('group')
-  expect(rows.findIndex((row) => row.messageId === report.id)).toBeLessThan(
-    rows.findIndex((row) => row.messageId === 'commentary'),
+  expect(rows.findIndex((row) => row.messageId === report.id)).toBeGreaterThan(
+    rows.findIndex((row) => row.kind === 'group' && row.messageId === unrelated.id),
   )
 })
 
@@ -173,14 +169,15 @@ test.each([
     { sender: { type: 'agent', id: 'other' } } as MessageRecord,
   ],
   ['a summary', { ...agent, type: 'summary' }],
-] as const)('does not fold a report across %s', (_label, boundary) => {
-  const { works } = transcript(
+] as const)('does not link a report to work across %s', (_label, boundary) => {
+  const { rows, works } = transcript(
     [source, message([text()], 'boundary'), report],
     { boundary },
   )
-  expect(works).toHaveLength(2)
+  expect(works).toHaveLength(1)
   expect(works[0].work.reports).toBeUndefined()
-  expect(works[1].messageId).toBe(report.id)
+  expect(rows.some((row) => row.kind === 'group' && row.messageId === report.id))
+    .toBe(true)
 })
 
 test('keeps association across hidden context notes and while the group is expanded', () => {
@@ -209,7 +206,7 @@ test('keeps association across hidden context notes and while the group is expan
 })
 
 test.each([true, false])(
-  'unloaded original commands still give reports addressable work (grouped=%s)',
+  'reports remain visible and addressable with the original command unloaded (grouped=%s)',
   (grouped) => {
     const failedReport = {
       ...report,
@@ -220,15 +217,8 @@ test.each([true, false])(
       {},
       grouped,
     )
-    expect(works).toHaveLength(1)
-    const row = works[0]
-    expect(
-      summarizeWork(failedReport.id, row.work, segmentGroupsFor(failedReport, agent)),
-    ).toMatchObject({ label: 'Ran 1 command', running: false })
-    expect(project().filter((row) => row.kind === 'group')).toHaveLength(0)
-    expect(
-      project(new Set([row.work.id])).some((row) => row.kind === 'group'),
-    ).toBe(true)
+    expect(works).toHaveLength(0)
+    const row = rows.find((row) => row.kind === 'group')!
     const address = scrollRowAddress(row, {
       getMessage,
       getMessageMetadata: getMetadata,
@@ -242,8 +232,10 @@ test.each([true, false])(
   },
 )
 
-test('separate sender headers retain independent report work groups', () => {
-  expect(transcript([source, report], {}, false).works).toHaveLength(2)
+test('separate sender headers keep the report independent from the original work', () => {
+  const { works } = transcript([source, report], {}, false)
+  expect(works).toHaveLength(1)
+  expect(works[0].work.reports).toBeUndefined()
 })
 
 test('matching only the selected version never mutates rows from an earlier build', () => {
@@ -257,19 +249,23 @@ test('matching only the selected version never mutates rows from an earlier buil
   )
   expect(changed).toHaveLength(1)
   expect(changed[0].work.reports).toBeUndefined()
-  expect(changed[0].combined?.summary).toMatchObject({
-    label: 'Ran 2 commands',
-    running: true,
-  })
+  expect(changed[0].combined).toBeUndefined()
 })
 
-test('source commentary remains a grouped continuation after inserting late output', () => {
-  const withCommentary = message([...source.parts, text('Progress')], source.id)
-  const { rows } = transcript([withCommentary, report])
-  const reportIndex = rows.findIndex((row) => row.messageId === report.id)
-  expect(rows[reportIndex + 1]).toMatchObject({
-    kind: 'group',
-    messageId: source.id,
-    grouped: true,
-  })
-})
+test.each([true, false])(
+  'a report follows the agent’s text in either work state (grouped=%s)',
+  (groupBySender) => {
+    const commentary = message([...source.parts, text('Progress')], source.id)
+    const followup = message([text('Finished')], 'followup')
+    const { project, works } = transcript([commentary, report, followup], {},
+      groupBySender)
+    for (const open of [new Set<string>(), new Set([works[0].work.id])]) {
+      const content = project(open).filter((row) => row.kind === 'group' && !row.workId)
+      expect(content.map((row) => row.messageId)).toEqual([
+        commentary.id,
+        report.id,
+        followup.id,
+      ])
+    }
+  },
+)

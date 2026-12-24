@@ -10,7 +10,7 @@ import { groupNoteRows } from './note-rows'
 import { groupHasToolCall, groupKey, groupPartIndices, groupPartsCached, type PartAddress, type PartGroup } from './parts'
 import type { SenderGroupFooter } from './sender-groups'
 import { isTranscriptDivider, messageSenderKey, senderGroupFooters } from './sender-groups'
-import { groupShellReportRows } from './shell-work-reports'
+import { linkShellReportRows } from './shell-work-reports'
 import type { MessageRecord, PartMetadata } from './types'
 import { buildWorkLayout, collectReasoning, estimateWorkDetailHeight, type LayoutGroup, type ReasoningAddress, type ResolveWorkId, type WorkGroup } from './work-layout'
 
@@ -453,12 +453,11 @@ export function buildRows(
     }
   }
 
-  const reported = groupShellReportRows(rows, {
+  const reported = linkShellReportRows(rows, {
     getMessage,
     getMetadata: getMessageMetadata,
     getSegments: segmentGroupsFor,
     groupBySender,
-    resolveWorkId,
   })
   const folded = foldAdjacentWork(reported, {
     getMessage,

@@ -1,9 +1,10 @@
 import { earliestUnconsumedMessage } from '@cv/convex/model/stream/lifecycle'
+import { consumeInterjections } from '@cv/convex/model/stream/lifecycleProgress'
 import { trackJob } from '@cv/convex/model/tool/shellTools'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import { describe, expect, test } from 'bun:test'
-import { fakeCtx, output, owner } from '~/tests/helpers/shell-report'
 import type { Row } from '~/tests/helpers/shell-report'
+import { fakeCtx, output, owner } from '~/tests/helpers/shell-report'
 
 describe('earliestUnconsumedMessage', () => {
   const boundaryStream = {
@@ -41,19 +42,16 @@ describe('earliestUnconsumedMessage', () => {
     expect(found?._id).toBe('msg_report')
   })
 
-  test('never picks a user-killed report on its own', async () => {
-    const { ctx } = fakeCtx({
-      messages: [
-        message({
-          _id: 'msg_killed',
-          _creationTime: 10,
-          extra: { userKilled: true },
-        }),
-      ],
-    })
+  test.each([{ userKilled: true }, { shellJobLost: true }])(
+    'does not schedule a follow-up for report marker %j',
+    async (extra) => {
+      const { ctx } = fakeCtx({
+        messages: [message({ _id: 'msg_report', _creationTime: 10, extra })],
+      })
 
-    expect(await earliestUnconsumedMessage(ctx, boundaryStream)).toBeNull()
-  })
+      expect(await earliestUnconsumedMessage(ctx, boundaryStream)).toBeNull()
+    },
+  )
 
   test('prefers the earliest of late user messages and reports', async () => {
     const sender = { type: 'user', id: owner }
@@ -83,6 +81,30 @@ describe('earliestUnconsumedMessage', () => {
 
     expect(found?._id).toBe('msg_user')
   })
+})
+
+test('a late lost report does not interrupt an active turn', async () => {
+  const current = { _id: 'msg_work', _creationTime: 10, selectedVersion: 1 }
+  const { ctx, patches } = fakeCtx({
+    docs: [current],
+    messages: [{
+      _id: 'msg_lost',
+      _creationTime: 20,
+      sessionId: 'session_1',
+      role: 'user',
+      sender: { type: 'agent', id: 'agent_coder' },
+      extra: { shellJobLost: true },
+    }],
+  })
+  const stream = {
+    _id: 'stream_1',
+    sessionId: 'session_1',
+    command: { kind: 'invoke' },
+    state: { processingMessageId: current._id },
+  } as never
+
+  expect(await consumeInterjections(ctx, stream)).toBe(false)
+  expect(patches).toHaveLength(0)
 })
 
 describe('trackJob', () => {

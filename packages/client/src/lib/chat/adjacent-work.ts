@@ -47,7 +47,7 @@ function isEmptyFooter(row: MessageRow, options: Options) {
   return !meta?.type && !hasFooterContent(meta, row.duration, row.actions)
 }
 
-/** Joins contiguous work after shell reports have found their original calls. */
+/** Joins contiguous work within the same sender group. */
 export function foldAdjacentWork(
   rows: MessageRow[],
   options: Options,

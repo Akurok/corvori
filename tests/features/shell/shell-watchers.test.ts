@@ -1,4 +1,5 @@
 import {
+  _beginWindow,
   markAllUserKilled,
   markUserKilled,
   register,
@@ -15,6 +16,25 @@ import {
   session,
   watchRow,
 } from '~/tests/helpers/shell-report'
+
+test('_beginWindow claims a job in a chat without a linked folder', async () => {
+  const { ctx, jobs } = fakeCtx({
+    docs: [{ _id: session._id, ownerId: owner }],
+    shellJobs: [watchRow()],
+  })
+
+  const window = await _beginWindow(ctx, {
+    shellJobId: 'watch_1' as never,
+    generation: 0,
+  })
+
+  expect(window).toMatchObject({
+    sessionId: session._id,
+    workspaceId: session._id,
+    resume: { jobId: 'shell-1' },
+  })
+  expect(jobs[0]?.watcherId).toBeUndefined()
+})
 
 describe('register', () => {
   test('inserts a watch and schedules its watcher', async () => {

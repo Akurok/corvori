@@ -52,12 +52,6 @@ test.each<Part>([
   tool('task', 'subagent'),
   { type: 'file', mediaType: 'image/png', url: 'attachment:image' },
   { type: 'file-link', path: 'a.ts' } as unknown as Part,
-])('stops at visible older body content: %j', (part) => {
-  expect(visible([entry(1, [part])])).toBe(true)
-})
-
-test.each<Part>([
-  tool('shell', 'shell'),
   {
     type: 'shell-report',
     jobId: 'job',
@@ -65,8 +59,12 @@ test.each<Part>([
     status: 'done',
     text: 'done',
   } as unknown as Part,
-])('counts work only when expanded: %j', (part) => {
-  const older = entry(1, [part])
+])('stops at visible older body content: %j', (part) => {
+  expect(visible([entry(1, [part])])).toBe(true)
+})
+
+test('counts work only when expanded', () => {
+  const older = entry(1, [tool('shell', 'shell')])
   expect(visible([older])).toBe(false)
   const work = store.getRows().find((row) => row.kind === 'work')!
   expect(

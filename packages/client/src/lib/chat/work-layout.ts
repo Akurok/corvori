@@ -2,7 +2,7 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { ToolUIPart, UIMessage } from 'ai'
 import { isReasoningUIPart, isToolUIPart } from './ui-parts'
 
-import { isRenderablePartGroup, type PartGroup, type ShellReportPart } from './parts'
+import { isRenderablePartGroup, type PartGroup } from './parts'
 import type { SegmentGroups } from './rows'
 import type { MessageRecord } from './types'
 
@@ -10,7 +10,7 @@ export type GroupAddress = { segmentIndex: number; groupIndex: number }
 
 export type ReasoningAddress = GroupAddress & { messageId: string }
 
-export type WorkShellReport = Pick<ShellReportPart, 'jobId' | 'status' | 'exitCode'>
+type WorkShellReport = { jobId: string; rowKey: string }
 
 export type WorkGroup = {
   id: string

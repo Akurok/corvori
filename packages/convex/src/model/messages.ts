@@ -285,12 +285,12 @@ export const notATranscriptMarker = (q: MessageFilter) =>
 export const notAContextNote = (q: MessageFilter) =>
   q.and(...CONTEXT_NOTE_TYPES.map((type) => q.neq(q.field('type'), type)))
 
-/**
- * Reports of jobs the user stopped by hand are transcript records only. Turn
- * logic must look past them, or a manual stop reads as an event to react to.
- */
-export const notAUserKilledReport = (q: MessageFilter) =>
-  q.neq(q.field('extra.userKilled'), true)
+/** Skips shell reports that cannot interrupt or start an agent turn. */
+export const allowsShellReportFollowUp = (q: MessageFilter) =>
+  q.and(
+    q.neq(q.field('extra.userKilled'), true),
+    q.neq(q.field('extra.shellJobLost'), true),
+  )
 
 export function hasMessageScript(text: string) {
   if (!hasInterpolation(text)) return false

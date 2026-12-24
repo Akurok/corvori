@@ -4,6 +4,7 @@ import {
 } from '@cv/convex/lib/shellReport'
 import { INJECTED_BLOCK_PREFIXES } from '@cv/convex/lib/workspace'
 import { _report } from '@cv/convex/model/shell/jobs'
+import type { ShellReportPart } from '@cv/core/types/tools'
 import { describe, expect, test } from 'bun:test'
 import {
   agent,
@@ -120,6 +121,39 @@ describe('_report', () => {
     expect(
       (content?.fields.parts as [{ exitCode?: number }])[0].exitCode,
     ).toBeUndefined()
+  })
+
+  test('a lost report names the original job without starting a turn', async () => {
+    const command = 'python3 -m http.server 8090'
+    const { ctx, inserts, scheduled } = fakeCtx({
+      docs: [session, agent],
+      shellJobs: [watchRow({ command, watcherId: undefined })],
+      shellReferences: [
+        { _id: 'ref_2', sessionId: 'session_1', jobId: 'shell-2', number: 39 },
+        { _id: 'ref_1', sessionId: 'session_1', jobId: 'shell-1', number: 19 },
+      ],
+      sessionAgents: [agentLink],
+    })
+
+    await _report(ctx, {
+      generation: 0,
+      shellJobId: 'watch_1' as never,
+      output: output({ status: 'lost', exitCode: null }),
+    })
+
+    const message = inserts.find(({ table }) => table === 'messages')
+    expect(message?.fields.extra).toEqual({ shellJobLost: true })
+    const content = inserts.find(({ table }) => table === 'messageContents')
+    const [report] = content?.fields.parts as ShellReportPart[]
+    expect(report).toMatchObject({
+      jobId: 'shell-1',
+      jobNumber: 19,
+      status: 'lost',
+    })
+    expect(toShellReportBlock(report)).toContain('job="19" status="lost"')
+    expect(report.text).toContain('Its exit status is unknown.')
+    expect(inserts.some(({ table }) => table === 'streams')).toBe(false)
+    expect(scheduled).toHaveLength(0)
   })
 
   test('a watcher failure still reports back', async () => {

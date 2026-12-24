@@ -2,17 +2,12 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { ShellToolOutput } from '@cv/core/types/tools'
 import type { UIMessage } from 'ai'
 
-import { isShellReportPart } from './parts'
 import type { ShellReportPart } from './parts'
+import { isShellReportPart } from './parts'
 import type { MessageRow, SegmentGroups, segmentGroupsFor } from './rows'
-import {
-  isTranscriptDivider,
-  messageDisplayRole,
-  messageSenderKey,
-} from './sender-groups'
+import { isTranscriptDivider, messageDisplayRole, messageSenderKey } from './sender-groups'
 import { parseOutputValue } from './tool-output'
 import type { MessageRecord } from './types'
-import type { ResolveWorkId, WorkShellReport } from './work-layout'
 import { toolsInGroup } from './work-layout'
 
 type WorkRow = Extract<MessageRow, { kind: 'work' }>
@@ -24,7 +19,6 @@ type ReportRowsOptions = {
   getMetadata: (id: string) => MessageRecord | undefined
   getSegments: typeof segmentGroupsFor
   groupBySender: boolean
-  resolveWorkId?: ResolveWorkId
 }
 
 type ReportRowsState = {
@@ -33,8 +27,8 @@ type ReportRowsState = {
   options: ReportRowsOptions
 }
 
-/** Folds completed jobs into their source work without rewriting message parts. */
-export function groupShellReportRows(
+/** Records job outcomes on the source work while preserving transcript order. */
+export function linkShellReportRows(
   rows: MessageRow[],
   options: ReportRowsOptions,
 ): MessageRow[] {
@@ -75,45 +69,22 @@ function appendActivityRow(
   message: UIMessage,
   record: MessageRecord | undefined,
 ) {
-  const slices = state.options.getSegments(message, record)
   if (row.kind === 'work') {
     const workRow = { ...row, work: { ...row.work } }
+    const slices = state.options.getSegments(message, record)
     registerWorkJobs(workRow, slices, state.jobs)
     state.rows.push(workRow)
     return
   }
 
-  const report = reportForRow(row, message, record, slices)
-  if (!report || row.kind !== 'group') {
-    state.rows.push(row)
-    return
-  }
-
-  const owner =
-    state.jobs.get(report.jobId) ??
-    reportWorkRow(row, report, record, state.options.resolveWorkId)
-  if (!state.jobs.has(report.jobId)) state.rows.push(owner)
-  state.jobs.set(report.jobId, owner)
-  addReport(owner, report)
-  insertReportChild(state.rows, row, owner)
-}
-
-/** Places late output alongside the group's original activity. */
-function insertReportChild(rows: MessageRow[], row: GroupRow, owner: WorkRow) {
-  const workId = owner.work.id
-  let index = rows.length
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const candidate = rows[i]
-    if (candidate.kind === 'group' && candidate.workId === workId) {
-      index = i + 1
-      break
+  if (row.kind === 'group') {
+    const report = reportForRow(row, message, record, state.options.getSegments)
+    if (report) {
+      const owner = state.jobs.get(report.jobId)
+      if (owner) addReport(owner, report.jobId, row.key)
     }
   }
-  const next = rows[index]
-  if (next?.messageId === owner.messageId) {
-    rows[index] = { ...next, grouped: true }
-  }
-  rows.splice(index, 0, { ...row, workId })
+  state.rows.push(row)
 }
 
 function registerWorkJobs(
@@ -135,14 +106,15 @@ function registerWorkJobs(
 }
 
 function reportForRow(
-  row: MessageRow,
+  row: GroupRow,
   message: UIMessage,
   record: MessageRecord | undefined,
-  slices: SegmentGroups[],
+  getSegments: ReportRowsOptions['getSegments'],
 ): ShellReportPart | undefined {
-  if (row.kind !== 'group' || record?.type) return
+  if (record?.type) return
   if (record?.sender?.type !== 'agent') return
   if (messageDisplayRole(message, record) !== 'assistant') return
+  const slices = getSegments(message, record)
   const group = slices.find((slice) => slice.segmentIndex === row.segmentIndex)
     ?.groups[row.groupIndex]
   if (group?.type === 'single' && isShellReportPart(group.part)) {
@@ -150,35 +122,6 @@ function reportForRow(
   }
 }
 
-function reportWorkRow(
-  row: GroupRow,
-  report: ShellReportPart,
-  record: MessageRecord | undefined,
-  resolveId: ResolveWorkId = (scope, calls) =>
-    JSON.stringify([scope, calls[0]]),
-): WorkRow {
-  const scope = JSON.stringify([row.messageId, record?.selectedVersion ?? 1])
-  const id = resolveId(scope, [`shell-report:${report.jobId}`])
-  return {
-    kind: 'work',
-    key: `w:${id}`,
-    messageId: row.messageId,
-    ...(row.senderGroupId && { senderGroupId: row.senderGroupId }),
-    ...(row.grouped && { grouped: true }),
-    work: {
-      id,
-      groups: [{ segmentIndex: row.segmentIndex, groupIndex: row.groupIndex }],
-      toolCallIds: [],
-      partial: false,
-    },
-  }
-}
-
-function addReport(row: WorkRow, report: WorkShellReport) {
-  const { jobId, status, exitCode } = report
-  const previous = row.work.reports ?? []
-  row.work.reports = [
-    ...previous.filter((report) => report.jobId !== jobId),
-    { jobId, status, exitCode },
-  ]
+function addReport(row: WorkRow, jobId: string, rowKey: string) {
+  row.work.reports = [...(row.work.reports ?? []), { jobId, rowKey }]
 }

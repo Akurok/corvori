@@ -29,6 +29,17 @@ export type ShellJobStatus =
   | 'background'
   | 'lost'
 
+/** A watched background job's outcome, delivered as a chat message part. */
+export type ShellReportPart = {
+  type: 'shell-report'
+  jobId: string
+  jobNumber?: number
+  command: string
+  status: Exclude<ShellJobStatus, 'running' | 'background'> | 'failed'
+  exitCode?: number
+  text: string
+}
+
 export type ShellToolOutput = ShellDiagnostics & {
   sandboxed?: true
   jobId: string

@@ -2,10 +2,9 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { ShellJobSummary, ShellToolOutput } from '@cv/core/types/tools'
 import type { ToolUIPart, UIMessage } from 'ai'
 
-import { type ShellReportPart, isShellReportPart } from './parts'
 import { type MessageRow, segmentGroupsFor } from './rows'
 import { findShellJob } from './shell-jobs-store'
-import { reportBlockKey, toolBlockKey } from './tool-expansion'
+import { toolBlockKey } from './tool-expansion'
 import { parseOutputValue } from './tool-output'
 import type { MessageRecord } from './types'
 import { toolsInGroup } from './work-layout'
@@ -75,7 +74,7 @@ export function waitingShellsByRow(rows: MessageRow[], source: ShellRowSource) {
   return waiting
 }
 
-/** Includes virtualized commands and reports folded in from later messages. */
+/** Includes virtualized shell commands and output reads. */
 export function collapsibleShellKeys(
   workId: string,
   rows: MessageRow[],
@@ -86,16 +85,9 @@ export function collapsibleShellKeys(
     if (row.kind !== 'group' || row.workId !== workId) continue
     const group = partGroup(row, source)
     if (!group) continue
-    if (group.type === 'single' && isShellReportPart(group.part)) {
-      keys.push(
-        reportBlockKey(row.messageId, (group.part as ShellReportPart).jobId),
-      )
-      continue
-    }
     for (const part of toolsInGroup(group)) {
-      const shell =
-        part.type === ToolNames.SHELL_TOOL_PART_TYPE ||
-        part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE
+      const shell = part.type === ToolNames.SHELL_TOOL_PART_TYPE
+        || part.type === ToolNames.SHELL_OUTPUT_TOOL_PART_TYPE
       if (shell && !waitingJob(part, source.jobs)) {
         keys.push(toolBlockKey(row.messageId, part.toolCallId))
       }

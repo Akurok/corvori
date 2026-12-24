@@ -39,7 +39,7 @@ export function ShellReadBlock(props: ShellReadProps) {
   const waiting = output?.status === 'running' && output.waitUntil !== undefined
   const label = (
     <>
-      {waiting ? 'Waiting for job ' : 'Read output of job '}
+      {waiting ? 'Waiting for shell job ' : 'Read output of shell job '}
       <span className='font-mono'>
         {number === undefined ? (jobId ?? '…') : `#${number}`}
       </span>

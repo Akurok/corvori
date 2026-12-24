@@ -102,6 +102,7 @@ export const modeExtraValidator = v.object({
 
 export const shellReportExtraValidator = v.object({
   userKilled: v.optional(v.boolean()),
+  shellJobLost: v.optional(v.boolean()),
 })
 
 export const presenceEventValidator = v.union(

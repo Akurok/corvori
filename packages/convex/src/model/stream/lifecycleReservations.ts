@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
-import { notATranscriptMarker, notAUserKilledReport } from '../messages'
+import { allowsShellReportFollowUp, notATranscriptMarker } from '../messages'
 import { getSessionWithWorkspace } from '../session/folderContext'
 import { scheduleStream } from './execution'
 import { STREAM_LEASE_MS } from './lifecycleClaims'
@@ -77,7 +77,7 @@ export async function earliestUnconsumedMessage(
         .gt('_creationTime', boundary),
     )
     .filter((q) => q.eq(q.field('role'), 'user'))
-    .filter(notAUserKilledReport)
+    .filter(allowsShellReportFollowUp)
     .order('asc')
     .first()
 
