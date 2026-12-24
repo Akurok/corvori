@@ -217,6 +217,7 @@ async function gitFiles(scope: CheckpointScope, scan: ScanContext) {
       timeout: 10_000,
       maxBuffer: 16 * 1024 * 1024,
       env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      windowsHide: true,
     }
     // Explicit capture roots inside ignored directories use their own ignore rules
     if (await ignoredGitRoot(root, options)) return false

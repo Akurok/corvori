@@ -66,7 +66,7 @@ function supervise() {
       const killer = spawn(
         'taskkill',
         ['/PID', String(child.pid), '/T', '/F'],
-        { stdio: 'ignore' },
+        { stdio: 'ignore', windowsHide: true },
       )
       killer.on('error', () => {
         child.kill()

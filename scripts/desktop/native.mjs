@@ -27,7 +27,10 @@ execFileSync(node, [
   `
   import sharp from 'sharp'
   import pty from 'node-pty'
+  import { AutoModel, AutoTokenizer } from '@huggingface/transformers'
   import assert from 'node:assert/strict'
+  assert.equal(typeof AutoModel, 'function')
+  assert.equal(typeof AutoTokenizer, 'function')
   const png = await sharp({create:{width:8,height:8,channels:3,background:'blue'}}).png().toBuffer()
   assert.equal((await sharp(png).metadata()).width,8)
   const term=pty.spawn(process.execPath,['-e','process.exit(23)'],{cwd:process.env.HOME})

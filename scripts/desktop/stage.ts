@@ -6,6 +6,7 @@ import { ensureConvexBinaries } from '../runner/binaries'
 import { defaultNodeBinary, executableName, getConfig, projectRoot, versions } from '../runner/config'
 import { output } from '../runner/processes'
 import { buildSidecar } from '../sidecar'
+import { pruneStagedRuntime } from './prune-runtime'
 
 export const stage = join(projectRoot, 'build/desktop/runtime')
 
@@ -119,6 +120,7 @@ async function main() {
   const node = await runtimes()
   await prepareNodePty(node)
   await stageSources()
+  await pruneStagedRuntime(stage)
   await output([
     node,
     join(projectRoot, 'node_modules/vite/bin/vite.js'),

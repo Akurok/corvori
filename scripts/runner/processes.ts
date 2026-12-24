@@ -64,6 +64,7 @@ export class ProcessManager {
       cwd: options.cwd ?? this.options.cwd,
       detached,
       env,
+      windowsHide: true,
       stdio: [
         process.platform === 'win32' && name === 'sidecar' ? 'pipe' : 'ignore',
         'pipe',
@@ -328,6 +329,7 @@ export async function commandResult(
     env: options.env ? { ...process.env, ...options.env } : process.env,
     stderr: 'pipe',
     stdout: 'pipe',
+    windowsHide: true,
   })
   const [stdout, stderr] = await Promise.all([
     new Response(child.stdout).text(),

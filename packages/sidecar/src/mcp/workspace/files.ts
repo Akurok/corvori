@@ -265,6 +265,7 @@ function gitListFiles(root: string): Promise<string[] | null> {
         env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
         stdio: ['ignore', 'pipe', 'ignore'],
         timeout: 10_000,
+        windowsHide: true,
       },
     )
 
