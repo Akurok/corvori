@@ -28,6 +28,7 @@ test(
   async () => {
     const f = await fixture()
     const root = await createTempDirectory('mcp-scoped-direct-')
+    const previousData = process.env.CHAT_SIDECAR_DATA_DIR
     const workspace = async (target: string) => {
       await mkdir(target)
       const folderId = await f.db.insert('sessionFolders', {
@@ -39,6 +40,7 @@ test(
       await f.db.patch(f.sessionId, { folderId })
     }
     try {
+      process.env.CHAT_SIDECAR_DATA_DIR = f.sidecar.root
       await f.publish()
       const first = path.join(root, 'first')
       await workspace(first)
@@ -110,6 +112,8 @@ test(
       )
       expect(f.rows('mcpOperations')).toHaveLength(1)
     } finally {
+      if (previousData === undefined) delete process.env.CHAT_SIDECAR_DATA_DIR
+      else process.env.CHAT_SIDECAR_DATA_DIR = previousData
       await f.close()
       await rm(root, { recursive: true, force: true })
     }

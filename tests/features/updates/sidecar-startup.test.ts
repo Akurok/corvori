@@ -63,10 +63,12 @@ async function createFixture() {
 }
 
 function config() {
+  const nodeBinary = Bun.which(resolveNodeBinary())
+  if (!nodeBinary) throw new Error('Node is required for the startup tests')
   return {
     ...getConfig('start'),
     dataDir: join(root, 'custom data'),
-    nodeBinary: resolveNodeBinary(),
+    nodeBinary,
     projectRoot: root,
     sidecarDataDir: root,
     sidecarSecret: 'startup-fixture',
@@ -109,16 +111,7 @@ writeFileSync(join(process.env.CHAT_SIDECAR_DATA_DIR, 'started.json'), JSON.stri
   )
 
   const userPath = join(root, 'user binaries')
-  const previous = process.env.PATH
-  const startup = (() => {
-    try {
-      process.env.PATH = userPath
-      return config()
-    } finally {
-      if (previous === undefined) delete process.env.PATH
-      else process.env.PATH = previous
-    }
-  })()
+  const startup = { ...config(), userPath }
   const child = await startSidecar(manager, startup)
   expect(await child.exited).toBe(0)
   expect(
@@ -126,7 +119,7 @@ writeFileSync(join(process.env.CHAT_SIDECAR_DATA_DIR, 'started.json'), JSON.stri
   ).toEqual({
     value: 42,
     path: userPath,
-    dataDir: config().dataDir,
+    dataDir: startup.dataDir,
     node: true,
     authenticated: true,
   })
