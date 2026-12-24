@@ -42,6 +42,7 @@ import { createListSkillsTool, createReadSkillTool } from './skills'
 import { createSleepTool } from './sleep'
 import { createSendMessageTool, createTaskTool } from './task'
 import { createEditTodoTool, createWriteTodoTool } from './todo'
+import { createVisualizeTool } from './visualize'
 import { createWebFetchTool, createWebSearchTool } from './web'
 import { createYieldTool } from './yieldTurn'
 
@@ -384,6 +385,8 @@ async function createManifestTool(
       const broker = await build[groupKey]
       return guardMcpApproval(broker[name])
     }
+    case ToolNames.VISUALIZE_TOOL_NAME:
+      return createVisualizeTool()
     case ToolNames.SEARCH_MEMORIES_TOOL_NAME:
     case ToolNames.UPDATE_MEMORY_TOOL_NAME:
       if (!planContext || !build.execution || !build.messageId) return undefined

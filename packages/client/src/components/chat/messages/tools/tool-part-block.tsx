@@ -23,6 +23,7 @@ import {
   SendMessageBlock,
   SleepBlock,
 } from './tool-summary-blocks'
+import { VisualizeBlock } from './visualize-block'
 import { WebFetchBlock } from './web-fetch-block'
 import { WebSearchBlock } from './web-search-block'
 import { YieldBlock } from './yield-block'
@@ -50,6 +51,8 @@ export function ToolPartBlock(props: ToolRendererProps) {
       return <ShellBlock {...props} />
     case ToolNames.KILL_SHELL_TOOL_NAME:
       return <KillShellBlock {...props} />
+    case ToolNames.VISUALIZE_TOOL_NAME:
+      return <VisualizeBlock {...props} />
     case ToolNames.WEB_FETCH_TOOL_NAME:
       return <WebFetchBlock {...props} />
     case ToolNames.WEB_SEARCH_TOOL_NAME:

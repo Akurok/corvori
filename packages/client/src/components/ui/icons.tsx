@@ -51,6 +51,9 @@ export const BroomIcon = /* @__PURE__ */ createIcon(glyphs.BrushCleaningIcon)
 export const BugIcon = /* @__PURE__ */ createIcon(glyphs.Bug01Icon)
 export const CalendarClockIcon = /* @__PURE__ */ createIcon(glyphs.CalendarClockIcon)
 export const CalendarDaysIcon = /* @__PURE__ */ createIcon(glyphs.CalendarDaysIcon)
+export const ChartNoAxesCombinedIcon = /* @__PURE__ */ createIcon(
+  glyphs.ChartNoAxesCombinedIcon,
+)
 export const ChatGptIcon = /* @__PURE__ */ createIcon(glyphs.ChatGptIcon)
 export const CheckIcon = /* @__PURE__ */ createIcon(glyphs.CheckIcon)
 export const ClaudeIcon = /* @__PURE__ */ createIcon(glyphs.ClaudeIcon)

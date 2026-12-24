@@ -45,6 +45,7 @@ describe('work stretches', () => {
   })
 
   test.each([
+    tool('visualize', 'graph'),
     tool('ask', 'q'),
     tool('task', 't'),
     { type: 'file', mediaType: 'image/png', url: 'attachment:image' } as Part,
