@@ -66,13 +66,16 @@ export class Tab {
   }
   detach(viewer: Viewer) {
     if (!this.viewers.delete(viewer)) return
+    this.grant(viewer, false)
+    if (this.feeds.delete(viewer) && !this.feeds.size) this.stream.stop()
+  }
+  disconnect(viewer: Viewer) {
+    this.detach(viewer)
     if (this.follower === viewer) {
       this.follower = undefined
       this.mode = 'Fixed'
       this.notify()
     }
-    this.grant(viewer, false)
-    if (this.feeds.delete(viewer) && !this.feeds.size) this.stream.stop()
   }
   private block(raw: string) {
     const url = browserUrl(raw)
@@ -209,13 +212,18 @@ export class Tab {
         }
         break
       case 'resize': {
+        const sameSize = this.size.width === input.width
+          && this.size.height === input.height
         if (input.mode) {
+          const sameMode = this.mode === input.mode
+            && (input.mode !== 'Follow' || this.follower === viewer)
           this.mode = input.mode
           this.follower = input.mode === 'Follow' ? viewer : undefined
-        } else if (
-          viewer !== this.follower
-          || this.size.width === input.width && this.size.height === input.height
-        ) return
+          if (sameSize) {
+            if (!sameMode) this.notify()
+            return
+          }
+        } else if (viewer !== this.follower || sameSize) return
         this.size = { width: input.width, height: input.height }
         this.revision++
         this.stream.clear()

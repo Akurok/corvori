@@ -12,8 +12,10 @@ import { browserPoint, connectBrowser, keyboardInput } from './connection'
 import { NativeSurface } from './native-surface'
 
 export type Grant = NonNullable<FunctionReturnType<typeof api.sessions.browserAccess>>
+
 type Send = (input: ViewerInput) => void
 type Controls = { state: BrowserState; send: Send; active: boolean }
+
 export function useBrowser(grant?: Grant) {
   const ticket = useAction(api.actions.sessions.browserTicket)
   const [state, setState] = useState<BrowserState>()
@@ -21,18 +23,23 @@ export function useBrowser(grant?: Grant) {
   const [attempt, setAttempt] = useState(0)
   const element = useRef<HTMLImageElement | null>(null)
   const frame = useRef<string | undefined>(undefined)
+
   const image = useCallback((node: HTMLImageElement | null) => {
     element.current = node
     if (node && frame.current) node.src = frame.current
   }, [])
+
   const client = useRef<ReturnType<typeof connectBrowser> | null>(null)
   const selected = state?.selected
   const revision = state?.revision
+
   const send = useCallback<Send>(input => {
     client.current?.send(input,
       revision === undefined ? undefined : { selected, revision })
   }, [selected, revision])
+
   const sessionId = grant?.sessionId
+
   useEffect(() => {
     if (!sessionId) return
     let previous: BrowserState | undefined
@@ -68,11 +75,13 @@ export function useBrowser(grant?: Grant) {
       clear()
     }
   }, [ticket, sessionId, attempt])
+
   const retry = () => {
     setState(undefined)
     setOffline(false)
     setAttempt(i => i + 1)
   }
+
   return { state, send, offline, retry, image }
 }
 

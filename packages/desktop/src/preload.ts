@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 
 const api: DesktopBridge = {
   browserView: bounds => ipcRenderer.invoke('desktop', 'browserView', bounds),
+  browserCapture: token => ipcRenderer.invoke('desktop', 'browserCapture', token),
   info: () => ipcRenderer.invoke('desktop', 'info'),
   preference: (key, value) => ipcRenderer.invoke('desktop', 'preference', key, value),
   folder: () => ipcRenderer.invoke('desktop', 'folder'),

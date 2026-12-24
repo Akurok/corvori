@@ -98,8 +98,8 @@ export class BrowserSession {
     this.current(viewer)?.stream.refreshDisplay()
   }
   detach(viewer: Viewer) {
-    this.current(viewer)?.detach(viewer)
     this.viewers.delete(viewer)
+    for (const tab of this.tabs.values()) tab.disconnect(viewer)
   }
   private select(viewer: Viewer, tab?: Tab) {
     this.current(viewer)?.detach(viewer)

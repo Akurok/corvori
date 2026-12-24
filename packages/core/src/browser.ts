@@ -35,8 +35,7 @@ export function browserSite(origin: string) {
   return url.protocol + '//localhost' + (url.port ? ':' + url.port : '')
 }
 
-export const localSiteDescription =
-  'Same protocol and port on localhost, 127.0.0.1 and [::1].'
+export const localSiteDescription = 'Web browser access'
 
 const url = z.string().max(4096).refine(value => !!browserUrl(value))
 const coordinate = z.number().int().min(0).max(2560)

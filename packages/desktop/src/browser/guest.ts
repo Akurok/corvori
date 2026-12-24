@@ -1,9 +1,20 @@
 import { browserUrl, localTarget, type PageInput } from '@cv/core/browser'
 import { type Emit, NavigationPolicy, type Placement, type Run } from '@cv/core/browser-engine'
+import type { BrowserSnapshot } from '@cv/core/desktop'
 import { screen, WebContentsView } from 'electron'
 import { Automation } from './automation'
 
 type Size = { width: number; height: number }
+type AppliedLayout = {
+  x: number
+  y: number
+  width: number
+  height: number
+  viewWidth: number
+  viewHeight: number
+  scale: number
+  emulated: boolean
+}
 
 export class Guest {
   readonly view: WebContentsView
@@ -12,6 +23,7 @@ export class Guest {
   readonly policy = new NavigationPolicy()
   readonly grants = new Set<string>()
   private placement?: Placement
+  private applied?: AppliedLayout
   private closed = false
   private casting = false
   private parent?: Electron.BrowserWindow
@@ -76,7 +88,7 @@ export class Guest {
   private commit(url: string) {
     if (!browserUrl(url)) return
     this.policy.commit(url)
-    this.layout()
+    this.layout(true)
     this.automation.reset()
     this.emit({ kind: 'document', documentId: this.policy.documentId, url })
     if (this.casting) void this.automation.paint().catch(() => {})
@@ -110,32 +122,92 @@ export class Guest {
     }
     this.parent = undefined
     this.placement = undefined
-    if (!this.closed) this.layout()
   }
   show(win: Electron.BrowserWindow, area: Placement) {
     if (this.closed || !this.grants.has(area.token)) return
     if (win !== this.parent) {
       this.hide()
+      this.placement = area
+      this.layout()
       win.contentView.addChildView(this.view)
       this.parent = win
+      return
     }
     this.placement = area
     this.layout()
   }
-  private layout() {
+  private async captureBytes(win: Electron.BrowserWindow) {
+    const grab = async () => {
+      const image = await this.page.capturePage().catch(() => undefined)
+      if (!image || this.closed || this.parent !== win || image.isEmpty()) return
+      return new Uint8Array(image.toPNG())
+    }
+    const first = await grab()
+    if (first || this.closed || this.parent !== win || win.isDestroyed()) return first
+    // Force a fresh compositor frame and retry when Viz has not painted the latest layout yet.
+    this.automation.needsPaint = true
+    await this.automation.paint().catch(() => {})
+    const retry = await grab()
+    if (retry || this.closed || this.parent !== win || win.isDestroyed()) return retry
+    const shot = await this.automation.send('Page.captureScreenshot', {
+      format: 'png',
+    }).catch(() => undefined)
+    if (shot?.data) return new Uint8Array(Buffer.from(shot.data, 'base64'))
+    return undefined
+  }
+  /** Capture the displayed native view and its exact CSS bounds for overlay fallback. */
+  async capture(win: Electron.BrowserWindow): Promise<BrowserSnapshot | undefined> {
+    if (this.closed || this.parent !== win || win.isDestroyed()) return
+    const bytes = await this.captureBytes(win)
+    if (!bytes || this.closed || this.parent !== win || win.isDestroyed()) return
+    const zoom = win.webContents.getZoomFactor() || 1
+    const rect = this.view.getBounds()
+    return {
+      bytes,
+      bounds: {
+        x: rect.x / zoom,
+        y: rect.y / zoom,
+        width: rect.width / zoom,
+        height: rect.height / zoom,
+      },
+    }
+  }
+  private sameLayout(next: AppliedLayout) {
+    const prev = this.applied
+    return !!prev
+      && prev.x === next.x
+      && prev.y === next.y
+      && prev.width === next.width
+      && prev.height === next.height
+      && prev.viewWidth === next.viewWidth
+      && prev.viewHeight === next.viewHeight
+      && prev.scale === next.scale
+      && prev.emulated === next.emulated
+  }
+  private layout(force = false) {
     const box = this.placement ?? { x: 0, y: 0, ...this.size }
     const scale = Math.min(box.width / this.size.width, box.height / this.size.height)
     const width = Math.round(this.size.width * scale)
     const height = Math.round(this.size.height * scale)
-    this.view.setBounds({
+    const x = box.x + Math.round((box.width - width) / 2)
+    const y = box.y + Math.round((box.height - height) / 2)
+    const emulated = !!this.policy.current
+    const next: AppliedLayout = {
+      x,
+      y,
       width,
       height,
-      x: box.x + Math.round((box.width - width) / 2),
-      y: box.y + Math.round((box.height - height) / 2),
-    })
+      viewWidth: this.size.width,
+      viewHeight: this.size.height,
+      scale,
+      emulated,
+    }
+    if (!force && this.sameLayout(next)) return
+    this.applied = next
+    this.view.setBounds({ x, y, width, height })
     this.automation.scale = scale
     this.automation.needsPaint = true
-    if (!this.policy.current) return
+    if (!emulated) return
     this.page.enableDeviceEmulation(
       {
         screenPosition: 'desktop',
@@ -224,12 +296,13 @@ export class Guest {
           },
         })
         // A clipped capture can reset Chromium's emulation transform.
-        if (!this.closed) this.layout()
+        if (!this.closed) this.layout(true)
         return { text: '', image: data }
       }
       case 'cast':
         this.casting = command.enabled
         if (command.enabled) {
+          if (!this.parent) this.layout()
           await this.automation.send('Page.startScreencast', {
             format: 'jpeg',
             quality: 92,

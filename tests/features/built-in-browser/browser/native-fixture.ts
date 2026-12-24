@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, type Server } from 'node:http'
 import { WebSocket } from 'ws'
-import { connectBrowserHost, positionBrowser } from '~/packages/desktop/src/browser/host'
+import { captureBrowser, connectBrowserHost, positionBrowser } from '~/packages/desktop/src/browser/host'
 
 async function listen(server: Server) {
   server.listen(0, '127.0.0.1')
@@ -123,7 +123,13 @@ async function run() {
     await agent({ action: 'scroll' })
     assert(remote.frames.length > 0)
     assert.equal(local.frames.length, 0)
+    assert.equal(await captureBrowser(win, crypto.randomUUID()), undefined)
+    const snapshot = await captureBrowser(win, token)
+    assert(snapshot && snapshot.bytes.byteLength > 8)
+    assert.equal(snapshot.bytes[0], 137)
+    assert.deepEqual(snapshot.bounds, { x: 0, y: 0, width: 640, height: 400 })
     positionBrowser(win, undefined)
+    assert.equal(await captureBrowser(win, token), undefined)
     await form('Detached', 'button')
     await guest.executeJavaScript("document.querySelector('a').click()")
     const result = await agent({ action: 'inspect' })

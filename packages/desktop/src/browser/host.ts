@@ -75,6 +75,15 @@ export function positionBrowser(win: BrowserWindow, raw: unknown) {
   guest.show(win, scaled)
   return true
 }
+
+/** Capture a snapshot of the displayed guest matching the grant token. */
+export async function captureBrowser(win: BrowserWindow, raw: unknown) {
+  if (typeof raw !== 'string') return
+  const guest = displayed
+  if (!guest || !guest.grants.has(raw)) return
+  return guest.capture(win)
+}
+
 function findGuest(area: Placement) {
   return Array.from(guests.values()).find(guest => guest.grants.has(area.token))
 }

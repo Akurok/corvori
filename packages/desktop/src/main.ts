@@ -3,7 +3,7 @@ import { type DesktopPromptRequest, type Preferences, preferences } from '@cv/co
 import { app, BrowserWindow, dialog, ipcMain, shell, type Tray } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { connectBrowserHost, positionBrowser, stopBrowserHost } from './browser/host'
+import { captureBrowser, connectBrowserHost, positionBrowser, stopBrowserHost } from './browser/host'
 import type { LauncherState } from './launcher'
 import { installMenu, trayHostAvailable } from './menu'
 import { loopback, remoteOrigin } from './policy'
@@ -463,6 +463,9 @@ async function handle(
   const sender = trustedSender(event)
   if (action === 'browserView' && sender === 'workspace' && view) {
     return positionBrowser(view, args[0])
+  }
+  if (action === 'browserCapture' && sender === 'workspace' && view) {
+    return captureBrowser(view, args[0])
   }
   if (sender === 'launcher') {
     if (action === 'quit') return quit()
