@@ -199,9 +199,21 @@ function SidebarRoot({
   )
 }
 
+function getSidebarStyle(
+  width: number,
+  collapsedWidth: number,
+): React.CSSProperties {
+  return {
+    '--sidebar-width': `calc(var(--spacing) * ${width})`,
+    '--sidebar-collapsed-width': `calc(var(--spacing) * ${collapsedWidth})`,
+    '--sidebar-inset':
+      'calc((var(--sidebar-collapsed-width) - var(--spacing) * 9) / 2)',
+  } as React.CSSProperties
+}
+
 function SidebarPanelInner({ children }: { children: React.ReactNode }) {
   return (
-    <div className='relative flex h-full w-(--sidebar-width) shrink-0 flex-col'>
+    <div className='relative flex h-full w-(--sidebar-width) max-w-full shrink-0 flex-col'>
       {children}
     </div>
   )
@@ -249,12 +261,7 @@ function SidebarPanelDesktop({
       data-slot='sidebar-panel'
       data-side={side}
       data-collapsed={!isOpen}
-      style={{
-        '--sidebar-width': `calc(var(--spacing) * ${width})`,
-        '--sidebar-collapsed-width': `calc(var(--spacing) * ${collapsedWidth})`,
-        '--sidebar-inset':
-          'calc((var(--sidebar-collapsed-width) - var(--spacing) * 9) / 2)',
-      } as React.CSSProperties}
+      style={getSidebarStyle(width, collapsedWidth)}
       className={cn(
         'sticky top-0 flex h-dvh shrink-0 flex-col self-start overflow-hidden rounded-none border-0 px-0 py-0 transition-[width,background-color] duration-200 ease-in-out',
         isOpen && (side === 'left' ? 'border-r' : 'border-l'),
@@ -276,7 +283,7 @@ function SidebarPanelMobile({
   isOpen: boolean
   onClose: () => void
 }) {
-  const { side } = useSidebar()
+  const { side, width, collapsedWidth } = useSidebar()
 
   return (
     <Drawer.Root
@@ -287,7 +294,14 @@ function SidebarPanelMobile({
       <Drawer.Content
         data-slot='sidebar-panel'
         data-collapsed={!isOpen}
-        className={cn('flex flex-col pt-6', className)}
+        style={getSidebarStyle(width, collapsedWidth)}
+        className={cn(
+          'flex flex-col pt-6',
+          side === 'left'
+            ? 'data-[vaul-drawer-direction=left]:w-(--sidebar-width) data-[vaul-drawer-direction=left]:max-w-full data-[vaul-drawer-direction=left]:sm:max-w-(--sidebar-width)'
+            : 'data-[vaul-drawer-direction=right]:w-(--sidebar-width) data-[vaul-drawer-direction=right]:max-w-full data-[vaul-drawer-direction=right]:sm:max-w-(--sidebar-width)',
+          className,
+        )}
       >
         <SidebarPanelInner>{children}</SidebarPanelInner>
       </Drawer.Content>

@@ -22,7 +22,7 @@ export function AgentsStrip({
   const openAgentEditor = useOpenAgentEditor()
 
   return (
-    <div className={cn('flex flex-col gap-4', className)} {...props}>
+    <div className={cn('flex flex-col gap-2', className)} {...props}>
       {linked.map((agent) => (
         <ContextMenu key={agent._id}>
           <ContextMenu.Trigger>
@@ -40,7 +40,7 @@ export function AgentsStrip({
                 <SessionAvatar
                   avatarId={agent.avatarId}
                   className={cn(
-                    'size-11 border-2 border-transparent opacity-60 hover:opacity-100 focus-visible:opacity-80',
+                    'size-9 border-2 border-transparent opacity-60 hover:opacity-100 focus-visible:opacity-80',
                     session?.activeAgentId === agent._id
                       && 'border-ring/80 opacity-100 focus-visible:opacity-100',
                   )}

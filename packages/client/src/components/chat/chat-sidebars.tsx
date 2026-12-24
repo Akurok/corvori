@@ -8,7 +8,7 @@ import { desktopPlatform } from '@/lib/desktop-titlebar'
 import { getSidebarState, setSidebarState, type SidebarSide } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
 import { truncate } from '@cv/core/utils/strings'
-import { memo } from 'react'
+import { memo, useRef } from 'react'
 import { useLocation } from 'wouter'
 
 import type { SidebarShellProps } from '../ui/sidebar'
@@ -46,21 +46,30 @@ function WindowTitle() {
     : session?.title || session?.firstMessagePreview || ''
 
   return (
-    <div className='sticky top-0 z-30 h-0 shrink-0'>
+    <>
       <div
-        data-slot='window-title'
-        className='text-muted-foreground relative flex items-center text-left text-sm font-medium'
+        aria-hidden='true'
+        className='pointer-events-none sticky top-0 z-10 h-0 shrink-0'
       >
-        <div className='bg-background pointer-events-none absolute inset-x-0 top-0 bottom-3 -z-10'>
-          <FadingGradient
-            side='top'
-            data-slot='chat-top-fade'
-            className='top-full rounded-none'
-          />
+        <div className='relative h-(--bar-height,0px)'>
+          <div className='bg-background absolute inset-x-0 top-0 bottom-3'>
+            <FadingGradient
+              side='top'
+              data-slot='chat-top-fade'
+              className='top-full rounded-none'
+            />
+          </div>
         </div>
-        <span className='truncate' title={title}>{truncate(title, 48)}</span>
       </div>
-    </div>
+      <div className='sticky top-0 z-30 h-0 shrink-0'>
+        <div
+          data-slot='window-title'
+          className='text-muted-foreground relative flex items-center text-left text-sm font-medium'
+        >
+          <span className='truncate' title={title}>{truncate(title, 48)}</span>
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -229,36 +238,50 @@ const RightSidebar = memo(function RightSidebar() {
 function MobileToggle({ side = 'left' }: { side?: 'left' | 'right' }) {
   const { open, isOpen, isMobile } = useSidebar()
   const { open: openSearch, available: canSearch } = useChatSearch()
+  const containerRef = useRef<HTMLDivElement>(null)
 
   if (!isMobile || isOpen) return null
 
   const Container = desktopPlatform ? 'div' : Pill
   return (
     <Container
+      ref={containerRef}
       data-slot='mobile-nav-toggle'
       data-side={side}
       className={cn('fixed top-2 z-50', side === 'left' ? 'left-2' : 'right-2')}
     >
-      {side === 'right' && canSearch && (
-        <BouncyButton
-          onClick={openSearch}
-          variant='ghost'
-          size='icon'
-          className='relative h-10 min-w-15'
-        >
-          <SearchIcon />
-        </BouncyButton>
-      )}
-      {side === 'right' && <NotificationInboxButton className='h-10 min-w-15' />}
-      <BouncyButton
-        aria-label={side === 'left' ? 'Open sessions' : 'Open session details'}
-        onClick={open}
-        variant='ghost'
-        size='icon'
-        className='relative h-10 min-w-15'
-      >
-        {side === 'left' ? <PanelLeftIcon /> : <PanelRightIcon />}
-      </BouncyButton>
+      <Tooltip.Provider delay={200}>
+        {side === 'right' && canSearch && (
+          <QuickTooltip text='Search (Ctrl+Shift+F)' side='bottom'>
+            <BouncyButton
+              onClick={openSearch}
+              variant='ghost'
+              size='icon'
+              className='relative h-10 min-w-15'
+            >
+              <SearchIcon />
+            </BouncyButton>
+          </QuickTooltip>
+        )}
+        {side === 'right' && (
+          <NotificationInboxButton
+            mobile
+            anchor={containerRef}
+            className='h-10 min-w-15'
+          />
+        )}
+        <QuickTooltip text='Expand' side='bottom'>
+          <BouncyButton
+            aria-label={side === 'left' ? 'Open sessions' : 'Open session details'}
+            onClick={open}
+            variant='ghost'
+            size='icon'
+            className='relative h-10 min-w-15'
+          >
+            {side === 'left' ? <PanelLeftIcon /> : <PanelRightIcon />}
+          </BouncyButton>
+        </QuickTooltip>
+      </Tooltip.Provider>
     </Container>
   )
 }
