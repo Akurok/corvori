@@ -25,6 +25,36 @@ const themeTokens = [
 const VISUALIZE_HEIGHT = 'corvori:visualize:height'
 const THEME = 'corvori:visualize:theme'
 
+/** Keeps frame size and theme in sync without resetting interactive state. */
+export function mountVisualization(frame: HTMLIFrameElement, html: string) {
+  function onResize(event: MessageEvent) {
+    if (event.source !== frame.contentWindow || event.origin !== 'null') return
+    if (event.data?.type !== VISUALIZE_HEIGHT) return
+    const { height } = event.data
+    if (!Number.isFinite(height)) return
+    frame.style.height = Math.min(1200, Math.max(48, Math.ceil(height))) + 'px'
+  }
+
+  function syncTheme() {
+    frame.contentWindow?.postMessage(visualizeTheme(frame), '*')
+  }
+
+  const observer = new MutationObserver(syncTheme)
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class'],
+  })
+  window.addEventListener('stylechange', syncTheme)
+  window.addEventListener('message', onResize)
+  frame.srcdoc = visualizeDocument(html, visualizeTheme(frame))
+
+  return () => {
+    observer.disconnect()
+    window.removeEventListener('stylechange', syncTheme)
+    window.removeEventListener('message', onResize)
+  }
+}
+
 /** Reads only the public visualization colors from the current chat scope. */
 function visualizeTheme(frame: HTMLIFrameElement) {
   const styles = getComputedStyle(frame)
@@ -85,34 +115,4 @@ addEventListener('DOMContentLoaded', () => {
   report();
 });
 </script></head><body>${html}</body></html>`
-}
-
-/** Keeps frame size and theme in sync without resetting interactive state. */
-export function mountVisualization(frame: HTMLIFrameElement, html: string) {
-  function onResize(event: MessageEvent) {
-    if (event.source !== frame.contentWindow || event.origin !== 'null') return
-    if (event.data?.type !== VISUALIZE_HEIGHT) return
-    const { height } = event.data
-    if (!Number.isFinite(height)) return
-    frame.style.height = Math.min(1200, Math.max(48, Math.ceil(height))) + 'px'
-  }
-
-  function syncTheme() {
-    frame.contentWindow?.postMessage(visualizeTheme(frame), '*')
-  }
-
-  const observer = new MutationObserver(syncTheme)
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['class'],
-  })
-  window.addEventListener('stylechange', syncTheme)
-  window.addEventListener('message', onResize)
-  frame.srcdoc = visualizeDocument(html, visualizeTheme(frame))
-
-  return () => {
-    observer.disconnect()
-    window.removeEventListener('stylechange', syncTheme)
-    window.removeEventListener('message', onResize)
-  }
 }
