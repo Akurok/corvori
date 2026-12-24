@@ -36,5 +36,11 @@ execFileSync(node, [
   process.exit(0)
 `,
 ], options)
-execFileSync(node, ['build/sidecar/sandbox-check.js'], options)
+try {
+  execFileSync(node, ['build/sidecar/sandbox-check.js'], options)
+} catch (error) {
+  // Only the sandbox probe can report an unsupported host to CI.
+  if (error.status === 78) process.exit(78)
+  throw error
+}
 console.log('Native image, terminal and sandbox checks passed.')

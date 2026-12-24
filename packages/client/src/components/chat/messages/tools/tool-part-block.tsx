@@ -14,7 +14,17 @@ import { ShellBlock } from './shell-block'
 import { SubagentBlock } from './subagent-block'
 import { EditTodoBlock, WriteTodoBlock } from './todo-block'
 import { ToolShell } from './tool-shell'
-import { AttachFileBlock, CopyAttachmentBlock, InfoToolBlock, KillShellBlock, ReadSkillBlock, SearchMcpToolsBlock, SendMessageBlock, SleepBlock } from './tool-summary-blocks'
+import {
+  AttachFileBlock,
+  CopyAttachmentBlock,
+  InfoToolBlock,
+  KillShellBlock,
+  ReadSkillBlock,
+  SearchMcpToolsBlock,
+  SendMessageBlock,
+  SleepBlock,
+} from './tool-summary-blocks'
+import { VisualizeBlock } from './visualize-block'
 import { WebFetchBlock } from './web-fetch-block'
 import { WebSearchBlock } from './web-search-block'
 import { YieldBlock } from './yield-block'
@@ -51,6 +61,8 @@ export function ToolPartBlock(props: ToolRendererProps) {
         />
       )
     }
+    case ToolNames.VISUALIZE_TOOL_NAME:
+      return <VisualizeBlock {...props} />
     case ToolNames.WEB_FETCH_TOOL_NAME:
       return <WebFetchBlock {...props} />
     case ToolNames.WEB_SEARCH_TOOL_NAME:

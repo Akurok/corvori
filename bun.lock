@@ -193,6 +193,7 @@
   },
   "patchedDependencies": {
     "vaul-base@1.0.0": "patches/vaul-base@1.0.0.patch",
+    "convex@1.52.0": "patches/convex@1.52.0.patch",
   },
   "packages": {
     "@ai-sdk/alibaba": ["@ai-sdk/alibaba@2.0.108", "", { "dependencies": { "@ai-sdk/provider": "4.0.43", "@ai-sdk/provider-utils": "5.0.96" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-Bocfnx+TQmOzl6FThSKPzzUnx091Y/rRNR+y4i3kJRlnjI+QlMBZiyElj4lBNyW4A4WzksmI2MOK65wA8rLgcQ=="],

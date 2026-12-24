@@ -120,6 +120,10 @@ const task = [
     exactly what the final report should contain.`,
 ].join('\n')
 
+const sendMessage = inline`
+  Send an instruction to an existing task by its exact assigned title to steer
+  the sub-agent's work.`
+
 const skills = inline`
   List enabled agent, project and toolkit skills. Use search to match a
   skill name or cursor to continue a page. Read the chosen SKILL.md before
@@ -213,6 +217,14 @@ const updateMemories = inline`Remember important information, decisions and usef
   facts across conversations. To correct a memory, use search_memories first to
   get its ID and current revision.`
 
+const visualize = inline`
+  Display an interactive visualization. Pass a short title and a self-contained
+  HTML fragment with inline CSS, SVG and JavaScript. Use responsive layouts,
+  labeled native controls, and theme colors var(--background), var(--foreground),
+  var(--muted), var(--border), var(--primary), and var(--chart-1) through
+  var(--chart-5). Use aria-pressed for toggle buttons. Update a short text summary
+  when the selection changes. Visualizations are local and have no network access.`
+
 export const TOOL_DESCRIPTIONS = {
   [ToolNames.EXEC_TOOL_NAME]: exec,
   [ToolNames.LIST_TOOL_NAME]: list,
@@ -236,11 +248,7 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.SLEEP_TOOL_NAME]: sleep,
   [ToolNames.YIELD_TOOL_NAME]: _yield,
   [ToolNames.TASK_TOOL_NAME]: task,
-  [ToolNames.SEND_MESSAGE_TOOL_NAME]: inline`
-    Send an instruction to an existing task by its exact assigned title.
-    Steer a running sub-agent at its next safe step or resume an idle one
-    with its conversation intact. A final report arrives here later.
-    Asking it to stop is cooperative and also wakes an idle sub-agent.`,
+  [ToolNames.SEND_MESSAGE_TOOL_NAME]: sendMessage,
   [ToolNames.LIST_SKILLS_TOOL_NAME]: skills,
   [ToolNames.READ_SKILL_TOOL_NAME]: readSkill,
   [ToolNames.SEARCH_MCP_TOOLS_NAME]: searchMcpTools,
@@ -249,4 +257,5 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.READ_MCP_OUTPUT_TOOL_NAME]: readMcpOutput,
   [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: searchMemories,
   [ToolNames.UPDATE_MEMORY_TOOL_NAME]: updateMemories,
+  [ToolNames.VISUALIZE_TOOL_NAME]: visualize,
 } as const

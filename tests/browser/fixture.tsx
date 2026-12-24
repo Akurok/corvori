@@ -17,6 +17,7 @@ import { ScrollFixture } from './scroll-fixture'
 import { MemoriesFixture } from './memories-fixture'
 import { ToolSettingsFixture } from './tool-settings-fixture'
 import { ToolkitsFixture } from './toolkits-fixture'
+import { VisualizeFixture } from './visualize-fixture'
 
 const AccountStorageFixture = lazy(() =>
   import('./account-storage-fixture').then((module) => ({
@@ -181,6 +182,8 @@ const fixture =
     <Suspense fallback={<p>Loading pagination…</p>}>
       <MessagePaginationFixture />
     </Suspense>
+  ) : fixtureName === 'visualize' ? (
+    <VisualizeFixture />
   ) : fixtureName === 'changes' ? (
     <ChangesFixture />
   ) : fixtureName === 'memories' ? (

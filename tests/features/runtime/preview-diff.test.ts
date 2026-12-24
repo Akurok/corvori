@@ -1,7 +1,8 @@
 import { withAgentHome } from '@cv/core/workspace/personal'
+import * as checkpointModule from '@cv/sidecar/checkpoints/manager'
 import type * as Workspace from '@cv/sidecar/mcp/workspace/workspace'
 /// <reference types="bun-types" />
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createTempDirectory } from '~/tests/helpers/temp-directory'
@@ -11,6 +12,7 @@ type WorkspaceModule = typeof Workspace
 
 let workspaceModule: WorkspaceModule
 let dataDir: string
+let restoreCheckpoints: (() => void) | undefined
 const previousDataDir = process.env.CHAT_SIDECAR_DATA_DIR
 
 async function boundWorkspace(sessionId: string) {
@@ -28,10 +30,15 @@ describe('previewWorkspaceDiff', () => {
   beforeAll(async () => {
     dataDir = await createTempDirectory('chat-sidecar-')
     process.env.CHAT_SIDECAR_DATA_DIR = dataDir
+    const manager = new checkpointModule.CheckpointManager()
+    const checkpointSpy = spyOn(checkpointModule, 'checkpoints')
+      .mockReturnValue(manager)
+    restoreCheckpoints = () => checkpointSpy.mockRestore()
     workspaceModule = await import('@cv/sidecar/mcp/workspace/workspace')
   })
 
   afterAll(async () => {
+    restoreCheckpoints?.()
     if (previousDataDir === undefined) delete process.env.CHAT_SIDECAR_DATA_DIR
     else process.env.CHAT_SIDECAR_DATA_DIR = previousDataDir
     await rm(dataDir, { recursive: true, force: true })

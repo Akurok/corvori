@@ -157,7 +157,8 @@
     "zod": "^4.6.7"
   },
   "patchedDependencies": {
-    "vaul-base@1.0.0": "patches/vaul-base@1.0.0.patch"
+    "vaul-base@1.0.0": "patches/vaul-base@1.0.0.patch",
+    "convex@1.52.0": "patches/convex@1.52.0.patch"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
