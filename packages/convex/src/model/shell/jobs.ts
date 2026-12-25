@@ -117,7 +117,8 @@ export async function _beginWindow(
   if (!row.watcherId) return null
 
   const session = await getSessionWithWorkspace(ctx, row.sessionId)
-  if (!session?.workspace) return null
+  if (!session) return null
+  const sessionId = sharedSessionId(session)
 
   await ctx.db.patch(shellJobId, {
     heartbeatAt: Date.now(),
@@ -125,9 +126,9 @@ export async function _beginWindow(
   })
 
   return {
-    sessionId: sharedSessionId(session),
+    sessionId,
     owner: row.sessionId,
-    workspaceId: session.workspace.workspaceId,
+    workspaceId: session.workspace?.workspaceId ?? sessionId,
     workspace: session.workspace,
     toolCallId: row.toolCallId,
     resume: { jobId: row.jobId, term: row.term, termOffset: row.termOffset },

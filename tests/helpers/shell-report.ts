@@ -13,12 +13,14 @@ export const agent = { _id: 'agent_coder', ownerId: owner, name: 'Coder' }
 export function fakeCtx({
   docs = [],
   shellJobs = [],
+  shellReferences = [],
   sessionAgents = [],
   streamsBySession = {},
   messages = [],
 }: {
   docs?: Row[]
   shellJobs?: Row[]
+  shellReferences?: Row[]
   sessionAgents?: Row[]
   streamsBySession?: Record<string, Row[]>
   messages?: Row[]
@@ -29,7 +31,7 @@ export function fakeCtx({
   const scheduled: Array<{ args: unknown[] }> = []
   const cancelled: unknown[] = []
   const byId = new Map<string, Row>(
-    [...docs, ...shellJobs].map((row) => [row._id, row]),
+    [...docs, ...shellJobs, ...shellReferences].map((row) => [row._id, row]),
   )
   const jobs = [...shellJobs]
 
@@ -85,6 +87,10 @@ export function fakeCtx({
             (row) =>
               row.sessionId === value('sessionId') &&
               (jobId === undefined || row.jobId === jobId),
+          )
+        } else if (table === 'shellReferences') {
+          matched = shellReferences.filter((row) =>
+            captured.every(([field, expected]) => row[field] === expected)
           )
         } else if (table === 'sessionAgents') {
           matched = sessionAgents

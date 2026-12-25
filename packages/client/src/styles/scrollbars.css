@@ -22,3 +22,14 @@
     background-color: transparent;
   }
 }
+
+/* Center the chat scrollbar on the collapsed right rail seam above the rail's z-31 layer. */
+[data-slot='chat-area']:has([data-side='right'][data-collapsed='true'])
+  [data-slot='chat-layout']
+  > [data-slot='overlay-scrollbar-layer'] {
+  z-index: 32;
+
+  > [data-slot='overlay-scrollbar'] {
+    right: calc(var(--spacing) * -0.5);
+  }
+}

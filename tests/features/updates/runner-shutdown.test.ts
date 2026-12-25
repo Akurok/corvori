@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { shouldSuppressLogLine } from '~/scripts/runner/logs'
 import { bun, ProcessManager } from '~/scripts/runner/processes'
 
@@ -271,3 +272,75 @@ test('filters skipped past cron runs only during Convex startup', () => {
     ),
   ).toBe(false)
 })
+
+test.if(process.platform === 'win32')(
+  'hides child console windows when launched from a detached runner on Windows',
+  async () => {
+    const processesModule = resolve('scripts/runner/processes.ts')
+    const probeScript = join(root, 'probe-windows-hide.ts')
+    const reportPath = join(root, 'report.json')
+    const psCheck = [
+      'Add-Type -Name W -Namespace N -MemberDefinition \'[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);\'',
+      'Write-Output ([N.W]::IsWindowVisible([N.W]::GetConsoleWindow()))',
+    ].join('; ')
+    const encoded = Buffer.from(psCheck, 'utf16le').toString('base64')
+
+    await writeFile(
+      probeScript,
+      `
+        import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+        import { join } from 'node:path'
+        import { commandResult, ProcessManager } from ${JSON.stringify(processesModule)}
+
+        const ps = ['powershell.exe', '-NoProfile', '-EncodedCommand', ${
+          JSON.stringify(encoded)
+        }]
+        const cmd = await commandResult(ps, { cwd: ${JSON.stringify(root)} })
+        const mgr = new ProcessManager({
+          cwd: ${JSON.stringify(root)},
+          env: process.env,
+          filterLogs: false,
+          logDir: join(${JSON.stringify(root)}, 'probe-logs'),
+          mode: 'start',
+        })
+        const child = await mgr.spawn('probe', ps)
+        const exitCode = await child.exit
+        await child.exited
+        const logFile = readdirSync(join(${JSON.stringify(root)}, 'probe-logs'))
+          .find((name) => name.includes('probe'))
+        const spawnedVisible = readFileSync(join(${
+          JSON.stringify(root)
+        }, 'probe-logs', logFile!), 'utf8').trim()
+        writeFileSync(${JSON.stringify(reportPath)}, JSON.stringify({
+          commandVisible: cmd.stdout.trim(),
+          spawnedVisible,
+          exitCode,
+        }))
+      `,
+    )
+
+    // Detach like Electron's desktop runner so children without windowsHide would pop visible consoles.
+    const detached = spawn(process.execPath, ['--no-env-file', probeScript], {
+      cwd: root,
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'ignore'],
+    })
+    const code = await new Promise<number | null>((resolveExit, reject) => {
+      detached.once('error', reject)
+      detached.once('close', resolveExit)
+    })
+    expect(code).toBe(0)
+
+    const report = JSON.parse(await readFile(reportPath, 'utf8')) as {
+      commandVisible: string
+      exitCode: number
+      spawnedVisible: string
+    }
+    expect(report.exitCode).toBe(0)
+    expect(report.commandVisible).toBe('False')
+    expect(report.spawnedVisible).toContain('False')
+    expect(report.spawnedVisible).not.toContain('True')
+  },
+  15_000,
+)

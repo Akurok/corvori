@@ -92,6 +92,7 @@ async function pack() {
     artifactName: `${APP_NAME}-\${version}-\${os}-\${arch}.\${ext}`,
     icon: join(application, 'icon.png'),
     win: { target: ['nsis'] },
+    nsis: { uninstallDisplayName: APP_NAME },
     mac: {
       target: signed ? ['dmg', 'zip'] : ['dmg'],
       category: 'public.app-category.productivity',

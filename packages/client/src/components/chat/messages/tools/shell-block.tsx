@@ -116,7 +116,11 @@ function ShellCommandBlock({
 
   // Effective status, which may be different than the persisted one
   const attestedStatus = (tailing ? tail.status : undefined) ?? liveJob?.status
-  const liveStatus = attestedStatus ?? saved?.status ?? output?.status
+  const hasSavedResult = saved && saved.status !== 'background'
+    && saved.status !== 'running'
+  const liveStatus = hasSavedResult
+    ? saved.status
+    : attestedStatus ?? saved?.status ?? output?.status
   const isLive = liveStatus === 'running' || liveStatus === 'background'
   const endedAbnormally = liveStatus === 'killed' || liveStatus === 'timeout'
     || liveStatus === 'lost'
@@ -141,7 +145,9 @@ function ShellCommandBlock({
   const confirmedWaiting = confirmedLive && attestedWaiting === true
   const focusWhenReady = interactive && confirmedWaiting && inputAllowed && !detached
   const persistedTerminal = saved?.term ? saved : fullOutput?.term ? fullOutput : output
-  const terminalOutput = canTail && tail.term ? tail : persistedTerminal
+  const terminalOutput = !hasSavedResult && canTail && tail.term
+    ? tail
+    : persistedTerminal
   const displayTerm = terminalOutput?.term
   const hasTerminalText = useMemo(
     () => hasVisibleTerminalOutput(displayTerm),
@@ -226,9 +232,9 @@ function ShellCommandBlock({
       label={(failed) => (
         <ShellLabel
           input={input}
-          output={output}
           inFlight={inFlight}
-          background={optimisticBackground}
+          background={isBackground}
+          completed={liveStatus === 'done'}
           terminated={terminated}
           failed={failed}
         />
@@ -304,27 +310,28 @@ type ShellLabelProps = {
   input:
     | { cmd?: string; cwd?: string; desc?: string; jobId?: string }
     | undefined
-  output: ShellToolOutput | undefined
   inFlight: boolean
-  background?: boolean
+  background: boolean
+  completed: boolean
   terminated?: boolean
   failed: boolean
 }
 
 function ShellLabel({
   input,
-  output,
   inFlight,
   background,
+  completed,
   terminated,
   failed,
 }: ShellLabelProps) {
+  const backgroundStatus = completed ? 'DONE' : 'BACKGROUND'
   const status = failed
     ? 'FAILED'
     : terminated
     ? 'TERMINATED'
-    : output?.status === 'background' || background
-    ? 'BACKGROUND'
+    : background
+    ? backgroundStatus
     : null
   const description = input?.desc?.trim()
   const command = !description && input?.cmd?.trim() ? input.cmd : undefined

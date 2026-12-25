@@ -22,9 +22,14 @@ export function resolveWorkDeletion(
   store: WorkDeletionStore,
 ): DeletionSelection {
   const rows = store.getRows()
+  const sources = [row, ...(row.combined?.continuations ?? [])]
+  const reports = new Set(sources.flatMap(
+    ({ work }) => work.reports?.map(({ rowKey }) => rowKey) ?? [],
+  ))
   const members = new Map<string, DetailRow[]>()
   for (const detail of rows) {
-    if (detail.kind !== 'group' || detail.workId !== row.work.id) continue
+    if (detail.kind !== 'group') continue
+    if (detail.workId !== row.work.id && !reports.has(detail.key)) continue
     const existing = members.get(detail.messageId)
     if (existing) existing.push(detail)
     else members.set(detail.messageId, [detail])
@@ -80,10 +85,7 @@ function selectWorkParts(
 
   const slices = segmentGroupsFor(message, record)
   const segments = new Map<number, MessageSelection['segments'][number]>()
-  // A late shell report can appear earlier on screen than in storage.
-  details.sort((a, b) =>
-    a.segmentIndex - b.segmentIndex || a.groupIndex - b.groupIndex
-  )
+  details.sort((a, b) => a.segmentIndex - b.segmentIndex || a.groupIndex - b.groupIndex)
   for (const { segmentIndex, groupIndex } of details) {
     const slice = slices.find((entry) => entry.segmentIndex === segmentIndex)
     const group = slice?.groups[groupIndex]

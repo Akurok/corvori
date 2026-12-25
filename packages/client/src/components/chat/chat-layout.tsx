@@ -34,35 +34,43 @@ export function ChatLayout({
 
   return (
     <div
-      data-slot="chat-layout"
-      className="relative flex min-h-dvh flex-1 flex-col overflow-y-clip"
+      data-slot='chat-layout'
+      className='relative flex min-h-dvh flex-1 flex-col overflow-y-clip'
     >
-      {scrollbar && <OverlayScrollbar onNavigate={onScrollbarNavigate} />}
-      {mainContent(
-        bottomHeight + bottomInset,
-        Math.max(0, bottomHeight - footerHeight),
+      {scrollbar && (
+        <OverlayScrollbar
+          onNavigate={onScrollbarNavigate}
+          className='lg:right-0'
+        />
       )}
+      {/* Isolate main content so inner z-10 rows stay under the top/bottom fades. */}
+      <div className='isolate flex min-w-0 flex-1 flex-col'>
+        {mainContent(
+          bottomHeight + bottomInset,
+          Math.max(0, bottomHeight - footerHeight),
+        )}
+      </div>
       <div
-        className="pointer-events-none sticky inset-x-0 bottom-0 z-10 h-0"
+        className='pointer-events-none sticky inset-x-0 bottom-0 z-10 h-0'
         style={{ bottom: bottomInset }}
       >
         {/* Offsets within the docked stack, which the inset already lifted */}
         {dockHeader?.(bottomHeight, footerHeight)}
         <div
           ref={bottomRef}
-          className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center"
+          className='pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center'
         >
           {dock}
           <div
             ref={footerRef}
-            className="relative -z-10 flex w-full justify-center pb-1"
+            className='relative -z-10 flex w-full justify-center pb-1'
           >
             <FadingGradient
-              data-slot="chat-bottom-fade"
-              className="-top-8 -z-10 h-auto rounded-none"
+              data-slot='chat-bottom-fade'
+              className='-top-8 -z-10 h-auto rounded-none'
             />
             <div
-              className="flex min-h-6 items-center px-1 pt-1.5 pb-0.5"
+              className='flex min-h-6 items-center px-1 pt-1.5 pb-0.5'
               style={dockFooterWidth ? { width: dockFooterWidth } : undefined}
             >
               {dockFooter}

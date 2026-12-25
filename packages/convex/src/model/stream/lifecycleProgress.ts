@@ -13,7 +13,7 @@ import { latestAttachmentSend } from '../chat/attachmentSendRecords'
 import { injectDueReminders } from '../chat/reminders'
 import { mergeOperationParts } from '../mcp/operations/parts'
 import { appendSegment, finalizeTurn, getProcessingSegmentRow, getRawProcessingSegmentRow, insertMessage, patchSegmentParts, sealSegment } from '../messageContents'
-import { notAContextNote, notATranscriptMarker, notAUserKilledReport } from '../messages'
+import { allowsShellReportFollowUp, notAContextNote, notATranscriptMarker } from '../messages'
 import { reserveSegmentEvaluation } from '../promptEvaluation/reserve'
 import { advanceStepCount } from '../session/state'
 import { newShellReadResults, recordToolDeliveries } from '../shell/outputDeliveries'
@@ -144,7 +144,7 @@ export async function consumeInterjections(
         .gt('_creationTime', current._creationTime))
     .filter(notATranscriptMarker)
     .filter(notAContextNote)
-    .filter(notAUserKilledReport)
+    .filter(allowsShellReportFollowUp)
     .order('desc')
     .first()
 

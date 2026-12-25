@@ -474,6 +474,7 @@ import type * as model_tool_sleep from "../model/tool/sleep.js";
 import type * as model_tool_task from "../model/tool/task.js";
 import type * as model_tool_todo from "../model/tool/todo.js";
 import type * as model_tool_toolkitCatalog from "../model/tool/toolkitCatalog.js";
+import type * as model_tool_visualize from "../model/tool/visualize.js";
 import type * as model_tool_web from "../model/tool/web.js";
 import type * as model_tool_yieldTurn from "../model/tool/yieldTurn.js";
 import type * as model_toolkits_access from "../model/toolkits/access.js";
@@ -1062,6 +1063,7 @@ declare const fullApi: ApiFromModules<{
   "model/tool/task": typeof model_tool_task;
   "model/tool/todo": typeof model_tool_todo;
   "model/tool/toolkitCatalog": typeof model_tool_toolkitCatalog;
+  "model/tool/visualize": typeof model_tool_visualize;
   "model/tool/web": typeof model_tool_web;
   "model/tool/yieldTurn": typeof model_tool_yieldTurn;
   "model/toolkits/access": typeof model_toolkits_access;

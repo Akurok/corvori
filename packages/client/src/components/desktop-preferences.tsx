@@ -25,7 +25,7 @@ const toggles = [
 ] as const
 
 export function DesktopPreferences({
-  variant,
+  variant = 'default',
   dirty = false,
   onUpdateCheck,
   networkSettings,

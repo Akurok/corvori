@@ -1371,6 +1371,7 @@ function shellMessages() {
       {
         type: 'shell-report',
         jobId,
+        ...(!migrated && { jobNumber: 3 }),
         command: 'bun lint',
         status: 'done',
         exitCode: 0,
@@ -1648,6 +1649,7 @@ function query(name: string, args: Record<string, unknown>) {
     name === 'shellJobs:reference' &&
     (args.jobId === '3' || args.jobId === 'shell-agent-job')
   ) {
+    if (params.has('missingShellReference')) return null
     const source = messages.find((message) => message._id === 'shell1')
     if (!source) return null
     return {

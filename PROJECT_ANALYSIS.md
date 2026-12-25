@@ -1338,6 +1338,18 @@ command and Ctrl/Cmd+Enter runs it silently. Enter inserts a line break in
 every editor, so block shorthands promote the current line rather than relying
 on block-start input rules.
 
+## Agent Shell Reports
+
+Background shell watchers persist in Convex, while live job tracking belongs to
+the sidecar process. In chats without a linked project folder, watchers use the
+shared session ID as the workspace ID, matching the shell launch. Reports
+resolve the original chat job number through the stored shell reference. If
+tracking is lost, the report records the unknown exit status in the transcript
+without interrupting or waking the agent. Reports appear at their chronological
+position in the transcript and link to the original shell block when its saved
+terminal contains the full output. Reports with unavailable output or diagnostics
+keep their details in the transcript.
+
 ## User Shell Commands
 
 A user message that starts with `$ ` runs in the bound workspace instead of

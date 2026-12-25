@@ -41,7 +41,6 @@ export function summarizeWorkSources(sources: WorkSource[]) {
       ({ work }) => work.reports?.map((report) => report.jobId) ?? [],
     ),
   )
-  const matchedJobs = new Set<string>()
   const tools: ToolUIPart[] = []
   const descriptions: WorkDescription[] = []
   let running = false
@@ -62,16 +61,15 @@ export function summarizeWorkSources(sources: WorkSource[]) {
       const description = toolDescription(part, source.messageId, segmentIndex)
       if (description) descriptions.push(description)
       const jobId = shellJobId(part)
-      if (jobId && reports.has(jobId)) matchedJobs.add(jobId)
-      else if (!source.toolErrors?.includes(part.toolCallId)) {
-        const status = getToolStatus(part)
-        running ||= status === 'running' || status === 'pending'
-      }
+      if (jobId && reports.has(jobId)) continue
+      if (source.toolErrors?.includes(part.toolCallId)) continue
+      const status = getToolStatus(part)
+      running ||= status === 'running' || status === 'pending'
     }
   }
   const preferred = descriptions.filter(({ kind }) => kind === 'exec').at(-1)
     ?? descriptions.at(-1)
-  const activity = fallbackLabel(tools, reports.size - matchedJobs.size)
+  const activity = fallbackLabel(tools)
   return { label: preferred?.text ?? activity, activity, running, descriptions }
 }
 
@@ -98,8 +96,8 @@ function toolDescription(
   }
 }
 
-function fallbackLabel(tools: ToolUIPart[], reportCommands: number) {
-  const label = activityLabel(tools, reportCommands) || 'Work'
+function fallbackLabel(tools: ToolUIPart[]) {
+  const label = activityLabel(tools) || 'Work'
   return label[0].toUpperCase() + label.slice(1)
 }
 
@@ -108,11 +106,11 @@ function shellJobId(part: ToolUIPart): string | undefined {
   return parseOutputValue<ShellToolOutput>(part.output)?.jobId
 }
 
-function activityLabel(tools: ToolUIPart[], reportCommands: number): string {
+function activityLabel(tools: ToolUIPart[]): string {
   const reads = new Set<string>()
   const changes = new Set<string>()
   let attachmentCalls = 0
-  let commands = reportCommands
+  let commands = 0
   let listedSkills = false
   let otherTools = 0
 

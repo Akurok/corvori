@@ -349,6 +349,7 @@ async function runDocker(config: RunnerConfig, args: string[]) {
       cwd: config.projectRoot,
       stderr: 'ignore',
       stdout: 'ignore',
+      windowsHide: true,
     })
     if (await finishesWithin(child.exited, 5_000)) {
       return (await child.exited) === 0

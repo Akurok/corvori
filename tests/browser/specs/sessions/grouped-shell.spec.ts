@@ -811,7 +811,7 @@ test('keeps the full-output button after loading shell output', async ({ page })
 })
 
 for (const grouped of [true, false]) {
-  test(`shell commands and reports render as standalone rows (grouped=${grouped})`, async ({ page, browserName }) => {
+  test(`a shell report follows agent text and jumps to collapsed work (grouped=${grouped})`, async ({ page, browserName }) => {
     await page.setViewportSize({ width: 1280, height: 2000 })
     await page.goto(
       `/?fixture=notes&id=notes&shellReports${grouped ? '' : '&ungrouped'}`,
@@ -822,11 +822,19 @@ for (const grouped of [true, false]) {
     const report = page.locator(
       '[data-slot="message-row"][data-message-id="shell2"]',
     )
-    await expect(
-      report.locator('[data-slot="shell-report-block"]'),
-    ).toHaveCount(0)
+    const reportBlock = report.locator('[data-slot="shell-report-block"]')
+    const reportTrigger = reportBlock.getByRole('button', {
+      name: 'Shell job #3 finished',
+    })
+    await expect(reportTrigger).toBeVisible()
+    const progress = page.getByText('Agent progress', { exact: true })
+    await expect.poll(async () => {
+      const progressBox = await progress.boundingBox()
+      const reportBox = await reportTrigger.boundingBox()
+      return Boolean(progressBox && reportBox && progressBox.y < reportBox.y)
+    }).toBe(true)
     const work = page.locator('[data-slot="work-block"]')
-    await expect(work).toHaveCount(grouped ? 2 : 3)
+    await expect(work).toHaveCount(2)
     await expect(work.first()).toContainText('Ran 2 commands')
     for (const block of await work.all()) await block.click()
     await expect(
@@ -838,7 +846,6 @@ for (const grouped of [true, false]) {
     const userShell = page.locator('[data-tool-call-id="user"]')
     const agent1 = page.locator('[data-tool-call-id="agent1"]')
     const agent2 = page.locator('[data-tool-call-id="agent2"]')
-    const reportBlock = report.locator('[data-slot="shell-report-block"]')
     const agent1Trigger = agent1.locator('[data-block-trigger]')
     const agent2Trigger = agent2.locator('[data-block-trigger]')
     await expect(agent1Trigger.locator('.shiki')).toHaveCount(0)
@@ -862,11 +869,11 @@ for (const grouped of [true, false]) {
     const output = page.locator('[data-tool-call-id="poll"]')
     const nextOutput = page.locator('[data-tool-call-id="poll-next"]')
     await expect(output.getByRole('button')).toHaveText(
-      'Read output of job #3',
+      'Read output of shell job #3',
       { useInnerText: true },
     )
     await expect(nextOutput.getByRole('button')).toHaveText(
-      'Read output of job #4',
+      'Read output of shell job #4',
       { useInnerText: true },
     )
     await work.first().click()
@@ -880,36 +887,57 @@ for (const grouped of [true, false]) {
     await nextOutput.getByRole('button').click()
     await expect(nextOutput.getByText('Next command output')).toBeVisible()
     await expect(userShell).toContainText('user output')
-    await expect(reportBlock.getByText('Lint passed')).toBeHidden()
-    await expect(reportBlock.getByRole('button')).toHaveText(/^Ran bun lint/)
-    await reportBlock.getByRole('button').click()
-    await expect(
-      reportBlock.locator('[data-slot="shell-command-header"]'),
-    ).toContainText('bun lint')
-    await expect(reportBlock.getByText('Lint passed')).toBeVisible()
+    await expect(agent2Trigger.getByText('DONE', { exact: true })).toBeVisible()
     await work.first().click()
+    await expect(agent2Trigger).toHaveCount(0)
+    await reportTrigger.click()
+    await expect(page).toHaveURL(/message=shell1&messageSegment=0&messageTool=agent2/)
+    await expect(work.first()).toHaveAttribute('aria-expanded', 'true')
+    await expect(agent2Trigger).toHaveAttribute('aria-expanded', 'true')
+    await expect(agent2.getByText('Saved terminal output')).toBeVisible()
+    await expect(reportBlock.locator('[data-slot="shell-command-header"]')).toHaveCount(0)
+    await expect(reportBlock.getByText('Lint passed')).toHaveCount(0)
+    await expect(page.locator('[data-slot="shell-block"]')).toHaveCount(5)
+    await work.first().click()
+    await expect(agent2Trigger).toHaveCount(0)
+    await expect(reportTrigger).toBeVisible()
     if (grouped) {
-      await expect(reportBlock).toHaveCount(0)
       await expect(work.first()).toContainText('Ran 2 commands')
       await page.getByRole('button', { name: 'Seek report' }).click()
-      await expect(work.first()).toHaveAttribute('aria-expanded', 'true')
-      await expect(reportBlock).toBeVisible()
-      await expect(reportBlock.getByRole('button')).toHaveAttribute(
-        'aria-expanded',
-        'false',
-      )
+      await expect(work.first()).toHaveAttribute('aria-expanded', 'false')
+      await expect(reportBlock).toBeInViewport()
+      await expect(reportTrigger).not.toHaveAttribute('aria-expanded')
       await expect(nextOutput.getByText('Next command output')).toBeVisible()
     }
-    await expect(page.locator('[data-slot="shell-block"]')).toHaveCount(5)
     if (grouped) {
       const durationFooter = page.locator('[data-slow="message-footer"]', {
-        hasText: 'Worked for',
+        hasText: '2m26s',
       })
       await expect(durationFooter).toHaveCount(1)
-      await expect(durationFooter).toContainText('2m26s')
     }
   })
 }
+
+test('an older shell report shows its original job number', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1200 })
+  await page.goto('/?fixture=notes&id=notes&shellReports&migratedShell')
+
+  const report = page.locator('[data-slot="shell-report-block"]')
+  await expect(report.getByRole('button', { name: 'Shell job #3 finished' }))
+    .toBeVisible()
+})
+
+test('a report keeps its output when the original shell reference is missing', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1200 })
+  await page.goto('/?fixture=notes&id=notes&shellReports&missingShellReference')
+
+  const report = page.locator('[data-slot="shell-report-block"]')
+  const trigger = report.getByRole('button', { name: 'Shell job #3 finished' })
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await trigger.click()
+  await expect(report.getByText('Lint passed')).toBeVisible()
+  await expect(report.getByText('bun lint', { exact: true })).toHaveCount(0)
+})
 
 for (const source of ['terminal widget', 'output row'] as const) {
   const title = `jumps from the ${source} into collapsed combined work`
@@ -939,7 +967,7 @@ for (const source of ['terminal widget', 'output row'] as const) {
       await expect(page).toHaveURL(/message=shell-prelude&messageTool=agent1/)
     } else {
       await summaries.last().click()
-      await page.getByRole('button', { name: 'Read output of job #3' }).click()
+      await page.getByRole('button', { name: 'Read output of shell job #3' }).click()
       await expect(page).toHaveURL(
         /message=shell1&messageSegment=0&messageTool=agent2/,
       )
@@ -966,7 +994,7 @@ for (const migrated of [false, true]) {
       page.locator('[data-slot="virtualized-row-transition"][data-state]'),
     ).toHaveCount(0)
     const read = page.getByRole('button', {
-      name: 'Read output of job #3',
+      name: 'Read output of shell job #3',
       exact: true,
     })
     await read.click()

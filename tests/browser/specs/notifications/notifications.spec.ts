@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/?fixture=notifications&id=other-chat')
@@ -283,6 +283,39 @@ test('opening a question keeps it pending and expiry needs explicit acknowledgem
   ).toBeVisible()
 })
 
+async function collectNotificationIds(inbox: Locator) {
+  const ids = new Set<string>()
+  let top = 0
+
+  while (true) {
+    const snapshot = await inbox.evaluate(async (root, scrollTop) => {
+      const list = Array.from(root.querySelectorAll<HTMLElement>('div')).find(
+        (element) => element.scrollHeight > element.clientHeight,
+      )
+      if (list) {
+        list.scrollTop = scrollTop
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        )
+      }
+      return {
+        ids: Array.from(
+          root.querySelectorAll<HTMLElement>('[data-notification-id]'),
+          (element) => element.dataset.notificationId!,
+        ),
+        scrollTop: list?.scrollTop ?? 0,
+        clientHeight: list?.clientHeight ?? 0,
+        scrollHeight: list?.scrollHeight ?? 0,
+      }
+    }, top)
+    for (const id of snapshot.ids) ids.add(id)
+    if (snapshot.scrollTop + snapshot.clientHeight >= snapshot.scrollHeight - 1) {
+      return ids
+    }
+    top = snapshot.scrollTop + Math.max(100, snapshot.clientHeight - 40)
+  }
+}
+
 test('pending requests remain available beyond the first inbox page', async ({
   page,
 }) => {
@@ -291,9 +324,16 @@ test('pending requests remain available beyond the first inbox page', async ({
     .getByRole('button', { name: 'Notifications, 30 unread', exact: true })
     .click()
   const inbox = page.getByRole('tabpanel', { name: 'Unread', exact: true })
-  await expect(inbox.locator('[data-notification-id]')).toHaveCount(25)
-  await inbox.getByRole('button', { name: 'Load more', exact: true }).click()
-  await expect(inbox.locator('[data-notification-id]')).toHaveCount(30)
+  await expect(inbox.locator('[data-notification-id]').first()).toBeVisible()
+  expect(await inbox.locator('[data-notification-id]').count()).toBeLessThan(25)
+  const firstPage = await collectNotificationIds(inbox)
+  expect(firstPage.size).toBe(25)
+  const loadMore = inbox.getByRole('button', { name: 'Load more', exact: true })
+  await expect(loadMore).toBeVisible()
+  await loadMore.click()
+  await expect(loadMore).toHaveCount(0)
+  const allPages = await collectNotificationIds(inbox)
+  expect(allPages.size).toBe(30)
 })
 
 test('the queue transfers between tabs and survives the presenting tab closing', async ({

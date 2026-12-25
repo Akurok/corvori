@@ -28,11 +28,13 @@ type ElementScrollRefs = {
 type OverlayScrollbarProps = {
   element?: ElementScrollRefs
   onNavigate?: () => void
+  className?: string
 }
 
 export function OverlayScrollbar({
   element,
   onNavigate,
+  className,
 }: OverlayScrollbarProps) {
   const { viewportRef, contentRef } = element ?? {}
 
@@ -174,7 +176,11 @@ export function OverlayScrollbar({
   const viewportHeight = viewportRef ? `${geo.viewport}px` : `calc(100dvh - ${top})`
 
   return (
-    <div className='pointer-events-none sticky z-20 h-0 shrink-0' style={{ top }}>
+    <div
+      data-slot='overlay-scrollbar-layer'
+      className='pointer-events-none sticky z-20 h-0 shrink-0'
+      style={{ top }}
+    >
       <div
         ref={trackRef}
         data-slot='overlay-scrollbar'
@@ -184,6 +190,7 @@ export function OverlayScrollbar({
         className={cn(
           'group absolute top-1 right-0.5 w-2.5 touch-none select-none',
           scrollable ? 'pointer-events-auto' : 'pointer-events-none',
+          className,
         )}
         style={{ height: `max(0px, ${viewportHeight} - var(--spacing) * 2)` }}
       >
