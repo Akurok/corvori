@@ -74,6 +74,27 @@ async function setFocus(page: Page, focused: boolean, visibility = 'visible') {
 const desktopCaptures = (page: Page) =>
   page.evaluate(() => Reflect.get(window, 'desktopNotifications'))
 
+test('a document desktop alert opens its agent drawer from the library', async ({ page }) => {
+  await mockDesktop(page, false)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?fixture=documents-workspace&activity')
+  await expect(page.locator('article').getByLabel('Streaming')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-agent')))
+  await expect.poll(() => desktopCaptures(page)).toMatchObject([
+    { data: { sessionId: 'session', documentId: '3' } },
+  ])
+  await setFocus(page, true)
+  await page.evaluate(() => {
+    const [alert] = Reflect.get(window, 'desktopNotifications')
+    navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {
+      data: { ...alert.data, type: 'corvori:notification-action', action: 'show' },
+    }))
+  })
+  await expect(page).toHaveURL(/\/documents\/3$/)
+  await expect(page.locator('.doc-agent')).toBeVisible()
+  await expect(page.getByLabel('Toggle agent').getByLabel('Unread')).toHaveCount(0)
+})
+
 test('viewing a session suppresses all popup types but preserves pending inbox requests', async ({
   page,
 }) => {

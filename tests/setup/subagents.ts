@@ -130,6 +130,8 @@ export function fakeCtx({
     userId: 'user_1',
     role: 'admin',
     db: {
+      normalizeId: (table: string,id: string) =>
+        id.startsWith(table+'_') && byId.has(id) ? id : null,
       get: async (id: string) => byId.get(id) ?? null,
       patch: async (id: string, patch: Record<string, unknown>) => {
         patches.push({ id, patch })

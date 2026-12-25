@@ -2,9 +2,10 @@ import { openLineBlock } from '@/lib/tiptap/extensions/block-openers'
 import { collapseShownMarkdownSource } from '@/lib/tiptap/extensions/inline-source'
 import { Extension } from '@tiptap/core'
 
-/** Gives Enter and Shift+Enter the same block-splitting behavior. */
+/** Split blocks unless the editor uses Shift+Enter for a soft break. */
 export const BlockNewline = Extension.create({
   name: 'blockNewline',
+  addOptions: () => ({ paragraphs: false }),
   // Below the interpreter and code handlers, above the base keymap.
   priority: 150,
 
@@ -28,7 +29,9 @@ export const BlockNewline = Extension.create({
     }
     return {
       Enter: newline,
-      'Shift-Enter': newline,
+      'Shift-Enter': this.options.paragraphs
+        ? () => this.editor.commands.setHardBreak()
+        : newline,
       Backspace: ({ editor }) => {
         const { $from, empty } = editor.state.selection
         if (!empty || $from.depth !== 3 || $from.parent.content.size) return false

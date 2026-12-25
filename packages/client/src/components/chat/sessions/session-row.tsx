@@ -20,6 +20,7 @@ import { useLocation } from 'wouter'
 
 import { SessionAvatar } from './session-avatar'
 import { SessionFolderDialog } from './session-folder-dialog'
+import { SessionStatusDot } from './session-status-dot'
 
 interface SessionRowProps {
   id: string
@@ -253,32 +254,6 @@ export const SessionRow = memo(function SessionRow({
     </>
   )
 })
-
-/** Distinguishes unread activity from a currently streaming turn. */
-function SessionStatusDot({
-  unread,
-  streaming,
-}: {
-  unread: boolean
-  streaming: boolean
-}) {
-  if (!unread && !streaming) return null
-
-  const label = unread && streaming
-    ? 'Unread, streaming'
-    : unread
-    ? 'Unread'
-    : 'Streaming'
-  return (
-    <span
-      aria-label={label}
-      className={cn(
-        'size-2 shrink-0 animate-pulse rounded-full',
-        unread ? 'bg-primary' : 'bg-muted-foreground/40',
-      )}
-    />
-  )
-}
 
 function ParticipantStack({
   participants,

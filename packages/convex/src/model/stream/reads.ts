@@ -1,6 +1,7 @@
 import { sha256 } from '@cv/core/sha256'
 import { SIDEBAR_STREAM_BATCH_SIZE } from '@cv/core/sidebar-streams'
 import * as ToolNames from '@cv/core/tool-names'
+import { activeDocument } from '../documents/agentContext'
 
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { QueryCtx } from '../../_generated/server'
@@ -161,6 +162,7 @@ async function loadStreamContext(
     parentApprovals,
     storedMcpOutput,
     changeSet,
+    document,
   ] = await Promise.all([
     ctx.db.get(agent.ownerId),
     preloadedOutputRow !== undefined
@@ -193,6 +195,7 @@ async function loadStreamContext(
     session.parent ? getApprovals(ctx, stream.sessionId) : null,
     checksMcpOutput ? hasStoredMcpOutput(ctx, session._id, agent) : false,
     changeSetForStream(ctx, stream._id),
+    activeDocument(ctx, session, stream),
   ])
   if (!owner) return null
 
@@ -237,6 +240,7 @@ async function loadStreamContext(
     hasChangeSet: Boolean(changeSet),
     changeSetPhase: changeSet?.phase,
     changeSetMessageId: changeSet?.messageId,
+    activeDocument: document,
     memoryReady: memory.ready,
     memorySearchIndex: memory.searchIndex,
     recallQuery,

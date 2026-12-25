@@ -103,13 +103,12 @@ test('style toggles collapse the selection before using native marks', () => {
   focus(editor)
   editor.commands.setTextSelection({ from: 8, to: 12 })
   expect(editor.state.doc.textContent).toBe('before **word** after')
-  editor.view.someProp('handleKeyDown',
-    (handle) =>
-      handle(editor.view, new KeyboardEvent('keydown', { key: 'b', ctrlKey: true })))
+  const modifier = process.platform === 'darwin' ? { metaKey: true } : { ctrlKey: true }
+  const toggleBold = () => editor.view.someProp('handleKeyDown', handle =>
+    handle(editor.view, new KeyboardEvent('keydown', { key: 'b', ...modifier })))
+  toggleBold()
   expect(serializeDocumentToMarkdown(editor)).toBe('before word after')
-  editor.view.someProp('handleKeyDown',
-    (handle) =>
-      handle(editor.view, new KeyboardEvent('keydown', { key: 'b', ctrlKey: true })))
+  toggleBold()
   expect(serializeDocumentToMarkdown(editor)).toBe('before **word** after')
 })
 

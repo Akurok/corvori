@@ -78,6 +78,7 @@ describe('notification service worker', () => {
           userId: 'owner',
           notificationId: 'n',
           sessionId: 's',
+          documentId: 'd',
           approvalTarget,
         },
       },
@@ -90,6 +91,7 @@ describe('notification service worker', () => {
     expect(await [...stored.values()][0].json()).toMatchObject({
       action: 'show',
       notificationId: 'n',
+      documentId: 'd',
       approvalTarget,
     })
   })

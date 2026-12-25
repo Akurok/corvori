@@ -15,6 +15,7 @@ export function useNotificationWorker(
     sessionId: string,
     taskRunId?: string,
     approval?: NotificationApprovalTarget,
+    documentId?: string,
   ) => void,
 ) {
   const userId = useAccountId()
@@ -28,7 +29,8 @@ export function useNotificationWorker(
           notificationIds: [action.notificationId as Id<'notifications'>],
         })
         if (!signal.aborted && action.action === 'show' && action.sessionId) {
-          openDestination(action.sessionId, action.taskRunId, action.approvalTarget)
+          openDestination(action.sessionId, action.taskRunId, action.approvalTarget,
+            action.documentId)
           window.focus()
         }
       } catch (error) {

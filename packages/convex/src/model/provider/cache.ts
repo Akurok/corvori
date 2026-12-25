@@ -13,13 +13,14 @@ export type CacheableRequest = {
 export function applyPromptCaching(
   request: CacheableRequest,
   providerId: string | undefined,
+  trailing = ANTHROPIC_TRAILING_BREAKPOINTS,
 ): CacheableRequest {
   if (providerId !== 'anthropic') return request
 
   const messages = request.messages.map((message, index) =>
-    request.messages.length - index <= ANTHROPIC_TRAILING_BREAKPOINTS
+    request.messages.length - index <= trailing
       ? withCacheControl(message)
-      : message,
+      : message
   )
 
   if (request.systemPrompt) {
@@ -40,10 +41,9 @@ export function appendOperationMessages(
 ): CacheableRequest {
   if (trailing.length === 0) return prefix
 
-  const suffix =
-    providerId === 'anthropic'
-      ? anthropicOperationMessages(prefix.messages, trailing)
-      : trailing
+  const suffix = providerId === 'anthropic'
+    ? anthropicOperationMessages(prefix.messages, trailing)
+    : trailing
   return { ...prefix, messages: [...prefix.messages, ...suffix] }
 }
 
@@ -52,8 +52,9 @@ function anthropicOperationMessages(
   trailing: ModelMessage[],
 ) {
   // Anthropic hoists the first system block, even if it follows history.
-  if (!prefix.some((message) => message.role === 'system'))
+  if (!prefix.some((message) => message.role === 'system')) {
     return trailing.map(asUserInstruction)
+  }
 
   if (prefix.some((message) => message.role !== 'system')) return trailing
 

@@ -16,7 +16,7 @@ self.addEventListener('activate', (event) => {
 // Retain the selected action until an authenticated page acknowledges it.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const { userId, notificationId, sessionId, taskRunId, approvalTarget } =
+  const { userId, notificationId, sessionId, taskRunId, documentId, approvalTarget } =
     event.notification.data || {}
   if (typeof userId !== 'string' || !userId || !notificationId) return
   if (event.action && event.action !== 'dismiss') return
@@ -30,6 +30,7 @@ self.addEventListener('notificationclick', (event) => {
       sessionId,
       taskRunId,
       approvalTarget,
+      documentId,
       requestId: `${notificationId}:${action}`,
     }),
   )

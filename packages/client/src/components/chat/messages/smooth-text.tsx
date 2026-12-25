@@ -1,4 +1,5 @@
 import { KatexMath, MarkdownContext, type MarkdownContextProps, MarkdownRenderer, matchMathClass } from '@/components/markdown'
+import { FadingText } from '@/components/ui/fading-text'
 import { T } from '@/components/ui/typography'
 import { useMathMode } from '@/hooks/chat/resolved-settings'
 import { useSmoothedText } from '@/hooks/chat/smoothed-text'
@@ -6,9 +7,12 @@ import { useStreamingCursor } from '@/hooks/chat/streaming-cursor'
 import type { MathMode } from '@/lib/chat'
 import { autoCloseMarkdown, splitAtLastBlock } from '@/lib/markdown/helpers'
 import { type MarkdownComponents, remarkStreamingCursor } from '@/lib/markdown/remark'
+import { rehypeStreamFade } from '@/lib/markdown/stream-fade'
 import { cn } from '@/lib/utils'
 import type { ReasoningUIPart, TextUIPart } from 'ai'
+import type { PropsWithChildren } from 'react'
 import { memo, useMemo } from 'react'
+import type { ExtraProps } from 'react-markdown'
 
 import { StreamingCodeBlock } from './streaming-code-block'
 
@@ -21,6 +25,11 @@ const STREAMING_TAIL_REMARK_PLUGINS = [remarkStreamingCursor]
 
 function StreamingCursor() {
   return <span aria-hidden='true' className='streaming-cursor' />
+}
+
+function StreamingText({ node, children }: PropsWithChildren<ExtraProps>) {
+  const fade = node?.data?.streamFade
+  return fade ? <FadingText {...fade} /> : children
 }
 
 const SMOOTH_TEXT_COMPONENTS: MarkdownComponents = {
@@ -82,6 +91,7 @@ const SMOOTH_TEXT_COMPONENTS: MarkdownComponents = {
       </StreamingCodeBlock>
     )
   },
+  'md-stream-text': StreamingText,
   'md-streaming-cursor': StreamingCursor,
 }
 
@@ -107,20 +117,22 @@ const CommittedMarkdown = memo(function CommittedMarkdown({
 function SmoothTextComponent({ part }: SmoothTextProps) {
   const text = part.text
   const isStreaming = part.state === 'streaming'
-  const streamingCursor = useStreamingCursor(text, isStreaming)
   const mathMode = useMathMode()
 
-  const { text: displayedText } = useSmoothedText(text, isStreaming, { fade: false })
+  const { text: displayedText, reveals } = useSmoothedText(text, isStreaming)
+  const writing = isStreaming || displayedText !== text
+  const streamingCursor = useStreamingCursor(displayedText, writing)
+  const hasTail = writing || reveals.length > 0
 
   const [committed, tail] = useMemo(
-    () => (isStreaming ? splitAtLastBlock(displayedText) : [displayedText, '']),
-    [displayedText, isStreaming],
+    () => (hasTail ? splitAtLastBlock(displayedText) : [displayedText, '']),
+    [displayedText, hasTail],
   )
 
   // splitAtLastBlock guarantees committed ends outside any fenced code block
   const tailMd = useMemo(
-    () => (isStreaming && tail ? autoCloseMarkdown(tail) : tail),
-    [tail, isStreaming],
+    () => (writing && tail ? autoCloseMarkdown(tail) : tail),
+    [tail, writing],
   )
 
   return (
@@ -132,7 +144,12 @@ function SmoothTextComponent({ part }: SmoothTextProps) {
             components={SMOOTH_TEXT_COMPONENTS}
             enableBreaks
             mathMode={mathMode}
-            remarkPlugins={STREAMING_TAIL_REMARK_PLUGINS}
+            remarkPlugins={writing ? STREAMING_TAIL_REMARK_PLUGINS : undefined}
+            rehypePlugins={[[rehypeStreamFade, {
+              text: tail,
+              offset: committed.length,
+              reveals,
+            }]]}
           >
             {tailMd}
           </MarkdownRenderer>

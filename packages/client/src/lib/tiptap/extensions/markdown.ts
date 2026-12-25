@@ -1,7 +1,7 @@
 import { separateQuoteLines } from '@/lib/markdown/blockquote'
 import { keepMarksOnOneLine, normalizeParagraphLines } from '@/lib/tiptap/markdown-lines'
 import type { JSONContent, MarkdownToken } from '@tiptap/core'
-import { MarkdownManager, Markdown as TiptapMarkdown } from '@tiptap/markdown'
+import { Markdown as TiptapMarkdown, MarkdownManager } from '@tiptap/markdown'
 import { Marked, type marked } from 'marked'
 
 type TextEncoder = { encodeTextForMarkdown: (text: string) => string }
@@ -80,7 +80,7 @@ export function recoverAbsorbedBlankLines(target: MarkdownManager): void {
   const parser = target as unknown as TokenParser
   const parseTokens = parser.parseTokens
 
-  parser.parseTokens = function (
+  parser.parseTokens = function(
     this: TokenParser,
     tokens,
     implicitParagraphs,
@@ -102,9 +102,15 @@ recoverAbsorbedBlankLines(MarkdownManager.prototype)
 keepMarksOnOneLine(MarkdownManager.prototype)
 
 const parser = MarkdownManager.prototype as unknown as TokenParser
-parser.createImplicitEmptyParagraphsFromSpace = (token, previous, next) => {
+parser.createImplicitEmptyParagraphsFromSpace = function(
+  this: MarkdownManager,
+  token,
+  previous,
+  next,
+) {
   const breaks = token.raw?.match(/\n/g)?.length ?? 0
-  return blankParagraphs(breaks - (previous < 0 || next < 0 ? 0 : 1))
+  const separator = this.instance.defaults.breaks ? 2 : 1
+  return blankParagraphs(breaks - (previous < 0 || next < 0 ? 0 : separator))
 }
 
 function blankParagraphs(count: number): JSONContent[] {
@@ -112,14 +118,15 @@ function blankParagraphs(count: number): JSONContent[] {
 }
 
 const parse = MarkdownManager.prototype.parse
-MarkdownManager.prototype.parse = function (markdown) {
+MarkdownManager.prototype.parse = function(markdown) {
   const source = markdown.replace(/\r\n?/g, '\n')
   const trailing = source.match(/(?:\n[^\S\n]*)+$/)?.[0] ?? ''
   const body = source.slice(0, source.length - trailing.length)
   const doc = parse.call(this, separateQuoteLines(body))
   const blanks = blankParagraphs(trailing.split('\n').length - 1)
   if (blanks.length && !doc.content?.length) blanks.unshift({ type: 'paragraph' })
-  return normalizeParagraphLines({ ...doc, content: [...doc.content ?? [], ...blanks] })
+  const result = { ...doc, content: [...doc.content ?? [], ...blanks] }
+  return this.instance.defaults.breaks ? result : normalizeParagraphLines(result)
 }
 
 /**

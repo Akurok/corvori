@@ -1,7 +1,8 @@
 import { internal } from '../../_generated/api'
-import type { Id } from '../../_generated/dataModel'
+import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
-import { type AuthMutationCtx } from '../../functions'
+import { error } from '../../errors'
+import type { AuthMutationCtx } from '../../functions'
 import * as Attachments from '../attachments/files'
 import { removeChanges } from '../changes/sets'
 import { removeQuoteLinks } from '../chat/quoteLinks'
@@ -34,6 +35,23 @@ export async function remove(
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
   const { session } = await requireOwner(ctx, sessionId, ctx.userId)
+  await teardown(ctx, session)
+}
+
+/** Archived pages have already revoked membership in their private sessions. */
+export async function removeDocumentSession(
+  ctx: MutationCtx,
+  documentId: Id<'documents'>,
+) {
+  const session = await ctx.db.query('sessions')
+    .withIndex('by_documentId', q => q.eq('documentId', documentId)).first()
+  if (!session) return false
+  await teardown(ctx, session)
+  return true
+}
+
+async function teardown(ctx: MutationCtx, session: Doc<'sessions'>) {
+  const sessionId = session._id
 
   if (!session.parent) {
     const operationId = await ctx.db.insert('sessionFileOperations', {
@@ -64,7 +82,9 @@ export async function remove(
     .collect()
 
   for (const child of children) {
-    await remove(ctx, { sessionId: child._id })
+    // A child belongs to its parent even after its document access expires.
+    if (child.ownerId !== session.ownerId) error('Forbidden', 403)
+    await teardown(ctx, child)
   }
 
   await removeSessionCache(ctx, sessionId)

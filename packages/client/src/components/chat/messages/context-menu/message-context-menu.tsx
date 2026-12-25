@@ -7,14 +7,17 @@ import type { MessageRecord } from '@/lib/chat'
 import { type MessageRow, segmentGroupsFor } from '@/lib/chat/rows'
 import type { ReplySelection } from '@cv/convex/validators/messages'
 import type { UIMessage } from 'ai'
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
+import { writingTarget } from '@/lib/tiptap/writing-target'
+import type { Editor } from '@tiptap/core'
 import { prefetchRichTextEditor } from '../editor/editable-text'
 import { useMessageEdit } from '../editor/message-edit-context'
 import { captureMessageEditSelection, captureMessageTextRange, messageEditSelectionOptions, type MessageEditSelectionSnapshot } from '../message-edit-selection'
 import type { HighlightSelection } from '../message-highlight-context'
 import { captureQuoteSelection } from '../message-quote-selection'
 import { useReplyAction } from '../reply-action'
+import { DraftReword, MessageRewordBubble } from '../reword/bubble'
 import { captureRewordSelection, type RewordSelection } from '../reword/selection'
 import { useConfirmDeletion } from './delete-confirmations'
 import { createWholeMessageSelection, resolveDeletionTarget, withWholeMessage } from './deletion-target'
@@ -39,7 +42,10 @@ export type MessageContextMenuProps = {
   children: React.ReactElement
 }
 
-export type PointerSelection = ContextMenuOpenTarget & { range?: Range }
+export type PointerSelection = ContextMenuOpenTarget & {
+  range?: Range
+  hadSelection?: boolean
+}
 
 type MenuSelection = {
   scope: GroupScope | null
@@ -67,6 +73,7 @@ export function MessageContextMenu({
   const retryMessage = useRetryMessage()
   const setConfirm = useConfirmDeletion()
   const [selection, setSelection] = useState<MenuSelection | null>(null)
+  const rewordScope = useId()
   const [reword, setReword] = useState<RewordSelection>()
   const pointerSelection = useRef<PointerSelection | null>(null)
   const editingMessageId = editCtx?.editingMessageId
@@ -162,13 +169,15 @@ export function MessageContextMenu({
       ? event.target
       : null
     // WebKit can change the selection before dispatching contextmenu.
+    const hadSelection = !!getSelectedText()
     pointerSelection.current = {
+      hadSelection,
       x: event.clientX,
       y: event.clientY,
       target,
       range: captureMessageTextRange(message.id),
     }
-    if (getSelectedText()) event.preventDefault()
+    if (hadSelection) event.preventDefault()
   }
 
   function handleOpen({ x, y, target }: ContextMenuOpenTarget) {
@@ -178,6 +187,8 @@ export function MessageContextMenu({
     const terminalSelection = readTerminalSelection(target)
     let range: Range | undefined
     if (!terminalSelection) {
+      // Clear only the word WebKit selected on right-click, preserving cross-message ranges.
+      if (samePress && !press.hadSelection) document.getSelection()?.removeAllRanges()
       range = samePress ? press.range : captureMessageTextRange(message.id)
     }
     const nextTarget = resolveMessageTarget(target)
@@ -233,11 +244,45 @@ export function MessageContextMenu({
     })
   }
 
-  if (isEditingThisMessage) return children
+  const eligible = canMutate && !record?.hidden && !reword
+  const popover = reword && (
+    <Suspense fallback={null}>
+      <RewordPopover target={reword} onClose={() => setReword(undefined)} />
+    </Suspense>
+  )
+
+  function rewriteDraft(editor: Editor) {
+    const range = document.getSelection()
+    if (!range?.rangeCount) return
+    const target = captureRewordSelection({
+      messageId: message.id,
+      record,
+      slices,
+      range: range.getRangeAt(0).cloneRange(),
+    })
+    if (!target) return
+    // Collapse the editor's visible Markdown delimiters before tracking the range.
+    editor.view.dom.blur()
+    const { doc, selection: { from, to } } = editor.state
+    const selection = doc.textBetween(from, to, '\n', '\n').trim()
+    if (selection) setReword({ ...target, selection, draft: writingTarget(editor) })
+  }
+
+  useEffect(() => () => reword?.draft?.release(), [reword])
+
+  if (isEditingThisMessage) {
+    return (
+      <DraftReword value={eligible ? rewriteDraft : undefined}>
+        {children}
+        {popover}
+      </DraftReword>
+    )
+  }
 
   return (
     <ContextMenu onOpen={handleOpen} onOpenChange={handleOpenChange}>
       <ContextMenu.Trigger
+        id={rewordScope}
         className={row.kind === 'context-reset'
           ? undefined
           : MESSAGE_MENU_TRIGGER_CLASS}
@@ -311,11 +356,14 @@ export function MessageContextMenu({
           />
         )}
       </ContextMenu.Content>
-      {reword && (
-        <Suspense fallback={null}>
-          <RewordPopover target={reword} onClose={() => setReword(undefined)} />
-        </Suspense>
+      {eligible && !editingMessageId && row.kind === 'group' && (
+        <MessageRewordBubble
+          scope={rewordScope}
+          capture={captureReword}
+          open={setReword}
+        />
       )}
+      {popover}
     </ContextMenu>
   )
 }

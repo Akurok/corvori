@@ -1,4 +1,5 @@
 import type { NotificationItem } from '@/lib/chat/notification-ui'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import type { ConvexReactClient } from 'convex/react'
 import { type FunctionReference, getFunctionName } from 'convex/server'
 
@@ -238,6 +239,7 @@ export function expireRequests() {
 export function addActivity(
   taskRunId?: NotificationItem['taskRunId'],
   preview = 'Finished the regression tests',
+  page?: { _id: string; sessionId?: string; title: string },
 ) {
   addApproval()
   items = items.map((item, index) =>
@@ -245,6 +247,9 @@ export function addActivity(
       ? {
           ...item,
           kind: 'turn_completed',
+          sessionId: (page?.sessionId ?? item.sessionId) as Id<'sessions'>,
+          sessionTitle: page?.title ?? item.sessionTitle,
+          documentId: page?._id as Id<'documents'> | undefined,
           taskRunId,
           preview,
           approval: undefined,

@@ -9,6 +9,7 @@ type ToolIconName =
   | typeof ToolNames.LIST_TOOL_NAME
 
 const TOOL_ICONS: Record<ToolIconName, IconComponent> = {
+  [ToolNames.SEARCH_DOCUMENTS_TOOL_NAME]: BookOpenTextIcon,
   [ToolNames.SEARCH_MEMORIES_TOOL_NAME]: SearchIcon,
   [ToolNames.UPDATE_MEMORY_TOOL_NAME]: PencilIcon,
   [ToolNames.WRITE_FILE_TOOL_NAME]: PencilIcon,

@@ -13,3 +13,7 @@ export function taskPath(taskId: string) {
 export function isTasksPath(path: string) {
   return path === '/tasks' || path.startsWith('/tasks/')
 }
+
+export function isDocumentsPath(path: string) {
+  return path === '/documents' || path.startsWith('/documents/')
+}

@@ -3,6 +3,8 @@ import * as ToolNames from '@cv/core/tool-names'
 import type { Doc, Id } from '../_generated/dataModel'
 
 export type TaskToolInput = {
+  documentIds?: Id<'documents'>[]
+  capture?: boolean
   agent_name: string
   prompt: string
   title: string
@@ -126,6 +128,11 @@ export function taskInput(part: TaskToolPart): TaskToolInput | null {
   if (typeof typed.prompt !== 'string' || !typed.prompt.trim()) return null
   if (typeof typed.title !== 'string' || !typed.title.trim()) return null
   return {
+    ...(typed.agent_name.trim() === 'document' && Array.isArray(typed.document_ids)
+      && typed.document_ids.every(id => typeof id === 'string') && {
+      documentIds: typed.document_ids as Id<'documents'>[],
+      capture: typed.capture === true,
+    }),
     agent_name: typed.agent_name.trim(),
     prompt: typed.prompt,
     title: typed.title.trim(),

@@ -36,3 +36,16 @@ export function applyPenalties(
 
   return { ...result, ...penaltyFields }
 }
+
+/** Keep provider-filtered sampling options identical for chat and writing. */
+export function generationOptions(resolved: ProviderOptions, maxOutputTokens?: number) {
+  return {
+    maxOutputTokens,
+    providerOptions: resolved.providerOptions,
+    reasoning: resolved.reasoning,
+    temperature: resolved.temperature,
+    topP: resolved.topP,
+    frequencyPenalty: resolved.frequencyPenalty,
+    presencePenalty: resolved.presencePenalty,
+  }
+}

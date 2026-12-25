@@ -19,6 +19,7 @@ import { api } from '@cv/convex/_generated/api'
 import type { Id } from '@cv/convex/_generated/dataModel'
 import { DEFAULT_SETTINGS } from '@cv/convex/model/defaults'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { PanelTranscript } from './messages/message-list/panel-transcript'
 
 import { ChatAlert } from './chat-alert'
 import { SlowModeLabel } from './chat-countdowns'
@@ -49,6 +50,7 @@ import { ToolApprovalPicker } from './workspace/tool-approval-picker'
 const DOCK_HIDE_DISTANCE = 160
 
 type ChatSessionViewProps = {
+  panelFooter?: React.ReactNode
   dockWidth: string
   topPadding: number
   status: ReturnType<typeof useChatStatus>
@@ -73,7 +75,8 @@ type ChatSessionViewProps = {
 }
 
 export function ChatSessionView({
-  dockWidth,
+  panelFooter,
+  dockWidth: requestedWidth,
   topPadding,
   status,
   error,
@@ -91,6 +94,9 @@ export function ChatSessionView({
   onDismissError,
   fileIndex,
 }: ChatSessionViewProps) {
+  const panel = panelFooter !== undefined
+  const dockWidth = panel ? 'calc(100% - 1.5rem)' : requestedWidth
+  const panelRef = useRef<HTMLDivElement>(null)
   const activeSessionId = useActiveSessionId() as Id<'sessions'> | null
   const session = useActiveSession()
   const sessionId = session?._id ?? activeSessionId ?? undefined
@@ -172,7 +178,7 @@ export function ChatSessionView({
   const composerRef = useRef<ComposerHandle>(null)
 
   const {
-    isAtBottom,
+    isAtBottom: atWindowBottom,
     onScroll: onMessageListScroll,
     release: releaseSticky,
   } = useAtBottomSticky(
@@ -195,6 +201,7 @@ export function ChatSessionView({
     if (initialPositionSettled) onInitialPositionSettled?.()
   }, [initialPositionSettled, onInitialPositionSettled])
 
+  const isAtBottom = panel || atWindowBottom
   const handleInitialPositionSettled = useCallback(
     () => setInitialPositionSettled(true),
     [],
@@ -406,7 +413,8 @@ export function ChatSessionView({
       messageListRef={messageListRef}
       onPinToBottom={pinToBottom}
       onAbort={handleAbort}
-      onOpenSearch={openSearch}
+      scope={panel ? panelRef : undefined}
+      onOpenSearch={panel ? undefined : openSearch}
     >
       <MessageHighlightProvider sessionId={sessionId ?? null}>
         <MessageSeekProvider
@@ -414,6 +422,7 @@ export function ChatSessionView({
           sessionId={sessionId ?? null}
         >
           <ChatLayout
+            panelRef={panel ? panelRef : undefined}
             scrollbar
             onScrollbarNavigate={clearComposerReveal}
             bottomInset={keyboardInset}
@@ -422,25 +431,38 @@ export function ChatSessionView({
                 key={sessionId ?? 'none'}
                 onError={onDeleteError}
               >
-                <MessageList
-                  ref={messageListRef}
-                  className='mx-auto w-full flex-1'
-                  innerStyle={messageStyle}
-                  showBackgrounds={showBackgrounds}
-                  topPadding={topPadding}
-                  bottomPadding={bottomPadding}
-                  // The approval and composer reserve different amounts of space.
-                  extraBottomInset={review.request ? dockHeight : 0}
-                  header={hasPrompts && <ChatPrompts className='h-fit' />}
-                  isAtBottom={isAtBottom}
-                  onScrollChange={onMessageListScroll}
-                  onScrollSettle={releaseSticky}
-                  onInitialPositionSettled={handleInitialPositionSettled}
-                  onTranscriptNavigate={clearComposerReveal}
-                  restoreComposerFocus={restoreComposerFocus}
-                  shellFocusBlocked={isEditing || searchOpen || showInteractionPicker
-                    || hasContent}
-                />
+                {panel
+                  ? (
+                    <PanelTranscript
+                      showBackgrounds={showBackgrounds}
+                      innerStyle={messageStyle}
+                      editing={isEditing}
+                      toolbar={<ChatToolbar {...toolbar} />}
+                    >
+                      {panelFooter}
+                    </PanelTranscript>
+                  )
+                  : (
+                    <MessageList
+                      ref={messageListRef}
+                      className='mx-auto w-full flex-1'
+                      innerStyle={messageStyle}
+                      showBackgrounds={showBackgrounds}
+                      topPadding={topPadding}
+                      bottomPadding={bottomPadding}
+                      // The approval and composer reserve different amounts of space.
+                      extraBottomInset={review.request ? dockHeight : 0}
+                      header={hasPrompts && <ChatPrompts className='h-fit' />}
+                      isAtBottom={isAtBottom}
+                      onScrollChange={onMessageListScroll}
+                      onScrollSettle={releaseSticky}
+                      onInitialPositionSettled={handleInitialPositionSettled}
+                      onTranscriptNavigate={clearComposerReveal}
+                      restoreComposerFocus={restoreComposerFocus}
+                      shellFocusBlocked={isEditing || searchOpen || showInteractionPicker
+                        || hasContent}
+                    />
+                  )}
               </DeleteConfirmationProvider>
             )}
             dockHeader={(stackHeight, footerHeight) =>
@@ -535,6 +557,7 @@ export function ChatSessionView({
                   />
                 )}
                 <ChatComposer
+                  hideTokenWidget={panel}
                   onSubmit={handleSubmit}
                   allowAttachmentEmbedding={hasActiveAgent || linkedAgents.length > 0}
                   onTyping={notify}
@@ -578,7 +601,8 @@ export function ChatSessionView({
                   fileIndex={fileIndex}
                   passiveSend={passiveSend}
                   sendDisabled={sendDisabled}
-                  fileDropDisabled={isEditing || showInteractionPicker}
+                  documentSessionId={sessionId}
+                  fileDropDisabled={panel || isEditing || showInteractionPicker}
                   shellAvailable={canApproveTools}
                   draftKey={sessionId}
                   className={cn(
@@ -590,11 +614,13 @@ export function ChatSessionView({
               </ChatDock>
             }
           />
-          <HistorySearchDialog
-            key={sessionId ?? 'none'}
-            open={searchOpen}
-            onClose={closeSearch}
-          />
+          {!panel && (
+            <HistorySearchDialog
+              key={sessionId ?? 'none'}
+              open={searchOpen}
+              onClose={closeSearch}
+            />
+          )}
         </MessageSeekProvider>
       </MessageHighlightProvider>
     </ChatShortcutsProvider>

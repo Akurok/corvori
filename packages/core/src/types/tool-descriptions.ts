@@ -232,6 +232,8 @@ export const TOOL_DESCRIPTIONS = {
   [ToolNames.ASK_TOOL_NAME]: ask,
   [ToolNames.SLEEP_TOOL_NAME]: sleep,
   [ToolNames.YIELD_TOOL_NAME]: _yield,
+  [ToolNames.SEARCH_DOCUMENTS_TOOL_NAME]:
+    'Find accessible documents by title. Ask for clarification when ambiguous. Delegate document requests to the document role via task.',
   [ToolNames.TASK_TOOL_NAME]: task,
   [ToolNames.SEND_MESSAGE_TOOL_NAME]: sendMessage,
   [ToolNames.LIST_SKILLS_TOOL_NAME]: skills,

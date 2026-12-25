@@ -26,7 +26,8 @@ export async function createOrRotate(
   ctx: AuthMutationCtx,
   { sessionId }: { sessionId: Id<'sessions'> },
 ) {
-  await requireOwner(ctx, sessionId, ctx.userId)
+  const { session } = await requireOwner(ctx, sessionId, ctx.userId)
+  if (session.documentId || session.documentTargets) error('Use document sharing', 403)
 
   const existing = await ctx.db
     .query('sessionShares')

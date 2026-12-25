@@ -31,6 +31,8 @@ const XmlTagsFixture = lazy(() =>
   })),
 )
 
+const WorkspaceFixture = lazy(() => import('./documents-workspace'))
+const DocumentsFixture = lazy(() => import('./documents-fixture'))
 const NotesFixture = lazy(() =>
   import('./notes-fixture').then((module) => ({
     default: module.NotesFixture,
@@ -259,6 +261,10 @@ const fixture =
     <Suspense fallback={<p>Loading appearance…</p>}>
       <AppearanceFixture />
     </Suspense>
+  ) : fixtureName === 'documents-workspace' ? (
+    <Suspense><WorkspaceFixture /></Suspense>
+  ) : fixtureName === 'documents' ? (
+    <Suspense><DocumentsFixture /></Suspense>
   ) : fixtureName === 'notes' ? (
     <Suspense fallback={<p>Loading notes…</p>}>
       <NotesFixture />

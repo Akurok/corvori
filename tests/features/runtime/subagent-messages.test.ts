@@ -3,7 +3,10 @@ import { isSubagentReportPart } from '@cv/convex/lib/subagent'
 import { approveTool } from '@cv/convex/model/chat/approvals'
 import { autoCompact } from '@cv/convex/model/chat/scheduling'
 import { sendMessage } from '@cv/convex/model/chat/send'
+import { create, update as updatePage } from '@cv/convex/model/documents/pages'
+import { getAccess } from '@cv/convex/model/session/memberships'
 import { update } from '@cv/convex/model/session/sessionSettings'
+import { remove } from '@cv/convex/model/session/sessionTeardown'
 import { _claim } from '@cv/convex/model/stream/lifecycleClaims'
 import { _continue } from '@cv/convex/model/stream/lifecycleProgress'
 import { _complete, _fail } from '@cv/convex/model/stream/lifecycleTerminal'
@@ -77,6 +80,30 @@ async function fixture() {
   }
   return { ctx, rows, main, claim, dispatch, active, reports }
 }
+
+test('document follow-ups require continuing access to every target', async () => {
+  const f = await fixture()
+  f.rows('agents')[0].tools = ['task', 'search_documents']
+  const first = await create(f.ctx, 'Notes')
+  const second = await create(f.ctx, 'Appendix')
+  const input = {
+    ...taskPart().input,
+    agent_name: 'document',
+    document_ids: [first, second],
+  }
+  const [started] = await f.dispatch(taskPart({ input }))
+  expect(started.state).toBe('output-available')
+  const id = started.subagentSessionId
+  expect(await getAccess(f.ctx, id, f.ctx.userId)).toBeTruthy()
+  expect((await f.dispatch(instruction()))[0].state).toBe('output-available')
+
+  await updatePage(f.ctx, { documentId: second, archived: true })
+  expect(await getAccess(f.ctx, id, f.ctx.userId)).toBeNull()
+  expect((await f.dispatch(instruction()))[0].state).toBe('output-error')
+  expect(await getAccess(f.ctx, parent, f.ctx.userId)).toBeTruthy()
+  await remove(f.ctx, { sessionId: parent })
+  expect(await f.ctx.db.get(id)).toBeNull()
+})
 
 test('assigns permanent sibling names and rejects missing or blank names', async () => {
   const f = await fixture()

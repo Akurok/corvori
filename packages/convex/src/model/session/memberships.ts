@@ -1,6 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel'
 import type { MutationCtx, QueryCtx } from '../../_generated/server'
 import { error } from '../../errors'
+import { requirePage } from '../documents/access'
 import { expireStream } from '../stream/expiry'
 import { getSessionWithWorkspace } from './folderContext'
 
@@ -12,12 +13,14 @@ type NewUserSession = Omit<Doc<'userSessions'>, '_id' | '_creationTime'>
 export async function grantMembership(
   ctx: MutationCtx,
   fields: NewUserSession,
+  documentTargets?: Id<'documents'>[],
 ) {
   const id = await ctx.db.insert('userSessions', fields)
   await ctx.db.insert('sessionMembers', {
     sessionId: fields.sessionId,
     userId: fields.userId,
     role: fields.role,
+    documentTargets,
   })
   return id
 }
@@ -56,6 +59,17 @@ export async function getMembership(
     .unique()
 }
 
+async function canReadTargets(
+  ctx: QueryCtx,
+  userId: Id<'users'>,
+  targets: Id<'documents'>[],
+) {
+  for (const id of targets) {
+    if (!await requirePage(ctx, id, userId).catch(() => null)) return false
+  }
+  return true
+}
+
 /**
  * Checks session access without reading `sessions`, ancestor folders, or
  * hot `userSessions` activity fields when a cold `sessionMembers` row exists.
@@ -66,6 +80,9 @@ export async function getAccess(
   userId: Id<'users'>,
 ): Promise<SessionAccess | null> {
   const access = await getColdAccess(ctx, sessionId, userId)
+  if (
+    access?.documentTargets && !await canReadTargets(ctx, userId, access.documentTargets)
+  ) return null
   if (access) return access
   return getMembership(ctx, sessionId, userId)
 }
@@ -120,6 +137,13 @@ export async function getMember(
     getMembership(ctx, sessionId, userId),
   ])
   if (!session || !membership) return null
+  if (session.documentId) {
+    const page = await requirePage(ctx, session.documentId, userId).catch(() => null)
+    if (page?.sessionId !== sessionId) return null
+  }
+  if (
+    session.documentTargets && !await canReadTargets(ctx, userId, session.documentTargets)
+  ) return null
   return { session, membership }
 }
 

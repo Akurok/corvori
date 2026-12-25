@@ -30,6 +30,9 @@ function serializeBlock(manager: MarkdownManager, node: Node): string {
 /** Preserves explicit blank lines and separates other blocks as Markdown. */
 function renderDocument(editor: Editor, content: Fragment): string {
   const manager = editor.markdown!
+  if (manager.instance.defaults.breaks) {
+    return manager.serialize(asDocument(editor, content).toJSON())
+  }
   let markdown = ''
   let previous: Node | undefined
   let proseStart = 0

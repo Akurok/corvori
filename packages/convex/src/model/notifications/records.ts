@@ -3,6 +3,7 @@ import type { AskToolInput } from '@cv/core/types'
 import { isPendingAskPart } from '@cv/core/utils/ask'
 import { limitMarkdownPreview } from '@cv/core/utils/markdown-preview'
 import { isReviewableToolApproval } from '@cv/core/utils/tool-parts'
+import { availableConversationPage } from '../documents/access'
 
 import { internal } from '../../_generated/api'
 import type { Doc, Id } from '../../_generated/dataModel'
@@ -208,16 +209,18 @@ async function fanOut(
     sessionTitle?: string
   },
 ) {
-  const sessionTitle = options?.sessionTitle
-    ?? (await resolveSessionTitle(ctx, event.sessionId))
-  if (sessionTitle === null) return
-
+  const session = await ctx.db.get(event.sessionId)
+  if (!session) return
   const members = options?.members
     ?? (await ctx.db
       .query('userSessions')
       .withIndex('by_sessionId', (q) => q.eq('sessionId', event.sessionId))
       .collect())
 
+  const page = await availableConversationPage(ctx, session, members.map(m => m.userId))
+  if (session.documentId && !page) return
+  const sessionTitle = page?.title || options?.sessionTitle || session.title
+    || session.firstMessagePreview || 'New chat'
   const recipients = members.filter(
     (member) => member.userId !== options?.excludedUserId,
   )
@@ -230,6 +233,7 @@ async function fanOut(
     await insertUnreadNotification(ctx, {
       recipientId: member.userId,
       sessionId: event.sessionId,
+      documentId: page?._id,
       kind: event.kind,
       sessionTitle,
       actorName: event.actorName,
@@ -248,15 +252,6 @@ async function fanOut(
     return
   }
   await Promise.all(recipients.map(deliver))
-}
-
-async function resolveSessionTitle(
-  ctx: MutationCtx,
-  sessionId: Id<'sessions'>,
-) {
-  const session = await ctx.db.get(sessionId)
-  if (!session) return null
-  return session.title || session.firstMessagePreview || 'New chat'
 }
 
 type TaskNotice =

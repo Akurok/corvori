@@ -1,8 +1,8 @@
 'use node'
 
-import { initialContextWindow } from '@cv/core/discovered-model'
 import { MAX_PROMPT_CONTENT_CHARS } from '@cv/core/limits'
 import { MAX_REWORD_SELECTION_CHARS, resolveRewordContext, type RewordContext } from '@cv/core/reword'
+import { completeWriting, writingBudget } from './completion'
 
 import { internal } from '../../_generated/api'
 import type { ActionCtx } from '../../_generated/server'
@@ -44,12 +44,17 @@ export async function reword(ctx: ActionCtx, args: RewordArgs): Promise<string> 
     context,
   })
   const prompt = JSON.stringify({ instructions, selection })
-  const model = resolved.credentials.model
-  const window = initialContextWindow(model)
-  const maxOutputTokens = Math.max(1,
-    Math.min(model?.outputTokens || 4096, Math.floor(window / 2)))
-  const input = await addContext(ctx, resolved, context, prompt, window - maxOutputTokens)
-  return completeRewrite(args, resolved, input, maxOutputTokens)
+  const { inputLimit, maxOutputTokens } = writingBudget(resolved.credentials.model)
+  const input = await addContext(ctx, resolved, context, prompt, inputLimit)
+  return completeWriting({
+    modelId: args.modelId,
+    effort: resolved.effort,
+    credentials: resolved.credentials,
+    cacheId: `reword:${args.messageId}`,
+    system: SYSTEM_PROMPT,
+    prompt: input,
+    maxOutputTokens,
+  })
 }
 
 async function addContext(
@@ -78,36 +83,4 @@ async function addContext(
     + (earlier ? EARLIER_HEADER + earlier : '')
     + fullMessage
     + (later ? LATER_HEADER + later : '')
-}
-
-async function completeRewrite(
-  args: RewordArgs,
-  resolved: RewordRead,
-  prompt: string,
-  maxOutputTokens: number,
-) {
-  let text: string
-  const { completeText } = await import('../provider/completeText')
-  try {
-    const result = await completeText({
-      modelId: args.modelId,
-      effort: resolved.effort,
-      credentials: resolved.credentials,
-      cacheId: `reword:${args.messageId}`,
-      system: SYSTEM_PROMPT,
-      prompt,
-      maxOutputTokens,
-    })
-    text = (await result.text).trim()
-    if (await result.finishReason === 'length') {
-      error('The rewrite reached the model output limit. Try a shorter selection.', 413)
-    }
-  } catch (cause) {
-    // Preserve user-facing limits and configuration errors from Convex.
-    const { ConvexError } = await import('convex/values')
-    if (cause instanceof ConvexError) throw cause
-    error('Could not generate a rewrite with the selected model', 502)
-  }
-  if (!text) error('The model returned an empty rewrite', 502)
-  return text
 }

@@ -24,6 +24,7 @@ export const toolManifestValidator = v.object({
   names: v.array(v.string()),
   hasAgentHome: v.optional(v.boolean()),
   taskRoster: v.optional(v.string()),
+  documentDelegation: v.optional(v.boolean()),
   shell: v.optional(v.string()),
   mcp: v.optional(v.array(mcpManifestEntryValidator)),
 })

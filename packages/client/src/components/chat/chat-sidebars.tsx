@@ -1,9 +1,9 @@
 import { BouncyButton, FadingGradient, Pill, QuickTooltip, RippleButton, type RippleButtonProps, Sidebar, Tooltip, useSidebar } from '@/components/ui'
-import { CalendarClockIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from '@/components/ui/icons'
+import { CalendarClockIcon, FileTextIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from '@/components/ui/icons'
 import { useAccountId } from '@/hooks/account-scope'
 import { SessionStoreProvider, useActiveSession } from '@/hooks/chat'
 import { useNewSession } from '@/hooks/chat/new-session'
-import { isTasksPath } from '@/lib/chat/paths'
+import { isDocumentsPath, isTasksPath } from '@/lib/chat/paths'
 import { desktopPlatform } from '@/lib/desktop-titlebar'
 import { getSidebarState, setSidebarState, type SidebarSide } from '@/lib/ui-settings'
 import { cn } from '@/lib/utils'
@@ -26,6 +26,7 @@ export function ChatSidebars({
   className,
   ...props
 }: ChatSidebarProps) {
+  const [path] = useLocation()
   return (
     <Sidebar.Shell className={className} {...props}>
       <LeftSidebar />
@@ -33,7 +34,7 @@ export function ChatSidebars({
         {desktopPlatform && <WindowTitle />}
         {children}
       </main>
-      <RightSidebar />
+      {!isDocumentsPath(path) && <RightSidebar />}
     </Sidebar.Shell>
   )
 }
@@ -41,7 +42,7 @@ export function ChatSidebars({
 function WindowTitle() {
   const session = useActiveSession()
   const [path] = useLocation()
-  const title = isTasksPath(path)
+  const title = isDocumentsPath(path) ? 'Documents' : isTasksPath(path)
     ? 'Tasks'
     : session?.title || session?.firstMessagePreview || ''
 
@@ -98,29 +99,36 @@ function ChatSidebar({
   )
 }
 
-function TasksButton({ onClick, className, ...props }: RippleButtonProps) {
+type WorkspaceButtonProps = RippleButtonProps & { workspace: 'Tasks' | 'Documents' }
+
+function WorkspaceButton(
+  { workspace, onClick, className, ...props }: WorkspaceButtonProps,
+) {
+  const documents = workspace === 'Documents'
+  const isActive = documents ? isDocumentsPath : isTasksPath
+  const Icon = documents ? FileTextIcon : CalendarClockIcon
   const { isMobile, close } = useSidebar()
   const [path, navigate] = useLocation()
 
   return (
     <RippleButton
       {...props}
-      aria-label='Tasks'
+      aria-label={workspace}
       variant='stealth'
       size='icon'
       className={cn(
         'text-muted-foreground hover:text-foreground rounded-full',
-        isTasksPath(path) && 'bg-m3-surface-container-high text-foreground',
+        isActive(path) && 'bg-m3-surface-container-high text-foreground',
         className,
       )}
       onClick={(event) => {
         onClick?.(event)
         if (event.defaultPrevented) return
-        navigate('/tasks')
+        navigate(documents ? '/documents' : '/tasks')
         if (isMobile) close()
       }}
     >
-      <CalendarClockIcon />
+      <Icon />
     </RippleButton>
   )
 }
@@ -146,8 +154,11 @@ const LeftSidebar = memo(function LeftSidebar() {
           <Sidebar.Footer className='items-center'>
             <Tooltip.Provider delay={200}>
               <UpdateButton side='right' />
+              <QuickTooltip text='Documents' side='right'>
+                <WorkspaceButton workspace='Documents' />
+              </QuickTooltip>
               <QuickTooltip text='Tasks' side='right'>
-                <TasksButton />
+                <WorkspaceButton workspace='Tasks' />
               </QuickTooltip>
               <QuickTooltip text='Agents' side='right'>
                 <ManageAgentsButton />
@@ -177,8 +188,11 @@ const LeftSidebar = memo(function LeftSidebar() {
               <QuickTooltip text='Agents' side='top'>
                 <ManageAgentsButton />
               </QuickTooltip>
+              <QuickTooltip text='Documents' side='top'>
+                <WorkspaceButton workspace='Documents' />
+              </QuickTooltip>
               <QuickTooltip text='Tasks' side='top'>
-                <TasksButton />
+                <WorkspaceButton workspace='Tasks' />
               </QuickTooltip>
               <UpdateButton side='top' className='ml-auto' />
             </Tooltip.Provider>

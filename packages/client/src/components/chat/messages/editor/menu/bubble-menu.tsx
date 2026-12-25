@@ -1,16 +1,19 @@
-import { useOpenScriptManager } from '@/hooks/chat/script-manager'
-import { cn, isTouchDevice } from '@/lib/utils'
-import type { Editor } from '@tiptap/react'
 import { PencilIcon } from '@/components/ui/icons'
+import { useOpenScriptManager } from '@/hooks/chat/script-manager'
+import { isTouchDevice } from '@/lib/utils'
+import { MAX_REWORD_SELECTION_CHARS } from '@cv/core/reword'
+import type { Editor } from '@tiptap/react'
 import { AnimatePresence } from 'motion/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { DraftReword, RewordButton } from '../../reword/bubble'
 
 import { useMessage } from '../../message-context'
 import { applyScript } from '../apply-script'
 import { useMessageEdit } from '../message-edit-context'
 import { MenuButton } from './menu-button'
 import { ScriptToolbarContent } from './script-toolbar'
+import { SelectionBubble } from './selection-bubble'
 
 type SelectionState = {
   text: string
@@ -21,26 +24,29 @@ type SelectionState = {
 const SELECTION_DEBOUNCE_MS = 100
 const TOUCH_SELECTION_DEBOUNCE_MS = 200
 const TOUCH_SELECTION_DELAY_MS = 200
-const TOOLBAR_HEIGHT = 40
-const TOOLBAR_GAP = 8
-const VIEWPORT_PADDING = 8
 
 export function BubbleMenu({
   children,
   editor,
+  onReword,
+  extraActions,
+  disabled = false,
 }: {
   children: React.ReactNode
   editor?: Editor
+  onReword?: (editor: Editor) => void
+  extraActions?: React.ReactNode
+  disabled?: boolean
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const bubbleMenuRef = useRef<HTMLDivElement>(null)
   const [selection, setSelection] = useState<SelectionState | null>(null)
   const scriptsPopoverOpenRef = useRef(false)
-  const restorePointerEventsTimerRef = useRef<ReturnType<
-    typeof setTimeout
-  > | null>(null)
+  const restorePointerEventsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [menuInteractive, setMenuInteractive] = useState(true)
   const [menuVisible, setMenuVisible] = useState(true)
+  const draftReword = useContext(DraftReword)
+  const rewrite = onReword ?? draftReword
   const editCtx = useMessageEdit()
   const msgCtx = useMessage()
   const openScriptManager = useOpenScriptManager()
@@ -109,12 +115,18 @@ export function BubbleMenu({
           }
 
           const rect = selectionRect(clamped)
-          if (!rect) {
+          if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) {
             setSelection(null)
             setMenuVisible(false)
             return
           }
 
+          // A live editor already owns the range. Only a viewer needs text matching.
+          if (editor) {
+            setSelection({ text, rect, occurrenceIndex: 0 })
+            setMenuVisible(true)
+            return
+          }
           const normalize = (s: string) =>
             s
               .replace(/\s+/g, '')
@@ -156,10 +168,24 @@ export function BubbleMenu({
     function onScroll(event: Event) {
       // Scrolling inside the menu itself must not dismiss the selection
       if (bubbleMenuRef.current?.contains(event.target as Node)) return
-      clearTimeout(debounceTimer)
+      const target = event.target
+      const container = containerRef.current
+      if (
+        target instanceof Element && container
+        && !target.contains(container) && !container.contains(target)
+      ) return
+      // An editor can scroll the range into view before selectionchange settles.
+      if (!editor) clearTimeout(debounceTimer)
       if (!scriptsPopoverOpenRef.current) setSelection(null)
     }
 
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || scriptsPopoverOpenRef.current) return
+      clearTimeout(debounceTimer)
+      setSelection(null)
+    }
+
+    document.addEventListener('keydown', onKeyDown)
     document.addEventListener('selectionchange', onSelectionChange)
     document.addEventListener('touchstart', onTouchStart, {
       passive: true,
@@ -175,13 +201,14 @@ export function BubbleMenu({
       if (restorePointerEventsTimerRef.current) {
         clearTimeout(restorePointerEventsTimerRef.current)
       }
+      document.removeEventListener('keydown', onKeyDown)
       document.removeEventListener('selectionchange', onSelectionChange)
       document.removeEventListener('touchstart', onTouchStart, {
         capture: true,
       })
       window.removeEventListener('scroll', onScroll, { capture: true })
     }
-  }, [])
+  }, [editor])
 
   function handleEdit(onEditorReady?: (editor: Editor) => void) {
     if (!selection || !editCtx || !msgCtx) return
@@ -209,12 +236,12 @@ export function BubbleMenu({
     ? (action) => action(editor)
     : handleEdit
 
-  const actions: React.ReactNode[] = []
+  const actions: React.ReactNode[] = extraActions ? [extraActions] : []
   if (!editor) {
     actions.push(
       <MenuButton
-        key="edit"
-        tooltip="Edit"
+        key='edit'
+        tooltip='Edit'
         onMouseDown={(e) => {
           e.preventDefault()
           handleEdit()
@@ -225,192 +252,40 @@ export function BubbleMenu({
     )
   }
   return (
-    <div data-slot="bubble-menu-wrapper" ref={containerRef}>
+    <div data-slot='bubble-menu-wrapper' ref={containerRef}>
       {children}
-      {typeof document !== 'undefined' &&
-        createPortal(
+      {typeof document !== 'undefined'
+        && createPortal(
           <AnimatePresence>
-            {selection && menuVisible && (
-              <BubbleMenuContent
+            {!disabled && selection && menuVisible && (
+              <SelectionBubble
                 ref={bubbleMenuRef}
-                key="viewer-bubble"
+                key='viewer-bubble'
                 rect={selection.rect}
-                onScript={onScript}
-                onEditorAction={onEditorAction}
-                onScriptsPopoverOpenChange={(open) => {
-                  scriptsPopoverOpenRef.current = open
-                }}
-                onManageScripts={handleManageScripts}
                 interactive={menuInteractive}
-                actions={actions}
-              />
+              >
+                <ScriptToolbarContent
+                  preventMouseDefault
+                  popoverSide={isTouchDevice() ? 'bottom' : 'top'}
+                  leading={editor && rewrite
+                      && selection.text.length <= MAX_REWORD_SELECTION_CHARS
+                    ? <RewordButton onClick={() => rewrite(editor)} />
+                    : undefined}
+                  onScript={onScript}
+                  onAction={onEditorAction}
+                  onScriptsPopoverOpenChange={(open) => {
+                    scriptsPopoverOpenRef.current = open
+                  }}
+                  onManageScripts={handleManageScripts}
+                  actions={actions}
+                />
+              </SelectionBubble>
             )}
           </AnimatePresence>,
           document.body,
         )}
     </div>
   )
-}
-
-type BubbleMenuContentProps = React.ComponentProps<'div'> & {
-  rect: DOMRect
-  onScript: (code: string) => void
-  onEditorAction: (action: (editor: Editor) => void) => void
-  onScriptsPopoverOpenChange: (open: boolean) => void
-  onManageScripts: () => void
-  interactive: boolean
-  actions: React.ReactNode[]
-}
-
-function BubbleMenuContent({
-  rect,
-  onScript,
-  onEditorAction,
-  onScriptsPopoverOpenChange,
-  onManageScripts,
-  interactive,
-  actions,
-  className,
-  style,
-  ...props
-}: BubbleMenuContentProps) {
-  const menuRef = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState({ width: 0, height: TOOLBAR_HEIGHT })
-  const viewport = getViewportBounds()
-
-  useLayoutEffect(() => {
-    const menu = menuRef.current
-    if (!menu) return
-
-    function updateSize() {
-      const next = menu!.getBoundingClientRect()
-      setSize({ width: next.width, height: next.height })
-    }
-
-    updateSize()
-
-    const observer = new ResizeObserver(updateSize)
-    observer.observe(menu)
-    return () => observer.disconnect()
-  }, [])
-
-  const showBelow =
-    rect.bottom + size.height + TOOLBAR_GAP + VIEWPORT_PADDING <=
-    viewport.bottom
-
-  const floatingTop = showBelow
-    ? rect.bottom + TOOLBAR_GAP
-    : Math.max(VIEWPORT_PADDING, rect.top - size.height - TOOLBAR_GAP)
-
-  const touch = isTouchDevice()
-  // On touch the toolbar is pinned to the top below the navbars
-  const touchTop = Math.max(
-    getMobileNavBottom() + TOOLBAR_GAP,
-    viewport.top + VIEWPORT_PADDING,
-  )
-  const top = touch ? touchTop : floatingTop
-
-  const centeredX = touch
-    ? viewport.left + viewport.width / 2
-    : rect.left + rect.width / 2
-
-  const minLeft = viewport.left + VIEWPORT_PADDING
-
-  const maxLeft =
-    viewport.left +
-    viewport.width -
-    VIEWPORT_PADDING -
-    Math.min(size.width, viewport.width - VIEWPORT_PADDING * 2)
-
-  const left = clamp(centeredX - size.width / 2, minLeft, maxLeft)
-
-  const maxWidth = Math.max(0, viewport.width - VIEWPORT_PADDING * 2)
-
-  return (
-    <div
-      ref={mergeRefs(menuRef, props.ref)}
-      style={{
-        position: 'fixed',
-        top,
-        left,
-        width: 'max-content',
-        maxWidth,
-        pointerEvents: 'none',
-        zIndex: 50,
-        ...style,
-      }}
-      className={cn(
-        interactive
-          ? '[&_button]:pointer-events-auto'
-          : '[&_button]:pointer-events-none',
-        className,
-      )}
-      {...withoutRef(props)}
-    >
-      <ScriptToolbarContent
-        onScript={onScript}
-        onAction={onEditorAction}
-        preventMouseDefault
-        onScriptsPopoverOpenChange={onScriptsPopoverOpenChange}
-        onManageScripts={onManageScripts}
-        actions={actions}
-        popoverSide={touch ? 'bottom' : 'top'}
-      />
-    </div>
-  )
-}
-
-function clamp(value: number, min: number, max: number) {
-  if (max < min) return min
-  return Math.min(Math.max(value, min), max)
-}
-
-/** Bottom edge of the floating mobile nav pills, or 0 when none are mounted. */
-function getMobileNavBottom(): number {
-  let bottom = 0
-  for (const el of document.querySelectorAll(
-    '[data-slot="mobile-nav-toggle"]',
-  )) {
-    const rect = el.getBoundingClientRect()
-    if (rect.height > 0) bottom = Math.max(bottom, rect.bottom)
-  }
-  return bottom
-}
-
-function getViewportBounds() {
-  const visualViewport = window.visualViewport
-  const left = visualViewport?.offsetLeft ?? 0
-  const top = visualViewport?.offsetTop ?? 0
-  const width = visualViewport?.width ?? window.innerWidth
-  const height = visualViewport?.height ?? window.innerHeight
-
-  return {
-    bottom: top + height,
-    height,
-    left,
-    top,
-    width,
-  }
-}
-
-function mergeRefs<T>(
-  ...refs: Array<React.Ref<T> | undefined>
-): React.RefCallback<T> {
-  return (value) => {
-    for (const ref of refs) {
-      if (!ref) continue
-      if (typeof ref === 'function') {
-        ref(value)
-      } else {
-        ref.current = value
-      }
-    }
-  }
-}
-
-function withoutRef<T extends { ref?: React.Ref<unknown> }>(props: T) {
-  const { ref: _ref, ...rest } = props
-  return rest
 }
 
 function selectionRect(range: Range): DOMRect | null {

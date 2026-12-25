@@ -1,19 +1,24 @@
 import { pasteFromClipboard, writeClipboardText } from '@/lib/clipboard'
 import { toast } from '@/lib/notifications'
+import type { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
+
+export async function copyEditorSlice(editor: Editor, slice: Slice) {
+  editor.view.focus()
+  const { dom, text } = editor.view.serializeForClipboard(slice)
+  try {
+    await writeClipboardText(text, dom.innerHTML)
+    return true
+  } catch {
+    toast.error('Could not copy to the clipboard')
+    return false
+  }
+}
 
 export async function copyEditorSelection(editor: Editor, cut: boolean) {
   const { doc, selection } = editor.state
   if (selection.empty) return
-
-  editor.view.focus()
-  const { dom, text } = editor.view.serializeForClipboard(selection.content())
-  try {
-    await writeClipboardText(text, dom.innerHTML)
-  } catch {
-    toast.error('Could not copy to the clipboard')
-    return
-  }
+  if (!await copyEditorSlice(editor, selection.content())) return
 
   if (cut && !editor.isDestroyed && editor.state.doc === doc) {
     if (editor.state.selection.eq(selection)) editor.commands.deleteSelection()

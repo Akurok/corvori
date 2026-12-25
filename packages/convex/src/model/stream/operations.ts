@@ -12,6 +12,7 @@ import { buildExtraInstructions, buildPromptMessages, buildSystemPrompt, mergePr
 import type { ToolManifest } from '../tool/manifest'
 import type { ToolReplay } from '../tool/sessionTools'
 import type { ClipEmbedding } from './attachmentHistory'
+import { documentPrompt } from './documentContext'
 import { buildProviderHistory } from './history'
 import type { StreamContext } from './types'
 
@@ -103,10 +104,11 @@ export async function buildProviderPrefix(
     clips,
   }: PrefixOptions,
 ) {
-  const { systemPrompt, remainingPrompts } = buildSystemPrompt(
+  const { systemPrompt: system, remainingPrompts } = buildSystemPrompt(
     prompts,
     (value) => value,
   )
+  const systemPrompt = documentPrompt(system, data.activeDocument)
   const messages = await buildProviderHistory(ctx, data, remainingPrompts, {
     clips,
     toolNames,

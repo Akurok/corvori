@@ -81,6 +81,7 @@ export type ChatComposerProps = Omit<InputGroupProps, 'onSubmit'> & {
   /** Imperative handle for focusing the composer. */
   inputRef?: React.Ref<ComposerHandle>
   focusOnMount?: boolean
+  documentSessionId?: string
   /** Workspace file index enabling `@path/to/file` mention autocomplete. */
   fileIndex?: WorkspaceFileIndex
   /** Whether agent invocation should be non-automatic. */
@@ -119,6 +120,7 @@ export function ChatComposer({
   onContentChange,
   onTyping,
   inputRef,
+  documentSessionId,
   focusOnMount = true,
   fileIndex,
   passiveSend = false,
@@ -269,7 +271,10 @@ export function ChatComposer({
   const mentions = useComposerMentions({
     activeMention,
     editorRef,
-    enabled: Boolean(fileIndex?.enabled) && !isCommandMode,
+    enabled: (Boolean(fileIndex?.enabled)
+      || Boolean(documentSessionId))
+      && !isCommandMode,
+    documentSessionId,
     fileIndex,
     resetKey: draftKey,
   })
@@ -487,7 +492,7 @@ export function ChatComposer({
 
   const placeholder = (activeAgentName
     ? `Send a message to ${truncate(activeAgentName, PLACEHOLDER_NAME_MAX)}`
-    : 'Send a message') + (compact ? '' : ' (or type / for commands)')
+    : 'Send a message') + (compact || !onRunCommand ? '' : ' (or type / for commands)')
 
   const shellHint = shellBlocked
     ? attachments.fileParts.length > 0

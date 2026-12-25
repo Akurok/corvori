@@ -8,6 +8,7 @@ import { ChatShortcutsContext } from './chat-shortcuts-context'
 
 export type ChatShortcutsProviderProps = {
   children: React.ReactNode
+  scope?: React.RefObject<HTMLElement | null>
   messageListRef: React.RefObject<MessageListHandle | null>
   onPinToBottom?: () => void
   onAbort?: () => void
@@ -25,6 +26,7 @@ function isEditableTarget(node: EventTarget | null): boolean {
 
 export function ChatShortcutsProvider({
   children,
+  scope,
   messageListRef,
   onPinToBottom,
   onAbort,
@@ -83,6 +85,7 @@ export function ChatShortcutsProvider({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (scope && !scope.current?.contains(e.target as Node)) return
       const { status, editingMessageId, cancelAfterQuoteRemoval, onAbort, onOpenSearch } = latestRef.current // prettier-ignore
 
       if (
@@ -135,7 +138,7 @@ export function ChatShortcutsProvider({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [abort, messageListRef, onPinToBottom])
+  }, [abort, messageListRef, onPinToBottom, scope])
 
   const value = useMemo(
     () => ({ editLatestUserMessage }),

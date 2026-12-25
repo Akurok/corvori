@@ -5,8 +5,15 @@ import { authHandler, oidcDiscoveryHandler } from './model/auth/http'
 import { avatarUploadHandler } from './model/avatars/http'
 import { termStreamHandler } from './model/shell/streamHttp'
 
+import { mediaHandler } from './model/documents/http'
+
 const http = httpRouter()
 // Wrap imported handlers in http.ts so Convex's analyzer resolves their source map to http.js.
+const media = httpAction((ctx, req) => mediaHandler(ctx, req))
+for (const method of ['GET', 'POST', 'OPTIONS'] as const) {
+  http.route({ path: '/io/document', method, handler: media })
+}
+
 const auth = httpAction((ctx, req) => authHandler(ctx, req))
 const oidcDiscovery = httpAction((ctx, req) => oidcDiscoveryHandler(ctx, req))
 const avatarUpload = httpAction((ctx, req) => avatarUploadHandler(ctx, req))

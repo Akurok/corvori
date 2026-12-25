@@ -22,6 +22,7 @@ export type NotificationWorkerAction = {
   notificationId: string
   sessionId?: string
   taskRunId?: string
+  documentId?: string
   requestId?: string
   approvalTarget?: NotificationApprovalTarget
 }
@@ -35,11 +36,16 @@ export function notificationPath(
   sessionId: string,
   taskRunId?: string,
   approval?: NotificationApprovalTarget,
+  documentId?: string,
 ) {
   if (approval) {
     const params = new URLSearchParams({ id: approval.sessionId })
     params.set(APPROVAL_REVIEW_PARAM, approval.key)
     return '/?' + params
+  }
+  if (documentId) {
+    return '/documents/' + encodeURIComponent(documentId) + '?agent='
+      + encodeURIComponent(sessionId)
   }
   return taskRunId
     ? taskRunPath(taskRunId)

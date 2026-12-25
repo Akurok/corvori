@@ -23,6 +23,13 @@ type EditorContextMenuProps = {
   onCancel?: () => void
 }
 
+/** Keep the browser from selecting a word before the editor resolves the click. */
+export function preserveEditorSelection(event: React.MouseEvent) {
+  if (event.shiftKey) return
+  const controlClick = event.ctrlKey && /mac/i.test(navigator.platform)
+  if (event.button === 2 || controlClick) event.preventDefault()
+}
+
 export function EditorContextMenu({
   editor,
   children,
@@ -45,7 +52,7 @@ export function EditorContextMenu({
         )
       }}
     >
-      <ContextMenu.Trigger>
+      <ContextMenu.Trigger onMouseDown={preserveEditorSelection}>
         <div
           data-slot="editor-container"
           onKeyDown={(event) => {
@@ -65,26 +72,47 @@ export function EditorContextMenu({
 }
 
 function EditorMenuItems({ editor }: { editor: Editor }) {
-  const noSelection = editor.state.selection.empty
-
   return (
     <>
       <ScriptMenuItems editor={editor} />
       <ContextMenu.Separator />
-      <ContextMenu.Item
-        disabled={noSelection}
-        onSelect={() => void copyEditorSelection(editor, true)}
-      >
-        <ScissorsIcon />
-        Cut
-      </ContextMenu.Item>
-      <ContextMenu.Item
-        disabled={noSelection}
-        onSelect={() => void copyEditorSelection(editor, false)}
-      >
-        <CopyIcon />
-        Copy
-      </ContextMenu.Item>
+      <EditorClipboardItems editor={editor} />
+    </>
+  )
+}
+
+type ClipboardProps = {
+  editor: Editor
+  onSelectAll?: () => void
+  emptySelection?: React.ReactNode
+}
+
+export function EditorClipboardItems({
+  editor,
+  onSelectAll,
+  emptySelection,
+}: ClipboardProps) {
+  const noSelection = editor.state.selection.empty
+  return (
+    <>
+      {noSelection && emptySelection ? emptySelection : (
+        <>
+          <ContextMenu.Item
+            disabled={noSelection}
+            onSelect={() => void copyEditorSelection(editor, true)}
+          >
+            <ScissorsIcon />
+            Cut
+          </ContextMenu.Item>
+          <ContextMenu.Item
+            disabled={noSelection}
+            onSelect={() => void copyEditorSelection(editor, false)}
+          >
+            <CopyIcon />
+            Copy
+          </ContextMenu.Item>
+        </>
+      )}
       <ContextMenu.Item onSelect={() => void pasteIntoEditor(editor)}>
         <ClipboardPasteIcon />
         Paste
@@ -92,7 +120,8 @@ function EditorMenuItems({ editor }: { editor: Editor }) {
       <ContextMenu.Item
         onSelect={() => {
           editor.view.focus()
-          editor.commands.selectAll()
+          if (onSelectAll) onSelectAll()
+          else editor.commands.selectAll()
         }}
       >
         <ListChecksIcon />

@@ -165,6 +165,7 @@ type MessageRowsProps = {
   isLoadingNewer?: boolean
   /** Whether virtua should shift to preserve position. */
   shiftItems: boolean
+  viewport?: RefObject<HTMLDivElement | null>
   scrollAnchors?: WindowScrollAnchor
   onLoadMore: () => void
   onLoadNewer: () => void
@@ -172,7 +173,8 @@ type MessageRowsProps = {
   virtuaRef: RefObject<WindowVirtualizerHandle | null>
 }
 
-function MessageRows({
+export function MessageRows({
+  viewport,
   rows,
   editingRowIndex,
   showBackgrounds = false,
@@ -258,6 +260,7 @@ function MessageRows({
           <RowTransitionsContext value={transitions}>
             <TranscriptWindow
               ref={virtuaRef}
+              viewport={viewport}
               rows={rows}
               editingRowIndex={editingRowIndex}
               showBackgrounds={showBackgrounds}

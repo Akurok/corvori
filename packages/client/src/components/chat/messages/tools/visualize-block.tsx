@@ -1,10 +1,10 @@
 import { RotateCcwIcon } from '@/components/ui/icons'
 import { RippleButton } from '@/components/ui/ripple-button'
+import { VisualizeFrame } from '@/components/ui/visualize-frame'
 import { getToolErrorText, getToolStatus } from '@/lib/chat/parts'
-import { mountVisualization } from '@/lib/chat/visualize-document'
 import { VISUALIZE_TOOL_NAME } from '@cv/core/tool-names'
 import { type VisualizeInput, visualizeInput } from '@cv/core/types/visualize'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
 import { ToolIcon } from './tool-icon'
 import type { ToolRendererProps } from './tool-part-block'
@@ -67,20 +67,5 @@ function Visualization({ title, html }: VisualizeInput) {
       </figcaption>
       <VisualizeFrame key={revision} title={title} html={html} />
     </>
-  )
-}
-
-function VisualizeFrame({ title, html }: VisualizeInput) {
-  const ref = useRef<HTMLIFrameElement>(null)
-  useLayoutEffect(() => mountVisualization(ref.current!, html), [html])
-
-  return (
-    <iframe
-      ref={ref}
-      title={title}
-      sandbox='allow-scripts'
-      referrerPolicy='no-referrer'
-      className='block h-32 w-full border-0'
-    />
   )
 }

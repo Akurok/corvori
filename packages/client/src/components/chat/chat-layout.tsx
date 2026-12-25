@@ -3,6 +3,7 @@ import { OverlayScrollbar } from '@/components/ui/overlay-scrollbar'
 import { useElementHeight } from '@/hooks/measure'
 
 export type ChatLayoutProps = {
+  panelRef?: React.RefObject<HTMLDivElement | null>
   /** The main scrollable content with bottom padding compensation. */
   mainContent: (bottomPadding: number, dockHeight: number) => React.ReactNode
   /** Content that sits at the bottom of the layout. */
@@ -20,6 +21,7 @@ export type ChatLayoutProps = {
 }
 
 export function ChatLayout({
+  panelRef,
   mainContent,
   dock,
   bottomInset = 0,
@@ -31,6 +33,26 @@ export function ChatLayout({
 }: ChatLayoutProps) {
   const [bottomRef, bottomHeight] = useElementHeight<HTMLDivElement>()
   const [footerRef, footerHeight] = useElementHeight<HTMLDivElement>()
+
+  if (panelRef) {
+    return (
+      <div
+        ref={panelRef}
+        data-slot='chat-panel'
+        className='relative flex min-h-0 flex-1 flex-col items-center overflow-clip'
+        style={{ paddingBottom: bottomInset }}
+      >
+        {mainContent(0, 0)}
+        {dock}
+        <div
+          className='flex min-h-6 items-center px-1'
+          style={{ width: dockFooterWidth }}
+        >
+          {dockFooter}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div

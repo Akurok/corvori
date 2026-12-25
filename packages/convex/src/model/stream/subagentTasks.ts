@@ -5,6 +5,7 @@ import type { MutationCtx } from '../../_generated/server'
 import { pendingTaskParts, taskInput, type TaskToolInput, type TaskToolPart } from '../../lib/subagent'
 import type { StreamExecutionArgs } from '../../validators/streams'
 import { resolveSpawnableAgents } from '../agent/subagents'
+import { canDelegate } from '../documents/tools'
 import { getProcessingSegmentRow, insertMessage, patchSegmentParts } from '../messageContents'
 import { syncActivity } from '../messages'
 import { createPlanLinkPart, getBySession as getPlan } from '../plans'
@@ -107,7 +108,11 @@ async function dispatchTask(
     return { errorText: 'Invalid task input: agent_name, title and prompt are required.' }
   }
   const target = spawnable.find(candidate => candidate.name === input.agent_name)
-  const agent = target ? await ctx.db.get(target._id) : null
+  const targets = input.documentIds
+  if (targets && !await canDelegate(ctx, stream, session, targets)) {
+    return { errorText: 'Document delegation unavailable.' }
+  }
+  const agent = targets ? parent : target && await ctx.db.get(target._id)
   if (!agent) {
     const roster = spawnable.map(candidate => candidate.name).join(', ')
     return {
@@ -174,6 +179,8 @@ async function spawnChild(
 
   const childSessionId = await ctx.db.insert('sessions', {
     ownerId: session.ownerId,
+    ...(input.documentIds
+      && { documentTargets: input.documentIds, documentCapture: input.capture }),
     title,
     activeAgentId: agent._id,
     ...settings,
@@ -197,7 +204,7 @@ async function spawnChild(
     lastMessageAt: now,
     title,
     hidden: true,
-  })
+  }, input.documentIds)
 
   await ctx.db.insert('sessionAgents', {
     sessionId: childSessionId,
@@ -206,10 +213,18 @@ async function spawnChild(
   })
 
   // Carry over the parent's plan (resolved to a <plan> block)
-  const plan = await getPlan(ctx, session._id)
+  const plan = input.documentIds ? null : await getPlan(ctx, session._id)
   const parts = [
     ...(plan?.content.trim() ? [createPlanLinkPart(plan)] : []),
-    { type: 'text', text: input.prompt },
+    {
+      type: 'text',
+      text: input.documentIds
+        ? 'Use get_document_outline and read_document before editing. Target document IDs: '
+          + input.documentIds.join(', ')
+          + '. Report the status and include any document and undo links returned by tools. If ambiguous, report the choices.\n'
+          + input.prompt
+        : input.prompt,
+    },
   ]
 
   const { messageId } = await insertMessage(

@@ -31,6 +31,7 @@ export async function showDesktopNotification(
       sessionId: notification.sessionId,
       taskRunId: notification.taskRunId,
       approvalTarget,
+      documentId: notification.documentId,
     },
     actions: approval ? [] : [{ action: 'dismiss', title: 'Dismiss' }],
   }

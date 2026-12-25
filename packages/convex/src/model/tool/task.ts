@@ -21,11 +21,19 @@ export async function createSendMessageTool() {
  * acknowledgment, and the child's report arrives later as its own
  * message in the parent session (see model/stream/subagents.ts).
  */
-export async function createTaskTool(roster: string) {
+export async function createTaskTool(roster: string, documentDelegation = false) {
   const [{ tool }, { z }] = await Promise.all([import('ai'), import('zod')])
 
   return tool({
-    description: `${TOOL_DESCRIPTIONS[ToolNames.TASK_TOOL_NAME]}\n\nAvailable agents:\n${roster}`,
-    inputSchema: z.object(taskFields),
+    description: `${
+      TOOL_DESCRIPTIONS[ToolNames.TASK_TOOL_NAME]
+    }\n\nAvailable agents:\n${roster}`,
+    inputSchema: z.object(documentDelegation
+      ? {
+        ...taskFields,
+        document_ids: z.array(z.string()).min(1).max(10).optional(),
+        capture: z.boolean().optional(),
+      }
+      : taskFields),
   })
 }

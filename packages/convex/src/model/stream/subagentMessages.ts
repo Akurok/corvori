@@ -1,6 +1,7 @@
 import type { Id } from '../../_generated/dataModel'
 import type { MutationCtx } from '../../_generated/server'
 import { reserveOrDebounceTurn } from '../chat/reserve'
+import { canDelegate } from '../documents/tools'
 import { insertMessage } from '../messageContents'
 import { syncActivity } from '../messages'
 import { getSessionWithWorkspace } from '../session/folderContext'
@@ -17,13 +18,18 @@ function messageInput(input: unknown) {
 
 async function messageTarget(
   ctx: MutationCtx,
-  { stream, spawnable }: TaskContext,
+  { stream, spawnable, session: parent }: TaskContext,
   sessionId: Id<'sessions'>,
 ) {
   const session = await getSessionWithWorkspace(ctx, sessionId)
   if (!session || session.parent?.sessionId !== stream.sessionId) return
   const target = await availableSessionAgent(ctx, session)
-  if (!target || !spawnable.some(agent => agent._id === target._id)) return
+  if (!target) return
+  const allowed = session.documentTargets
+    ? target._id === stream.agentId
+      && await canDelegate(ctx, stream, parent, session.documentTargets)
+    : spawnable.some(agent => agent._id === target._id)
+  if (!allowed) return
 
   const activeStream = await getActiveStream(ctx, sessionId)
   if (activeStream?.state.phase === 'stopping' || activeStream?.stopAt) return

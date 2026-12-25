@@ -12,6 +12,7 @@ import type { ActionCtx } from '../../_generated/server'
 import { hasPendingTaskParts } from '../../lib/subagent'
 import type { StreamDeltaOp, StreamExecutionArgs } from '../../validators/streams'
 import { hasMessageScript } from '../messages'
+import { generationOptions } from '../provider/inferenceOptions'
 import { dispatchLanguageModel, replayLanguageModel, restoreRejectedCalls } from '../tool/dispatchTransport'
 import { type AppendStreamDeltaResult, computeStreamDelta, snapshotSyncedParts } from './deltas'
 import { hasAwaitingApproval } from './engineApproval'
@@ -220,13 +221,7 @@ export async function consumeProviderStep(
           ),
         }),
       maxRetries: 0,
-      maxOutputTokens: setup.outputTokens,
-      providerOptions: setup.resolved.providerOptions,
-      reasoning: setup.resolved.reasoning,
-      temperature: setup.resolved.temperature,
-      topP: setup.resolved.topP,
-      frequencyPenalty: setup.resolved.frequencyPenalty,
-      presencePenalty: setup.resolved.presencePenalty,
+      ...generationOptions(setup.resolved, setup.outputTokens),
       abortSignal: abortController.signal,
       onError: ({ error }) => {
         streamError ??= error

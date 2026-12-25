@@ -1,5 +1,6 @@
 import { memoryModels } from '@cv/core/memory-model'
 import { defineSchema, defineTable } from 'convex/server'
+import { tables as documentTables } from './validators/documents'
 import { memorySchema, memoryVectorSchema } from './validators/memories'
 import { memorySettings } from './validators/memoryModels'
 
@@ -11,6 +12,7 @@ const schemaValidation = true
 
 // dprint-ignore
 export default defineSchema({
+  ...documentTables,
   toolkits: defineTable(V.toolkitSchema)
     .index('by_ownerId', ['ownerId'])
     .index('by_ownerId_root', ['ownerId', 'root']),
@@ -26,6 +28,7 @@ export default defineSchema({
     .index('by_owner_pinned_order', ['ownerId', 'pinned', 'pinnedAt']),
 
   sessions: defineTable(V.sessionSchema)
+    .index('by_documentId', ['documentId'])
     .index('by_folderId', ['folderId'])
     .index('by_ownerId', ['ownerId'])
     .index('by_parentSessionId', ['parent.sessionId']),

@@ -88,6 +88,9 @@ export type ImportSessionArgs = Infer<typeof importSessionArgsValidator>
 
 /** A conversation and its settings. */
 export const sessionSchema = v.object({
+  documentId: v.optional(v.id('documents')),
+  documentCapture: v.optional(v.boolean()),
+  documentTargets: v.optional(v.array(v.id('documents'))),
   scheduledTaskId: v.optional(v.id('scheduledTasks')),
   taskRunId: v.optional(v.id('scheduledTaskRuns')),
   ownerId: v.id('users'),
@@ -151,6 +154,7 @@ export const sessionStateSchema = v.object({
  * every mounted session query that only checks access.
  */
 export const sessionMemberSchema = v.object({
+  documentTargets: v.optional(v.array(v.id('documents'))),
   sessionId: v.id('sessions'),
   userId: v.id('users'),
   role: v.union(v.literal('owner'), v.literal('member')),

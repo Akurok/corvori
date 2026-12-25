@@ -19,6 +19,7 @@ import { ShortcutsDialog } from './shortcuts'
 
 type ChatSessionProps = Pick<ChatProps, 'width' | 'onError'> & {
   sessionId: string
+  panelFooter?: React.ReactNode
   pendingMessage: PendingMessage | null
   onPendingStarted: () => void
   activeAgentName?: string
@@ -62,6 +63,7 @@ function EvalCompletionNotifier({
 
 function ChatSessionContent({
   sessionId,
+  panelFooter,
   pendingMessage,
   onPendingStarted,
   activeAgentName,
@@ -305,6 +307,7 @@ function ChatSessionContent({
   return (
     <MessageEditProvider sessionId={currentSessionId} onEdit={handleEdit}>
       <ChatSessionView
+        panelFooter={panelFooter}
         dockWidth={`min(95%, ${width ?? '800px'} - var(--spacing)*36)`}
         topPadding={useNavPadding()}
         status={status}

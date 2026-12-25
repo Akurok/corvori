@@ -20,16 +20,20 @@ export function useSidebarStreaming(
   enabled: boolean,
   surfacedByFolder: ReadonlyMap<string, string> = EMPTY_MAP,
 ) {
+  const ids = useMemo(() =>
+    enabled
+      ? displayedSessionIds(nodes, collapsed, recentsOpen, surfacedByFolder)
+      : [], [nodes, collapsed, recentsOpen, enabled, surfacedByFolder])
+  useStreamingSessionIds(ids, useSetSidebarStreamingIds())
+}
+
+export function useStreamingSessionIds(
+  ids: Id<'sessions'>[],
+  onChange: (active: Set<string>) => void,
+) {
   const { batches, queries } = useMemo(() => {
     const batches: StreamingBatch[] = []
     const queries: RequestForQueries = {}
-    if (!enabled) return { batches, queries }
-    const ids = displayedSessionIds(
-      nodes,
-      collapsed,
-      recentsOpen,
-      surfacedByFolder,
-    )
     const size = SIDEBAR_STREAM_BATCH_SIZE
     for (let start = 0; start < ids.length; start += size) {
       const sessionIds = ids.slice(start, start + size)
@@ -41,17 +45,15 @@ export function useSidebarStreaming(
       }
     }
     return { batches, queries }
-  }, [nodes, collapsed, recentsOpen, enabled, surfacedByFolder])
+  }, [ids])
 
   const results = useQueries(queries)
-  const setStreamingIds = useSetSidebarStreamingIds()
   const lastKnown = useRef<ReadonlySet<string>>(EMPTY_SET)
-
   useLayoutEffect(() => {
-    const ids = mergeStreamingBatchResults(batches, results, lastKnown.current)
-    lastKnown.current = ids
-    setStreamingIds(ids)
-  }, [batches, results, setStreamingIds])
+    const active = mergeStreamingBatchResults(batches, results, lastKnown.current)
+    lastKnown.current = active
+    onChange(active)
+  }, [batches, results, onChange])
 }
 
 /** Keeps known streaming flags while re-keyed session batches are loading. */

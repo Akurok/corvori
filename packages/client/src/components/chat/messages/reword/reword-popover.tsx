@@ -136,7 +136,8 @@ function RewordForm(
     const outer = body.getBoundingClientRect()
     const inner = output.getBoundingClientRect()
     // Reveal the preview by scrolling within the popover only.
-    body.scrollTop += Math.max(0, Math.min(inner.top - outer.top, inner.bottom - outer.bottom))
+    body.scrollTop += Math.max(0,
+      Math.min(inner.top - outer.top, inner.bottom - outer.bottom))
   }, [preview])
 
   async function submit() {
@@ -168,6 +169,18 @@ function RewordForm(
     replacement.current = operation
     setPending('replace')
     try {
+      if (target.draft) {
+        const { hasInterpolation, parse } = await import('@cv/core/interpreter/parse')
+        if (
+          hasInterpolation(preview)
+          && parse(preview).some(segment => segment.type !== 'literal')
+        ) {
+          throw new Error('Rewrites cannot contain message scripts')
+        }
+        target.draft.replace(preview)
+        onClose()
+        return
+      }
       const { replaceRewordSelection } = await import('./replace')
       if (replacement.current !== operation) return
       const text = replaceRewordSelection(target, preview, math)
@@ -235,7 +248,10 @@ function RewordForm(
           </Popover.Close>
         </div>
 
-        <div ref={bodyRef} className='min-h-0 space-y-2 overflow-y-auto overscroll-contain'>
+        <div
+          ref={bodyRef}
+          className='min-h-0 space-y-2 overflow-y-auto overscroll-contain'
+        >
           <div className='flex flex-col gap-1'>
             <div className='flex items-center justify-between'>
               <label htmlFor={promptId}>Prompt</label>
@@ -258,38 +274,7 @@ function RewordForm(
             />
           </div>
 
-          <div className='grid grid-cols-2 gap-2'>
-            <div className='flex min-w-0 flex-col gap-1'>
-              <span>Model</span>
-              <ModelPicker
-                className='w-full'
-                aria-label='Reword model'
-                disabled={!settings.canPickModel}
-                value={settings.modelId}
-                selectedModel={settings.model}
-                onValueChange={settings.pickModel}
-              />
-            </div>
-            <div className='flex min-w-0 flex-col gap-1'>
-              <span>Effort</span>
-              <ReasoningPicker
-                className='w-full'
-                aria-label='Reword effort'
-                disabled={!settings.canPickEffort}
-                value={settings.effort}
-                model={settings.model ?? null}
-                placeholder='Select effort'
-                onValueChange={(effort) => settings.update({ effort })}
-              />
-            </div>
-          </div>
-
-          <RewordContextControls
-            context={settings.context}
-            update={(patch, commit) =>
-              settings.update({ context: { ...settings.context, ...patch } }, commit)}
-          />
-
+          <WritingControls settings={settings} />
           {preview && (
             <div
               ref={previewRef}
@@ -342,8 +327,56 @@ function CopyRewriteButton({ preview }: { preview: string }) {
     }
   }
   return (
-    <RippleButton size='sm' variant='stealth' onClick={() => void copy()} aria-live='polite'>
+    <RippleButton
+      size='sm'
+      variant='stealth'
+      onClick={() => void copy()}
+      aria-live='polite'
+    >
       {copied ? 'Copied' : 'Copy'}
     </RippleButton>
+  )
+}
+
+export function WritingControls({ settings, document = false }: {
+  settings: ReturnType<typeof useRewordSettings>
+  document?: boolean
+}) {
+  return (
+    <>
+      {' '}
+      <div className='grid grid-cols-2 gap-2'>
+        <div className='flex min-w-0 flex-col gap-1'>
+          <span>Model</span>
+          <ModelPicker
+            className='w-full'
+            aria-label='Reword model'
+            disabled={!settings.canPickModel}
+            value={settings.modelId}
+            selectedModel={settings.model}
+            onValueChange={settings.pickModel}
+          />
+        </div>
+        <div className='flex min-w-0 flex-col gap-1'>
+          <span>Effort</span>
+          <ReasoningPicker
+            className='w-full'
+            aria-label='Reword effort'
+            disabled={!settings.canPickEffort}
+            value={settings.effort}
+            model={settings.model ?? null}
+            placeholder='Select effort'
+            onValueChange={(effort) => settings.update({ effort })}
+          />
+        </div>
+      </div>
+
+      <RewordContextControls
+        document={document}
+        context={settings.context}
+        update={(patch, commit) =>
+          settings.update({ context: { ...settings.context, ...patch } }, commit)}
+      />
+    </>
   )
 }

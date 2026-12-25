@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { escapeUnknownTags, hasOnlyAllowedTags } from '@/lib/markdown/html-scan'
 import { findMentions } from '@cv/core/mentions/parse'
-import type { Components } from 'react-markdown'
+import type { Components, ExtraProps } from 'react-markdown'
 import { SKIP, visit } from 'unist-util-visit'
 
 export type MarkdownComponents = Omit<Components, 'group'> & {
@@ -17,6 +17,7 @@ export type MarkdownComponents = Omit<Components, 'group'> & {
     path?: string
     children?: React.ReactNode
   }>
+  'md-stream-text'?: React.ComponentType<React.PropsWithChildren<ExtraProps>>
   'md-streaming-cursor'?: React.ComponentType
 }
 

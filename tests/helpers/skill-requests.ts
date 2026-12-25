@@ -3,6 +3,7 @@ import type { ActionCtx } from '@cv/convex/_generated/server'
 import { prepareChanges } from '@cv/convex/model/changes/sets'
 import { reserveStream } from '@cv/convex/model/chat/reserve'
 import { contextState as mcpBrokerContext, servers as namedMcpServers } from '@cv/convex/model/mcp/brokerAccess'
+import { execute as documentTool } from '@cv/convex/model/documents/tools'
 import { activeRuntimes } from '@cv/convex/model/mcp/catalogs/records'
 import { toolChange } from '@cv/convex/model/memory/access'
 import { reserveStreamEvaluation } from '@cv/convex/model/promptEvaluation/reserve'
@@ -223,6 +224,9 @@ export function skillRequests(root: string) {
       }
       if (getFunctionName(reference) === 'chat:_prepareChanges') {
         return prepareChanges(fixture.ctx, args as never)
+      }
+      if (getFunctionName(reference) === 'documents:_tool') {
+        return documentTool(fixture.ctx, args as never)
       }
       if (getFunctionName(reference) === 'streams:_prepareSkillContext') {
         return prepareSkillContext(fixture.ctx, args as PrepareContextNoteArgs)

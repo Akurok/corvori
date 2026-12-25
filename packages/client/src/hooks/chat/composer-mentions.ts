@@ -1,8 +1,11 @@
 import type { WorkspaceFileIndex } from '@/hooks/chat/workspace'
 import type { MentionEntry } from '@/lib/chat/file-mentions'
 import { filterMentions } from '@/lib/chat/file-mentions'
+import { api } from '@cv/convex/_generated/api'
+import type { Id } from '@cv/convex/_generated/dataModel'
 import { type ActiveMention, mentionToken } from '@cv/core/mentions/parse'
 import type { Editor } from '@tiptap/react'
+import { useQuery } from 'convex/react'
 import type { RefObject } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -12,6 +15,7 @@ type UseComposerMentionsOptions = {
   activeMention: ActiveMention | null
   editorRef: RefObject<Editor | null>
   enabled: boolean
+  documentSessionId?: string
   fileIndex?: WorkspaceFileIndex
   resetKey?: string
 }
@@ -21,6 +25,7 @@ export function useComposerMentions({
   activeMention: candidate,
   editorRef,
   enabled,
+  documentSessionId,
   fileIndex,
   resetKey,
 }: UseComposerMentionsOptions) {
@@ -33,13 +38,26 @@ export function useComposerMentions({
 
   const activeMention = enabled ? candidate : null
 
-  const matches = useMemo(
-    () =>
-      activeMention && fileIndex
-        ? filterMentions(fileIndex.files, activeMention.query)
-        : [],
-    [activeMention, fileIndex],
-  )
+  const documentQuery = activeMention?.query.startsWith('doc/')
+  const documents = useQuery(api.documents.targets,
+    documentQuery && documentSessionId && activeMention
+      ? {
+        sessionId: documentSessionId as Id<'sessions'>,
+        query: activeMention.query.slice(4),
+      }
+      : 'skip')
+  const matches = useMemo(() => {
+    if (documentQuery) {
+      return (documents ?? []).map(item => ({
+        path: item.path,
+        documentId: item.documentId,
+        isDir: false,
+      }))
+    }
+    return activeMention && fileIndex?.enabled
+      ? filterMentions(fileIndex.files, activeMention.query)
+      : []
+  }, [activeMention, fileIndex, documentQuery, documents])
 
   const signature = activeMention
     ? `${activeMention.start}:${activeMention.query}`
@@ -79,7 +97,9 @@ export function useComposerMentions({
     (entry: MentionEntry) => {
       const editor = editorRef.current
       if (!activeMention || !editor) return
-      const token = mentionToken(entry.path)
+      const token = entry.documentId
+        ? location.origin + '/documents/' + entry.documentId
+        : mentionToken(entry.path)
       const insert = entry.isDir ? token : `${token} `
       const to = editor.state.selection.from
       const from = to - (activeMention.end - activeMention.start)

@@ -29,6 +29,7 @@ export type ToolManifest = {
   names: string[]
   /** Agent roster baked into the task tool description. */
   taskRoster?: string
+  documentDelegation?: boolean
   /** Shell used to execute commands. Absent only on sidecar errors. */
   shell?: string
   /** External MCP metadata, keyed by name. */
@@ -61,7 +62,10 @@ export type ManifestInput = {
   toolkitContext?: ToolkitContext[]
   agent: Pick<Doc<'agents'>, 'tools' | 'shell'>
   invoker: Pick<Doc<'users'>, 'role'>
-  session: Pick<Session, 'workspace' | 'parent' | 'mode'>
+  session: Pick<
+    Session,
+    'workspace' | 'parent' | 'mode' | 'documentId' | 'documentTargets'
+  >
   resources: ToolResources
   spawnableAgents: SpawnableAgent[]
   /** The owner's settings, for the fields the agent may override. */
@@ -89,6 +93,12 @@ export function buildTaskRoster(spawnable: SpawnableAgent[]): string {
  * Resolves current tool eligibility. The initial provider shape is captured separately.
  */
 export function resolveToolManifest(data: ManifestInput): ToolManifest {
+  if (data.session.documentTargets) {
+    return {
+      version: MCP_MANIFEST_VERSION,
+      names: [...ToolNames.DOCUMENT_TOOLS],
+    }
+  }
   const admin = minRole(data.invoker.role as Role | undefined, 'admin')
   const selected = new Set(data.agent.tools ?? [])
 
@@ -108,10 +118,23 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
     names.push(...capability.tools.filter(eligible))
   }
 
+  const delegate = selected.has(ToolNames.SEARCH_DOCUMENTS_TOOL_NAME)
+    && !data.session.parent
+  if (data.session.documentId) {
+    if (!names.includes(ToolNames.SEARCH_DOCUMENTS_TOOL_NAME)) {
+      names.push(ToolNames.SEARCH_DOCUMENTS_TOOL_NAME)
+    }
+    names.push(...ToolNames.DOCUMENT_TOOLS)
+  }
   const mcp = directMcpEntries(data, servers)
   names.push(...mcp.map((entry) => entry.name))
   const roster = names.includes(ToolNames.TASK_TOOL_NAME)
-    ? buildTaskRoster(data.spawnableAgents)
+    ? [
+      buildTaskRoster(data.spawnableAgents),
+      delegate
+        ? '- document: supply document_ids from search_documents and a self-contained request. Only set capture for one explicitly requested new note or task.'
+        : '',
+    ].filter(Boolean).join('\n')
     : undefined
   const shell = names.includes(ToolNames.SHELL_TOOL_NAME)
     ? resolveShell(data)
@@ -124,6 +147,7 @@ export function resolveToolManifest(data: ManifestInput): ToolManifest {
     }),
     names,
     ...(roster && { taskRoster: roster }),
+    ...(roster && delegate && { documentDelegation: true }),
     ...(shell && { shell }),
     ...(mcp.length && { mcp }),
   }
@@ -147,7 +171,9 @@ function builtinEligible(
       return !subagent && data.session.mode === 'plan'
     case ToolNames.SEND_MESSAGE_TOOL_NAME:
     case ToolNames.TASK_TOOL_NAME:
-      return !subagent && data.spawnableAgents.length > 0
+      return !subagent
+        && (data.spawnableAgents.length > 0
+          || data.agent.tools?.includes(ToolNames.SEARCH_DOCUMENTS_TOOL_NAME) === true)
     case ToolNames.WEB_SEARCH_TOOL_NAME:
       return (
         normalizeWebSearchInstances(data.resources.settings?.webSearchInstances)

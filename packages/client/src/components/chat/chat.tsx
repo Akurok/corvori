@@ -1,9 +1,10 @@
 import { CodeAppearanceContext } from '@/components/markdown/code-appearance'
 import { DialogErrorBoundary } from '@/components/ui'
+import { Spinner } from '@/components/ui/spinner'
 import { useResolvedSettings } from '@/hooks/chat/resolved-settings'
 import { useChatShellState } from '@/hooks/chat/shell-state'
 import type { PendingMessage } from '@/lib/chat'
-import { isTasksPath } from '@/lib/chat/paths'
+import { isDocumentsPath, isTasksPath } from '@/lib/chat/paths'
 import { cn } from '@/lib/utils'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { useLocation } from 'wouter'
@@ -18,12 +19,14 @@ import { UserSettings } from './entities/user/user-settings'
 import { ScriptManager } from './messages/editor/menu/script-manager'
 import { ChatSearchProvider } from './search'
 
+const Documents = lazy(() => import('../documents/workspace'))
 const TasksPage = lazy(() => import('./tasks/tasks-page'))
 
 export type { ChatProps } from './chat-types'
 
 export function Chat(props: ChatProps) {
   const [path] = useLocation()
+  const documentsOpen = isDocumentsPath(path)
   const tasksOpen = isTasksPath(path)
   const [firstMessages, setFirstMessages] = useState<Record<string, PendingMessage>>({})
 
@@ -56,9 +59,15 @@ export function Chat(props: ChatProps) {
           className={cn('relative flex min-h-dvh flex-row', props.className)}
           style={style}
         >
-          {tasksOpen
+          {documentsOpen
             ? (
-              <Suspense fallback={<p>Loading tasks…</p>}>
+              <Suspense fallback={<Spinner className='m-auto' aria-label='Loading' />}>
+                <Documents />
+              </Suspense>
+            )
+            : tasksOpen
+            ? (
+              <Suspense fallback={<Spinner className='m-auto' aria-label='Loading' />}>
                 <TasksPage />
               </Suspense>
             )

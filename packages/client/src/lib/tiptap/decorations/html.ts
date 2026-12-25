@@ -114,6 +114,7 @@ function collectSpans(doc: Node): Span[] {
 
     // A block that is entirely one element renders as a block preview
     const text = node.textBetween(0, node.content.size, '\n', '\n')
+    if (!text.includes('<')) return false
     if (isWholeHtml(text)) {
       spans.push({
         from: pos + 1,

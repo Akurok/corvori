@@ -1,5 +1,11 @@
 import type { WindowVirtualizerHandle } from 'virtua'
-import { ACTION_ITEMS_LENGTH_CHANGE, createListLayout, createVirtualStore, createWindowDriver } from 'virtua/unstable_core'
+import {
+  ACTION_ITEMS_LENGTH_CHANGE,
+  createListLayout,
+  createVirtualStore,
+  createWindowDriver,
+  createContainerDriver,
+} from 'virtua/unstable_core'
 
 import type { RowTransition } from './row-expansion-state'
 import type { MessageRow } from './rows'
@@ -43,7 +49,7 @@ type WindowStore = {
 }
 
 type WindowDriver = {
-  $observe: (container: HTMLElement) => void
+  $observe: (container: HTMLElement, viewport?: HTMLElement) => void
   $observeItem: (element: HTMLElement, index: number) => () => void
   $scroll: WindowVirtualizerHandle['scrollToIndex']
   $effect: () => void
@@ -93,12 +99,18 @@ function detailGroupId(row: MessageRow) {
   if (row.kind === 'group' && !row.promotedToolCallIds) return row.workId
 }
 
-/** Keeps Virtua's window driver while remapping sizes for interior row edits. */
-export function createTranscriptVirtualizer(initialRows: readonly LayoutRow[]) {
+/**
+ * Keep the same keyed measurements for page and panel transcripts.
+ */
+export function createTranscriptVirtualizer(
+  initialRows: readonly LayoutRow[],
+  nested = false,
+) {
   const layout = createTranscriptLayout(initialRows)
   const store: WindowStore = createVirtualStore(layout)
   let editingIndex = -1
-  const driver: WindowDriver = createWindowDriver(
+  const createDriver = nested ? createContainerDriver : createWindowDriver
+  const driver: WindowDriver = createDriver(
     createEditingStore(store, () => editingIndex),
     layout,
     false,

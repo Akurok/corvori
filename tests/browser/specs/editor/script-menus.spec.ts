@@ -215,6 +215,7 @@ test('copies the link under the latest right-click, including through the open m
     secondUrl,
   )
 
+  await expect(menu).toBeHidden()
   await first.click({ button: 'right' })
   await expect(copyLink).toBeVisible()
   const plain = page.getByText('Plain text', { exact: true })
@@ -300,10 +301,16 @@ for (const shape of ['checklist and image', 'single image'] as const) {
     await editor.press('Enter')
 
     const sent = page.locator('[data-slot="message-row"][data-message-id^="sent-"]')
-    await sent.getByRole('button', { name: 'Copy message', exact: true }).click()
-    await expect.poll(readClipboard).toBe(markdown)
     const sentImage = sent.getByRole('img', { name: 'Sample image' })
     await expect(sentImage).toBeVisible()
+    // Wait for the loaded image and composer to settle at the bottom of the transcript.
+    await sentImage.evaluate(image => (image as HTMLImageElement).decode())
+    await expect(page.locator('[data-slot="chat-box"]')).toBeInViewport({ ratio: 1 })
+    await expect.poll(() =>
+      page.evaluate(() => document.documentElement.scrollHeight - scrollY - innerHeight)
+    ).toBeLessThanOrEqual(1)
+    await sent.getByRole('button', { name: 'Copy message', exact: true }).click()
+    await expect.poll(readClipboard).toBe(markdown)
     await expect(sentImage).toHaveAttribute('src', imageUrl)
     await expect(sentImage).toHaveAttribute('title', 'Sample title')
     if (withChecklist) {

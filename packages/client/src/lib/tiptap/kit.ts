@@ -45,6 +45,8 @@ export type EditorKitOptions = {
   math?: MathMode
   /** Adds the table node set. */
   tables?: boolean
+  /** Keep soft breaks inside a paragraph and separate paragraphs with blank lines. */
+  paragraphs?: boolean
   /** Static placeholder. Editors with a dynamic one should append their own. */
   placeholder?: string
   /** Highlight delay for code blocks while typing. */
@@ -62,6 +64,7 @@ export function editorKit({
   placeholder,
   debounce,
   trailingLines = true,
+  paragraphs = false,
   extraExtensions = [],
 }: EditorKitOptions = {}): Extensions {
   return [
@@ -88,7 +91,9 @@ export function editorKit({
       exitOnArrowDown: false,
       ...(debounce == null ? {} : { debounce }),
     }),
-    SourceMarkdown,
+    paragraphs
+      ? SourceMarkdown.configure({ markedOptions: { breaks: true } })
+      : SourceMarkdown,
     ImageSource,
     InlineSource,
     EditableLines.configure({
@@ -109,7 +114,7 @@ export function editorKit({
     MarkdownClipboard,
     CodeEdit,
     XmlTags,
-    BlockNewline,
+    BlockNewline.configure({ paragraphs }),
     MarkExit,
     HardBreakKeys,
     BlockOpeners,

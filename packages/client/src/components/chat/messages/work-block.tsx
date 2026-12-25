@@ -154,7 +154,6 @@ type RevealingLabelProps = {
 
 function RevealingLabel({ text, suffix, shimmer }: RevealingLabelProps) {
   const display = useSmoothedText(text, true, {
-    initialText: '',
     maxDurationMs: 850,
     msPerCharacter: 26,
   })
