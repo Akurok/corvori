@@ -15,7 +15,6 @@ export class Automation {
   private revision = 0
   private references = new Map<string, Map<string, NodeId>>()
   readonly errors: string[] = []
-  scale = 1
   needsPaint = true
   /** Force a compositor frame before sending pointer input to a hidden view. */
   async paint() {
@@ -25,6 +24,7 @@ export class Automation {
   }
   constructor(private page: Electron.WebContents) {}
   reset() {
+    this.needsPaint = true
     this.revision++
     this.errors.length = 0
     this.references.clear()
@@ -155,8 +155,8 @@ export class Automation {
       if (revision !== this.revision) throw new Error('Document changed')
       await this.send('Input.dispatchMouseEvent', {
         type,
-        x: x * this.scale,
-        y: y * this.scale,
+        x,
+        y,
         button: 'left',
         clickCount: 1,
       })
@@ -202,8 +202,8 @@ export class Automation {
     await this.paint()
     return this.send('Input.dispatchMouseEvent', {
       type: 'mouseWheel',
-      x: x * this.scale,
-      y: y * this.scale,
+      x,
+      y,
       deltaX,
       deltaY,
     })

@@ -1,9 +1,14 @@
-import type { DesktopBridge, DesktopPrompt } from '@cv/core/desktop'
+import type { BrowserShortcut, DesktopBridge, DesktopPrompt } from '@cv/core/desktop'
 import { contextBridge, ipcRenderer } from 'electron'
 
 const api: DesktopBridge = {
   browserView: bounds => ipcRenderer.invoke('desktop', 'browserView', bounds),
-  browserCapture: token => ipcRenderer.invoke('desktop', 'browserCapture', token),
+  onBrowserShortcut(listener) {
+    const handle = (_: Electron.IpcRendererEvent, shortcut: BrowserShortcut) =>
+      listener(shortcut)
+    ipcRenderer.on('browser-shortcut', handle)
+    return () => ipcRenderer.off('browser-shortcut', handle)
+  },
   info: () => ipcRenderer.invoke('desktop', 'info'),
   preference: (key, value) => ipcRenderer.invoke('desktop', 'preference', key, value),
   folder: () => ipcRenderer.invoke('desktop', 'folder'),

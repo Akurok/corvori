@@ -1,15 +1,20 @@
 import { z } from 'zod'
-import { type BrowserObservation, browserSite, browserToolSchema, browserUrl, localTarget, pageInput, viewportSize } from './browser'
+import { type BrowserObservation, browserSite, browserToolSchema, browserUrl, localTarget, pageInput } from './browser'
 
 export const browserHostPath = '/_corvori/native-browser'
 export const placement = z.object({
   token: z.string().uuid(),
-  x: z.number().int().nonnegative(),
-  y: z.number().int().nonnegative(),
+  x: z.number().nonnegative(),
+  y: z.number().nonnegative(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+})
+export type Placement = z.infer<typeof placement>
+
+const nativeSize = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
 })
-export type Placement = z.infer<typeof placement>
 
 const policy = z.object({ sites: z.array(z.string()), once: z.string().optional() })
 export type AccessPolicy = z.infer<typeof policy>
@@ -18,9 +23,13 @@ export const engineCommand = z.discriminatedUnion('kind', [
     kind: z.literal('create'),
     profile: z.string(),
     port: z.number().int().positive(),
-    size: viewportSize,
+    size: nativeSize,
   }),
-  z.object({ kind: z.literal('grant'), token: z.string().uuid(), visible: z.boolean() }),
+  z.object({
+    kind: z.literal('grant'),
+    token: z.string().uuid(),
+    visible: z.boolean(),
+  }),
   z.object({ kind: z.literal('policy'), policy }),
   z.object({ kind: z.literal('viewer'), documentId: z.number(), input: pageInput }),
   z.object({
@@ -49,6 +58,7 @@ export const engineEvent = z.discriminatedUnion('kind', [
     width: z.number(),
     height: z.number(),
   }),
+  nativeSize.extend({ kind: z.literal('viewport') }),
   z.object({ kind: z.literal('document'), documentId: z.number(), url: z.string() }),
   z.object({ kind: z.literal('title'), title: z.string() }),
   z.object({ kind: z.literal('blocked'), url: z.string() }),

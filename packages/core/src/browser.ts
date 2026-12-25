@@ -2,11 +2,6 @@ import { z } from 'zod'
 
 export type BrowserAccess = 'none' | 'view' | 'control'
 export const browserPath = '/_corvori/browser'
-export const viewports = {
-  Desktop: [1280, 800],
-  Tablet: [768, 1024],
-  Mobile: [390, 844],
-} as const
 
 export function browserUrl(input: string) {
   let url: URL
@@ -38,7 +33,7 @@ export function browserSite(origin: string) {
 export const localSiteDescription = 'Web browser access'
 
 const url = z.string().max(4096).refine(value => !!browserUrl(value))
-const coordinate = z.number().int().min(0).max(2560)
+const coordinate = z.number().int().min(0).max(8192)
 const text = z.string().max(8192)
 
 export const browserToolSchema = z.object({
@@ -68,18 +63,9 @@ export const browserToolSchema = z.object({
 })
 export type BrowserCommand = z.infer<typeof browserToolSchema>
 
-export const viewportSize = z.object({
-  width: coordinate.min(240),
-  height: coordinate.min(240),
-})
-
 export const pageInput = z.discriminatedUnion('action', [
   z.object({ action: z.enum(['back', 'forward', 'reload']) }),
   z.object({ action: z.literal('navigate'), url }),
-  viewportSize.extend({
-    action: z.literal('resize'),
-    mode: z.enum(['Fixed', 'Desktop', 'Mobile', 'Tablet', 'Follow']).optional(),
-  }),
   z.object({ action: z.literal('click'), x: coordinate, y: coordinate }),
   z.object({
     action: z.literal('scroll'),
@@ -97,6 +83,7 @@ export const viewerInput = z.union([
   pageInput,
   z.object({ action: z.literal('open'), url }),
   z.object({ action: z.literal('select'), tabId: tab.optional() }),
+  z.object({ action: z.literal('mirror'), token: tab, enabled: z.boolean() }),
   z.object({ action: z.literal('visibility'), visible: z.boolean() }),
   z.object({ action: z.literal('close'), tabId: tab }),
   z.object({ action: z.enum(['allow', 'dismiss']), requestId: tab }),
@@ -109,8 +96,6 @@ export type BrowserState = {
   selected?: string
   native?: string
   revision: number
-  mode: string
-  following?: boolean
   pending?: { origin: string; id: string }
   url: string
   width: number

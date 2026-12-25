@@ -31,8 +31,9 @@ unavailable prerequisite separately from a feature failure.
 ## Shared browser
 
 The right sidebar holds Session, shared page tabs and a local URL draft.
-Session has a fixed width. Pages remember the last sidebar width and fit a
-1280 × 800 viewport by default. Each viewer and agent selects independently.
+Session has a fixed width. Pages remember the last sidebar width. On the local
+Electron host they fit the pane at native display density. Standalone hosts
+stream a 1280 × 800 page. Each viewer and agent selects independently.
 Members with control and agents can interact concurrently. Web links in
 messages open shared tabs by default for members with control.
 
@@ -46,6 +47,9 @@ and check readiness before navigating.
 When Electron starts the server, its main process owns sandboxed
 `WebContentsView` pages. A private authenticated connection carries typed
 commands from the sidecar. The trusted workspace places the selected view.
+Native menus leave the page in place. Chromium visibility tracking switches
+to a temporary live mirror when workspace overlays cover it. The page stays
+alive during tab changes and workspace reloads.
 Standalone hosts use Playwright. Remote and read-only clients receive the
 selected tab's shared JPEG stream and idle PNGs.
 

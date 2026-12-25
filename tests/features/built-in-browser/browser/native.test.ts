@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-test('Electron shares a hidden and scaled native form with a spectator', async () => {
+test('Electron shares a hidden and resized native form with a spectator', async () => {
   const root = await mkdtemp(join(tmpdir(), 'browser-electron-'))
   let redirects = 0
   const restricted = Bun.serve({

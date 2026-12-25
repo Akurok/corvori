@@ -1,14 +1,12 @@
 import { ArrowLeftIcon, ArrowRightIcon, RefreshCwIcon } from '@/components/ui/icons'
 import { Input } from '@/components/ui/input'
 import { RippleButton } from '@/components/ui/ripple-button'
-import { Select } from '@/components/ui/select'
 import { api } from '@cv/convex/_generated/api'
-import { type BrowserState, browserUrl, type ViewerInput, viewports } from '@cv/core/browser'
+import { type BrowserState, browserUrl, type ViewerInput } from '@cv/core/browser'
 import { useAction } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { browserPoint, connectBrowser, keyboardInput } from './connection'
-
 import { NativeSurface } from './native-surface'
 
 export type Grant = NonNullable<FunctionReturnType<typeof api.sessions.browserAccess>>
@@ -95,10 +93,7 @@ export function BrowserPanel({ grant, state, send, image }: PanelProps) {
   const pending = state.pending
   return (
     <section aria-label='Live browser' className='flex min-h-0 flex-1 flex-col gap-2 p-3'>
-      <div className='flex items-center gap-2'>
-        <AddressBar state={state} active={active} send={send} />
-        {active && <ViewportPicker state={state} send={send} />}
-      </div>
+      <AddressBar state={state} active={active} send={send} />
       {pending && active && (
         <div className='bg-muted flex items-center gap-2 rounded-xl p-2 text-sm'>
           <span className='flex-1 wrap-anywhere'>Open {pending.origin}?</span>
@@ -143,45 +138,20 @@ export function BrowserPanel({ grant, state, send, image }: PanelProps) {
   )
 }
 
-const viewportOptions = [
-  { value: 'Fixed', label: 'Fixed' },
-  ...Object.keys(viewports).map(name => ({ value: name, label: name })),
-  { value: 'Follow', label: 'Follow sidebar' },
-]
-
-function ViewportPicker({ state, send }: Pick<Controls, 'state' | 'send'>) {
-  return (
-    <Select
-      items={viewportOptions}
-      value={state.mode}
-      disabled={!state.url || !!state.navigationError}
-      onValueChange={value => {
-        if (!value) return
-        const mode = value as keyof typeof viewports | 'Fixed' | 'Follow'
-        const [width, height] = mode === 'Follow'
-          ? [state.width, state.height]
-          : viewports[mode === 'Fixed' ? 'Desktop' : mode]
-        send({ action: 'resize', width, height, mode })
-      }}
-    >
-      <Select.Trigger aria-label='Browser viewport' variant='input' size='sm'>
-        <Select.Value />
-      </Select.Trigger>
-      <Select.Content positionMethod='fixed'>
-        <Select.Group>
-          {viewportOptions.map(({ value, label }) => (
-            <Select.Item key={value} value={value}>{label}</Select.Item>
-          ))}
-        </Select.Group>
-      </Select.Content>
-    </Select>
-  )
-}
-
 export function AddressBar(
   { state, send, active }: Omit<Controls, 'state'> & { state?: BrowserState },
 ) {
   const [draft, setDraft] = useState<string>()
+  const addressRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!state?.native) return
+    return window.corvori?.onBrowserShortcut(command => {
+      if (command.token !== state.native) return
+      if (command.action === 'open') return send({ action: 'open', url: command.url })
+      addressRef.current?.focus()
+      addressRef.current?.select()
+    })
+  }, [state?.native, send])
   const controls = [
     ['back', ArrowLeftIcon],
     ['forward', ArrowRightIcon],
@@ -190,7 +160,7 @@ export function AddressBar(
   return (
     <form
       className={state
-        ? 'flex min-w-0 flex-1 items-center gap-1'
+        ? 'flex min-w-0 shrink-0 items-center gap-1'
         : 'mx-auto w-full max-w-lg p-6'}
       onSubmit={event => {
         event.preventDefault()
@@ -227,6 +197,8 @@ export function AddressBar(
         </RippleButton>
       ))}
       <Input
+        ref={addressRef}
+        onFocus={event => event.currentTarget.select()}
         autoFocus={!state}
         size={state ? 'sm' : undefined}
         aria-label={state ? 'Browser address' : 'New tab address'}
@@ -251,76 +223,52 @@ type SurfaceProps = Controls & {
 }
 
 function BrowserSurface({ image, state, active, send }: SurfaceProps) {
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!box.current || !active || !state.url || !state.following) return
-    let timer: ReturnType<typeof setTimeout>
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      clearTimeout(timer)
-      const clamp = (n: number) => Math.max(240, Math.min(2560, Math.round(n)))
-      timer = setTimeout(
-        () => send({ action: 'resize', width: clamp(width), height: clamp(height) }),
-        120,
-      )
-    })
-    observer.observe(box.current)
-    return () => {
-      clearTimeout(timer)
-      observer.disconnect()
-    }
-  }, [state.following, active, send, state.url])
   return (
-    <div
-      ref={box}
-      className='absolute inset-0 flex items-center justify-center overflow-hidden'
-    >
-      {state.native ? <NativeSurface token={state.native} /> : (
-        <img
-          ref={image}
-          hidden={!state.url}
-          alt='Live browser page'
-          tabIndex={active ? 0 : -1}
-          draggable={false}
-          className='focus-visible:outline-primary max-h-full max-w-full select-none'
-          style={{
-            aspectRatio: state.width / state.height,
-            width: '100%',
-            objectFit: 'contain',
-          }}
-          onClick={event => {
-            if (!active) return
-            event.currentTarget.focus()
-            const point = browserPoint(event.clientX, event.clientY,
-              event.currentTarget.getBoundingClientRect(), state)
-            if (point) send({ action: 'click', ...point })
-          }}
-          onWheel={event => {
-            if (!active) return
-            const point = browserPoint(event.clientX, event.clientY,
-              event.currentTarget.getBoundingClientRect(), state)
-            if (point) {
-              send({ action: 'scroll', ...point, dx: event.deltaX, dy: event.deltaY })
+    <NativeSurface token={state.native} send={send}>
+      <img
+        ref={image}
+        hidden={!state.url}
+        alt='Live browser page'
+        tabIndex={active ? 0 : -1}
+        draggable={false}
+        className='focus-visible:outline-primary max-h-full max-w-full select-none [&:not([src])]:hidden'
+        style={{
+          aspectRatio: state.width / state.height,
+          width: '100%',
+          objectFit: 'contain',
+        }}
+        onClick={event => {
+          if (!active) return
+          event.currentTarget.focus()
+          const point = browserPoint(event.clientX, event.clientY,
+            event.currentTarget.getBoundingClientRect(), state)
+          if (point) send({ action: 'click', ...point })
+        }}
+        onWheel={event => {
+          if (!active) return
+          const point = browserPoint(event.clientX, event.clientY,
+            event.currentTarget.getBoundingClientRect(), state)
+          if (point) {
+            send({ action: 'scroll', ...point, dx: event.deltaX, dy: event.deltaY })
+          }
+        }}
+        onPaste={event => {
+          if (active) {
+            const text = event.clipboardData.getData('text')
+            for (let i = 0; i < text.length; i += 8192) {
+              send({ action: 'type', text: text.slice(i, i + 8192) })
             }
-          }}
-          onPaste={event => {
-            if (active) {
-              const text = event.clipboardData.getData('text')
-              for (let i = 0; i < text.length; i += 8192) {
-                send({ action: 'type', text: text.slice(i, i + 8192) })
-              }
-            }
-          }}
-          onKeyDown={event => {
-            if (!active) return
-            const input = keyboardInput(event.nativeEvent)
-            if (!input) return
-            event.preventDefault()
-            event.stopPropagation()
-            send(input)
-          }}
-        />
-      )}
-    </div>
+          }
+        }}
+        onKeyDown={event => {
+          if (!active) return
+          const input = keyboardInput(event.nativeEvent)
+          if (!input) return
+          event.preventDefault()
+          event.stopPropagation()
+          send(input)
+        }}
+      />
+    </NativeSurface>
   )
 }

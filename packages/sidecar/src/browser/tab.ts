@@ -21,8 +21,6 @@ export class Tab {
   private expiry?: ReturnType<typeof setTimeout>
   revision = 0
   size = { width: 1280, height: 800 }
-  mode = 'Fixed'
-  follower?: Viewer
   failure?: string
   crashed = false
   setup = false
@@ -52,14 +50,22 @@ export class Tab {
   }
 
   private grant(viewer: Viewer, visible: boolean) {
-    if (viewer.native) {
-      void this.run?.({ kind: 'grant', token: viewer.native, visible }).catch(() => {})
-    }
+    if (!viewer.native) return
+    void this.run?.({ kind: 'grant', token: viewer.native, visible })
+      .catch(() => {})
   }
   attach(viewer: Viewer) {
     this.viewers.add(viewer)
     this.grant(viewer, true)
-    if (viewer.native) return
+    if (!viewer.native) this.feed(viewer, true)
+  }
+  /** A native controller subscribes only while workspace UI covers the page. */
+  feed(viewer: Viewer, enabled: boolean) {
+    if (!enabled) {
+      if (this.feeds.delete(viewer) && !this.feeds.size) this.stream.stop()
+      return
+    }
+    if (!this.viewers.has(viewer) || this.feeds.has(viewer)) return
     this.feeds.add(viewer)
     if (this.run) this.stream.start(this.run)
     this.stream.replay(viewer)
@@ -67,15 +73,7 @@ export class Tab {
   detach(viewer: Viewer) {
     if (!this.viewers.delete(viewer)) return
     this.grant(viewer, false)
-    if (this.feeds.delete(viewer) && !this.feeds.size) this.stream.stop()
-  }
-  disconnect(viewer: Viewer) {
-    this.detach(viewer)
-    if (this.follower === viewer) {
-      this.follower = undefined
-      this.mode = 'Fixed'
-      this.notify()
-    }
+    this.feed(viewer, false)
   }
   private block(raw: string) {
     const url = browserUrl(raw)
@@ -92,6 +90,15 @@ export class Tab {
     this.notify()
   }
   private onEvent(event: EngineEvent) {
+    if (event.kind === 'viewport') {
+      const { width, height } = event
+      if (this.size.width === width && this.size.height === height) return
+      this.size = { width, height }
+      this.revision++
+      this.stream.clear()
+      this.notify()
+      return
+    }
     if (event.kind === 'frame') {
       if (!this.failure) this.stream.frame(event, this.size.width, this.size.height)
       return
@@ -158,7 +165,10 @@ export class Tab {
     this.run = run
     this.crashed = this.setup = false
     for (const viewer of this.viewers) {
-      if (viewer.native) viewer.native = randomUUID()
+      if (viewer.native) {
+        this.feed(viewer, false)
+        viewer.native = randomUUID()
+      }
       this.grant(viewer, true)
     }
     if (this.feeds.size) this.stream.start(run)
@@ -190,6 +200,7 @@ export class Tab {
       case 'close':
       case 'select':
       case 'visibility':
+      case 'mirror':
       case 'open':
       case 'install':
         return
@@ -211,23 +222,6 @@ export class Tab {
           return this.navigate(this.info.url, viewer.admin, check, viewer.sites)
         }
         break
-      case 'resize': {
-        const sameSize = this.size.width === input.width
-          && this.size.height === input.height
-        if (input.mode) {
-          const sameMode = this.mode === input.mode
-            && (input.mode !== 'Follow' || this.follower === viewer)
-          this.mode = input.mode
-          this.follower = input.mode === 'Follow' ? viewer : undefined
-          if (sameSize) {
-            if (!sameMode) this.notify()
-            return
-          }
-        } else if (viewer !== this.follower || sameSize) return
-        this.size = { width: input.width, height: input.height }
-        this.revision++
-        this.stream.clear()
-      }
     }
     await this.run?.({ kind: 'viewer', documentId: this.documentId, input })
     this.notify()

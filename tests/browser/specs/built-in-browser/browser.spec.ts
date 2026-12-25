@@ -80,31 +80,6 @@ async function checkSidebarTabs(page: Page) {
   await expect.poll(width).toBe(552)
 }
 
-async function checkViewportAnchor(page: Page) {
-  const menu = page.getByRole('listbox')
-  const result = await menu.evaluate(async popup => {
-    const chat = document.querySelector('main')!
-    const trigger = document.querySelector('[aria-label="Browser viewport"]')!
-    const gap = () =>
-      popup.getBoundingClientRect().top - trigger.getBoundingClientRect().bottom
-    const shifts = []
-    const start = scrollY
-    for (let i = 1; i <= 5; i++) {
-      await new Promise(requestAnimationFrame)
-      chat.style.minHeight = innerHeight + i * 50 + 'px'
-      const before = gap()
-      window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })
-      shifts.push(Math.abs(gap() - before))
-    }
-    const distance = scrollY - start
-    chat.style.removeProperty('min-height')
-    window.scrollTo({ top: start, behavior: 'instant' })
-    return { distance, shifts }
-  })
-  expect(result.distance).toBeGreaterThan(0)
-  expect(Math.max(...result.shifts)).toBeLessThan(1)
-}
-
 async function checkNavigationFailure(page: Page, url: string) {
   const server = createServer((_req, res) => res.end('Recovery succeeded'))
   const port = await listen(server)
@@ -196,23 +171,6 @@ test('live sidebar and agent share the same page', async ({ page, baseURL }) => 
     expect(typeof event).toBe('number')
     await post('invalidate', { userId: 'viewer' })
     await expect.poll(() => spectator.readyState).toBe(WebSocket.CLOSED)
-    const viewport = page.getByRole('combobox', { name: 'Browser viewport' })
-    await viewport.click()
-    await checkViewportAnchor(page)
-    await page.getByRole('option', { name: 'Desktop' }).click()
-    await expect(viewport).toHaveText('Desktop')
-    await expect.poll(() => frame.evaluate((img: HTMLImageElement) => img.naturalWidth))
-      .toBeGreaterThan(0)
-    await viewport.click()
-    await page.getByRole('option', { name: 'Follow sidebar' }).click()
-    await expect(viewport).toHaveText('Follow sidebar')
-    await expect(page.getByText('1280 × 800')).toBeHidden()
-    await page.getByRole('tab', { name: 'Session' }).click()
-    await page.getByRole('tab', { name: /127\.0\.0\.1/ }).click()
-    await expect(viewport).toHaveText('Follow sidebar')
-    await viewport.click()
-    await page.getByRole('option', { name: 'Mobile' }).click()
-    await expect(viewport).toHaveText('Mobile')
     const divider = page.getByRole('separator', { name: 'Resize sidebar' })
     await divider.press('ArrowLeft')
     const box = (await divider.boundingBox())!
@@ -222,7 +180,7 @@ test('live sidebar and agent share the same page', async ({ page, baseURL }) => 
     await page.mouse.up()
     const imageSize = () =>
       frame.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])
-    await expect.poll(imageSize).toEqual([780, 1688])
+    await expect.poll(imageSize).toEqual([2560, 1600])
     await frame.click()
     await expect.poll(async () =>
       JSON.parse((await agent({ action: 'inspect', selector: 'button' })).text).text

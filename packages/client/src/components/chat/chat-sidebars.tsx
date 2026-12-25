@@ -204,6 +204,9 @@ function LeftSidebarSessions() {
 const RightSidebar = memo(function RightSidebar() {
   const account = useAccountId()
   const session = useActiveSession()
+  const defaultWidth = window.corvori?.browserView
+    ? Math.round(window.innerWidth / 2)
+    : undefined
   const grant = useQuery(api.sessions.browserAccess,
     session ? { sessionId: session._id } : 'skip')
 
@@ -211,7 +214,7 @@ const RightSidebar = memo(function RightSidebar() {
     <ChatSidebar side='right'>
       <RightSidebarPanel
         resize={{
-          initial: getSidebarState(account, 'right').width,
+          initial: getSidebarState(account, 'right').width ?? defaultWidth,
           save: width => setSidebarState(account, 'right', { width }),
         }}
         session={<SessionPanel />}

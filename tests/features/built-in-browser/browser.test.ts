@@ -1,5 +1,4 @@
 import { browserPoint } from '@/components/chat/browser/connection'
-import { freezeFrameBox, hasVisibleOverlay } from '@/components/chat/browser/native-surface'
 import { toolRememberOption } from '@cv/convex/lib/tool/approvalPolicy'
 import { rememberApproval } from '@cv/convex/model/chat/approvalMemory'
 import { transcriptParts } from '@cv/convex/model/chat/transcriptParts'
@@ -8,9 +7,7 @@ import { getApprovals, removeApproval } from '@cv/convex/model/session/state'
 import { createBrowserTool } from '@cv/convex/model/tool/browser'
 import { browserOrigin, viewerInput } from '@cv/core/browser'
 import { checkAddress } from '@cv/sidecar/browser/network'
-import { Tab } from '@cv/sidecar/browser/tab'
 import { expect, test } from 'bun:test'
-import { Window } from 'happy-dom'
 import { fakeCtx } from '~/tests/setup/subagents'
 
 test('browser membership grants are scoped to a session and invalidate live access', async () => {
@@ -123,114 +120,11 @@ test('only HTTP sites and explicitly selected loopback apps are reachable', () =
   expect(() => checkAddress('127.0.0.1', true, 3000)).not.toThrow()
 })
 
-test('pointer mapping ignores margins around a scaled phone preview', () => {
+test('pointer mapping ignores margins around a scaled browser stream', () => {
   const rect = { left: 10, top: 15, width: 800, height: 400 } as DOMRect
   const state = { width: 400, height: 800, url: '', controller: 'you' as const }
   expect(browserPoint(410, 215, rect, state)).toEqual({ x: 200, y: 400 })
   expect(browserPoint(220, 215, rect, state)).toBeUndefined()
-})
-
-test('native overlay detection requires visible overlap with the browser surface', () => {
-  const win = new Window()
-  try {
-    const surface = new win.DOMRect(600, 120, 640, 700)
-    const positioner = win.document.createElement('div')
-    const listbox = win.document.createElement('div')
-    listbox.setAttribute('role', 'listbox')
-    positioner.appendChild(listbox)
-    win.document.body.appendChild(positioner)
-
-    const overlapping = new win.DOMRect(1080, 110, 160, 200)
-    const aside = new win.DOMRect(40, 420, 480, 240)
-    listbox.getBoundingClientRect = () => overlapping
-
-    positioner.hidden = true
-    expect(hasVisibleOverlay(surface, win.document as unknown as ParentNode)).toBe(false)
-
-    positioner.hidden = false
-    expect(hasVisibleOverlay(surface, win.document as unknown as ParentNode)).toBe(true)
-
-    // Non-overlapping overlays (such as the approval picker in the chat pane) must not occlude.
-    listbox.getBoundingClientRect = () => aside
-    expect(hasVisibleOverlay(surface, win.document as unknown as ParentNode)).toBe(false)
-
-    // Full-window modal backdrops overlap the browser surface.
-    const backdrop = win.document.createElement('div')
-    backdrop.setAttribute('data-slot', 'dialog-overlay')
-    backdrop.getBoundingClientRect = () => new win.DOMRect(0, 0, 1280, 900)
-    win.document.body.appendChild(backdrop)
-    expect(hasVisibleOverlay(surface, win.document as unknown as ParentNode)).toBe(true)
-    backdrop.remove()
-
-    listbox.getBoundingClientRect = () => overlapping
-    listbox.style.visibility = 'hidden'
-    expect(hasVisibleOverlay(surface, win.document as unknown as ParentNode)).toBe(false)
-
-    listbox.style.visibility = 'visible'
-    listbox.getBoundingClientRect = () => new win.DOMRect(600, 120, 0, 0)
-    expect(hasVisibleOverlay(surface, win.document as unknown as ParentNode)).toBe(false)
-
-    // Freeze-frame positioning preserves fractional surface offsets without jumping.
-    expect(freezeFrameBox(
-      { x: 601, y: 155, width: 630, height: 394 },
-      { left: 600.25, top: 100.75 },
-    )).toEqual({ left: 0.75, top: 54.25, width: 630, height: 394 })
-  } finally {
-    void win.happyDOM.close()
-  }
-})
-
-test('viewport mode preserves follow across tab switches and skips same-size resets', async () => {
-  let notifications = 0
-  const tab = new Tab(
-    { id: 'tab-1', url: 'https://example.test/', title: '' },
-    {} as never,
-    () => {
-      notifications++
-    },
-  )
-  const viewer = {
-    sessionId: 'session',
-    userId: 'owner',
-    access: 'control' as const,
-    admin: true,
-    socket: { send() {}, bufferedAmount: 0 } as never,
-    highDensity: false,
-  }
-  tab.attach(viewer)
-
-  // Same-size preset change notifies without bumping revision (which clears frames).
-  await tab.input(
-    viewer,
-    { action: 'resize', width: 1280, height: 800, mode: 'Desktop' },
-    () => {},
-  )
-  expect(tab.mode).toBe('Desktop')
-  expect(tab.revision).toBe(0)
-  expect(notifications).toBe(1)
-
-  await tab.input(
-    viewer,
-    { action: 'resize', width: 1280, height: 800, mode: 'Follow' },
-    () => {},
-  )
-  expect(tab.mode).toBe('Follow')
-  expect(tab.follower).toBe(viewer)
-  expect(tab.revision).toBe(0)
-
-  await tab.input(viewer, { action: 'resize', width: 640, height: 480 }, () => {})
-  expect(tab.size).toEqual({ width: 640, height: 480 })
-  expect(tab.revision).toBe(1)
-
-  // Switching tabs or hiding the sidebar detaches the viewer without forgetting Follow.
-  tab.detach(viewer)
-  expect(tab.mode).toBe('Follow')
-  expect(tab.follower).toBe(viewer)
-
-  // Disconnecting the viewer clears the follower and reverts to Fixed.
-  tab.disconnect(viewer)
-  expect(tab.mode).toBe('Fixed')
-  expect(tab.follower).toBeUndefined()
 })
 
 test('only the current turn can hydrate browser images into model input', async () => {

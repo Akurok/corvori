@@ -61,27 +61,17 @@ export function positionBrowser(win: BrowserWindow, raw: unknown) {
   if (!guest || !area) return false
   const zoom = win.webContents.getZoomFactor()
   const [width, height] = win.getContentSize()
-  const scaled = {
-    token: area.token,
-    x: Math.round(area.x * zoom),
-    y: Math.round(area.y * zoom),
-    width: Math.round(area.width * zoom),
-    height: Math.round(area.height * zoom),
-  }
-  if (scaled.x + scaled.width > width + 1 || scaled.y + scaled.height > height + 1) {
+  // Round each edge once, after converting CSS pixels to native window units.
+  const x = Math.round(area.x * zoom)
+  const y = Math.round(area.y * zoom)
+  const right = Math.round((area.x + area.width) * zoom)
+  const bottom = Math.round((area.y + area.height) * zoom)
+  if (right <= x || bottom <= y || right > width + 1 || bottom > height + 1) {
     guest.hide()
     return false
   }
-  guest.show(win, scaled)
+  guest.show(win, { token: area.token, x, y, width: right - x, height: bottom - y })
   return true
-}
-
-/** Capture a snapshot of the displayed guest matching the grant token. */
-export async function captureBrowser(win: BrowserWindow, raw: unknown) {
-  if (typeof raw !== 'string') return
-  const guest = displayed
-  if (!guest || !guest.grants.has(raw)) return
-  return guest.capture(win)
 }
 
 function findGuest(area: Placement) {

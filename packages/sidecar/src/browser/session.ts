@@ -64,8 +64,6 @@ export class BrowserSession {
       url: tab?.info.url ?? '',
       revision: tab?.revision ?? 0,
       ...tab?.size ?? { width: 1280, height: 800 },
-      mode: tab?.mode ?? 'Fixed',
-      following: tab?.follower === viewer,
       native: tab?.loaded ? viewer.native : undefined,
       sleeping: !tab?.loaded,
       pending: tab?.pending,
@@ -99,7 +97,7 @@ export class BrowserSession {
   }
   detach(viewer: Viewer) {
     this.viewers.delete(viewer)
-    for (const tab of this.tabs.values()) tab.disconnect(viewer)
+    this.current(viewer)?.detach(viewer)
   }
   private select(viewer: Viewer, tab?: Tab) {
     this.current(viewer)?.detach(viewer)
@@ -163,6 +161,12 @@ export class BrowserSession {
         return
       }
       if (!control) return
+      if (input.action === 'mirror') {
+        if (input.token === viewer.native) {
+          this.current(viewer)?.feed(viewer, input.enabled)
+        }
+        return
+      }
       if (input.action === 'open') {
         if (!viewer.admin && localTarget(new URL(input.url))) {
           throw new Error('Restricted address')

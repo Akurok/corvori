@@ -58,14 +58,13 @@ export type DesktopPrompt = DesktopPromptRequest & {
   id: number
 }
 
-export type BrowserSnapshot = {
-  bytes: Uint8Array
-  bounds: { x: number; y: number; width: number; height: number }
-}
+export type BrowserShortcut =
+  | { token: string; action: 'address' }
+  | { token: string; action: 'open'; url: string }
 
 export type DesktopBridge = {
   browserView: (bounds?: Placement) => Promise<boolean>
-  browserCapture: (token: string) => Promise<BrowserSnapshot | undefined>
+  onBrowserShortcut(listener: (shortcut: BrowserShortcut) => void): () => void
   info(): Promise<DesktopInfo>
   preference(key: keyof Preferences, value: boolean): Promise<void>
   folder(): Promise<void>

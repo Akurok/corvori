@@ -46,8 +46,6 @@ function captureErrors(page: Page) {
 
 export async function viewerAction(page: Page, input: PageInput) {
   switch (input.action) {
-    case 'resize':
-      return page.setViewportSize({ width: input.width, height: input.height })
     case 'click':
       return page.mouse.click(input.x, input.y)
     case 'scroll':
