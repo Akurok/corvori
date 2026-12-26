@@ -1,4 +1,4 @@
-import { type BrowserGrant, browserPath, browserToolSchema, viewerInput } from '@cv/core/browser'
+import { browserColorScheme, type BrowserGrant, browserPath, browserToolSchema, viewerInput } from '@cv/core/browser'
 import { Hono } from 'hono'
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
@@ -11,6 +11,7 @@ import { profileRoot, purgeStorage } from './storage'
 import type { Viewer } from './stream'
 
 const sessionId = z.string().min(1)
+
 const grant = z.object({
   sessionId,
   userId: z.string(),
@@ -18,6 +19,7 @@ const grant = z.object({
   sites: z.array(z.string()).optional(),
   access: z.enum(['view', 'control']),
 })
+
 const agent = z.object({
   sessionId,
   owner: z.string(),
@@ -28,6 +30,7 @@ const agent = z.object({
   once: z.boolean(),
   input: browserToolSchema,
 })
+
 const sessions = new Map<string, BrowserSession>()
 const tickets = new Map<string, BrowserGrant>()
 const connections = new Set<Viewer>()
@@ -40,6 +43,7 @@ function getSession(id: string) {
 }
 
 const clearing = new Set<string>()
+
 export async function clearBrowser(sessionId: string, reset = false) {
   if (clearing.has(sessionId)) throw new Error('Already clearing browser')
   clearing.add(sessionId)
@@ -156,34 +160,55 @@ function accept(socket: WebSocket) {
     } catch {
       return socket.terminate()
     }
+
     if (typeof message?.ticket === 'string') {
       const auth = consume(message.ticket)
-      if (!auth || (viewer && !sameIdentity(viewer, auth))) return socket.terminate()
+      if (!auth || (viewer && !sameIdentity(viewer, auth))) {
+        return socket.terminate()
+      }
+
       clearTimeout(lease)
       lease = setTimeout(() => socket.terminate(), 60000)
       const highDensity = message.highDensity === true
+      const parsedScheme = browserColorScheme.safeParse(message.colorScheme)
+      const colorScheme = parsedScheme.success ? parsedScheme.data : undefined
+
       if (viewer) {
         viewer.sites = auth.sites
+        const session = sessions.get(viewer.sessionId)
+        if (auth.access === 'control' && colorScheme) session?.setColorScheme(colorScheme)
         if (viewer.highDensity === highDensity) return
         viewer.highDensity = highDensity
-        return sessions.get(viewer.sessionId)?.refreshDisplay(viewer)
+        return session?.refreshDisplay(viewer)
       }
+
       const native =
         desktopEnabled && message.native === true && auth.access === 'control'
           ? randomUUID()
           : undefined
       viewer = { ...auth, socket, highDensity, native }
       connections.add(viewer)
+
       try {
-        return getSession(auth.sessionId).attach(viewer)
+        const session = getSession(auth.sessionId)
+        if (auth.access === 'control' && colorScheme) session.setColorScheme(colorScheme)
+        return session.attach(viewer)
       } catch {
         return socket.terminate()
       }
     }
+
     const input = viewerInput.safeParse(message?.input)
     if (!viewer || !input.success) return socket.terminate()
-    void sessions.get(viewer.sessionId)?.input(viewer, input.data, message.tabId,
-      message.revision)
+
+    void sessions.get(
+      viewer.sessionId,
+    )?.input(
+      viewer,
+      input.data,
+      message.tabId,
+      message.revision,
+    )
   })
 }
 
@@ -195,11 +220,13 @@ function sameIdentity(a: BrowserGrant, b: BrowserGrant) {
 export function attachBrowser(server: Server) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
   const desktop = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 })
+
   server.on('upgrade', (req, socket, head) => {
     if (acceptDesktop(desktop, req, socket, head)) return
     if (req.url !== browserPath) return socket.destroy()
     wss.handleUpgrade(req, socket, head, accept)
   })
+
   return async () => {
     cancelBrowserInstall()
     for (const client of wss.clients) client.terminate()

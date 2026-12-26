@@ -1,4 +1,4 @@
-import { browserUrl, localTarget, type PageInput } from '@cv/core/browser'
+import { type BrowserColorScheme, browserUrl, localTarget, type PageInput } from '@cv/core/browser'
 import { type Emit, type EngineCommand, NavigationPolicy, type Placement, type Run } from '@cv/core/browser-engine'
 import { screen, WebContentsView } from 'electron'
 import { Automation } from './automation'
@@ -17,7 +17,15 @@ export class Guest {
   private closed = false
   private casting = false
   private parent?: Electron.BrowserWindow
-  constructor(session: Electron.Session, private size: Size, private emit: Emit) {
+  private desired?: Size
+  private viewportTail = Promise.resolve()
+
+  constructor(
+    session: Electron.Session,
+    private size: Size,
+    private emit: Emit,
+    colorScheme?: BrowserColorScheme,
+  ) {
     this.view = new WebContentsView({
       webPreferences: {
         session,
@@ -34,13 +42,20 @@ export class Guest {
     this.page = this.view.webContents
     this.automation = new Automation(this.page)
     this.watch()
+
+    if (colorScheme) {
+      void this.applyColorScheme(colorScheme).catch(() => { })
+    }
+
     installBrowserControls(this.page, () => {
       const win = this.parent
       if (!win || win.isDestroyed() || !this.placement) return
       return { win, token: this.placement.token }
     })
+
     this.view.setBounds({ x: 0, y: 0, ...this.size })
   }
+
   private watch() {
     const page = this.page
     page.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -81,6 +96,7 @@ export class Guest {
     })
     page.debugger.attach()
   }
+
   private commit(url: string) {
     if (!browserUrl(url)) return
     this.policy.commit(url)
@@ -88,6 +104,7 @@ export class Guest {
     this.emit({ kind: 'document', documentId: this.policy.documentId, url })
     if (this.casting) void this.automation.paint().catch(() => {})
   }
+
   allow(raw: string, main: boolean) {
     if (this.closed || !this.page.debugger.isAttached()) return false
     if (!main && /^(data|blob):/.test(raw)) return true
@@ -100,17 +117,20 @@ export class Guest {
     this.emit({ kind: 'blocked', url: raw })
     return false
   }
+
   private crash() {
     if (this.closed) return
     this.emit({ kind: 'crash' })
     this.destroy()
   }
+
   destroy() {
     if (this.closed) return
     this.closed = true
     this.hide()
     if (!this.page.isDestroyed()) this.page.close({ waitForBeforeUnload: false })
   }
+
   hide() {
     if (this.parent && !this.parent.isDestroyed()) {
       this.parent.contentView.removeChildView(this.view)
@@ -118,9 +138,11 @@ export class Guest {
     this.parent = undefined
     this.placement = undefined
   }
+
   show(win: Electron.BrowserWindow, area: Placement) {
     if (this.closed || !this.grants.has(area.token)) return
     if (win !== this.parent) this.hide()
+    this.desired = undefined
     this.placement = area
     this.fitPane(area)
     if (!this.parent) {
@@ -129,11 +151,27 @@ export class Guest {
     }
   }
 
+  private queueViewport<T>(work: () => Promise<T>) {
+    const next = this.viewportTail.then(work, work)
+    this.viewportTail = next.then(() => {}, () => {})
+    return next
+  }
+
   private grant({ token, visible }: Grant) {
     if (visible) this.grants.add(token)
     else {
       this.grants.delete(token)
       if (this.placement?.token === token) this.hide()
+    }
+  }
+
+  private async applyColorScheme(colorScheme: BrowserColorScheme) {
+    await this.automation.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-color-scheme', value: colorScheme }],
+    })
+    if (this.casting && this.policy.current) {
+      this.automation.needsPaint = true
+      await this.automation.paint()
     }
   }
 
@@ -202,20 +240,47 @@ export class Guest {
         return this.input(command.input)
       case 'destroy':
         return this.destroy()
-      case 'still': {
-        const display = this.parent
-          ? screen.getDisplayMatching(this.parent.getBounds())
-          : screen.getPrimaryDisplay()
-        const { data } = await this.automation.send('Page.captureScreenshot', {
-          format: 'png',
-          clip: {
-            x: command.x,
-            y: command.y,
-            ...this.size,
-            scale: command.scale / display.scaleFactor,
-          },
+      case 'colorScheme':
+        await this.applyColorScheme(command.colorScheme)
+        break
+      case 'resize':
+        this.desired = { width: command.width, height: command.height }
+        await this.queueViewport(async () => {
+          if (this.closed || this.parent || !this.desired) return
+          const target = this.desired
+          if (this.size.width === target.width && this.size.height === target.height) {
+            return
+          }
+          this.fitPane({ token: '', x: 0, y: 0, ...target })
+          if (this.casting && this.policy.current) await this.automation.paint()
         })
-        return { text: '', image: data }
+        break
+      case 'still': {
+        const expected = { ...this.size }
+        return this.queueViewport(async () => {
+          if (this.closed) return
+          if (
+            this.desired
+            && (this.desired.width !== expected.width
+              || this.desired.height !== expected.height)
+          ) return
+          if (
+            this.size.width !== expected.width || this.size.height !== expected.height
+          ) return
+          const display = this.parent
+            ? screen.getDisplayMatching(this.parent.getBounds())
+            : screen.getPrimaryDisplay()
+          const { data } = await this.automation.send('Page.captureScreenshot', {
+            format: 'png',
+            clip: {
+              x: command.x,
+              y: command.y,
+              ...this.size,
+              scale: command.scale / display.scaleFactor,
+            },
+          })
+          return { text: '', image: data }
+        })
       }
       case 'cast':
         this.casting = command.enabled
@@ -224,8 +289,14 @@ export class Guest {
             format: 'jpeg',
             quality: 92,
           })
-          if (this.policy.current) await this.automation.paint()
-        } else await this.automation.send('Page.stopScreencast')
+          if (this.policy.current) {
+            this.automation.needsPaint = true
+            await this.automation.paint()
+          }
+        } else {
+          this.automation.needsPaint = true
+          await this.automation.send('Page.stopScreencast')
+        }
         break
     }
   }

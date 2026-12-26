@@ -221,14 +221,35 @@ const RightSidebar = memo(function RightSidebar() {
         key={grant ? grant.sessionId + grant.userId + grant.access : 'session'}
         grant={grant ?? undefined}
         collapsed={<RightSidebarRail />}
+        headerActions={<RightSidebarActions side='bottom' />}
       />
     </ChatSidebar>
   )
 })
 
-function RightSidebarRail() {
+function RightSidebarActions({ side }: { side: 'left' | 'bottom' }) {
+  const { isOpen, isMobile, close } = useSidebar()
   const { available: canSearch } = useChatSearch()
+  const active = side === 'bottom' ? isOpen : !isOpen
 
+  return (
+    <Tooltip.Provider delay={200}>
+      {canSearch && (
+        <QuickTooltip text='Search (Ctrl+Shift+F)' side={side}>
+          <SearchHistoryButton
+            collapsed
+            onClick={() => {
+              if (isMobile) close()
+            }}
+          />
+        </QuickTooltip>
+      )}
+      <NotificationInboxButton side={side} active={active} />
+    </Tooltip.Provider>
+  )
+}
+
+function RightSidebarRail() {
   return (
     <>
       <Sidebar.Header className='items-center'>
@@ -240,12 +261,7 @@ function RightSidebarRail() {
         <AgentsStrip />
       </Sidebar.Content>
       <Sidebar.Footer className='items-center'>
-        {canSearch && (
-          <QuickTooltip text='Search (Ctrl+Shift+F)' side='left'>
-            <SearchHistoryButton collapsed />
-          </QuickTooltip>
-        )}
-        <NotificationInboxButton />
+        <RightSidebarActions side='left' />
       </Sidebar.Footer>
     </>
   )

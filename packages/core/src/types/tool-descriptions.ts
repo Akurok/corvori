@@ -214,12 +214,12 @@ const visualize = inline`
   when the selection changes. Visualizations are local and have no network access.`
 
 const browser = inline`
-  Use a web browser shared with other session participants to collaborate, research,
-  or verify your dev work. Use list to view tabs, open with a URL for a new tab,
-  select or close by tabId. Navigate targets your own selected tab. Inspect for DOM,
-  accessible names and fresh @references. Click or fill a selector, press a key,
-  scroll, take a screenshot or read console errors. After navigation, inspect
-  before acting.`
+  Use a web browser shared with other session participants to collaborate on tasks,
+  research information, or verify your dev work. Use list to view tabs, open with
+  a URL for a new tab, select or close by tabId. Navigate targets your own selected
+  tab. Inspect for DOM, accessible names and fresh @references. Click or fill a
+  selector, press a key, scroll, take a screenshot or read console errors. After
+  navigation, inspect before acting.`
 
 export const TOOL_DESCRIPTIONS = {
   [ToolNames.EXEC_TOOL_NAME]: exec,

@@ -254,6 +254,8 @@ import type * as model_session_archiveActions from "../model/session/archiveActi
 import type * as model_session_archiveAuthors from "../model/session/archiveAuthors.js";
 import type * as model_session_authorProfileLifecycle from "../model/session/authorProfileLifecycle.js";
 import type * as model_session_authorProfiles from "../model/session/authorProfiles.js";
+import type * as model_session_browser from "../model/session/browser.js";
+import type * as model_session_browserActions from "../model/session/browserActions.js";
 import type * as model_session_cache from "../model/session/cache.js";
 import type * as model_session_fileActions from "../model/session/fileActions.js";
 import type * as model_session_folderActions from "../model/session/folderActions.js";
@@ -414,6 +416,7 @@ import type * as model_tool_attachmentTransfers from "../model/tool/attachmentTr
 import type * as model_tool_attachments from "../model/tool/attachments.js";
 import type * as model_tool_availability from "../model/tool/availability.js";
 import type * as model_tool_availabilityRead from "../model/tool/availabilityRead.js";
+import type * as model_tool_browser from "../model/tool/browser.js";
 import type * as model_tool_build from "../model/tool/build.js";
 import type * as model_tool_capabilitySource from "../model/tool/capabilitySource.js";
 import type * as model_tool_collaborationFields from "../model/tool/collaborationFields.js";
@@ -543,6 +546,7 @@ import type * as validators_attachmentSends from "../validators/attachmentSends.
 import type * as validators_attachmentTransfers from "../validators/attachmentTransfers.js";
 import type * as validators_attachments from "../validators/attachments.js";
 import type * as validators_avatars from "../validators/avatars.js";
+import type * as validators_browser from "../validators/browser.js";
 import type * as validators_changes from "../validators/changes.js";
 import type * as validators_commands from "../validators/commands.js";
 import type * as validators_credentials from "../validators/credentials.js";
@@ -843,6 +847,8 @@ declare const fullApi: ApiFromModules<{
   "model/session/archiveAuthors": typeof model_session_archiveAuthors;
   "model/session/authorProfileLifecycle": typeof model_session_authorProfileLifecycle;
   "model/session/authorProfiles": typeof model_session_authorProfiles;
+  "model/session/browser": typeof model_session_browser;
+  "model/session/browserActions": typeof model_session_browserActions;
   "model/session/cache": typeof model_session_cache;
   "model/session/fileActions": typeof model_session_fileActions;
   "model/session/folderActions": typeof model_session_folderActions;
@@ -1003,6 +1009,7 @@ declare const fullApi: ApiFromModules<{
   "model/tool/attachments": typeof model_tool_attachments;
   "model/tool/availability": typeof model_tool_availability;
   "model/tool/availabilityRead": typeof model_tool_availabilityRead;
+  "model/tool/browser": typeof model_tool_browser;
   "model/tool/build": typeof model_tool_build;
   "model/tool/capabilitySource": typeof model_tool_capabilitySource;
   "model/tool/collaborationFields": typeof model_tool_collaborationFields;
@@ -1132,6 +1139,7 @@ declare const fullApi: ApiFromModules<{
   "validators/attachmentTransfers": typeof validators_attachmentTransfers;
   "validators/attachments": typeof validators_attachments;
   "validators/avatars": typeof validators_avatars;
+  "validators/browser": typeof validators_browser;
   "validators/changes": typeof validators_changes;
   "validators/commands": typeof validators_commands;
   "validators/credentials": typeof validators_credentials;

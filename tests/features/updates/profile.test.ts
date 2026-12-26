@@ -4,12 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkCompatibility } from '~/scripts/runner/compatibility'
-import {
-  browserOrigins,
-  getConfig,
-  parseRunnerOptions,
-  projectRoot,
-} from '~/scripts/runner/config'
+import { browserOrigins, getConfig, parseRunnerOptions, projectRoot } from '~/scripts/runner/config'
 import { lockProfile, ProfileBusy } from '~/scripts/runner/lock'
 import { assertPorts } from '~/scripts/runner/ports'
 
@@ -48,6 +43,47 @@ test('keeps development and regular data, credentials and ports separate', () =>
   )
   expect([start.frontendPort, start.convexPort, start.convexSitePort, start.sidecarPort])
     .toEqual([4173, 3210, 3211, 3212])
+})
+
+test('selects the requested profile via --profile while preserving mode ports', () => {
+  expect(parseRunnerOptions(['dev']).profile).toBe('dev')
+  expect(parseRunnerOptions(['start']).profile).toBe('default')
+  expect(parseRunnerOptions(['dev', '--profile=default']).profile).toBe('default')
+  expect(parseRunnerOptions(['start', '--profile', 'dev']).profile).toBe('dev')
+  expect(parseRunnerOptions(['--profile', 'dev', 'start'])).toMatchObject({
+    mode: 'start',
+    profile: 'dev',
+  })
+  expect(() => parseRunnerOptions(['dev', '--profile=prod'])).toThrow(
+    'Invalid --profile value "prod"',
+  )
+  expect(() => parseRunnerOptions(['dev', '--profile'])).toThrow(
+    'Invalid --profile value ""',
+  )
+
+  const devOnDefault = getConfig('dev', undefined, false, 'default')
+  const start = getConfig('start')
+  expect(devOnDefault.dataDir).toBe(start.dataDir)
+  expect(devOnDefault.envFile).toBe(start.envFile)
+  expect(devOnDefault.authDir).toBe(start.authDir)
+  expect([
+    devOnDefault.frontendPort,
+    devOnDefault.convexPort,
+    devOnDefault.convexSitePort,
+    devOnDefault.sidecarPort,
+  ]).toEqual([5173, 4210, 4211, 4212])
+
+  const startOnDev = getConfig('start', undefined, false, 'dev')
+  const dev = getConfig('dev')
+  expect(startOnDev.dataDir).toBe(dev.dataDir)
+  expect(startOnDev.envFile).toBe(dev.envFile)
+  expect(startOnDev.authDir).toBe(dev.authDir)
+  expect([
+    startOnDev.frontendPort,
+    startOnDev.convexPort,
+    startOnDev.convexSitePort,
+    startOnDev.sidecarPort,
+  ]).toEqual([4173, 3210, 3211, 3212])
 })
 
 test('dev defaults to the local frontend and honors an explicit frontend origin', () => {

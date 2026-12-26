@@ -44,6 +44,7 @@ function ClearBrowser({ sessionId }: Pick<PermissionListProps, 'sessionId'>) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   if (!grant?.owner) return null
+
   async function confirm() {
     setBusy(true)
     try {
@@ -55,6 +56,7 @@ function ClearBrowser({ sessionId }: Pick<PermissionListProps, 'sessionId'>) {
       setBusy(false)
     }
   }
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Dialog.Trigger

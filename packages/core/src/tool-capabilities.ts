@@ -68,7 +68,7 @@ export const TOOL_CAPABILITIES = [
   {
     name: ToolNames.BROWSER_TOOL_NAME,
     label: 'Browser',
-    description: 'Inspect and interact with a shared live browser.',
+    description: 'Inspect and interact with a browser.',
     category: 'web',
     tools: [ToolNames.BROWSER_TOOL_NAME],
   },

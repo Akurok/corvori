@@ -211,7 +211,10 @@ test('live sidebar and agent share the same page', async ({ page, baseURL }) => 
     await page.getByRole('button', { name: /Close 127/ }).last().click()
     await expect(page.getByRole('tab', { name: /127/ })).toHaveCount(1)
     await post('invalidate', { userId: 'owner' })
-    await page.getByText('Reconnect browser').click()
+    await expect(page.getByRole('tab', { name: 'Session' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
     await page.getByRole('tab', { name: /127/ }).click()
     const { id } = await post<{ id: string }>('agent', {
       sessionId: 'other',

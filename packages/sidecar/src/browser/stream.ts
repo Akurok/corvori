@@ -42,6 +42,7 @@ export class BrowserStream {
     this.broadcast(jpeg)
     this.schedule()
   }
+
   start(live: Run) {
     if (this.live === live) return
     this.live = live
@@ -49,11 +50,13 @@ export class BrowserStream {
       if (this.live === live) this.live = undefined
     })
   }
+
   stop() {
     this.clear()
     void this.live?.({ kind: 'cast', enabled: false }).catch(() => {})
     this.live = undefined
   }
+
   clear() {
     clearTimeout(this.timer)
     this.latest = undefined

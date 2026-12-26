@@ -5,46 +5,148 @@ type ConnectionOptions = {
   state: (state: BrowserState) => void
   frame: (blob: Blob) => void
   offline: () => void
+  url?: string
+  reconnectDelay?: (attempt: number) => number
 }
 
-/** Renew membership while connected. Never replay input on a new socket. */
-export function connectBrowser(options: ConnectionOptions) {
+const renewIntervalMs = 30_000
+const baseReconnectMs = 500
+const maxReconnectMs = 15_000
+
+export function defaultReconnectDelay(attempt: number) {
+  return Math.min(maxReconnectMs, baseReconnectMs * 2 ** attempt)
+}
+
+function browserSocketUrl(explicit?: string) {
+  if (explicit) return explicit
   const url = new URL(browserPath, location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  const socket = new WebSocket(url)
+  return url.toString()
+}
+
+function authPayload(grant: { ticket: string }) {
+  const highDensity = typeof window !== 'undefined' && window.devicePixelRatio > 1
+  const native = typeof window !== 'undefined' && !!window.corvori?.browserView
+  const dark = typeof document !== 'undefined'
+    && document.documentElement.classList.contains('dark')
+  return JSON.stringify({
+    ...grant,
+    highDensity,
+    native,
+    colorScheme: dark ? 'dark' : 'light',
+  })
+}
+
+function canReconnectNow() {
+  const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  const disconnected = typeof navigator !== 'undefined' && navigator.onLine === false
+  return !hidden && !disconnected
+}
+
+/** Renew membership while connected and reconnect automatically after drops. Never replay input on a new socket. */
+export function connectBrowser(options: ConnectionOptions) {
+  const endpoint = browserSocketUrl(options.url)
+  const delayFor = options.reconnectDelay ?? defaultReconnectDelay
   let closed = false
-  let renewal: ReturnType<typeof setInterval>
-  const authenticate = async () => {
+  let socket: WebSocket | undefined
+  let renewal: ReturnType<typeof setInterval> | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let attempt = 0
+  let authenticating = false
+
+  const clearTimers = () => {
+    clearInterval(renewal)
+    renewal = undefined
+    clearTimeout(retry)
+    retry = undefined
+  }
+
+  const authenticate = async (target: WebSocket) => {
+    if (authenticating || closed || socket !== target) return
+    authenticating = true
     try {
       const grant = await options.ticket()
-      if (socket.readyState !== WebSocket.OPEN) return
-      const highDensity = window.devicePixelRatio > 1
-      socket.send(
-        JSON.stringify({ ...grant, highDensity, native: !!window.corvori?.browserView }),
-      )
+      if (closed || socket !== target || target.readyState !== WebSocket.OPEN) return
+      target.send(authPayload(grant))
     } catch {
-      socket.close()
+      if (socket === target) target.close()
+    } finally {
+      authenticating = false
     }
   }
-  socket.onopen = () => {
-    void authenticate()
-    renewal = setInterval(() => void authenticate(), 30000)
+
+  const scheduleReconnect = () => {
+    if (closed || retry !== undefined || !canReconnectNow()) return
+    const delay = delayFor(attempt++)
+    retry = setTimeout(() => {
+      retry = undefined
+      open()
+    }, delay)
   }
-  socket.onmessage = event => {
-    if (closed) return
-    if (typeof event.data === 'string') options.state(JSON.parse(event.data))
-    else options.frame(event.data)
+
+  const open = () => {
+    if (closed || socket) return
+    clearTimeout(retry)
+    retry = undefined
+    const next = new WebSocket(endpoint)
+    socket = next
+    next.onopen = () => {
+      if (closed || socket !== next) return
+      void authenticate(next)
+      renewal = setInterval(() => void authenticate(next), renewIntervalMs)
+    }
+    next.onmessage = event => {
+      if (closed || socket !== next) return
+      if (typeof event.data === 'string') {
+        attempt = 0
+        options.state(JSON.parse(event.data))
+      } else {
+        options.frame(event.data)
+      }
+    }
+    next.onclose = () => {
+      if (socket !== next) return
+      socket = undefined
+      clearInterval(renewal)
+      renewal = undefined
+      if (closed) return
+      options.offline()
+      scheduleReconnect()
+    }
   }
-  socket.onclose = () => {
-    clearInterval(renewal)
-    if (!closed) options.offline()
+
+  const onVisible = () => {
+    if (closed || document.visibilityState !== 'visible') return
+    if (socket?.readyState === WebSocket.OPEN) {
+      void authenticate(socket)
+      return
+    }
+    if (!socket) {
+      attempt = 0
+      open()
+    }
   }
+
+  const onOnline = () => {
+    if (closed || socket || !canReconnectNow()) return
+    attempt = 0
+    open()
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisible)
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', onOnline)
+  }
+  open()
+
   return {
     send(
       input: ViewerInput,
       state: Pick<BrowserState, 'selected' | 'revision'> | undefined,
     ) {
-      if (socket.readyState === WebSocket.OPEN) {
+      if (socket?.readyState === WebSocket.OPEN) {
         socket.send(
           JSON.stringify({ input, tabId: state?.selected, revision: state?.revision }),
         )
@@ -52,8 +154,16 @@ export function connectBrowser(options: ConnectionOptions) {
     },
     close() {
       closed = true
-      clearInterval(renewal)
-      socket.close()
+      clearTimers()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible)
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onOnline)
+      }
+      const active = socket
+      socket = undefined
+      active?.close()
     },
   }
 }

@@ -5,6 +5,7 @@ import { type ReactNode, useEffectEvent, useLayoutEffect, useRef } from 'react'
 type SurfaceProps = {
   token?: string
   send: (input: ViewerInput) => void
+  clearFrame: () => void
   children: ReactNode
 }
 
@@ -13,10 +14,11 @@ type Surface = {
   token: string
   place: DesktopBridge['browserView']
   mirror: (enabled: boolean) => void
+  clearFrame: () => void
 }
 
 /** Use the live stream while Chromium reports that workspace UI covers the pane. */
-function bindSurface({ node, token, place, mirror }: Surface) {
+function bindSurface({ node, token, place, mirror, clearFrame }: Surface) {
   let visible = false
   let mirroring = false
   let generation = 0
@@ -35,7 +37,10 @@ function bindSurface({ node, token, place, mirror }: Surface) {
   }
 
   function cover() {
-    if (!mirroring) mirror(true)
+    if (!mirroring) {
+      clearFrame()
+      mirror(true)
+    }
     mirroring = true
     node.addEventListener('load', hide, true)
     // A stalled page must never obstruct a workspace dialog.
@@ -59,7 +64,10 @@ function bindSurface({ node, token, place, mirror }: Surface) {
     cancelHandoff()
     // The underlying image must not take keyboard focus through the native page.
     node.inert = true
-    if (mirroring) mirror(false)
+    if (mirroring) {
+      mirror(false)
+      clearFrame()
+    }
     mirroring = false
   }
 
@@ -89,17 +97,24 @@ function bindSurface({ node, token, place, mirror }: Surface) {
   }
 }
 
-export function NativeSurface({ token, send, children }: SurfaceProps) {
+export function NativeSurface({ token, send, clearFrame, children }: SurfaceProps) {
   const ref = useRef<HTMLDivElement>(null)
   const mirror = useEffectEvent((key: string, enabled: boolean) => {
     send({ action: 'mirror', token: key, enabled })
   })
+  const resetFrame = useEffectEvent(clearFrame)
 
   useLayoutEffect(() => {
     const node = ref.current
     const place = window.corvori?.browserView
     if (!node || !token || !place) return
-    return bindSurface({ node, token, place, mirror: enabled => mirror(token, enabled) })
+    return bindSurface({
+      node,
+      token,
+      place,
+      mirror: enabled => mirror(token, enabled),
+      clearFrame: resetFrame,
+    })
   }, [token])
 
   return (

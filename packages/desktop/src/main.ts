@@ -34,7 +34,10 @@ let launcherState: LauncherState | undefined
 app.commandLine.appendSwitch('disable-quic')
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp')
 app.setPath('userData', join(profile.root, app.isPackaged ? 'desktop' : 'desktop-dev'))
-if (!app.requestSingleInstanceLock()) app.quit()
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+}
 else {
   app.on('second-instance', open)
   app.on('activate', open)

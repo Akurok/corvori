@@ -26,10 +26,10 @@ export async function run(args: string[]) {
   }
 
   const options = parseRunnerOptions(args)
-  const { mode } = options
-  await loadEnvFile(profileFor(mode).envFile)
+  const { mode, profile } = options
+  await loadEnvFile(profileFor(profile).envFile)
   options.update &&= process.env.AUTO_UPDATE !== 'false'
-  const config = getConfig(mode, options.lan, args.includes('--packaged'))
+  const config = getConfig(mode, options.lan, args.includes('--packaged'), profile)
   let lock: ProfileLock
   try {
     lock = lockProfile(config.dataDir)
@@ -415,6 +415,7 @@ Modes:
 
 Options:
   --rebuild               Force a frontend production build in start mode.
+  --profile=<default|dev> Select the data/credentials profile (defaults to mode).
   --no-install            Skip the automatic dependency install.
   --no-update             Skip the update check (same as AUTO_UPDATE=false).
   --rollback              Restore data saved by the last update.

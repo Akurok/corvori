@@ -31,9 +31,13 @@ export function browserSite(origin: string) {
 }
 
 export const localSiteDescription = 'Web browser access'
+export const browserColorScheme = z.enum(['light', 'dark'])
+
+export type BrowserColorScheme = z.infer<typeof browserColorScheme>
 
 const url = z.string().max(4096).refine(value => !!browserUrl(value))
 const coordinate = z.number().int().min(0).max(8192)
+const dimension = z.number().int().min(100).max(4096)
 const text = z.string().max(8192)
 
 export const browserToolSchema = z.object({
@@ -51,7 +55,7 @@ export const browserToolSchema = z.object({
     'screenshot',
     'errors',
   ]),
-  tabId: z.string().uuid().optional().describe(
+  tabId: z.uuid().optional().describe(
     'Tab from list. Defaults to your selected tab.',
   ),
   url: url.optional().describe('Required for open or navigate. Include http or https.'),
@@ -78,19 +82,34 @@ export const pageInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('press'), text: z.string().max(64) }),
 ])
 export type PageInput = z.infer<typeof pageInput>
-const tab = z.string().uuid()
+
+const tab = z.uuid()
+
 export const viewerInput = z.union([
   pageInput,
   z.object({ action: z.literal('open'), url }),
   z.object({ action: z.literal('select'), tabId: tab.optional() }),
   z.object({ action: z.literal('mirror'), token: tab, enabled: z.boolean() }),
+  z.object({ action: z.literal('resize'), width: dimension, height: dimension }),
+  z.object({ action: z.literal('colorScheme'), colorScheme: browserColorScheme }),
   z.object({ action: z.literal('visibility'), visible: z.boolean() }),
   z.object({ action: z.literal('close'), tabId: tab }),
+  z.object({
+    action: z.literal('reorder'),
+    tabId: tab,
+    index: z.number().int().min(0),
+  }),
   z.object({ action: z.enum(['allow', 'dismiss']), requestId: tab }),
   z.object({ action: z.literal('install') }),
 ])
 export type ViewerInput = z.infer<typeof viewerInput>
-export type BrowserTabInfo = { id: string; url: string; title: string }
+
+export type BrowserTabInfo = {
+  id: string
+  url: string
+  title: string
+}
+
 export type BrowserState = {
   tabs: BrowserTabInfo[]
   selected?: string
@@ -107,7 +126,12 @@ export type BrowserState = {
   error?: string
   navigationError?: string
 }
-export type BrowserObservation = { text: string; image?: string }
+
+export type BrowserObservation = {
+  text: string
+  image?: string
+}
+
 export type BrowserGrant = {
   sessionId: string
   userId: string

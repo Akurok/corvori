@@ -211,14 +211,24 @@ function getSidebarStyle(
       ? `clamp(320px, ${pixels}px, 100vw - 560px)`
       : `calc(var(--spacing) * ${width})`,
     '--sidebar-collapsed-width': `calc(var(--spacing) * ${collapsedWidth})`,
-    '--sidebar-inset':
-      'calc((var(--sidebar-collapsed-width) - var(--spacing) * 9) / 2)',
+    '--sidebar-inset': 'calc((var(--sidebar-collapsed-width) - var(--spacing) * 9) / 2)',
   } as React.CSSProperties
 }
 
-function SidebarPanelInner({ children }: { children: React.ReactNode }) {
+function SidebarPanelInner({
+  children,
+  dragging,
+}: {
+  children: React.ReactNode
+  dragging?: boolean
+}) {
   return (
-    <div className='relative flex h-full w-(--sidebar-width) max-w-full shrink-0 flex-col'>
+    <div
+      className={cn(
+        'relative flex h-full w-(--sidebar-width) max-w-full shrink-0 flex-col transition-[width] duration-200 ease-in-out',
+        dragging && 'transition-none',
+      )}
+    >
       {children}
     </div>
   )
@@ -268,16 +278,17 @@ function SidebarPanelDesktop({
       data-slot='sidebar-panel'
       data-side={side}
       data-collapsed={!isOpen}
+      data-resizing={dragging ? '' : undefined}
       style={getSidebarStyle(width, collapsedWidth, resize ? pixels : undefined)}
       className={cn(
-        'sticky top-0 flex h-dvh shrink-0 flex-col self-start overflow-hidden rounded-none border-0 px-0 py-0 transition-[width,background-color] duration-200 ease-in-out',
+        'group/sidebar sticky top-0 flex h-dvh shrink-0 flex-col self-start overflow-clip rounded-none border-0 px-0 py-0 transition-[width,background-color] duration-200 ease-in-out',
         dragging && 'transition-none',
         isOpen && (side === 'left' ? 'border-r' : 'border-l'),
         !isOpen ? 'w-(--sidebar-collapsed-width) bg-transparent' : 'w-(--sidebar-width)',
         className,
       )}
     >
-      <SidebarPanelInner>{children}</SidebarPanelInner>
+      <SidebarPanelInner dragging={dragging}>{children}</SidebarPanelInner>
       {isOpen && handle}
     </Surface>
   )
@@ -350,10 +361,10 @@ function SidebarExpanded({ children, className }: React.ComponentProps<'div'>) {
       }}
       transition={isOpen ? STATE_LAYER_TRANSITION : STATE_LAYER_EXIT_TRANSITION}
       className={cn(
-        'flex flex-col overflow-hidden',
+        'flex flex-col overflow-clip',
         isMobile
           ? 'h-full w-full'
-          : 'absolute inset-y-0 left-0 w-(--sidebar-width)',
+          : 'absolute inset-y-0 left-0 w-(--sidebar-width) transition-[width] duration-200 ease-in-out group-data-resizing/sidebar:transition-none',
         className,
       )}
     >
@@ -383,7 +394,7 @@ function SidebarCollapsed({
       }}
       transition={isOpen ? STATE_LAYER_EXIT_TRANSITION : COLLAPSED_ENTER_TRANSITION}
       className={cn(
-        'absolute inset-y-0 left-0 flex w-(--sidebar-collapsed-width) flex-col overflow-hidden',
+        'absolute inset-y-0 left-0 flex w-(--sidebar-collapsed-width) flex-col overflow-clip',
         className,
       )}
     >
@@ -432,6 +443,7 @@ function SidebarToggle({
   variant = 'stealth',
   size = 'icon',
   className,
+  children,
   ...props
 }: SidebarToggleProps) {
   const { toggle, isMobile, side, pinned, togglePinned, isOpen } = useSidebar()
@@ -439,7 +451,21 @@ function SidebarToggle({
   // Keep each layer's geometry stable while it fades out
   const isExpanded = layer ? layer === 'expanded' : isOpen
 
-  if (isMobile) return null
+  if (isMobile) {
+    if (!children) return null
+    return (
+      <Sidebar.Item {...props} data-slot='sidebar-toggle'>
+        <div
+          className={cn(
+            'mb-1 flex items-center gap-1',
+            side === 'right' && 'justify-end',
+          )}
+        >
+          {children}
+        </div>
+      </Sidebar.Item>
+    )
+  }
 
   const toggleButton = (
     <RippleButton
@@ -462,6 +488,26 @@ function SidebarToggle({
     )
   }
 
+  const pinButton = (
+    <RippleButton
+      onClick={togglePinned}
+      aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar'}
+      variant='stealth'
+      size='icon'
+      className={cn(
+        'size-9 opacity-50 hover:opacity-100',
+        pinned && 'text-primary opacity-100',
+      )}
+    >
+      <PinUprightIcon
+        className={cn(
+          'transition-transform',
+          pinned && (side === 'left' ? 'rotate-45' : '-rotate-45'),
+        )}
+      />
+    </RippleButton>
+  )
+
   return (
     <Sidebar.Item {...props} data-slot='sidebar-toggle'>
       <div
@@ -470,23 +516,14 @@ function SidebarToggle({
           side === 'right' && 'flex-row-reverse',
         )}
       >
-        <RippleButton
-          onClick={togglePinned}
-          aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar'}
-          variant='stealth'
-          size='icon'
-          className={cn(
-            'size-9 opacity-50 hover:opacity-100',
-            pinned && 'text-primary opacity-100',
-          )}
-        >
-          <PinUprightIcon
-            className={cn(
-              'transition-transform',
-              pinned && (side === 'left' ? 'rotate-45' : '-rotate-45'),
-            )}
-          />
-        </RippleButton>
+        {children
+          ? (
+            <div className='flex items-center gap-1'>
+              {children}
+              {pinButton}
+            </div>
+          )
+          : pinButton}
         {toggleButton}
       </div>
     </Sidebar.Item>

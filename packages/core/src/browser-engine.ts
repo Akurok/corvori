@@ -1,9 +1,10 @@
 import { z } from 'zod'
-import { type BrowserObservation, browserSite, browserToolSchema, browserUrl, localTarget, pageInput } from './browser'
+import { browserColorScheme, type BrowserObservation, browserSite, browserToolSchema, browserUrl, localTarget, pageInput } from './browser'
 
 export const browserHostPath = '/_corvori/native-browser'
+
 export const placement = z.object({
-  token: z.string().uuid(),
+  token: z.uuid(),
   x: z.number().nonnegative(),
   y: z.number().nonnegative(),
   width: z.number().positive(),
@@ -16,18 +17,23 @@ const nativeSize = z.object({
   height: z.number().int().positive(),
 })
 
-const policy = z.object({ sites: z.array(z.string()), once: z.string().optional() })
+const policy = z.object({
+  sites: z.array(z.string()),
+  once: z.string().optional()
+})
 export type AccessPolicy = z.infer<typeof policy>
+
 export const engineCommand = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('create'),
     profile: z.string(),
     port: z.number().int().positive(),
     size: nativeSize,
+    colorScheme: browserColorScheme.optional(),
   }),
   z.object({
     kind: z.literal('grant'),
-    token: z.string().uuid(),
+    token: z.uuid(),
     visible: z.boolean(),
   }),
   z.object({ kind: z.literal('policy'), policy }),
@@ -39,16 +45,20 @@ export const engineCommand = z.discriminatedUnion('kind', [
     input: browserToolSchema,
   }),
   z.object({ kind: z.literal('cast'), enabled: z.boolean() }),
+  z.object({ kind: z.literal('colorScheme'), colorScheme: browserColorScheme }),
+  nativeSize.extend({ kind: z.literal('resize') }),
   z.object({ kind: z.literal('still'), x: z.number(), y: z.number(), scale: z.number() }),
   z.object({ kind: z.literal('clear'), profile: z.string() }),
   z.object({ kind: z.literal('destroy') }),
 ])
+export type EngineCommand = z.infer<typeof engineCommand>
+
 export const engineRequest = z.object({
-  id: z.string().uuid(),
-  key: z.string().uuid(),
+  id: z.uuid(),
+  key: z.uuid(),
   command: engineCommand,
 })
-export type EngineCommand = z.infer<typeof engineCommand>
+
 export const engineEvent = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('frame'),
@@ -66,10 +76,13 @@ export const engineEvent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('crash') }),
 ])
 export type EngineEvent = z.infer<typeof engineEvent>
+
 export type Emit = (event: EngineEvent) => void
+
 export type Run = (
   command: EngineCommand,
 ) => Promise<BrowserObservation | undefined | void>
+
 export const engineResponse = z.union([
   z.object({ key: z.string(), event: engineEvent }),
   z.object({

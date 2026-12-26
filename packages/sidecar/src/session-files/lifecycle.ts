@@ -88,9 +88,7 @@ export async function removeDirectory(sessionId: string) {
   if (
     workspaceOperationActive(sessionId)
     || listShellJobs(sessionId).some((job) => job.status === 'running')
-  ) {
-    throw new Error('Waiting for session tools to stop')
-  }
+  ) throw new Error('Waiting for session tools to stop')
 
   await checkpoints().removeSession(sessionId)
   const directory = sessionDirectory(sessionId)

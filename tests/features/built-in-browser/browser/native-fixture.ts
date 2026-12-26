@@ -137,8 +137,10 @@ async function run() {
     assert.equal(await guest.executeJavaScript('devicePixelRatio'), density)
     assert.equal(local.frames.length, 0)
     await local.until(state => state.width === 640)
+    const beforeResize = local.selected.revision
     assert(positionBrowser(win, { ...box, width: 571 }))
     await remote.until(state => state.width === 571)
+    assert.equal(local.selected.revision, beforeResize)
     await form('Resized', 'button')
     assert.equal(await guest.executeJavaScript('innerWidth'), 571)
     assert.equal(await guest.executeJavaScript('devicePixelRatio'), density)
@@ -153,6 +155,10 @@ async function run() {
     await local.until(() => local.frames.length > previous)
     local.send({ action: 'mirror', token, enabled: false })
     assert(positionBrowser(win, { ...box, width: 571 }))
+    const afterRestore = local.frames.length
+    local.send({ action: 'mirror', token, enabled: true })
+    await local.until(() => local.frames.length > afterRestore)
+    local.send({ action: 'mirror', token, enabled: false })
     assert.equal(
       await guest.executeJavaScript('document.querySelector("button").textContent'),
       'Detached',

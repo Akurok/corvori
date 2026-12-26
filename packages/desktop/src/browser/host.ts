@@ -6,6 +6,7 @@ import type { z } from 'zod'
 import { Guest } from './guest'
 
 type Request = z.infer<typeof engineRequest>
+
 const guests = new Map<string, Guest>()
 const sessions = new Map<string, Electron.Session>()
 let displayed: Guest | undefined
@@ -18,22 +19,26 @@ function inside(root: string, path: string) {
 
 async function partition(path: string, port: number) {
   const profile = session.fromPath(path)
+
   sessions.set(path, profile)
   profile.setPermissionCheckHandler(() => false)
   profile.setPermissionRequestHandler((_, __, done) => done(false))
   profile.setDevicePermissionHandler(() => false)
   profile.removeAllListeners('will-download')
   profile.on('will-download', event => event.preventDefault())
+
   profile.webRequest.onBeforeRequest((request, done) => {
     const guest = guests.get(String(request.webContentsId))
     const allowed = guest?.allow(request.url, request.resourceType === 'mainFrame')
     done({ cancel: !allowed })
   })
+
   await profile.setProxy({
     mode: 'fixed_servers',
     proxyRules: 'http://127.0.0.1:' + port,
     proxyBypassRules: '<-loopback>',
   })
+
   return profile
 }
 
@@ -56,9 +61,11 @@ function destroyAll() {
 export function positionBrowser(win: BrowserWindow, raw: unknown) {
   const area = placement.safeParse(raw).data
   const guest = area && findGuest(area)
+
   if (displayed !== guest) displayed?.hide()
   displayed = guest
   if (!guest || !area) return false
+
   const zoom = win.webContents.getZoomFactor()
   const [width, height] = win.getContentSize()
   // Round each edge once, after converting CSS pixels to native window units.
@@ -66,11 +73,20 @@ export function positionBrowser(win: BrowserWindow, raw: unknown) {
   const y = Math.round(area.y * zoom)
   const right = Math.round((area.x + area.width) * zoom)
   const bottom = Math.round((area.y + area.height) * zoom)
+
   if (right <= x || bottom <= y || right > width + 1 || bottom > height + 1) {
     guest.hide()
     return false
   }
-  guest.show(win, { token: area.token, x, y, width: right - x, height: bottom - y })
+
+  guest.show(win, {
+    token: area.token,
+    x,
+    y,
+    width: right - x,
+    height: bottom - y,
+  })
+
   return true
 }
 
@@ -103,15 +119,24 @@ export async function connectBrowserHost(port: number, token: string, dataDir: s
       if (keys.has(key)) throw new Error('Duplicate tab')
       const profile = await partition(command.profile, command.port)
       if (connection !== socket) throw new Error('Closed')
-      const guest = new Guest(profile, command.size, event => send({ event, key }))
+
+      const guest = new Guest(
+        profile,
+        command.size,
+        event => send({ event, key }),
+        command.colorScheme,
+      )
       const id = String(guest.view.webContents.id)
       keys.set(key, id)
       guests.set(id, guest)
+
       return
     }
+
     const id = keys.get(key)
     const guest = id && guests.get(id)
     if (!id || !guest) throw new Error('Unknown tab')
+
     if (command.kind === 'destroy') {
       keys.delete(key)
       guests.delete(id)
@@ -121,6 +146,7 @@ export async function connectBrowserHost(port: number, token: string, dataDir: s
       await profile.cookies.flushStore()
       return
     }
+
     return guest.run(command)
   }
 

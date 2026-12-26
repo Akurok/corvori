@@ -24,11 +24,13 @@ async function authorize(
   if (input.action !== 'navigate' && input.action !== 'open') {
     return { sites, once: false }
   }
+
   const origin = browserOrigin(input)
   if (!origin) throw new ToolError('Supply an HTTP or HTTPS address.')
   if (sites.includes(browserSite(origin))) return { sites, once: false }
   const once = await context.manuallyApproved?.({ id, name: BROWSER_TOOL_NAME, input })
   if (!once) throw new ToolError('Browser navigation requires approval.')
+
   return { sites, once }
 }
 

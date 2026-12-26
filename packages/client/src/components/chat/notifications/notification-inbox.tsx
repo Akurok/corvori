@@ -15,10 +15,14 @@ import { NotificationSettings } from './notification-settings'
 export function NotificationInboxButton({
   className,
   mobile = false,
+  side = mobile ? 'bottom' : 'left',
+  active = true,
   anchor,
 }: {
   className?: string
   mobile?: boolean
+  side?: 'left' | 'bottom'
+  active?: boolean
   anchor?: React.ComponentProps<typeof Popover.Content>['anchor']
 }) {
   const notifications = useNotifications()
@@ -44,10 +48,12 @@ export function NotificationInboxButton({
 
   return (
     <Popover
-      open={notifications.inboxOpen}
-      onOpenChange={notifications.setInboxOpen}
+      open={active && notifications.inboxOpen}
+      onOpenChange={(open) => {
+        if (active || !open) notifications.setInboxOpen(open)
+      }}
     >
-      <QuickTooltip text='Notifications' side={mobile ? 'bottom' : 'left'}>
+      <QuickTooltip text='Notifications' side={side}>
         <Popover.Trigger render={trigger}>
           <BellIcon />
           {unreadCount > 0 && (
@@ -58,7 +64,7 @@ export function NotificationInboxButton({
         </Popover.Trigger>
       </QuickTooltip>
       <Popover.Content
-        side={mobile ? 'bottom' : 'left'}
+        side={side}
         align='end'
         anchor={anchor}
         className='h-[min(28rem,calc(100dvh-2rem))] w-96 gap-0 overflow-hidden p-0'

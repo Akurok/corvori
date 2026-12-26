@@ -8,7 +8,9 @@ type AXNode = {
   backendDOMNodeId?: number
   ignored: boolean
 }
+
 type NodeId = { backendNodeId: number }
+
 type Position = { x: number; y: number }
 
 export class Automation {
@@ -16,19 +18,23 @@ export class Automation {
   private references = new Map<string, Map<string, NodeId>>()
   readonly errors: string[] = []
   needsPaint = true
+
   /** Force a compositor frame before sending pointer input to a hidden view. */
   async paint() {
     if (!this.needsPaint) return
     await this.send('Page.captureScreenshot', { format: 'jpeg', quality: 1 })
     this.needsPaint = false
   }
+
   constructor(private page: Electron.WebContents) {}
+
   reset() {
     this.needsPaint = true
     this.revision++
     this.errors.length = 0
     this.references.clear()
   }
+
   send(method: string, params?: object) {
     return this.page.debugger.sendCommand(method, params)
   }
@@ -45,6 +51,7 @@ export class Automation {
     }
     return nodes
   }
+
   private async inspect(actor: string) {
     const { frameTree } = await this.send('Page.getFrameTree')
     const nodes = await this.tree(frameTree)
@@ -64,6 +71,7 @@ export class Automation {
     }])
     return { snapshot, text }
   }
+
   private async locate(actor: string, selector: string) {
     if (selector.startsWith('@')) {
       const ref = this.references.get(actor)?.get(selector)
@@ -85,14 +93,16 @@ export class Automation {
     try {
       const { result } = await this.send('Runtime.callFunctionOn', {
         objectId: object.objectId,
-        functionDeclaration: `function(){
-     return {tag:this.tagName,text:this.textContent?.slice(0,4000),
-      attributes:Array.from(this.attributes||[]).filter(a=>a.name!=='value').slice(0,30)
-       .map(a=>[a.name,a.value.slice(0,256)]),bounds:this.getBoundingClientRect().toJSON(),
-      display:getComputedStyle(this).display,
-      disabled:this.matches(':disabled,[aria-disabled=true],[inert]'),
-      editable:!this.readOnly&&(this.isContentEditable||this.matches('input:not([type=hidden],[type=file],[type=button],[type=submit]),textarea'))}
-    }`,
+        functionDeclaration: `function() {
+         return {
+          tag: this.tagName,text:this.textContent?.slice(0,4000),
+          attributes: Array.from(this.attributes || []).filter(a => a.name !== 'value').slice(0, 30).map(a => [a.name, a.value.slice(0,256)]),
+          bounds: this.getBoundingClientRect().toJSON(),
+          display: getComputedStyle(this).display,
+          disabled: this.matches(':disabled,[aria-disabled=true],[inert]'),
+          editable: !this.readOnly && (this.isContentEditable || this.matches('input:not([type=hidden],[type=file],[type=button],[type=submit]),textarea'))
+          }
+        }`,
         returnByValue: true,
       })
       return result.value
@@ -102,6 +112,7 @@ export class Automation {
       )
     }
   }
+
   private async point(node: NodeId) {
     await this.send('DOM.scrollIntoViewIfNeeded', node)
     const { model } = await this.send('DOM.getBoxModel', node)
@@ -132,6 +143,7 @@ export class Automation {
     }
     return { x, y, editable: details.editable }
   }
+
   private async ready(actor: string, selector: string) {
     const revision = this.revision
     let previous: Position | undefined
@@ -148,6 +160,7 @@ export class Automation {
     }
     throw new Error('Element unavailable')
   }
+
   async click({ x, y }: Position) {
     const revision = this.revision
     await this.paint()
@@ -162,6 +175,7 @@ export class Automation {
       })
     }
   }
+
   async key(input: string) {
     const parts = input.split('+')
     const key = parts.pop()!
@@ -184,6 +198,7 @@ export class Automation {
     const windowsVirtualKeyCode = codes[key]
       ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0)
     const text = key === 'Enter' ? '\r' : !modifiers && key.length === 1 ? key : undefined
+
     await this.send('Input.dispatchKeyEvent', {
       type: 'keyDown',
       key,
@@ -198,6 +213,7 @@ export class Automation {
       windowsVirtualKeyCode,
     })
   }
+
   async scroll(x: number, y: number, deltaX: number, deltaY: number) {
     await this.paint()
     return this.send('Input.dispatchMouseEvent', {
@@ -208,6 +224,7 @@ export class Automation {
       deltaY,
     })
   }
+
   private async interact(actor: string, input: BrowserCommand) {
     if (!input.selector) throw new Error('Missing selector')
     const revision = this.revision
@@ -223,6 +240,7 @@ export class Automation {
     if (revision !== this.revision) throw new Error('Document changed')
     await this.send('Input.insertText', { text: input.text ?? '' })
   }
+
   async act(actor: string, input: BrowserCommand): Promise<BrowserObservation> {
     const { action, selector } = input
     let detail = {}

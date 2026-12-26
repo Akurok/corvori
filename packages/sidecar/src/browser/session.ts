@@ -1,4 +1,4 @@
-import { type BrowserCommand, type BrowserObservation, browserSite, type BrowserState, browserUrl, localTarget, type ViewerInput } from '@cv/core/browser'
+import { type BrowserColorScheme, type BrowserCommand, type BrowserObservation, browserSite, type BrowserState, browserUrl, localTarget, type ViewerInput } from '@cv/core/browser'
 import { randomUUID } from 'node:crypto'
 import { installBrowser } from './page'
 import { Profiles } from './profiles'
@@ -15,6 +15,7 @@ type AgentCall = {
   sites: string[]
   once: boolean
 }
+
 type Saved = Pick<AgentCall, 'owner' | 'userId' | 'agentId'> & {
   value: BrowserObservation
 }
@@ -39,19 +40,27 @@ export class BrowserSession {
   private answers = new Map<string, Saved>()
   private closed = false
   private installing = false
+  private colorScheme?: BrowserColorScheme
 
   constructor(sessionId: string) {
     this.store = new TabStore(sessionId)
     this.profiles = new Profiles(this.store.root)
     for (const entry of this.store.load()) this.add(entry.url, entry.id)
   }
+
   private add(url: string, id: string = randomUUID()) {
     if (this.closed) throw new Error('Browser stopped')
     this.store.check()
-    const tab = new Tab({ id, url, title: '' }, this.profiles, this.notify)
+    const tab = new Tab(
+      { id, url, title: '' },
+      this.profiles,
+      this.notify,
+      this.colorScheme,
+    )
     this.tabs.set(id, tab)
     return tab
   }
+
   private current(viewer: Viewer) {
     return this.tabs.get(viewer.selected ?? '')
   }
@@ -88,17 +97,29 @@ export class BrowserSession {
     }
     for (const viewer of this.viewers) this.state(viewer, error)
   }
+
   attach(viewer: Viewer) {
     this.viewers.add(viewer)
     this.state(viewer)
   }
+
   refreshDisplay(viewer: Viewer) {
     this.current(viewer)?.stream.refreshDisplay()
   }
+
+  setColorScheme(colorScheme: BrowserColorScheme) {
+    if (this.closed || this.colorScheme === colorScheme) return
+    this.colorScheme = colorScheme
+    for (const tab of this.tabs.values()) {
+      void tab.setColorScheme(colorScheme).catch(() => {})
+    }
+  }
+
   detach(viewer: Viewer) {
     this.viewers.delete(viewer)
     this.current(viewer)?.detach(viewer)
   }
+
   private select(viewer: Viewer, tab?: Tab) {
     this.current(viewer)?.detach(viewer)
     if (viewer.native) viewer.native = randomUUID()
@@ -106,19 +127,48 @@ export class BrowserSession {
     this.state(viewer)
     if (!viewer.hidden) tab?.attach(viewer)
   }
+
+  private reorder(tabId: string, index: number) {
+    const entries = Array.from(this.tabs.entries())
+    const from = entries.findIndex(([id]) => id === tabId)
+    if (from === -1) return
+    const to = Math.max(0, Math.min(index, entries.length - 1))
+    if (from === to) return
+    const [moved] = entries.splice(from, 1)
+    entries.splice(to, 0, moved)
+    this.tabs = new Map(entries)
+    this.notify(true)
+  }
+
   private async remove(tab: Tab) {
+    const list = Array.from(this.tabs.values())
+    const index = list.indexOf(tab)
     this.tabs.delete(tab.info.id)
+    const remaining = list.filter(item => item !== tab)
+    const fallback = index === -1 ? undefined : remaining[index > 0 ? index - 1 : 0]
     for (const [actor, id] of this.selection) {
       if (id === tab.info.id) this.selection.delete(actor)
     }
+    const switched: Viewer[] = []
     for (const viewer of this.viewers) {
       if (viewer.selected === tab.info.id) {
         tab.detach(viewer)
-        viewer.selected = undefined
+        if (viewer.native) viewer.native = randomUUID()
+        viewer.selected = fallback?.info.id
+        switched.push(viewer)
       }
     }
     this.notify(true)
+    for (const viewer of switched) {
+      if (!viewer.hidden) fallback?.attach(viewer)
+    }
     await tab.close()
+    return fallback
+  }
+
+  private async wake(viewer: Viewer, tab: Tab, check: () => void) {
+    if (tab.loaded || tab.crashed) return
+    await tab.enqueue(() => tab.navigate(tab.info.url, viewer.admin, check, viewer.sites))
   }
 
   private async install() {
@@ -153,11 +203,7 @@ export class BrowserSession {
       if (input.action === 'select') {
         const target = this.tabs.get(input.tabId ?? '')
         this.select(viewer, target)
-        if (target && !target.loaded && !target.crashed && control) {
-          await target.enqueue(() =>
-            target.navigate(target.info.url, viewer.admin, check, viewer.sites)
-          )
-        }
+        if (target && control) await this.wake(viewer, target, check)
         return
       }
       if (!control) return
@@ -165,6 +211,19 @@ export class BrowserSession {
         if (input.token === viewer.native) {
           this.current(viewer)?.feed(viewer, input.enabled)
         }
+        return
+      }
+      if (input.action === 'resize') {
+        if (!viewer.native && !viewer.hidden) {
+          const tab = this.current(viewer)
+          if (tab && tabId === tab.info.id) {
+            await tab.resize({ width: input.width, height: input.height }).catch(() => {})
+          }
+        }
+        return
+      }
+      if (input.action === 'colorScheme') {
+        this.setColorScheme(input.colorScheme)
         return
       }
       if (input.action === 'open') {
@@ -185,7 +244,16 @@ export class BrowserSession {
       }
       if (input.action === 'close') {
         const tab = this.tabs.get(input.tabId)
-        if (tab) await this.remove(tab)
+        if (!tab) return
+        const wasSelected = viewer.selected === tab.info.id
+        const next = await this.remove(tab)
+        if (wasSelected && next && !viewer.hidden && viewer.selected === next.info.id) {
+          await this.wake(viewer, next, check)
+        }
+        return
+      }
+      if (input.action === 'reorder') {
+        this.reorder(input.tabId, input.index)
         return
       }
       const tab = this.current(viewer)
@@ -203,6 +271,7 @@ export class BrowserSession {
       }
     }
   }
+
   private describe(actor: string, sites: string[]) {
     const tabs = Array.from(this.tabs.values(), tab => ({
       id: tab.info.id,
@@ -309,6 +378,7 @@ export class BrowserSession {
     }
     for (const [controller, user] of this.agents) if (user === userId) controller.abort()
   }
+
   read({ key, owner, agentId }: { key: string; owner: string; agentId: string }) {
     const saved = this.answers.get(key)
     return saved?.owner === owner && saved.agentId === agentId ? saved.value : null

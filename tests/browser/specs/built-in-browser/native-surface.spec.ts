@@ -69,6 +69,7 @@ test('only an overlapping popup switches a native tab to a live mirror', async (
   await expect(native).toHaveCount(1)
   await expect.poll(() => mirror).toBe(false)
   const hidden = page.getByRole('img', { name: 'Live browser page', includeHidden: true })
+  await expect(hidden).not.toHaveAttribute('src')
   expect(await hidden.evaluate(node => {
     node.focus()
     return document.activeElement === node

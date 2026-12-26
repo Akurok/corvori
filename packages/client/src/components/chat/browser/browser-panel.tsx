@@ -2,10 +2,11 @@ import { ArrowLeftIcon, ArrowRightIcon, RefreshCwIcon } from '@/components/ui/ic
 import { Input } from '@/components/ui/input'
 import { RippleButton } from '@/components/ui/ripple-button'
 import { api } from '@cv/convex/_generated/api'
-import { type BrowserState, browserUrl, type ViewerInput } from '@cv/core/browser'
+import { type BrowserState, type BrowserTabInfo, browserUrl, type ViewerInput } from '@cv/core/browser'
 import { useAction } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { BrowserViewportStatus, PendingOriginBanner } from './browser-status'
 import { browserPoint, connectBrowser, keyboardInput } from './connection'
 import { NativeSurface } from './native-surface'
 
@@ -17,10 +18,15 @@ type Controls = { state: BrowserState; send: Send; active: boolean }
 export function useBrowser(grant?: Grant) {
   const ticket = useAction(api.actions.sessions.browserTicket)
   const [state, setState] = useState<BrowserState>()
-  const [offline, setOffline] = useState(false)
-  const [attempt, setAttempt] = useState(0)
+  const [epoch, setEpoch] = useState(0)
   const element = useRef<HTMLImageElement | null>(null)
   const frame = useRef<string | undefined>(undefined)
+
+  const clearFrame = useCallback(() => {
+    if (frame.current) URL.revokeObjectURL(frame.current)
+    frame.current = undefined
+    element.current?.removeAttribute('src')
+  }, [])
 
   const image = useCallback((node: HTMLImageElement | null) => {
     element.current = node
@@ -41,18 +47,13 @@ export function useBrowser(grant?: Grant) {
   useEffect(() => {
     if (!sessionId) return
     let previous: BrowserState | undefined
-    function clear() {
-      if (frame.current) URL.revokeObjectURL(frame.current)
-      frame.current = undefined
-      element.current?.removeAttribute('src')
-    }
     const connection = connectBrowser({
       ticket: () => ticket({ sessionId }),
       state: next => {
         if (
           !next.url || next.navigationError || next.selected !== previous?.selected
           || next.revision !== previous?.revision
-        ) clear()
+        ) clearFrame()
         previous = next
         setState(next)
       },
@@ -62,76 +63,119 @@ export function useBrowser(grant?: Grant) {
         if (element.current) element.current.src = frame.current
       },
       offline: () => {
-        clear()
-        setOffline(true)
+        clearFrame()
+        previous = undefined
+        setState(undefined)
+        setEpoch(n => n + 1)
       },
     })
     client.current = connection
     return () => {
       connection.close()
       client.current = null
-      clear()
+      clearFrame()
     }
-  }, [ticket, sessionId, attempt])
+  }, [ticket, sessionId, clearFrame])
 
-  const retry = () => {
-    setState(undefined)
-    setOffline(false)
-    setAttempt(i => i + 1)
-  }
-
-  return { state, send, offline, retry, image }
+  return { state, epoch, send, image, clearFrame }
 }
 
-type PanelProps = Pick<ReturnType<typeof useBrowser>, 'image' | 'send'> & {
+type PanelProps = Pick<ReturnType<typeof useBrowser>, 'image' | 'send' | 'clearFrame'> & {
   grant: Grant
   state: BrowserState
+  tab: BrowserTabInfo
 }
 
-export function BrowserPanel({ grant, state, send, image }: PanelProps) {
-  const active = grant.access === 'control'
-  const pending = state.pending
+const minViewport = 100
+const maxViewport = 4096
+const resizeDebounceMs = 100
+
+/** Sync the remote browser viewport to this pane for non-native controllers. */
+function useViewportResize(
+  viewportRef: React.RefObject<HTMLDivElement | null>,
+  active: boolean,
+  tabId: string,
+  state: BrowserState,
+  send: Send,
+) {
+  const sync = useEffectEvent((width: number, height: number) => {
+    send({ action: 'resize', width, height })
+  })
+  const serverSize = useEffectEvent(() => ({
+    width: state.width,
+    height: state.height,
+  }))
+
+  useEffect(() => {
+    const node = viewportRef.current
+    if (!active || !node || window.corvori?.browserView) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const measure = () => {
+      const rect = node.getBoundingClientRect()
+      const width = Math.min(maxViewport, Math.round(rect.width))
+      const height = Math.min(maxViewport, Math.round(rect.height))
+      if (width < minViewport || height < minViewport) return
+      const current = serverSize()
+      if (current.width === width && current.height === height) return
+      sync(width, height)
+    }
+
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(measure, resizeDebounceMs)
+    })
+    observer.observe(node)
+
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
+    }
+  }, [active, tabId, viewportRef])
+}
+
+export function BrowserPanel({ grant, state, tab, send, image, clearFrame }: PanelProps) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const ready = state.selected === tab.id
+  const active = ready && grant.access === 'control'
+  const addressState = ready ? state : { ...state, url: tab.url, native: undefined }
+  const pending = ready ? state.pending : undefined // dprint-ignore
+  const showSurface = ready && !state.setup && !state.crashed && !state.navigationError && !state.sleeping
+  useViewportResize(viewportRef, active, tab.id, state, send)
   return (
     <section aria-label='Live browser' className='flex min-h-0 flex-1 flex-col gap-2 p-3'>
-      <AddressBar state={state} active={active} send={send} />
+      <AddressBar key={tab.id} state={addressState} active={active} send={send} />
       {pending && active && (
-        <div className='bg-muted flex items-center gap-2 rounded-xl p-2 text-sm'>
-          <span className='flex-1 wrap-anywhere'>Open {pending.origin}?</span>
-          <RippleButton
-            size='sm'
-            variant='stealth'
-            onClick={() => send({ action: 'dismiss', requestId: pending.id })}
-          >
-            Cancel
-          </RippleButton>
-          <RippleButton
-            size='sm'
-            onClick={() => send({ action: 'allow', requestId: pending.id })}
-          >
-            Open once
-          </RippleButton>
-        </div>
+        <PendingOriginBanner
+          origin={pending.origin}
+          onDismiss={() => send({ action: 'dismiss', requestId: pending.id })}
+          onAllow={() => send({ action: 'allow', requestId: pending.id })}
+        />
       )}
-      {state.crashed && <p role='alert'>Browser stopped. Reload this tab to retry.</p>}
-      {state.setup && active && grant.admin && (
-        <RippleButton
-          disabled={state.installing}
-          onClick={() => send({ action: 'install' })}
-        >
-          {state.installing ? 'Installing Chromium…' : 'Install Chromium'}
-        </RippleButton>
-      )}
-      <div className='bg-muted relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl'>
-        {state.navigationError
+      <div
+        ref={viewportRef}
+        className='bg-muted relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl'
+      >
+        {!ready
+          ? null
+          : showSurface
           ? (
-            <p role='alert' className='max-w-sm p-5 text-center text-sm wrap-anywhere'>
-              {state.navigationError}
-            </p>
+            <BrowserSurface
+              state={state}
+              active={active}
+              send={send}
+              image={image}
+              clearFrame={clearFrame}
+            />
           )
-          : state.sleeping && !active
-          ? <p>Waiting for this page to open.</p>
-          : !state.crashed && !state.sleeping && (
-            <BrowserSurface state={state} active={active} send={send} image={image} />
+          : (
+            <BrowserViewportStatus
+              state={state}
+              active={active}
+              admin={grant.admin}
+              onInstall={() => send({ action: 'install' })}
+              onReload={() => send({ action: 'reload' })}
+            />
           )}
       </div>
     </section>
@@ -143,6 +187,7 @@ export function AddressBar(
 ) {
   const [draft, setDraft] = useState<string>()
   const addressRef = useRef<HTMLInputElement>(null)
+
   useEffect(() => {
     if (!state?.native) return
     return window.corvori?.onBrowserShortcut(command => {
@@ -152,16 +197,18 @@ export function AddressBar(
       addressRef.current?.select()
     })
   }, [state?.native, send])
+
   const controls = [
     ['back', ArrowLeftIcon],
     ['forward', ArrowRightIcon],
     ['reload', RefreshCwIcon],
   ] as const
+
   return (
     <form
       className={state
         ? 'flex min-w-0 shrink-0 items-center gap-1'
-        : 'mx-auto w-full max-w-lg p-6'}
+        : 'w-full max-w-md'}
       onSubmit={event => {
         event.preventDefault()
         const address = (draft ?? state?.url ?? '').trim()
@@ -220,11 +267,12 @@ export function AddressBar(
 
 type SurfaceProps = Controls & {
   image: React.RefCallback<HTMLImageElement>
+  clearFrame: () => void
 }
 
-function BrowserSurface({ image, state, active, send }: SurfaceProps) {
+function BrowserSurface({ image, clearFrame, state, active, send }: SurfaceProps) {
   return (
-    <NativeSurface token={state.native} send={send}>
+    <NativeSurface token={state.native} send={send} clearFrame={clearFrame}>
       <img
         ref={image}
         hidden={!state.url}

@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export type RunnerMode = 'dev' | 'start'
+export type RunnerProfile = 'default' | 'dev'
 
 /** Binary versions a release runs on. The bootstrap scripts read the same file. */
 export type PinnedVersions = {
@@ -21,6 +22,7 @@ export type RunnerOptions = {
   install: boolean
   lan?: boolean
   mode: RunnerMode
+  profile: RunnerProfile
   rollback: boolean
   schemaValidation: boolean
   update: boolean
@@ -68,6 +70,7 @@ export type RunnerConfig = {
   /** False when the user pointed the runner at their own Node binary. */
   manageNodeBinary: boolean
   mode: RunnerMode
+  profile: RunnerProfile
   userPath?: string
   nodeBinary: string
   nodeVersion: string
@@ -81,8 +84,13 @@ export type RunnerConfig = {
 }
 
 export const projectRoot = resolve(import.meta.dir, '../..')
-export function profileFor(mode: RunnerMode) {
-  return profilePaths(mode === 'dev' ? projectRoot : undefined)
+
+export function defaultProfile(mode: RunnerMode): RunnerProfile {
+  return mode === 'dev' ? 'dev' : 'default'
+}
+
+export function profileFor(target: RunnerProfile | RunnerMode) {
+  return profilePaths(target === 'dev' ? projectRoot : undefined)
 }
 
 function savedLan(file: string) {
@@ -108,8 +116,32 @@ export function readVersions(root: string = projectRoot): PinnedVersions {
 
 export const versions = readVersions()
 
+function parseMode(args: string[]): RunnerMode {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--profile') {
+      i++
+      continue
+    }
+    if (args[i] === 'dev' || args[i] === 'start') return args[i] as RunnerMode
+  }
+  return 'dev'
+}
+
+function parseProfile(args: string[], mode: RunnerMode): RunnerProfile {
+  let value: string | undefined
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (arg === '--profile') value = args[++i] ?? ''
+    else if (arg.startsWith('--profile=')) value = arg.slice('--profile='.length)
+  }
+  if (value === undefined) return defaultProfile(mode)
+  if (value === 'default' || value === 'dev') return value
+  throw new Error(`Invalid --profile value "${value}". Expected "default" or "dev".`)
+}
+
 export function parseRunnerOptions(args: string[]): RunnerOptions {
-  const mode = args.find((arg) => arg === 'dev' || arg === 'start') ?? 'dev'
+  const mode = parseMode(args)
+  const profile = parseProfile(args, mode)
   const schemaValidation = !args.includes('--no-schema-validation')
   if (!schemaValidation && mode !== 'start') {
     throw new Error('--no-schema-validation is only supported in start mode')
@@ -121,6 +153,7 @@ export function parseRunnerOptions(args: string[]): RunnerOptions {
     install: !args.includes('--no-install'),
     lan: args.includes('--local-only') ? false : args.includes('--lan') || undefined,
     mode,
+    profile,
     rollback: args.includes('--rollback'),
     schemaValidation,
     update: !args.includes('--no-update'),
@@ -131,8 +164,9 @@ export function getConfig(
   mode: RunnerMode,
   lan?: boolean,
   packaged = false,
+  profile: RunnerProfile = defaultProfile(mode),
 ): RunnerConfig {
-  const { envFile, authDir, dataDir, settings } = profileFor(mode)
+  const { envFile, authDir, dataDir, settings } = profileFor(profile)
   const sidecarDataDir = join(dataDir, 'sidecar')
   const base = mode === 'dev' ? 4210 : 3210
   const frontendPort = numberEnv(
@@ -202,6 +236,7 @@ export function getConfig(
     manageConvexBinary: !process.env.CONVEX_BINARY,
     manageNodeBinary: !process.env.NODE_BINARY,
     mode,
+    profile,
     userPath: process.env.PATH,
     nodeBinary: (!packaged && process.env.NODE_BINARY) || defaultNodeBinary(binDir),
     nodeVersion: process.env.RUNNER_NODE_VERSION ?? versions.node,

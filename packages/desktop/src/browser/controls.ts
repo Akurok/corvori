@@ -9,6 +9,7 @@ function pageMenu(
 ) {
   const items: MenuItemConstructorOptions[] = []
   const { linkURL, isEditable, editFlags, selectionText } = info
+
   if (browserUrl(linkURL)) {
     if (linkURL.length <= 4096) {
       items.push({ label: 'Open link in new tab', click: () => open(linkURL) })
@@ -24,8 +25,12 @@ function pageMenu(
   if (isEditable) {
     items.push({ label: 'Paste', enabled: editFlags.canPaste, click: () => page.paste() })
   }
-  if (items.length) return items
+  if (items.length) {
+    return items
+  }
+
   const history = page.navigationHistory
+
   return [
     { label: 'Back', enabled: history.canGoBack(), click: () => history.goBack() },
     {

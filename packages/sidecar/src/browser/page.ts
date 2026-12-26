@@ -1,4 +1,4 @@
-import { type BrowserCommand, type BrowserObservation, browserUrl, type PageInput } from '@cv/core/browser'
+import { type BrowserColorScheme, type BrowserCommand, type BrowserObservation, browserUrl, type PageInput } from '@cv/core/browser'
 import { type Emit, NavigationPolicy, type Run } from '@cv/core/browser-engine'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -101,6 +101,7 @@ export async function agentAction(
   const { page, errors } = live
   const { action, selector, text } = input
   const element = selector ? locate(live, selector) : undefined
+
   if (selector && !element) {
     return { text: 'Stale element reference. Inspect the page again.' }
   }
@@ -109,17 +110,27 @@ export async function agentAction(
     if (action === 'click') await element.click({ signal })
     else await element.fill(text ?? '', { signal })
   }
-  if (action === 'press') await page.keyboard.press(text ?? 'Enter')
-  if (action === 'scroll') await page.mouse.wheel(0, input.delta ?? 600)
+  if (action === 'press') {
+    await page.keyboard.press(text ?? 'Enter')
+  }
+  if (action === 'scroll') {
+    await page.mouse.wheel(0, input.delta ?? 600)
+  }
+
   const result = { url: page.url(), title: await page.title() }
+
   if (action === 'screenshot') {
     const bytes = await page.screenshot({ type: 'jpeg', quality: 80, signal })
     return { text: JSON.stringify(result), image: bytes.toString('base64') }
   }
-  if (action === 'errors') return { text: JSON.stringify({ ...result, errors }) }
+  if (action === 'errors') {
+    return { text: JSON.stringify({ ...result, errors }) }
+  }
+
   const detail = action === 'inspect' || action === 'navigate' || action === 'open'
     ? element ? await attributes(element) : await inspect(live, signal)
     : {}
+
   return { text: JSON.stringify({ ...result, ...detail }) }
 }
 
@@ -176,14 +187,62 @@ function watch(live: LivePage, policy: NavigationPolicy, emit: Emit, cdp: CDPSes
   })
 }
 
+/** Serialize viewport changes against clipped screenshots that restore old metrics. */
+function viewportController(
+  page: Page,
+  cdp: CDPSession,
+  emit: Emit,
+  size: { width: number; height: number },
+) {
+  let viewport = { ...size }
+  let desired = { ...size }
+  let tail = Promise.resolve()
+
+  const queue = <T>(work: () => Promise<T>) => {
+    const next = tail.then(work, work)
+    tail = next.then(() => {}, () => {})
+    return next
+  }
+
+  return {
+    resize(width: number, height: number) {
+      desired = { width, height }
+      return queue(async () => {
+        const target = desired
+        if (viewport.width === target.width && viewport.height === target.height) return
+        viewport = target
+        emit({ kind: 'viewport', ...viewport })
+        await page.setViewportSize(viewport)
+      })
+    },
+    still(x: number, y: number, scale: number) {
+      const expected = desired
+      return queue(async () => {
+        if (
+          desired.width !== expected.width || desired.height !== expected.height
+          || viewport.width !== expected.width || viewport.height !== expected.height
+        ) return
+        const { data } = await cdp.send('Page.captureScreenshot', {
+          format: 'png',
+          clip: { ...viewport, x, y, scale },
+        })
+        return { text: '', image: data }
+      })
+    },
+  }
+}
+
 export async function playwrightPage(
   page: Page,
   navigation: Navigation,
   emit: Emit,
   size: { width: number; height: number },
+  colorScheme?: BrowserColorScheme,
 ) {
   const context = page.context()
   await page.setViewportSize(size)
+  if (colorScheme) await page.emulateMedia({ colorScheme })
+
   const policy = new NavigationPolicy()
   const live: LivePage = {
     document: new AbortController(),
@@ -191,14 +250,25 @@ export async function playwrightPage(
     errors: captureErrors(page),
   }
   const cdp = await context.newCDPSession(page)
+  const viewport = viewportController(page, cdp, emit, size)
+
   navigation.watch(page)
   watch(live, policy, emit, cdp)
   await guard(cdp, policy, emit)
+
   const run: Run = async command => {
-    if (command.kind === 'destroy') return page.close()
+    if (command.kind === 'destroy') {
+      return page.close()
+    }
     if (command.kind === 'policy') {
       policy.access = command.policy
       return
+    }
+    if (command.kind === 'resize') {
+      return viewport.resize(command.width, command.height)
+    }
+    if (command.kind === 'colorScheme') {
+      return page.emulateMedia({ colorScheme: command.colorScheme })
     }
     if (command.kind === 'cast') {
       if (command.enabled) {
@@ -207,15 +277,12 @@ export async function playwrightPage(
       return
     }
     if (command.kind === 'still') {
-      const { x, y, scale } = command
-      const { data } = await cdp.send('Page.captureScreenshot', {
-        format: 'png',
-        clip: { ...page.viewportSize()!, x, y, scale },
-      })
-      return { text: '', image: data }
+      return viewport.still(command.x, command.y, command.scale)
     }
+
     await navigation.settled
     policy.assertCurrent(command)
+
     if (command.kind === 'viewer') {
       const { input } = command
       if (input.action === 'navigate') {
@@ -236,5 +303,6 @@ export async function playwrightPage(
         AbortSignal.any([live.document.signal, AbortSignal.timeout(10000)]))
     }
   }
+
   return run
 }

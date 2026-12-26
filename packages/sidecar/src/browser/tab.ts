@@ -1,4 +1,4 @@
-import { type BrowserCommand, type BrowserObservation, browserSite, type BrowserTabInfo, browserUrl, localTarget, type ViewerInput } from '@cv/core/browser'
+import { type BrowserColorScheme, type BrowserCommand, type BrowserObservation, browserSite, type BrowserTabInfo, browserUrl, localTarget, type ViewerInput } from '@cv/core/browser'
 import type { AccessPolicy, EngineEvent, Run } from '@cv/core/browser-engine'
 import { randomUUID } from 'node:crypto'
 import { profileKey, type Profiles } from './profiles'
@@ -29,12 +29,14 @@ export class Tab {
     readonly info: BrowserTabInfo,
     private profiles: Profiles,
     private notify: (save?: boolean) => void,
+    private colorScheme?: BrowserColorScheme,
   ) {}
 
   get pending() {
     if (!this.request || this.request.expires < Date.now()) return
     return { id: this.request.id, origin: this.request.url.origin }
   }
+
   get loaded() {
     return !!this.run
   }
@@ -54,11 +56,13 @@ export class Tab {
     void this.run?.({ kind: 'grant', token: viewer.native, visible })
       .catch(() => {})
   }
+
   attach(viewer: Viewer) {
     this.viewers.add(viewer)
     this.grant(viewer, true)
     if (!viewer.native) this.feed(viewer, true)
   }
+
   /** A native controller subscribes only while workspace UI covers the page. */
   feed(viewer: Viewer, enabled: boolean) {
     if (!enabled) {
@@ -70,11 +74,13 @@ export class Tab {
     if (this.run) this.stream.start(this.run)
     this.stream.replay(viewer)
   }
+
   detach(viewer: Viewer) {
     if (!this.viewers.delete(viewer)) return
     this.grant(viewer, false)
     this.feed(viewer, false)
   }
+
   private block(raw: string) {
     const url = browserUrl(raw)
     if (!url || url.href.length > 4096) return
@@ -89,12 +95,12 @@ export class Tab {
     this.expiry.unref()
     this.notify()
   }
+
   private onEvent(event: EngineEvent) {
     if (event.kind === 'viewport') {
       const { width, height } = event
       if (this.size.width === width && this.size.height === height) return
       this.size = { width, height }
-      this.revision++
       this.stream.clear()
       this.notify()
       return
@@ -137,10 +143,28 @@ export class Tab {
     this.request = undefined
     await run?.({ kind: 'destroy' }).catch(() => {})
   }
+
   async close() {
     this.closed = true
     await this.drop()
     await this.tail
+  }
+
+  async resize(size: { width: number; height: number }) {
+    if (this.closed || Array.from(this.viewers).some(viewer => viewer.native)) return
+    if (!this.run) {
+      if (this.size.width === size.width && this.size.height === size.height) return
+      this.size = size
+      this.notify()
+      return
+    }
+    await this.run({ kind: 'resize', ...size })
+  }
+
+  async setColorScheme(colorScheme: BrowserColorScheme) {
+    if (this.closed || this.colorScheme === colorScheme) return
+    this.colorScheme = colorScheme
+    await this.run?.({ kind: 'colorScheme', colorScheme })
   }
 
   private async ensure(url: URL) {
@@ -149,18 +173,40 @@ export class Tab {
     if (this.closed) throw new Error('Closed')
     this.group = profileKey(url)
     const generation = this.generation
+    const initial = this.size
+    const initialScheme = this.colorScheme
     const emit = (event: EngineEvent) => {
       if (generation === this.generation) this.onEvent(event)
     }
-    const run = await this.profiles.create(url, emit, this.size).catch(error => {
-      this.setup = String(error).includes("Executable doesn't exist")
-      this.crashed = !this.setup
-      this.notify()
-      throw error
-    })
+    const run = await this.profiles.create(url, emit, initial, initialScheme).catch(
+      error => {
+        this.setup = String(error).includes("Executable doesn't exist")
+        this.crashed = !this.setup
+        this.notify()
+        throw error
+      },
+    )
     if (generation !== this.generation) {
       await run({ kind: 'destroy' })
       throw new Error('Cancelled')
+    }
+    let applied = initial
+    while (this.size.width !== applied.width || this.size.height !== applied.height) {
+      applied = this.size
+      await run({ kind: 'resize', ...applied })
+      if (generation !== this.generation) {
+        await run({ kind: 'destroy' })
+        throw new Error('Cancelled')
+      }
+    }
+    let appliedScheme = initialScheme
+    while (this.colorScheme && this.colorScheme !== appliedScheme) {
+      appliedScheme = this.colorScheme
+      await run({ kind: 'colorScheme', colorScheme: appliedScheme })
+      if (generation !== this.generation) {
+        await run({ kind: 'destroy' })
+        throw new Error('Cancelled')
+      }
     }
     this.run = run
     this.crashed = this.setup = false
@@ -199,8 +245,11 @@ export class Tab {
     switch (input.action) {
       case 'close':
       case 'select':
+      case 'reorder':
       case 'visibility':
       case 'mirror':
+      case 'resize':
+      case 'colorScheme':
       case 'open':
       case 'install':
         return
@@ -256,6 +305,7 @@ export class Tab {
     const navigate = input.action === 'navigate' || input.action === 'open'
     const url = browserUrl((navigate ? input.url : this.info.url) ?? '')
     if (!url) return { text: 'Supply an HTTP or HTTPS address.' }
+
     const allowed = sites.includes(browserSite(url.origin))
     const single = navigate
       ? once
@@ -263,6 +313,7 @@ export class Tab {
     if (!single && !allowed) {
       return { text: 'Use navigate to request access to ' + url.origin }
     }
+
     signal.throwIfAborted()
     this.approvedActor = single ? actor : undefined
     this.policy = { sites, once: single ? url.origin : undefined }
@@ -271,9 +322,8 @@ export class Tab {
     if (
       !this.run
       || navigate && (this.document?.href !== url.href || this.failure || this.pending)
-    ) {
-      await this.navigate(url.href, true, check)
-    }
+    ) await this.navigate(url.href, true, check)
+
     const run = this.run!
     const revision = this.revision
     if (this.pending) {
@@ -282,14 +332,19 @@ export class Tab {
           + this.pending.origin,
       }
     }
-    if (this.failure) return { text: this.failure }
+    if (this.failure) {
+      return { text: this.failure }
+    }
+
     await run({ kind: 'policy', policy: this.policy })
     check()
     if (this.closed || revision !== this.revision || !this.permitted(sites, actor)) {
       return { text: 'Page changed. Inspect again.' }
     }
+
     const result = await run({ kind: 'agent', documentId: this.documentId, actor, input })
     check()
+
     const blocked = this.request && this.request.expires > Date.now()
       ? this.request.url
       : undefined
@@ -301,6 +356,7 @@ export class Tab {
     if (this.closed || revision !== this.revision || !this.permitted(sites, actor)) {
       return { text: 'Page changed. Inspect again.' }
     }
+
     return result ?? { text: 'Inspect the page again.' }
   }
 }

@@ -10,14 +10,19 @@ export type SearchHistoryButtonProps = RippleButtonProps & {
 
 export function SearchHistoryButton({
   collapsed = false,
+  onClick,
   ...props
 }: SearchHistoryButtonProps) {
   const { open } = useChatSearch()
 
   return (
     <RippleButton
+      aria-label={collapsed ? 'Search' : undefined}
       {...props}
-      onClick={open}
+      onClick={(event) => {
+        onClick?.(event)
+        if (!event.defaultPrevented) open()
+      }}
       variant='stealth'
       size={!collapsed ? 'default' : 'icon'}
       className={cn(

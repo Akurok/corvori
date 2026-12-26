@@ -9,7 +9,7 @@ import { sessionTombstone } from '../session-files/storage'
 
 const saved = z.array(
   z.object({
-    id: z.string().uuid(),
+    id: z.uuid(),
     url: z.string().max(4096).refine(raw => !!browserUrl(raw)),
   }),
 )
@@ -22,22 +22,27 @@ export function profileRoot(sessionId: string) {
 
 export class TabStore {
   readonly root: string
+
   constructor(readonly sessionId: string) {
     this.root = profileRoot(sessionId)
   }
+
   private get path() {
     return join(this.root, 'tabs.json')
   }
+
   check() {
     if (
       process.env.CHAT_SIDECAR_DATA_DIR && existsSync(sessionTombstone(this.sessionId))
     ) throw new Error('Deleted conversation')
   }
+
   load() {
     this.check()
     if (!existsSync(this.path)) return []
     return saved.parse(JSON.parse(readFileSync(this.path, 'utf8')))
   }
+
   save(tabs: BrowserTabInfo[]) {
     this.check()
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
@@ -49,6 +54,7 @@ export class TabStore {
     renameSync(next, this.path)
   }
 }
+
 export async function purgeStorage(sessionId: string) {
   await rm(profileRoot(sessionId), { recursive: true, force: true, maxRetries: 3 })
 }

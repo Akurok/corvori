@@ -8,7 +8,9 @@ import type { WebSocket, WebSocketServer } from 'ws'
 const listeners = new Map<string, Emit>()
 const waiting = new Map<string, (result?: BrowserObservation, error?: boolean) => void>()
 let connection: WebSocket | undefined
+
 export const desktopEnabled = !!process.env.CORVORI_NATIVE_BROWSER
+
 let secret = process.env.CORVORI_NATIVE_BROWSER
 delete process.env.CORVORI_NATIVE_BROWSER
 
@@ -22,6 +24,7 @@ export function acceptDesktop(
     !secret || request.url !== browserHostPath
     || request.headers.authorization !== 'Bearer ' + secret || request.headers.origin
   ) return false
+
   secret = undefined
   server.handleUpgrade(request, socket, head, ws => {
     connection = ws
@@ -42,6 +45,7 @@ export function acceptDesktop(
       }
     })
   })
+
   return true
 }
 
@@ -65,6 +69,7 @@ export function desktopRunner(key: string, emit?: Emit): Run {
     connection.send(JSON.stringify({ key, id, command }))
   })
 }
+
 export function stopDesktop() {
   connection?.terminate()
 }
